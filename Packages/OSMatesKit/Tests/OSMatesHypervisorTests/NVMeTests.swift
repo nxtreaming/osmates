@@ -14,6 +14,7 @@ import Testing
     static let ioSubmission = base + 0x3000
     static let ioCompletion = base + 0x4000
     static let buffer = base + 0x10000
+    static let namespace = UUID(uuidString: "2ED6657D-E927-568B-95E1-2665A8AEA6A2")!
 
     init() throws {
         let pointer = UnsafeMutableRawPointer.allocate(byteCount: 1 << 20, alignment: 4096)
@@ -23,7 +24,9 @@ import Testing
         var contents = Data(count: 1 << 20)
         contents.replaceSubrange(512..<517, with: Data("BLOCK".utf8))
         try contents.write(to: disk)
-        controller = try NVMeController(memory: memory, disk: disk, readOnly: false, serial: "TEST") { _ in }
+        controller = try NVMeController(
+            memory: memory, disk: disk, readOnly: false, serial: "TEST", namespaceUUID: Self.namespace
+        ) { _ in }
         controller.writeConfiguration(0b110, at: 0x04, width: 2)
     }
 
@@ -76,9 +79,29 @@ import Testing
         let identity = memory.read(Self.buffer, count: 4096) ?? Data()
         #expect(String(decoding: identity[24..<36], as: UTF8.self) == "OSMates NVMe")
 
+        #expect(String(decoding: identity[768..<795], as: UTF8.self) == "nqn.2014-08.org.nvmexpress:")
+
         #expect(submit(command(0x06, id: 2, namespace: 1, prp1: Self.buffer, [0]), slot: 1) == 0)
         let size = memory.read(Self.buffer, count: 8)?.withUnsafeBytes { $0.loadUnaligned(as: UInt64.self) }
         #expect(size == 2048)
+
+        // The Namespace Identification Descriptor list holds the namespace's UUID.
+        #expect(submit(command(0x06, id: 3, namespace: 1, prp1: Self.buffer, [3]), slot: 2) == 0)
+        let descriptors = memory.read(Self.buffer, count: 20) ?? Data()
+        #expect(descriptors[0] == 3 && descriptors[1] == 16)
+        #expect(descriptors[4..<20] == Data(withUnsafeBytes(of: Self.namespace.uuid, Array.init)))
+    }
+
+    @Test func hardwiresTheBARsItLacksToZero() {
+        controller.writeConfiguration(0xFFFF_FFFF, at: 0x18, width: 4)
+        #expect(controller.readConfiguration(at: 0x18, width: 4) == 0)
+        controller.writeConfiguration(0xFFFF_FFFF, at: 0x10, width: 4)
+        #expect(controller.readConfiguration(at: 0x10, width: 4) == 0xFFFF_C004)
+    }
+
+    @Test func namesUUIDsAsRFC9562Does() {
+        let dns = UUID(uuidString: "6BA7B810-9DAD-11D1-80B4-00C04FD430C8")!
+        #expect(UUID(name: "www.example.com", namespace: dns) == Self.namespace)
     }
 
     @Test func readsAndWritesBlocksThroughAnIOQueue() throws {

@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 import Hypervisor
@@ -19,6 +20,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private var uart: PL011?
     private(set) var bus = MMIOBus(devices: [])
     let ram: GuestMemory
+    // Disks' namespace UUIDs are named in it, so that a disk keeps its UUID from boot to boot.
+    private static let diskNamespace = UUID(
+        uuid: (0x0B, 0xCB, 0x16, 0xB9, 0x48, 0x6F, 0x45, 0xF0, 0x86, 0x53, 0xC9, 0x65, 0x23, 0x21, 0xA0, 0xCC))
     // The display, when the spec has one.
     let ramfb: Ramfb?
     let input = USBInput()
@@ -81,7 +85,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         let disks = try spec.disks.enumerated().map { index, disk in
             let slot = index + 2
             return try NVMeController(
-                memory: ram, disk: disk.image, readOnly: disk.readOnly, serial: "OSMATES\(index + 1)"
+                memory: ram, disk: disk.image, readOnly: disk.readOnly, serial: "OSMATES\(index + 1)",
+                namespaceUUID: UUID(name: "\(spec.id)/disk/\(index)", namespace: Self.diskNamespace)
             ) { level in
                 hv_gic_set_spi(firstSPI + PCIInterrupts.line(forSlot: slot), level)
             }
@@ -244,5 +249,18 @@ final class Console: Sendable {
 
     func write(_ byte: UInt8) {
         handle?.write(Data([byte]))
+    }
+}
+
+extension UUID {
+    // A name-based UUID, version 5 (RFC 9562, 5.5).
+    init(name: String, namespace: UUID) {
+        var hash = Insecure.SHA1()
+        hash.update(data: withUnsafeBytes(of: namespace.uuid, Array.init))
+        hash.update(data: Data(name.utf8))
+        var bytes = Array(hash.finalize().prefix(16))
+        bytes[6] = bytes[6] & 0x0F | 0x50
+        bytes[8] = bytes[8] & 0x3F | 0x80
+        self = bytes.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
     }
 }

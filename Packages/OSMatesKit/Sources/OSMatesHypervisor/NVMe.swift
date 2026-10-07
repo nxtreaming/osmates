@@ -21,6 +21,7 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
         var adminSubmission: UInt64 = 0
         var adminCompletion: UInt64 = 0
         var interruptMask: UInt32 = 0
+        var writeCache = true
         var submission: [Int: Queue] = [:]
         var completion: [Int: Queue] = [:]
     }
@@ -32,11 +33,12 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
     private let blocks: UInt64
     private let readOnly: Bool
     private let serial: String
+    private let namespaceUUID: UUID
     static let blockSize = 512
     private static let pageSize = 4096
 
     init(
-        memory: GuestMemory, disk url: URL, readOnly: Bool, serial: String,
+        memory: GuestMemory, disk url: URL, readOnly: Bool, serial: String, namespaceUUID: UUID,
         interruptLine: @escaping @Sendable (Bool) -> Void
     )
         throws
@@ -47,6 +49,7 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
         self.memory = memory
         self.readOnly = readOnly
         self.serial = serial
+        self.namespaceUUID = namespaceUUID
         super.init(
             vendor: 0x1B36, device: 0x0010, classCode: 0x01_0802,
             bars: [0: BAR(size: 0x4000, is64Bit: true)], interruptLine: interruptLine)
@@ -204,8 +207,15 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
             state.completion[Int(words[10] & 0xFFFF)] = nil
             return (Self.success, 0)
         case 0x09, 0x0A:
+            let isSet = words[0] & 0xFF == 0x09
+            switch words[10] & 0xFF {
+            case 0x06:
+                if isSet { state.writeCache = words[11] & 1 != 0 }
+                return (Self.success, state.writeCache ? 1 : 0)
             // Number of queues: 64 submission and 64 completion queues, counted from zero.
-            return words[10] & 0xFF == 0x07 ? (Self.success, 63 << 16 | 63) : (Self.success, 0)
+            case 0x07: return (Self.success, 63 << 16 | 63)
+            default: return (Self.success, 0)
+            }
         case 0x02:
             let length = (Int(words[10] >> 16 & 0xFFF) + 1) * 4
             return transfer(Data(count: length), toGuest: true, prp1: prp1, prp2: prp2)
@@ -234,7 +244,8 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
             let offset = off_t(start) * off_t(Self.blockSize)
             if isWrite {
                 guard let data = gather(length, prp1: prp1, prp2: prp2),
-                    data.withUnsafeBytes({ pwrite(disk, $0.baseAddress, length, offset) }) == length
+                    data.withUnsafeBytes({ pwrite(disk, $0.baseAddress, length, offset) }) == length,
+                    state.writeCache || fsync(disk) == 0
                 else { return (Self.dataTransferError, 0) }
             } else {
                 var data = Data(count: length)
@@ -334,8 +345,20 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
             put(UInt32(1), at: 516)
             // A volatile write cache, which the flush command empties.
             data[525] = 1
+            // The NQN a controller without one of its own reports (NVM Express Base 1.4, 7.9).
+            let qualifiedName =
+                String(format: "nqn.2014-08.org.nvmexpress:%04x%04x", 0x1B36, 0x1B36)
+                + serial.padding(toLength: 20, withPad: " ", startingAt: 0)
+                + "OSMates NVMe".padding(toLength: 40, withPad: " ", startingAt: 0)
+            data.replaceSubrange(768..<768 + qualifiedName.utf8.count, with: Array(qualifiedName.utf8))
         case 0x02:
             put(UInt32(1), at: 0)
+        case 0x03:
+            guard namespace == 1 else { return nil }
+            // One Namespace Identification Descriptor: the namespace's UUID.
+            data[0] = 3
+            data[1] = 16
+            data.replaceSubrange(4..<20, with: withUnsafeBytes(of: namespaceUUID.uuid, Array.init))
         default:
             return nil
         }

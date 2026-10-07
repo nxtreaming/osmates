@@ -2,7 +2,8 @@
 
 - Status: accepted
 - Date: 2026-10-08
-- Evidence: `IntegrationTests.HypervisorEngine`, `XHCITests`, `NVMeTests`, `FirmwareConfigurationTests`
+- Evidence: `IntegrationTests.HypervisorEngine`, `XHCITests`, `NVMeTests`, `FirmwareConfigurationTests`; Debian 13's
+  cloud kernel on its NVMe disk
 
 ## Context
 
@@ -25,9 +26,13 @@ EDK2's ArmVirtQemu firmware and Windows already have drivers for QEMU's virt dev
    set, whatever size the spec asks for.
 3. **PCIe.** QEMU's virt layout: ECAM for 16 buses at `0x3F00_0000`, a 32-bit memory window from `0x1000_0000`,
    and the legacy interrupts of each slot swizzled onto SPIs 3 to 6, which the device tree's `interrupt-map`
-   describes. Device 0 is the host bridge, the xHCI controller is in slot 1, and disks follow from slot 2.
+   describes. Device 0 is the host bridge, the xHCI controller is in slot 1, and disks follow from slot 2. BAR
+   registers of BARs a function lacks read as zero.
 4. **NVMe.** One controller and one namespace per disk: 512-byte blocks, admin and I/O queues, PRP lists, flush
-   through a volatile write cache, and the pin-based interrupt with INTMS and INTMC.
+   through a volatile write cache that Set Features can turn off, and the pin-based interrupt with INTMS and INTMC.
+   The namespace's UUID is a version 5 UUID of the machine's identifier and the disk's index, so it stays the same
+   from boot to boot; Linux skips a namespace without identification descriptors. The subsystem NQN is the one NVMe
+   defines for controllers without their own.
 5. **xHCI.** HCIVERSION 1.0 with 32-byte contexts, 16 slots, one interrupter, 4 USB 2.0 ports and up to 16 event
    ring segments: the commands drivers use, control and interrupt transfers, Event Data TRBs, and events held back
    while the event ring is full. It has no MSI, bulk, isochronous or USB 3 transfers, streams, link power
@@ -37,7 +42,8 @@ EDK2's ArmVirtQemu firmware and Windows already have drivers for QEMU's virt dev
    arrives in order at whatever rate the guest reads.
 7. **IDs.** Until OSMates has IDs of its own, the PCI devices use the IDs QEMU uses for the same models (`1b36:0008`,
    `1b36:000d`, `1b36:0010`), and the USB devices pid.codes' test IDs `1209:0001` and `1209:0002`. Neither may ship:
-   a release needs a PCI vendor ID and USB IDs that belong to OSMates.
+   a release needs a PCI vendor ID and USB IDs that belong to OSMates. Guests also apply QEMU's quirks to QEMU's
+   IDs: Linux ignores the NVMe namespace identifiers of `1b36:0010`.
 
 ## Consequences
 

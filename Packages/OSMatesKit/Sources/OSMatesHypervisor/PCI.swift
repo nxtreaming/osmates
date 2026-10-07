@@ -72,8 +72,11 @@ class PCIFunction: @unchecked Sendable {
                 switch register {
                 case 0x04, 0x05, 0x0C, 0x0D, 0x3C:
                     configuration[register] = byte
-                case 0x10..<0x28:
+                // BAR registers of BARs the function lacks are hardwired to zero.
+                case 0x10..<0x28 where implementsBARRegister((register - 0x10) / 4):
                     configuration[register] = byte
+                case 0x10..<0x28:
+                    break
                 default:
                     writeCapability(byte, at: register)
                 }
@@ -82,6 +85,11 @@ class PCIFunction: @unchecked Sendable {
                 updateBARs()
             }
         }
+    }
+
+    // A 64-bit BAR takes the register after its own for the upper half of the address.
+    private func implementsBARRegister(_ index: Int) -> Bool {
+        bars[index] != nil || bars[index - 1]?.is64Bit == true
     }
 
     // Writes to a capability's registers; the header's other registers are read-only.
