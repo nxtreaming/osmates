@@ -1,0 +1,13 @@
+# Build output
+/.build/
+Packages/*/.build/
+.swiftpm/
+DerivedData/
+
+# Per-user Xcode state; the project, its shared scheme and Package.resolved are committed.
+xcuserdata/
+
+# Downloaded and generated test-guest images (scripts/make-test-guest.sh)
+/.cache/
+
+.DS_Store

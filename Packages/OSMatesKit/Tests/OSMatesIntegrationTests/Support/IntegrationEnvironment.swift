@@ -1,0 +1,152 @@
+import Foundation
+import OSMatesDomain
+import Testing
+
+/// A signed build of OSMates and the test guest, located through the environment that `make integration`
+/// sets. Tests that need it are skipped when it is absent.
+struct IntegrationEnvironment: Sendable {
+    static let current: IntegrationEnvironment? = {
+        let environment = ProcessInfo.processInfo.environment
+        guard let app = environment["OSMATES_APP"], let guest = environment["OSMATES_TEST_GUEST"] else { return nil }
+        return IntegrationEnvironment(app: URL(filePath: app), guest: URL(filePath: guest))
+    }()
+
+    static let isAvailable = current != nil
+
+    let app: URL
+    let guest: URL
+
+    var cli: URL { app.appending(path: "Contents/Helpers/osmates") }
+    var appExecutable: URL { app.appending(path: "Contents/MacOS/OSMates") }
+    var workDirectory: URL {
+        guest.deletingLastPathComponent().deletingLastPathComponent().appending(path: "integration")
+    }
+
+    static let daemonLabel = "com.osmates.OSMates.Daemon"
+}
+
+extension IntegrationEnvironment {
+    /// Writes a spec for a test-guest machine and returns its file and the spec itself.
+    func makeMachine(
+        named name: String,
+        network: NetworkAttachment,
+        kernelOptions: String = ""
+    ) throws -> (url: URL, spec: VirtualMachineSpec) {
+        try FileManager.default.createDirectory(at: workDirectory, withIntermediateDirectories: true)
+        let spec = VirtualMachineSpec(
+            name: name,
+            cpuCount: 1,
+            memorySize: 512 << 20,
+            boot: .linuxKernel(
+                LinuxKernelBoot(
+                    kernel: guest.appending(path: "Image"),
+                    initialRamdisk: guest.appending(path: "initramfs.cpio.gz"),
+                    commandLine: "console=hvc0 \(kernelOptions)"
+                )
+            ),
+            network: network,
+            serialConsoleLog: workDirectory.appending(path: "\(name).console.log")
+        )
+        let url = workDirectory.appending(path: "\(name).json")
+        try JSONEncoder().encode(spec).write(to: url)
+        return (url, spec)
+    }
+
+    /// Starts the machine through the command-line tool and waits for it to report running.
+    func start(_ machine: (url: URL, spec: VirtualMachineSpec)) throws {
+        try run(cli, "vm", "start", machine.url.path, "--wait", "30")
+    }
+
+    func virtualMachines() throws -> [VirtualMachineStatus] {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode([VirtualMachineStatus].self, from: Data(run(cli, "vm", "list", "--json").utf8))
+    }
+
+    func status(of spec: VirtualMachineSpec) throws -> VirtualMachineStatus? {
+        try virtualMachines().first { $0.id == spec.id }
+    }
+
+    /// Waits until a line of the machine's console log contains `marker`, and returns that line.
+    func waitForConsole(_ spec: VirtualMachineSpec, containing marker: String, timeout: Duration = .seconds(45))
+        async throws -> String?
+    {
+        let deadline = ContinuousClock.now + timeout
+        while ContinuousClock.now < deadline {
+            if let url = spec.serialConsoleLog, let log = try? String(contentsOf: url, encoding: .utf8),
+                let line = log.components(separatedBy: .newlines).last(where: { $0.contains(marker) })
+            {
+                return line
+            }
+            try await Task.sleep(for: .seconds(1))
+        }
+        return nil
+    }
+
+    /// The guest's IPv4 address, from the line the test guest prints once its network is up.
+    func guestAddress(of spec: VirtualMachineSpec) async throws -> String? {
+        let line = try await waitForConsole(spec, containing: "OSMATES-TEST-GUEST ready address=")
+        guard let address = line?.split(separator: "=").last.map(String.init), address != "none" else { return nil }
+        return address
+    }
+
+    /// The test guest's HTTP reply on port 8080, or nil when nothing answers.
+    ///
+    /// Uses curl rather than URLSession: macOS Local Network privacy blocks URLSession in the test process from
+    /// reaching guest addresses ("Local network prohibited"), and the test runner cannot ask for that permission.
+    func httpReply(from address: String) async -> String? {
+        let reply = try? run(URL(filePath: "/usr/bin/curl"), "--silent", "--max-time", "5", "http://\(address):8080/")
+        let text = reply?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text?.isEmpty == false ? text : nil
+    }
+
+    /// Shuts the machine down through the service, and quits its worker directly if the service no longer
+    /// knows it.
+    func stop(_ spec: VirtualMachineSpec) {
+        _ = try? run(cli, "vm", "stop", spec.id.description)
+        _ = try? run(URL(filePath: "/usr/bin/pkill"), "-f", "OSMatesWorker --machine \(spec.id)")
+    }
+
+    var isDaemonRegistered: Bool {
+        (try? run(URL(filePath: "/bin/launchctl"), "print", "gui/\(getuid())/\(Self.daemonLabel)")) != nil
+    }
+
+    func killDaemon() throws {
+        try run(URL(filePath: "/bin/launchctl"), "kill", "SIGKILL", "gui/\(getuid())/\(Self.daemonLabel)")
+    }
+
+    @discardableResult
+    func run(_ executable: URL, _ arguments: String...) throws -> String {
+        try IntegrationEnvironment.run(executable, arguments)
+    }
+
+    @discardableResult
+    static func run(_ executable: URL, _ arguments: [String]) throws -> String {
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = arguments
+        let output = Pipe()
+        let errors = Pipe()
+        process.standardOutput = output
+        process.standardError = errors
+        try process.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        let errorData = errors.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            let message = String(bytes: errorData + data, encoding: .utf8) ?? ""
+            throw CommandFailure(
+                command: ([executable.lastPathComponent] + arguments).joined(separator: " "), output: message)
+        }
+        return String(bytes: data, encoding: .utf8) ?? ""
+    }
+}
+
+struct CommandFailure: Error, CustomStringConvertible {
+    var command: String
+    var output: String
+
+    var description: String {
+        "`\(command)` failed: \(output)"
+    }
+}

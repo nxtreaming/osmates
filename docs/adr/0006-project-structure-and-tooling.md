@@ -1,0 +1,45 @@
+# ADR-0006: Committed Xcode project, one local package, swift-format and a Makefile
+
+- Status: accepted
+- Date: 2026-10-06
+- Evidence: a survey of the project structure and tooling of open-source macOS apps (2026-10-06)
+
+## Context
+
+The product is four bundles (an app, an embedded helper app, a LaunchAgent tool and a CLI) with their own
+entitlements and copy phases. SwiftPM cannot build a macOS app bundle, so an Xcode project is required.
+
+A survey of 23 open-source macOS apps showed:
+
+- 22 commit their Xcode project; the 9 created or converted since Xcode 16 use synchronized ("buildable")
+  folders;
+- one uses a generator (XcodeGen) and commits its output too; none uses Tuist.
+
+Apple's documentation recommends local Swift packages for shared code. Apple's Swift repositories (container,
+containerization, swift-nio, swift-build and others) format with `swift format`, which ships in the toolchain.
+Its multi-binary Swift projects (container, containerization) drive their builds with a Makefile over
+`scripts/`.
+
+## Decision
+
+- **Project file.** `OSMates.xcodeproj` is committed, with one synchronized folder per target and a shared
+  scheme. Adding a source file needs no project change. Move it to the JSON `project.xcproj` format once Xcode
+  27.2 is released.
+- **Layout.** One top-level folder per target, named after the target: `OSMates`, `OSMatesWorker`,
+  `OSMatesDaemon`, `OSMatesCLI`. Shared code lives in `Packages/OSMatesKit` with `Sources/<Module>` and
+  `Tests/<Module>Tests`. Modules carry the `OSMates` prefix, because a module named after an Apple framework
+  would shadow it.
+- **Build settings.** Settings shared by every target live in `Configs/Shared.xcconfig`. Target settings live on
+  the target, and Info.plist content comes from `INFOPLIST_KEY_*` settings.
+- **Formatting.** `swift format` with `.swift-format` at the root; `make lint` runs it in strict mode.
+- **Automation.** A `Makefile` is the single entry point: `build`, `test`, `integration`, `format`, `lint`,
+  `check`. Longer procedures live in `scripts/`.
+- **Tests.** Unit tests use Swift Testing in the package. End-to-end tests against a signed build are the
+  `OSMatesIntegrationTests` target, run by `make integration`.
+- **CI.** GitHub Actions runs `make lint`, `make test` and an unsigned `make build` on the `xcode-27` runner,
+  which runs macOS 27. Integration tests stay local, because they need a signing identity and real VMs.
+
+## Consequences
+
+The repository builds with stock Xcode and the toolchain alone, with no Homebrew tool. Project-file changes
+are rare and small. A new target needs an edit in Xcode, or of `project.pbxproj` by hand, plus a new folder.

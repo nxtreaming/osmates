@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+    LaunchAgent for osmatesd. OSMates.app copies this file to Contents/Library/LaunchAgents and registers it
+    with SMAppService.agent(plistName:). launchd starts the daemon on the first message to its Mach service.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.osmates.OSMates.Daemon</string>
+    <key>BundleProgram</key>
+    <string>Contents/Helpers/osmatesd</string>
+    <key>MachServices</key>
+    <dict>
+        <key>com.osmates.OSMates.Daemon</key>
+        <true/>
+    </dict>
+    <key>AssociatedBundleIdentifiers</key>
+    <array>
+        <string>com.osmates.OSMates</string>
+    </array>
+    <key>ProcessType</key>
+    <string>Interactive</string>
+</dict>
+</plist>

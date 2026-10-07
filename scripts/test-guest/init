@@ -1,0 +1,45 @@
+#!/bin/sh
+# /init of the OSMates test guest (built by scripts/make-test-guest.sh).
+#
+# Brings up eth0 with DHCP and prints lines starting with "OSMATES-TEST-GUEST" on the console, which
+# integration tests wait for. Answers every TCP connection on port 8080 with "osmates-test-guest <address>".
+# Kernel command line options:
+#   osmates.address=<IPv4>/<prefix>   configure this address statically instead of using DHCP
+#   osmates.peer=<IPv4 address>       ping this address once the network is up and report the result
+
+mount -t devtmpfs devtmpfs /dev
+exec < /dev/console > /dev/console 2>&1
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+
+while read -r module; do
+    insmod "/lib/osmates-modules/$module.ko"
+done < /lib/osmates-modules/load-order
+
+ifconfig lo up
+ifconfig eth0 up
+static=$(sed -n 's/.*osmates\.address=\([0-9./]*\).*/\1/p' /proc/cmdline)
+if [ -n "$static" ]; then
+    ip address add "$static" dev eth0
+else
+    udhcpc -i eth0 -q -n -t 10 -s /usr/share/udhcpc/default.script
+fi
+address=$(ifconfig eth0 | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')
+echo "OSMATES-TEST-GUEST ready address=${address:-none}"
+
+peer=$(sed -n 's/.*osmates\.peer=\([0-9.]*\).*/\1/p' /proc/cmdline)
+if [ -n "$peer" ]; then
+    (
+        sleep 3
+        if ping -c 3 -W 2 "$peer" > /dev/null 2>&1; then
+            echo "OSMATES-TEST-GUEST peer=$peer reachable"
+        else
+            echo "OSMATES-TEST-GUEST peer=$peer unreachable"
+        fi
+    ) &
+fi
+
+while true; do
+    printf 'HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nosmates-test-guest %s\n' \
+        "$address" | nc -l -p 8080 || sleep 1
+done

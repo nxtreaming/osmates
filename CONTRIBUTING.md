@@ -1,0 +1,70 @@
+# Contributing to OSMates
+
+This guide covers how to build, where code goes and what a change needs before it is merged. The reasons
+behind the rules are in [`docs/architecture.md`](docs/architecture.md) and [`docs/adr`](docs/adr).
+
+## Setup
+
+You need macOS 27 on an Apple silicon Mac and Xcode 27.1 or later. Nothing else needs installing: formatting
+uses `swift format` from the toolchain, and the only package dependency is resolved by Xcode and SwiftPM.
+
+```sh
+make build          # build and sign OSMates.app
+make check          # lint and unit tests; run before every push
+make integration    # end-to-end tests with real VMs
+```
+
+Signing uses the development team in `Configs/Shared.xcconfig`. To build without signing, run
+`make build XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO`, as CI does.
+
+## Where code goes
+
+| Change | Place |
+|---|---|
+| A value, identifier or validation rule | `OSMatesDomain` |
+| Behaviour that coordinates machines, workers or networks | a use case in `OSMatesApplication/UseCases` |
+| Something a use case needs from the outside world | a port in `OSMatesApplication/Ports`, implemented by an adapter and faked in `OSMatesTesting` |
+| A message between processes | `OSMatesContracts` (increment `DaemonContract.version` if its meaning changes) |
+| Code that calls an Apple framework | the adapter module for that framework |
+| Wiring, argument parsing, process lifetime | the executable target |
+| UI | the `OSMates` app target; views read an `@Observable` model |
+
+Rules:
+
+- Domain and Application never import a system framework other than Foundation.
+- Adapters do not import each other.
+- Add a port only when it has a second implementation, and a fake counts.
+
+`docs/architecture.md` explains each rule.
+
+## Rules every change follows
+
+- **Public APIs only.** No private SPI, no undocumented behaviour, no workarounds for SIP, TCC or guest OS
+  requirements ([ADR-0002](docs/adr/0002-public-apis-only.md)).
+- **Style.** Follow the [Swift API Design Guidelines](https://www.swift.org/documentation/api-design-guidelines/)
+  and keep `make lint` clean (`make format` fixes most findings). Do not force-unwrap, force-try or use
+  implicitly unwrapped optionals.
+- **Concurrency.** Swift 6 language mode with complete checking. `@unchecked Sendable` needs a comment that says
+  how the value is kept safe.
+- **Tests.**
+  - Use Swift Testing.
+  - Test new use cases and domain rules with fakes in `Packages/OSMatesKit/Tests`.
+  - Cover behaviour that needs a signed build or a VM in `OSMatesIntegrationTests`.
+  - Record a platform bug as a `withKnownIssue` canary, not as a skipped test.
+- **Decisions.** A change to the process model, module boundaries, platform requirements or project
+  conventions needs a new ADR in `docs/adr`. Number it after the last one, and write it as context, decision and
+  consequences ([ADR-0001](docs/adr/0001-record-architecture-decisions.md)). Do not edit an accepted ADR's
+  decision; supersede it with a new one.
+
+## Commits and pull requests
+
+- Keep each commit to one logical change and make sure it builds.
+- Write the subject line in the imperative mood.
+- A pull request says what changed and why, and how it was tested. Name the integration tests you ran if the
+  change touches workers, networking or the daemon.
+- CI runs `make lint`, `make test` and an unsigned `make build` on every pull request.
+
+## License
+
+By contributing, you agree that your contributions are licensed under the project's
+[MIT License](LICENSE).

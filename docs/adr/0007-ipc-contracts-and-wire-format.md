@@ -1,0 +1,36 @@
+# ADR-0007: IPC contracts and the XPC wire format
+
+- Status: accepted
+- Date: 2026-10-06
+
+## Context
+
+Processes exchange two kinds of data:
+
+- ordinary values such as specifications, assignments, states and errors;
+- XPC-native objects, such as the serialised vmnet network from `vmnet_network_copy_serialization`, and later
+  file descriptors and endpoints.
+
+The Codable API of `XPCSession` cannot carry an arbitrary `xpc_object_t`; `XPCDictionary` can carry both. A
+worker started by one version of OSMates can still be running after an update installs the next.
+
+## Decision
+
+- **Messages.** `OSMatesContracts` defines them as a published language: `DaemonRequest` and `DaemonReply`
+  enumerations whose payloads are Domain and Application value types, plus `DaemonContract.version` and the
+  daemon's Mach service name.
+- **Envelope.** `OSMatesXPC` sends every message as an `XPCDictionary` with three keys:
+  - `version`: the contract version. A peer with another version is rejected.
+  - `body`: a binary property list of the request or reply.
+  - `attachment`: an optional XPC object.
+- **Replies.** The daemon replies asynchronously with `XPCDictionary.reply(_:)` once the actor-based use case
+  finishes.
+- **Authentication.** Both ends require `XPCPeerRequirement.isFromSameTeam()`. The daemon accepts only
+  processes signed by its own team, and clients connect only to a daemon signed by their team.
+- **Errors.** `ServiceError` crosses the boundary as a value. Transport problems are `XPCTransportError`.
+
+## Consequences
+
+Adding an operation is a compile-checked change to two enumerations and one switch. XPC-native objects
+travel without being copied or reinterpreted. Changing the meaning of an existing message means incrementing
+`DaemonContract.version`.

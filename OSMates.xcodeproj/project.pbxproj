@@ -1,0 +1,808 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		1B0000000000000000000001 /* OSMatesApplication in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000001 /* OSMatesApplication */; };
+		1B0000000000000000000002 /* OSMatesDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000002 /* OSMatesDomain */; };
+		1B0000000000000000000003 /* OSMatesPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000003 /* OSMatesPlatform */; };
+		1B0000000000000000000004 /* OSMatesXPC in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000004 /* OSMatesXPC */; };
+		1B0000000000000000000011 /* OSMatesApplication in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000011 /* OSMatesApplication */; };
+		1B0000000000000000000012 /* OSMatesDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000012 /* OSMatesDomain */; };
+		1B0000000000000000000013 /* OSMatesPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000013 /* OSMatesPlatform */; };
+		1B0000000000000000000014 /* OSMatesVirtualization in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000014 /* OSMatesVirtualization */; };
+		1B0000000000000000000015 /* OSMatesVmnet in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000015 /* OSMatesVmnet */; };
+		1B0000000000000000000016 /* OSMatesXPC in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000016 /* OSMatesXPC */; };
+		1B0000000000000000000021 /* OSMatesApplication in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000021 /* OSMatesApplication */; };
+		1B0000000000000000000022 /* OSMatesContracts in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000022 /* OSMatesContracts */; };
+		1B0000000000000000000023 /* OSMatesPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000023 /* OSMatesPlatform */; };
+		1B0000000000000000000024 /* OSMatesVmnet in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000024 /* OSMatesVmnet */; };
+		1B0000000000000000000025 /* OSMatesXPC in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000025 /* OSMatesXPC */; };
+		1B0000000000000000000031 /* OSMatesApplication in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000031 /* OSMatesApplication */; };
+		1B0000000000000000000032 /* OSMatesDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000032 /* OSMatesDomain */; };
+		1B0000000000000000000033 /* OSMatesXPC in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000033 /* OSMatesXPC */; };
+		1B0000000000000000000034 /* ArgumentParser in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000034 /* ArgumentParser */; };
+		1C0000000000000000000001 /* osmatesd in Embed Helpers */ = {isa = PBXBuildFile; fileRef = 0E0000000000000000000031 /* osmatesd */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		1C0000000000000000000002 /* osmates in Embed Helpers */ = {isa = PBXBuildFile; fileRef = 0F0000000000000000000031 /* osmates */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		1C0000000000000000000003 /* OSMatesWorker.app in Embed Helpers */ = {isa = PBXBuildFile; fileRef = 0D0000000000000000000031 /* OSMatesWorker.app */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		1E0000000000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0A0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0D0000000000000000000001;
+			remoteInfo = OSMatesWorker;
+		};
+		1E0000000000000000000002 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0A0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0E0000000000000000000001;
+			remoteInfo = OSMatesDaemon;
+		};
+		1E0000000000000000000003 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0A0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0F0000000000000000000001;
+			remoteInfo = OSMatesCLI;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		0C0000000000000000000024 /* Embed Helpers */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = Contents/Helpers;
+			dstSubfolderSpec = 1;
+			files = (
+				1C0000000000000000000001 /* osmatesd in Embed Helpers */,
+				1C0000000000000000000002 /* osmates in Embed Helpers */,
+				1C0000000000000000000003 /* OSMatesWorker.app in Embed Helpers */,
+			);
+			name = "Embed Helpers";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0C0000000000000000000025 /* Embed LaunchAgents */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = Contents/Library/LaunchAgents;
+			dstSubfolderSpec = 1;
+			files = (
+			);
+			name = "Embed LaunchAgents";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		0A0000000000000000000005 /* Shared.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Shared.xcconfig; sourceTree = "<group>"; };
+		0C0000000000000000000031 /* OSMates.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OSMates.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		0D0000000000000000000031 /* OSMatesWorker.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OSMatesWorker.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		0E0000000000000000000031 /* osmatesd */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = osmatesd; sourceTree = BUILT_PRODUCTS_DIR; };
+		0F0000000000000000000031 /* osmates */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = osmates; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		0B0000000000000000000012 /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				com.osmates.OSMates.Daemon.plist,
+			);
+			target = 0E0000000000000000000001 /* OSMatesDaemon */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet section */
+		0B0000000000000000000011 /* PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet */ = {
+			isa = PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet;
+			buildPhase = 0C0000000000000000000025 /* Embed LaunchAgents */;
+			membershipExceptions = (
+				com.osmates.OSMates.Daemon.plist,
+			);
+		};
+/* End PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		0B0000000000000000000001 /* OSMates */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = OSMates; sourceTree = "<group>"; };
+		0B0000000000000000000002 /* OSMatesWorker */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = OSMatesWorker; sourceTree = "<group>"; };
+		0B0000000000000000000003 /* OSMatesDaemon */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (0B0000000000000000000012 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, 0B0000000000000000000011 /* PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = OSMatesDaemon; sourceTree = "<group>"; };
+		0B0000000000000000000004 /* OSMatesCLI */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = OSMatesCLI; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		0C0000000000000000000022 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1B0000000000000000000001 /* OSMatesApplication in Frameworks */,
+				1B0000000000000000000002 /* OSMatesDomain in Frameworks */,
+				1B0000000000000000000003 /* OSMatesPlatform in Frameworks */,
+				1B0000000000000000000004 /* OSMatesXPC in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0D0000000000000000000022 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1B0000000000000000000011 /* OSMatesApplication in Frameworks */,
+				1B0000000000000000000012 /* OSMatesDomain in Frameworks */,
+				1B0000000000000000000013 /* OSMatesPlatform in Frameworks */,
+				1B0000000000000000000014 /* OSMatesVirtualization in Frameworks */,
+				1B0000000000000000000015 /* OSMatesVmnet in Frameworks */,
+				1B0000000000000000000016 /* OSMatesXPC in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0E0000000000000000000022 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1B0000000000000000000021 /* OSMatesApplication in Frameworks */,
+				1B0000000000000000000022 /* OSMatesContracts in Frameworks */,
+				1B0000000000000000000023 /* OSMatesPlatform in Frameworks */,
+				1B0000000000000000000024 /* OSMatesVmnet in Frameworks */,
+				1B0000000000000000000025 /* OSMatesXPC in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0F0000000000000000000022 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1B0000000000000000000031 /* OSMatesApplication in Frameworks */,
+				1B0000000000000000000032 /* OSMatesDomain in Frameworks */,
+				1B0000000000000000000033 /* OSMatesXPC in Frameworks */,
+				1B0000000000000000000034 /* ArgumentParser in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0A0000000000000000000002 = {
+			isa = PBXGroup;
+			children = (
+				0B0000000000000000000001 /* OSMates */,
+				0B0000000000000000000002 /* OSMatesWorker */,
+				0B0000000000000000000003 /* OSMatesDaemon */,
+				0B0000000000000000000004 /* OSMatesCLI */,
+				0A0000000000000000000004 /* Configs */,
+				0A0000000000000000000003 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		0A0000000000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				0C0000000000000000000031 /* OSMates.app */,
+				0D0000000000000000000031 /* OSMatesWorker.app */,
+				0E0000000000000000000031 /* osmatesd */,
+				0F0000000000000000000031 /* osmates */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		0A0000000000000000000004 /* Configs */ = {
+			isa = PBXGroup;
+			children = (
+				0A0000000000000000000005 /* Shared.xcconfig */,
+			);
+			path = Configs;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		0C0000000000000000000001 /* OSMates */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0C0000000000000000000011 /* Build configuration list for PBXNativeTarget "OSMates" */;
+			buildPhases = (
+				0C0000000000000000000021 /* Sources */,
+				0C0000000000000000000022 /* Frameworks */,
+				0C0000000000000000000023 /* Resources */,
+				0C0000000000000000000024 /* Embed Helpers */,
+				0C0000000000000000000025 /* Embed LaunchAgents */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				1D0000000000000000000001 /* PBXTargetDependency */,
+				1D0000000000000000000002 /* PBXTargetDependency */,
+				1D0000000000000000000003 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				0B0000000000000000000001 /* OSMates */,
+			);
+			name = OSMates;
+			packageProductDependencies = (
+				1A0000000000000000000001 /* OSMatesApplication */,
+				1A0000000000000000000002 /* OSMatesDomain */,
+				1A0000000000000000000003 /* OSMatesPlatform */,
+				1A0000000000000000000004 /* OSMatesXPC */,
+			);
+			productName = OSMates;
+			productReference = 0C0000000000000000000031 /* OSMates.app */;
+			productType = "com.apple.product-type.application";
+		};
+		0D0000000000000000000001 /* OSMatesWorker */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0D0000000000000000000011 /* Build configuration list for PBXNativeTarget "OSMatesWorker" */;
+			buildPhases = (
+				0D0000000000000000000021 /* Sources */,
+				0D0000000000000000000022 /* Frameworks */,
+				0D0000000000000000000023 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				0B0000000000000000000002 /* OSMatesWorker */,
+			);
+			name = OSMatesWorker;
+			packageProductDependencies = (
+				1A0000000000000000000011 /* OSMatesApplication */,
+				1A0000000000000000000012 /* OSMatesDomain */,
+				1A0000000000000000000013 /* OSMatesPlatform */,
+				1A0000000000000000000014 /* OSMatesVirtualization */,
+				1A0000000000000000000015 /* OSMatesVmnet */,
+				1A0000000000000000000016 /* OSMatesXPC */,
+			);
+			productName = OSMatesWorker;
+			productReference = 0D0000000000000000000031 /* OSMatesWorker.app */;
+			productType = "com.apple.product-type.application";
+		};
+		0E0000000000000000000001 /* OSMatesDaemon */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0E0000000000000000000011 /* Build configuration list for PBXNativeTarget "OSMatesDaemon" */;
+			buildPhases = (
+				0E0000000000000000000021 /* Sources */,
+				0E0000000000000000000022 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				0B0000000000000000000003 /* OSMatesDaemon */,
+			);
+			name = OSMatesDaemon;
+			packageProductDependencies = (
+				1A0000000000000000000021 /* OSMatesApplication */,
+				1A0000000000000000000022 /* OSMatesContracts */,
+				1A0000000000000000000023 /* OSMatesPlatform */,
+				1A0000000000000000000024 /* OSMatesVmnet */,
+				1A0000000000000000000025 /* OSMatesXPC */,
+			);
+			productName = osmatesd;
+			productReference = 0E0000000000000000000031 /* osmatesd */;
+			productType = "com.apple.product-type.tool";
+		};
+		0F0000000000000000000001 /* OSMatesCLI */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0F0000000000000000000011 /* Build configuration list for PBXNativeTarget "OSMatesCLI" */;
+			buildPhases = (
+				0F0000000000000000000021 /* Sources */,
+				0F0000000000000000000022 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				0B0000000000000000000004 /* OSMatesCLI */,
+			);
+			name = OSMatesCLI;
+			packageProductDependencies = (
+				1A0000000000000000000031 /* OSMatesApplication */,
+				1A0000000000000000000032 /* OSMatesDomain */,
+				1A0000000000000000000033 /* OSMatesXPC */,
+				1A0000000000000000000034 /* ArgumentParser */,
+			);
+			productName = osmates;
+			productReference = 0F0000000000000000000031 /* osmates */;
+			productType = "com.apple.product-type.tool";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		0A0000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2710;
+				LastUpgradeCheck = 2710;
+				TargetAttributes = {
+					0C0000000000000000000001 = {
+						CreatedOnToolsVersion = 27.1;
+					};
+					0D0000000000000000000001 = {
+						CreatedOnToolsVersion = 27.1;
+					};
+					0E0000000000000000000001 = {
+						CreatedOnToolsVersion = 27.1;
+					};
+					0F0000000000000000000001 = {
+						CreatedOnToolsVersion = 27.1;
+					};
+				};
+			};
+			buildConfigurationList = 0A0000000000000000000006 /* Build configuration list for PBXProject "OSMates" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 0A0000000000000000000002;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				0A0000000000000000000009 /* XCLocalSwiftPackageReference "Packages/OSMatesKit" */,
+				0A000000000000000000000A /* XCRemoteSwiftPackageReference "swift-argument-parser" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 0A0000000000000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				0C0000000000000000000001 /* OSMates */,
+				0D0000000000000000000001 /* OSMatesWorker */,
+				0E0000000000000000000001 /* OSMatesDaemon */,
+				0F0000000000000000000001 /* OSMatesCLI */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		0C0000000000000000000023 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0D0000000000000000000023 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		0C0000000000000000000021 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0D0000000000000000000021 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0E0000000000000000000021 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0F0000000000000000000021 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		1D0000000000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0D0000000000000000000001 /* OSMatesWorker */;
+			targetProxy = 1E0000000000000000000001 /* PBXContainerItemProxy */;
+		};
+		1D0000000000000000000002 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0E0000000000000000000001 /* OSMatesDaemon */;
+			targetProxy = 1E0000000000000000000002 /* PBXContainerItemProxy */;
+		};
+		1D0000000000000000000003 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0F0000000000000000000001 /* OSMatesCLI */;
+			targetProxy = 1E0000000000000000000003 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		0A0000000000000000000007 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 0A0000000000000000000005 /* Shared.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				COPY_PHASE_STRIP = NO;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		0A0000000000000000000008 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 0A0000000000000000000005 /* Shared.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				COPY_PHASE_STRIP = NO;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Release;
+		};
+		0C0000000000000000000012 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = OSMates;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Debug;
+		};
+		0C0000000000000000000013 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = OSMates;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Release;
+		};
+		0D0000000000000000000012 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = OSMatesWorker/OSMatesWorker.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = OSMates;
+				INFOPLIST_KEY_LSUIElement = YES;
+				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates.Worker;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+			};
+			name = Debug;
+		};
+		0D0000000000000000000013 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = OSMatesWorker/OSMatesWorker.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = OSMates;
+				INFOPLIST_KEY_LSUIElement = YES;
+				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates.Worker;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+			};
+			name = Release;
+		};
+		0E0000000000000000000012 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = OSMatesDaemon/OSMatesDaemon.entitlements;
+				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates.Daemon;
+				PRODUCT_MODULE_NAME = OSMatesDaemon;
+				PRODUCT_NAME = osmatesd;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		0E0000000000000000000013 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = OSMatesDaemon/OSMatesDaemon.entitlements;
+				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates.Daemon;
+				PRODUCT_MODULE_NAME = OSMatesDaemon;
+				PRODUCT_NAME = osmatesd;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		0F0000000000000000000012 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates.CLI;
+				PRODUCT_MODULE_NAME = OSMatesCLI;
+				PRODUCT_NAME = osmates;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		0F0000000000000000000013 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates.CLI;
+				PRODUCT_MODULE_NAME = OSMatesCLI;
+				PRODUCT_NAME = osmates;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		0A0000000000000000000006 /* Build configuration list for PBXProject "OSMates" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0A0000000000000000000007 /* Debug */,
+				0A0000000000000000000008 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		0C0000000000000000000011 /* Build configuration list for PBXNativeTarget "OSMates" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0C0000000000000000000012 /* Debug */,
+				0C0000000000000000000013 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		0D0000000000000000000011 /* Build configuration list for PBXNativeTarget "OSMatesWorker" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0D0000000000000000000012 /* Debug */,
+				0D0000000000000000000013 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		0E0000000000000000000011 /* Build configuration list for PBXNativeTarget "OSMatesDaemon" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0E0000000000000000000012 /* Debug */,
+				0E0000000000000000000013 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		0F0000000000000000000011 /* Build configuration list for PBXNativeTarget "OSMatesCLI" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0F0000000000000000000012 /* Debug */,
+				0F0000000000000000000013 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		0A0000000000000000000009 /* XCLocalSwiftPackageReference "Packages/OSMatesKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/OSMatesKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		0A000000000000000000000A /* XCRemoteSwiftPackageReference "swift-argument-parser" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/apple/swift-argument-parser";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.8.2;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		1A0000000000000000000001 /* OSMatesApplication */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesApplication;
+		};
+		1A0000000000000000000002 /* OSMatesDomain */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesDomain;
+		};
+		1A0000000000000000000003 /* OSMatesPlatform */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesPlatform;
+		};
+		1A0000000000000000000004 /* OSMatesXPC */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesXPC;
+		};
+		1A0000000000000000000011 /* OSMatesApplication */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesApplication;
+		};
+		1A0000000000000000000012 /* OSMatesDomain */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesDomain;
+		};
+		1A0000000000000000000013 /* OSMatesPlatform */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesPlatform;
+		};
+		1A0000000000000000000014 /* OSMatesVirtualization */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesVirtualization;
+		};
+		1A0000000000000000000015 /* OSMatesVmnet */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesVmnet;
+		};
+		1A0000000000000000000016 /* OSMatesXPC */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesXPC;
+		};
+		1A0000000000000000000021 /* OSMatesApplication */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesApplication;
+		};
+		1A0000000000000000000022 /* OSMatesContracts */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesContracts;
+		};
+		1A0000000000000000000023 /* OSMatesPlatform */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesPlatform;
+		};
+		1A0000000000000000000024 /* OSMatesVmnet */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesVmnet;
+		};
+		1A0000000000000000000025 /* OSMatesXPC */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesXPC;
+		};
+		1A0000000000000000000031 /* OSMatesApplication */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesApplication;
+		};
+		1A0000000000000000000032 /* OSMatesDomain */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesDomain;
+		};
+		1A0000000000000000000033 /* OSMatesXPC */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesXPC;
+		};
+		1A0000000000000000000034 /* ArgumentParser */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0A000000000000000000000A /* XCRemoteSwiftPackageReference "swift-argument-parser" */;
+			productName = ArgumentParser;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 0A0000000000000000000001 /* Project object */;
+}

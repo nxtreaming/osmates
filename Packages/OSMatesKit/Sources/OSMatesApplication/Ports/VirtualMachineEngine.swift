@@ -1,0 +1,29 @@
+import OSMatesDomain
+
+/// Runs virtual machines with one virtualization technology, such as Apple's Virtualization framework.
+public protocol VirtualMachineEngine: Sendable {
+    /// Builds a machine from its spec. `sharedNetwork` is the lease from `MachineAssignment` when the
+    /// machine joins a supervisor-owned network.
+    func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?) async throws -> any RunningMachine
+}
+
+/// A machine built by an engine. It exists until the process that built it exits.
+public protocol RunningMachine: Sendable {
+    /// Events after `start()` succeeds. The stream finishes when the machine has stopped.
+    var events: AsyncStream<MachineEvent> { get }
+    var isRunning: Bool { get async }
+    func start() async throws
+    /// Asks the guest to shut down, like pressing the power button.
+    func requestStop() async throws
+    /// Stops the machine at once, like pulling the power cord.
+    func stop() async throws
+}
+
+public enum MachineEvent: Sendable, Equatable {
+    /// The guest shut down.
+    case stopped
+    /// The machine stopped because of an error.
+    case failed(String)
+    /// A network device lost its connection while the machine kept running.
+    case networkLost(String)
+}

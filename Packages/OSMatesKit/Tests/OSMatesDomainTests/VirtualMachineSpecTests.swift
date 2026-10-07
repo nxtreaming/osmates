@@ -1,0 +1,85 @@
+import Foundation
+import OSMatesDomain
+import Testing
+
+@Suite struct VirtualMachineSpecTests {
+    func spec(name: String = "alpine", cpuCount: Int = 2, memorySize: UInt64 = 1 << 30) -> VirtualMachineSpec {
+        VirtualMachineSpec(
+            name: name,
+            cpuCount: cpuCount,
+            memorySize: memorySize,
+            boot: .linuxKernel(LinuxKernelBoot(kernel: URL(filePath: "/tmp/Image"), commandLine: "console=hvc0")),
+            network: .nat(macAddress: .randomLocallyAdministered())
+        )
+    }
+
+    @Test func acceptsAValidSpec() throws {
+        try spec().validate()
+    }
+
+    @Test func rejectsAnEmptyName() {
+        #expect(throws: VirtualMachineSpecError.emptyName) { try spec(name: "  ").validate() }
+    }
+
+    @Test func rejectsZeroCPUs() {
+        #expect(throws: VirtualMachineSpecError.invalidCPUCount(0)) { try spec(cpuCount: 0).validate() }
+    }
+
+    @Test func rejectsTooLittleMemory() {
+        #expect(throws: VirtualMachineSpecError.insufficientMemory(1024)) { try spec(memorySize: 1024).validate() }
+    }
+
+    @Test func reportsAnInvalidNetwork() {
+        var virtualMachine = spec()
+        virtualMachine.network = .vmnet(
+            network: NetworkSpec(name: ""),
+            ownership: .daemon,
+            macAddress: .randomLocallyAdministered()
+        )
+        #expect(throws: VirtualMachineSpecError.invalidNetwork(.emptyName)) { try virtualMachine.validate() }
+    }
+
+    @Test func decodesTheDocumentedJSONShape() throws {
+        let json = """
+            {
+              "id": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+              "name": "alpine",
+              "cpuCount": 2,
+              "memorySize": 1073741824,
+              "boot": { "linuxKernel": { "kernel": "file:///vm/Image", "commandLine": "console=hvc0" } },
+              "network": {
+                "vmnet": {
+                  "network": { "name": "lab", "mode": "shared", "dhcpReservations": [], "portForwards": [] },
+                  "ownership": "daemon",
+                  "macAddress": "52:54:00:00:00:01"
+                }
+              }
+            }
+            """
+        let decoded = try JSONDecoder().decode(VirtualMachineSpec.self, from: Data(json.utf8))
+        let expectedBoot = LinuxKernelBoot(kernel: URL(filePath: "/vm/Image"), commandLine: "console=hvc0")
+        #expect(decoded.boot == .linuxKernel(expectedBoot))
+        #expect(decoded.network?.macAddress.description == "52:54:00:00:00:01")
+        try decoded.validate()
+    }
+
+    @Test(arguments: [
+        #"{"linuxKernel": {"kernel": "file:///a", "commandLine": ""}, "efi": {}}"#,
+        #"{"efi": {}}"#,
+        #"{}"#,
+    ])
+    func rejectsAnythingButOneKnownBootMethod(_ json: String) {
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode(BootMethod.self, from: Data(json.utf8)) }
+    }
+
+    @Test func roundTripsThroughJSON() throws {
+        var original = spec()
+        original.network = .vmnet(
+            network: NetworkSpec(name: "lab"),
+            ownership: .worker,
+            macAddress: .randomLocallyAdministered()
+        )
+        let decoded = try JSONDecoder().decode(VirtualMachineSpec.self, from: JSONEncoder().encode(original))
+        #expect(decoded == original)
+    }
+}

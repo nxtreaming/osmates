@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Lint, unit tests and build
+    # The Xcode 27 image runs macOS 27, which the deployment target requires. It is a public preview as of
+    # 2026-10; see https://github.com/actions/runner-images/issues/14404.
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Show toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+
+      - name: Lint
+        run: make lint
+
+      - name: Unit tests
+        run: make test
+
+      # Hosted runners have no signing identity. Integration tests need a signed build and real VMs, so they
+      # run locally with `make integration`.
+      - name: Build
+        run: make build XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO

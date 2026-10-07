@@ -1,0 +1,38 @@
+# ADR-0005: UI app, supervising LaunchAgent and one worker app per VM
+
+- Status: accepted. Verified by spikes S2 and S3 (`docs/spikes`). Shared networks are narrowed by ADR-0008.
+- Date: 2026-10-06
+
+## Context
+
+A `VZVirtualMachine` lives only as long as the process that created it: Virtualization.framework runs each VM in
+its own XPC service, which exits with its client. Several things must outlive any single VM or the UI:
+
+- the list of machines and their states;
+- shared networks;
+- later the image store, the policy engine and MCP.
+
+A VM's window, Dock tile and USB passthrough need an app bundle.
+
+## Decision
+
+1. `OSMates.app` is the UI. It never owns a VM.
+2. `osmatesd` is a per-user LaunchAgent, registered with `SMAppService.agent(plistName:)` and reached over XPC.
+   It runs `VirtualMachineSupervisor`, which:
+   - starts a machine by launching a new instance of the worker app;
+   - answers the worker's check-in with the machine to run;
+   - records every state change the worker reports;
+   - notices workers that exit without reporting.
+3. `OSMatesWorker.app` sits in `OSMates.app/Contents/Helpers` and is launched once per machine with
+   `NSWorkspace.OpenConfiguration.createsNewApplicationInstance` and `--machine <identifier>`. It runs
+   `VirtualMachineRunner`: check in, build and start the machine, report its states, shut it down when asked.
+4. `osmates`, the command-line tool, and the app are clients of the supervisor through
+   `VirtualMachineService`.
+5. Nothing runs as root and there is no privileged helper.
+
+## Consequences
+
+Quitting or crashing the UI or one worker leaves every other VM running (spike S2). All clients go through
+the supervisor, which is the natural place for policy and audit. Every message between processes crosses XPC
+and is defined in `OSMatesContracts` (ADR-0007). The supervisor keeps its state in memory for now; surviving its
+own restart is spike S3b.

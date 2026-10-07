@@ -1,0 +1,13 @@
+// Settings shared by every target. The project file keeps Xcode's per-configuration defaults (optimisation,
+// debug information); target-specific settings live on each target.
+
+DEVELOPMENT_TEAM = D7HJ5TFYCU
+CODE_SIGN_STYLE = Automatic
+ENABLE_HARDENED_RUNTIME = YES
+
+MACOSX_DEPLOYMENT_TARGET = 27.0
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+
+SWIFT_VERSION = 6.0
+SWIFT_APPROACHABLE_CONCURRENCY = YES
