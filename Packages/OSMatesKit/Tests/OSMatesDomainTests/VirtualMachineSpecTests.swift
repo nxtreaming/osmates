@@ -47,6 +47,7 @@ import Testing
               "cpuCount": 2,
               "memorySize": 1073741824,
               "boot": { "linuxKernel": { "kernel": "file:///vm/Image", "commandLine": "console=hvc0" } },
+              "disks": [],
               "network": {
                 "vmnet": {
                   "network": { "name": "lab", "mode": "shared", "dhcpReservations": [], "portForwards": [] },
@@ -92,15 +93,6 @@ import Testing
         #expect(decoded.machineIdentifierFile == URL(filePath: "/vm/machine-identifier.bin"))
         #expect(decoded.disks.map(\.readOnly) == [false, true])
         try decoded.validate()
-    }
-
-    @Test func treatsMissingDisksAsNone() throws {
-        let json = """
-            {"id": "6F9619FF-8B86-D011-B42D-00C04FC964FF", "name": "a", "cpuCount": 1, "memorySize": 1073741824,
-             "boot": {"linuxKernel": {"kernel": "file:///vm/Image", "commandLine": ""}}}
-            """
-        let decoded = try JSONDecoder().decode(VirtualMachineSpec.self, from: Data(json.utf8))
-        #expect(decoded.disks.isEmpty && decoded.machineIdentifierFile == nil)
     }
 
     @Test func requiresADiskToBootWithUEFI() {

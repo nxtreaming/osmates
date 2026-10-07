@@ -42,8 +42,7 @@ public struct FileMachineStore: MachineStore {
             throw StorageError.bundleExists(bundle.url.path)
         }
         // The bundle is assembled under a hidden name and renamed into place, so it appears whole or not at all.
-        let staging = MachineBundle(
-            url: library.appending(path: ".\(configuration.id).creating", directoryHint: .isDirectory))
+        let staging = stagingBundle(configuration.id)
         do {
             try? FileManager.default.removeItem(at: staging.url)
             try FileManager.default.createDirectory(at: staging.url, withIntermediateDirectories: true)
@@ -89,6 +88,40 @@ public struct FileMachineStore: MachineStore {
         MachineBundle(library: library, id: id)
     }
 
+    public func stage(_ configuration: MachineConfiguration) async throws -> MachineBundle {
+        guard !FileManager.default.fileExists(atPath: bundle(for: configuration.id).url.path) else {
+            throw StorageError.bundleExists(bundle(for: configuration.id).url.path)
+        }
+        let staging = stagingBundle(configuration.id)
+        do {
+            try? FileManager.default.removeItem(at: staging.url)
+            try FileManager.default.createDirectory(at: staging.url, withIntermediateDirectories: true)
+            try DiskImageFile.create(staging.rootDisk, size: configuration.diskSize)
+            try configuration.encoded().write(to: staging.configuration, options: .atomic)
+        } catch {
+            try? FileManager.default.removeItem(at: staging.url)
+            if let error = error as? StorageError { throw error }
+            throw StorageError.writeFailed(staging.url.path, error.localizedDescription)
+        }
+        return staging
+    }
+
+    public func commitStaged(_ id: VirtualMachineID) async throws {
+        do {
+            try FileManager.default.moveItem(at: stagingBundle(id).url, to: bundle(for: id).url)
+        } catch {
+            throw StorageError.writeFailed(bundle(for: id).url.path, error.localizedDescription)
+        }
+    }
+
+    public func discardStaged(_ id: VirtualMachineID) async {
+        try? FileManager.default.removeItem(at: stagingBundle(id).url)
+    }
+
+    private func stagingBundle(_ id: VirtualMachineID) -> MachineBundle {
+        MachineBundle(url: library.appending(path: ".\(id).creating", directoryHint: .isDirectory))
+    }
+
     // MARK: - Snapshots
 
     public func snapshots(of id: VirtualMachineID) async throws -> [SnapshotRecord] {
@@ -105,9 +138,11 @@ public struct FileMachineStore: MachineStore {
         do {
             try FileManager.default.createDirectory(at: staged.url, withIntermediateDirectories: true)
             try DiskImageFile.copy(bundle.rootDisk, to: staged.rootDisk)
-            // A machine that never booted has no variable store yet.
-            if FileManager.default.fileExists(atPath: bundle.variableStore.path) {
-                try DiskImageFile.copy(bundle.variableStore, to: staged.variableStore)
+            // A Linux machine that never booted has no variable store yet, and only macOS has auxiliary storage.
+            for (file, copy) in [
+                (bundle.variableStore, staged.variableStore), (bundle.auxiliaryStorage, staged.auxiliaryStorage),
+            ] where FileManager.default.fileExists(atPath: file.path) {
+                try DiskImageFile.copy(file, to: copy)
             }
         } catch {
             await discardStagedSnapshot(snapshot, of: id)
@@ -153,6 +188,9 @@ public struct FileMachineStore: MachineStore {
         } else {
             // The snapshot predates the first boot; the firmware creates a new store.
             try? FileManager.default.removeItem(at: bundle.variableStore)
+        }
+        if FileManager.default.fileExists(atPath: files.auxiliaryStorage.path) {
+            try DiskImageFile.replace(bundle.auxiliaryStorage, withCopyOf: files.auxiliaryStorage)
         }
     }
 }

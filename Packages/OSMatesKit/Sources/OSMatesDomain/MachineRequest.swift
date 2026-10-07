@@ -1,20 +1,18 @@
 import Foundation
 
-/// What a client asks for when it creates a machine from an image.
 public struct MachineRequest: Codable, Hashable, Sendable {
     public var name: String
-    /// The catalog identifier of the image, such as `debian-13`.
     public var image: String
     public var cpuCount: Int
-    /// Guest memory in bytes.
     public var memorySize: UInt64
-    /// Root disk size in bytes.
     public var diskSize: UInt64
     public var display: DisplaySpec?
-    /// The guest account; the daemon picks one from the host user's name when it is nil.
     public var user: String?
-    /// SSH public keys allowed to log in to the guest account.
     public var authorizedKeys: [String]
+    // macOS only: an IPSW file instead of the newest restore image, and the account's password and remote login.
+    public var restoreImageFile: URL?
+    public var password: String?
+    public var enablesRemoteLogin: Bool
 
     public init(
         name: String,
@@ -24,7 +22,10 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         diskSize: UInt64,
         display: DisplaySpec? = nil,
         user: String? = nil,
-        authorizedKeys: [String] = []
+        authorizedKeys: [String] = [],
+        restoreImageFile: URL? = nil,
+        password: String? = nil,
+        enablesRemoteLogin: Bool = false
     ) {
         self.name = name
         self.image = image
@@ -34,11 +35,12 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         self.display = display
         self.user = user
         self.authorizedKeys = authorizedKeys
+        self.restoreImageFile = restoreImageFile
+        self.password = password
+        self.enablesRemoteLogin = enablesRemoteLogin
     }
 }
 
-/// Names of guest accounts, which follow the portable rules of Linux distributions: a lowercase letter or
-/// underscore, then up to 31 lowercase letters, digits, underscores or hyphens.
 public enum GuestUserName {
     public static let fallback = "osmates"
 
@@ -49,8 +51,6 @@ public enum GuestUserName {
         else { throw MachineConfigurationError.invalidUser(name) }
     }
 
-    /// The host user's name when it is also a valid guest account name, so that paths look the same on both sides;
-    /// otherwise `fallback`.
     public static func suggested(from hostUser: String) -> String {
         let name = hostUser.lowercased()
         return (try? validate(name)) != nil && name != "root" ? name : fallback

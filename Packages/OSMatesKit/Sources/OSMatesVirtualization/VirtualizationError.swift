@@ -15,6 +15,8 @@ public enum VirtualizationError: Error, Sendable, Equatable {
     case captureFailed(String)
     case inputFailed(String)
     case guestAgentUnreachable(String)
+    case macPlatformUnavailable(String)
+    case installationFailed(String)
 }
 
 extension VirtualizationError: CustomStringConvertible {
@@ -48,6 +50,10 @@ extension VirtualizationError: CustomStringConvertible {
             "The input could not be delivered: \(reason)"
         case .guestAgentUnreachable(let reason):
             "Cannot connect to the guest agent: \(reason)"
+        case .macPlatformUnavailable(let reason):
+            "The Mac platform cannot be configured: \(reason)"
+        case .installationFailed(let reason):
+            "macOS could not be installed: \(reason)"
         }
     }
 }

@@ -5,15 +5,19 @@ public actor MachineLibrary {
     public let catalog: [GuestImage]
     private let store: any MachineStore
     private let images: any ImageProvider
+    private let restoreImages: any RestoreImageCatalog
+    private let secrets: any SecretStore
     private let resolvers: any HostResolvers
     private let defaultUser: String
     private let hostBuild: String?
-    // Creating a machine can wait minutes for a download, so its name is reserved until the bundle exists.
+    // Creating a machine can wait minutes for a download or an installation, so its name is reserved meanwhile.
     private var reservedNames: Set<String> = []
 
     public init(
         store: any MachineStore,
         images: any ImageProvider,
+        restoreImages: any RestoreImageCatalog,
+        secrets: any SecretStore,
         resolvers: any HostResolvers,
         catalog: [GuestImage] = GuestImage.catalog,
         defaultUser: String,
@@ -22,6 +26,8 @@ public actor MachineLibrary {
         self.hostBuild = hostBuild
         self.store = store
         self.images = images
+        self.restoreImages = restoreImages
+        self.secrets = secrets
         self.resolvers = resolvers
         self.catalog = catalog
         self.defaultUser = defaultUser
@@ -49,29 +55,30 @@ public actor MachineLibrary {
         machine.spec(in: store.bundle(for: machine.id))
     }
 
+    // The spec of a boot, with the guest account to provision on the first boot of a macOS machine.
+    public func startSpec(for machine: MachineConfiguration) throws -> VirtualMachineSpec {
+        var spec = spec(for: machine)
+        if machine.operatingSystem == .macOS,
+            let password = try mapStorageErrors({ try secrets.secret(for: machine.id.description) })
+        {
+            spec.provisioning = GuestProvisioning(
+                fullName: machine.account.user, user: machine.account.user, password: password,
+                enablesRemoteLogin: machine.account.enablesRemoteLogin)
+        }
+        return spec
+    }
+
+    // macOS reads the account only on its first boot, so the password is not kept after it.
+    public func forgetProvisioning(of id: VirtualMachineID) {
+        try? secrets.removeSecret(for: id.description)
+    }
+
     public func create(_ request: MachineRequest) async throws -> MachineConfiguration {
         guard let image = catalog.first(where: { $0.id == request.image }) else {
             throw ServiceError.unknownImage(request.image)
         }
-        let user = request.user ?? defaultUser
-        var machine = MachineConfiguration(
-            name: request.name,
-            cpuCount: request.cpuCount,
-            memorySize: request.memorySize,
-            diskSize: request.diskSize,
-            network: .nat(macAddress: MACAddress.randomLocallyAdministered()),
-            display: request.display,
-            account: GuestAccount(user: user, authorizedKeys: request.authorizedKeys)
-        )
-        do {
-            try machine.validate()
-            try GuestUserName.validate(user)
-        } catch {
-            throw ServiceError.invalidSpecification(String(describing: error))
-        }
-        guard !reservedNames.contains(machine.name), try await !machines().contains(where: { $0.name == machine.name })
-        else { throw ServiceError.machineExists(machine.name) }
-        reservedNames.insert(machine.name)
+        let machine = try newMachine(for: request, operatingSystem: .linux)
+        try await reserve(machine.name)
         defer { reservedNames.remove(machine.name) }
 
         let base: BaseImage
@@ -80,43 +87,132 @@ public actor MachineLibrary {
         } catch {
             throw ServiceError.imageUnavailable(String(describing: error))
         }
-        machine.source = ImageSource(image: image.id, digest: base.digest.description)
-        guard let seed = seed(for: machine) else {
+        var created = machine
+        created.source = ImageSource(image: image.id, digest: base.digest.description)
+        guard let seed = seed(for: created) else {
             throw ServiceError.invalidSpecification("A machine from an image needs a network.")
         }
+        try await storing { _ = try await store.create(created, rootDiskFrom: base.url, seed: seed) }
+        return created
+    }
+
+    // A macOS machine in a staging bundle, and the spec that installs macOS into it. The name stays reserved until
+    // `commitMacOS` or `discardMacOS`.
+    public func stageMacOS(_ request: MachineRequest) async throws -> (MachineConfiguration, VirtualMachineSpec) {
+        var machine = try newMachine(for: request, operatingSystem: .macOS)
+        if let password = request.password {
+            do {
+                try GuestProvisioning(fullName: machine.account.user, user: machine.account.user, password: password)
+                    .validate()
+            } catch {
+                throw ServiceError.invalidSpecification(String(describing: error))
+            }
+        }
+        try await reserve(machine.name)
         do {
-            _ = try await store.create(machine, rootDiskFrom: base.url, seed: seed)
+            let image: RestoreImage
+            let file: URL
+            do {
+                if let file = request.restoreImageFile {
+                    image = try await restoreImages.image(at: file)
+                } else {
+                    image = try await restoreImages.latest()
+                }
+                guard machine.cpuCount >= image.minimumCPUCount, machine.memorySize >= image.minimumMemorySize else {
+                    throw ServiceError.invalidSpecification(
+                        "macOS \(image.version) needs at least \(image.minimumCPUCount) CPUs and "
+                            + "\(image.minimumMemorySize >> 30) GiB of memory.")
+                }
+                file = try await images.restoreImage(image)
+            } catch let error as ServiceError {
+                throw error
+            } catch {
+                throw ServiceError.imageUnavailable(String(describing: error))
+            }
+            machine.source = ImageSource(image: RestoreImage.catalogID, build: image.build)
+            let bundle = try await storing { try await store.stage(machine) }
+            if let password = request.password {
+                try mapStorageErrors { try secrets.store(password, for: machine.id.description) }
+            }
+            var install = machine.spec(in: bundle)
+            install.boot = .macOS(
+                MacOSBoot(
+                    hardwareModel: bundle.hardwareModel, auxiliaryStorage: bundle.auxiliaryStorage, restoreImage: file))
+            install.network = nil
+            return (machine, install)
         } catch {
-            throw ServiceError.storageFailed(String(describing: error))
+            reservedNames.remove(machine.name)
+            throw error
+        }
+    }
+
+    public func commitMacOS(_ machine: MachineConfiguration) async throws {
+        defer { reservedNames.remove(machine.name) }
+        try await storing { try await store.commitStaged(machine.id) }
+    }
+
+    public func discardMacOS(_ machine: MachineConfiguration) async {
+        defer { reservedNames.remove(machine.name) }
+        await store.discardStaged(machine.id)
+        forgetProvisioning(of: machine.id)
+    }
+
+    private func newMachine(for request: MachineRequest, operatingSystem: GuestOperatingSystem) throws
+        -> MachineConfiguration
+    {
+        let user = request.user ?? defaultUser
+        let machine = MachineConfiguration(
+            name: request.name,
+            operatingSystem: operatingSystem,
+            cpuCount: request.cpuCount,
+            memorySize: request.memorySize,
+            diskSize: request.diskSize,
+            network: .nat(macAddress: MACAddress.randomLocallyAdministered()),
+            display: request.display ?? (operatingSystem == .macOS ? Self.macOSDisplay : nil),
+            account: GuestAccount(
+                user: user, authorizedKeys: request.authorizedKeys, enablesRemoteLogin: request.enablesRemoteLogin)
+        )
+        do {
+            try machine.validate()
+            try GuestUserName.validate(user)
+        } catch {
+            throw ServiceError.invalidSpecification(String(describing: error))
         }
         return machine
     }
 
-    // Machines made before the account was kept in config.json keep the seed they have.
+    // The size Apple's sample code gives a macOS guest's display.
+    static let macOSDisplay = DisplaySpec(width: 1920, height: 1200)
+
+    private func reserve(_ name: String) async throws {
+        guard !reservedNames.contains(name), try await !machines().contains(where: { $0.name == name }) else {
+            throw ServiceError.machineExists(name)
+        }
+        reservedNames.insert(name)
+    }
+
+    // Writes the seed of a Linux machine again before a boot, with the current guest agent and name servers.
     public func refreshSeed(of machine: MachineConfiguration) async throws {
         guard let seed = seed(for: machine) else { return }
         try await storing { try await store.writeSeed(seed, for: machine.id) }
     }
 
     private func seed(for machine: MachineConfiguration) -> CloudInitSeed? {
-        guard let account = machine.account, let macAddress = machine.network?.macAddress else { return nil }
+        guard machine.operatingSystem == .linux, let macAddress = machine.network?.macAddress else { return nil }
         // The instance stays the same, so cloud-init does not set the machine up again.
         return CloudInitSeed(
             instanceID: machine.id.description.lowercased(),
             hostname: machine.name,
-            user: account.user,
-            authorizedKeys: account.authorizedKeys,
+            user: machine.account.user,
+            authorizedKeys: machine.account.authorizedKeys,
             macAddress: macAddress,
             nameservers: resolvers.nameservers()
         )
     }
 
     public func delete(_ machine: MachineConfiguration) async throws {
-        do {
-            try await store.delete(machine.id)
-        } catch {
-            throw ServiceError.storageFailed(String(describing: error))
-        }
+        try await storing { try await store.delete(machine.id) }
+        forgetProvisioning(of: machine.id)
     }
 
     // MARK: - Snapshots (ADR-0013)
@@ -174,6 +270,16 @@ public actor MachineLibrary {
 
     public func revert(_ machine: MachineConfiguration, to snapshot: SnapshotRecord) async throws {
         try await storing { try await store.revert(machine.id, to: snapshot.id) }
+    }
+
+    private func mapStorageErrors<Result>(_ operation: () throws -> Result) throws -> Result {
+        do {
+            return try operation()
+        } catch let error as ServiceError {
+            throw error
+        } catch {
+            throw ServiceError.storageFailed(String(describing: error))
+        }
     }
 
     private func storing<Result: Sendable>(_ operation: () async throws -> Result) async throws -> Result {

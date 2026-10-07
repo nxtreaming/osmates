@@ -10,6 +10,11 @@ public protocol MachineStore: Sendable {
     func delete(_ id: VirtualMachineID) async throws
     func bundle(for id: VirtualMachineID) -> MachineBundle
 
+    // A macOS machine is installed in a staging bundle, which appears in the library once installation succeeds.
+    func stage(_ configuration: MachineConfiguration) async throws -> MachineBundle
+    func commitStaged(_ id: VirtualMachineID) async throws
+    func discardStaged(_ id: VirtualMachineID) async
+
     func snapshots(of id: VirtualMachineID) async throws -> [SnapshotRecord]
     func stageSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async throws
     func commitSnapshot(_ record: SnapshotRecord, of id: VirtualMachineID) async throws
@@ -20,6 +25,20 @@ public protocol MachineStore: Sendable {
 
 public protocol ImageProvider: Sendable {
     func baseImage(of image: GuestImage) async throws -> BaseImage
+    // A local file for the restore image, downloaded the first time when it is on the network.
+    func restoreImage(_ image: RestoreImage) async throws -> URL
+}
+
+public protocol RestoreImageCatalog: Sendable {
+    // The newest macOS this Mac can run, from Apple.
+    func latest() async throws -> RestoreImage
+    func image(at file: URL) async throws -> RestoreImage
+}
+
+public protocol SecretStore: Sendable {
+    func store(_ secret: String, for key: String) throws
+    func secret(for key: String) throws -> String?
+    func removeSecret(for key: String) throws
 }
 
 public struct BaseImage: Hashable, Sendable {

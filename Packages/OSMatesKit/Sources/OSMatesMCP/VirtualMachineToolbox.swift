@@ -47,9 +47,11 @@ public struct VirtualMachineToolbox: MCPToolbox {
                 name: "vm_create",
                 title: "Create a virtual machine",
                 description: """
-                    Creates a Linux virtual machine from an image, such as debian-13, without starting it. The \
-                    first machine made from an image downloads the image, which can take minutes. Start it with \
-                    vm_start and wait_for agent to know when vm_exec can be used.
+                    Creates a virtual machine from an image without starting it: a Linux image such as debian-13, \
+                    or macos for the newest macOS this Mac runs. The first machine made from an image downloads \
+                    it, which can take minutes; macos downloads about 17 GB and then installs for several minutes. \
+                    Start a Linux machine with vm_start and wait_for agent to know when vm_exec can be used. A macOS \
+                    machine has no guest agent: use screen_capture and input_actions.
                     """,
                 inputSchema: [
                     "type": "object",
@@ -59,9 +61,23 @@ public struct VirtualMachineToolbox: MCPToolbox {
                             "description": "Lowercase letters, digits and hyphens; also the guest's host name.",
                         ],
                         "image": ["type": "string", "description": "Default debian-13."],
+                        "password": [
+                            "type": "string",
+                            "description": """
+                            macos: the account's password, so that its first boot creates the account and logs in. \
+                            Without it, Setup Assistant runs on the screen.
+                            """,
+                        ],
+                        "remote_login": ["type": "boolean", "description": "macos: turn on Remote Login (SSH)."],
                         "cpus": ["type": "integer", "minimum": 1, "maximum": 32, "description": "Default 4."],
-                        "memory_gib": ["type": "integer", "minimum": 1, "maximum": 256, "description": "Default 4."],
-                        "disk_gib": ["type": "integer", "minimum": 4, "maximum": 2048, "description": "Default 32."],
+                        "memory_gib": [
+                            "type": "integer", "minimum": 1, "maximum": 256,
+                            "description": "Default 4, or 8 for macos.",
+                        ],
+                        "disk_gib": [
+                            "type": "integer", "minimum": 4, "maximum": 2048,
+                            "description": "Default 32, or 64 for macos.",
+                        ],
                         "display": [
                             "type": "object", "description": "Give the machine a screen, keyboard and pointer.",
                             "properties": ["width": ["type": "integer"], "height": ["type": "integer"]],
@@ -338,13 +354,17 @@ public struct VirtualMachineToolbox: MCPToolbox {
             }
             display = DisplaySpec(width: width, height: height)
         }
+        let image = arguments["image"]?.stringValue ?? "debian-13"
+        let macOS = image == RestoreImage.catalogID
         let request = MachineRequest(
             name: name,
-            image: arguments["image"]?.stringValue ?? "debian-13",
+            image: image,
             cpuCount: arguments["cpus"]?.intValue ?? 4,
-            memorySize: UInt64(arguments["memory_gib"]?.intValue ?? 4) << 30,
-            diskSize: UInt64(arguments["disk_gib"]?.intValue ?? 32) << 30,
-            display: display
+            memorySize: UInt64(arguments["memory_gib"]?.intValue ?? (macOS ? 8 : 4)) << 30,
+            diskSize: UInt64(arguments["disk_gib"]?.intValue ?? (macOS ? 64 : 32)) << 30,
+            display: display,
+            password: arguments["password"]?.stringValue,
+            enablesRemoteLogin: arguments["remote_login"]?.boolValue ?? false
         )
         let machine: MachineConfiguration
         do {

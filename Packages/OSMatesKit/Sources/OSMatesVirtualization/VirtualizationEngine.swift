@@ -61,15 +61,54 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         let configuration = try VirtualMachineConfigurationBuilder()
             .makeConfiguration(for: spec, networkAttachment: networkBinding?.binding.attachment)
         var persistentFiles = spec.disks.filter { !$0.readOnly }.map(\.image)
-        if case .uefi(let boot) = spec.boot {
-            persistentFiles.append(boot.variableStore)
+        switch spec.boot {
+        case .uefi(let boot): persistentFiles.append(boot.variableStore)
+        case .macOS(let boot): persistentFiles.append(boot.auxiliaryStorage)
+        case .linuxKernel: break
         }
         let machine = VirtualizationMachine(
             configuration: configuration, network: networkBinding, display: spec.display,
-            persistentFiles: persistentFiles, guestAgent: guestAgent)
+            persistentFiles: persistentFiles, guestAgent: guestAgent, provisioning: spec.provisioning)
         if let view = machine.displayView {
             presentDisplay(view, spec)
         }
         return machine
+    }
+
+    // The steps of Apple's "Installing macOS on a virtual machine": the restore image's most featureful supported
+    // configuration gives the hardware model, which the auxiliary storage is created for.
+    public func installMacOS(for spec: VirtualMachineSpec, progress: @escaping @Sendable (Double) -> Void) async throws
+    {
+        guard case .macOS(let boot) = spec.boot, let restoreImage = boot.restoreImage else {
+            throw VirtualizationError.installationFailed("the spec has no restore image")
+        }
+        let installer: VZMacOSInstaller
+        do {
+            let image = try await VZMacOSRestoreImage.image(from: restoreImage)
+            guard let requirements = image.mostFeaturefulSupportedConfiguration, requirements.hardwareModel.isSupported
+            else {
+                throw VirtualizationError.installationFailed("this Mac cannot run macOS \(image.buildVersion)")
+            }
+            try requirements.hardwareModel.dataRepresentation.write(to: boot.hardwareModel, options: .atomic)
+            _ = try VZMacAuxiliaryStorage(
+                creatingStorageAt: boot.auxiliaryStorage, hardwareModel: requirements.hardwareModel)
+            let configuration = try VirtualMachineConfigurationBuilder().makeConfiguration(
+                for: spec, networkAttachment: nil)
+            installer = VZMacOSInstaller(
+                virtualMachine: VZVirtualMachine(configuration: configuration), restoringFromImageAt: restoreImage)
+        } catch let error as VirtualizationError {
+            throw error
+        } catch {
+            throw VirtualizationError.installationFailed(error.localizedDescription)
+        }
+        let observation = installer.progress.observe(\.fractionCompleted) { installation, _ in
+            progress(installation.fractionCompleted)
+        }
+        defer { observation.invalidate() }
+        do {
+            try await installer.install()
+        } catch {
+            throw VirtualizationError.installationFailed(error.localizedDescription)
+        }
     }
 }

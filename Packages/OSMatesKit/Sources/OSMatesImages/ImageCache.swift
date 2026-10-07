@@ -3,8 +3,6 @@ import OSMatesApplication
 import OSMatesDomain
 import os
 
-/// The cache of base images: one folder per downloaded file, named by its digest, holding a read-only RAW disk image
-/// (ADR-0015). Machines get APFS clones of these disks.
 public actor ImageCache: ImageProvider {
     public static var defaultDirectory: URL {
         URL.cachesDirectory.appending(path: "OSMates/Images", directoryHint: .isDirectory)
@@ -18,6 +16,36 @@ public actor ImageCache: ImageProvider {
     public init(directory: URL = ImageCache.defaultDirectory) {
         self.directory = directory
     }
+
+    // Apple publishes no checksum for restore images; they come over HTTPS from Apple and the installer checks them.
+    public func restoreImage(_ image: RestoreImage) async throws -> URL {
+        if image.url.isFileURL { return image.url }
+        guard image.url.scheme == "https" else { throw ImageError.insecureSource(image.url) }
+        let entry = directory.appending(path: "\(RestoreImage.catalogID)-\(image.build)", directoryHint: .isDirectory)
+        let file = entry.appending(path: Self.restoreImageName)
+        if FileManager.default.fileExists(atPath: file.path) { return file }
+
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let download = directory.appending(path: "\(entry.lastPathComponent).download")
+        let digest = try await fetch(image.url, to: download, algorithm: .sha256)
+        let staging = directory.appending(path: "\(entry.lastPathComponent).unpacking", directoryHint: .isDirectory)
+        try? FileManager.default.removeItem(at: staging)
+        do {
+            try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: download, to: staging.appending(path: Self.restoreImageName))
+            try FileManager.default.setAttributes(
+                [.posixPermissions: 0o444], ofItemAtPath: staging.appending(path: Self.restoreImageName).path)
+            let record = CacheRecord(image: RestoreImage.catalogID, url: image.url, digest: digest, downloadedAt: .now)
+            try JSONEncoder().encode(record).write(to: staging.appending(path: Self.recordName))
+            try FileManager.default.moveItem(at: staging, to: entry)
+        } catch {
+            try? FileManager.default.removeItem(at: staging)
+            throw error
+        }
+        return file
+    }
+
+    static let restoreImageName = "restore.ipsw"
 
     public func baseImage(of image: GuestImage) async throws -> BaseImage {
         let digest: FileDigest
@@ -65,7 +93,6 @@ public actor ImageCache: ImageProvider {
         return BaseImage(url: disk, digest: digest)
     }
 
-    /// The digest the vendor publishes for the image, from its checksum file.
     private func publishedDigest(of image: GuestImage) async throws -> FileDigest {
         let sources = [image.url, image.checksums] + (image.signature.flatMap(\.url).map { [$0] } ?? [])
         guard sources.allSatisfy({ ["https", "file"].contains($0.scheme) }) else {
@@ -80,7 +107,6 @@ public actor ImageCache: ImageProvider {
         return digest
     }
 
-    /// The checksum file's text, once its signature, if the vendor signs it, is verified against the pinned keys.
     static func verifiedChecksums(_ data: Data, of image: GuestImage, detachedSignature: Data?) throws -> String {
         guard let signature = image.signature else { return String(decoding: data, as: UTF8.self) }
         do {
@@ -100,7 +126,6 @@ public actor ImageCache: ImageProvider {
         }
     }
 
-    /// A small file, such as a checksum list or a signature.
     private static func small(_ url: URL) async throws -> Data {
         do {
             let (body, response) = try await URLSession.shared.data(from: url)
@@ -128,7 +153,6 @@ public actor ImageCache: ImageProvider {
         throw lastError ?? ImageError.downloadFailed(url.absoluteString)
     }
 
-    /// Cached images of `id`, newest first.
     private func cachedImages(of id: String) -> [BaseImage] {
         let entries =
             (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
@@ -142,7 +166,6 @@ public actor ImageCache: ImageProvider {
         .map { BaseImage(url: $0.1, digest: $0.0.digest) }
     }
 
-    /// Turns a downloaded file into a sparse RAW disk image, off the cooperative thread pool: it can take a minute.
     static func unpack(_ download: URL, format: ImageFormat, to disk: URL) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
             DispatchQueue.global(qos: .utility).async {
@@ -182,7 +205,6 @@ public actor ImageCache: ImageProvider {
 }
 
 extension ChecksumSignature {
-    /// Where a detached signature is published.
     var url: URL? {
         if case .detached(let url) = self { url } else { nil }
     }
@@ -195,7 +217,6 @@ extension Optional {
     }
 }
 
-/// What a cache entry holds, kept next to its disk image.
 private struct CacheRecord: Codable {
     var image: String
     var url: URL

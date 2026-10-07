@@ -27,7 +27,7 @@ import Testing
     func configuration(name: String = "dev") -> MachineConfiguration {
         MachineConfiguration(
             name: name, cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30,
-            network: .nat(macAddress: seed.macAddress))
+            network: .nat(macAddress: seed.macAddress), account: GuestAccount(user: "dat"))
     }
 
     @Test func createsACompleteBundle() async throws {

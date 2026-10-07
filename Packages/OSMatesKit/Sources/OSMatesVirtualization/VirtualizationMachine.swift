@@ -20,6 +20,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     private let display: DisplaySpec?
     private let persistentFiles: [URL]
     private let guestAgent: VirtualizationEngine.GuestAgentEndpoint?
+    private let provisioning: GuestProvisioning?
     let displayView: VZVirtualMachineView?
 
     init(
@@ -27,10 +28,12 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         network: (binding: VirtualizationEngine.NetworkBinding, rebind: Rebind)?,
         display: DisplaySpec?,
         persistentFiles: [URL] = [],
-        guestAgent: VirtualizationEngine.GuestAgentEndpoint? = nil
+        guestAgent: VirtualizationEngine.GuestAgentEndpoint? = nil,
+        provisioning: GuestProvisioning? = nil
     ) {
         self.persistentFiles = persistentFiles
         self.guestAgent = guestAgent
+        self.provisioning = provisioning
         virtualMachine = VZVirtualMachine(configuration: configuration)
         (events, eventContinuation) = AsyncStream.makeStream(of: MachineEvent.self)
         networkBinding = network?.binding
@@ -55,7 +58,19 @@ final class VirtualizationMachine: NSObject, RunningMachine {
 
     func start() async throws {
         do {
-            try await virtualMachine.start()
+            if let provisioning {
+                let account = VZMacGuestProvisioningOptions()
+                account.fullName = provisioning.fullName
+                account.username = provisioning.user
+                account.password = provisioning.password
+                account.logsInAutomatically = true
+                account.enablesRemoteLogin = provisioning.enablesRemoteLogin
+                let options = VZMacOSVirtualMachineStartOptions()
+                try options.setGuestProvisioning(account)
+                try await virtualMachine.start(options: options)
+            } else {
+                try await virtualMachine.start()
+            }
         } catch {
             throw VirtualizationError.startFailed(error.localizedDescription)
         }

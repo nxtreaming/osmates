@@ -6,30 +6,33 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var version: Int
     public var id: VirtualMachineID
     public var name: String
+    public var operatingSystem: GuestOperatingSystem
     public var cpuCount: Int
     public var memorySize: UInt64
     public var diskSize: UInt64
     public var network: NetworkAttachment?
     public var display: DisplaySpec?
     public var source: ImageSource?
-    public var account: GuestAccount?
+    public var account: GuestAccount
     public var createdAt: Date
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
         name: String,
+        operatingSystem: GuestOperatingSystem = .linux,
         cpuCount: Int,
         memorySize: UInt64,
         diskSize: UInt64,
         network: NetworkAttachment?,
         display: DisplaySpec? = nil,
         source: ImageSource? = nil,
-        account: GuestAccount? = nil,
+        account: GuestAccount,
         createdAt: Date = .now
     ) {
         version = Self.currentVersion
         self.id = id
         self.name = name
+        self.operatingSystem = operatingSystem
         self.cpuCount = cpuCount
         self.memorySize = memorySize
         self.diskSize = diskSize
@@ -42,18 +45,34 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     }
 
     public func spec(in bundle: MachineBundle) -> VirtualMachineSpec {
-        VirtualMachineSpec(
-            id: id,
-            name: name,
-            cpuCount: cpuCount,
-            memorySize: memorySize,
-            boot: .uefi(UEFIBoot(variableStore: bundle.variableStore)),
-            machineIdentifierFile: bundle.machineIdentifier,
-            disks: [DiskSpec(image: bundle.rootDisk), DiskSpec(image: bundle.seed, readOnly: true)],
-            network: network,
-            display: display,
-            serialConsoleLog: bundle.serialLog
-        )
+        switch operatingSystem {
+        case .linux:
+            VirtualMachineSpec(
+                id: id,
+                name: name,
+                cpuCount: cpuCount,
+                memorySize: memorySize,
+                boot: .uefi(UEFIBoot(variableStore: bundle.variableStore)),
+                machineIdentifierFile: bundle.machineIdentifier,
+                disks: [DiskSpec(image: bundle.rootDisk), DiskSpec(image: bundle.seed, readOnly: true)],
+                network: network,
+                display: display,
+                serialConsoleLog: bundle.serialLog
+            )
+        case .macOS:
+            VirtualMachineSpec(
+                id: id,
+                name: name,
+                cpuCount: cpuCount,
+                memorySize: memorySize,
+                boot: .macOS(
+                    MacOSBoot(hardwareModel: bundle.hardwareModel, auxiliaryStorage: bundle.auxiliaryStorage)),
+                machineIdentifierFile: bundle.machineIdentifier,
+                disks: [DiskSpec(image: bundle.rootDisk)],
+                network: network,
+                display: display
+            )
+        }
     }
 
     public func validate() throws {
@@ -76,7 +95,6 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         }
         guard version <= currentVersion else { throw MachineConfigurationError.newerVersion(version) }
         guard version >= 1 else { throw MachineConfigurationError.unreadable("version \(version)") }
-        // Migrations from older versions run here, oldest first.
         do {
             return try decoder.decode(MachineConfiguration.self, from: data)
         } catch {
@@ -102,20 +120,30 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
 public struct GuestAccount: Codable, Hashable, Sendable {
     public var user: String
     public var authorizedKeys: [String]
+    // macOS guests only; Linux guests always run SSH.
+    public var enablesRemoteLogin: Bool
 
-    public init(user: String, authorizedKeys: [String] = []) {
+    public init(user: String, authorizedKeys: [String] = [], enablesRemoteLogin: Bool = false) {
         self.user = user
         self.authorizedKeys = authorizedKeys
+        self.enablesRemoteLogin = enablesRemoteLogin
     }
+}
+
+public enum GuestOperatingSystem: String, Codable, Hashable, Sendable {
+    case linux
+    case macOS
 }
 
 public struct ImageSource: Codable, Hashable, Sendable {
     public var image: String
-    public var digest: String
+    public var digest: String?
+    public var build: String?
 
-    public init(image: String, digest: String) {
+    public init(image: String, digest: String? = nil, build: String? = nil) {
         self.image = image
         self.digest = digest
+        self.build = build
     }
 }
 
@@ -138,6 +166,8 @@ public struct MachineBundle: Hashable, Sendable {
     public var rootDisk: URL { url.appending(path: "disk.img") }
     public var seed: URL { url.appending(path: "cidata.iso") }
     public var serialLog: URL { url.appending(path: "serial.log") }
+    public var hardwareModel: URL { url.appending(path: "hardware-model.bin") }
+    public var auxiliaryStorage: URL { url.appending(path: "auxiliary-storage.bin") }
 }
 
 // Machine names are also guest host names, so they follow the rules for a DNS label (RFC 1123).

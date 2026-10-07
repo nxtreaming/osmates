@@ -1,17 +1,14 @@
 import Darwin
 import Foundation
 
-/// RAW disk images in the library.
 enum DiskImageFile {
-    /// Copies `source` to `destination` as an APFS clone when both are on one APFS volume.
     static func copy(_ source: URL, to destination: URL) throws {
         guard copyfile(source.path, destination.path, nil, copyfile_flags_t(COPYFILE_CLONE)) == 0 else {
             throw StorageError.diskCopyFailed(source.path, String(cString: strerror(errno)))
         }
     }
 
-    /// Replaces `file` with a copy of `source`: the copy is made under another name, then renamed over `file`, so
-    /// that `file` is never half replaced.
+    // The copy is renamed over `file`, so that `file` is never half replaced.
     static func replace(_ file: URL, withCopyOf source: URL) throws {
         let incoming = file.deletingLastPathComponent().appending(path: ".\(file.lastPathComponent).incoming")
         try? FileManager.default.removeItem(at: incoming)
@@ -23,13 +20,19 @@ enum DiskImageFile {
         }
     }
 
-    /// Copies `source` to `destination`, then grows the copy to `size` bytes. On one APFS volume the copy is a clone,
-    /// which is instant and shares every block with the source until one of them changes. The source in the image
-    /// cache is read-only; the copy is writable.
+    // An empty disk: a sparse file, which takes no room until the guest writes to it.
+    static func create(_ url: URL, size: UInt64) throws {
+        guard FileManager.default.createFile(atPath: url.path, contents: nil), truncate(url.path, off_t(size)) == 0
+        else {
+            throw StorageError.writeFailed(url.path, String(cString: strerror(errno)))
+        }
+    }
+
     static func clone(_ source: URL, to destination: URL, size: UInt64) throws {
         guard copyfile(source.path, destination.path, nil, copyfile_flags_t(COPYFILE_CLONE)) == 0 else {
             throw StorageError.diskCopyFailed(source.path, String(cString: strerror(errno)))
         }
+        // The source in the image cache is read-only.
         guard chmod(destination.path, 0o644) == 0 else {
             throw StorageError.diskCopyFailed(destination.path, String(cString: strerror(errno)))
         }

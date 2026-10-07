@@ -1,0 +1,56 @@
+# ADR-0017: macOS machines are installed from Apple's restore images and provisioned on first boot
+
+- Status: accepted
+- Date: 2026-10-07
+- Evidence: `IntegrationTests.MacOS` (opt-in), `MachineLibraryTests`, `VirtualMachineSupervisorTests`; spike S1 and
+  S4 for display, input and snapshots of macOS guests
+
+## Context
+
+Phase 2 adds macOS guests. Virtualization documents one way to make them, which Apple's sample "Installing macOS on
+a virtual machine" follows:
+
+1. `VZMacOSRestoreImage.latestSupported` names the newest restore image for the host, on Apple's network.
+   `VZMacOSRestoreImage.image(from:)` loads a local one. Both need the `com.apple.security.virtualization`
+   entitlement.
+2. The image's `mostFeaturefulSupportedConfiguration` gives the hardware model, which the auxiliary storage is
+   created for. Each machine has its own machine identifier and auxiliary storage. All three are kept: the guest
+   uses the auxiliary storage from the installation on every later boot.
+3. `VZMacOSInstaller` installs from a file URL into a machine on the machine's queue.
+4. On macOS 27 hosts and guests, `VZMacGuestProvisioningOptions` creates an account on the first boot after the
+   installation, logs it in, and can turn Remote Login on. macOS reads them on that boot only.
+
+Apple's license does not allow redistributing restore images, and Apple publishes no checksum for them.
+
+## Decision
+
+1. **Image.** `macos` names the newest restore image this Mac runs. `osmates vm create --ipsw` installs a given
+   file instead. The daemon downloads a network image over HTTPS from the URL Virtualization gives, into the image
+   cache (`macos-<build>/restore.ipsw`), and resumes a broken download. The installer checks the image.
+2. **Installation at creation.** Creating a macOS machine stages its bundle (configuration and an empty sparse
+   disk, 64 GiB by default), then starts a worker with the install spec: the macOS boot with the restore image set,
+   and no network. The worker writes the hardware model, creates the auxiliary storage and the machine identifier
+   in the bundle, runs `VZMacOSInstaller`, reports its progress as the starting state's detail, and stops. The
+   bundle joins the library only when the installation succeeds; otherwise it is deleted. The name stays reserved
+   meanwhile.
+3. **Bundle.** `config.json` records the operating system. A macOS bundle has `hardware-model.bin`,
+   `machine-identifier.bin`, `auxiliary-storage.bin` and `disk.img`, and no seed or serial log.
+4. **Devices.** `VZMacPlatformConfiguration` and `VZMacOSBootLoader`, a Mac graphics device at 80 pixels per inch
+   (1920 x 1200 by default), the Mac keyboard and trackpad, a virtio network device on NAT, the disk with host
+   caching and full synchronisation, entropy, and the socket device.
+5. **Provisioning.** With a password at creation, the first boot creates the account named after the host user,
+   which logs in automatically, with Remote Login when asked. The password stays in the user's keychain until the
+   machine reports running from that boot, then it is deleted. Without one, Setup Assistant runs in the machine's
+   window; OSMates does not automate it.
+6. **Snapshots.** A snapshot copies the auxiliary storage with the disk (ADR-0013).
+7. **No agent yet.** Guest requests to a macOS machine fail at once instead of waiting for an agent.
+
+## Consequences
+
+- `osmates vm create mac --image macos` gives a machine that boots to a logged-in desktop, which agents drive with
+  `screen_capture` and `input_actions`.
+- `vm create` for macOS takes as long as the download and the installation, about 7 minutes for the installation
+  on this Mac; the CLI prints the progress.
+- Virtualization runs at most two macOS machines at once.
+- A macOS guest agent, delivered as a signed app, is the next step; until then `vm exec` and the file
+  tools do not reach macOS guests.

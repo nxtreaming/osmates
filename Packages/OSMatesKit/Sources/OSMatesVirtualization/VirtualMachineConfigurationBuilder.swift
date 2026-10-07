@@ -11,19 +11,23 @@ struct VirtualMachineConfigurationBuilder {
         configuration.label = spec.name
         configuration.cpuCount = spec.cpuCount
         configuration.memorySize = spec.memorySize
-        configuration.platform = try makePlatform(identifiedBy: spec.machineIdentifierFile)
         configuration.entropyDevices = [VZVirtioEntropyDeviceConfiguration()]
 
         switch spec.boot {
         case .linuxKernel(let boot):
+            configuration.platform = try makePlatform(identifiedBy: spec.machineIdentifierFile)
             let bootLoader = VZLinuxBootLoader(kernelURL: boot.kernel)
             bootLoader.initialRamdiskURL = boot.initialRamdisk
             bootLoader.commandLine = boot.commandLine
             configuration.bootLoader = bootLoader
         case .uefi(let boot):
+            configuration.platform = try makePlatform(identifiedBy: spec.machineIdentifierFile)
             let bootLoader = VZEFIBootLoader()
             bootLoader.variableStore = try makeVariableStore(at: boot.variableStore)
             configuration.bootLoader = bootLoader
+        case .macOS(let boot):
+            configuration.platform = try makeMacPlatform(boot, identifiedBy: spec.machineIdentifierFile)
+            configuration.bootLoader = VZMacOSBootLoader()
         }
         configuration.storageDevices = try spec.disks.map(makeDisk)
 
@@ -37,7 +41,17 @@ struct VirtualMachineConfigurationBuilder {
             configuration.networkDevices = [device]
         }
 
-        if let display = spec.display {
+        if let display = spec.display, case .macOS = spec.boot {
+            let graphics = VZMacGraphicsDeviceConfiguration()
+            // 80 pixels per inch keeps one guest point to one pixel, so screenshots stay at the display's size.
+            graphics.displays = [
+                VZMacGraphicsDisplayConfiguration(
+                    widthInPixels: display.width, heightInPixels: display.height, pixelsPerInch: 80)
+            ]
+            configuration.graphicsDevices = [graphics]
+            configuration.keyboards = [VZMacKeyboardConfiguration()]
+            configuration.pointingDevices = [VZMacTrackpadConfiguration()]
+        } else if let display = spec.display {
             // A Linux guest drives a virtio-gpu display and USB input devices with in-kernel drivers.
             let graphics = VZVirtioGraphicsDeviceConfiguration()
             graphics.scanouts = [
@@ -61,6 +75,36 @@ struct VirtualMachineConfigurationBuilder {
             throw VirtualizationError.configurationRejected(error.localizedDescription)
         }
         return configuration
+    }
+
+    private func makeMacPlatform(_ boot: MacOSBoot, identifiedBy file: URL?) throws -> VZMacPlatformConfiguration {
+        let platform = VZMacPlatformConfiguration()
+        do {
+            guard let model = VZMacHardwareModel(dataRepresentation: try Data(contentsOf: boot.hardwareModel)) else {
+                throw VirtualizationError.macPlatformUnavailable("\(boot.hardwareModel.path) is not a hardware model")
+            }
+            guard model.isSupported else {
+                throw VirtualizationError.macPlatformUnavailable("this Mac cannot run the guest's hardware model")
+            }
+            platform.hardwareModel = model
+            platform.auxiliaryStorage = VZMacAuxiliaryStorage(url: boot.auxiliaryStorage)
+            if let file {
+                if FileManager.default.fileExists(atPath: file.path) {
+                    guard let identifier = VZMacMachineIdentifier(dataRepresentation: try Data(contentsOf: file)) else {
+                        throw VirtualizationError.machineIdentifierUnavailable(
+                            file.path, "the file is not an identifier")
+                    }
+                    platform.machineIdentifier = identifier
+                } else {
+                    try platform.machineIdentifier.dataRepresentation.write(to: file, options: .atomic)
+                }
+            }
+        } catch let error as VirtualizationError {
+            throw error
+        } catch {
+            throw VirtualizationError.macPlatformUnavailable(error.localizedDescription)
+        }
+        return platform
     }
 
     private func makePlatform(identifiedBy file: URL?) throws -> VZGenericPlatformConfiguration {

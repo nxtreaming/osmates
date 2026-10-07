@@ -1,17 +1,17 @@
+import Foundation
 import OSMatesDomain
 
 public enum ImageError: Error, Equatable, Sendable {
-    /// The vendor's checksum file could not be fetched, or does not list the image.
     case checksumUnavailable(String)
-    /// The vendor's signature on the checksum file is missing, not from a pinned key, or does not verify.
     case signatureInvalid(String)
     case downloadFailed(String)
     case digestMismatch(expected: FileDigest, actual: FileDigest)
     case invalidArchive(String)
     case truncatedArchive
-    /// The archive does not contain the disk image the catalog names.
     case memberMissing(String)
     case writeFailed(String, String)
+    case insecureSource(URL)
+    case unsupportedRestoreImage(String)
 }
 
 extension ImageError: CustomStringConvertible {
@@ -34,6 +34,10 @@ extension ImageError: CustomStringConvertible {
             "The image archive has no \(name)."
         case .writeFailed(let path, let reason):
             "\(path) could not be written: \(reason)"
+        case .insecureSource(let url):
+            "\(url.absoluteString) does not come over HTTPS."
+        case .unsupportedRestoreImage(let build):
+            "This Mac cannot run macOS \(build)."
         }
     }
 }

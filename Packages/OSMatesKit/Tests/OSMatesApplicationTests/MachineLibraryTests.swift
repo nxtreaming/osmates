@@ -8,10 +8,11 @@ import Testing
     let store = FakeMachineStore()
     let images = FakeImageProvider()
     let resolvers = FakeHostResolvers([IPv4Address("192.168.50.1")!])
+    let secrets = FakeSecretStore()
     let library: MachineLibrary
 
     init() {
-        library = .fake(store: store, images: images, resolvers: resolvers, defaultUser: "dat")
+        library = .fake(store: store, images: images, secrets: secrets, resolvers: resolvers, defaultUser: "dat")
     }
 
     func request(_ name: String = "dev", image: String = "debian-13", user: String? = nil) -> MachineRequest {
@@ -53,9 +54,80 @@ import Testing
         #expect(await store.rewrittenSeeds[machine.id] == [try #require(await store.seeds[machine.id])])
     }
 
-    @Test func leavesTheSeedOfAMachineWithoutAnAccount() async throws {
-        var machine = try await library.create(request())
-        machine.account = nil
+    // MARK: - macOS
+
+    func macOSRequest(password: String? = "secret", file: URL? = nil, memory: UInt64 = 8 << 30) -> MachineRequest {
+        MachineRequest(
+            name: "mac", image: RestoreImage.catalogID, cpuCount: 4, memorySize: memory, diskSize: 64 << 30,
+            restoreImageFile: file, password: password, enablesRemoteLogin: true)
+    }
+
+    @Test func stagesAMacOSMachineFromTheNewestRestoreImage() async throws {
+        let (machine, install) = try await library.stageMacOS(macOSRequest())
+
+        #expect(machine.operatingSystem == .macOS)
+        #expect(machine.display == DisplaySpec(width: 1920, height: 1200))
+        #expect(machine.source == ImageSource(image: "macos", build: "26A434"))
+        #expect(machine.account == GuestAccount(user: "dat", enablesRemoteLogin: true))
+        #expect(await store.staged[machine.id] == machine)
+        guard case .macOS(let boot) = install.boot else {
+            Issue.record("expected a macOS boot")
+            return
+        }
+        #expect(boot.restoreImage == URL(filePath: "/fake/Images/macos-26A434/restore.ipsw"))
+        #expect(install.network == nil)
+        #expect(secrets.keys == [machine.id.description])
+        // The name stays reserved until the installation ends.
+        await #expect(throws: ServiceError.machineExists("mac")) { try await library.stageMacOS(macOSRequest()) }
+
+        try await library.commitMacOS(machine)
+        #expect(try await library.machine(named: "mac") == machine)
+    }
+
+    @Test func usesAGivenRestoreImageFile() async throws {
+        let file = URL(filePath: "/Users/dat/Downloads/UniversalMac_27.0.1_26A434_Restore.ipsw")
+        let (_, install) = try await library.stageMacOS(macOSRequest(file: file))
+        guard case .macOS(let boot) = install.boot else {
+            Issue.record("expected a macOS boot")
+            return
+        }
+        #expect(boot.restoreImage == file)
+    }
+
+    @Test func refusesLessThanTheRestoreImageNeeds() async throws {
+        await #expect(throws: ServiceError.self) { try await library.stageMacOS(macOSRequest(memory: 2 << 30)) }
+        await #expect(throws: ServiceError.self) { try await library.stageMacOS(macOSRequest(password: "abc")) }
+        #expect(await store.staged.isEmpty)
+        #expect(secrets.keys.isEmpty)
+    }
+
+    @Test func provisionsTheFirstBootOnly() async throws {
+        let (machine, _) = try await library.stageMacOS(macOSRequest())
+        try await library.commitMacOS(machine)
+
+        let first = try await library.startSpec(for: machine)
+        await library.forgetProvisioning(of: machine.id)
+        let second = try await library.startSpec(for: machine)
+
+        #expect(
+            first.provisioning
+                == GuestProvisioning(fullName: "dat", user: "dat", password: "secret", enablesRemoteLogin: true))
+        #expect(second.provisioning == nil)
+    }
+
+    @Test func discardingAStagedMachineForgetsItsPassword() async throws {
+        let (machine, _) = try await library.stageMacOS(macOSRequest())
+
+        await library.discardMacOS(machine)
+
+        #expect(await store.staged.isEmpty)
+        #expect(secrets.keys.isEmpty)
+        _ = try await library.stageMacOS(macOSRequest())
+    }
+
+    @Test func macOSMachinesHaveNoSeed() async throws {
+        let (machine, _) = try await library.stageMacOS(macOSRequest())
+        try await library.commitMacOS(machine)
 
         try await library.refreshSeed(of: machine)
 

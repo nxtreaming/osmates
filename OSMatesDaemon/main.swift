@@ -30,6 +30,8 @@ let networks = VmnetNetworkProvider()
 let library = MachineLibrary(
     store: FileMachineStore(guestAgent: FileManager.default.fileExists(atPath: guestAgent.path) ? guestAgent : nil),
     images: ImageCache(),
+    restoreImages: RestoreImages(),
+    secrets: KeychainSecretStore(),
     resolvers: SystemResolvers(),
     defaultUser: GuestUserName.suggested(from: NSUserName()),
     hostBuild: ProcessInfo.processInfo.operatingSystemVersionString

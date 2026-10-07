@@ -55,7 +55,12 @@ OSMATES="$APP/Contents/Helpers/osmates"
 "$OSMATES" snapshot revert dev clean
 "$OSMATES" vm stop dev
 "$OSMATES" vm delete dev
+echo "$PASSWORD" | "$OSMATES" vm create mac --image macos --password-stdin   # installs the newest macOS
+"$OSMATES" vm start mac
 ```
+
+`vm create --image macos` downloads Apple's newest restore image for this Mac, or installs the one `--ipsw` names,
+and its first boot creates your account and logs in ([ADR-0017](docs/adr/0017-macos-machines.md)).
 
 `vm create` makes a Linux machine from a vendor cloud image (Debian 13, Ubuntu 26.04 or Fedora 44), configured by
 cloud-init: an account named after you, with sudo and the SSH keys you pass. The first machine from an image

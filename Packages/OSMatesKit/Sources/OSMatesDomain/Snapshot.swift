@@ -1,15 +1,11 @@
 import Foundation
 
-/// A snapshot of a library machine, kept in its bundle (ADR-0013): copies of its disk and EFI variable store, and
-/// of its memory when the machine was running and the snapshot asked for it.
 public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
     public var id: UUID
     public var name: String
     public var createdAt: Date
-    /// Whether the snapshot holds the machine's memory, so that reverting resumes the machine where it was.
     public var includesMemory: Bool
-    /// The macOS build that saved the memory. Restoring it on another build can fail; the disk can always be
-    /// reverted.
+    // Restoring memory saved on another macOS build can fail; the disk can always be reverted.
     public var hostBuild: String?
 
     public init(
@@ -29,7 +25,6 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
         }
     }
 
-    /// The `manifest.json` representation.
     public func encoded() throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -44,7 +39,6 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
-/// The files of one snapshot inside a machine bundle.
 public struct SnapshotFiles: Hashable, Sendable {
     public let url: URL
 
@@ -56,6 +50,7 @@ public struct SnapshotFiles: Hashable, Sendable {
     public var rootDisk: URL { url.appending(path: "disk.img") }
     public var variableStore: URL { url.appending(path: "nvram.bin") }
     public var savedState: URL { url.appending(path: "state.vzvmsave") }
+    public var auxiliaryStorage: URL { url.appending(path: "auxiliary-storage.bin") }
 }
 
 extension MachineBundle {
@@ -65,7 +60,6 @@ extension MachineBundle {
         SnapshotFiles(url: snapshots.appending(path: id.uuidString, directoryHint: .isDirectory))
     }
 
-    /// Where a snapshot is assembled before it is complete.
     public func stagedSnapshot(_ id: UUID) -> SnapshotFiles {
         SnapshotFiles(url: snapshots.appending(path: ".\(id.uuidString).creating", directoryHint: .isDirectory))
     }

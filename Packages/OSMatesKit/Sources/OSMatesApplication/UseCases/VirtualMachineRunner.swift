@@ -39,6 +39,10 @@ public actor VirtualMachineRunner {
 
     public func run(_ assignment: MachineAssignment) async {
         self.assignment = assignment
+        if case .macOS(let boot) = assignment.spec.boot, boot.restoreImage != nil {
+            await install(assignment.spec)
+            return
+        }
         do {
             let machine = try await engine.makeMachine(for: assignment.spec, sharedNetwork: assignment.sharedNetwork)
             self.machine = machine
@@ -104,6 +108,26 @@ public actor VirtualMachineRunner {
             try? await machine.stop()
         }
         await report(.stopped)
+    }
+
+    private var reportedProgress = -1
+
+    private func install(_ spec: VirtualMachineSpec) async {
+        do {
+            try await engine.installMacOS(for: spec) { fraction in
+                Task { await self.reportInstallation(fraction) }
+            }
+            await report(.stopped, detail: "macOS is installed.")
+        } catch {
+            await report(.failed, detail: String(describing: error))
+        }
+    }
+
+    private func reportInstallation(_ fraction: Double) async {
+        let percent = Int(fraction * 100)
+        guard percent > reportedProgress, state == .starting else { return }
+        reportedProgress = percent
+        await report(.starting, detail: "Installing macOS: \(percent)%")
     }
 
     private func report(_ state: VirtualMachineState, detail: String? = nil) async {

@@ -4,7 +4,8 @@ import OSMatesDomain
 import Synchronization
 
 public final class FakeEngine: VirtualMachineEngine {
-    private let state = Mutex<(machines: [FakeMachine], failure: (any Error)?)>(([], nil))
+    private let state = Mutex<(machines: [FakeMachine], installations: [VirtualMachineSpec], failure: (any Error)?)>(
+        ([], [], nil))
 
     public init() {}
 
@@ -14,6 +15,20 @@ public final class FakeEngine: VirtualMachineEngine {
 
     public func fail(with error: any Error) {
         state.withLock { $0.failure = error }
+    }
+
+    public var installations: [VirtualMachineSpec] {
+        state.withLock { $0.installations }
+    }
+
+    public func installMacOS(for spec: VirtualMachineSpec, progress: @escaping @Sendable (Double) -> Void) async throws
+    {
+        try state.withLock { state in
+            if let failure = state.failure { throw failure }
+            state.installations.append(spec)
+        }
+        progress(0.5)
+        progress(1)
     }
 
     public func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?) async throws

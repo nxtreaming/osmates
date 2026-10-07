@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import Synchronization
 
 public actor FakeMachineStore: MachineStore {
     public private(set) var configurations: [VirtualMachineID: MachineConfiguration] = [:]
@@ -44,8 +45,25 @@ public actor FakeMachineStore: MachineStore {
         MachineBundle(library: URL(filePath: "/fake/Machines", directoryHint: .isDirectory), id: id)
     }
 
+    public private(set) var staged: [VirtualMachineID: MachineConfiguration] = [:]
+
+    public func stage(_ configuration: MachineConfiguration) async throws -> MachineBundle {
+        if let failure { throw failure }
+        staged[configuration.id] = configuration
+        return MachineBundle(
+            url: URL(filePath: "/fake/Machines/.\(configuration.id).creating", directoryHint: .isDirectory))
+    }
+
+    public func commitStaged(_ id: VirtualMachineID) async throws {
+        configurations[id] = staged.removeValue(forKey: id)
+    }
+
+    public func discardStaged(_ id: VirtualMachineID) async {
+        staged[id] = nil
+    }
+
     public private(set) var snapshotRecords: [VirtualMachineID: [SnapshotRecord]] = [:]
-    public private(set) var staged: [VirtualMachineID: Set<UUID>] = [:]
+    public private(set) var stagedSnapshots: [VirtualMachineID: Set<UUID>] = [:]
     public private(set) var reverts: [(machine: VirtualMachineID, snapshot: UUID)] = []
 
     public func snapshots(of id: VirtualMachineID) async throws -> [SnapshotRecord] {
@@ -54,17 +72,17 @@ public actor FakeMachineStore: MachineStore {
 
     public func stageSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async throws {
         if let failure { throw failure }
-        staged[id, default: []].insert(snapshot)
+        stagedSnapshots[id, default: []].insert(snapshot)
     }
 
     public func commitSnapshot(_ record: SnapshotRecord, of id: VirtualMachineID) async throws {
         if let failure { throw failure }
-        staged[id]?.remove(record.id)
+        stagedSnapshots[id]?.remove(record.id)
         snapshotRecords[id, default: []].append(record)
     }
 
     public func discardStagedSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async {
-        staged[id]?.remove(snapshot)
+        stagedSnapshots[id]?.remove(snapshot)
     }
 
     public func deleteSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async throws {
@@ -98,6 +116,12 @@ public actor FakeImageProvider: ImageProvider {
         waiters = []
     }
 
+    public func restoreImage(_ image: RestoreImage) async throws -> URL {
+        requests.append(RestoreImage.catalogID)
+        if let failure { throw failure }
+        return image.url.isFileURL ? image.url : URL(filePath: "/fake/Images/macos-\(image.build)/restore.ipsw")
+    }
+
     public func baseImage(of image: GuestImage) async throws -> BaseImage {
         requests.append(image.id)
         if waiting {
@@ -122,13 +146,56 @@ public struct FakeHostResolvers: HostResolvers {
     }
 }
 
+public struct FakeRestoreImageCatalog: RestoreImageCatalog {
+    public static let latest = RestoreImage(
+        url: URL(string: "https://updates.cdn-apple.com/fake/Restore.ipsw") ?? URL(filePath: "/"),
+        build: "26A434", version: "27.0.1", minimumCPUCount: 2, minimumMemorySize: 4 << 30)
+
+    public init() {}
+
+    public func latest() async throws -> RestoreImage {
+        Self.latest
+    }
+
+    public func image(at file: URL) async throws -> RestoreImage {
+        var image = Self.latest
+        image.url = file
+        return image
+    }
+}
+
+public final class FakeSecretStore: SecretStore {
+    private let secrets = Mutex<[String: String]>([:])
+
+    public init() {}
+
+    public var keys: Set<String> {
+        secrets.withLock { Set($0.keys) }
+    }
+
+    public func store(_ secret: String, for key: String) throws {
+        secrets.withLock { $0[key] = secret }
+    }
+
+    public func secret(for key: String) throws -> String? {
+        secrets.withLock { $0[key] }
+    }
+
+    public func removeSecret(for key: String) throws {
+        _ = secrets.withLock { $0.removeValue(forKey: key) }
+    }
+}
+
 extension MachineLibrary {
     public static func fake(
         store: FakeMachineStore = FakeMachineStore(),
         images: FakeImageProvider = FakeImageProvider(),
+        secrets: FakeSecretStore = FakeSecretStore(),
         resolvers: FakeHostResolvers = FakeHostResolvers(),
         defaultUser: String = "dat"
     ) -> MachineLibrary {
-        MachineLibrary(store: store, images: images, resolvers: resolvers, defaultUser: defaultUser)
+        MachineLibrary(
+            store: store, images: images, restoreImages: FakeRestoreImageCatalog(), secrets: secrets,
+            resolvers: resolvers, defaultUser: defaultUser)
     }
 }

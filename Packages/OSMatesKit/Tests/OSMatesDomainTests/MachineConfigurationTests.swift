@@ -14,8 +14,40 @@ import Testing
             diskSize: diskSize,
             network: .nat(macAddress: mac),
             source: ImageSource(image: "debian-13", digest: "sha512:abc"),
+            account: GuestAccount(user: "dat"),
             createdAt: Date(timeIntervalSince1970: 1_791_400_000)
         )
+    }
+
+    @Test func runsMacOSFromItsHardwareModelAndAuxiliaryStorage() throws {
+        var machine = configuration()
+        machine.operatingSystem = .macOS
+        machine.display = DisplaySpec(width: 1920, height: 1200)
+        let bundle = MachineBundle(library: URL(filePath: "/Library/Machines"), id: machine.id)
+
+        let spec = machine.spec(in: bundle)
+
+        #expect(
+            spec.boot
+                == .macOS(
+                    MacOSBoot(
+                        hardwareModel: bundle.url.appending(path: "hardware-model.bin"),
+                        auxiliaryStorage: bundle.url.appending(path: "auxiliary-storage.bin"))))
+        #expect(spec.disks == [DiskSpec(image: bundle.rootDisk)])
+        #expect(spec.serialConsoleLog == nil)
+        try spec.validate()
+        machine.display = nil
+        #expect(throws: VirtualMachineSpecError.noDisplay) { try machine.spec(in: bundle).validate() }
+    }
+
+    @Test func provisioningFollowsTheFrameworksRules() {
+        #expect(throws: VirtualMachineSpecError.self) {
+            try GuestProvisioning(fullName: "Dat", user: "dat", password: "abc").validate()
+        }
+        #expect(throws: VirtualMachineSpecError.self) {
+            try GuestProvisioning(fullName: "Root", user: "root", password: "secret").validate()
+        }
+        #expect(throws: Never.self) { try GuestProvisioning(fullName: "Dat", user: "dat", password: "abcd").validate() }
     }
 
     @Test func roundTripsThroughItsFileFormat() throws {

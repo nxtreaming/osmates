@@ -1,26 +1,20 @@
 import Foundation
 
-/// Everything a worker needs to build and start one virtual machine.
 public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     public var id: VirtualMachineID
     public var name: String
     public var cpuCount: Int
-    /// Guest memory in bytes.
     public var memorySize: UInt64
     public var boot: BootMethod
-    /// The file that keeps the machine's platform identity. The engine creates it the first time and reuses it,
-    /// so that the guest sees the same machine on every start (ADR-0014). Without one, the identity is new each time.
+    // Created on the first start and reused, so the guest sees the same machine every time (ADR-0014).
     public var machineIdentifierFile: URL?
-    /// Disk images, attached in this order: the first is `/dev/vda` in a Linux guest.
     public var disks: [DiskSpec]
     public var network: NetworkAttachment?
-    /// The display, with a keyboard and a pointing device. Without one, the machine is reached only through its
-    /// network and serial console.
     public var display: DisplaySpec?
-    /// File that receives the guest's serial console output.
     public var serialConsoleLog: URL?
-    /// Memory saved by a snapshot. When it is set, the machine resumes from it instead of booting (ADR-0013).
     public var savedState: URL?
+    // Applies to the first boot of a macOS guest after its installation only.
+    public var provisioning: GuestProvisioning?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -33,7 +27,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         network: NetworkAttachment? = nil,
         display: DisplaySpec? = nil,
         serialConsoleLog: URL? = nil,
-        savedState: URL? = nil
+        savedState: URL? = nil,
+        provisioning: GuestProvisioning? = nil
     ) {
         self.id = id
         self.name = name
@@ -46,40 +41,25 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.display = display
         self.serialConsoleLog = serialConsoleLog
         self.savedState = savedState
+        self.provisioning = provisioning
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case id, name, cpuCount, memorySize, boot, machineIdentifierFile, disks, network, display, serialConsoleLog
-        case savedState
-    }
-
-    /// Decodes a spec; `disks` and `machineIdentifierFile` may be absent, as in specs written before they existed.
-    public init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decode(VirtualMachineID.self, forKey: .id)
-        name = try container.decode(String.self, forKey: .name)
-        cpuCount = try container.decode(Int.self, forKey: .cpuCount)
-        memorySize = try container.decode(UInt64.self, forKey: .memorySize)
-        boot = try container.decode(BootMethod.self, forKey: .boot)
-        machineIdentifierFile = try container.decodeIfPresent(URL.self, forKey: .machineIdentifierFile)
-        disks = try container.decodeIfPresent([DiskSpec].self, forKey: .disks) ?? []
-        network = try container.decodeIfPresent(NetworkAttachment.self, forKey: .network)
-        display = try container.decodeIfPresent(DisplaySpec.self, forKey: .display)
-        serialConsoleLog = try container.decodeIfPresent(URL.self, forKey: .serialConsoleLog)
-        savedState = try container.decodeIfPresent(URL.self, forKey: .savedState)
-    }
-
-    /// Checks what can be checked without the virtualization framework. The framework validates the
-    /// resulting configuration again against the host's limits.
     public func validate() throws {
         guard !name.trimmingCharacters(in: .whitespaces).isEmpty else { throw VirtualMachineSpecError.emptyName }
         guard cpuCount >= 1 else { throw VirtualMachineSpecError.invalidCPUCount(cpuCount) }
         guard memorySize >= Self.minimumMemorySize else {
             throw VirtualMachineSpecError.insufficientMemory(memorySize)
         }
-        if case .uefi = boot, disks.isEmpty {
-            throw VirtualMachineSpecError.noBootDisk
+        switch boot {
+        case .uefi, .macOS:
+            guard !disks.isEmpty else { throw VirtualMachineSpecError.noBootDisk }
+        case .linuxKernel:
+            break
         }
+        if case .macOS = boot, display == nil {
+            throw VirtualMachineSpecError.noDisplay
+        }
+        try provisioning?.validate()
         if case .vmnet(let network, _, _) = network {
             do {
                 try network.validate()
@@ -98,18 +78,17 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
 }
 
 public enum BootMethod: Hashable, Sendable {
-    /// Boots a Linux kernel image directly, without firmware.
     case linuxKernel(LinuxKernelBoot)
-    /// Boots UEFI firmware, which starts the operating system on the machine's disks.
     case uefi(UEFIBoot)
+    case macOS(MacOSBoot)
 }
 
-/// Encoded as an object with exactly one key naming the method, such as `{"linuxKernel": {...}}`. An unknown
-/// method is an error rather than being ignored.
+// One key names the method, such as {"uefi": {...}}; an unknown method is an error, not ignored.
 extension BootMethod: Codable {
     private struct MethodKey: CodingKey {
         static let linuxKernel = MethodKey(stringValue: "linuxKernel")
         static let uefi = MethodKey(stringValue: "uefi")
+        static let macOS = MethodKey(stringValue: "macOS")
 
         var stringValue: String
         var intValue: Int? { nil }
@@ -135,6 +114,8 @@ extension BootMethod: Codable {
             self = .linuxKernel(try container.decode(LinuxKernelBoot.self, forKey: key))
         case MethodKey.uefi.stringValue:
             self = .uefi(try container.decode(UEFIBoot.self, forKey: key))
+        case MethodKey.macOS.stringValue:
+            self = .macOS(try container.decode(MacOSBoot.self, forKey: key))
         default:
             throw DecodingError.dataCorruptedError(
                 forKey: key,
@@ -151,12 +132,13 @@ extension BootMethod: Codable {
             try container.encode(boot, forKey: .linuxKernel)
         case .uefi(let boot):
             try container.encode(boot, forKey: .uefi)
+        case .macOS(let boot):
+            try container.encode(boot, forKey: .macOS)
         }
     }
 }
 
 public struct LinuxKernelBoot: Codable, Hashable, Sendable {
-    /// An uncompressed ARM64 Linux kernel image.
     public var kernel: URL
     public var initialRamdisk: URL?
     public var commandLine: String
@@ -169,7 +151,6 @@ public struct LinuxKernelBoot: Codable, Hashable, Sendable {
 }
 
 public struct UEFIBoot: Codable, Hashable, Sendable {
-    /// The firmware's variable store, which keeps its boot entries. The engine creates it the first time.
     public var variableStore: URL
 
     public init(variableStore: URL) {
@@ -177,9 +158,44 @@ public struct UEFIBoot: Codable, Hashable, Sendable {
     }
 }
 
-/// A disk image attached as a virtio block device.
+public struct MacOSBoot: Codable, Hashable, Sendable {
+    public var hardwareModel: URL
+    public var auxiliaryStorage: URL
+    // Set only to install macOS: the worker installs from it into an empty machine and then stops.
+    public var restoreImage: URL?
+
+    public init(hardwareModel: URL, auxiliaryStorage: URL, restoreImage: URL? = nil) {
+        self.hardwareModel = hardwareModel
+        self.auxiliaryStorage = auxiliaryStorage
+        self.restoreImage = restoreImage
+    }
+}
+
+// The account a macOS guest creates on its first boot, which then logs in automatically.
+public struct GuestProvisioning: Codable, Hashable, Sendable {
+    public var fullName: String
+    public var user: String
+    public var password: String
+    public var enablesRemoteLogin: Bool
+
+    public init(fullName: String, user: String, password: String, enablesRemoteLogin: Bool = false) {
+        self.fullName = fullName
+        self.user = user
+        self.password = password
+        self.enablesRemoteLogin = enablesRemoteLogin
+    }
+
+    // Virtualization refuses passwords shorter than 4 characters and the user root.
+    public func validate() throws {
+        guard password.count >= 4 else {
+            throw VirtualMachineSpecError.invalidProvisioning("the password is too short")
+        }
+        guard user != "root" else { throw VirtualMachineSpecError.invalidProvisioning("the user cannot be root") }
+        try GuestUserName.validate(user)
+    }
+}
+
 public struct DiskSpec: Codable, Hashable, Sendable {
-    /// A RAW or ASIF disk image.
     public var image: URL
     public var readOnly: Bool
 
@@ -190,9 +206,7 @@ public struct DiskSpec: Codable, Hashable, Sendable {
 }
 
 public enum NetworkAttachment: Codable, Hashable, Sendable {
-    /// The framework's built-in NAT; the VM cannot be reached from the host by a stable address.
     case nat(macAddress: MACAddress)
-    /// A vmnet network described by `network`, owned by the process `ownership` names.
     case vmnet(network: NetworkSpec, ownership: NetworkOwnership, macAddress: MACAddress)
 
     public var macAddress: MACAddress {
@@ -203,11 +217,8 @@ public enum NetworkAttachment: Codable, Hashable, Sendable {
     }
 }
 
-/// Which process creates and keeps a vmnet network alive.
 public enum NetworkOwnership: String, Codable, Sendable {
-    /// `osmatesd` owns the network, so several VMs share it and it outlives any one of them.
     case daemon
-    /// The VM's own worker owns the network; it ends with the VM.
     case worker
 }
 
@@ -218,6 +229,8 @@ public enum VirtualMachineSpecError: Error, Equatable, Sendable {
     case invalidNetwork(NetworkSpecError)
     case invalidDisplay(DisplayError)
     case noBootDisk
+    case noDisplay
+    case invalidProvisioning(String)
 }
 
 extension VirtualMachineSpecError: CustomStringConvertible {
@@ -234,7 +247,11 @@ extension VirtualMachineSpecError: CustomStringConvertible {
         case .invalidDisplay(let error):
             error.description
         case .noBootDisk:
-            "A machine that boots with UEFI needs a disk to boot from."
+            "A machine that boots from a disk needs one."
+        case .noDisplay:
+            "A macOS machine needs a display."
+        case .invalidProvisioning(let reason):
+            "The guest account cannot be provisioned: \(reason)."
         }
     }
 }

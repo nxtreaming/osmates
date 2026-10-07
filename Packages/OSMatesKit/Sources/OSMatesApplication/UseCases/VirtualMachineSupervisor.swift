@@ -47,6 +47,9 @@ public actor VirtualMachineSupervisor {
 
     // Waits while the machine starts, as it does right after a start or a revert.
     private func startedMachine(_ id: VirtualMachineID) async throws -> any MachineControl {
+        if case .macOS = records[id]?.spec.boot {
+            throw ServiceError.guestAgentUnavailable("macOS guests have no guest agent yet.")
+        }
         let deadline = ContinuousClock.now + Self.startTimeout
         while records[id]?.status.state == .starting, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(100))
@@ -177,13 +180,35 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     public func createMachine(_ request: MachineRequest) async throws -> MachineConfiguration {
-        try await library.create(request)
+        guard request.image == RestoreImage.catalogID else { return try await library.create(request) }
+        let (machine, install) = try await library.stageMacOS(request)
+        do {
+            // A worker installs macOS into the staged bundle and stops; the bundle joins the library afterwards.
+            _ = try await start(install)
+            let finished = await waitUntilFinal(machine.id, timeout: Self.installTimeout)
+            let status = records[machine.id]?.status
+            if !finished, let worker = status?.workerProcessIdentifier {
+                await launcher.terminate(worker)
+            }
+            records[machine.id] = nil
+            guard finished, status?.state == .stopped else {
+                throw ServiceError.launchFailed(status?.detail ?? "macOS was not installed in time.")
+            }
+            try await library.commitMacOS(machine)
+        } catch {
+            records[machine.id] = nil
+            await library.discardMacOS(machine)
+            throw error
+        }
+        return machine
     }
+
+    static let installTimeout = Duration.seconds(2 * 60 * 60)
 
     public func startMachine(named name: String) async throws -> VirtualMachineStatus {
         let machine = try await library.machine(named: name)
         try await refreshSeed(of: machine)
-        return try await start(library.spec(for: machine))
+        return try await start(library.startSpec(for: machine))
     }
 
     private func refreshSeed(of machine: MachineConfiguration) async throws {
@@ -339,10 +364,14 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
     }
 
     public func report(_ state: VirtualMachineState, detail: String?, for id: VirtualMachineID) async throws {
-        guard records[id] != nil else { throw ServiceError.unknownMachine(id) }
+        guard let record = records[id] else { throw ServiceError.unknownMachine(id) }
         update(id) { status in
             status.state = state
             status.detail = detail
+        }
+        if state == .running, record.spec.provisioning != nil {
+            records[id]?.spec.provisioning = nil
+            await library.forgetProvisioning(of: id)
         }
     }
 }

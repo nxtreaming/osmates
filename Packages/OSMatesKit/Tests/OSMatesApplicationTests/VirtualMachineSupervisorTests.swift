@@ -9,10 +9,11 @@ import Testing
     let launcher = FakeWorkerLauncher()
     let control = FakeMachineControl()
     let store = FakeMachineStore()
+    let secrets = FakeSecretStore()
     let library: MachineLibrary
 
     init() {
-        library = .fake(store: store)
+        library = .fake(store: store, secrets: secrets)
     }
 
     func makeSupervisor() -> VirtualMachineSupervisor {
@@ -418,7 +419,7 @@ extension VirtualMachineSupervisorTests {
 
         #expect(snapshot.name == "clean" && !snapshot.includesMemory)
         #expect(try await supervisor.snapshots(of: "dev") == [snapshot])
-        #expect(await store.staged[machine.id]?.isEmpty ?? true)
+        #expect(await store.stagedSnapshots[machine.id]?.isEmpty ?? true)
         #expect(control.snapshots.isEmpty)
     }
 
@@ -512,5 +513,68 @@ extension VirtualMachineSupervisorTests {
         try await supervisor.writeFile("/empty", in: spec.id) { nil }
 
         #expect(control.guest[file: "/empty"] == Data())
+    }
+}
+
+extension VirtualMachineSupervisorTests {
+    func launchedWorker() async throws -> VirtualMachineID {
+        for _ in 0..<200 where launcher.launched.isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        return try #require(launcher.launched.last)
+    }
+
+    func installMacOS(in supervisor: VirtualMachineSupervisor) async throws -> MachineConfiguration {
+        let request = MachineRequest(
+            name: "mac", image: RestoreImage.catalogID, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
+            password: "secret")
+        let creation = Task { try await supervisor.createMachine(request) }
+        let id = try await launchedWorker()
+        let assignment = try await supervisor.checkIn(id, worker: 9, control: control)
+        guard case .macOS(let boot) = assignment.spec.boot else { throw TestFailure() }
+        #expect(boot.restoreImage != nil)
+        try await supervisor.report(.starting, detail: "Installing macOS: 50%", for: id)
+        #expect(try await supervisor.virtualMachines().first?.detail == "Installing macOS: 50%")
+        try await supervisor.report(.stopped, detail: "macOS is installed.", for: id)
+        return try await creation.value
+    }
+
+    @Test func installsAMacOSMachineBeforeItJoinsTheLibrary() async throws {
+        let supervisor = makeSupervisor()
+
+        let machine = try await installMacOS(in: supervisor)
+
+        #expect(await store.configurations[machine.id] == machine)
+        #expect(await store.staged.isEmpty)
+        #expect(try await supervisor.virtualMachines().map(\.state) == [.stopped])
+    }
+
+    @Test func discardsAMacOSMachineThatFailsToInstall() async throws {
+        let supervisor = makeSupervisor()
+        let request = MachineRequest(
+            name: "mac", image: RestoreImage.catalogID, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
+            password: "secret")
+        let creation = Task { try await supervisor.createMachine(request) }
+        let id = try await launchedWorker()
+        _ = try await supervisor.checkIn(id, worker: 9, control: control)
+        try await supervisor.report(.failed, detail: "The installer failed.", for: id)
+
+        await #expect(throws: ServiceError.launchFailed("The installer failed.")) { try await creation.value }
+        #expect(await store.staged.isEmpty)
+        #expect(secrets.keys.isEmpty)
+        #expect(try await supervisor.virtualMachines().isEmpty)
+    }
+
+    @Test func provisionsAMacOSMachineOnItsFirstBootOnly() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await installMacOS(in: supervisor)
+
+        _ = try await supervisor.startMachine(named: "mac")
+        let assignment = try await supervisor.checkIn(machine.id, worker: 10, control: control)
+        try await supervisor.report(.running, detail: nil, for: machine.id)
+
+        #expect(assignment.spec.provisioning?.password == "secret")
+        #expect(secrets.keys.isEmpty)
+        await #expect(throws: ServiceError.self) { try await supervisor.run(GuestCommand(["true"]), in: machine.id) }
     }
 }

@@ -213,15 +213,23 @@ extension IntegrationEnvironment {
     }
 
     @discardableResult
-    static func run(_ executable: URL, _ arguments: [String]) throws -> String {
+    static func run(_ executable: URL, _ arguments: [String], input: String? = nil) throws -> String {
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments
         let output = Pipe()
         let errors = Pipe()
+        let standardInput = Pipe()
         process.standardOutput = output
         process.standardError = errors
+        if input != nil {
+            process.standardInput = standardInput
+        }
         try process.run()
+        if let input {
+            standardInput.fileHandleForWriting.write(Data(input.utf8))
+            try standardInput.fileHandleForWriting.close()
+        }
         let data = output.fileHandleForReading.readDataToEndOfFile()
         let errorData = errors.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()

@@ -3,6 +3,9 @@ import OSMatesDomain
 
 public protocol VirtualMachineEngine: Sendable {
     func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?) async throws -> any RunningMachine
+    // Installs macOS from the spec's restore image into its empty disk and auxiliary storage. `progress` receives the
+    // fraction done.
+    func installMacOS(for spec: VirtualMachineSpec, progress: @escaping @Sendable (Double) -> Void) async throws
 }
 
 // A machine lives until the process that built it exits.
