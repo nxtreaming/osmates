@@ -246,6 +246,27 @@ import Testing
         #expect(nextEvent()?.status == 1 << 24)
     }
 
+    // Windows chains an Event Data TRB to the Data Stage and another to the Status Stage.
+    @Test func runsAControlTransferWithEventDataTRBs() throws {
+        start()
+        _ = try addressKeyboard()
+        let packet: UInt64 = 0x80 | 0x06 << 8 | 0x0100 << 16 | 64 << 48
+        enqueue(controlRing, packet, status: 8, control: 2 << 10 | 1 << 6 | 3 << 16)
+        enqueue(controlRing, Self.buffer, status: 64, control: 3 << 10 | 1 << 16 | 1 << 4)
+        enqueue(controlRing, 0xAAAA, control: 7 << 10 | 1 << 5)
+        enqueue(controlRing, 0, control: 4 << 10 | 1 << 4)
+        enqueue(controlRing, 0xBBBB, control: 7 << 10 | 1 << 5)
+        set(0x2000 + 4, 1)
+
+        let data = try #require(nextEvent())
+        #expect(data.parameter == 0xAAAA)
+        #expect(data.control & 1 << 2 != 0, "an Event Data event")
+        #expect(data.status == 13 << 24 | 18, "a short packet of 18 bytes")
+        let status = try #require(nextEvent())
+        #expect(status.parameter == 0xBBBB)
+        #expect(status.status == 1 << 24)
+    }
+
     @Test func stallsAnUnknownRequestAndRecoversTheEndpoint() throws {
         start()
         let slot = try addressKeyboard()

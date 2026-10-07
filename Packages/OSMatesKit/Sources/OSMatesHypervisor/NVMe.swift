@@ -23,6 +23,8 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
         var adminCompletion: UInt64 = 0
         var interruptMask: UInt32 = 0
         var writeCache = true
+        // Asynchronous Event Requests, which complete only when an event happens, and none ever does.
+        var eventRequests: [UInt16] = []
         var submission: [Int: Queue] = [:]
         var completion: [Int: Queue] = [:]
     }
@@ -133,6 +135,7 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
         } else if disabling {
             state.submission = [:]
             state.completion = [:]
+            state.eventRequests = []
             state.status = 0
         }
         if value >> 14 & 0b11 != 0 {
@@ -156,7 +159,7 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
             let words = command.withUnsafeBytes { bytes in
                 (0..<16).map { UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: $0 * 4, as: UInt32.self)) }
             }
-            let (status, result) = queueID == 0 ? administer(words) : execute(words)
+            guard let (status, result) = queueID == 0 ? administer(words) : execute(words) else { continue }
             complete(
                 queue: queue.completionQueue, submission: queueID, head: queue.head, id: UInt16(words[0] >> 16),
                 status: status, result: result)
@@ -190,8 +193,13 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
     private static let invalidField: UInt16 = 0x02
     private static let dataTransferError: UInt16 = 0x04
     private static let invalidQueue: UInt16 = 0x101
+    private static let eventRequestLimitExceeded: UInt16 = 0x105
+    private static let invalidLogPage: UInt16 = 0x109
+    // AERL in the controller's identity, plus one.
+    private static let eventRequestLimit = 4
 
-    private func administer(_ words: [UInt32]) -> (UInt16, UInt32) {
+    // The status and result of an admin command, or nil while it stays outstanding.
+    private func administer(_ words: [UInt32]) -> (UInt16, UInt32)? {
         let prp1 = UInt64(words[6]) | UInt64(words[7]) << 32
         let prp2 = UInt64(words[8]) | UInt64(words[9]) << 32
         switch words[0] & 0xFF {
@@ -229,18 +237,26 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
             default: return (Self.success, 0)
             }
         case 0x02:
-            let length = (Int(words[10] >> 16 & 0xFFF) + 1) * 4
-            return transfer(Data(count: length), toGuest: true, prp1: prp1, prp2: prp2)
+            guard let page = logPage(UInt8(words[10] & 0xFF)) else { return (Self.invalidLogPage, 0) }
+            let length = ((Int(words[11] & 0xFFFF) << 16 | Int(words[10] >> 16)) + 1) * 4
+            let offset = Int(UInt64(words[12]) | UInt64(words[13]) << 32)
+            guard offset % 4 == 0, offset <= page.count else { return (Self.invalidField, 0) }
+            var data = page.dropFirst(offset).prefix(length)
+            data.append(Data(count: length - data.count))
+            return transfer(Data(data), toGuest: true, prp1: prp1, prp2: prp2)
                 ? (Self.success, 0) : (Self.dataTransferError, 0)
         case 0x0C:
-            // Asynchronous events never happen; the request stays outstanding.
-            return (Self.success, 0)
+            guard state.eventRequests.count < Self.eventRequestLimit else {
+                return (Self.eventRequestLimitExceeded, 0)
+            }
+            state.eventRequests.append(UInt16(words[0] >> 16))
+            return nil
         default:
             return (Self.invalidOpcode, 0)
         }
     }
 
-    private func execute(_ words: [UInt32]) -> (UInt16, UInt32) {
+    private func execute(_ words: [UInt32]) -> (UInt16, UInt32)? {
         let prp1 = UInt64(words[6]) | UInt64(words[7]) << 32
         let prp2 = UInt64(words[8]) | UInt64(words[9]) << 32
         let start = UInt64(words[10]) | UInt64(words[11]) << 32
@@ -324,6 +340,20 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
         return data
     }
 
+    // The log pages every controller has (5.14.1): no errors, a healthy device, and one firmware slot.
+    private func logPage(_ identifier: UInt8) -> Data? {
+        switch identifier {
+        case 0x01: return Data(count: 64)
+        case 0x02: return Data(count: 512)
+        case 0x03:
+            var page = Data(count: 512)
+            page[0] = 1
+            page.replaceSubrange(8..<16, with: Array("1.0     ".utf8))
+            return page
+        default: return nil
+        }
+    }
+
     private func identify(_ structure: UInt32, namespace: UInt32) -> Data? {
         var data = Data(count: 4096)
         func put(_ text: String, at offset: Int, length: Int) {
@@ -352,6 +382,8 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
             // 2^5 pages, 128 KiB, a transfer at most.
             data[77] = 5
             put(UInt32(0x0001_0400), at: 80)
+            // AERL: four Asynchronous Event Requests outstanding at most.
+            data[259] = UInt8(Self.eventRequestLimit - 1)
             data[512] = 0x66
             data[513] = 0x44
             put(UInt32(1), at: 516)

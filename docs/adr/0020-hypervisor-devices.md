@@ -33,7 +33,8 @@ EDK2's ArmVirtQemu firmware and Windows already have drivers for QEMU's virt dev
    the device tree and the MADT describe the frame, and the pin stays quiet while MSI-X is on.
 4. **NVMe.** One controller and one namespace per disk: 512-byte blocks, admin and I/O queues, PRP lists, flush
    through a volatile write cache that Set Features can turn off, and an MSI-X vector for each completion queue, or
-   the pin with INTMS and INTMC.
+   the pin with INTMS and INTMC. Asynchronous Event Requests stay outstanding, as no event ever happens, and Get Log
+   Page answers the pages every controller has.
    The namespace's UUID is a version 5 UUID of the machine's identifier and the disk's index, so it stays the same
    from boot to boot; Linux skips a namespace without identification descriptors. The subsystem NQN is the one NVMe
    defines for controllers without their own.

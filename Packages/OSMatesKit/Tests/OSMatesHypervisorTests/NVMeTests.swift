@@ -134,6 +134,20 @@ import Testing
         #expect(!signals.line.withLock { $0 }, "the pin stays quiet")
     }
 
+    @Test func keepsAsynchronousEventRequestsOutstanding() {
+        enable()
+        for slot in 0..<4 {
+            place(command(0x0C, id: UInt32(slot)), slot: slot)
+        }
+        register(0x1000, 4)
+        #expect(completionWord(entry: 0) == 0, "no event, so no completion")
+        // A fifth request is one more than AERL allows.
+        #expect(submit(command(0x0C, id: 4), slot: 4, completion: 0) == 0x105)
+        // Log page 0 does not exist; 2, the health log, does.
+        #expect(submit(command(0x02, id: 5, prp1: Self.buffer, [0x7F << 16]), slot: 5, completion: 1) == 0x109)
+        #expect(submit(command(0x02, id: 6, prp1: Self.buffer, [0x7F << 16 | 2]), slot: 6, completion: 2) == 0)
+    }
+
     @Test func hardwiresTheBARsItLacksToZero() {
         controller.writeConfiguration(0xFFFF_FFFF, at: 0x18, width: 4)
         #expect(controller.readConfiguration(at: 0x18, width: 4) == 0)

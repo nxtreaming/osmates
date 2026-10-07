@@ -180,9 +180,14 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
         // Software writes registers as Dwords (5.1), and 64-bit registers as two of them or as one Qword.
         guard offset & 3 == 0, width >= 4 else { return }
         registers.withLock {
-            write32(UInt32(truncatingIfNeeded: value), at: offset)
-            if width == 8 {
-                write32(UInt32(truncatingIfNeeded: value >> 32), at: offset + 4)
+            // A Qword write of CRCR acts at once: its stop or abort must not let its upper half move the pointer.
+            if width == 8, offset == Self.operational + 0x18 {
+                writeCommandRing(value)
+            } else {
+                write32(UInt32(truncatingIfNeeded: value), at: offset)
+                if width == 8 {
+                    write32(UInt32(truncatingIfNeeded: value >> 32), at: offset + 4)
+                }
             }
             updateInterrupt()
         }
@@ -239,7 +244,8 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
         case Self.operational + 0x00: writeCommand(value)
         case Self.operational + 0x04: state.status &= ~(value & Status.writeOneToClear)
         case Self.operational + 0x14: state.notification = value & 0xFFFF
-        case Self.operational + 0x18: writeCommandRing(low: value)
+        case Self.operational + 0x18:
+            writeCommandRing(state.commandRing.dequeue & ~0xFFFF_FFFF | UInt64(value))
         case Self.operational + 0x1C:
             if !state.commandRingRunning {
                 state.commandRing.dequeue = state.commandRing.dequeue & 0xFFFF_FFFF | UInt64(value) << 32
@@ -292,16 +298,17 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
         }
     }
 
-    private func writeCommandRing(low value: UInt32) {
+    // While the ring runs, only Command Stop and Command Abort count (5.4.5).
+    private func writeCommandRing(_ value: UInt64) {
         if state.commandRingRunning {
-            // Command Stop or Command Abort (4.6.1.2): commands complete as they are rung, so none is in progress.
+            // Commands complete as they are rung, so none is in progress to abort (4.6.1.2).
             if value & 0b110 != 0 {
                 state.commandRingRunning = false
                 post(.event(.commandCompletion, parameter: state.commandRing.dequeue, code: .commandRingStopped))
             }
             return
         }
-        state.commandRing.dequeue = state.commandRing.dequeue & ~0xFFFF_FFFF | UInt64(value & ~0x3F)
+        state.commandRing.dequeue = value & ~0x3F
         state.commandRing.cycle = value & 1 != 0
     }
 
@@ -723,6 +730,7 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
         var ring = ring
         var trbs: [(UInt64, TRB)] = []
         var links = 0
+        var statusStage = false
         while let trb = memory.trb(at: ring.dequeue), trb.cycle == ring.cycle {
             if trb.kind == .link {
                 links += 1
@@ -733,7 +741,9 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
             }
             trbs.append((ring.dequeue, trb))
             ring.dequeue += 16
-            let inControl = control && trbs[0].1.kind == .setup && trb.kind != .status
+            statusStage = statusStage || trb.kind == .status
+            // A Status Stage may chain an Event Data TRB, which then ends the TD.
+            let inControl = control && trbs[0].1.kind == .setup && !statusStage
             if !trb.chain && !inControl {
                 return (trbs, ring)
             }
