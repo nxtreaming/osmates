@@ -41,17 +41,19 @@ Spike S6 found that EDK2 releases after 2024.08 hang in `wfi` under QEMU's Hyper
    - the `InRelease` file, verified with Debian's archive keys pinned by fingerprint, through the signing subkeys
      they bind;
    - the SHA-256 it lists for `Packages.xz`, and the one `Packages.xz` lists for the package;
-   - the package's `data.tar.xz`, which gives `AAVMF_CODE.no-secboot.fd` and the variable store template.
+   - the package's `data.tar.xz`, which gives `AAVMF_CODE.no-secboot.fd` and the variable store template, or the
+     Secure Boot build and its variable store with Microsoft's keys ([ADR-0022](0022-hypervisor-tpm.md)).
 
-   The image cache keeps them as `qemu-efi-aarch64-<version>/`.
+   The image cache keeps each as `<variant>-<version>/`, such as `edk2-2025.02-8+deb13u1/`.
 
 ## Consequences
 
 - EDK2 2025.02 boots to the UEFI shell in a few seconds, and an idle machine uses almost no CPU. The `wfi` hang
   from spike S6 does not happen on this engine.
-- [ADR-0020](0020-hypervisor-devices.md) adds a display, disks and USB input, and
-  [ADR-0021](0021-hypervisor-acpi.md) ACPI tables. The engine has no network, TPM, snapshots or reset yet, and the
-  guest cannot type on its serial console. Phase W1 adds them in this order: a TPM 2.0 with libtpms, Secure Boot
-  variables with Microsoft's 2011 and 2023 keys, virtio-net, then installing Windows.
+- [ADR-0020](0020-hypervisor-devices.md) adds a display, disks and USB input,
+  [ADR-0021](0021-hypervisor-acpi.md) ACPI tables, and [ADR-0022](0022-hypervisor-tpm.md) a TPM 2.0 and Secure
+  Boot with Microsoft's 2011 keys. The engine has no network, snapshots or reset yet, and the guest cannot type on
+  its serial console. Phase W1 adds them in this order: Microsoft's 2023 keys, virtio-net, installation media, then
+  installing Windows.
 - `requestStop` stops the machine at once, because it has no power button yet.
 - Only spec files reach the engine for now: no library machine uses it until Windows can be installed.

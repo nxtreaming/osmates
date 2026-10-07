@@ -80,7 +80,7 @@ public actor ImageCache: ImageProvider {
             throw ImageError.memberMissing(firmware.package)
         }
 
-        let entry = directory.appending(path: "\(firmware.package)-\(package.version)", directoryHint: .isDirectory)
+        let entry = directory.appending(path: "\(firmware.id)-\(package.version)", directoryHint: .isDirectory)
         let cached = UEFIFirmware(
             code: entry.appending(path: Self.firmwareCodeName),
             variables: entry.appending(path: Self.firmwareVariablesName),
@@ -108,7 +108,7 @@ public actor ImageCache: ImageProvider {
                     [.posixPermissions: 0o444], ofItemAtPath: staging.appending(path: name).path)
             }
             let record = CacheRecord(
-                image: firmware.package, url: firmware.mirror.appending(path: package.filename),
+                image: firmware.id, url: firmware.mirror.appending(path: package.filename),
                 digest: package.digest, downloadedAt: .now)
             try JSONEncoder().encode(record).write(to: staging.appending(path: Self.recordName))
             try FileManager.default.moveItem(at: staging, to: entry)
@@ -125,15 +125,19 @@ public actor ImageCache: ImageProvider {
     private func cachedFirmware(_ firmware: FirmwarePackage) -> [UEFIFirmware] {
         let entries =
             (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
-        return entries.filter { $0.lastPathComponent.hasPrefix(firmware.package + "-") }
-            .filter { FileManager.default.fileExists(atPath: $0.appending(path: Self.firmwareVariablesName).path) }
-            .sorted { $0.lastPathComponent > $1.lastPathComponent }
-            .map {
-                UEFIFirmware(
-                    code: $0.appending(path: Self.firmwareCodeName),
-                    variables: $0.appending(path: Self.firmwareVariablesName),
-                    version: String($0.lastPathComponent.dropFirst(firmware.package.count + 1)))
-            }
+        // Debian versions start with a digit, which tells "edk2-2025..." from "edk2-secure-boot-2025...".
+        return entries.filter {
+            $0.lastPathComponent.hasPrefix(firmware.id + "-")
+                && $0.lastPathComponent.dropFirst(firmware.id.count + 1).first?.isNumber == true
+        }
+        .filter { FileManager.default.fileExists(atPath: $0.appending(path: Self.firmwareVariablesName).path) }
+        .sorted { $0.lastPathComponent > $1.lastPathComponent }
+        .map {
+            UEFIFirmware(
+                code: $0.appending(path: Self.firmwareCodeName),
+                variables: $0.appending(path: Self.firmwareVariablesName),
+                version: String($0.lastPathComponent.dropFirst(firmware.id.count + 1)))
+        }
     }
 
     private static func decompressedText(_ xz: URL) throws -> String {

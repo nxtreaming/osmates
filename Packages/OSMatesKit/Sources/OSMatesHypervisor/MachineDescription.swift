@@ -3,6 +3,7 @@ struct MachineDescription {
     let cpuCount: Int
     let memorySize: UInt64
     let interruptController: InterruptController
+    let hasTPM: Bool
 
     private static let gicHandle: UInt32 = 1
     private static let clockHandle: UInt32 = 2
@@ -112,6 +113,12 @@ struct MachineDescription {
                     ]
                 }
             })
+
+        if hasTPM {
+            let tpm = root.child("tpm@c000000")
+            tpm.set("compatible", string: "tcg,tpm-tis-mmio")
+            tpm.set("reg", regions: [(MemoryMap.tpm, MemoryMap.tpmSize)])
+        }
 
         let flash = root.child("flash@0")
         flash.set("compatible", string: "cfi-flash")

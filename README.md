@@ -12,6 +12,7 @@ organised and [`docs/adr`](docs/adr) for the decisions behind it.
 - Xcode 27.1 or later (Swift 6.4)
 - [rustup](https://rustup.rs), for the guest agent; the build installs the Rust toolchain that
   `osmates-agent/rust-toolchain.toml` pins
+- autoconf, automake and libtool (`brew install autoconf automake libtool`), to build libtpms
 
 Signing uses the development team in `Configs/Shared.xcconfig`.
 
@@ -22,6 +23,7 @@ make build          # builds and signs .build/xcode/Build/Products/Debug/OSMates
 make test           # unit tests of the shared modules and the guest agent
 make integration    # end-to-end tests with real VMs (builds the app and the Linux test guest first)
 make agent          # builds only the guest agents, into .build/agent
+make libtpms        # builds libtpms and OpenSSL's libcrypto for the TPM; build and test do it first
 make format         # formats the Swift sources with swift-format and the Rust sources with cargo fmt
 make lint           # checks formatting, and the guest agent with clippy
 make check          # lint and unit tests

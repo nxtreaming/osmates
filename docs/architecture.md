@@ -96,7 +96,7 @@ Source dependencies point inward only.
        │              │                  │                 │
        ▼              ▼                  ▼                 ▼
    OSMatesXPC   OSMatesVirtualization   OSMatesVmnet   OSMatesPlatform   OSMatesMCP    adapters
-                OSMatesStorage   OSMatesImages   OSMatesGuestAgent   OSMatesHypervisor
+                OSMatesStorage   OSMatesImages   OSMatesGuestAgent   OSMatesHypervisor ──► OSMatesTPM
        │                         │            │              │
        ▼                         ▼            ▼              ▼
    OSMatesContracts ──────────► OSMatesApplication ◄──────── OSMatesTesting (fakes)
@@ -116,7 +116,8 @@ Source dependencies point inward only.
 | `OSMatesPlatform` | adapter | Application, Domain, AppKit, ServiceManagement, SystemConfiguration, Security | `WorkspaceWorkerLauncher`, `LaunchAgentRegistration`, `SystemResolvers`, `KeychainSecretStore` |
 | `OSMatesStorage` | adapter | Application, Domain | `FileMachineStore`: machine bundles, root disks cloned with APFS, the cloud-init seed written with `hdiutil` ([ADR-0014](adr/0014-machine-bundles.md)) |
 | `OSMatesImages` | adapter | Application, Domain, CryptoKit, Compression, Security, Virtualization | `ImageCache`: downloading vendor images, verifying their checksums and the vendors' OpenPGP signatures, and unpacking tar.xz and qcow2 into sparse RAW disks ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md)); downloading macOS restore images, which `RestoreImages` looks up ([ADR-0017](adr/0017-macos-machines.md)); fetching EDK2 from Debian's signed archive ([ADR-0018](adr/0018-hypervisor-engine.md)) |
-| `OSMatesHypervisor` | adapter | Application, Domain, Hypervisor | `HypervisorEngine`, `HypervisorMachine`: OSMates' own engine for machines that boot UEFI firmware, with the vCPUs, GICv3, PSCI, PL011, PL031, CFI flash and device tree of QEMU's virt layout ([ADR-0018](adr/0018-hypervisor-engine.md)); fw_cfg, ramfb, PCIe, NVMe, and xHCI with a USB keyboard and tablet ([ADR-0020](adr/0020-hypervisor-devices.md)); ACPI tables and their AML ([ADR-0021](adr/0021-hypervisor-acpi.md)) |
+| `OSMatesHypervisor` | adapter | Application, Domain, TPM, Hypervisor | `HypervisorEngine`, `HypervisorMachine`: OSMates' own engine for machines that boot UEFI firmware, with the vCPUs, GICv3, PSCI, PL011, PL031, CFI flash and device tree of QEMU's virt layout ([ADR-0018](adr/0018-hypervisor-engine.md)); fw_cfg, ramfb, PCIe, NVMe, and xHCI with a USB keyboard and tablet ([ADR-0020](adr/0020-hypervisor-devices.md)); ACPI tables and their AML ([ADR-0021](adr/0021-hypervisor-acpi.md)); the TPM's FIFO interface ([ADR-0022](adr/0022-hypervisor-tpm.md)) |
+| `OSMatesTPM` | adapter | libtpms and libcrypto (`CLibTPMS`, built by `scripts/build-libtpms.sh`) | `TPM`: a TPM 2.0 from libtpms whose state persists in a directory ([ADR-0022](adr/0022-hypervisor-tpm.md)) |
 | `OSMatesGuestAgent` | adapter | Application, Domain | `GuestAgentClient`: the agent's protocol over a stream connection, with the guest untrusted ([ADR-0016](adr/0016-guest-agent.md)) |
 | `OSMatesMCP` | adapter | Application, Domain, ImageIO | `MCPServer` (both MCP eras), `VirtualMachineToolbox`, `StdioTransport` ([ADR-0012](adr/0012-mcp-server.md)) |
 | `OSMatesTesting` | test support | Application, Domain | one fake per port |

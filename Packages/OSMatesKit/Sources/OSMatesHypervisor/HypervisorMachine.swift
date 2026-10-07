@@ -4,6 +4,7 @@ import Foundation
 import Hypervisor
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesTPM
 import Synchronization
 
 // A machine on Hypervisor.framework (ADR-0018). A process has at most one, so it lives in its own worker.
@@ -75,7 +76,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         let console = console
         let uart = PL011(base: MemoryMap.uart) { console.write($0) }
         self.uart = uart
-        let tables = ACPITables(cpuCount: spec.cpuCount, redistributorSize: interruptController.redistributorSize)
+        let tpm = try boot.tpmState.map { try TPMInterface(tpm: TPM(state: $0)) }
+        let tables = ACPITables(
+            cpuCount: spec.cpuCount, redistributorSize: interruptController.redistributorSize, hasTPM: tpm != nil)
         let configuration = FirmwareConfiguration(
             base: MemoryMap.firmwareConfiguration, memory: ram,
             files: [ramfb?.file].compactMap(\.self) + tables.files())
@@ -94,12 +97,14 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             }
         }
         let pci = PCIHost(devices: [usb] + disks)
-        bus = MMIOBus(devices: [
-            code, variables, uart, PL031(base: MemoryMap.rtc), configuration, pci, PCIMemoryWindow(host: pci),
-        ])
+        bus = MMIOBus(
+            devices: [
+                code, variables, uart, PL031(base: MemoryMap.rtc), configuration, pci, PCIMemoryWindow(host: pci),
+            ] + [tpm].compactMap(\.self))
 
         let tree = MachineDescription(
-            cpuCount: spec.cpuCount, memorySize: spec.memorySize, interruptController: interruptController
+            cpuCount: spec.cpuCount, memorySize: spec.memorySize, interruptController: interruptController,
+            hasTPM: tpm != nil
         ).deviceTree().encoded()
         ram.write(tree, at: MemoryMap.ram)
 

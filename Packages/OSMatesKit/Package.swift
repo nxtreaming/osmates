@@ -18,6 +18,7 @@ let package = Package(
         .library(name: "OSMatesImages", targets: ["OSMatesImages"]),
         .library(name: "OSMatesGuestAgent", targets: ["OSMatesGuestAgent"]),
         .library(name: "OSMatesHypervisor", targets: ["OSMatesHypervisor"]),
+        .library(name: "OSMatesTPM", targets: ["OSMatesTPM"]),
     ],
     targets: [
         .target(name: "OSMatesDomain"),
@@ -31,7 +32,10 @@ let package = Package(
         .target(name: "OSMatesStorage", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesImages", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesGuestAgent", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
-        .target(name: "OSMatesHypervisor", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
+        .target(name: "OSMatesHypervisor", dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesTPM"]),
+        .target(name: "OSMatesTPM", dependencies: ["CLibTPMS"]),
+        // libtpms and OpenSSL's libcrypto, which scripts/build-libtpms.sh builds (ADR-0022).
+        .binaryTarget(name: "CLibTPMS", path: "Frameworks/CLibTPMS.xcframework"),
         .target(name: "OSMatesTesting", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
 
         .testTarget(name: "OSMatesDomainTests", dependencies: ["OSMatesDomain"]),
@@ -44,6 +48,7 @@ let package = Package(
             name: "OSMatesImagesTests", dependencies: ["OSMatesImages", "OSMatesDomain"],
             resources: [.copy("Fixtures")]),
         .testTarget(name: "OSMatesHypervisorTests", dependencies: ["OSMatesHypervisor"]),
+        .testTarget(name: "OSMatesTPMTests", dependencies: ["OSMatesTPM"]),
         .testTarget(
             name: "OSMatesGuestAgentTests", dependencies: ["OSMatesGuestAgent", "OSMatesApplication", "OSMatesDomain"]),
         // Skipped unless OSMATES_APP points at a signed build; `make integration` sets it.

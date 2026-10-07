@@ -101,10 +101,13 @@ public struct FirmwareBoot: Codable, Hashable, Sendable {
     public var code: URL
     // The machine's own variable store, which the firmware writes.
     public var variables: URL
+    // Where the machine's TPM 2.0 keeps its state (ADR-0022); without it the machine has no TPM.
+    public var tpmState: URL?
 
-    public init(code: URL, variables: URL) {
+    public init(code: URL, variables: URL, tpmState: URL? = nil) {
         self.code = code
         self.variables = variables
+        self.tpmState = tpmState
     }
 }
 

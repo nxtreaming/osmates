@@ -1,11 +1,10 @@
 import Foundation
 
-// The ACPI tables (ACPI 6.5) of QEMU's virt machine, which EDK2 installs from fw_cfg by following the table loader's
-// commands (QEMU hw/acpi/bios-linker-loader.c, EDK2 OvmfPkg/Include/IndustryStandard/QemuLoader.h). With them
-// the firmware hands the OS ACPI instead of the device tree.
+// The ACPI tables of QEMU's virt machine, which EDK2 installs from fw_cfg's table loader (ADR-0021).
 struct ACPITables {
     let cpuCount: Int
     let redistributorSize: UInt64
+    let hasTPM: Bool
 
     static let tablesFile = "etc/acpi/tables"
     static let rootPointerFile = "etc/acpi/rsdp"
@@ -32,13 +31,16 @@ struct ACPITables {
         }
 
         let dsdt = add(Self.table("DSDT", revision: 2, differentiatedDefinitions()))
-        let entries = [
+        var entries = [
             add(fixedDescription(dsdt: dsdt), pointers: [140]),
             add(interruptControllers()),
             add(genericTimer()),
             add(pciConfiguration()),
             add(serialConsole()),
         ]
+        if hasTPM {
+            entries.append(add(trustedPlatformModule()))
+        }
         let xsdt = add(
             Self.table("XSDT", revision: 1, Data(entries.flatMap { AML.bytes(UInt64($0)) })),
             pointers: entries.indices.map { 36 + $0 * 8 })
@@ -137,6 +139,14 @@ struct ACPITables {
         return Self.table("SPCR", revision: 2, body)
     }
 
+    // TPM2 4 of a client TPM with the FIFO interface, which needs no start method (TCG ACPI Specification 1.3, 8.3).
+    private func trustedPlatformModule() -> Data {
+        var body = Data(AML.bytes(UInt16(0)) + AML.bytes(UInt16(0)) + AML.bytes(UInt64(0)))
+        body.append(contentsOf: AML.bytes(UInt32(6)))
+        body.append(Data(count: 12))
+        return Self.table("TPM2", revision: 4, body)
+    }
+
     // MARK: - DSDT
 
     private func differentiatedDefinitions() -> Data {
@@ -152,8 +162,7 @@ struct ACPITables {
                 AML.resources(
                     ResourceDescriptor.memory32Fixed(base: MemoryMap.uart, length: MemoryMap.deviceSize),
                     ResourceDescriptor.interrupt(Self.gsi(spi: MemoryMap.uartInterrupt)))))
-        // PCI interrupt links with level-triggered, active-high SPIs, as legacy PCI interrupts otherwise default to
-        // active low.
+        // Interrupt links make the SPIs level-triggered and active high; legacy PCI interrupts default to active low.
         let links = (0..<4).map { pin in
             let interrupt = AML.resources(
                 ResourceDescriptor.interrupt(Self.gsi(spi: PCIInterrupts.first + UInt32(pin))))
@@ -162,7 +171,17 @@ struct ACPITables {
                 AML.declare("_UID", AML.integer(UInt64(pin))),
                 AML.declare("_PRS", interrupt), AML.declare("_CRS", interrupt), AML.method("_SRS", arguments: 1))
         }
-        let body = AML.scope("\\_SB", processors.flatMap { $0 } + console + links.flatMap { $0 } + pciRoot())
+        let tpm =
+            hasTPM
+            ? AML.device(
+                "TPM0", AML.declare("_HID", AML.string("MSFT0101")), AML.declare("_STR", AML.string("TPM 2.0 Device")),
+                AML.declare("_UID", AML.integer(0)), AML.declare("_STA", AML.integer(0x0F)),
+                AML.declare(
+                    "_CRS",
+                    AML.resources(ResourceDescriptor.memory32Fixed(base: MemoryMap.tpm, length: MemoryMap.tpmSize))))
+            : []
+        let body = AML.scope(
+            "\\_SB", processors.flatMap { $0 } + console + links.flatMap { $0 } + pciRoot() + tpm)
         return Data(body)
     }
 
@@ -170,8 +189,7 @@ struct ACPITables {
         "LNK" + String(UnicodeScalar(UInt8(ascii: "A") + UInt8(index)))
     }
 
-    // The host bridge (PCI Firmware Specification 3.3, 4.5): its windows, its interrupt routing, and _OSC handing
-    // the OS control of every PCI Express feature it asks for.
+    // The host bridge (PCI Firmware Specification 3.3, 4.5), whose _OSC grants every PCI Express feature asked for.
     private func pciRoot() -> [UInt8] {
         let routes = (0..<32).flatMap { slot in
             (0..<4).map { pin in

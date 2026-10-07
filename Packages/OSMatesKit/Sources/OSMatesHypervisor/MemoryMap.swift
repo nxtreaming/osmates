@@ -8,6 +8,9 @@ enum MemoryMap {
     static let uart: UInt64 = 0x0900_0000
     static let rtc: UInt64 = 0x0901_0000
     static let firmwareConfiguration: UInt64 = 0x0902_0000
+    // Where QEMU's virt machine has its platform bus, on which it puts a TPM.
+    static let tpm: UInt64 = 0x0C00_0000
+    static let tpmSize: UInt64 = 0x5000
     static let pciMemory: UInt64 = 0x1000_0000
     static let pciMemorySize: UInt64 = 0x2EFF_0000
     static let pciIO: UInt64 = 0x3EFF_0000

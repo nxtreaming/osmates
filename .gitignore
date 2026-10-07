@@ -2,6 +2,8 @@
 /.build/
 Packages/*/.build/
 .swiftpm/
+# libtpms and libcrypto, built by scripts/build-libtpms.sh
+Packages/OSMatesKit/Frameworks/
 DerivedData/
 
 # Per-user Xcode state; the project, its shared scheme and Package.resolved are committed.

@@ -6,16 +6,17 @@ DERIVED_DATA  := .build/xcode
 APP           := $(DERIVED_DATA)/Build/Products/$(CONFIGURATION)/OSMates.app
 PACKAGE       := Packages/OSMatesKit
 TEST_GUEST    := .cache/guest-images/test-guest
+LIBTPMS       := $(PACKAGE)/Frameworks/CLibTPMS.xcframework
 SWIFT_SOURCES := OSMates OSMatesWorker OSMatesDaemon OSMatesCLI $(PACKAGE)/Package.swift $(PACKAGE)/Sources $(PACKAGE)/Tests
 AGENT         := osmates-agent
 # CI has no signing identity and passes CODE_SIGNING_ALLOWED=NO instead.
 XCODEBUILD_FLAGS ?= -allowProvisioningUpdates
 
-.PHONY: all build agent test integration format lint check clean
+.PHONY: all build agent libtpms test integration format lint check clean
 
 all: build
 
-build:
+build: $(LIBTPMS)
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration $(CONFIGURATION) \
 		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" \
 		$(XCODEBUILD_FLAGS) -quiet build
@@ -23,7 +24,13 @@ build:
 agent:
 	scripts/build-guest-agent.sh .build/agent
 
-test:
+## libtpms and OpenSSL's libcrypto, which the TPM of the Hypervisor.framework engine links (ADR-0022).
+libtpms: $(LIBTPMS)
+
+$(LIBTPMS): scripts/build-libtpms.sh
+	scripts/build-libtpms.sh $@
+
+test: $(LIBTPMS)
 	swift test --package-path $(PACKAGE) --skip OSMatesIntegrationTests
 	cd $(AGENT) && cargo test --locked
 
@@ -48,4 +55,4 @@ lint:
 check: lint test
 
 clean:
-	rm -rf .build $(PACKAGE)/.build $(AGENT)/target
+	rm -rf .build $(PACKAGE)/.build $(LIBTPMS) $(AGENT)/target

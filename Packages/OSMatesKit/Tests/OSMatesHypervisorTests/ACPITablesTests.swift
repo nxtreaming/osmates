@@ -55,7 +55,7 @@ import Testing
     }
 
     @Test func pointsFromTheRootToEveryTableWithValidChecksums() throws {
-        let loaded = try Loaded(ACPITables(cpuCount: 4, redistributorSize: 4 * 0x20000).files())
+        let loaded = try Loaded(ACPITables(cpuCount: 4, redistributorSize: 4 * 0x20000, hasTPM: true).files())
         let rootPointer = try #require(loaded.blobs[ACPITables.rootPointerFile]?.data)
         #expect(String(decoding: rootPointer[0..<8], as: UTF8.self) == "RSD PTR ")
         #expect(rootPointer[0..<20].reduce(0, &+) == 0)
@@ -74,11 +74,15 @@ import Testing
                 #expect(dsdt.reduce(0, &+) == 0)
                 #expect(table.integer(UInt32.self, at: 112) == 1 << 20, "hardware reduced")
             }
+            if signatures.last == "TPM2" {
+                #expect(table.count == 64)
+                #expect(table.integer(UInt32.self, at: 48) == 6, "the FIFO interface's start method")
+            }
             if signatures.last == "APIC" {
                 #expect(table.count == 44 + 4 * 80 + 24 + 16)
             }
         }
-        #expect(signatures == ["FACP", "APIC", "GTDT", "MCFG", "SPCR"])
+        #expect(signatures == ["FACP", "APIC", "GTDT", "MCFG", "SPCR", "TPM2"])
     }
 
     @Test func encodesAMLAsTheSpecificationDoes() {

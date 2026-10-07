@@ -30,8 +30,7 @@ extension IntegrationTests {
                 })
         }
 
-        // The shell finds a FAT volume on an NVMe disk, shows itself on the ramfb display, and takes commands from
-        // the USB keyboard that write a file there.
+        // Commands typed on the USB keyboard write a file on the NVMe disk; the display shows the shell.
         @Test(.timeLimit(.minutes(10)))
         func writesToAnNVMeDiskFromTheUSBKeyboard() async throws {
             let environment = try #require(environment)
@@ -74,10 +73,9 @@ extension IntegrationTests {
             #expect(try Data(contentsOf: disk).firstRange(of: Data("usb-typed".utf8)) != nil)
         }
 
-        // Debian's cloud image boots through ACPI: the firmware gives Linux the tables instead of the device tree,
-        // and Linux finds its console, the PCI root bridge and its root disk with them.
+        // Debian boots through shim with Microsoft's keys, measured into the TPM, and finds its devices through ACPI.
         @Test(.timeLimit(.minutes(10)))
-        func bootsLinuxThroughACPI() async throws {
+        func bootsLinuxWithSecureBootAndATPM() async throws {
             let environment = try #require(environment)
             let image = try #require(GuestImage.catalog.first { $0.id == "debian-13" })
             let base = try await ImageCache().baseImage(of: image)
@@ -86,8 +84,8 @@ extension IntegrationTests {
             defer { try? FileManager.default.removeItem(at: disk) }
             try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: disk.path)
             let (spec, work) = try await makeMachine(
-                named: "acpi-linux", in: environment, disks: [DiskSpec(image: disk)],
-                display: DisplaySpec(width: 1280, height: 800))
+                named: "secure-linux", in: environment, firmware: .edk2SecureBoot, disks: [DiskSpec(image: disk)],
+                display: DisplaySpec(width: 1280, height: 800), tpm: true)
             defer { try? FileManager.default.removeItem(at: work) }
             defer { environment.stop(spec) }
 
@@ -98,17 +96,20 @@ extension IntegrationTests {
                 }, "\(Self.text(of: environment.console(of: spec)).suffix(3000))")
             let console = Self.text(of: environment.console(of: spec))
             for line in [
-                "ACPI: SPCR: console: pl011", "ACPI: PCI Root Bridge [PCI0]", "OS now controls", "nvme0n1: p1",
+                "secureboot: Secure boot enabled", "TPMEventLog=", "ACPI: SPCR: console: pl011",
+                "ACPI: PCI Root Bridge [PCI0]", "OS now controls", "nvme0n1: p1", "tpm_tis MSFT0101:00: 2.0 TPM",
             ] {
                 #expect(console.contains(line), "\(line)")
             }
+            // The firmware started the TPM, so Linux need not.
+            #expect(!console.contains("starting up the TPM manually"))
         }
 
         private func makeMachine(
-            named name: String, in environment: IntegrationEnvironment, disks: [DiskSpec] = [],
-            display: DisplaySpec? = nil
+            named name: String, in environment: IntegrationEnvironment, firmware package: FirmwarePackage = .edk2,
+            disks: [DiskSpec] = [], display: DisplaySpec? = nil, tpm: Bool = false
         ) async throws -> (VirtualMachineSpec, URL) {
-            let firmware = try await ImageCache().firmware(.edk2)
+            let firmware = try await ImageCache().firmware(package)
             let work = environment.workDirectory.appending(
                 path: "\(name)-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
@@ -117,7 +118,11 @@ extension IntegrationTests {
             try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: variables.path)
             let spec = VirtualMachineSpec(
                 name: name, cpuCount: 2, memorySize: 1 << 30,
-                boot: .firmware(FirmwareBoot(code: firmware.code, variables: variables)), disks: disks,
+                boot: .firmware(
+                    FirmwareBoot(
+                        code: firmware.code, variables: variables,
+                        tpmState: tpm ? work.appending(path: "tpm", directoryHint: .isDirectory) : nil)),
+                disks: disks,
                 display: display, serialConsoleLog: work.appending(path: "serial.log"))
             try JSONEncoder().encode(spec).write(to: work.appending(path: "spec.json"))
             return (spec, work)

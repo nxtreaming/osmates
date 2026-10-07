@@ -29,6 +29,24 @@ jobs:
         working-directory: osmates-agent
         run: rustup toolchain install
 
+      # libtpms and OpenSSL's libcrypto change only with the script that builds them.
+      - name: Cache libtpms
+        id: libtpms
+        uses: actions/cache@v6
+        with:
+          path: Packages/OSMatesKit/Frameworks/CLibTPMS.xcframework
+          key: libtpms-${{ hashFiles('scripts/build-libtpms.sh') }}
+
+      # A restored framework is older than the checked-out script, which make would rebuild it for.
+      - name: Build libtpms
+        run: |
+          if [ "${{ steps.libtpms.outputs.cache-hit }}" = true ]; then
+            touch Packages/OSMatesKit/Frameworks/CLibTPMS.xcframework
+          else
+            brew install autoconf automake libtool
+            make libtpms
+          fi
+
       - name: Show toolchain
         run: |
           sw_vers

@@ -20,6 +20,7 @@ device tree from the OS (`PlatformHasAcpiDtDxe`); the firmware itself still read
    - GTDT with the timers' private interrupts 29, 30, 27 and 26, level-triggered, active high, always on;
    - MCFG for the enhanced configuration space of buses 0 to 15;
    - SPCR naming the PL011 as the console;
+   - TPM2, when the machine has a TPM ([ADR-0022](0022-hypervisor-tpm.md));
    - a DSDT.
 2. **DSDT.** A processor device (`ACPI0007`) for each CPU, the PL011 (`ARMH0011`), and the PCI Express root bridge
    (`PNP0A08`) with:
@@ -28,7 +29,9 @@ device tree from the OS (`PlatformHasAcpiDtDxe`); the firmware itself still read
    - `_PRT` through four PCI interrupt link devices, whose level-triggered, active-high SPIs 3 to 6 (GSIs 35 to 38)
      follow the device tree's swizzle, since legacy PCI interrupts are otherwise active low;
    - `_OSC` granting the OS the PCI Express features it asks for, as QEMU's does;
-   - the enhanced configuration space reserved by a `PNP0C02` device.
+   - the enhanced configuration space reserved by a `PNP0C02` device;
+
+   and the TPM (`MSFT0101`) when there is one.
 3. **Delivery.** A small AML encoder in the engine writes the DSDT. The tables reach the firmware as the fw_cfg
    files `etc/acpi/tables` and `etc/acpi/rsdp`, with ALLOCATE, ADD_POINTER and ADD_CHECKSUM commands in
    `etc/table-loader` (QEMU `hw/acpi/bios-linker-loader.c`).
@@ -38,4 +41,4 @@ device tree from the OS (`PlatformHasAcpiDtDxe`); the firmware itself still read
 - Debian 13's cloud kernel boots through ACPI: its console from SPCR, its CPUs, the root bridge with `_OSC`, and its
   root file system on the NVMe disk with the interrupt from `_PRT`.
 - PCI devices interrupt through legacy INTx; MSI waits for the GIC's MSI support.
-- No PPTT, IORT, DBG2, power button or TPM tables yet.
+- No PPTT, IORT, DBG2 or power button yet.
