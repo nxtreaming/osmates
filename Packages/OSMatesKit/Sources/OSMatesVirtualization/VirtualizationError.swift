@@ -3,6 +3,11 @@ import OSMatesDomain
 public enum VirtualizationError: Error, Sendable, Equatable {
     case invalidMACAddress(MACAddress)
     case consoleLogUnavailable(String, String)
+    /// The machine identifier file could not be read or created.
+    case machineIdentifierUnavailable(String, String)
+    /// The EFI variable store could not be opened or created.
+    case variableStoreUnavailable(String, String)
+    case diskUnavailable(String, String)
     /// The framework rejected the configuration.
     case configurationRejected(String)
     case startFailed(String)
@@ -20,6 +25,12 @@ extension VirtualizationError: CustomStringConvertible {
             "\(address) is not accepted as a virtual machine MAC address."
         case .consoleLogUnavailable(let path, let reason):
             "Cannot write the console log to \(path): \(reason)"
+        case .machineIdentifierUnavailable(let path, let reason):
+            "Cannot read or create the machine identifier at \(path): \(reason)"
+        case .variableStoreUnavailable(let path, let reason):
+            "Cannot open or create the EFI variable store at \(path): \(reason)"
+        case .diskUnavailable(let path, let reason):
+            "Cannot attach the disk image \(path): \(reason)"
         case .configurationRejected(let reason):
             "The Virtualization framework rejected the configuration: \(reason)"
         case .startFailed(let reason):

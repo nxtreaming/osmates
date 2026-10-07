@@ -21,6 +21,7 @@ Decisions and their reasons are recorded as ADRs in [`docs/adr`](adr/).
                 │ osmatesd: LaunchAgent (SMAppService.agent)   │
                 │ VirtualMachineSupervisor: launches workers,  │
                 │ records their states, owns shared networks   │
+                │ MachineLibrary: machine bundles and images   │
                 └──────────────────────────────────────────────┘
                    │ launches (NSWorkspace)  ▲ XPC: check-in, state reports
                    ▼                         │
@@ -34,7 +35,7 @@ Decisions and their reasons are recorded as ADRs in [`docs/adr`](adr/).
 | Process | Bundle identifier | Lifetime | Owns |
 |---|---|---|---|
 | `OSMates.app` | `com.osmates.OSMates` | while the user has it open | UI; registering the LaunchAgent |
-| `osmatesd` | `com.osmates.OSMates.Daemon` | started on demand by launchd, per user | the list of machines and their states; shared vmnet networks ([ADR-0008](adr/0008-vmnet-network-ownership.md)) |
+| `osmatesd` | `com.osmates.OSMates.Daemon` | started on demand by launchd, per user | the list of machines and their states; the machine library and the image cache ([ADR-0014](adr/0014-machine-bundles.md), [ADR-0015](adr/0015-linux-machines-from-cloud-images.md)); shared vmnet networks ([ADR-0008](adr/0008-vmnet-network-ownership.md)) |
 | `OSMatesWorker.app` | `com.osmates.OSMates.Worker` | one instance per running VM | the `VZVirtualMachine`, its own vmnet network, its Dock tile ([ADR-0009](adr/0009-per-vm-dock-identity.md)) |
 | `osmates` | `com.osmates.OSMates.CLI` | one command, or an agent's MCP session (`osmates mcp`) | nothing; it is a client of `osmatesd` |
 
@@ -42,9 +43,18 @@ A VM lives exactly as long as the process that owns its `VZVirtualMachine`
 ([ADR-0005](adr/0005-process-model.md)). The UI never owns a VM, so quitting or crashing the UI stops no VM,
 and one VM crashing cannot take down another.
 
+Creating a machine:
+
+1. A client sends `createMachine(request)` with a name, an image from the catalog and the machine's resources.
+2. The library downloads and verifies the image the first time, into the image cache, as a read-only RAW disk
+   ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md)).
+3. It writes the machine's bundle: its configuration, a root disk cloned from the cached image and grown, and a
+   cloud-init seed ([ADR-0014](adr/0014-machine-bundles.md)).
+
 Starting a machine:
 
-1. A client sends `start(spec)` to `osmatesd`.
+1. A client sends `startMachine(named:)` to `osmatesd`, which turns the machine's bundle into a spec, or sends
+   `start(spec)` with a spec of its own.
 2. The supervisor validates the spec, records it as `starting` and launches a new worker instance with
    `--machine <identifier>`.
 3. The worker checks in and receives its assignment: the spec, plus a lease on a shared network if the spec asks
@@ -80,6 +90,7 @@ Source dependencies point inward only.
        │              │                  │                 │
        ▼              ▼                  ▼                 ▼
    OSMatesXPC   OSMatesVirtualization   OSMatesVmnet   OSMatesPlatform   OSMatesMCP    adapters
+                OSMatesStorage   OSMatesImages
        │                         │            │              │
        ▼                         ▼            ▼              ▼
    OSMatesContracts ──────────► OSMatesApplication ◄──────── OSMatesTesting (fakes)
@@ -90,13 +101,15 @@ Source dependencies point inward only.
 
 | Module | Layer | Imports | Contains |
 |---|---|---|---|
-| `OSMatesDomain` | domain | Foundation | `VirtualMachineID`, `VirtualMachineSpec`, `BootMethod`, `NetworkSpec`, `NetworkAttachment`, `IPv4Address`, `MACAddress`, `VirtualMachineState`, `VirtualMachineStatus`, `DisplaySpec`, `Screenshot`, `InputAction`, `Keystroke`, `USKeyboardLayout`, and their validation |
+| `OSMatesDomain` | domain | Foundation | `VirtualMachineID`, `VirtualMachineSpec`, `BootMethod`, `UEFIBoot`, `DiskSpec`, `NetworkSpec`, `NetworkAttachment`, `IPv4Address`, `MACAddress`, `VirtualMachineState`, `VirtualMachineStatus`, `DisplaySpec`, `Screenshot`, `InputAction`, `Keystroke`, `USKeyboardLayout`, `MachineConfiguration`, `MachineBundle`, `MachineRequest`, `GuestImage` (with the catalog), `FileDigest`, `CloudInitSeed`, and their validation |
 | `OSMatesApplication` | application | Domain | the use cases, the ports they own, `ServiceError` |
 | `OSMatesContracts` | published language | Application, Domain | `DaemonRequest`, `DaemonReply`, `DaemonContract` (version, Mach service name) |
 | `OSMatesXPC` | adapter | Application, Contracts, Domain, XPC | `DaemonConnection`, `DaemonListener`, the message envelope, `XPCVirtualMachineService`, `XPCWorkerCoordinator`, `XPCMachineControl` |
 | `OSMatesVmnet` | adapter | Application, Domain, vmnet | `VmnetNetwork`, `VmnetNetworkProvider` |
 | `OSMatesVirtualization` | adapter | Application, Domain, Virtualization, AppKit, ScreenCaptureKit | `VirtualizationEngine`, `VirtualizationMachine`, the configuration builder, `InputSynthesizer`, `DisplayCapture` |
-| `OSMatesPlatform` | adapter | Application, Domain, AppKit, ServiceManagement | `WorkspaceWorkerLauncher`, `LaunchAgentRegistration` |
+| `OSMatesPlatform` | adapter | Application, Domain, AppKit, ServiceManagement, SystemConfiguration | `WorkspaceWorkerLauncher`, `LaunchAgentRegistration`, `SystemResolvers` |
+| `OSMatesStorage` | adapter | Application, Domain | `FileMachineStore`: machine bundles, root disks cloned with APFS, the cloud-init seed written with `hdiutil` ([ADR-0014](adr/0014-machine-bundles.md)) |
+| `OSMatesImages` | adapter | Application, Domain, CryptoKit, Compression | `ImageCache`: downloading and verifying vendor images, and unpacking them into sparse RAW disks ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md)) |
 | `OSMatesMCP` | adapter | Application, Domain, ImageIO | `MCPServer` (both MCP eras), `VirtualMachineToolbox`, `StdioTransport` ([ADR-0012](adr/0012-mcp-server.md)) |
 | `OSMatesTesting` | test support | Application, Domain | one fake per port |
 
@@ -128,12 +141,16 @@ type in its adapter, for example `LaunchAgentRegistration` (SMAppService) and `V
 | `WorkerLauncher` | `VirtualMachineSupervisor` | `WorkspaceWorkerLauncher` | `FakeWorkerLauncher` |
 | `NetworkProvider` | `VirtualMachineSupervisor` | `VmnetNetworkProvider` | `FakeNetworkProvider` |
 | `VirtualMachineEngine`, `RunningMachine` | `VirtualMachineRunner` | `VirtualizationEngine`; later a Hypervisor.framework engine | `FakeEngine`, `FakeMachine` |
+| `MachineStore` | `MachineLibrary` | `FileMachineStore` | `FakeMachineStore` |
+| `ImageProvider` | `MachineLibrary` | `ImageCache` | `FakeImageProvider` |
+| `HostResolvers` | `MachineLibrary` | `SystemResolvers` | `FakeHostResolvers` |
 
 ## Use cases
 
 | Use case | Runs in | Does |
 |---|---|---|
 | `VirtualMachineSupervisor` (actor) | `osmatesd` | validates specs; launches and stops workers; answers check-ins; acquires shared networks; records reported states; marks machines whose worker exited as failed; adopts machines that rejoin after a restart; checks input against the display and forwards screenshots and input to the worker |
+| `MachineLibrary` (actor) | `osmatesd` | creates machines from catalog images: reserves the name, gets the base image, and writes the bundle with a cloud-init seed; lists, finds and deletes machines; turns a machine into the spec a worker runs |
 | `VirtualMachineRunner` (actor) | each worker | checks in; builds and starts the machine; turns its events into state reports; rejoins a restarted supervisor and moves the machine to a new shared network; serves `MachineControl`; shuts it down, asking the guest first |
 
 The app, the CLI and the MCP tools have no use cases of their own. Each CLI command, MCP tool call and XPC
@@ -143,7 +160,7 @@ request maps to `VirtualMachineService` operations.
 
 | Target | Wires |
 |---|---|
-| `OSMatesDaemon/main.swift` | `VmnetNetworkProvider` and `WorkspaceWorkerLauncher` into `VirtualMachineSupervisor`, exposed through `DaemonListener` |
+| `OSMatesDaemon/main.swift` | `FileMachineStore`, `ImageCache` and `SystemResolvers` into `MachineLibrary`; the library, `VmnetNetworkProvider` and `WorkspaceWorkerLauncher` into `VirtualMachineSupervisor`, exposed through `DaemonListener` |
 | `OSMatesWorker/WorkerAppDelegate.swift` | `XPCWorkerCoordinator` and `VirtualizationEngine` (with `NetworkBinder`, and `MachineWindow` to show the display) into `VirtualMachineRunner`; the connection's interruptions into `rejoin()` |
 | `OSMates/OSMatesApp.swift` | `LaunchAgentRegistration` and `XPCVirtualMachineService` into the `@Observable` `ServiceModel` |
 | `OSMatesCLI/OSMatesCommand.swift` | `XPCVirtualMachineService` for every command; `osmates mcp` puts it behind `VirtualMachineToolbox` and `MCPServer` on stdio |
@@ -195,7 +212,7 @@ that a module never shadows an Apple framework of the same name.
 
 ## Known platform constraints (macOS 27.0)
 
-Found by spikes S1, S2, S3 and S3b and kept as tests or canaries in `OSMatesIntegrationTests`:
+Found by spikes S1, S2, S3 and S3b, and in phase 1, and kept as tests or canaries in `OSMatesIntegrationTests`:
 
 | Constraint | Consequence |
 |---|---|
@@ -205,3 +222,5 @@ Found by spikes S1, S2, S3 and S3b and kept as tests or canaries in `OSMatesInte
 | Every worker instance shows the same name in the Dock | VMs are told apart by Dock icon and window title |
 | Local Network Privacy can block a process's connections to guest addresses ("Local network prohibited") | Host-to-guest control should use a vsock guest agent rather than TCP to the guest's address |
 | Virtualization.framework has no public API for a display's pixels or for input | Screenshots come from the worker's own window through ScreenCaptureKit; input is AppKit events sent to the view, a technique kept under a canary ([ADR-0011](adr/0011-display-capture-and-input.md)) |
+| The NAT gateway's DNS proxy does not answer when another process holds an IPv4 address on port 53, such as dnsmasq from Laravel Valet | The cloud-init seed adds the host's name servers to the guest's DNS ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md)) |
+| APFS keeps only large gaps between writes as holes, and fills smaller ones with zeros on disk | Unpacked images get holes punched wherever no data was written |

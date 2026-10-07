@@ -2,13 +2,14 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 
-/// The OSMates tools for agents: list, start and stop machines, see their screens and use their keyboards and
-/// pointers. Every tool goes through `VirtualMachineService`, as the app and the command-line tool do.
+/// The OSMates tools for agents: create, list, start and stop machines, see their screens and use their keyboards
+/// and pointers. Every tool goes through `VirtualMachineService`, as the app and the command-line tool do.
 ///
 /// Tool descriptions are fixed text: nothing that comes from a guest is ever placed in them.
 public struct VirtualMachineToolbox: MCPToolbox {
     public static let instructions = """
-        OSMates runs virtual machines on this Mac. Use vm_list to find a machine, screen_capture to see its \
+        OSMates runs virtual machines on this Mac. Use vm_list to find a machine, vm_create and vm_start to make \
+        and start one, screen_capture to see its \
         display and input_actions to use its keyboard and pointer. Coordinates are pixels of the machine's \
         display from the top-left corner unless you pass coordinate_space. If you work from a screenshot that \
         was scaled down, pass coordinate_space "screenshot" with the screenshot's width, or multiply by the \
@@ -33,7 +34,7 @@ public struct VirtualMachineToolbox: MCPToolbox {
                 title: "List virtual machines",
                 description: """
                     Lists the running virtual machines, with their state and display size. Pass include_stopped to \
-                    also list machines that have stopped or failed.
+                    also list the machines that are not running.
                     """,
                 inputSchema: [
                     "type": "object",
@@ -43,12 +44,44 @@ public struct VirtualMachineToolbox: MCPToolbox {
                 annotations: ["readOnlyHint": true, "idempotentHint": true, "openWorldHint": false]
             ),
             MCPTool(
-                name: "vm_start",
-                title: "Start a virtual machine",
-                description: "Starts a virtual machine from a spec file and waits until it is running.",
+                name: "vm_create",
+                title: "Create a virtual machine",
+                description: """
+                    Creates a Linux virtual machine from an image, such as debian-13, without starting it. The \
+                    first machine made from an image downloads the image, which can take minutes. The guest \
+                    reports that it is ready on its console once cloud-init has finished.
+                    """,
                 inputSchema: [
                     "type": "object",
                     "properties": [
+                        "name": [
+                            "type": "string",
+                            "description": "Lowercase letters, digits and hyphens; also the guest's host name.",
+                        ],
+                        "image": ["type": "string", "description": "Default debian-13."],
+                        "cpus": ["type": "integer", "minimum": 1, "maximum": 32, "description": "Default 4."],
+                        "memory_gib": ["type": "integer", "minimum": 1, "maximum": 256, "description": "Default 4."],
+                        "disk_gib": ["type": "integer", "minimum": 4, "maximum": 2048, "description": "Default 32."],
+                        "display": [
+                            "type": "object", "description": "Give the machine a screen, keyboard and pointer.",
+                            "properties": ["width": ["type": "integer"], "height": ["type": "integer"]],
+                            "required": ["width", "height"], "additionalProperties": false,
+                        ],
+                    ],
+                    "required": ["name"], "additionalProperties": false,
+                ],
+                annotations: ["readOnlyHint": false, "destructiveHint": false, "openWorldHint": true]
+            ),
+            MCPTool(
+                name: "vm_start",
+                title: "Start a virtual machine",
+                description: """
+                    Starts a machine by name, or from a spec file, and waits until it is running.
+                    """,
+                inputSchema: [
+                    "type": "object",
+                    "properties": [
+                        "name": ["type": "string", "description": "The name of a machine that vm_list shows."],
                         "spec_path": [
                             "type": "string", "description": "Absolute path of a VirtualMachineSpec JSON file.",
                         ],
@@ -57,7 +90,7 @@ public struct VirtualMachineToolbox: MCPToolbox {
                             "description": "How long to wait for the machine to run; default 30.",
                         ],
                     ],
-                    "required": ["spec_path"], "additionalProperties": false,
+                    "additionalProperties": false,
                 ],
                 annotations: ["readOnlyHint": false, "destructiveHint": false, "openWorldHint": false]
             ),
@@ -133,6 +166,7 @@ public struct VirtualMachineToolbox: MCPToolbox {
         do {
             switch name {
             case "vm_list": return try await listMachines(arguments)
+            case "vm_create": return try await createMachine(arguments)
             case "vm_start": return try await startMachine(arguments)
             case "vm_stop": return try await stopMachine(arguments)
             case "screen_capture": return try await captureScreen(arguments)
@@ -161,19 +195,57 @@ public struct VirtualMachineToolbox: MCPToolbox {
         )
     }
 
-    private func startMachine(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
-        guard let path = arguments["spec_path"]?.stringValue else { throw ToolError("spec_path is required.") }
-        let spec: VirtualMachineSpec
-        do {
-            spec = try JSONDecoder().decode(VirtualMachineSpec.self, from: Data(contentsOf: URL(filePath: path)))
-        } catch {
-            throw ToolError("Cannot read a VirtualMachineSpec from \(path): \(error)")
+    private func createMachine(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        guard let name = arguments["name"]?.stringValue else { throw ToolError("name is required.") }
+        var display: DisplaySpec?
+        if let size = arguments["display"] {
+            guard let width = size["width"]?.intValue, let height = size["height"]?.intValue else {
+                throw ToolError("display needs width and height.")
+            }
+            display = DisplaySpec(width: width, height: height)
         }
-        var status = try await service.start(spec)
+        let request = MachineRequest(
+            name: name,
+            image: arguments["image"]?.stringValue ?? "debian-13",
+            cpuCount: arguments["cpus"]?.intValue ?? 4,
+            memorySize: UInt64(arguments["memory_gib"]?.intValue ?? 4) << 30,
+            diskSize: UInt64(arguments["disk_gib"]?.intValue ?? 32) << 30,
+            display: display
+        )
+        let machine: MachineConfiguration
+        do {
+            machine = try await service.createMachine(request)
+        } catch ServiceError.unknownImage(let image) {
+            let available = try await service.images().map(\.id).joined(separator: ", ")
+            throw ToolError("There is no image \"\(image)\". Available: \(available).")
+        }
+        return MCPToolResult(
+            content: [.text("Created \(machine.name). Start it with vm_start.")],
+            structuredContent: try JSONValue(encoding: machine)
+        )
+    }
+
+    private func startMachine(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        var status: VirtualMachineStatus
+        switch (arguments["name"]?.stringValue, arguments["spec_path"]?.stringValue) {
+        case (let name?, nil):
+            status = try await service.startMachine(named: name)
+        case (nil, let path?):
+            let spec: VirtualMachineSpec
+            do {
+                spec = try JSONDecoder().decode(VirtualMachineSpec.self, from: Data(contentsOf: URL(filePath: path)))
+            } catch {
+                throw ToolError("Cannot read a VirtualMachineSpec from \(path): \(error)")
+            }
+            status = try await service.start(spec)
+        default:
+            throw ToolError("Pass either name or spec_path.")
+        }
+        let id = status.id
         let deadline = ContinuousClock.now + .seconds(arguments["wait_seconds"]?.intValue ?? 30)
         while status.state == .starting, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(250))
-            status = try await service.virtualMachines().first { $0.id == spec.id } ?? status
+            status = try await service.virtualMachines().first { $0.id == id } ?? status
         }
         let detail = status.detail.map { ": \($0)" } ?? ""
         return MCPToolResult(

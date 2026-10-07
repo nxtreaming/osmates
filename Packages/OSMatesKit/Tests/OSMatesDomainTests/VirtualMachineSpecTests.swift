@@ -72,6 +72,43 @@ import Testing
         #expect(throws: DecodingError.self) { try JSONDecoder().decode(BootMethod.self, from: Data(json.utf8)) }
     }
 
+    @Test func decodesAUEFIMachineWithDisks() throws {
+        let json = """
+            {
+              "id": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+              "name": "debian",
+              "cpuCount": 2,
+              "memorySize": 2147483648,
+              "boot": { "uefi": { "variableStore": "file:///vm/nvram.bin" } },
+              "machineIdentifierFile": "file:///vm/machine-identifier.bin",
+              "disks": [
+                { "image": "file:///vm/disk.img", "readOnly": false },
+                { "image": "file:///vm/cidata.iso", "readOnly": true }
+              ]
+            }
+            """
+        let decoded = try JSONDecoder().decode(VirtualMachineSpec.self, from: Data(json.utf8))
+        #expect(decoded.boot == .uefi(UEFIBoot(variableStore: URL(filePath: "/vm/nvram.bin"))))
+        #expect(decoded.machineIdentifierFile == URL(filePath: "/vm/machine-identifier.bin"))
+        #expect(decoded.disks.map(\.readOnly) == [false, true])
+        try decoded.validate()
+    }
+
+    @Test func treatsMissingDisksAsNone() throws {
+        let json = """
+            {"id": "6F9619FF-8B86-D011-B42D-00C04FC964FF", "name": "a", "cpuCount": 1, "memorySize": 1073741824,
+             "boot": {"linuxKernel": {"kernel": "file:///vm/Image", "commandLine": ""}}}
+            """
+        let decoded = try JSONDecoder().decode(VirtualMachineSpec.self, from: Data(json.utf8))
+        #expect(decoded.disks.isEmpty && decoded.machineIdentifierFile == nil)
+    }
+
+    @Test func requiresADiskToBootWithUEFI() {
+        var machine = spec()
+        machine.boot = .uefi(UEFIBoot(variableStore: URL(filePath: "/vm/nvram.bin")))
+        #expect(throws: VirtualMachineSpecError.noBootDisk) { try machine.validate() }
+    }
+
     @Test func roundTripsThroughJSON() throws {
         var original = spec()
         original.network = .vmnet(

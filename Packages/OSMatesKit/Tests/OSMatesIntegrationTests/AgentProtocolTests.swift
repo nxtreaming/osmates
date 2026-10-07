@@ -85,7 +85,7 @@ extension IntegrationTests {
             #expect((discover["supportedVersions"] as? [String])?.contains("2025-06-18") == true)
             let tools = try #require(responses[2]?["result"] as? [String: Any])
             #expect(tools["resultType"] as? String == "complete")
-            #expect((tools["tools"] as? [[String: Any]])?.count == 5)
+            #expect((tools["tools"] as? [[String: Any]])?.count == 6)
 
             let capture = try #require(responses[3]?["result"] as? [String: Any])
             let content = try #require(capture["content"] as? [[String: Any]])

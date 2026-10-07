@@ -7,9 +7,16 @@ import Testing
     let networks = FakeNetworkProvider()
     let launcher = FakeWorkerLauncher()
     let control = FakeMachineControl()
+    let store = FakeMachineStore()
+    let library: MachineLibrary
+
+    init() {
+        library = .fake(store: store)
+    }
 
     func makeSupervisor() -> VirtualMachineSupervisor {
-        VirtualMachineSupervisor(networks: networks, launcher: launcher, processIdentifier: 100, version: "1.0")
+        VirtualMachineSupervisor(
+            networks: networks, launcher: launcher, library: library, processIdentifier: 100, version: "1.0")
     }
 
     @Test func startLaunchesAWorkerAndReportsStarting() async throws {
@@ -272,5 +279,54 @@ import Testing
         _ = try await supervisor.start(spec)
 
         await #expect(throws: ServiceError.workerNotReady(spec.id)) { try await supervisor.screenshot(of: spec.id) }
+    }
+
+    // MARK: - Library machines
+
+    func createMachine(_ name: String = "dev", in supervisor: VirtualMachineSupervisor) async throws
+        -> MachineConfiguration
+    {
+        try await supervisor.createMachine(
+            MachineRequest(name: name, image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+    }
+
+    @Test func listsLibraryMachinesThatAreNotRunningAsStopped() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await createMachine(in: supervisor)
+
+        let statuses = try await supervisor.virtualMachines()
+        #expect(statuses.map(\.name) == ["dev"])
+        #expect(statuses.first?.id == machine.id && statuses.first?.state == .stopped)
+    }
+
+    @Test func startsALibraryMachineByNameFromItsBundle() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await createMachine(in: supervisor)
+
+        let status = try await supervisor.startMachine(named: "dev")
+        #expect(status.id == machine.id && status.state == .starting)
+        #expect(launcher.launched == [machine.id])
+        let assignment = try await supervisor.checkIn(machine.id, worker: 7, control: control)
+        let bundle = store.bundle(for: machine.id)
+        #expect(assignment.spec.boot == .uefi(UEFIBoot(variableStore: bundle.variableStore)))
+        #expect(assignment.spec.disks.first?.image == bundle.rootDisk)
+    }
+
+    @Test func refusesToDeleteARunningMachine() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await createMachine(in: supervisor)
+        _ = try await supervisor.startMachine(named: machine.id.description)
+
+        await #expect(throws: ServiceError.machineRunning("dev")) { try await supervisor.deleteMachine(named: "dev") }
+
+        try await supervisor.report(.stopped, detail: nil, for: machine.id)
+        try await supervisor.deleteMachine(named: "dev")
+        #expect(try await supervisor.virtualMachines().isEmpty)
+    }
+
+    @Test func reportsAnUnknownMachineName() async throws {
+        await #expect(throws: ServiceError.noSuchMachine("ghost")) {
+            try await makeSupervisor().startMachine(named: "ghost")
+        }
     }
 }

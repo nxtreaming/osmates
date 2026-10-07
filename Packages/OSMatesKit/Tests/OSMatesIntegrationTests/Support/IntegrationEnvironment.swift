@@ -137,6 +137,30 @@ extension IntegrationEnvironment {
         try run(appExecutable, "--register-daemon")
     }
 
+    /// Makes launchd run the daemon from the app under test. Another build of the app, such as Xcode's in
+    /// DerivedData, has the same bundle identifier and can own the LaunchAgent, and the tests would then run
+    /// against that build's code.
+    func ensureDaemonRunsFromApp() throws {
+        if try daemonExecutable()?.hasPrefix(app.path) == true { return }
+        try run(
+            URL(
+                filePath: "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/"
+                    + "Support/lsregister"), "-f", app.path)
+        try registerDaemon()
+        try run(URL(filePath: "/bin/launchctl"), "kickstart", "-k", "gui/\(getuid())/\(Self.daemonLabel)")
+        let executable = try daemonExecutable() ?? "unknown"
+        guard executable.hasPrefix(app.path) else {
+            throw CommandFailure(command: "osmatesd", output: "runs from \(executable), not from \(app.path)")
+        }
+    }
+
+    /// The path of the running daemon's executable; asking starts the daemon if it is not running.
+    func daemonExecutable() throws -> String? {
+        var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        guard proc_pidpath(try daemonProcessIdentifier(), &buffer, UInt32(buffer.count)) > 0 else { return nil }
+        return String(cString: buffer)
+    }
+
     func unregisterDaemon() throws {
         try run(appExecutable, "--unregister-daemon")
     }

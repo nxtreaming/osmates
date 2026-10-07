@@ -1,0 +1,83 @@
+# ADR-0015: Linux machines come from vendor cloud images, verified, cloned and configured by cloud-init
+
+- Status: accepted
+- Date: 2026-10-07
+- Evidence: probe [P1](../spikes/probes/p1), `IntegrationTests.CloudImages`, `OSMatesImagesTests` (with
+  `VendorImageTests` on Debian's archive), `OSMatesStorageTests`; research below
+
+## Context
+
+Phase 1 creates Linux machines that boot without an installer. Vendors publish arm64 cloud images for this, and
+cloud-init configures them from a NoCloud seed. Each vendor's files were checked:
+
+| Vendor | arm64 image | Integrity | Authenticity |
+|---|---|---|---|
+| Debian 13 | `genericcloud` as `.raw` (3 GiB download), `.qcow2`, `.tar.xz` (207 MiB, the disk as a GNU sparse tar entry) | `SHA512SUMS` | none; Debian's README says to rely on TLS and DNSSEC for cloud.debian.org |
+| Ubuntu 26.04 | `.img`, which is qcow2; no RAW disk | `SHA256SUMS` | `SHA256SUMS.gpg`, RSA-4096 |
+| Fedora 44 | qcow2; a RAW image only for EC2 | `CHECKSUM` | the `CHECKSUM` file is cleartext-signed with OpenPGP, a new key each release |
+
+Virtualization.framework reads RAW disks. None of the tools verifies OpenPGP signatures. Several distributions
+send their kernel console to `ttyAMA0`, which a Virtualization.framework machine does not have.
+
+Probe P1 and the integration test established:
+
+- Debian's `genericcloud` image boots with `VZEFIBootLoader` on virtio-blk in about 4 seconds. cloud-init finds an
+  ISO 9660 seed labelled `cidata` that `hdiutil makehybrid` writes, and it grows the root partition to the disk.
+- APFS keeps a gap between two writes as a hole only when the gap is large. It fills smaller gaps with zeros on
+  disk, so `tar` turns Debian's 3 GiB disk into 2.8 GB on disk. Punching holes (`F_PUNCHHOLE`) where nothing was
+  written brings it to 981 MB.
+- On this host the NAT gateway refuses DNS. The gateway's DNS proxy is mDNSResponder on 192.168.64.1:53, and it
+  starts no IPv4 listener when another process already holds an IPv4 address on port 53. Here that process is
+  dnsmasq from Laravel Valet. apple/container#402 describes the same cause.
+
+## Decision
+
+1. **Catalog.** The domain holds the catalog of images (`GuestImage.catalog`). It starts with Debian 13
+   `genericcloud` as `.tar.xz`, the smallest download that needs no format conversion. Ubuntu 26.04 and Fedora 44
+   follow once OSMates has a qcow2 reader and an OpenPGP verifier.
+2. **Verification.** OSMates fetches the vendor's checksum file over HTTPS from the vendor's own host and hashes the
+   image while downloading it. A mismatch deletes the download. Where a vendor signs its checksums, OSMates will
+   verify the signature with the vendor's public keys pinned in the app, using the Security framework rather than
+   `gpg`. Debian publishes no signature, so its images rest on HTTPS, as Debian recommends.
+3. **Cache.** Base images live in `~/Library/Caches/OSMates/Images/<algorithm>-<digest>/` as a read-only RAW
+   `disk.img`, next to a record of where they came from. A partial download resumes with an HTTP range request.
+   When the checksum file cannot be fetched, the newest cached image of that catalog entry is used.
+4. **Unpacking.** xz is decompressed with the Compression framework, whose LZMA algorithm reads the xz format, and
+   tar is read by OSMates, including GNU sparse entries. Only blocks that hold data are written, and every other
+   range is punched as a hole.
+5. **Disks.** A machine's root disk is an APFS clone of the cached base, grown to the requested size by truncation.
+   The guest grows its partition on first boot. Disks stay RAW: DiskImageKit has no block I/O to fill an ASIF
+   image, and a clone of a sparse RAW base costs nothing until it is written. Writable disks use host caching, which
+   Linux guests need to keep ext4 intact, with `.full` synchronisation (ADR-0013).
+6. **Boot.** A generic platform with the machine's kept identifier, `VZEFIBootLoader` with its variable store
+   (ADR-0014), the root disk, the seed as a read-only disk, and a virtio console written to `serial.log`.
+7. **Seed.** A NoCloud ISO 9660 volume labelled `cidata`, written with `hdiutil makehybrid`, which every Mac has. It
+   holds:
+   - `meta-data`: the machine's identifier as `instance-id`, and its name as host name;
+   - `user-data`: one account, named after the host user when that is a valid name, with sudo and the SSH keys the
+     client passed, and the readiness script;
+   - `network-config` (version 2): DHCP on the machine's device, matched by MAC address, plus extra name servers.
+
+   Every string is a double-quoted YAML scalar, so no value can change a document's structure.
+8. **Readiness.** cloud-init's final stage runs `/var/lib/cloud/scripts/per-boot/osmates-ready` on every boot. The
+   script writes `OSMATES-READY` and the guest's addresses to `/dev/hvc0`. This does not depend on where the
+   distribution sends its kernel console. A systemd unit was tried first, and it failed: ordered after
+   `cloud-final.service` and wanted by `multi-user.target`, it forms an ordering cycle, because cloud-final runs
+   after `multi-user.target`, and systemd drops the unit on every boot after the first. The guest agent replaces
+   the marker later.
+9. **DNS.** The seed adds the host's own name servers to the guest's DNS, besides the one DHCP offers. The daemon
+   reads them from the system configuration store (`State:/Network/Global/DNS`) and leaves out loopback and
+   link-local addresses. Guests then resolve names on hosts where the gateway's proxy does not answer.
+
+## Consequences
+
+- `osmates vm create`, `vm images` and `vm delete`, `vm start <name>`, and the MCP tool `vm_create` create and run
+  machines. The first machine from an image downloads 207 MiB. After that, creating a machine takes moments, and
+  it is ready about 6 seconds after it starts.
+- The extra name servers are the ones the host had when the machine was created. If the host moves to another
+  network and the gateway's proxy does not answer, the guest loses DNS. A DNS forwarder in the guest agent, over
+  vsock, will remove the dependency on both.
+- A machine's serial log shows the guest's login prompt and the readiness line, not kernel messages, for images
+  whose kernel console is `ttyAMA0`.
+- Supporting Ubuntu and Fedora needs a qcow2 reader (version 3, deflate-compressed clusters, which Compression's
+  zlib algorithm decodes) and an OpenPGP verifier for RSA signatures.

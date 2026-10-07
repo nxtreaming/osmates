@@ -1,0 +1,30 @@
+import OSMatesDomain
+
+public enum StorageError: Error, Equatable, Sendable {
+    case bundleExists(String)
+    case noBundle(VirtualMachineID)
+    case diskCopyFailed(String, String)
+    /// The requested disk is smaller than the image it is made from.
+    case diskTooSmall(requested: UInt64, image: UInt64)
+    case seedFailed(String)
+    case writeFailed(String, String)
+}
+
+extension StorageError: CustomStringConvertible {
+    public var description: String {
+        switch self {
+        case .bundleExists(let path):
+            "A machine bundle already exists at \(path)."
+        case .noBundle(let id):
+            "There is no bundle for machine \(id)."
+        case .diskCopyFailed(let path, let reason):
+            "The disk image \(path) could not be copied: \(reason)"
+        case .diskTooSmall(let requested, let image):
+            "The disk must be at least as large as its image: \(requested) bytes requested, \(image) bytes in the image."
+        case .seedFailed(let reason):
+            "The cloud-init seed could not be written: \(reason)"
+        case .writeFailed(let path, let reason):
+            "\(path) could not be written: \(reason)"
+        }
+    }
+}

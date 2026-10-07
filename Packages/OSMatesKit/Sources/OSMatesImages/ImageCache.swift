@@ -1,0 +1,164 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import os
+
+/// The cache of base images: one folder per downloaded file, named by its digest, holding a read-only RAW disk image
+/// (ADR-0015). Machines get APFS clones of these disks.
+public actor ImageCache: ImageProvider {
+    public static var defaultDirectory: URL {
+        URL.cachesDirectory.appending(path: "OSMates/Images", directoryHint: .isDirectory)
+    }
+
+    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "images")
+    private static let attempts = 3
+
+    public nonisolated let directory: URL
+
+    public init(directory: URL = ImageCache.defaultDirectory) {
+        self.directory = directory
+    }
+
+    public func baseImage(of image: GuestImage) async throws -> BaseImage {
+        let digest: FileDigest
+        do {
+            digest = try await publishedDigest(of: image)
+        } catch {
+            // Offline, the newest image already in the cache will do.
+            if let cached = cachedImages(of: image.id).first {
+                Self.logger.info(
+                    "Using cached \(image.id, privacy: .public): \(String(describing: error), privacy: .public)")
+                return cached
+            }
+            throw error
+        }
+        let entry = directory.appending(path: "\(digest.algorithm.rawValue)-\(digest.hex)", directoryHint: .isDirectory)
+        let disk = entry.appending(path: Self.diskName)
+        if FileManager.default.fileExists(atPath: disk.path) {
+            return BaseImage(url: disk, digest: digest)
+        }
+
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let download = directory.appending(path: "\(entry.lastPathComponent).download")
+        let actual = try await fetch(image.url, to: download, algorithm: digest.algorithm)
+        guard actual == digest else {
+            try? FileManager.default.removeItem(at: download)
+            throw ImageError.digestMismatch(expected: digest, actual: actual)
+        }
+
+        // The entry is assembled under another name and renamed into place.
+        let staging = directory.appending(path: "\(entry.lastPathComponent).unpacking", directoryHint: .isDirectory)
+        try? FileManager.default.removeItem(at: staging)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        do {
+            let unpacked = staging.appending(path: Self.diskName)
+            try await Self.unpack(download, format: image.format, to: unpacked)
+            try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: unpacked.path)
+            let record = CacheRecord(image: image.id, url: image.url, digest: digest, downloadedAt: .now)
+            try JSONEncoder().encode(record).write(to: staging.appending(path: Self.recordName))
+            try FileManager.default.moveItem(at: staging, to: entry)
+        } catch {
+            try? FileManager.default.removeItem(at: staging)
+            throw error
+        }
+        try? FileManager.default.removeItem(at: download)
+        return BaseImage(url: disk, digest: digest)
+    }
+
+    /// The digest the vendor publishes for the image, from its checksum file.
+    private func publishedDigest(of image: GuestImage) async throws -> FileDigest {
+        guard ["https", "file"].contains(image.checksums.scheme), ["https", "file"].contains(image.url.scheme) else {
+            throw ImageError.checksumUnavailable("images and checksums must come over HTTPS")
+        }
+        let data: Data
+        do {
+            let (body, response) = try await URLSession.shared.data(from: image.checksums)
+            if let http = response as? HTTPURLResponse, http.statusCode != 200 {
+                throw ImageError.checksumUnavailable("HTTP \(http.statusCode) from \(image.checksums.absoluteString)")
+            }
+            data = body
+        } catch let error as ImageError {
+            throw error
+        } catch {
+            throw ImageError.checksumUnavailable(error.localizedDescription)
+        }
+        guard
+            let digest = FileDigest.find(
+                image.fileName, in: String(decoding: data, as: UTF8.self), algorithm: image.digestAlgorithm)
+        else {
+            throw ImageError.checksumUnavailable("\(image.checksums.absoluteString) does not list \(image.fileName)")
+        }
+        return digest
+    }
+
+    private func fetch(_ url: URL, to file: URL, algorithm: DigestAlgorithm) async throws -> FileDigest {
+        var lastError: (any Error)?
+        for attempt in 1...Self.attempts {
+            do {
+                return try await Download.fetch(url, to: file, algorithm: algorithm)
+            } catch {
+                lastError = error
+                Self.logger.error("Download attempt \(attempt) failed: \(String(describing: error), privacy: .public)")
+            }
+        }
+        throw lastError ?? ImageError.downloadFailed(url.absoluteString)
+    }
+
+    /// Cached images of `id`, newest first.
+    private func cachedImages(of id: String) -> [BaseImage] {
+        let entries =
+            (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        return entries.compactMap { entry -> (CacheRecord, URL)? in
+            guard let data = try? Data(contentsOf: entry.appending(path: Self.recordName)),
+                let record = try? JSONDecoder().decode(CacheRecord.self, from: data), record.image == id
+            else { return nil }
+            return (record, entry.appending(path: Self.diskName))
+        }
+        .sorted { $0.0.downloadedAt > $1.0.downloadedAt }
+        .map { BaseImage(url: $0.1, digest: $0.0.digest) }
+    }
+
+    /// Turns a downloaded file into a sparse RAW disk image, off the cooperative thread pool: it can take a minute.
+    static func unpack(_ download: URL, format: ImageFormat, to disk: URL) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            DispatchQueue.global(qos: .utility).async {
+                continuation.resume(with: Result { try unpackNow(download, format: format, to: disk) })
+            }
+        }
+    }
+
+    private static func unpackNow(_ download: URL, format: ImageFormat, to disk: URL) throws {
+        let input = try FileHandle(forReadingFrom: download)
+        defer { try? input.close() }
+        let output = try SparseFileWriter(creating: disk)
+        switch format {
+        case .raw:
+            var offset: UInt64 = 0
+            while let chunk = try input.read(upToCount: 1 << 20), !chunk.isEmpty {
+                try output.write(chunk, at: offset)
+                offset += UInt64(chunk.count)
+            }
+            try output.finish(size: offset)
+        case .tarXZ(let member):
+            var archive = TarReader(try ByteSource.xz(input))
+            while let entry = try archive.next() {
+                if entry.isRegularFile, entry.name == member || entry.name == "./" + member {
+                    try archive.read(entry, into: output)
+                    return
+                }
+            }
+            throw ImageError.memberMissing(member)
+        }
+    }
+
+    private static let diskName = "disk.img"
+    private static let recordName = "image.json"
+}
+
+/// What a cache entry holds, kept next to its disk image.
+private struct CacheRecord: Codable {
+    var image: String
+    var url: URL
+    var digest: FileDigest
+    var downloadedAt: Date
+}

@@ -43,6 +43,33 @@ public struct XPCVirtualMachineService: VirtualMachineService {
         }
     }
 
+    public func images() async throws -> [GuestImage] {
+        guard case .images(let images) = try await connection.send(.listImages).reply else {
+            throw XPCTransportError.unexpectedReply("listImages")
+        }
+        return images
+    }
+
+    public func createMachine(_ request: MachineRequest) async throws -> MachineConfiguration {
+        guard case .machine(let machine) = try await connection.send(.createMachine(request)).reply else {
+            throw XPCTransportError.unexpectedReply("createMachine")
+        }
+        return machine
+    }
+
+    public func startMachine(named name: String) async throws -> VirtualMachineStatus {
+        guard case .virtualMachine(let status) = try await connection.send(.startMachine(named: name)).reply else {
+            throw XPCTransportError.unexpectedReply("startMachine")
+        }
+        return status
+    }
+
+    public func deleteMachine(named name: String) async throws {
+        guard case .done = try await connection.send(.deleteMachine(named: name)).reply else {
+            throw XPCTransportError.unexpectedReply("deleteMachine")
+        }
+    }
+
     public func virtualMachines() async throws -> [VirtualMachineStatus] {
         guard case .virtualMachines(let statuses) = try await connection.send(.listVirtualMachines).reply else {
             throw XPCTransportError.unexpectedReply("listVirtualMachines")

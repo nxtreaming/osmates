@@ -1,0 +1,111 @@
+import Foundation
+import OSMatesDomain
+import OSMatesStorage
+import Testing
+
+@Suite struct FileMachineStoreTests {
+    let library: URL
+    let baseImage: URL
+    let store: FileMachineStore
+    let seed = CloudInitSeed(
+        instanceID: "instance-1", hostname: "dev", user: "dat", macAddress: MACAddress("02:05:a7:de:00:01")!)
+
+    init() throws {
+        let root = FileManager.default.temporaryDirectory.appending(
+            path: "osmates-storage-tests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        library = root.appending(path: "Machines", directoryHint: .isDirectory)
+        baseImage = root.appending(path: "base.img")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        // A small base image with recognisable bytes at both ends.
+        var bytes = Data(repeating: 0, count: 1 << 20)
+        bytes.replaceSubrange(0..<4, with: Data("BOOT".utf8))
+        bytes.replaceSubrange(bytes.count - 4..<bytes.count, with: Data("TAIL".utf8))
+        try bytes.write(to: baseImage)
+        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: baseImage.path)
+        store = FileMachineStore(library: library)
+    }
+
+    func configuration(name: String = "dev") -> MachineConfiguration {
+        MachineConfiguration(
+            name: name, cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30,
+            network: .nat(macAddress: seed.macAddress))
+    }
+
+    @Test func createsACompleteBundle() async throws {
+        let configuration = configuration()
+        let bundle = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
+
+        #expect(bundle == store.bundle(for: configuration.id))
+        #expect(try MachineConfiguration.decode(Data(contentsOf: bundle.configuration)) == configuration)
+        let disk = try FileHandle(forReadingFrom: bundle.rootDisk)
+        defer { try? disk.close() }
+        #expect(try disk.read(upToCount: 4) == Data("BOOT".utf8))
+        try disk.seek(toOffset: (1 << 20) - 4)
+        #expect(try disk.read(upToCount: 4) == Data("TAIL".utf8))
+        let attributes = try FileManager.default.attributesOfItem(atPath: bundle.rootDisk.path)
+        #expect(attributes[.size] as? UInt64 == 8 << 30)
+        #expect(attributes[.posixPermissions] as? Int == 0o644)
+        try expectSeed(at: bundle.seed)
+        // Nothing is left over from assembling the bundle.
+        #expect(try FileManager.default.contentsOfDirectory(atPath: library.path) == [bundle.url.lastPathComponent])
+    }
+
+    @Test func listsMachinesByNameAndSkipsUnreadableBundles() async throws {
+        let web = try await store.create(configuration(name: "web"), rootDiskFrom: baseImage, seed: seed)
+        let api = try await store.create(configuration(name: "api"), rootDiskFrom: baseImage, seed: seed)
+        let broken = library.appending(path: "\(VirtualMachineID()).osmate", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: broken, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: broken.appending(path: "config.json"))
+
+        let machines = try await store.machines()
+        #expect(machines.map(\.name) == ["api", "web"])
+        #expect(Set(machines.map { store.bundle(for: $0.id) }) == [web, api])
+    }
+
+    @Test func refusesToCreateAMachineTwice() async throws {
+        let configuration = configuration()
+        _ = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
+        await #expect(throws: StorageError.self) {
+            try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
+        }
+    }
+
+    @Test func leavesNothingBehindWhenCreationFails() async throws {
+        await #expect(throws: StorageError.self) {
+            try await store.create(
+                configuration(), rootDiskFrom: baseImage.deletingLastPathComponent().appending(path: "missing.img"),
+                seed: seed)
+        }
+        let leftovers = (try? FileManager.default.contentsOfDirectory(atPath: library.path)) ?? []
+        #expect(leftovers.isEmpty)
+    }
+
+    @Test func refusesADiskSmallerThanItsImage() async throws {
+        var tiny = configuration()
+        tiny.diskSize = 512 * 1024
+        await #expect(throws: StorageError.diskTooSmall(requested: 512 * 1024, image: 1 << 20)) {
+            try await store.create(tiny, rootDiskFrom: baseImage, seed: seed)
+        }
+    }
+
+    @Test func deletesABundle() async throws {
+        let configuration = configuration()
+        let bundle = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
+        try await store.delete(configuration.id)
+        #expect(!FileManager.default.fileExists(atPath: bundle.url.path))
+        await #expect(throws: StorageError.noBundle(configuration.id)) { try await store.delete(configuration.id) }
+    }
+
+    /// The seed is an ISO 9660 volume labelled `cidata` that holds the three NoCloud files.
+    func expectSeed(at url: URL) throws {
+        let iso = try Data(contentsOf: url)
+        // The primary volume descriptor is at sector 16; its volume identifier starts at byte 40.
+        let descriptor = iso[(16 * 2048)..<(17 * 2048)]
+        #expect(descriptor.prefix(6).dropFirst() == Data("CD001".utf8))
+        let label = String(decoding: descriptor.dropFirst(40).prefix(32), as: UTF8.self)
+        #expect(label.trimmingCharacters(in: .whitespaces.union(["\0"])).lowercased() == "cidata")
+        for (_, text) in seed.files {
+            #expect(iso.range(of: Data(text.utf8)) != nil)
+        }
+    }
+}

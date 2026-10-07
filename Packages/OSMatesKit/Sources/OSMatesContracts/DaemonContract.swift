@@ -20,6 +20,10 @@ public enum DaemonRequest: Codable, Sendable {
     case listVirtualMachines
     case screenshot(VirtualMachineID)
     case perform([InputAction], machine: VirtualMachineID)
+    case listImages
+    case createMachine(MachineRequest)
+    case startMachine(named: String)
+    case deleteMachine(named: String)
 
     case checkIn(VirtualMachineID, worker: Int32)
     case rejoin(MachineAssignment, state: VirtualMachineState, worker: Int32)
@@ -31,6 +35,8 @@ public enum DaemonReply: Codable, Sendable {
     case virtualMachine(VirtualMachineStatus)
     case virtualMachines([VirtualMachineStatus])
     case screenshot(Screenshot)
+    case images([GuestImage])
+    case machine(MachineConfiguration)
     /// Answers `checkIn` and `rejoin`. Carries the shared network's system object as a message attachment when
     /// `sharedNetwork` is set.
     case assignment(MachineAssignment)

@@ -17,6 +17,7 @@ struct RegisteredDaemonTrait: SuiteTrait, TestScoping {
         if !wasRegistered {
             try environment.registerDaemon()
         }
+        try environment.ensureDaemonRunsFromApp()
         defer {
             if !wasRegistered {
                 _ = try? environment.unregisterDaemon()

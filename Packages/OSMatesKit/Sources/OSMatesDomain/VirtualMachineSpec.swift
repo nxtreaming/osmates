@@ -8,6 +8,11 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     /// Guest memory in bytes.
     public var memorySize: UInt64
     public var boot: BootMethod
+    /// The file that keeps the machine's platform identity. The engine creates it the first time and reuses it,
+    /// so that the guest sees the same machine on every start (ADR-0014). Without one, the identity is new each time.
+    public var machineIdentifierFile: URL?
+    /// Disk images, attached in this order: the first is `/dev/vda` in a Linux guest.
+    public var disks: [DiskSpec]
     public var network: NetworkAttachment?
     /// The display, with a keyboard and a pointing device. Without one, the machine is reached only through its
     /// network and serial console.
@@ -21,6 +26,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         cpuCount: Int,
         memorySize: UInt64,
         boot: BootMethod,
+        machineIdentifierFile: URL? = nil,
+        disks: [DiskSpec] = [],
         network: NetworkAttachment? = nil,
         display: DisplaySpec? = nil,
         serialConsoleLog: URL? = nil
@@ -30,9 +37,30 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.cpuCount = cpuCount
         self.memorySize = memorySize
         self.boot = boot
+        self.machineIdentifierFile = machineIdentifierFile
+        self.disks = disks
         self.network = network
         self.display = display
         self.serialConsoleLog = serialConsoleLog
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, cpuCount, memorySize, boot, machineIdentifierFile, disks, network, display, serialConsoleLog
+    }
+
+    /// Decodes a spec; `disks` and `machineIdentifierFile` may be absent, as in specs written before they existed.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(VirtualMachineID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        cpuCount = try container.decode(Int.self, forKey: .cpuCount)
+        memorySize = try container.decode(UInt64.self, forKey: .memorySize)
+        boot = try container.decode(BootMethod.self, forKey: .boot)
+        machineIdentifierFile = try container.decodeIfPresent(URL.self, forKey: .machineIdentifierFile)
+        disks = try container.decodeIfPresent([DiskSpec].self, forKey: .disks) ?? []
+        network = try container.decodeIfPresent(NetworkAttachment.self, forKey: .network)
+        display = try container.decodeIfPresent(DisplaySpec.self, forKey: .display)
+        serialConsoleLog = try container.decodeIfPresent(URL.self, forKey: .serialConsoleLog)
     }
 
     /// Checks what can be checked without the virtualization framework. The framework validates the
@@ -42,6 +70,9 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         guard cpuCount >= 1 else { throw VirtualMachineSpecError.invalidCPUCount(cpuCount) }
         guard memorySize >= Self.minimumMemorySize else {
             throw VirtualMachineSpecError.insufficientMemory(memorySize)
+        }
+        if case .uefi = boot, disks.isEmpty {
+            throw VirtualMachineSpecError.noBootDisk
         }
         if case .vmnet(let network, _, _) = network {
             do {
@@ -63,6 +94,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
 public enum BootMethod: Hashable, Sendable {
     /// Boots a Linux kernel image directly, without firmware.
     case linuxKernel(LinuxKernelBoot)
+    /// Boots UEFI firmware, which starts the operating system on the machine's disks.
+    case uefi(UEFIBoot)
 }
 
 /// Encoded as an object with exactly one key naming the method, such as `{"linuxKernel": {...}}`. An unknown
@@ -70,6 +103,7 @@ public enum BootMethod: Hashable, Sendable {
 extension BootMethod: Codable {
     private struct MethodKey: CodingKey {
         static let linuxKernel = MethodKey(stringValue: "linuxKernel")
+        static let uefi = MethodKey(stringValue: "uefi")
 
         var stringValue: String
         var intValue: Int? { nil }
@@ -93,6 +127,8 @@ extension BootMethod: Codable {
         switch key.stringValue {
         case MethodKey.linuxKernel.stringValue:
             self = .linuxKernel(try container.decode(LinuxKernelBoot.self, forKey: key))
+        case MethodKey.uefi.stringValue:
+            self = .uefi(try container.decode(UEFIBoot.self, forKey: key))
         default:
             throw DecodingError.dataCorruptedError(
                 forKey: key,
@@ -107,6 +143,8 @@ extension BootMethod: Codable {
         switch self {
         case .linuxKernel(let boot):
             try container.encode(boot, forKey: .linuxKernel)
+        case .uefi(let boot):
+            try container.encode(boot, forKey: .uefi)
         }
     }
 }
@@ -121,6 +159,27 @@ public struct LinuxKernelBoot: Codable, Hashable, Sendable {
         self.kernel = kernel
         self.initialRamdisk = initialRamdisk
         self.commandLine = commandLine
+    }
+}
+
+public struct UEFIBoot: Codable, Hashable, Sendable {
+    /// The firmware's variable store, which keeps its boot entries. The engine creates it the first time.
+    public var variableStore: URL
+
+    public init(variableStore: URL) {
+        self.variableStore = variableStore
+    }
+}
+
+/// A disk image attached as a virtio block device.
+public struct DiskSpec: Codable, Hashable, Sendable {
+    /// A RAW or ASIF disk image.
+    public var image: URL
+    public var readOnly: Bool
+
+    public init(image: URL, readOnly: Bool = false) {
+        self.image = image
+        self.readOnly = readOnly
     }
 }
 
@@ -152,6 +211,7 @@ public enum VirtualMachineSpecError: Error, Equatable, Sendable {
     case insufficientMemory(UInt64)
     case invalidNetwork(NetworkSpecError)
     case invalidDisplay(DisplayError)
+    case noBootDisk
 }
 
 extension VirtualMachineSpecError: CustomStringConvertible {
@@ -167,6 +227,8 @@ extension VirtualMachineSpecError: CustomStringConvertible {
             error.description
         case .invalidDisplay(let error):
             error.description
+        case .noBootDisk:
+            "A machine that boots with UEFI needs a disk to boot from."
         }
     }
 }

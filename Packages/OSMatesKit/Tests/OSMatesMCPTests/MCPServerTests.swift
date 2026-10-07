@@ -75,7 +75,8 @@ struct Harness {
 @Suite struct MCPProtocolTests {
     let harness = Harness(
         service: VirtualMachineSupervisor(
-            networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(), processIdentifier: 1, version: "1"))
+            networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(), library: .fake(), processIdentifier: 1,
+            version: "1"))
 
     @Test func discoverListsBothEras() async throws {
         let result = try #require(try await harness.modern(1, "server/discover")["result"])
@@ -132,7 +133,7 @@ struct Harness {
         #expect(initialize["result"]?["serverInfo"]?["name"] == "osmates")
 
         let tools = try await harness.request(2, "tools/list")
-        #expect(tools["result"]?["tools"]?.arrayValue?.count == 5)
+        #expect(tools["result"]?["tools"]?.arrayValue?.count == 6)
         #expect(tools["result"]?["ttlMs"] == nil)
         #expect(tools["result"]?["resultType"] == nil)
         #expect(try await harness.request(3, "ping")["result"] == [:])
@@ -191,7 +192,8 @@ struct Harness {
 @Suite struct VirtualMachineToolboxTests {
     let control: FakeMachineControl
     let supervisor = VirtualMachineSupervisor(
-        networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(), processIdentifier: 1, version: "1")
+        networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(), library: .fake(), processIdentifier: 1,
+        version: "1")
     let harness: Harness
 
     init() throws {

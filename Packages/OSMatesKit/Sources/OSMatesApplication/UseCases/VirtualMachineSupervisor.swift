@@ -16,18 +16,21 @@ public actor VirtualMachineSupervisor {
 
     private let networks: any NetworkProvider
     private let launcher: any WorkerLauncher
+    private let library: MachineLibrary
     private let identity: (processIdentifier: Int32, version: String, startedAt: Date)
     private var records: [VirtualMachineID: Record] = [:]
 
     public init(
         networks: any NetworkProvider,
         launcher: any WorkerLauncher,
+        library: MachineLibrary,
         processIdentifier: Int32,
         version: String,
         startedAt: Date = .now
     ) {
         self.networks = networks
         self.launcher = launcher
+        self.library = library
         identity = (processIdentifier, version, startedAt)
     }
 
@@ -103,9 +106,15 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         await launcher.terminate(worker)
     }
 
+    /// The machines this supervisor knows, and the library machines that are not running.
     public func virtualMachines() async throws -> [VirtualMachineStatus] {
         reapExitedWorkers()
-        return records.values.map(\.status).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        var statuses = records.values.map(\.status)
+        for machine in try await library.machines() where records[machine.id] == nil {
+            statuses.append(
+                VirtualMachineStatus(id: machine.id, name: machine.name, state: .stopped, display: machine.display))
+        }
+        return statuses.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     public func screenshot(of id: VirtualMachineID) async throws -> Screenshot {
@@ -123,6 +132,29 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.invalidInput(String(describing: error))
         }
         try await control.perform(actions)
+    }
+
+    public func images() async throws -> [GuestImage] {
+        library.catalog
+    }
+
+    public func createMachine(_ request: MachineRequest) async throws -> MachineConfiguration {
+        try await library.create(request)
+    }
+
+    public func startMachine(named name: String) async throws -> VirtualMachineStatus {
+        let machine = try await library.machine(named: name)
+        return try await start(library.spec(for: machine))
+    }
+
+    public func deleteMachine(named name: String) async throws {
+        let machine = try await library.machine(named: name)
+        reapExitedWorkers()
+        if let record = records[machine.id], !record.status.state.isFinal {
+            throw ServiceError.machineRunning(machine.name)
+        }
+        try await library.delete(machine)
+        records[machine.id] = nil
     }
 }
 

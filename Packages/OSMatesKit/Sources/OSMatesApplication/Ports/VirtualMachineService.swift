@@ -16,6 +16,15 @@ public protocol VirtualMachineService: Sendable {
     func screenshot(of id: VirtualMachineID) async throws -> Screenshot
     /// Performs keyboard and pointer actions on the machine, in order.
     func perform(_ actions: [InputAction], on id: VirtualMachineID) async throws
+
+    /// The images machines can be created from.
+    func images() async throws -> [GuestImage]
+    /// Creates a machine in the library from an image, downloading the image the first time (ADR-0014, ADR-0015).
+    func createMachine(_ request: MachineRequest) async throws -> MachineConfiguration
+    /// Starts the library machine with this name or identifier.
+    func startMachine(named name: String) async throws -> VirtualMachineStatus
+    /// Removes a stopped machine and its files from the library.
+    func deleteMachine(named name: String) async throws
 }
 
 /// The supervisor itself, as clients see it.

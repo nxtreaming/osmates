@@ -94,6 +94,15 @@ private struct Router: Sendable {
             case .perform(let actions, let id):
                 try await service.perform(actions, on: id)
                 return (.done, nil)
+            case .listImages:
+                return (.images(try await service.images()), nil)
+            case .createMachine(let request):
+                return (.machine(try await service.createMachine(request)), nil)
+            case .startMachine(let name):
+                return (.virtualMachine(try await service.startMachine(named: name)), nil)
+            case .deleteMachine(let name):
+                try await service.deleteMachine(named: name)
+                return (.done, nil)
             case .checkIn(let id, let worker):
                 let assignment = try await coordinator.checkIn(id, worker: worker, control: try control(of: peer))
                 return (.assignment(assignment), assignment.sharedNetwork.flatMap(networkObject))

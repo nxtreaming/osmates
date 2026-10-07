@@ -6,32 +6,41 @@ import OSMatesDomain
 struct VirtualMachineCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "vm",
-        abstract: "Start, list, stop, see and control virtual machines.",
+        abstract: "Create, start, list, stop and delete virtual machines, and see and control them.",
         subcommands: [
-            Start.self, List.self, Stop.self,
+            Create.self, Start.self, List.self, Stop.self, Delete.self, Images.self,
             Screenshot.self, TypeText.self, Key.self, Move.self, Click.self, Drag.self, Scroll.self,
         ]
     )
 
     struct Start: AsyncParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "Start a virtual machine from a spec file.")
+        static let configuration = CommandConfiguration(
+            abstract: "Start a machine by name, or from a spec file.")
 
-        @Argument(help: "Path to a VirtualMachineSpec JSON file.", completion: .file(extensions: ["json"]))
-        var spec: String
+        @Argument(
+            help: "A machine's name or identifier, or the path of a VirtualMachineSpec JSON file.",
+            completion: .file(extensions: ["json"]))
+        var machine: String
 
         @Option(help: "Seconds to wait for the machine to leave the starting state; 0 returns at once.")
         var wait: Int = 30
 
         func run() async throws {
-            let decoded = try JSONDecoder().decode(VirtualMachineSpec.self, from: Data(contentsOf: URL(filePath: spec)))
             let service = makeService()
-            _ = try await service.start(decoded)
-            print("Starting \(decoded.name) (\(decoded.id)).")
+            let started: VirtualMachineStatus
+            if machine.hasSuffix(".json") {
+                let spec = try JSONDecoder().decode(
+                    VirtualMachineSpec.self, from: Data(contentsOf: URL(filePath: machine)))
+                started = try await service.start(spec)
+            } else {
+                started = try await service.startMachine(named: machine)
+            }
+            print("Starting \(started.name) (\(started.id)).")
             guard wait > 0 else { return }
 
             let deadline = ContinuousClock.now + .seconds(wait)
             while ContinuousClock.now < deadline {
-                let status = try await service.virtualMachines().first { $0.id == decoded.id }
+                let status = try await service.virtualMachines().first { $0.id == started.id }
                 if let status, status.state != .starting {
                     print("\(status.name) is \(status.state.rawValue)\(status.detail.map { ": \($0)" } ?? "").")
                     if status.state != .running { throw ExitCode.failure }
@@ -39,7 +48,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 }
                 try await Task.sleep(for: .milliseconds(250))
             }
-            throw ValidationError("\(decoded.name) did not leave the starting state within \(wait) seconds.")
+            throw ValidationError("\(started.name) did not leave the starting state within \(wait) seconds.")
         }
     }
 

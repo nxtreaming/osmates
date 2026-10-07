@@ -1,0 +1,81 @@
+import Foundation
+import OSMatesDomain
+import Testing
+
+@Suite struct MachineConfigurationTests {
+    let mac = MACAddress("02:05:a7:de:00:01")!
+
+    func configuration(name: String = "dev", diskSize: UInt64 = 16 << 30) -> MachineConfiguration {
+        MachineConfiguration(
+            id: VirtualMachineID(UUID(uuidString: "6F9619FF-8B86-D011-B42D-00C04FC964FF")!),
+            name: name,
+            cpuCount: 4,
+            memorySize: 4 << 30,
+            diskSize: diskSize,
+            network: .nat(macAddress: mac),
+            source: ImageSource(image: "debian-13", digest: "sha512:abc"),
+            createdAt: Date(timeIntervalSince1970: 1_791_400_000)
+        )
+    }
+
+    @Test func roundTripsThroughItsFileFormat() throws {
+        let original = configuration()
+        #expect(try MachineConfiguration.decode(original.encoded()) == original)
+    }
+
+    @Test func writesTheVersionAndISO8601Dates() throws {
+        let text = String(decoding: try configuration().encoded(), as: UTF8.self)
+        #expect(text.contains(#""version" : 1"#))
+        #expect(text.contains(#""createdAt" : "2026-10-07T"#))
+    }
+
+    @Test func refusesANewerVersion() throws {
+        var json = try JSONSerialization.jsonObject(with: configuration().encoded()) as! [String: Any]
+        json["version"] = MachineConfiguration.currentVersion + 1
+        json["fieldFromTheFuture"] = true
+        let data = try JSONSerialization.data(withJSONObject: json)
+        #expect(throws: MachineConfigurationError.newerVersion(MachineConfiguration.currentVersion + 1)) {
+            try MachineConfiguration.decode(data)
+        }
+    }
+
+    @Test func reportsUnreadableFiles() {
+        #expect(throws: MachineConfigurationError.self) { try MachineConfiguration.decode(Data("{}".utf8)) }
+        #expect(throws: MachineConfigurationError.self) { try MachineConfiguration.decode(Data("not json".utf8)) }
+    }
+
+    @Test func runsFromTheFilesOfItsBundle() throws {
+        let bundle = MachineBundle(library: URL(filePath: "/Library/Machines"), id: configuration().id)
+        let spec = configuration().spec(in: bundle)
+        #expect(bundle.url.path == "/Library/Machines/6F9619FF-8B86-D011-B42D-00C04FC964FF.osmate")
+        #expect(spec.boot == .uefi(UEFIBoot(variableStore: bundle.url.appending(path: "nvram.bin"))))
+        #expect(spec.machineIdentifierFile == bundle.url.appending(path: "machine-identifier.bin"))
+        #expect(
+            spec.disks == [
+                DiskSpec(image: bundle.url.appending(path: "disk.img")),
+                DiskSpec(image: bundle.url.appending(path: "cidata.iso"), readOnly: true),
+            ])
+        #expect(spec.serialConsoleLog == bundle.url.appending(path: "serial.log"))
+        #expect(spec.network == .nat(macAddress: mac))
+        try spec.validate()
+    }
+
+    @Test(arguments: ["dev", "a", "web-01", String(repeating: "x", count: 63)])
+    func acceptsHostNames(_ name: String) throws {
+        try configuration(name: name).validate()
+    }
+
+    @Test(arguments: ["", "Dev", "-dev", "dev-", "dev_1", "dev.local", "dev box", String(repeating: "x", count: 64)])
+    func rejectsNamesThatAreNotHostNames(_ name: String) {
+        #expect(throws: MachineConfigurationError.invalidName(name)) { try configuration(name: name).validate() }
+    }
+
+    @Test func rejectsDisksTooSmallOrNotInBlocks() {
+        #expect(throws: MachineConfigurationError.invalidDiskSize(1 << 30)) {
+            try configuration(diskSize: 1 << 30).validate()
+        }
+        #expect(throws: MachineConfigurationError.invalidDiskSize((8 << 30) + 1)) {
+            try configuration(diskSize: (8 << 30) + 1).validate()
+        }
+    }
+}

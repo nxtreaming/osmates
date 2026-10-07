@@ -14,6 +14,16 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case invalidInput(String)
     /// The worker could not capture the screen or deliver input.
     case controlFailed(String)
+    case unknownImage(String)
+    /// No machine in the library has this name or identifier.
+    case noSuchMachine(String)
+    case machineExists(String)
+    /// The machine is running, so its bundle cannot change.
+    case machineRunning(String)
+    /// The image could not be downloaded, verified or unpacked.
+    case imageUnavailable(String)
+    /// The machine's bundle could not be written or removed.
+    case storageFailed(String)
 }
 
 extension ServiceError: CustomStringConvertible {
@@ -37,6 +47,18 @@ extension ServiceError: CustomStringConvertible {
             "The input is invalid: \(reason)"
         case .controlFailed(let reason):
             "The worker could not carry out the request: \(reason)"
+        case .unknownImage(let image):
+            "There is no image \"\(image)\". See `osmates vm images`."
+        case .noSuchMachine(let name):
+            "There is no machine named \"\(name)\"."
+        case .machineExists(let name):
+            "A machine named \"\(name)\" already exists."
+        case .machineRunning(let name):
+            "\(name) is running. Stop it first."
+        case .imageUnavailable(let reason):
+            "The image is unavailable: \(reason)"
+        case .storageFailed(let reason):
+            "The machine's files could not be changed: \(reason)"
         }
     }
 }

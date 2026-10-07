@@ -1,0 +1,59 @@
+# ADR-0014: Each machine is a bundle in a library that osmatesd owns
+
+- Status: accepted
+- Date: 2026-10-07
+- Evidence: the bundle layouts of four open-source tools on Virtualization.framework; probe [P1](../spikes/probes/p1); `IntegrationTests.CloudImages`, `OSMatesStorageTests`
+
+## Context
+
+Until now a machine existed only as a `VirtualMachineSpec` that a client sent with `start`, and its disk was
+whatever file the spec named. Phase 1 needs machines that persist: created once from an image, started and stopped
+by name, snapshotted (ADR-0013) and cloned.
+
+Machines on Virtualization.framework need the same few things from their files:
+
+- **One folder per machine** that holds its configuration, disk, EFI variable store and logs.
+- **The machine identifier and the EFI variable store are created once and kept.** Without a kept identifier the
+  guest sees a new machine on every boot; a recreated variable store loses the boot entries.
+- **A clone gets a new identity.** A clone that keeps the identifier and the MAC address looks like the same machine
+  as its source to the network and the guest.
+- **The configuration carries a version.**
+
+## Decision
+
+1. **Library.** Machines live in `~/Library/Application Support/OSMates/Machines/`. `osmatesd` is the only process
+   that creates, changes or deletes a bundle. A worker reads the bundle of the machine it runs and writes only the
+   files that belong to the running machine: the disk, the EFI variable store, the serial log and saved state.
+2. **Bundle.** Each machine is a folder named `<identifier>.osmate`, so that renaming a machine moves nothing:
+
+   ```
+   <identifier>.osmate/
+     config.json               version, name, resources, devices, MAC address, the image it came from
+     machine-identifier.bin    VZGenericMachineIdentifier.dataRepresentation
+     nvram.bin                 the EFI variable store
+     disk.img                  the root disk: a RAW sparse file
+     cidata.iso                the cloud-init NoCloud seed (ADR-0015)
+     serial.log                the guest's virtio console
+   ```
+
+   Later decisions add `state.vzvmsave` and `snapshots/` (ADR-0013). When the app shows machines, it will
+   declare a `com.osmates.machine` type that conforms to `com.apple.package`, so that Finder shows a bundle as one
+   item.
+3. **Identity.** The engine creates `machine-identifier.bin` and `nvram.bin` when it first starts the machine, and
+   reuses them afterwards. That keeps Virtualization.framework out of the daemon. The MAC address is chosen when
+   the machine is created and kept in `config.json`. A clone gets a new identifier and a new MAC address, and keeps
+   the variable store.
+4. **Configuration.** `config.json` is a versioned Codable value, `MachineConfiguration`, in the domain. Each new
+   version comes with a migration from the one before, and loading runs them in order. A bundle with a newer
+   version than this OSMates knows is refused rather than loaded, so that an older OSMates never rewrites it and
+   drops what it does not understand. Files are written to a temporary name and renamed into place.
+5. **Starting.** A client starts a machine by name or identifier. The daemon loads its configuration and turns it
+   into the `VirtualMachineSpec` that the worker receives, with the bundle's file URLs. Starting from a spec file
+   stays for tests and probes.
+
+## Consequences
+
+- Machines survive restarts of the daemon and of the Mac, and agents can create and start them by name.
+- A bundle can be copied or backed up as one item. Moving it to another Mac keeps its identity, which is what a
+  user expects from a copy, but a copy running next to its original needs `clone`.
+- The daemon serialises changes to the library, so two clients cannot create the same name at the same time.

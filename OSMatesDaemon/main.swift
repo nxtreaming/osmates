@@ -4,7 +4,10 @@
 import Foundation
 import OSMatesApplication
 import OSMatesContracts
+import OSMatesDomain
+import OSMatesImages
 import OSMatesPlatform
+import OSMatesStorage
 import OSMatesVmnet
 import OSMatesXPC
 import os
@@ -19,9 +22,16 @@ guard let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() else
 let workerApplication = executable.deletingLastPathComponent().appending(path: "OSMatesWorker.app")
 
 let networks = VmnetNetworkProvider()
+let library = MachineLibrary(
+    store: FileMachineStore(),
+    images: ImageCache(),
+    resolvers: SystemResolvers(),
+    defaultUser: GuestUserName.suggested(from: NSUserName())
+)
 let supervisor = VirtualMachineSupervisor(
     networks: networks,
     launcher: WorkspaceWorkerLauncher(workerApplication: workerApplication),
+    library: library,
     processIdentifier: getpid(),
     version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
 )

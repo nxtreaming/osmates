@@ -17,6 +17,16 @@ make integration    # end-to-end tests with real VMs
 Signing uses the development team in `Configs/Shared.xcconfig`. To build without signing, run
 `make build XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO`, as CI does.
 
+Every copy of OSMates.app has the same bundle identifier, and `osmatesd` runs from whichever copy macOS chose for
+the LaunchAgent. Running the app from Xcode puts a second copy in DerivedData, so the daemon can end up running that
+copy's older code. `make integration` checks which copy the daemon runs from and switches to the one under test.
+When you try a build by hand, register it and restart the daemon first:
+
+```sh
+"$APP/Contents/MacOS/OSMates" --register-daemon
+launchctl kickstart -k gui/$(id -u)/com.osmates.OSMates.Daemon
+```
+
 ## Where code goes
 
 | Change | Place |
