@@ -30,7 +30,8 @@ would use; EDK2 boots the one that asks.
    (`firmware.fd`), its variables (`nvram.bin`, with the keys of [ADR-0025](0025-secure-boot-keys.md)) and the
    TPM's state (`tpm/`): the TPM has measured that firmware, and a newer one would look to Windows like a changed
    PC. The machine's name is also the computer's, so it has
-   15 characters at most. The machine has no network device until the engine has one.
+   15 characters at most. Its network is the engine's USB adapter on a NAT network
+   ([ADR-0026](0026-hypervisor-network.md)), which Setup runs without.
 3. **Answer file.** `WindowsAnswerFile` writes `autounattend.xml` onto a second disc: US English, one disk with
    an EFI system partition, a reserved partition and Windows, the edition Windows 11 Pro with the setup key
    Microsoft publishes for it, a local administrator with the name and password of the request, and no online
@@ -45,8 +46,8 @@ would use; EDK2 boots the one that asks.
    twice through PSCI, and the shutdown at the first logon stops the worker. A machine that is not off after two
    hours is discarded.
 5. **Clients.** `vm create` takes `--iso` and `--password-stdin`; `vm_create` takes `installation_media` and
-   `password`. The machine is used through its screen, keyboard and pointer: there is no guest agent for Windows
-   yet.
+   `password`. The machine is used through its screen, keyboard and pointer, and over its network: there is no
+   guest agent for Windows yet.
 
 ## Consequences
 

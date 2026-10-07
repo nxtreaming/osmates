@@ -22,7 +22,8 @@ The standards are the USB Mass Storage Class Bulk-Only Transport 1.0 (BOT) and, 
 
 1. **Spec.** `DiskSpec.media` is `disk` or `opticalDisc`. An optical disc is read-only, and a machine that boots
    from a disk still needs a disk. On the Hypervisor.framework engine a disc is in a DVD-ROM drive on a root hub
-   port after the keyboard's and the tablet's, six at most; disks stay on NVMe. On Virtualization a disc is a
+   port after those of the keyboard, the tablet and the network adapter, if the machine has one; disks stay on
+   NVMe. On Virtualization a disc is a
    read-only USB mass storage disk.
 2. **xHCI.** Bulk endpoints, on 8 ports. A bulk or interrupt TD moves in parts of 1 MiB at most, so that the size of
    a TD the guest writes is not the size of a buffer in the worker; an IN TD ends at a part the device cuts short,

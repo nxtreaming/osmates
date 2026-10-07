@@ -142,7 +142,7 @@ import Testing
         let (machine, install) = try await library.stageWindows(windowsRequest())
 
         #expect(machine.operatingSystem == .windows)
-        #expect(machine.network == nil)
+        #expect(machine.network != nil && install.network == nil, "Setup runs without the machine's network")
         #expect(machine.display == DisplaySpec(width: 1280, height: 800))
         #expect(machine.source == ImageSource(image: "windows"))
         #expect(await store.staged[machine.id] == machine)

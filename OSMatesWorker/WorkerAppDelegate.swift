@@ -36,7 +36,9 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
                 .appending(path: "Resources/MacGuestTools", directoryHint: .isDirectory)
         )
         let engine = EngineRouter([
-            .virtualization: virtualization, .hypervisor: HypervisorEngine(presentDisplay: presentDisplay),
+            .virtualization: virtualization,
+            .hypervisor: HypervisorEngine(
+                presentDisplay: presentDisplay, bindNetwork: NetworkBinder(coordinator: coordinator).link),
         ])
         let runner = VirtualMachineRunner(id: id, worker: getpid(), coordinator: coordinator, engine: engine)
         self.runner = runner

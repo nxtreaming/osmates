@@ -10,6 +10,7 @@ public struct VmnetError: Error, Sendable {
         case createNetwork = "create the network"
         case serialize = "serialise the network"
         case deserialize = "rebuild the network from its serialisation"
+        case startInterface = "start an interface on the network"
     }
 
     public var operation: Operation

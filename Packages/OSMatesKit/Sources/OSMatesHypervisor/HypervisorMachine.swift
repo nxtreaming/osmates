@@ -30,10 +30,20 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     // The display, when the spec has one.
     let ramfb: Ramfb?
     let input = USBInput()
+    // After `start`, `network` changes only under `state`'s lock.
+    private var network: Network?
+    private var adapter: USBNetworkAdapter?
 
-    init(spec: VirtualMachineSpec, boot: FirmwareBoot) throws {
+    // The link the machine's network adapter is on, and how to get another to the same network.
+    struct Network {
+        var link: HypervisorEngine.NetworkLink
+        var rebind: @Sendable (NetworkLease?) async throws -> HypervisorEngine.NetworkLink
+    }
+
+    init(spec: VirtualMachineSpec, boot: FirmwareBoot, network: Network? = nil) throws {
         self.spec = spec
         self.boot = boot
+        self.network = network
         console = try Console(log: spec.serialConsoleLog)
         (events, continuation) = AsyncStream.makeStream(of: MachineEvent.self)
         let size = Int(spec.memorySize)
@@ -93,8 +103,17 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         let sendMessage: @Sendable (UInt64, UInt32) -> Void = { address, data in
             hv_gic_send_msi(address, data)
         }
+        // The keyboard, the tablet and the network adapter keep their ports; discs take the ones after.
+        var devices: [any USBDevice] = [input.keyboard, input.tablet]
+        if let attachment = spec.network, let link = network?.link {
+            let adapter = USBNetworkAdapter(macAddress: attachment.macAddress, transmit: link.send)
+            link.receive { [weak adapter] frames in adapter?.receive(frames) }
+            self.adapter = adapter
+            devices.append(adapter)
+        }
+        devices += try opticalDrives(ports: XHCIController.portCount - devices.count)
         let usb = XHCIController(
-            memory: ram, devices: [input.keyboard, input.tablet] + (try opticalDrives()),
+            memory: ram, devices: devices,
             interruptLine: { level in hv_gic_set_spi(firstSPI + PCIInterrupts.line(forSlot: 1), level) },
             sendMessage: sendMessage)
         let disks = try spec.disks.filter { $0.media == .disk }.enumerated().map { index, disk in
@@ -125,10 +144,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         _ = cpus[0].powerOn(entry: MemoryMap.codeFlash, context: MemoryMap.ram, generation: 0)
     }
 
-    // Optical discs are in USB drives, on the root hub ports after the keyboard's and the tablet's.
-    private func opticalDrives() throws -> [any USBDevice] {
+    // Optical discs are in USB drives, on the root hub ports that are left.
+    private func opticalDrives(ports: Int) throws -> [any USBDevice] {
         let discs = spec.disks.filter { $0.media == .opticalDisc }
-        let ports = XHCIController.portCount - 2
         guard discs.count <= ports else { throw HypervisorError.unsupported("more than \(ports) optical discs") }
         return try discs.enumerated().map { index, disc in
             // A drive keeps its serial number from boot to boot, as a guest tells its devices apart by it.
@@ -228,6 +246,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     }
 
     private func finish() {
+        state.withLock { _ in network?.link }?.stop()
         hv_vm_destroy()
         state.withLock { $0.running = false }
         continuation.yield(.stopped)
@@ -247,7 +266,18 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         throw HypervisorError.unsupported("restoring saved memory")
     }
 
-    public func reconnectNetwork(to sharedNetwork: NetworkLease?) async throws {}
+    // A shared network ends with the daemon that owned it; the adapter moves to the one that replaced it.
+    public func reconnectNetwork(to sharedNetwork: NetworkLease?) async throws {
+        guard let adapter, let rebind = state.withLock({ _ in network?.rebind }) else { return }
+        let link = try await rebind(sharedNetwork)
+        adapter.attach(transmit: link.send)
+        link.receive { [weak adapter] frames in adapter?.receive(frames) }
+        let previous = state.withLock { _ in
+            defer { network?.link = link }
+            return network?.link
+        }
+        previous?.stop()
+    }
 
     public func screenshot() async throws -> Screenshot {
         guard let ramfb else { throw HypervisorError.unsupported("screenshots of a machine without a display") }

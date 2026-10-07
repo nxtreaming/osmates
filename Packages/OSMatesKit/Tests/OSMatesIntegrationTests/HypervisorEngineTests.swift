@@ -139,6 +139,55 @@ extension IntegrationTests {
                 }, "\(Self.text(of: environment.console(of: spec)).suffix(500))")
         }
 
+        // Ubuntu, whose kernel has the NCM driver, takes an address from vmnet through the USB network adapter and
+        // reaches its gateway; a cloud-init seed has it say so on the serial console.
+        @Test(.timeLimit(.minutes(15)))
+        func joinsItsNetworkThroughTheUSBAdapter() async throws {
+            let environment = try #require(environment)
+            let image = try #require(GuestImage.catalog.first { $0.id == "ubuntu-26.04" })
+            let base = try await ImageCache().baseImage(of: image)
+            let name = "uefi-network-\(UUID().uuidString.prefix(8))"
+            let disk = environment.workDirectory.appending(path: "\(name).img")
+            let seed = environment.workDirectory.appending(path: "\(name)-seed", directoryHint: .isDirectory)
+            let disc = seed.appendingPathExtension("iso")
+            defer {
+                for file in [disk, seed, disc] {
+                    try? FileManager.default.removeItem(at: file)
+                }
+            }
+            try FileManager.default.copyItem(at: base.url, to: disk)
+            try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: disk.path)
+            try FileManager.default.createDirectory(at: seed, withIntermediateDirectories: true)
+            let probe =
+                "{ echo NETPROBE-BEGIN; ip -br addr; "
+                + "ping -c 1 -W 5 $(ip route | awk '/^default/ { print $3 }'); echo NETPROBE-END; } > /dev/ttyAMA0 2>&1"
+            try Data("#cloud-config\nruncmd:\n  - [ sh, -c, \"\(probe)\" ]\n".utf8)
+                .write(to: seed.appending(path: "user-data"))
+            try Data("instance-id: \(name)\nlocal-hostname: network\n".utf8).write(
+                to: seed.appending(path: "meta-data"))
+            try environment.run(
+                URL(filePath: "/usr/bin/hdiutil"), "makehybrid", "-quiet", "-ov", "-iso", "-joliet",
+                "-default-volume-name", "cidata", "-o", disc.path, seed.path)
+            let address = try #require(MACAddress("02:05:a7:de:00:ee"))
+            let (spec, work) = try await makeMachine(
+                named: "uefi-network", in: environment,
+                disks: [DiskSpec(image: disk), DiskSpec(image: disc, readOnly: true)],
+                network: .nat(macAddress: address))
+            defer { try? FileManager.default.removeItem(at: work) }
+            defer { environment.stop(spec) }
+
+            try environment.run(environment.cli, "vm", "start", work.appending(path: "spec.json").path)
+            #expect(
+                try await environment.eventually(timeout: .seconds(300)) {
+                    environment.console(of: spec).contains("NETPROBE-END")
+                }, "\(Self.text(of: environment.console(of: spec)).suffix(2000))")
+            let console = Self.text(of: environment.console(of: spec))
+            let report = console.split(separator: "NETPROBE-BEGIN").last.map(String.init) ?? ""
+            // The interface is named after the address of the machine's spec, and has one of vmnet's.
+            #expect(report.contains(/enx0205a7de00ee +UP +192\.168\.\d+\.\d+\/24/), "\(report)")
+            #expect(report.contains("1 received"), "\(report)")
+        }
+
         // Debian boots through shim with Microsoft's keys, measured into the TPM, and finds its devices through ACPI.
         @Test(.timeLimit(.minutes(10)))
         func bootsLinuxWithSecureBootAndATPM() async throws {
@@ -173,7 +222,7 @@ extension IntegrationTests {
 
         private func makeMachine(
             named name: String, in environment: IntegrationEnvironment, firmware package: FirmwarePackage = .edk2,
-            disks: [DiskSpec] = [], display: DisplaySpec? = nil, tpm: Bool = false
+            disks: [DiskSpec] = [], network: NetworkAttachment? = nil, display: DisplaySpec? = nil, tpm: Bool = false
         ) async throws -> (VirtualMachineSpec, URL) {
             let firmware = try await ImageCache().firmware(package)
             let work = environment.workDirectory.appending(
@@ -188,7 +237,7 @@ extension IntegrationTests {
                     FirmwareBoot(
                         code: firmware.code, variables: variables,
                         tpmState: tpm ? work.appending(path: "tpm", directoryHint: .isDirectory) : nil)),
-                disks: disks,
+                disks: disks, network: network,
                 display: display, serialConsoleLog: work.appending(path: "serial.log"))
             try JSONEncoder().encode(spec).write(to: work.appending(path: "spec.json"))
             return (spec, work)

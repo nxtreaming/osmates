@@ -8,10 +8,33 @@ public struct HypervisorEngine: VirtualMachineEngine {
     // Shows a machine's display in a window, which belongs to the app.
     public typealias DisplayPresenter = @MainActor (NSView, VirtualMachineSpec) -> Void
 
-    private let presentDisplay: DisplayPresenter
+    // A machine's link to a network, which carries the Ethernet frames of its adapter (ADR-0026).
+    public struct NetworkLink: Sendable {
+        public var send: @Sendable ([Data]) -> Void
+        // Takes the receiver of the frames that arrive, which the link calls on a queue of its own.
+        public var receive: @Sendable (@escaping @Sendable ([Data]) -> Void) -> Void
+        public var stop: @Sendable () -> Void
 
-    public init(presentDisplay: @escaping DisplayPresenter) {
+        public init(
+            send: @escaping @Sendable ([Data]) -> Void,
+            receive: @escaping @Sendable (@escaping @Sendable ([Data]) -> Void) -> Void,
+            stop: @escaping @Sendable () -> Void
+        ) {
+            self.send = send
+            self.receive = receive
+            self.stop = stop
+        }
+    }
+
+    // Supplied by the composition root: the network comes from vmnet, or from the daemon.
+    public typealias NetworkBinder = @Sendable (NetworkAttachment, NetworkLease?) async throws -> NetworkLink
+
+    private let presentDisplay: DisplayPresenter
+    private let bindNetwork: NetworkBinder
+
+    public init(presentDisplay: @escaping DisplayPresenter, bindNetwork: @escaping NetworkBinder) {
         self.presentDisplay = presentDisplay
+        self.bindNetwork = bindNetwork
     }
 
     public func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?) async throws
@@ -20,7 +43,14 @@ public struct HypervisorEngine: VirtualMachineEngine {
         guard case .firmware(let boot) = spec.boot else {
             throw HypervisorError.unsupported("boot methods other than firmware")
         }
-        let machine = try HypervisorMachine(spec: spec, boot: boot)
+        var network: HypervisorMachine.Network?
+        if let attachment = spec.network {
+            let bindNetwork = bindNetwork
+            network = HypervisorMachine.Network(
+                link: try await bindNetwork(attachment, sharedNetwork),
+                rebind: { lease in try await bindNetwork(attachment, lease) })
+        }
+        let machine = try HypervisorMachine(spec: spec, boot: boot, network: network)
         if let ramfb = machine.ramfb {
             await MainActor.run { presentDisplay(FramebufferView(ramfb: ramfb), spec) }
         }

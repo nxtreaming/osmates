@@ -53,7 +53,7 @@ public struct VirtualMachineToolbox: MCPToolbox {
                     17 GB and then installs for several minutes; windows installs for about 20 minutes. \
                     Start a Linux machine with vm_start and wait_for agent to know when vm_exec can be used. A macOS \
                     machine needs OSMates Agent.pkg from /Volumes/My Shared Files installed once for vm_exec. A \
-                    Windows machine has no agent and no network yet: use its screen, keyboard and pointer.
+                    Windows machine has a network and no agent yet: use its screen, keyboard and pointer.
                     """,
                 inputSchema: [
                     "type": "object",

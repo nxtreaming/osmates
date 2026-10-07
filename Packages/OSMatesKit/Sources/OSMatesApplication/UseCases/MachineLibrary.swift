@@ -188,6 +188,8 @@ public actor MachineLibrary {
             }
             var install = created.spec(in: bundle)
             install.disks += [.opticalDisc(bundle.installationMedia), .opticalDisc(bundle.answerFile)]
+            // Setup installs what the media holds, and asks for no account of Microsoft's, without a network.
+            install.network = nil
             return (created, install)
         } catch {
             reservedNames.remove(machine.name)
@@ -220,8 +222,7 @@ public actor MachineLibrary {
             cpuCount: request.cpuCount,
             memorySize: request.memorySize,
             diskSize: request.diskSize,
-            // The Hypervisor.framework engine, which runs Windows, has no network device yet.
-            network: operatingSystem == .windows ? nil : .nat(macAddress: MACAddress.randomLocallyAdministered()),
+            network: .nat(macAddress: MACAddress.randomLocallyAdministered()),
             display: request.display ?? Self.defaultDisplay[operatingSystem],
             account: GuestAccount(
                 user: user, authorizedKeys: request.authorizedKeys, enablesRemoteLogin: request.enablesRemoteLogin)
