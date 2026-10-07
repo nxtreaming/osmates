@@ -30,6 +30,39 @@ extension IntegrationTests {
                 })
         }
 
+        // The shell's reset command resets the machine through PSCI; the firmware starts again, and the keyboard
+        // still types.
+        @Test(.timeLimit(.minutes(10)))
+        func resetsAndBootsAgain() async throws {
+            let environment = try #require(environment)
+            let (spec, work) = try await makeMachine(
+                named: "uefi-reset", in: environment, display: DisplaySpec(width: 1280, height: 800))
+            defer { try? FileManager.default.removeItem(at: work) }
+            defer { environment.stop(spec) }
+
+            try environment.run(environment.cli, "vm", "start", work.appending(path: "spec.json").path)
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    Self.text(of: environment.console(of: spec)).hasSuffix("Shell> ")
+                }, "\(Self.text(of: environment.console(of: spec)).suffix(1000))")
+            try environment.run(environment.cli, "vm", "type", spec.name, "reset\n")
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    let text = Self.text(of: environment.console(of: spec))
+                    return text.components(separatedBy: "UEFI firmware (version").count == 3
+                        && text.hasSuffix("Shell> ")
+                }, "\(Self.text(of: environment.console(of: spec)).suffix(1500))")
+            #expect(try environment.status(of: spec)?.state == .running)
+
+            for line in ["set OSMATESKEY after", "echo %OSMATESKEY%-reset"] {
+                try environment.run(environment.cli, "vm", "type", spec.name, line + "\n")
+            }
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    Self.text(of: environment.console(of: spec)).contains("\nafter-reset")
+                }, "\(Self.text(of: environment.console(of: spec)).suffix(500))")
+        }
+
         // Commands typed on the USB keyboard write a file on the NVMe disk; the display shows the shell.
         @Test(.timeLimit(.minutes(10)))
         func writesToAnNVMeDiskFromTheUSBKeyboard() async throws {

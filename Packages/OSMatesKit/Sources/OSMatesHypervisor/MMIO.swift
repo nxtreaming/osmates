@@ -6,6 +6,11 @@ protocol MMIODevice: AnyObject, Sendable {
     func write(_ value: UInt64, at offset: UInt64, width: Int)
 }
 
+// A device that starts over when the machine resets.
+protocol Resettable: AnyObject {
+    func reset()
+}
+
 struct MMIOBus: Sendable {
     let devices: [any MMIODevice]
 

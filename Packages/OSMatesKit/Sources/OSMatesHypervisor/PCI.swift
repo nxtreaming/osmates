@@ -28,6 +28,7 @@ class PCIFunction: @unchecked Sendable {
 
     let lock = NSLock()
     private var configuration = [UInt8](repeating: 0, count: 4096)
+    private var initialConfiguration: [UInt8] = []
     private var bars: [Int: BAR]
     private let interruptLine: @Sendable (Bool) -> Void
     private let messageTable: MessageTable?
@@ -56,6 +57,7 @@ class PCIFunction: @unchecked Sendable {
         for (index, bar) in bars {
             set32(0x10 + index * 4, bar.is64Bit ? 0b100 : 0)
         }
+        defer { initialConfiguration = configuration }
         if let messageTable {
             precondition(messageTable.vectors <= 64)
             addCapability(
@@ -68,6 +70,21 @@ class PCIFunction: @unchecked Sendable {
 
     var memoryEnabled: Bool { lock.withLock { configuration[0x04] & 0b10 != 0 } }
     var busMasterEnabled: Bool { lock.withLock { configuration[0x04] & 0b100 != 0 } }
+
+    // A conventional reset: the configuration space as at power-on, unassigned BARs, masked messages, then the
+    // device's own state.
+    func reset() {
+        lock.withLock {
+            configuration = initialConfiguration
+            for index in bars.keys { bars[index]?.address = 0 }
+            messages = [Message](repeating: Message(), count: messages.count)
+            pendingMessages = 0
+        }
+        interruptLine(false)
+        resetDevice()
+    }
+
+    func resetDevice() {}
 
     // The legacy interrupt, which stays deasserted while the function uses MSI-X.
     func raiseInterrupt(_ level: Bool) {
@@ -255,7 +272,7 @@ class PCIFunction: @unchecked Sendable {
 }
 
 // The host bridge and its enhanced configuration space (ECAM), as QEMU's virt machine has them.
-final class PCIHost: MMIODevice, @unchecked Sendable {
+final class PCIHost: MMIODevice, Resettable, @unchecked Sendable {
     // `functions` is set at creation and read-only after it.
     let base = MemoryMap.pciConfiguration
     let size = MemoryMap.pciConfigurationSize
@@ -268,6 +285,12 @@ final class PCIHost: MMIODevice, @unchecked Sendable {
             functions[index + 1] = device
         }
         self.functions = functions
+    }
+
+    func reset() {
+        for function in functions.values {
+            function.reset()
+        }
     }
 
     func read(at offset: UInt64, width: Int) -> UInt64 {

@@ -66,6 +66,11 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
         close(disk)
     }
 
+    // A controller fresh from power-on: disabled, without queues.
+    override func resetDevice() {
+        queues.withLock { state = State() }
+    }
+
     // MARK: - Registers
 
     override func readBAR(_ index: Int, at offset: UInt64, width: Int) -> UInt64 {

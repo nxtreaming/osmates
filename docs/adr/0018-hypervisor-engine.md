@@ -27,12 +27,14 @@ Spike S6 found that EDK2 releases after 2024.08 hang in `wfi` under QEMU's Hyper
 3. **CPU and interrupts.** One thread per vCPU, all created before any runs. The interrupt controller is the GICv3
    Hypervisor.framework provides in the kernel. The engine handles:
    - data aborts on device registers, decoded from the syndrome;
-   - PSCI 1.0 calls over HVC, to start vCPUs and to power off;
+   - PSCI 1.0 calls over HVC, to start vCPUs, to power off, and to reset: the vCPUs leave the guest, the GIC and
+     the devices start over, the TPM gets _TPM_Init, and the firmware runs again on vCPU 0 with memory kept;
    - WFI, sleeping until the virtual timer's deadline;
    - the virtual timer's activation, which it marks pending in the redistributor and unmasks once the timer stops
      firing.
 
-   Trapped system register reads return 0. The vCPUs report a PMUv3 in `ID_AA64DFR0_EL1`, which
+   A vCPU powering on gets back the system registers the guest can change, as when it was created, which is the
+   warm reset state PSCI's CPU_ON starts a core in. Trapped system register reads return 0. The vCPUs report a PMUv3 in `ID_AA64DFR0_EL1`, which
    Hypervisor.framework then emulates with its interrupt, since Windows's boot manager reads the cycle counter.
 4. **Flash.** The firmware bank is mapped read-only. The variable bank is the machine's file, shared with the
    guest. It is read in place in read-array mode, and every write traps into Intel's CFI command set, as two
@@ -55,7 +57,8 @@ Spike S6 found that EDK2 releases after 2024.08 hang in `wfi` under QEMU's Hyper
   [ADR-0021](0021-hypervisor-acpi.md) ACPI tables, and [ADR-0022](0022-hypervisor-tpm.md) a TPM 2.0 and Secure
   Boot with Microsoft's 2011 keys. With them, Windows 11 on Arm, installed in spike S6 and moved over with its TPM
   state, boots to its desktop, takes the keyboard and the tablet, and finds its TPM ready.
-- The engine has no network, snapshots or reset yet, and the guest cannot type on its serial console. Phase W1 adds
-  them in this order: reset, installation media, Microsoft's 2023 keys, a network, then installing Windows.
+- The engine has no network or snapshots yet, and the guest cannot type on its serial console. Phase W1 adds them
+  in this order: installation media, Microsoft's 2023 keys, a network, then installing Windows. Windows already
+  restarts on its own.
 - `requestStop` stops the machine at once, because it has no power button yet.
 - Only spec files reach the engine for now: no library machine uses it until Windows can be installed.

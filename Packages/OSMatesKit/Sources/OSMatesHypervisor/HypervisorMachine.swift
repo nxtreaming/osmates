@@ -15,11 +15,14 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private let spec: VirtualMachineSpec
     private let boot: FirmwareBoot
     private let console: Console
-    private let state = Mutex<(running: Bool, stopping: Bool)>((false, false))
+    private let state = Mutex<(running: Bool, stopping: Bool, resets: Int)>((false, false, 0))
     private var cpus: [VirtualCPU] = []
     private var memory: [(pointer: UnsafeMutableRawPointer, size: Int)] = []
     private var uart: PL011?
     private(set) var bus = MMIOBus(devices: [])
+    // What a reset starts over: the devices with state, and the device tree the firmware reads.
+    private var resettable: [any Resettable] = []
+    private var deviceTree = Data()
     let ram: GuestMemory
     // Disks' namespace UUIDs are named in it, so that a disk keeps its UUID from boot to boot.
     private static let diskNamespace = UUID(
@@ -55,6 +58,10 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
 
     var isStopping: Bool {
         state.withLock { $0.stopping }
+    }
+
+    var resets: Int {
+        state.withLock { $0.resets }
     }
 
     public func start() async throws {
@@ -103,17 +110,19 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             devices: [
                 code, variables, uart, PL031(base: MemoryMap.rtc), configuration, pci, PCIMemoryWindow(host: pci),
             ] + [tpm].compactMap(\.self))
+        let optional: [(any Resettable)?] = [ramfb, tpm]
+        resettable = [code, variables, uart, configuration, pci] + optional.compactMap(\.self)
 
-        let tree = MachineDescription(
+        deviceTree = MachineDescription(
             cpuCount: spec.cpuCount, memorySize: spec.memorySize, interruptController: interruptController,
             hasTPM: tpm != nil
         ).deviceTree().encoded()
-        ram.write(tree, at: MemoryMap.ram)
+        ram.write(deviceTree, at: MemoryMap.ram)
 
         cpus = (0..<spec.cpuCount).map { VirtualCPU(index: $0, machine: self) }
         state.withLock { $0.running = true }
         try await startThreads()
-        _ = cpus[0].powerOn(entry: MemoryMap.codeFlash, context: MemoryMap.ram)
+        _ = cpus[0].powerOn(entry: MemoryMap.codeFlash, context: MemoryMap.ram, generation: 0)
     }
 
     // Every vCPU exists before any runs, because the interrupt controller's topology is fixed once one does.
@@ -154,9 +163,41 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         stopThreads()
     }
 
-    // Resetting the machine is not supported yet; the guest powers off instead.
+    // PSCI SYSTEM_RESET: every vCPU leaves the guest, the interrupt controller and the devices start over, and the
+    // firmware runs again on vCPU 0. Guest memory keeps its contents, as in a warm reset.
     func reset() {
-        stopThreads()
+        let (generation, stopping) = state.withLock { state in
+            state.resets += 1
+            return (state.resets, state.stopping)
+        }
+        guard !stopping else { return }
+        let thread = Thread { [self] in restart(generation: generation) }
+        thread.name = "Reset"
+        thread.start()
+    }
+
+    private func restart(generation: Int) {
+        // A vCPU leaves the guest when kicked, and finds the reset before it enters again.
+        while cpus.contains(where: \.isPoweredOn), !isStopping {
+            for cpu in cpus {
+                cpu.wake()
+            }
+            var handles = cpus.map(\.handle)
+            hv_vcpus_exit(&handles, UInt32(handles.count))
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        guard !isStopping, resets == generation else { return }
+        do {
+            try check(hv_gic_reset(), "hv_gic_reset")
+        } catch {
+            fail(String(describing: error))
+            return
+        }
+        for device in resettable {
+            device.reset()
+        }
+        ram.write(deviceTree, at: MemoryMap.ram)
+        _ = cpus[0].powerOn(entry: MemoryMap.codeFlash, context: MemoryMap.ram, generation: generation)
     }
 
     func fail(_ reason: String) {

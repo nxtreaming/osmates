@@ -11,8 +11,11 @@ final class VirtualCPU: @unchecked Sendable {
     private var exit: UnsafeMutablePointer<hv_vcpu_exit_t>?
     private let machine: MachineContext
     private let condition = NSCondition()
-    private var start: (entry: UInt64, context: UInt64)?
+    private var start: (entry: UInt64, context: UInt64, generation: Int)?
     private var isOn = false
+    // The machine's reset count when this vCPU last powered on; it runs until the machine resets again.
+    private var generation = 0
+    private var initialRegisters: [(hv_sys_reg_t, UInt64)] = []
     private var kicked = false
     private var timerInjected = false
 
@@ -32,11 +35,12 @@ final class VirtualCPU: @unchecked Sendable {
         condition.withLock { isOn }
     }
 
-    // PSCI CPU_ON: returns false when the vCPU is already on.
-    func powerOn(entry: UInt64, context: UInt64) -> Bool {
+    // PSCI CPU_ON, or the firmware's start: false when the vCPU is already on. A start asked for before the
+    // machine's last reset is dropped.
+    func powerOn(entry: UInt64, context: UInt64, generation: Int) -> Bool {
         condition.withLock {
             guard !isOn, start == nil else { return false }
-            start = (entry, context)
+            start = (entry, context, generation)
             condition.broadcast()
             return true
         }
@@ -59,17 +63,52 @@ final class VirtualCPU: @unchecked Sendable {
         try check(
             hv_vcpu_set_sys_reg(handle, HV_SYS_REG_ID_AA64DFR0_EL1, debugFeatures & ~(0xF << 8) | 1 << 8),
             "hv_vcpu_set_sys_reg")
+        initialRegisters = Self.resetRegisters.compactMap { register in
+            var value: UInt64 = 0
+            return hv_vcpu_get_sys_reg(handle, register, &value) == HV_SUCCESS ? (register, value) : nil
+        }
+    }
+
+    // The system registers the guest can change. A vCPU gets them back as they were when it was created whenever it
+    // powers on, as PSCI's CPU_ON starts a core in its warm reset state.
+    private static let resetRegisters: [hv_sys_reg_t] = [
+        HV_SYS_REG_SCTLR_EL1, HV_SYS_REG_ACTLR_EL1, HV_SYS_REG_CPACR_EL1, HV_SYS_REG_TTBR0_EL1, HV_SYS_REG_TTBR1_EL1,
+        HV_SYS_REG_TCR_EL1, HV_SYS_REG_SPSR_EL1, HV_SYS_REG_ELR_EL1, HV_SYS_REG_SP_EL0, HV_SYS_REG_SP_EL1,
+        HV_SYS_REG_AFSR0_EL1, HV_SYS_REG_AFSR1_EL1, HV_SYS_REG_ESR_EL1, HV_SYS_REG_FAR_EL1, HV_SYS_REG_PAR_EL1,
+        HV_SYS_REG_MAIR_EL1, HV_SYS_REG_AMAIR_EL1, HV_SYS_REG_VBAR_EL1, HV_SYS_REG_CONTEXTIDR_EL1, HV_SYS_REG_TPIDR_EL1,
+        HV_SYS_REG_TPIDR_EL0, HV_SYS_REG_TPIDRRO_EL0, HV_SYS_REG_CNTKCTL_EL1, HV_SYS_REG_CSSELR_EL1,
+        HV_SYS_REG_CNTV_CTL_EL0, HV_SYS_REG_CNTV_CVAL_EL0, HV_SYS_REG_CNTP_CTL_EL0, HV_SYS_REG_CNTP_CVAL_EL0,
+        HV_SYS_REG_MDSCR_EL1, HV_SYS_REG_MDCCINT_EL1, HV_SYS_REG_APIAKEYLO_EL1, HV_SYS_REG_APIAKEYHI_EL1,
+        HV_SYS_REG_APIBKEYLO_EL1, HV_SYS_REG_APIBKEYHI_EL1, HV_SYS_REG_APDAKEYLO_EL1, HV_SYS_REG_APDAKEYHI_EL1,
+        HV_SYS_REG_APDBKEYLO_EL1, HV_SYS_REG_APDBKEYHI_EL1, HV_SYS_REG_APGAKEYLO_EL1, HV_SYS_REG_APGAKEYHI_EL1,
+    ]
+
+    private func restoreRegisters() throws {
+        for (register, value) in initialRegisters {
+            try check(hv_vcpu_set_sys_reg(handle, register, value), "hv_vcpu_set_sys_reg")
+        }
+        for index in 0..<31 {
+            try set(.x(index), 0)
+        }
+        for index in 0..<32 {
+            let register = hv_simd_fp_reg_t(rawValue: HV_SIMD_FP_REG_Q0.rawValue + UInt32(index))
+            try check(hv_vcpu_set_simd_fp_reg(handle, register, hv_simd_fp_uchar16_t()), "hv_vcpu_set_simd_fp_reg")
+        }
+        try check(hv_vcpu_set_reg(handle, HV_REG_FPCR, 0), "hv_vcpu_set_reg")
+        try check(hv_vcpu_set_reg(handle, HV_REG_FPSR, 0), "hv_vcpu_set_reg")
     }
 
     func run() {
         defer { hv_vcpu_destroy(handle) }
         do {
             while let start = waitForPowerOn() {
+                try restoreRegisters()
                 try set(.pc, start.entry)
                 try set(.x(0), start.context)
                 // EL1 with SP_EL1, and every exception masked, as after a reset.
                 try set(.cpsr, 0x3C5)
                 try execute()
+                powerOff()
             }
         } catch {
             machine.fail(String(describing: error))
@@ -78,24 +117,31 @@ final class VirtualCPU: @unchecked Sendable {
 
     private func waitForPowerOn() -> (entry: UInt64, context: UInt64)? {
         condition.withLock {
-            while start == nil, !machine.isStopping {
+            while !machine.isStopping {
+                if let next = start {
+                    start = nil
+                    guard next.generation == machine.resets else { continue }
+                    isOn = true
+                    generation = next.generation
+                    return (next.entry, next.context)
+                }
                 condition.wait()
             }
-            guard let next = start, !machine.isStopping else { return nil }
-            start = nil
-            isOn = true
-            return next
+            return nil
         }
     }
 
     private func powerOff() {
-        condition.withLock { isOn = false }
+        condition.withLock {
+            isOn = false
+            condition.broadcast()
+        }
     }
 
     // Runs the vCPU until it powers off or the machine stops.
     private func execute() throws {
         guard let exit else { return }
-        while !machine.isStopping {
+        while !machine.isStopping, machine.resets == generation {
             try updateTimer()
             try check(hv_vcpu_run(handle), "hv_vcpu_run")
             switch exit.pointee.reason {
@@ -207,7 +253,9 @@ final class VirtualCPU: @unchecked Sendable {
         case 0x8400_0003, 0xC400_0003:
             let target = try get(.x(1)) & 0xFF_00FF_FFFF
             if let cpu = machine.cpu(withAffinity: target) {
-                result = cpu.powerOn(entry: try get(.x(2)), context: try get(.x(3))) ? 0 : UInt64(bitPattern: -4)
+                result =
+                    cpu.powerOn(entry: try get(.x(2)), context: try get(.x(3)), generation: generation)
+                    ? 0 : UInt64(bitPattern: -4)
             } else {
                 result = UInt64(bitPattern: -2)
             }
@@ -328,6 +376,8 @@ final class VirtualCPU: @unchecked Sendable {
 protocol MachineContext: AnyObject, Sendable {
     var bus: MMIOBus { get }
     var isStopping: Bool { get }
+    // How many times the machine has reset.
+    var resets: Int { get }
     func cpu(withAffinity mpidr: UInt64) -> VirtualCPU?
     func powerOff()
     func reset()

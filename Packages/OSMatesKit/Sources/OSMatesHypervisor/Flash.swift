@@ -4,7 +4,7 @@ import Synchronization
 
 // CFI flash with Intel's command set, as two 16-bit chips side by side like QEMU's virt machine, which EDK2's
 // variable store driver writes to. In read-array mode the guest reads the backing memory directly; every write traps.
-final class Flash: MMIODevice, @unchecked Sendable {
+final class Flash: MMIODevice, Resettable, @unchecked Sendable {
     // `memory` is only written under `state`'s lock.
     let base: UInt64
     let size: UInt64
@@ -30,6 +30,15 @@ final class Flash: MMIODevice, @unchecked Sendable {
         self.memory = memory
         self.size = size
         self.writable = writable
+    }
+
+    // Back in read-array mode, as after power-on.
+    func reset() {
+        state.withLock { mode in
+            guard mode != .readArray else { return }
+            mode = .readArray
+            try? mapForReading()
+        }
     }
 
     func mapForReading() throws {

@@ -2,7 +2,7 @@ import Foundation
 import OSMatesTPM
 
 // A TPM 2.0's FIFO interface (TCG PC Client Platform TPM Profile 6.3, 6.5); commands run off the vCPU threads.
-final class TPMInterface: MMIODevice, @unchecked Sendable {
+final class TPMInterface: MMIODevice, Resettable, @unchecked Sendable {
     // `state` is guarded by `lock`.
     let base = MemoryMap.tpm
     let size = MemoryMap.tpmSize
@@ -25,6 +25,10 @@ final class TPMInterface: MMIODevice, @unchecked Sendable {
         var offset = 0
         // Numbers the commands, so that the result of one that was aborted is dropped.
         var command = 0
+
+        init(command: Int = 0) {
+            self.command = command
+        }
     }
 
     private enum Access {
@@ -58,6 +62,15 @@ final class TPMInterface: MMIODevice, @unchecked Sendable {
 
     init(tpm: any TrustedPlatformModule) {
         self.tpm = tpm
+    }
+
+    // The platform's reset is the TPM's _TPM_Init: no locality, no command, and the TPM starts from its NV state.
+    func reset() {
+        lock.withLock {
+            state.command += 1
+            state = State(command: state.command)
+        }
+        tpm.restart()
     }
 
     // MARK: - Registers
@@ -278,6 +291,7 @@ protocol TrustedPlatformModule: Sendable {
     var bufferSize: Int { get }
     func execute(_ command: Data, locality: UInt8) -> Data
     func cancel()
+    func restart()
 }
 
 extension TPM: TrustedPlatformModule {}

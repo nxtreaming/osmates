@@ -34,10 +34,14 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
             messageTable: MessageTable(bar: 0, table: 0x3000, pending: 0x3800, vectors: 1),
             interruptLine: interruptLine,
             sendMessage: sendMessage)
-        registers.withLock { reset() }
+        registers.withLock { resetController() }
         for (index, device) in devices.enumerated() {
             device.connect { [weak self] in self?.wake(port: index + 1) }
         }
+    }
+
+    override func resetDevice() {
+        registers.withLock { resetController() }
     }
 
     // MARK: - State
@@ -149,7 +153,7 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
     }
 
     // HCRST (4.2): every register returns to its default and every port reports what is plugged into it.
-    private func reset() {
+    private func resetController() {
         let ports = (0..<Self.portCount).map { index -> UInt32 in
             guard let device = devices.indices.contains(index) ? devices[index] : nil else {
                 return PortStatus.power | LinkState.rxDetect << 5
@@ -282,7 +286,7 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
 
     private func writeCommand(_ value: UInt32) {
         if value & 0b10 != 0 {
-            reset()
+            resetController()
             return
         }
         let wasRunning = state.running

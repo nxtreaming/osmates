@@ -16,6 +16,8 @@ import Testing
         }
 
         func cancel() {}
+
+        func restart() {}
     }
 
     let tpm = EchoTPM()

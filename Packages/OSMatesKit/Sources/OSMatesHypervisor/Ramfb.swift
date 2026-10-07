@@ -5,7 +5,7 @@ import Synchronization
 import UniformTypeIdentifiers
 
 // QEMU's ramfb (hw/display/ramfb.c): a framebuffer in guest RAM, which the firmware announces in etc/ramfb.
-final class Ramfb: Sendable {
+final class Ramfb: Resettable, Sendable {
     struct Mode: Equatable {
         var address: UInt64
         var width: Int
@@ -23,6 +23,11 @@ final class Ramfb: Sendable {
 
     init(memory: GuestMemory) {
         self.memory = memory
+    }
+
+    // The firmware sets the display up again after a reset.
+    func reset() {
+        current.withLock { $0 = nil }
     }
 
     var mode: Mode? {

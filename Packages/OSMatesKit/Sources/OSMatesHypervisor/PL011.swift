@@ -2,7 +2,7 @@ import Foundation
 import Synchronization
 
 // The ARM PL011 UART (ARM DDI 0183): the serial console. Output goes to `output`; input waits in a queue.
-final class PL011: MMIODevice {
+final class PL011: MMIODevice, Resettable {
     let base: UInt64
     let size = MemoryMap.deviceSize
     private let output: @Sendable (UInt8) -> Void
@@ -11,6 +11,10 @@ final class PL011: MMIODevice {
     init(base: UInt64, output: @escaping @Sendable (UInt8) -> Void) {
         self.base = base
         self.output = output
+    }
+
+    func reset() {
+        state.withLock { $0 = ([], [:]) }
     }
 
     func receive(_ bytes: [UInt8]) {

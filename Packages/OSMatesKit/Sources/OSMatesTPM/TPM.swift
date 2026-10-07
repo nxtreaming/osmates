@@ -58,6 +58,15 @@ public final class TPM: Sendable {
         }
     }
 
+    // _TPM_Init at a platform reset: the TPM drops its volatile state and loads its NV state again. Should that
+    // fail, libtpms answers every command with a failure.
+    public func restart() {
+        commands.withLock { _ in
+            TPMLIB_Terminate()
+            _ = TPMLIB_MainInit()
+        }
+    }
+
     // Asks a running command to stop early; libtpms checks for this during long ones such as key generation.
     public func cancel() {
         _ = TPMLIB_CancelCommand()

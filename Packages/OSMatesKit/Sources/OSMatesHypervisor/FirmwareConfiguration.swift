@@ -2,11 +2,13 @@ import Foundation
 import Synchronization
 
 // QEMU's fw_cfg, MMIO with DMA (docs/specs/fw_cfg.rst), which EDK2 reads named files from.
-final class FirmwareConfiguration: MMIODevice {
+final class FirmwareConfiguration: MMIODevice, Resettable {
     let base: UInt64
     let size: UInt64 = 0x18
     private let memory: GuestMemory
     private let state: Mutex<State>
+    // Files go back to what the host gave, without what the guest wrote to them.
+    private let initial: State
 
     struct File {
         var name: String
@@ -47,7 +49,12 @@ final class FirmwareConfiguration: MMIODevice {
             0x0001: Data([0x03, 0, 0, 0]),
             0x0019: directory,
         ]
-        state = Mutex(State(items: items, files: numbered))
+        initial = State(items: items, files: numbered)
+        state = Mutex(initial)
+    }
+
+    func reset() {
+        state.withLock { $0 = initial }
     }
 
     func read(at offset: UInt64, width: Int) -> UInt64 {
