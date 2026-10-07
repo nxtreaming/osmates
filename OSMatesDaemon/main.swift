@@ -26,7 +26,8 @@ let library = MachineLibrary(
     store: FileMachineStore(),
     images: ImageCache(),
     resolvers: SystemResolvers(),
-    defaultUser: GuestUserName.suggested(from: NSUserName())
+    defaultUser: GuestUserName.suggested(from: NSUserName()),
+    hostBuild: ProcessInfo.processInfo.operatingSystemVersionString
 )
 let supervisor = VirtualMachineSupervisor(
     networks: networks,

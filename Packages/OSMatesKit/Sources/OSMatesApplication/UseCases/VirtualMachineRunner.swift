@@ -1,3 +1,4 @@
+import Foundation
 import OSMatesDomain
 
 /// Runs the one virtual machine a worker was launched for, and reports every state change to the supervisor.
@@ -44,7 +45,11 @@ public actor VirtualMachineRunner {
         do {
             let machine = try await engine.makeMachine(for: assignment.spec, sharedNetwork: assignment.sharedNetwork)
             self.machine = machine
-            try await machine.start()
+            if let savedState = assignment.spec.savedState {
+                try await machine.restore(from: savedState)
+            } else {
+                try await machine.start()
+            }
             await report(.running)
             for await event in machine.events {
                 switch event {
@@ -123,6 +128,10 @@ extension VirtualMachineRunner: MachineControl {
 
     public func perform(_ actions: [InputAction]) async throws {
         try await withRunningMachine { try await $0.perform(actions) }
+    }
+
+    public func snapshot(into directory: URL, includingMemory: Bool) async throws {
+        try await withRunningMachine { try await $0.snapshot(into: directory, includingMemory: includingMemory) }
     }
 
     /// Runs `body` with the running machine, and reports its failures as `ServiceError`s, which cross processes.

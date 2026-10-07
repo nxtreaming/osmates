@@ -8,7 +8,7 @@ import Synchronization
 public final class FakeMachineControl: MachineControl {
     private let display: DisplaySpec
     private let image: Screenshot?
-    private let state = Mutex<(performed: [InputAction], screenshots: Int)>(([], 0))
+    private let state = Mutex<(performed: [InputAction], screenshots: Int, snapshots: [URL])>(([], 0, []))
 
     public init(display: DisplaySpec = DisplaySpec(width: 1024, height: 768), screenshot: Screenshot? = nil) {
         self.display = display
@@ -30,5 +30,14 @@ public final class FakeMachineControl: MachineControl {
 
     public func perform(_ actions: [InputAction]) async throws {
         state.withLock { $0.performed.append(contentsOf: actions) }
+    }
+
+    /// The directories snapshots were taken into, in order.
+    public var snapshots: [URL] {
+        state.withLock { $0.snapshots }
+    }
+
+    public func snapshot(into directory: URL, includingMemory: Bool) async throws {
+        state.withLock { $0.snapshots.append(directory) }
     }
 }

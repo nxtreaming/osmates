@@ -1,3 +1,4 @@
+import Foundation
 import OSMatesApplication
 import OSMatesDomain
 
@@ -24,6 +25,10 @@ public enum DaemonRequest: Codable, Sendable {
     case createMachine(MachineRequest)
     case startMachine(named: String)
     case deleteMachine(named: String)
+    case createSnapshot(machine: String, name: String?, includingMemory: Bool)
+    case listSnapshots(machine: String)
+    case revertSnapshot(machine: String, snapshot: String)
+    case deleteSnapshot(machine: String, snapshot: String)
 
     case checkIn(VirtualMachineID, worker: Int32)
     case rejoin(MachineAssignment, state: VirtualMachineState, worker: Int32)
@@ -37,6 +42,8 @@ public enum DaemonReply: Codable, Sendable {
     case screenshot(Screenshot)
     case images([GuestImage])
     case machine(MachineConfiguration)
+    case snapshot(SnapshotRecord)
+    case snapshots([SnapshotRecord])
     /// Answers `checkIn` and `rejoin`. Carries the shared network's system object as a message attachment when
     /// `sharedNetwork` is set.
     case assignment(MachineAssignment)
@@ -50,6 +57,7 @@ public enum DaemonReply: Codable, Sendable {
 public enum WorkerRequest: Codable, Sendable {
     case screenshot
     case perform([InputAction])
+    case snapshot(into: URL, includingMemory: Bool)
 }
 
 public enum WorkerReply: Codable, Sendable {

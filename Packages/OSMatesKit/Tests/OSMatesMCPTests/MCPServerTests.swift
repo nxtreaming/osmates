@@ -133,7 +133,7 @@ struct Harness {
         #expect(initialize["result"]?["serverInfo"]?["name"] == "osmates")
 
         let tools = try await harness.request(2, "tools/list")
-        #expect(tools["result"]?["tools"]?.arrayValue?.count == 6)
+        #expect(tools["result"]?["tools"]?.arrayValue?.count == 9)
         #expect(tools["result"]?["ttlMs"] == nil)
         #expect(tools["result"]?["resultType"] == nil)
         #expect(try await harness.request(3, "ping")["result"] == [:])
@@ -152,7 +152,7 @@ struct Harness {
             $0["name"]?.stringValue
         }
 
-        #expect(Set(readOnly) == ["vm_list", "screen_capture"])
+        #expect(Set(readOnly) == ["vm_list", "screen_capture", "vm_snapshots"])
         #expect(tools.allSatisfy { $0["inputSchema"]?["type"] == "object" })
     }
 

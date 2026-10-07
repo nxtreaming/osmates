@@ -1,8 +1,10 @@
+import Foundation
 import OSMatesDomain
 
 public enum StorageError: Error, Equatable, Sendable {
     case bundleExists(String)
     case noBundle(VirtualMachineID)
+    case noSnapshot(UUID)
     case diskCopyFailed(String, String)
     /// The requested disk is smaller than the image it is made from.
     case diskTooSmall(requested: UInt64, image: UInt64)
@@ -17,6 +19,8 @@ extension StorageError: CustomStringConvertible {
             "A machine bundle already exists at \(path)."
         case .noBundle(let id):
             "There is no bundle for machine \(id)."
+        case .noSnapshot(let id):
+            "There is no snapshot \(id)."
         case .diskCopyFailed(let path, let reason):
             "The disk image \(path) could not be copied: \(reason)"
         case .diskTooSmall(let requested, let image):

@@ -120,6 +120,24 @@ extension IntegrationEnvironment {
         return text?.isEmpty == false ? text : nil
     }
 
+    /// Runs `command` in the guest over SSH, as `user` with the private key `key`.
+    func ssh(_ address: String, user: String, key: URL, _ command: String) throws -> String {
+        try run(
+            URL(filePath: "/usr/bin/ssh"), "-i", key.path, "-o", "StrictHostKeyChecking=no", "-o",
+            "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=5", "-o", "BatchMode=yes",
+            "\(user)@\(address)", command
+        ).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// A new SSH key pair in the work directory, for logging in to guests.
+    func makeSSHKey(named name: String) throws -> URL {
+        let key = workDirectory.appending(path: name)
+        try? FileManager.default.removeItem(at: key)
+        try? FileManager.default.removeItem(at: key.appendingPathExtension("pub"))
+        try run(URL(filePath: "/usr/bin/ssh-keygen"), "-q", "-t", "ed25519", "-N", "", "-C", name, "-f", key.path)
+        return key
+    }
+
     /// Shuts the machine down through the service, and quits its worker directly if the service no longer
     /// knows it.
     func stop(_ spec: VirtualMachineSpec) {

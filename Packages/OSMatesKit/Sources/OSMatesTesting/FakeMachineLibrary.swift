@@ -37,6 +37,37 @@ public actor FakeMachineStore: MachineStore {
     public nonisolated func bundle(for id: VirtualMachineID) -> MachineBundle {
         MachineBundle(library: URL(filePath: "/fake/Machines", directoryHint: .isDirectory), id: id)
     }
+
+    public private(set) var snapshotRecords: [VirtualMachineID: [SnapshotRecord]] = [:]
+    public private(set) var staged: [VirtualMachineID: Set<UUID>] = [:]
+    public private(set) var reverts: [(machine: VirtualMachineID, snapshot: UUID)] = []
+
+    public func snapshots(of id: VirtualMachineID) async throws -> [SnapshotRecord] {
+        snapshotRecords[id] ?? []
+    }
+
+    public func stageSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async throws {
+        if let failure { throw failure }
+        staged[id, default: []].insert(snapshot)
+    }
+
+    public func commitSnapshot(_ record: SnapshotRecord, of id: VirtualMachineID) async throws {
+        if let failure { throw failure }
+        staged[id]?.remove(record.id)
+        snapshotRecords[id, default: []].append(record)
+    }
+
+    public func discardStagedSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async {
+        staged[id]?.remove(snapshot)
+    }
+
+    public func deleteSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async throws {
+        snapshotRecords[id]?.removeAll { $0.id == snapshot }
+    }
+
+    public func revert(_ id: VirtualMachineID, to snapshot: UUID) async throws {
+        reverts.append((id, snapshot))
+    }
 }
 
 /// An `ImageProvider` that answers at once, or after `release()` when it is told to wait.

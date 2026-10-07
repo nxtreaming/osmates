@@ -1,3 +1,5 @@
+import Darwin
+import Foundation
 import OSMatesApplication
 import OSMatesDomain
 import Virtualization
@@ -18,6 +20,8 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     private var networkBinding: VirtualizationEngine.NetworkBinding?
     private let rebindNetwork: Rebind?
     private let display: DisplaySpec?
+    /// The disk images and EFI variable store the guest writes to, which a snapshot copies.
+    private let persistentFiles: [URL]
     /// The view that shows the display and receives input, when the machine has a display.
     let displayView: VZVirtualMachineView?
 
@@ -25,11 +29,14 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     ///   - network: the binding of the configuration's network device, and how to bind the device to another
     ///     network later.
     ///   - display: the display the configuration has, if any.
+    ///   - persistentFiles: the files the guest writes to, which a snapshot copies.
     init(
         configuration: VZVirtualMachineConfiguration,
         network: (binding: VirtualizationEngine.NetworkBinding, rebind: Rebind)?,
-        display: DisplaySpec?
+        display: DisplaySpec?,
+        persistentFiles: [URL] = []
     ) {
+        self.persistentFiles = persistentFiles
         virtualMachine = VZVirtualMachine(configuration: configuration)
         (events, eventContinuation) = AsyncStream.makeStream(of: MachineEvent.self)
         networkBinding = network?.binding
@@ -57,6 +64,65 @@ final class VirtualizationMachine: NSObject, RunningMachine {
             try await virtualMachine.start()
         } catch {
             throw VirtualizationError.startFailed(error.localizedDescription)
+        }
+    }
+
+    func restore(from savedState: URL) async throws {
+        do {
+            try await virtualMachine.restoreMachineStateFrom(url: savedState)
+            try await virtualMachine.resume()
+        } catch {
+            throw VirtualizationError.restoreFailed(error.localizedDescription)
+        }
+    }
+
+    func snapshot(into directory: URL, includingMemory: Bool) async throws {
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try await virtualMachine.pause()
+        } catch {
+            throw VirtualizationError.snapshotFailed(error.localizedDescription)
+        }
+        // The machine resumes whatever happens while it is paused.
+        var failure: (any Error)?
+        do {
+            if includingMemory {
+                try await virtualMachine.saveMachineStateTo(url: directory.appending(path: "state.vzvmsave"))
+            }
+            for file in persistentFiles {
+                try Self.flush(file)
+                try Self.clone(file, to: directory.appending(path: file.lastPathComponent))
+            }
+        } catch {
+            failure = error
+        }
+        do {
+            try await virtualMachine.resume()
+        } catch {
+            failure = failure ?? error
+        }
+        if let failure {
+            throw VirtualizationError.snapshotFailed(
+                (failure as? VirtualizationError)?.description ?? failure.localizedDescription)
+        }
+    }
+
+    /// Writes what the host still caches of `file` to storage, so that a clone holds every write the guest synced.
+    private static func flush(_ file: URL) throws {
+        let descriptor = open(file.path, O_RDWR)
+        guard descriptor >= 0 else {
+            throw VirtualizationError.snapshotFailed("cannot open \(file.path): \(String(cString: strerror(errno)))")
+        }
+        defer { close(descriptor) }
+        guard fcntl(descriptor, F_FULLFSYNC) != -1 else {
+            throw VirtualizationError.snapshotFailed("cannot flush \(file.path): \(String(cString: strerror(errno)))")
+        }
+    }
+
+    /// An APFS clone of `file`: instant, sharing every block until one of the copies changes.
+    private static func clone(_ file: URL, to destination: URL) throws {
+        guard copyfile(file.path, destination.path, nil, copyfile_flags_t(COPYFILE_CLONE)) == 0 else {
+            throw VirtualizationError.snapshotFailed("cannot copy \(file.path): \(String(cString: strerror(errno)))")
         }
     }
 

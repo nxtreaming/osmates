@@ -70,6 +70,38 @@ public struct XPCVirtualMachineService: VirtualMachineService {
         }
     }
 
+    public func createSnapshot(of machine: String, named name: String?, includingMemory: Bool) async throws
+        -> SnapshotRecord
+    {
+        let request = DaemonRequest.createSnapshot(machine: machine, name: name, includingMemory: includingMemory)
+        guard case .snapshot(let snapshot) = try await connection.send(request).reply else {
+            throw XPCTransportError.unexpectedReply("createSnapshot")
+        }
+        return snapshot
+    }
+
+    public func snapshots(of machine: String) async throws -> [SnapshotRecord] {
+        guard case .snapshots(let snapshots) = try await connection.send(.listSnapshots(machine: machine)).reply else {
+            throw XPCTransportError.unexpectedReply("listSnapshots")
+        }
+        return snapshots
+    }
+
+    public func revert(_ machine: String, to snapshot: String) async throws -> VirtualMachineStatus {
+        let request = DaemonRequest.revertSnapshot(machine: machine, snapshot: snapshot)
+        guard case .virtualMachine(let status) = try await connection.send(request).reply else {
+            throw XPCTransportError.unexpectedReply("revertSnapshot")
+        }
+        return status
+    }
+
+    public func deleteSnapshot(_ snapshot: String, of machine: String) async throws {
+        let request = DaemonRequest.deleteSnapshot(machine: machine, snapshot: snapshot)
+        guard case .done = try await connection.send(request).reply else {
+            throw XPCTransportError.unexpectedReply("deleteSnapshot")
+        }
+    }
+
     public func virtualMachines() async throws -> [VirtualMachineStatus] {
         guard case .virtualMachines(let statuses) = try await connection.send(.listVirtualMachines).reply else {
             throw XPCTransportError.unexpectedReply("listVirtualMachines")

@@ -19,6 +19,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     public var display: DisplaySpec?
     /// File that receives the guest's serial console output.
     public var serialConsoleLog: URL?
+    /// Memory saved by a snapshot. When it is set, the machine resumes from it instead of booting (ADR-0013).
+    public var savedState: URL?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -30,7 +32,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         disks: [DiskSpec] = [],
         network: NetworkAttachment? = nil,
         display: DisplaySpec? = nil,
-        serialConsoleLog: URL? = nil
+        serialConsoleLog: URL? = nil,
+        savedState: URL? = nil
     ) {
         self.id = id
         self.name = name
@@ -42,10 +45,12 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.network = network
         self.display = display
         self.serialConsoleLog = serialConsoleLog
+        self.savedState = savedState
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, cpuCount, memorySize, boot, machineIdentifierFile, disks, network, display, serialConsoleLog
+        case savedState
     }
 
     /// Decodes a spec; `disks` and `machineIdentifierFile` may be absent, as in specs written before they existed.
@@ -61,6 +66,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         network = try container.decodeIfPresent(NetworkAttachment.self, forKey: .network)
         display = try container.decodeIfPresent(DisplaySpec.self, forKey: .display)
         serialConsoleLog = try container.decodeIfPresent(URL.self, forKey: .serialConsoleLog)
+        savedState = try container.decodeIfPresent(URL.self, forKey: .savedState)
     }
 
     /// Checks what can be checked without the virtualization framework. The framework validates the

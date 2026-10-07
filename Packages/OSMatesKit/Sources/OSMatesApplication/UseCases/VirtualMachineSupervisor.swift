@@ -156,6 +156,79 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         try await library.delete(machine)
         records[machine.id] = nil
     }
+
+    public func createSnapshot(of name: String, named snapshotName: String?, includingMemory: Bool) async throws
+        -> SnapshotRecord
+    {
+        let machine = try await library.machine(named: name)
+        let snapshot = try await library.newSnapshot(named: snapshotName, includingMemory: includingMemory)
+        reapExitedWorkers()
+        if let record = records[machine.id], !record.status.state.isFinal {
+            guard record.status.state == .running, let control = record.control else {
+                throw ServiceError.workerNotReady(machine.id)
+            }
+            do {
+                try await control.snapshot(
+                    into: library.stagedSnapshot(snapshot, of: machine), includingMemory: includingMemory)
+            } catch {
+                await library.discardStagedSnapshot(snapshot, of: machine)
+                throw (error as? ServiceError) ?? ServiceError.snapshotFailed(String(describing: error))
+            }
+        } else {
+            guard !includingMemory else {
+                throw ServiceError.invalidSpecification("Memory can be saved only while the machine runs.")
+            }
+            try await library.stageSnapshot(snapshot, of: machine)
+        }
+        try await library.commitSnapshot(snapshot, of: machine)
+        return snapshot
+    }
+
+    public func snapshots(of name: String) async throws -> [SnapshotRecord] {
+        try await library.snapshots(of: library.machine(named: name))
+    }
+
+    public func revert(_ name: String, to snapshotName: String) async throws -> VirtualMachineStatus {
+        let machine = try await library.machine(named: name)
+        let snapshot = try await library.snapshot(named: snapshotName, of: machine)
+        reapExitedWorkers()
+        let wasRunning = records[machine.id].map { !$0.status.state.isFinal } ?? false
+        if wasRunning {
+            try await stop(machine.id)
+            guard await waitUntilFinal(machine.id, timeout: Self.stopTimeout) else {
+                throw ServiceError.controlFailed("\(machine.name) did not stop.")
+            }
+        }
+        try await library.revert(machine, to: snapshot)
+        var spec = library.spec(for: machine)
+        if snapshot.includesMemory {
+            spec.savedState = library.savedState(of: snapshot, of: machine)
+            return try await start(spec)
+        }
+        if wasRunning {
+            return try await start(spec)
+        }
+        return VirtualMachineStatus(id: machine.id, name: machine.name, state: .stopped, display: machine.display)
+    }
+
+    public func deleteSnapshot(_ snapshotName: String, of name: String) async throws {
+        let machine = try await library.machine(named: name)
+        try await library.deleteSnapshot(library.snapshot(named: snapshotName, of: machine), of: machine)
+    }
+
+    /// How long a revert waits for the machine's worker to shut it down: the worker's own timeout, and some margin.
+    static let stopTimeout = Duration.seconds(30)
+
+    /// Waits until the machine has reached a final state, and returns whether it did within `timeout`.
+    private func waitUntilFinal(_ id: VirtualMachineID, timeout: Duration) async -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while ContinuousClock.now < deadline {
+            reapExitedWorkers()
+            if records[id]?.status.state.isFinal ?? true { return true }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        return false
+    }
 }
 
 extension VirtualMachineSupervisor: WorkerCoordinator {

@@ -49,8 +49,14 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         }
         let configuration = try VirtualMachineConfigurationBuilder()
             .makeConfiguration(for: spec, networkAttachment: networkBinding?.binding.attachment)
+        // What a snapshot copies: the files the guest writes to (ADR-0013).
+        var persistentFiles = spec.disks.filter { !$0.readOnly }.map(\.image)
+        if case .uefi(let boot) = spec.boot {
+            persistentFiles.append(boot.variableStore)
+        }
         let machine = VirtualizationMachine(
-            configuration: configuration, network: networkBinding, display: spec.display)
+            configuration: configuration, network: networkBinding, display: spec.display,
+            persistentFiles: persistentFiles)
         if let view = machine.displayView {
             presentDisplay(view, spec)
         }

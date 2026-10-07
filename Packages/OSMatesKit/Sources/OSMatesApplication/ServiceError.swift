@@ -24,6 +24,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case imageUnavailable(String)
     /// The machine's bundle could not be written or removed.
     case storageFailed(String)
+    case noSuchSnapshot(String)
+    case snapshotFailed(String)
 }
 
 extension ServiceError: CustomStringConvertible {
@@ -59,6 +61,10 @@ extension ServiceError: CustomStringConvertible {
             "The image is unavailable: \(reason)"
         case .storageFailed(let reason):
             "The machine's files could not be changed: \(reason)"
+        case .noSuchSnapshot(let name):
+            "There is no snapshot named \"\(name)\"."
+        case .snapshotFailed(let reason):
+            "The snapshot could not be taken: \(reason)"
         }
     }
 }

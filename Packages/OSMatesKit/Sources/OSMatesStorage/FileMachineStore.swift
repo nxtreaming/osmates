@@ -71,4 +71,71 @@ public struct FileMachineStore: MachineStore {
     public func bundle(for id: VirtualMachineID) -> MachineBundle {
         MachineBundle(library: library, id: id)
     }
+
+    // MARK: - Snapshots
+
+    public func snapshots(of id: VirtualMachineID) async throws -> [SnapshotRecord] {
+        let folder = bundle(for: id).snapshots
+        let entries = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        return entries.filter { !$0.lastPathComponent.hasPrefix(".") }
+            .compactMap { try? SnapshotRecord.decode(Data(contentsOf: SnapshotFiles(url: $0).manifest)) }
+            .sorted { $0.createdAt < $1.createdAt }
+    }
+
+    public func stageSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async throws {
+        let bundle = bundle(for: id)
+        let staged = bundle.stagedSnapshot(snapshot)
+        do {
+            try FileManager.default.createDirectory(at: staged.url, withIntermediateDirectories: true)
+            try DiskImageFile.copy(bundle.rootDisk, to: staged.rootDisk)
+            // A machine that never booted has no variable store yet.
+            if FileManager.default.fileExists(atPath: bundle.variableStore.path) {
+                try DiskImageFile.copy(bundle.variableStore, to: staged.variableStore)
+            }
+        } catch {
+            await discardStagedSnapshot(snapshot, of: id)
+            throw (error as? StorageError) ?? StorageError.writeFailed(staged.url.path, error.localizedDescription)
+        }
+    }
+
+    public func commitSnapshot(_ record: SnapshotRecord, of id: VirtualMachineID) async throws {
+        let bundle = bundle(for: id)
+        let staged = bundle.stagedSnapshot(record.id)
+        do {
+            try record.encoded().write(to: staged.manifest, options: .atomic)
+            try FileManager.default.moveItem(at: staged.url, to: bundle.snapshot(record.id).url)
+        } catch {
+            await discardStagedSnapshot(record.id, of: id)
+            throw StorageError.writeFailed(staged.url.path, error.localizedDescription)
+        }
+    }
+
+    public func discardStagedSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async {
+        try? FileManager.default.removeItem(at: bundle(for: id).stagedSnapshot(snapshot).url)
+    }
+
+    public func deleteSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async throws {
+        let files = bundle(for: id).snapshot(snapshot)
+        guard FileManager.default.fileExists(atPath: files.url.path) else { throw StorageError.noSnapshot(snapshot) }
+        do {
+            try FileManager.default.removeItem(at: files.url)
+        } catch {
+            throw StorageError.writeFailed(files.url.path, error.localizedDescription)
+        }
+    }
+
+    public func revert(_ id: VirtualMachineID, to snapshot: UUID) async throws {
+        let bundle = bundle(for: id)
+        let files = bundle.snapshot(snapshot)
+        guard FileManager.default.fileExists(atPath: files.manifest.path) else {
+            throw StorageError.noSnapshot(snapshot)
+        }
+        try DiskImageFile.replace(bundle.rootDisk, withCopyOf: files.rootDisk)
+        if FileManager.default.fileExists(atPath: files.variableStore.path) {
+            try DiskImageFile.replace(bundle.variableStore, withCopyOf: files.variableStore)
+        } else {
+            // The snapshot predates the first boot; the firmware creates a new store.
+            try? FileManager.default.removeItem(at: bundle.variableStore)
+        }
+    }
 }

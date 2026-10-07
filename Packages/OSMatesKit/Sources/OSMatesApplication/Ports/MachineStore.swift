@@ -11,6 +11,18 @@ public protocol MachineStore: Sendable {
         -> MachineBundle
     func delete(_ id: VirtualMachineID) async throws
     func bundle(for id: VirtualMachineID) -> MachineBundle
+
+    /// The machine's snapshots, oldest first (ADR-0013).
+    func snapshots(of id: VirtualMachineID) async throws -> [SnapshotRecord]
+    /// Copies a stopped machine's disk and EFI variable store into the staging folder of a new snapshot.
+    func stageSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async throws
+    /// Writes the manifest into a staged snapshot and moves it into place, so that it appears whole.
+    func commitSnapshot(_ record: SnapshotRecord, of id: VirtualMachineID) async throws
+    /// Removes what a snapshot that failed left in its staging folder.
+    func discardStagedSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async
+    func deleteSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async throws
+    /// Replaces the stopped machine's disk and EFI variable store with the snapshot's copies.
+    func revert(_ id: VirtualMachineID, to snapshot: UUID) async throws
 }
 
 /// Downloads, verifies and keeps the base images that root disks are cloned from (ADR-0015).

@@ -25,6 +25,15 @@ public protocol VirtualMachineService: Sendable {
     func startMachine(named name: String) async throws -> VirtualMachineStatus
     /// Removes a stopped machine and its files from the library.
     func deleteMachine(named name: String) async throws
+
+    /// Snapshots a library machine (ADR-0013). A running machine keeps running; memory can be included only then.
+    func createSnapshot(of machine: String, named name: String?, includingMemory: Bool) async throws
+        -> SnapshotRecord
+    func snapshots(of machine: String) async throws -> [SnapshotRecord]
+    /// Returns the machine to a snapshot, stopping it first if it runs. A snapshot with memory resumes the machine
+    /// where it was; one without boots it again if it was running.
+    func revert(_ machine: String, to snapshot: String) async throws -> VirtualMachineStatus
+    func deleteSnapshot(_ snapshot: String, of machine: String) async throws
 }
 
 /// The supervisor itself, as clients see it.

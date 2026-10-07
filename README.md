@@ -43,6 +43,9 @@ OSMATES="$APP/Contents/Helpers/osmates"
 "$OSMATES" vm key <machine> ctrl+c
 "$OSMATES" vm click <machine> 250 150 --button right
 "$OSMATES" vm scroll <machine> 250 150 --dy 3
+"$OSMATES" snapshot create dev --name clean --memory   # the machine keeps running
+"$OSMATES" snapshot list dev
+"$OSMATES" snapshot revert dev clean
 "$OSMATES" vm stop dev
 "$OSMATES" vm delete dev
 ```
@@ -61,7 +64,8 @@ codex mcp add osmates -- "$OSMATES" mcp        # Codex
 gemini mcp add -s user osmates "$OSMATES" mcp  # Gemini CLI
 ```
 
-The tools are `vm_list`, `vm_create`, `vm_start`, `vm_stop`, `screen_capture` and `input_actions`.
+The tools are `vm_list`, `vm_create`, `vm_start`, `vm_stop`, `vm_snapshot`, `vm_snapshots`, `vm_revert`,
+`screen_capture` and `input_actions`.
 
 A spec is a `VirtualMachineSpec` in JSON; `display` (`{"width": 1024, "height": 768}`) gives the machine a screen,
 a keyboard and a pointer. Coordinates are guest pixels from the top-left corner, as in screenshots.

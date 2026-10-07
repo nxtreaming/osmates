@@ -1,3 +1,4 @@
+import Foundation
 import OSMatesApplication
 import OSMatesContracts
 import OSMatesDomain
@@ -18,6 +19,12 @@ struct XPCMachineControl: MachineControl {
     func perform(_ actions: [InputAction]) async throws {
         guard case .done = try await send(.perform(actions)) else {
             throw ServiceError.controlFailed("The worker sent an unexpected reply to an input request.")
+        }
+    }
+
+    func snapshot(into directory: URL, includingMemory: Bool) async throws {
+        guard case .done = try await send(.snapshot(into: directory, includingMemory: includingMemory)) else {
+            throw ServiceError.controlFailed("The worker sent an unexpected reply to a snapshot request.")
         }
     }
 

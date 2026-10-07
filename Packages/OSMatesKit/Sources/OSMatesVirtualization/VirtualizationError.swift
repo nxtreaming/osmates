@@ -11,6 +11,8 @@ public enum VirtualizationError: Error, Sendable, Equatable {
     /// The framework rejected the configuration.
     case configurationRejected(String)
     case startFailed(String)
+    case restoreFailed(String)
+    case snapshotFailed(String)
     case stopFailed(String)
     /// The machine has no display, or its display is not in a window.
     case displayUnavailable
@@ -35,6 +37,10 @@ extension VirtualizationError: CustomStringConvertible {
             "The Virtualization framework rejected the configuration: \(reason)"
         case .startFailed(let reason):
             "The virtual machine could not start: \(reason)"
+        case .restoreFailed(let reason):
+            "The virtual machine could not be restored from its saved memory: \(reason)"
+        case .snapshotFailed(let reason):
+            "The snapshot could not be taken: \(reason)"
         case .stopFailed(let reason):
             "The virtual machine could not stop: \(reason)"
         case .displayUnavailable:

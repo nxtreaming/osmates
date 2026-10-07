@@ -101,7 +101,7 @@ Source dependencies point inward only.
 
 | Module | Layer | Imports | Contains |
 |---|---|---|---|
-| `OSMatesDomain` | domain | Foundation | `VirtualMachineID`, `VirtualMachineSpec`, `BootMethod`, `UEFIBoot`, `DiskSpec`, `NetworkSpec`, `NetworkAttachment`, `IPv4Address`, `MACAddress`, `VirtualMachineState`, `VirtualMachineStatus`, `DisplaySpec`, `Screenshot`, `InputAction`, `Keystroke`, `USKeyboardLayout`, `MachineConfiguration`, `MachineBundle`, `MachineRequest`, `GuestImage` (with the catalog), `VendorKey`, `FileDigest`, `CloudInitSeed`, and their validation |
+| `OSMatesDomain` | domain | Foundation | `VirtualMachineID`, `VirtualMachineSpec`, `BootMethod`, `UEFIBoot`, `DiskSpec`, `NetworkSpec`, `NetworkAttachment`, `IPv4Address`, `MACAddress`, `VirtualMachineState`, `VirtualMachineStatus`, `DisplaySpec`, `Screenshot`, `InputAction`, `Keystroke`, `USKeyboardLayout`, `MachineConfiguration`, `MachineBundle`, `MachineRequest`, `GuestImage` (with the catalog), `VendorKey`, `FileDigest`, `CloudInitSeed`, `SnapshotRecord`, and their validation |
 | `OSMatesApplication` | application | Domain | the use cases, the ports they own, `ServiceError` |
 | `OSMatesContracts` | published language | Application, Domain | `DaemonRequest`, `DaemonReply`, `DaemonContract` (version, Mach service name) |
 | `OSMatesXPC` | adapter | Application, Contracts, Domain, XPC | `DaemonConnection`, `DaemonListener`, the message envelope, `XPCVirtualMachineService`, `XPCWorkerCoordinator`, `XPCMachineControl` |
@@ -137,7 +137,7 @@ type in its adapter, for example `LaunchAgentRegistration` (SMAppService) and `V
 |---|---|---|---|
 | `VirtualMachineService` | app, CLI, MCP tools | `VirtualMachineSupervisor` (daemon), `XPCVirtualMachineService` (clients) | the supervisor wired with fakes |
 | `WorkerCoordinator` | `VirtualMachineRunner` | `VirtualMachineSupervisor` (daemon), `XPCWorkerCoordinator` (worker) | `FakeWorkerCoordinator` |
-| `MachineControl` | `VirtualMachineSupervisor` | `VirtualMachineRunner` (worker), `XPCMachineControl` (daemon) | `FakeMachineControl` |
+| `MachineControl` | `VirtualMachineSupervisor`: screenshots, input and snapshots of running machines | `VirtualMachineRunner` (worker), `XPCMachineControl` (daemon) | `FakeMachineControl` |
 | `WorkerLauncher` | `VirtualMachineSupervisor` | `WorkspaceWorkerLauncher` | `FakeWorkerLauncher` |
 | `NetworkProvider` | `VirtualMachineSupervisor` | `VmnetNetworkProvider` | `FakeNetworkProvider` |
 | `VirtualMachineEngine`, `RunningMachine` | `VirtualMachineRunner` | `VirtualizationEngine`; later a Hypervisor.framework engine | `FakeEngine`, `FakeMachine` |
@@ -149,8 +149,8 @@ type in its adapter, for example `LaunchAgentRegistration` (SMAppService) and `V
 
 | Use case | Runs in | Does |
 |---|---|---|
-| `VirtualMachineSupervisor` (actor) | `osmatesd` | validates specs; launches and stops workers; answers check-ins; acquires shared networks; records reported states; marks machines whose worker exited as failed; adopts machines that rejoin after a restart; checks input against the display and forwards screenshots and input to the worker |
-| `MachineLibrary` (actor) | `osmatesd` | creates machines from catalog images: reserves the name, gets the base image, and writes the bundle with a cloud-init seed; lists, finds and deletes machines; turns a machine into the spec a worker runs |
+| `VirtualMachineSupervisor` (actor) | `osmatesd` | validates specs; launches and stops workers; answers check-ins; acquires shared networks; records reported states; marks machines whose worker exited as failed; adopts machines that rejoin after a restart; checks input against the display and forwards screenshots and input to the worker; creates, starts and deletes library machines; takes snapshots through the worker of a running machine, and reverts machines, stopping them first |
+| `MachineLibrary` (actor) | `osmatesd` | creates machines from catalog images: reserves the name, gets the base image, and writes the bundle with a cloud-init seed; lists, finds and deletes machines; turns a machine into the spec a worker runs; keeps snapshots: stages, commits, lists, deletes and reverts them ([ADR-0013](adr/0013-live-snapshots.md)) |
 | `VirtualMachineRunner` (actor) | each worker | checks in; builds and starts the machine; turns its events into state reports; rejoins a restarted supervisor and moves the machine to a new shared network; serves `MachineControl`; shuts it down, asking the guest first |
 
 The app, the CLI and the MCP tools have no use cases of their own. Each CLI command, MCP tool call and XPC

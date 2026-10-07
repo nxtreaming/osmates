@@ -330,3 +330,90 @@ import Testing
         }
     }
 }
+
+extension VirtualMachineSupervisorTests {
+    /// Starts a library machine and brings it to running, with `control` as its worker.
+    func runMachine(_ machine: MachineConfiguration, in supervisor: VirtualMachineSupervisor, worker: Int32 = 7)
+        async throws -> MachineAssignment
+    {
+        _ = try await supervisor.startMachine(named: machine.name)
+        let assignment = try await supervisor.checkIn(machine.id, worker: worker, control: control)
+        try await supervisor.report(.running, detail: nil, for: machine.id)
+        return assignment
+    }
+
+    @Test func snapshotsAStoppedMachineFromItsFiles() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await createMachine(in: supervisor)
+
+        let snapshot = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
+
+        #expect(snapshot.name == "clean" && !snapshot.includesMemory)
+        #expect(try await supervisor.snapshots(of: "dev") == [snapshot])
+        #expect(await store.staged[machine.id]?.isEmpty ?? true)
+        #expect(control.snapshots.isEmpty)
+    }
+
+    @Test func savesMemoryOnlyWhileTheMachineRuns() async throws {
+        let supervisor = makeSupervisor()
+        _ = try await createMachine(in: supervisor)
+        await #expect(throws: ServiceError.self) {
+            try await supervisor.createSnapshot(of: "dev", named: nil, includingMemory: true)
+        }
+        #expect(try await supervisor.snapshots(of: "dev").isEmpty)
+    }
+
+    @Test func asksTheWorkerToSnapshotARunningMachine() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await createMachine(in: supervisor)
+        _ = try await runMachine(machine, in: supervisor)
+
+        let snapshot = try await supervisor.createSnapshot(of: "dev", named: nil, includingMemory: true)
+
+        #expect(snapshot.includesMemory)
+        #expect(control.snapshots == [store.bundle(for: machine.id).stagedSnapshot(snapshot.id).url])
+        #expect(try await supervisor.snapshots(of: "dev").map(\.id) == [snapshot.id])
+    }
+
+    @Test func revertingToMemoryStopsTheMachineAndResumesItFromTheSnapshot() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await createMachine(in: supervisor)
+        _ = try await runMachine(machine, in: supervisor)
+        let snapshot = try await supervisor.createSnapshot(of: "dev", named: "warm", includingMemory: true)
+
+        let revert = Task { try await supervisor.revert("dev", to: "warm") }
+        // The worker exits once it has been asked to shut the machine down.
+        while launcher.terminated.isEmpty { await Task.yield() }
+        launcher.exit(7)
+        let status = try await revert.value
+
+        #expect(launcher.terminated == [7])
+        #expect(await store.reverts.map(\.snapshot) == [snapshot.id])
+        #expect(status.state == .starting && launcher.launched == [machine.id, machine.id])
+        let assignment = try await supervisor.checkIn(machine.id, worker: 8, control: control)
+        #expect(assignment.spec.savedState == store.bundle(for: machine.id).snapshot(snapshot.id).savedState)
+    }
+
+    @Test func revertingAStoppedMachineToItsDiskLeavesItStopped() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await createMachine(in: supervisor)
+        let snapshot = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
+
+        let status = try await supervisor.revert("dev", to: snapshot.id.uuidString)
+
+        #expect(status.state == .stopped)
+        #expect(launcher.launched.isEmpty)
+        #expect(await store.reverts.map(\.machine) == [machine.id])
+    }
+
+    @Test func deletesSnapshotsByName() async throws {
+        let supervisor = makeSupervisor()
+        _ = try await createMachine(in: supervisor)
+        _ = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
+        try await supervisor.deleteSnapshot("clean", of: "dev")
+        #expect(try await supervisor.snapshots(of: "dev").isEmpty)
+        await #expect(throws: ServiceError.noSuchSnapshot("clean")) {
+            try await supervisor.deleteSnapshot("clean", of: "dev")
+        }
+    }
+}

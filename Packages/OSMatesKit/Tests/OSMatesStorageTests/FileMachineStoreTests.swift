@@ -109,3 +109,52 @@ import Testing
         }
     }
 }
+
+extension FileMachineStoreTests {
+    @Test func snapshotsAStoppedMachineAndRevertsToIt() async throws {
+        let configuration = configuration()
+        let bundle = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
+        try Data("nvram before".utf8).write(to: bundle.variableStore)
+        let record = SnapshotRecord(name: "clean", includesMemory: false)
+
+        try await store.stageSnapshot(record.id, of: configuration.id)
+        try await store.commitSnapshot(record, of: configuration.id)
+        #expect(try await store.snapshots(of: configuration.id) == [record])
+        let files = bundle.snapshot(record.id)
+        #expect(FileManager.default.fileExists(atPath: files.rootDisk.path))
+        #expect(try Data(contentsOf: files.variableStore) == Data("nvram before".utf8))
+        // Only the committed snapshot is in the folder.
+        #expect(try FileManager.default.contentsOfDirectory(atPath: bundle.snapshots.path) == [record.id.uuidString])
+
+        // The machine changes its disk and variable store, then goes back.
+        let disk = try FileHandle(forWritingTo: bundle.rootDisk)
+        try disk.write(contentsOf: Data("CHANGED".utf8))
+        try disk.close()
+        try Data("nvram after".utf8).write(to: bundle.variableStore)
+        try await store.revert(configuration.id, to: record.id)
+
+        let reverted = try FileHandle(forReadingFrom: bundle.rootDisk)
+        defer { try? reverted.close() }
+        #expect(try reverted.read(upToCount: 4) == Data("BOOT".utf8))
+        #expect(try Data(contentsOf: bundle.variableStore) == Data("nvram before".utf8))
+        #expect(try FileManager.default.attributesOfItem(atPath: bundle.rootDisk.path)[.size] as? UInt64 == 8 << 30)
+    }
+
+    @Test func deletesSnapshotsAndDiscardsStagedOnes() async throws {
+        let configuration = configuration()
+        let bundle = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
+        let kept = SnapshotRecord(name: "kept", includesMemory: false)
+        try await store.stageSnapshot(kept.id, of: configuration.id)
+        try await store.commitSnapshot(kept, of: configuration.id)
+        let abandoned = SnapshotRecord(name: "abandoned", includesMemory: false)
+        try await store.stageSnapshot(abandoned.id, of: configuration.id)
+        await store.discardStagedSnapshot(abandoned.id, of: configuration.id)
+
+        try await store.deleteSnapshot(kept.id, of: configuration.id)
+        #expect(try await store.snapshots(of: configuration.id).isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: bundle.snapshots.path).isEmpty)
+        await #expect(throws: StorageError.noSnapshot(kept.id)) {
+            try await store.deleteSnapshot(kept.id, of: configuration.id)
+        }
+    }
+}

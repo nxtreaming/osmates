@@ -114,8 +114,9 @@ screenshot was taken then; the next boot was ready in 30 seconds.
 
 ## Follow-up work
 
-- **Product (phase 1):** VM bundles with disks, then snapshots as ADR-0013 describes. An
-  `IntegrationTests.Snapshots` suite should replay this probe: load, snapshot, revert, check.
+- **Product (phase 1):** done. Machines have bundles (ADR-0014), and `osmates snapshot` and the MCP tools take and
+  revert snapshots as ADR-0013 describes. `IntegrationTests.Snapshots` checks from inside the guest that a memory
+  snapshot resumes the same boot with the disk as it was, and that a disk snapshot boots the old disk.
 - **Measure:**
   - with a GNOME guest, to compare its memory profile with the macOS desktop's;
   - with ASIF disks;

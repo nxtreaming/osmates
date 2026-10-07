@@ -58,6 +58,9 @@ public final class XPCWorkerCoordinator: WorkerCoordinator {
                 case .perform(let actions):
                     try await control.perform(actions)
                     return .done
+                case .snapshot(let directory, let includingMemory):
+                    try await control.snapshot(into: directory, includingMemory: includingMemory)
+                    return .done
                 }
             } catch let error as ServiceError {
                 return .failure(error)

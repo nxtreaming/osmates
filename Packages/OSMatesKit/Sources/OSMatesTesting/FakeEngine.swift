@@ -42,6 +42,8 @@ public final class FakeMachine: RunningMachine {
         var ignoresStopRequests = false
         var reconnections: [NetworkLease?] = []
         var performed: [InputAction] = []
+        var restoredFrom: URL?
+        var snapshots: [(directory: URL, includingMemory: Bool)] = []
     }
 
     private let continuation: AsyncStream<MachineEvent>.Continuation
@@ -90,6 +92,27 @@ public final class FakeMachine: RunningMachine {
 
     public func start() async throws {
         state.withLock { $0.running = true }
+    }
+
+    public func restore(from savedState: URL) async throws {
+        state.withLock { state in
+            state.running = true
+            state.restoredFrom = savedState
+        }
+    }
+
+    /// The saved state the machine was started from, if it was restored.
+    public var restoredFrom: URL? {
+        state.withLock { $0.restoredFrom }
+    }
+
+    /// The snapshots taken, in order.
+    public var snapshots: [(directory: URL, includingMemory: Bool)] {
+        state.withLock { $0.snapshots }
+    }
+
+    public func snapshot(into directory: URL, includingMemory: Bool) async throws {
+        state.withLock { $0.snapshots.append((directory, includingMemory)) }
     }
 
     public func requestStop() async throws {

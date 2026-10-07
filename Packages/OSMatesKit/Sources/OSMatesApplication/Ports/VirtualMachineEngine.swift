@@ -1,3 +1,4 @@
+import Foundation
 import OSMatesDomain
 
 /// Runs virtual machines with one virtualization technology, such as Apple's Virtualization framework.
@@ -13,6 +14,8 @@ public protocol RunningMachine: Sendable {
     var events: AsyncStream<MachineEvent> { get }
     var isRunning: Bool { get async }
     func start() async throws
+    /// Starts the machine from memory a snapshot saved, instead of booting it.
+    func restore(from savedState: URL) async throws
     /// Asks the guest to shut down, like pressing the power button.
     func requestStop() async throws
     /// Stops the machine at once, like pulling the power cord.
@@ -25,6 +28,9 @@ public protocol RunningMachine: Sendable {
     /// Delivers keyboard and pointer actions to the guest, in order. The actions have been validated against the
     /// machine's display.
     func perform(_ actions: [InputAction]) async throws
+    /// Takes a snapshot into `directory` without stopping the machine (ADR-0013): it pauses the machine, saves its
+    /// memory when asked, flushes its writable disks and EFI variable store and clones them, then resumes it.
+    func snapshot(into directory: URL, includingMemory: Bool) async throws
 }
 
 public enum MachineEvent: Sendable, Equatable {

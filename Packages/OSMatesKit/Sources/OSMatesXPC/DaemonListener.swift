@@ -103,6 +103,17 @@ private struct Router: Sendable {
             case .deleteMachine(let name):
                 try await service.deleteMachine(named: name)
                 return (.done, nil)
+            case .createSnapshot(let machine, let name, let includingMemory):
+                let snapshot = try await service.createSnapshot(
+                    of: machine, named: name, includingMemory: includingMemory)
+                return (.snapshot(snapshot), nil)
+            case .listSnapshots(let machine):
+                return (.snapshots(try await service.snapshots(of: machine)), nil)
+            case .revertSnapshot(let machine, let snapshot):
+                return (.virtualMachine(try await service.revert(machine, to: snapshot)), nil)
+            case .deleteSnapshot(let machine, let snapshot):
+                try await service.deleteSnapshot(snapshot, of: machine)
+                return (.done, nil)
             case .checkIn(let id, let worker):
                 let assignment = try await coordinator.checkIn(id, worker: worker, control: try control(of: peer))
                 return (.assignment(assignment), assignment.sharedNetwork.flatMap(networkObject))

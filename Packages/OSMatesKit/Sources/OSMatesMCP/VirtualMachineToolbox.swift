@@ -95,6 +95,54 @@ public struct VirtualMachineToolbox: MCPToolbox {
                 annotations: ["readOnlyHint": false, "destructiveHint": false, "openWorldHint": false]
             ),
             MCPTool(
+                name: "vm_snapshot",
+                title: "Snapshot a virtual machine",
+                description: """
+                    Snapshots a machine's disk, and its memory with include_memory, so that vm_revert can return \
+                    to it. Take one before changes you may want to undo. A running machine keeps running.
+                    """,
+                inputSchema: [
+                    "type": "object",
+                    "properties": [
+                        "vm": Self.vmProperty,
+                        "name": ["type": "string", "description": "Defaults to the time."],
+                        "include_memory": [
+                            "type": "boolean",
+                            "description": "Save memory too, so that reverting resumes the machine; default false.",
+                        ],
+                    ],
+                    "required": ["vm"], "additionalProperties": false,
+                ],
+                annotations: ["readOnlyHint": false, "destructiveHint": false, "openWorldHint": false]
+            ),
+            MCPTool(
+                name: "vm_snapshots",
+                title: "List a virtual machine's snapshots",
+                description: "Lists a machine's snapshots, oldest first.",
+                inputSchema: [
+                    "type": "object", "properties": ["vm": Self.vmProperty], "required": ["vm"],
+                    "additionalProperties": false,
+                ],
+                annotations: ["readOnlyHint": true, "idempotentHint": true, "openWorldHint": false]
+            ),
+            MCPTool(
+                name: "vm_revert",
+                title: "Revert a virtual machine to a snapshot",
+                description: """
+                    Returns a machine to a snapshot. Everything the machine wrote since the snapshot is lost. A \
+                    snapshot with memory resumes the machine where it was.
+                    """,
+                inputSchema: [
+                    "type": "object",
+                    "properties": [
+                        "vm": Self.vmProperty,
+                        "snapshot": ["type": "string", "description": "The snapshot's name or identifier."],
+                    ],
+                    "required": ["vm", "snapshot"], "additionalProperties": false,
+                ],
+                annotations: ["readOnlyHint": false, "destructiveHint": true, "openWorldHint": false]
+            ),
+            MCPTool(
                 name: "vm_stop",
                 title: "Shut a virtual machine down",
                 description: "Asks a virtual machine's guest to shut down; unsaved work in the guest may be lost.",
@@ -169,6 +217,9 @@ public struct VirtualMachineToolbox: MCPToolbox {
             case "vm_create": return try await createMachine(arguments)
             case "vm_start": return try await startMachine(arguments)
             case "vm_stop": return try await stopMachine(arguments)
+            case "vm_snapshot": return try await createSnapshot(arguments)
+            case "vm_snapshots": return try await listSnapshots(arguments)
+            case "vm_revert": return try await revertMachine(arguments)
             case "screen_capture": return try await captureScreen(arguments)
             case "input_actions": return try await performActions(arguments)
             default: return .failure("\(name) is not an OSMates tool.")
@@ -253,6 +304,35 @@ public struct VirtualMachineToolbox: MCPToolbox {
             structuredContent: try JSONValue(encoding: status),
             isError: status.state == .failed
         )
+    }
+
+    private func createSnapshot(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        guard let name = arguments["vm"]?.stringValue else { throw ToolError("vm is required.") }
+        let snapshot = try await service.createSnapshot(
+            of: name, named: arguments["name"]?.stringValue,
+            includingMemory: arguments["include_memory"]?.boolValue ?? false)
+        return MCPToolResult(
+            content: [.text("Took snapshot \"\(snapshot.name)\" of \(name).")],
+            structuredContent: try JSONValue(encoding: snapshot))
+    }
+
+    private func listSnapshots(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        guard let name = arguments["vm"]?.stringValue else { throw ToolError("vm is required.") }
+        let snapshots = try await service.snapshots(of: name)
+        let lines = snapshots.map { "\($0.name) (\($0.includesMemory ? "memory and disk" : "disk"))" }
+        return MCPToolResult(
+            content: [.text(lines.isEmpty ? "\(name) has no snapshots." : lines.joined(separator: "\n"))],
+            structuredContent: ["snapshots": try JSONValue(encoding: snapshots)])
+    }
+
+    private func revertMachine(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        guard let name = arguments["vm"]?.stringValue, let snapshot = arguments["snapshot"]?.stringValue else {
+            throw ToolError("vm and snapshot are required.")
+        }
+        let status = try await service.revert(name, to: snapshot)
+        return MCPToolResult(
+            content: [.text("Reverted \(status.name) to \"\(snapshot)\"; it is \(status.state.rawValue).")],
+            structuredContent: try JSONValue(encoding: status))
     }
 
     private func stopMachine(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {

@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-10-07
-- Evidence: [spike S4](../spikes/2026-10-07-s4-live-snapshots.md)
+- Evidence: [spike S4](../spikes/2026-10-07-s4-live-snapshots.md), `IntegrationTests.Snapshots`
 
 ## Context
 
@@ -36,6 +36,12 @@ pause → `saveMachineStateTo` → `F_FULLFSYNC` on the disk image → `clonefil
    has memory, it restores the state into a new machine with the same configuration and resumes. Otherwise it
    boots the disk, which the guest recovers like after a power cut.
 5. **Guest clock.** After restoring memory, the guest agent sets the guest's clock.
+6. **Where they live.** Snapshots of a library machine are in its bundle, under `snapshots/<identifier>/`, with a
+   `manifest.json` (ADR-0014). A snapshot is assembled under a hidden name and renamed into place once its manifest
+   is written, so it appears whole or not at all. A running machine's worker takes it; for a stopped machine the
+   daemon clones the files, and memory cannot be included.
+7. **Reverting a stopped machine** to a disk-only snapshot leaves it stopped; it boots from the reverted disk when
+   it is next started. A machine that was running boots again at once.
 
 ## Consequences
 
