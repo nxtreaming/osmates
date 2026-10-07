@@ -15,6 +15,7 @@ enum MemoryMap {
     // 16 buses of enhanced configuration space.
     static let pciConfiguration: UInt64 = 0x3F00_0000
     static let pciConfigurationSize: UInt64 = 0x0100_0000
+    static let pciBusCount = pciConfigurationSize >> 20
     static let deviceSize: UInt64 = 0x1000
     static let ram: UInt64 = 0x4000_0000
 

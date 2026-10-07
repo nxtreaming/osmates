@@ -74,6 +74,36 @@ extension IntegrationTests {
             #expect(try Data(contentsOf: disk).firstRange(of: Data("usb-typed".utf8)) != nil)
         }
 
+        // Debian's cloud image boots through ACPI: the firmware gives Linux the tables instead of the device tree,
+        // and Linux finds its console, the PCI root bridge and its root disk with them.
+        @Test(.timeLimit(.minutes(10)))
+        func bootsLinuxThroughACPI() async throws {
+            let environment = try #require(environment)
+            let image = try #require(GuestImage.catalog.first { $0.id == "debian-13" })
+            let base = try await ImageCache().baseImage(of: image)
+            let disk = environment.workDirectory.appending(path: "acpi-debian-\(UUID().uuidString.prefix(8)).img")
+            try FileManager.default.copyItem(at: base.url, to: disk)
+            defer { try? FileManager.default.removeItem(at: disk) }
+            try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: disk.path)
+            let (spec, work) = try await makeMachine(
+                named: "acpi-linux", in: environment, disks: [DiskSpec(image: disk)],
+                display: DisplaySpec(width: 1280, height: 800))
+            defer { try? FileManager.default.removeItem(at: work) }
+            defer { environment.stop(spec) }
+
+            try environment.run(environment.cli, "vm", "start", work.appending(path: "spec.json").path)
+            #expect(
+                try await environment.eventually(timeout: .seconds(240)) {
+                    Self.text(of: environment.console(of: spec)).contains("login:")
+                }, "\(Self.text(of: environment.console(of: spec)).suffix(3000))")
+            let console = Self.text(of: environment.console(of: spec))
+            for line in [
+                "ACPI: SPCR: console: pl011", "ACPI: PCI Root Bridge [PCI0]", "OS now controls", "nvme0n1: p1",
+            ] {
+                #expect(console.contains(line), "\(line)")
+            }
+        }
+
         private func makeMachine(
             named name: String, in environment: IntegrationEnvironment, disks: [DiskSpec] = [],
             display: DisplaySpec? = nil

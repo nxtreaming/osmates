@@ -20,7 +20,8 @@ EDK2's ArmVirtQemu firmware and Windows already have drivers for QEMU's virt dev
 ## Decision
 
 1. **fw_cfg.** QEMU's MMIO interface with DMA (`docs/specs/fw_cfg.rst`) at `0x0902_0000`, with its signature,
-   feature bits and file directory. The only file for now is `etc/ramfb`; ACPI tables come next.
+   feature bits and file directory. It carries `etc/ramfb`, and the ACPI tables of
+   [ADR-0021](0021-hypervisor-acpi.md).
 2. **Display.** ramfb with XRGB8888 framebuffers in guest RAM. The worker shows it in the machine's window at 30
    frames a second, and screenshots read it from guest memory. Points of input actions are in the mode the guest
    set, whatever size the spec asks for.
@@ -49,8 +50,7 @@ EDK2's ArmVirtQemu firmware and Windows already have drivers for QEMU's virt dev
 
 - EDK2 boots from an NVMe disk, shows its shell in the machine's window and in screenshots, and takes commands from
   `vm type` and `vm key`.
-- Windows gets a display, a disk and input that need no drivers from OSMates; the TPM and ACPI tables come next
-  (ADR-0018).
+- Windows gets a display, a disk and input that need no drivers from OSMates; the TPM comes next (ADR-0018).
 - The guest drives every device through trapped MMIO on its vCPU threads, which is slower than paravirtual
   devices; virtio comes later for speed.
 - Before a release, OSMates must register its own PCI vendor ID and USB IDs and switch the devices to them.

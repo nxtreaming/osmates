@@ -1,0 +1,173 @@
+import Foundation
+
+// The ACPI Machine Language that the DSDT holds (ACPI 6.5, chapter 20), as byte strings to concatenate.
+enum AML {
+    // PkgLength counts its own bytes as well as the content's (20.2.4).
+    static func packageLength(_ content: Int) -> [UInt8] {
+        if content + 1 < 0x40 { return [UInt8(content + 1)] }
+        for count in 2...4 {
+            let total = content + count
+            guard total < 1 << (4 + 8 * (count - 1)) else { continue }
+            var bytes = [UInt8((count - 1) << 6 | total & 0xF)]
+            for index in 1..<count {
+                bytes.append(UInt8(truncatingIfNeeded: total >> (4 + 8 * (index - 1))))
+            }
+            return bytes
+        }
+        preconditionFailure("AML packages hold less than 256 MiB")
+    }
+
+    // A NameString: an optional root or parent prefix, then dot-separated segments of up to 4 characters.
+    static func name(_ path: String) -> [UInt8] {
+        var bytes: [UInt8] = []
+        var rest = Substring(path)
+        while let first = rest.first, first == "\\" || first == "^" {
+            bytes.append(UInt8(ascii: first.unicodeScalars.first ?? "\\"))
+            rest = rest.dropFirst()
+        }
+        let segments = rest.split(separator: ".").map { segment -> [UInt8] in
+            precondition(segment.count <= 4, "AML name segments have at most 4 characters")
+            return Array(segment.utf8) + [UInt8](repeating: UInt8(ascii: "_"), count: 4 - segment.count)
+        }
+        switch segments.count {
+        case 0: bytes.append(0x00)
+        case 1: bytes += segments[0]
+        case 2: bytes += [0x2E] + segments[0] + segments[1]
+        default: bytes += [0x2F, UInt8(segments.count)] + segments.flatMap { $0 }
+        }
+        return bytes
+    }
+
+    static func integer(_ value: UInt64) -> [UInt8] {
+        switch value {
+        case 0: [0x00]
+        case 1: [0x01]
+        case ...0xFF: [0x0A, UInt8(value)]
+        case ...0xFFFF: [0x0B] + bytes(UInt16(value))
+        case ...0xFFFF_FFFF: [0x0C] + bytes(UInt32(value))
+        default: [0x0E] + bytes(value)
+        }
+    }
+
+    static func string(_ text: String) -> [UInt8] {
+        [0x0D] + Array(text.utf8) + [0x00]
+    }
+
+    static func buffer(_ contents: [UInt8]) -> [UInt8] {
+        let body = integer(UInt64(contents.count)) + contents
+        return [0x11] + packageLength(body.count) + body
+    }
+
+    static func package(_ elements: [[UInt8]]) -> [UInt8] {
+        precondition(elements.count < 256, "a Package holds at most 255 elements")
+        let body = [UInt8(elements.count)] + elements.flatMap { $0 }
+        return [0x12] + packageLength(body.count) + body
+    }
+
+    static func scope(_ path: String, _ terms: [UInt8]...) -> [UInt8] {
+        let body = name(path) + terms.flatMap { $0 }
+        return [0x10] + packageLength(body.count) + body
+    }
+
+    static func device(_ path: String, _ terms: [UInt8]...) -> [UInt8] {
+        let body = name(path) + terms.flatMap { $0 }
+        return [0x5B, 0x82] + packageLength(body.count) + body
+    }
+
+    static func declare(_ path: String, _ value: [UInt8]) -> [UInt8] {
+        [0x08] + name(path) + value
+    }
+
+    static func method(_ path: String, arguments: UInt8, _ terms: [UInt8]...) -> [UInt8] {
+        let body = name(path) + [arguments & 0b111] + terms.flatMap { $0 }
+        return [0x14] + packageLength(body.count) + body
+    }
+
+    static func `if`(_ predicate: [UInt8], _ terms: [UInt8]...) -> [UInt8] {
+        let body = predicate + terms.flatMap { $0 }
+        return [0xA0] + packageLength(body.count) + body
+    }
+
+    static func `else`(_ terms: [UInt8]...) -> [UInt8] {
+        let body = terms.flatMap { $0 }
+        return [0xA1] + packageLength(body.count) + body
+    }
+
+    static func `return`(_ value: [UInt8]) -> [UInt8] { [0xA4] + value }
+    static func store(_ source: [UInt8], into target: [UInt8]) -> [UInt8] { [0x70] + source + target }
+    static func and(_ left: [UInt8], _ right: [UInt8], into target: [UInt8]) -> [UInt8] {
+        [0x7B] + left + right + target
+    }
+    static func or(_ left: [UInt8], _ right: [UInt8], into target: [UInt8]) -> [UInt8] {
+        [0x7D] + left + right + target
+    }
+    static func equal(_ left: [UInt8], _ right: [UInt8]) -> [UInt8] { [0x93] + left + right }
+    static func not(_ operand: [UInt8]) -> [UInt8] { [0x92] + operand }
+    static func argument(_ index: UInt8) -> [UInt8] { [0x68 + index] }
+
+    static func createDWordField(_ source: [UInt8], at byteIndex: UInt64, named path: String) -> [UInt8] {
+        [0x8A] + source + integer(byteIndex) + name(path)
+    }
+
+    // A compressed EISA ID such as PNP0A08: three letters of five bits, then four hex digits.
+    static func eisaID(_ id: String) -> [UInt8] {
+        let characters = Array(id.utf8)
+        precondition(characters.count == 7, "EISA IDs have 7 characters")
+        let letters = characters[0..<3].map { UInt32($0 - 0x40) & 0x1F }
+        let product = UInt32(String(decoding: characters[3...], as: UTF8.self), radix: 16) ?? 0
+        let value = letters[0] << 26 | letters[1] << 21 | letters[2] << 16 | product
+        return integer(UInt64(value.byteSwapped))
+    }
+
+    // ToUUID's byte order: the first three fields little-endian, the rest as written (19.6.142).
+    static func uuid(_ text: String) -> [UInt8] {
+        guard let uuid = UUID(uuidString: text) else { preconditionFailure("\(text) is not a UUID") }
+        let bytes = withUnsafeBytes(of: uuid.uuid, Array.init)
+        return buffer([bytes[3], bytes[2], bytes[1], bytes[0], bytes[5], bytes[4], bytes[7], bytes[6]] + bytes[8...])
+    }
+
+    // A ResourceTemplate: the descriptors and an end tag without a checksum (6.4.2.9).
+    static func resources(_ descriptors: [UInt8]...) -> [UInt8] {
+        buffer(descriptors.flatMap { $0 } + [0x79, 0x00])
+    }
+
+    static func bytes<T: FixedWidthInteger>(_ value: T) -> [UInt8] {
+        withUnsafeBytes(of: value.littleEndian, Array.init)
+    }
+}
+
+// Resource descriptors (ACPI 6.5, 6.4).
+enum ResourceDescriptor {
+    static func memory32Fixed(base: UInt64, length: UInt64) -> [UInt8] {
+        [0x86, 0x09, 0x00, 0x01] + AML.bytes(UInt32(base)) + AML.bytes(UInt32(length))
+    }
+
+    // A level-triggered, active-high, exclusive interrupt the device consumes.
+    static func interrupt(_ gsi: UInt32) -> [UInt8] {
+        [0x89] + AML.bytes(UInt16(6)) + [0x01, 0x01] + AML.bytes(gsi)
+    }
+
+    // The address space descriptors below are produced by a bridge, with fixed minimum and maximum.
+    static func busNumbers(_ range: ClosedRange<UInt16>) -> [UInt8] {
+        [0x88] + AML.bytes(UInt16(13)) + [0x02, 0x0C, 0x00] + AML.bytes(UInt16(0))
+            + AML.bytes(range.lowerBound) + AML.bytes(range.upperBound) + AML.bytes(UInt16(0))
+            + AML.bytes(UInt16(range.count))
+    }
+
+    // Read-write, non-cacheable memory.
+    static func memory(base: UInt64, length: UInt64) -> [UInt8] {
+        addressSpace(type: 0, typeFlags: 0x01, base: base, length: length, translation: 0)
+    }
+
+    // I/O ports that the CPU reaches as memory at `translation` on (TypeTranslation, entire range).
+    static func translatedPorts(length: UInt64, translation: UInt64) -> [UInt8] {
+        addressSpace(type: 1, typeFlags: 0x13, base: 0, length: length, translation: translation)
+    }
+
+    private static func addressSpace(type: UInt8, typeFlags: UInt8, base: UInt64, length: UInt64, translation: UInt64)
+        -> [UInt8]
+    {
+        [0x87] + AML.bytes(UInt16(23)) + [type, 0x0C, typeFlags] + AML.bytes(UInt32(0)) + AML.bytes(UInt32(base))
+            + AML.bytes(UInt32(base + length - 1)) + AML.bytes(UInt32(translation)) + AML.bytes(UInt32(length))
+    }
+}

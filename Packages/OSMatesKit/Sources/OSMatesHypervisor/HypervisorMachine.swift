@@ -75,8 +75,10 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         let console = console
         let uart = PL011(base: MemoryMap.uart) { console.write($0) }
         self.uart = uart
+        let tables = ACPITables(cpuCount: spec.cpuCount, redistributorSize: interruptController.redistributorSize)
         let configuration = FirmwareConfiguration(
-            base: MemoryMap.firmwareConfiguration, memory: ram, files: [ramfb?.file].compactMap(\.self))
+            base: MemoryMap.firmwareConfiguration, memory: ram,
+            files: [ramfb?.file].compactMap(\.self) + tables.files())
         let firstSPI = interruptController.firstSPI
         // The USB controller is in slot 1, the disks follow it.
         let usb = XHCIController(memory: ram, devices: [input.keyboard, input.tablet]) { level in

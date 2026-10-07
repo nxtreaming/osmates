@@ -1,0 +1,257 @@
+import Foundation
+
+// The ACPI tables (ACPI 6.5) of QEMU's virt machine, which EDK2 installs from fw_cfg by following the table loader's
+// commands (QEMU hw/acpi/bios-linker-loader.c, EDK2 OvmfPkg/Include/IndustryStandard/QemuLoader.h). With them
+// the firmware hands the OS ACPI instead of the device tree.
+struct ACPITables {
+    let cpuCount: Int
+    let redistributorSize: UInt64
+
+    static let tablesFile = "etc/acpi/tables"
+    static let rootPointerFile = "etc/acpi/rsdp"
+    static let loaderFile = "etc/table-loader"
+
+    // The GSIs of shared peripheral interrupts start at 32.
+    private static func gsi(spi: UInt32) -> UInt32 { 32 + spi }
+
+    func files() -> [FirmwareConfiguration.File] {
+        var tables = Data()
+        var loader = Loader()
+        loader.allocate(Self.tablesFile, alignment: 64, zone: .high)
+        loader.allocate(Self.rootPointerFile, alignment: 16, zone: .fSegment)
+
+        func add(_ table: Data, pointers: [Int] = []) -> Int {
+            while tables.count % 8 != 0 { tables.append(0) }
+            let offset = tables.count
+            tables.append(table)
+            for pointer in pointers {
+                loader.addPointer(in: Self.tablesFile, at: offset + pointer, size: 8, to: Self.tablesFile)
+            }
+            loader.addChecksum(in: Self.tablesFile, at: offset + 9, start: offset, length: table.count)
+            return offset
+        }
+
+        let dsdt = add(Self.table("DSDT", revision: 2, differentiatedDefinitions()))
+        let entries = [
+            add(fixedDescription(dsdt: dsdt), pointers: [140]),
+            add(interruptControllers()),
+            add(genericTimer()),
+            add(pciConfiguration()),
+            add(serialConsole()),
+        ]
+        let xsdt = add(
+            Self.table("XSDT", revision: 1, Data(entries.flatMap { AML.bytes(UInt64($0)) })),
+            pointers: entries.indices.map { 36 + $0 * 8 })
+
+        var rootPointer = Data("RSD PTR ".utf8)
+        rootPointer.append(0)
+        rootPointer.append(contentsOf: Self.oemID)
+        rootPointer.append(2)
+        rootPointer.append(contentsOf: AML.bytes(UInt32(0)) + AML.bytes(UInt32(36)) + AML.bytes(UInt64(xsdt)))
+        rootPointer.append(contentsOf: [0, 0, 0, 0])
+        loader.addPointer(in: Self.rootPointerFile, at: 24, size: 8, to: Self.tablesFile)
+        loader.addChecksum(in: Self.rootPointerFile, at: 8, start: 0, length: 20)
+        loader.addChecksum(in: Self.rootPointerFile, at: 32, start: 0, length: 36)
+
+        return [
+            FirmwareConfiguration.File(name: Self.tablesFile, data: tables),
+            FirmwareConfiguration.File(name: Self.rootPointerFile, data: rootPointer),
+            FirmwareConfiguration.File(name: Self.loaderFile, data: loader.commands),
+        ]
+    }
+
+    // MARK: - Tables
+
+    private static let oemID = Array("OSMATE".utf8)
+
+    // The checksum stays 0 here; the loader's ADD_CHECKSUM command sets it once pointers are in place.
+    static func table(_ signature: String, revision: UInt8, _ body: Data) -> Data {
+        var table = Data(signature.utf8)
+        table.append(contentsOf: AML.bytes(UInt32(36 + body.count)))
+        table.append(contentsOf: [revision, 0])
+        table.append(contentsOf: oemID)
+        table.append(contentsOf: Array("OSMATES ".utf8))
+        table.append(contentsOf: AML.bytes(UInt32(1)))
+        table.append(contentsOf: Array("OSMA".utf8))
+        table.append(contentsOf: AML.bytes(UInt32(1)))
+        table.append(body)
+        return table
+    }
+
+    // FADT 6.3 of a hardware-reduced platform whose CPUs start through PSCI over HVC (5.2.9).
+    private func fixedDescription(dsdt: Int) -> Data {
+        var body = Data(count: 276 - 36)
+        func put<T: FixedWidthInteger>(_ value: T, at offset: Int) {
+            body.replaceSubrange(offset - 36..<offset - 36 + MemoryLayout<T>.size, with: AML.bytes(value))
+        }
+        put(UInt32(1 << 20), at: 112)
+        put(UInt16(0b11), at: 129)
+        put(UInt8(3), at: 131)
+        put(UInt64(dsdt), at: 140)
+        return Self.table("FACP", revision: 6, body)
+    }
+
+    // MADT: a GIC CPU interface for each CPU, the GICv3 distributor and the redistributors (5.2.12).
+    private func interruptControllers() -> Data {
+        var body = Data(AML.bytes(UInt32(0)) + AML.bytes(UInt32(0)))
+        for index in 0..<cpuCount {
+            var cpu = Data([0x0B, 80, 0, 0])
+            cpu.append(contentsOf: AML.bytes(UInt32(index)) + AML.bytes(UInt32(index)) + AML.bytes(UInt32(1)))
+            cpu.append(Data(count: 68 - cpu.count))
+            cpu.append(contentsOf: AML.bytes(UInt64(VirtualCPU.affinity(ofIndex: index))))
+            cpu.append(Data(count: 80 - cpu.count))
+            body.append(cpu)
+        }
+        body.append(contentsOf: [0x0C, 24, 0, 0] + AML.bytes(UInt32(0)) + AML.bytes(MemoryMap.gicDistributor))
+        body.append(contentsOf: AML.bytes(UInt32(0)) + [3, 0, 0, 0])
+        body.append(contentsOf: [0x0E, 16, 0, 0] + AML.bytes(MemoryMap.gicRedistributors))
+        body.append(contentsOf: AML.bytes(UInt32(redistributorSize)))
+        return Self.table("APIC", revision: 5, body)
+    }
+
+    // GTDT: the architected timers' private interrupts, level-triggered, active high and always on (5.2.25).
+    private func genericTimer() -> Data {
+        var body = Data(AML.bytes(UInt64.max) + AML.bytes(UInt32(0)))
+        for interrupt in [29, 30, 27, 26] as [UInt32] {
+            body.append(contentsOf: AML.bytes(interrupt) + AML.bytes(UInt32(1 << 2)))
+        }
+        body.append(contentsOf: AML.bytes(UInt64.max) + AML.bytes(UInt32(0)) + AML.bytes(UInt32(0)))
+        return Self.table("GTDT", revision: 2, body)
+    }
+
+    // MCFG: the enhanced configuration space of segment 0 (PCI Firmware Specification 3.3, 4.1.2).
+    private func pciConfiguration() -> Data {
+        var body = Data(count: 8)
+        body.append(contentsOf: AML.bytes(MemoryMap.pciConfiguration) + AML.bytes(UInt16(0)))
+        body.append(contentsOf: [0, UInt8(MemoryMap.pciBusCount - 1), 0, 0, 0, 0])
+        return Self.table("MCFG", revision: 1, body)
+    }
+
+    // SPCR 2: the PL011 as the console (Microsoft's Serial Port Console Redirection Table).
+    private func serialConsole() -> Data {
+        var body = Data([3, 0, 0, 0])
+        body.append(contentsOf: [0, 32, 0, 3] + AML.bytes(MemoryMap.uart))
+        body.append(contentsOf: [0x08, 0] + AML.bytes(Self.gsi(spi: MemoryMap.uartInterrupt)))
+        body.append(contentsOf: [7, 0, 1, 0, 0, 0] + AML.bytes(UInt16.max) + AML.bytes(UInt16.max))
+        body.append(contentsOf: [0, 0, 0] + AML.bytes(UInt32(0)) + [0] + AML.bytes(UInt32(0)))
+        return Self.table("SPCR", revision: 2, body)
+    }
+
+    // MARK: - DSDT
+
+    private func differentiatedDefinitions() -> Data {
+        let processors = (0..<cpuCount).map { index in
+            AML.device(
+                String(format: "C%03X", index), AML.declare("_HID", AML.string("ACPI0007")),
+                AML.declare("_UID", AML.integer(UInt64(index))))
+        }
+        let console = AML.device(
+            "COM0", AML.declare("_HID", AML.string("ARMH0011")), AML.declare("_UID", AML.integer(0)),
+            AML.declare(
+                "_CRS",
+                AML.resources(
+                    ResourceDescriptor.memory32Fixed(base: MemoryMap.uart, length: MemoryMap.deviceSize),
+                    ResourceDescriptor.interrupt(Self.gsi(spi: MemoryMap.uartInterrupt)))))
+        // PCI interrupt links with level-triggered, active-high SPIs, as legacy PCI interrupts otherwise default to
+        // active low.
+        let links = (0..<4).map { pin in
+            let interrupt = AML.resources(
+                ResourceDescriptor.interrupt(Self.gsi(spi: PCIInterrupts.first + UInt32(pin))))
+            return AML.device(
+                Self.link(pin), AML.declare("_HID", AML.eisaID("PNP0C0F")),
+                AML.declare("_UID", AML.integer(UInt64(pin))),
+                AML.declare("_PRS", interrupt), AML.declare("_CRS", interrupt), AML.method("_SRS", arguments: 1))
+        }
+        let body = AML.scope("\\_SB", processors.flatMap { $0 } + console + links.flatMap { $0 } + pciRoot())
+        return Data(body)
+    }
+
+    private static func link(_ index: Int) -> String {
+        "LNK" + String(UnicodeScalar(UInt8(ascii: "A") + UInt8(index)))
+    }
+
+    // The host bridge (PCI Firmware Specification 3.3, 4.5): its windows, its interrupt routing, and _OSC handing
+    // the OS control of every PCI Express feature it asks for.
+    private func pciRoot() -> [UInt8] {
+        let routes = (0..<32).flatMap { slot in
+            (0..<4).map { pin in
+                AML.package([
+                    AML.integer(UInt64(slot) << 16 | 0xFFFF), AML.integer(UInt64(pin)),
+                    AML.name("\\_SB." + Self.link((slot + pin) % 4)), AML.integer(0),
+                ])
+            }
+        }
+        let windows = AML.resources(
+            ResourceDescriptor.busNumbers(0...UInt16(MemoryMap.pciBusCount - 1)),
+            ResourceDescriptor.memory(base: MemoryMap.pciMemory, length: MemoryMap.pciMemorySize),
+            ResourceDescriptor.translatedPorts(length: MemoryMap.pciIOSize, translation: MemoryMap.pciIO))
+        let control = AML.method(
+            "_OSC", arguments: 4,
+            AML.createDWordField(AML.argument(3), at: 0, named: "CDW1"),
+            AML.if(
+                AML.equal(AML.argument(0), AML.uuid("33DB4D5B-1FF7-401C-9657-7441C03DD766")),
+                AML.createDWordField(AML.argument(3), at: 4, named: "CDW2"),
+                AML.createDWordField(AML.argument(3), at: 8, named: "CDW3"),
+                AML.store(AML.name("CDW2"), into: AML.name("SUPP")),
+                AML.store(AML.name("CDW3"), into: AML.name("CTRL")),
+                AML.and(AML.name("CTRL"), AML.integer(0x1F), into: AML.name("CTRL")),
+                AML.if(
+                    AML.not(AML.equal(AML.argument(1), AML.integer(1))),
+                    AML.or(AML.name("CDW1"), AML.integer(0x08), into: AML.name("CDW1"))),
+                AML.if(
+                    AML.not(AML.equal(AML.name("CDW3"), AML.name("CTRL"))),
+                    AML.or(AML.name("CDW1"), AML.integer(0x10), into: AML.name("CDW1"))),
+                AML.store(AML.name("CTRL"), into: AML.name("CDW3")),
+                AML.return(AML.argument(3))),
+            AML.else(
+                AML.or(AML.name("CDW1"), AML.integer(0x04), into: AML.name("CDW1")),
+                AML.return(AML.argument(3))))
+        let configurationSpace = AML.device(
+            "RES0", AML.declare("_HID", AML.eisaID("PNP0C02")),
+            AML.declare(
+                "_CRS",
+                AML.resources(
+                    ResourceDescriptor.memory32Fixed(
+                        base: MemoryMap.pciConfiguration, length: MemoryMap.pciConfigurationSize))))
+        return AML.device(
+            "PCI0", AML.declare("_HID", AML.eisaID("PNP0A08")), AML.declare("_CID", AML.eisaID("PNP0A03")),
+            AML.declare("_SEG", AML.integer(0)), AML.declare("_BBN", AML.integer(0)),
+            AML.declare("_UID", AML.integer(0)), AML.declare("_CCA", AML.integer(1)),
+            AML.declare("_PRT", AML.package(routes)), AML.declare("_CRS", windows),
+            AML.declare("SUPP", AML.integer(0)), AML.declare("CTRL", AML.integer(0)), control, configurationSpace)
+    }
+}
+
+// The table loader's commands, 128 bytes each.
+private struct Loader {
+    enum Zone: UInt8 {
+        case high = 1
+        case fSegment = 2
+    }
+
+    private(set) var commands = Data()
+
+    mutating func allocate(_ file: String, alignment: UInt32, zone: Zone) {
+        append(1, Self.name(file) + AML.bytes(alignment) + [zone.rawValue])
+    }
+
+    // Adds the address of `pointee` to the offset into it that the pointer holds.
+    mutating func addPointer(in file: String, at offset: Int, size: UInt8, to pointee: String) {
+        append(2, Self.name(file) + Self.name(pointee) + AML.bytes(UInt32(offset)) + [size])
+    }
+
+    mutating func addChecksum(in file: String, at offset: Int, start: Int, length: Int) {
+        append(3, Self.name(file) + AML.bytes(UInt32(offset)) + AML.bytes(UInt32(start)) + AML.bytes(UInt32(length)))
+    }
+
+    private mutating func append(_ type: UInt32, _ body: [UInt8]) {
+        var command = AML.bytes(type) + body
+        command += [UInt8](repeating: 0, count: 128 - command.count)
+        commands.append(contentsOf: command)
+    }
+
+    private static func name(_ file: String) -> [UInt8] {
+        let bytes = Array(file.utf8.prefix(55))
+        return bytes + [UInt8](repeating: 0, count: 56 - bytes.count)
+    }
+}

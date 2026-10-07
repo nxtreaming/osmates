@@ -1,0 +1,41 @@
+# ADR-0021: The Hypervisor.framework engine describes the machine to the OS with ACPI
+
+- Status: accepted
+- Date: 2026-10-08
+- Evidence: `IntegrationTests.HypervisorEngine`, `ACPITablesTests`; the tables disassemble with ACPICA's `iasl`
+  20260930 without errors
+
+## Context
+
+Windows on Arm boots only from ACPI tables. Linux takes ACPI or a device tree. EDK2's ArmVirtQemu firmware installs
+the ACPI tables that fw_cfg's table loader describes, as QEMU's virt machine provides them, and then keeps the
+device tree from the OS (`PlatformHasAcpiDtDxe`); the firmware itself still reads the device tree (ADR-0018).
+
+## Decision
+
+1. **Tables.** The engine writes the tables QEMU's virt machine has for the same hardware:
+   - FADT 6.3 of a hardware-reduced platform whose CPUs start through PSCI over HVC;
+   - MADT with a GIC CPU interface for each CPU, whose MPIDR has the CPU's index in Aff0, the GICv3 distributor and
+     the redistributor range;
+   - GTDT with the timers' private interrupts 29, 30, 27 and 26, level-triggered, active high, always on;
+   - MCFG for the enhanced configuration space of buses 0 to 15;
+   - SPCR naming the PL011 as the console;
+   - a DSDT.
+2. **DSDT.** A processor device (`ACPI0007`) for each CPU, the PL011 (`ARMH0011`), and the PCI Express root bridge
+   (`PNP0A08`) with:
+   - its bus, memory and I/O windows, the I/O window reached through memory;
+   - `_CCA`, as devices see memory coherently;
+   - `_PRT` through four PCI interrupt link devices, whose level-triggered, active-high SPIs 3 to 6 (GSIs 35 to 38)
+     follow the device tree's swizzle, since legacy PCI interrupts are otherwise active low;
+   - `_OSC` granting the OS the PCI Express features it asks for, as QEMU's does;
+   - the enhanced configuration space reserved by a `PNP0C02` device.
+3. **Delivery.** A small AML encoder in the engine writes the DSDT. The tables reach the firmware as the fw_cfg
+   files `etc/acpi/tables` and `etc/acpi/rsdp`, with ALLOCATE, ADD_POINTER and ADD_CHECKSUM commands in
+   `etc/table-loader` (QEMU `hw/acpi/bios-linker-loader.c`).
+
+## Consequences
+
+- Debian 13's cloud kernel boots through ACPI: its console from SPCR, its CPUs, the root bridge with `_OSC`, and its
+  root file system on the NVMe disk with the interrupt from `_PRT`.
+- PCI devices interrupt through legacy INTx; MSI waits for the GIC's MSI support.
+- No PPTT, IORT, DBG2, power button or TPM tables yet.

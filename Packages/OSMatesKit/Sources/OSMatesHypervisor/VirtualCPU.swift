@@ -23,7 +23,10 @@ final class VirtualCPU: @unchecked Sendable {
         self.machine = machine
     }
 
-    var mpidr: UInt64 { 1 << 31 | UInt64(index) }
+    var mpidr: UInt64 { 1 << 31 | Self.affinity(ofIndex: index) }
+
+    // Aff0 numbers the CPUs, as in the device tree and the MADT.
+    static func affinity(ofIndex index: Int) -> UInt64 { UInt64(index) }
 
     var isPoweredOn: Bool {
         condition.withLock { isOn }

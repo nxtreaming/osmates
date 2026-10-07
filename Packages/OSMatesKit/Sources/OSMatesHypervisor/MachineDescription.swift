@@ -88,7 +88,7 @@ struct MachineDescription {
         pci.set("compatible", string: "pci-host-ecam-generic")
         pci.set("device_type", string: "pci")
         pci.set("reg", regions: [(MemoryMap.pciConfiguration, MemoryMap.pciConfigurationSize)])
-        pci.set("bus-range", cells: [0, UInt32(MemoryMap.pciConfigurationSize >> 20) - 1])
+        pci.set("bus-range", cells: [0, UInt32(MemoryMap.pciBusCount) - 1])
         pci.set("#address-cells", cells: [3])
         pci.set("#size-cells", cells: [2])
         pci.set(
