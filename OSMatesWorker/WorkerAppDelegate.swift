@@ -49,6 +49,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
             } catch {
                 logger.error("Check-in failed: \(String(describing: error), privacy: .public)")
             }
+            // The machine has stopped. Terminating later from here would wait on this task's own actor.
+            self.runner = nil
             NSApp.terminate(nil)
         }
     }
