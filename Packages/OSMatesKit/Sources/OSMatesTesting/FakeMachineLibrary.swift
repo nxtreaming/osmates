@@ -2,7 +2,6 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 
-/// A `MachineStore` that keeps bundles in memory and records what each was created from.
 public actor FakeMachineStore: MachineStore {
     public private(set) var configurations: [VirtualMachineID: MachineConfiguration] = [:]
     public private(set) var seeds: [VirtualMachineID: CloudInitSeed] = [:]
@@ -27,6 +26,13 @@ public actor FakeMachineStore: MachineStore {
         seeds[configuration.id] = seed
         baseImages[configuration.id] = baseImage
         return bundle(for: configuration.id)
+    }
+
+    public private(set) var rewrittenSeeds: [VirtualMachineID: [CloudInitSeed]] = [:]
+
+    public func writeSeed(_ seed: CloudInitSeed, for id: VirtualMachineID) async throws {
+        if let failure { throw failure }
+        rewrittenSeeds[id, default: []].append(seed)
     }
 
     public func delete(_ id: VirtualMachineID) async throws {
@@ -70,7 +76,6 @@ public actor FakeMachineStore: MachineStore {
     }
 }
 
-/// An `ImageProvider` that answers at once, or after `release()` when it is told to wait.
 public actor FakeImageProvider: ImageProvider {
     public private(set) var requests: [String] = []
     public var failure: (any Error)?
@@ -83,7 +88,6 @@ public actor FakeImageProvider: ImageProvider {
         failure = error
     }
 
-    /// Makes later requests wait until `release()`, like a long download.
     public func holdRequests() {
         waiting = true
     }
@@ -119,7 +123,6 @@ public struct FakeHostResolvers: HostResolvers {
 }
 
 extension MachineLibrary {
-    /// A library on fakes.
     public static func fake(
         store: FakeMachineStore = FakeMachineStore(),
         images: FakeImageProvider = FakeImageProvider(),

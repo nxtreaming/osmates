@@ -1,18 +1,14 @@
 import Foundation
 import OSMatesDomain
 
-/// The machines that persist between runs, in bundles (ADR-0014), and how they are made from vendor images
-/// (ADR-0015). Runs inside `osmatesd`, which is the only process that changes the library.
 public actor MachineLibrary {
     public let catalog: [GuestImage]
     private let store: any MachineStore
     private let images: any ImageProvider
     private let resolvers: any HostResolvers
     private let defaultUser: String
-    /// The host's macOS build, recorded with memory snapshots.
     private let hostBuild: String?
-    /// Names of machines being created. Creating one can wait minutes for a download, and other requests are
-    /// served meanwhile, so the name is reserved until the bundle exists.
+    // Creating a machine can wait minutes for a download, so its name is reserved until the bundle exists.
     private var reservedNames: Set<String> = []
 
     public init(
@@ -39,7 +35,6 @@ public actor MachineLibrary {
         }
     }
 
-    /// The machine whose name, or identifier, is `name`.
     public func machine(named name: String) async throws -> MachineConfiguration {
         let machines = try await machines()
         guard
@@ -59,14 +54,14 @@ public actor MachineLibrary {
             throw ServiceError.unknownImage(request.image)
         }
         let user = request.user ?? defaultUser
-        let macAddress = MACAddress.randomLocallyAdministered()
         var machine = MachineConfiguration(
             name: request.name,
             cpuCount: request.cpuCount,
             memorySize: request.memorySize,
             diskSize: request.diskSize,
-            network: .nat(macAddress: macAddress),
-            display: request.display
+            network: .nat(macAddress: MACAddress.randomLocallyAdministered()),
+            display: request.display,
+            account: GuestAccount(user: user, authorizedKeys: request.authorizedKeys)
         )
         do {
             try machine.validate()
@@ -86,20 +81,34 @@ public actor MachineLibrary {
             throw ServiceError.imageUnavailable(String(describing: error))
         }
         machine.source = ImageSource(image: image.id, digest: base.digest.description)
-        let seed = CloudInitSeed(
-            instanceID: machine.id.description.lowercased(),
-            hostname: machine.name,
-            user: user,
-            authorizedKeys: request.authorizedKeys,
-            macAddress: macAddress,
-            nameservers: resolvers.nameservers()
-        )
+        guard let seed = seed(for: machine) else {
+            throw ServiceError.invalidSpecification("A machine from an image needs a network.")
+        }
         do {
             _ = try await store.create(machine, rootDiskFrom: base.url, seed: seed)
         } catch {
             throw ServiceError.storageFailed(String(describing: error))
         }
         return machine
+    }
+
+    // Machines made before the account was kept in config.json keep the seed they have.
+    public func refreshSeed(of machine: MachineConfiguration) async throws {
+        guard let seed = seed(for: machine) else { return }
+        try await storing { try await store.writeSeed(seed, for: machine.id) }
+    }
+
+    private func seed(for machine: MachineConfiguration) -> CloudInitSeed? {
+        guard let account = machine.account, let macAddress = machine.network?.macAddress else { return nil }
+        // The instance stays the same, so cloud-init does not set the machine up again.
+        return CloudInitSeed(
+            instanceID: machine.id.description.lowercased(),
+            hostname: machine.name,
+            user: account.user,
+            authorizedKeys: account.authorizedKeys,
+            macAddress: macAddress,
+            nameservers: resolvers.nameservers()
+        )
     }
 
     public func delete(_ machine: MachineConfiguration) async throws {
@@ -116,7 +125,6 @@ public actor MachineLibrary {
         try await storing { try await store.snapshots(of: machine.id) }
     }
 
-    /// The machine's snapshot with this name or identifier; the newest when several share a name.
     public func snapshot(named name: String, of machine: MachineConfiguration) async throws -> SnapshotRecord {
         let snapshots = try await snapshots(of: machine)
         guard
@@ -127,7 +135,6 @@ public actor MachineLibrary {
         return snapshot
     }
 
-    /// A record for a new snapshot, named after the time when no name is given.
     public func newSnapshot(named name: String?, includingMemory: Bool) throws -> SnapshotRecord {
         let now = Date.now
         let record = SnapshotRecord(
@@ -141,12 +148,10 @@ public actor MachineLibrary {
         return record
     }
 
-    /// Where a running machine's worker writes a new snapshot.
     public nonisolated func stagedSnapshot(_ snapshot: SnapshotRecord, of machine: MachineConfiguration) -> URL {
         store.bundle(for: machine.id).stagedSnapshot(snapshot.id).url
     }
 
-    /// The memory a snapshot saved.
     public nonisolated func savedState(of snapshot: SnapshotRecord, of machine: MachineConfiguration) -> URL {
         store.bundle(for: machine.id).snapshot(snapshot.id).savedState
     }
@@ -171,7 +176,6 @@ public actor MachineLibrary {
         try await storing { try await store.revert(machine.id, to: snapshot.id) }
     }
 
-    /// Runs a store operation and reports its failure as a `ServiceError`, which crosses processes.
     private func storing<Result: Sendable>(_ operation: () async throws -> Result) async throws -> Result {
         do {
             return try await operation()

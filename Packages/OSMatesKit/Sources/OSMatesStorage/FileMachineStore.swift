@@ -59,6 +59,22 @@ public struct FileMachineStore: MachineStore {
         return bundle
     }
 
+    public func writeSeed(_ seed: CloudInitSeed, for id: VirtualMachineID) async throws {
+        let bundle = bundle(for: id)
+        guard FileManager.default.fileExists(atPath: bundle.url.path) else { throw StorageError.noBundle(id) }
+        // hdiutil adds .iso to an output name that lacks it.
+        let staged = bundle.url.appending(path: ".new-\(bundle.seed.lastPathComponent)")
+        do {
+            try? FileManager.default.removeItem(at: staged)
+            try SeedImage.write(seed, guestAgent: guestAgent, to: staged)
+            _ = try FileManager.default.replaceItemAt(bundle.seed, withItemAt: staged)
+        } catch {
+            try? FileManager.default.removeItem(at: staged)
+            if let error = error as? StorageError { throw error }
+            throw StorageError.writeFailed(bundle.seed.path, error.localizedDescription)
+        }
+    }
+
     public func delete(_ id: VirtualMachineID) async throws {
         let bundle = bundle(for: id)
         guard FileManager.default.fileExists(atPath: bundle.url.path) else { throw StorageError.noBundle(id) }

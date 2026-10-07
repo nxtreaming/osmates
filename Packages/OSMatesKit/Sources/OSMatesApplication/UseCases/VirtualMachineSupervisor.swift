@@ -178,7 +178,16 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     public func startMachine(named name: String) async throws -> VirtualMachineStatus {
         let machine = try await library.machine(named: name)
+        try await refreshSeed(of: machine)
         return try await start(library.spec(for: machine))
+    }
+
+    private func refreshSeed(of machine: MachineConfiguration) async throws {
+        reapExitedWorkers()
+        if let record = records[machine.id], !record.status.state.isFinal {
+            throw ServiceError.alreadyRunning(machine.id)
+        }
+        try await library.refreshSeed(of: machine)
     }
 
     public func deleteMachine(named name: String) async throws {
@@ -240,6 +249,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             return try await start(spec)
         }
         if wasRunning {
+            try await refreshSeed(of: machine)
             return try await start(spec)
         }
         return VirtualMachineStatus(id: machine.id, name: machine.name, state: .stopped, display: machine.display)

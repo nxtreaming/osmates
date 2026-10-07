@@ -108,6 +108,21 @@ import Testing
         #expect(iso.range(of: Data(CloudInitSeed.agentFileName.uppercased().utf8)) != nil)
     }
 
+    @Test func writesTheSeedAgainWithTheCurrentAgent() async throws {
+        let configuration = configuration()
+        let bundle = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
+        let agent = baseImage.deletingLastPathComponent().appending(path: "osmates-agent-new")
+        let executable = Data("\u{7F}ELF a newer build".utf8)
+        try executable.write(to: agent)
+
+        try await FileMachineStore(library: library, guestAgent: agent).writeSeed(seed, for: configuration.id)
+
+        try expectSeed(at: bundle.seed)
+        #expect(try Data(contentsOf: bundle.seed).range(of: executable) != nil)
+        let missing = VirtualMachineID()
+        await #expect(throws: StorageError.noBundle(missing)) { try await store.writeSeed(seed, for: missing) }
+    }
+
     func expectSeed(at url: URL) throws {
         let iso = try Data(contentsOf: url)
         // ISO 9660: the primary volume descriptor is at sector 16, its volume identifier at byte 40.

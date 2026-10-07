@@ -28,7 +28,7 @@ Machines on Virtualization.framework need the same few things from their files:
 
    ```
    <identifier>.osmate/
-     config.json               version, name, resources, devices, MAC address, the image it came from
+     config.json               version, name, resources, devices, MAC address, the image it came from, the guest account
      machine-identifier.bin    VZGenericMachineIdentifier.dataRepresentation
      nvram.bin                 the EFI variable store
      disk.img                  the root disk: a RAW sparse file

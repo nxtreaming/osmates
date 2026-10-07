@@ -52,6 +52,9 @@ noted that Linux lets only root listen on vsock ports below 1024.
    from the seed installs it as `/usr/local/bin/osmates-agent`, or replaces it when the volume carries a
    different build, and starts the systemd unit `osmates-agent.service`, which starts it early on later boots.
    The script runs before the readiness script, so a machine that reports ready has its agent running.
+7. **Updates.** `config.json` keeps the account cloud-init creates. Before each boot, but not before a restore
+   from memory, the daemon writes the seed again with the same instance, so cloud-init does not set the machine
+   up again and the per-boot script installs the app's current agent.
 
 ## Consequences
 
@@ -60,9 +63,9 @@ noted that Linux lets only root listen on vsock ports below 1024.
   second.
 - The app target's build phase runs `cargo`, so building OSMates needs Rust (rustup) besides Xcode, and the
   phase runs outside Xcode's script sandbox, which would block Cargo's own files.
-- Machines created before this change have no agent; their seed volume does not carry it.
-- An existing machine keeps the agent its seed volume carries. Delivering a newer agent to existing machines
-  needs the seed to be written again, which is a later change.
+- Machines created before this change have no agent; their seed volume does not carry it, and their user data has
+  no installer.
+- Machines created before `config.json` kept the account keep the seed they have.
 - Anything that can use `osmatesd` can run programs as root in its machines. That is the same trust as
   controlling the machine's keyboard; a policy layer for agents is planned separately.
 - Windows and macOS guests need their own agent builds and installation.

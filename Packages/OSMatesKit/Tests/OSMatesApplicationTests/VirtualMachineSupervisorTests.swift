@@ -372,6 +372,8 @@ import Testing
         let status = try await supervisor.startMachine(named: "dev")
         #expect(status.id == machine.id && status.state == .starting)
         #expect(launcher.launched == [machine.id])
+        // The seed is written again before the boot, so that it carries the current guest agent.
+        #expect(await store.rewrittenSeeds[machine.id]?.count == 1)
         let assignment = try await supervisor.checkIn(machine.id, worker: 7, control: control)
         let bundle = store.bundle(for: machine.id)
         #expect(assignment.spec.boot == .uefi(UEFIBoot(variableStore: bundle.variableStore)))

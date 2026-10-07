@@ -42,6 +42,24 @@ import Testing
     @Test func usesTheRequestedAccount() async throws {
         let machine = try await library.create(request(user: "builder"))
         #expect(await store.seeds[machine.id]?.user == "builder")
+        #expect(machine.account == GuestAccount(user: "builder", authorizedKeys: ["ssh-ed25519 AAAA dat@mac"]))
+    }
+
+    @Test func writesTheSameSeedAgain() async throws {
+        let machine = try await library.create(request())
+
+        try await library.refreshSeed(of: machine)
+
+        #expect(await store.rewrittenSeeds[machine.id] == [try #require(await store.seeds[machine.id])])
+    }
+
+    @Test func leavesTheSeedOfAMachineWithoutAnAccount() async throws {
+        var machine = try await library.create(request())
+        machine.account = nil
+
+        try await library.refreshSeed(of: machine)
+
+        #expect(await store.rewrittenSeeds[machine.id] == nil)
     }
 
     @Test func refusesUnknownImagesAndInvalidRequests() async throws {

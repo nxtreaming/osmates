@@ -1,23 +1,18 @@
 import Foundation
 
-/// The persisted definition of a machine in the library: the `config.json` of its bundle (ADR-0014).
 public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
-    /// The version this OSMates writes. A new version adds a migration step to `decode(_:)`.
     public static let currentVersion = 1
 
     public var version: Int
     public var id: VirtualMachineID
-    /// The name clients use to refer to the machine, and the guest's host name.
     public var name: String
     public var cpuCount: Int
-    /// Guest memory in bytes.
     public var memorySize: UInt64
-    /// The size of the root disk in bytes.
     public var diskSize: UInt64
     public var network: NetworkAttachment?
     public var display: DisplaySpec?
-    /// The image the root disk was made from.
     public var source: ImageSource?
+    public var account: GuestAccount?
     public var createdAt: Date
 
     public init(
@@ -29,6 +24,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         network: NetworkAttachment?,
         display: DisplaySpec? = nil,
         source: ImageSource? = nil,
+        account: GuestAccount? = nil,
         createdAt: Date = .now
     ) {
         version = Self.currentVersion
@@ -40,11 +36,11 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.network = network
         self.display = display
         self.source = source
+        self.account = account
         // config.json keeps whole seconds.
         self.createdAt = Date(timeIntervalSince1970: createdAt.timeIntervalSince1970.rounded(.down))
     }
 
-    /// The spec a worker runs this machine from, with the files of `bundle`.
     public func spec(in bundle: MachineBundle) -> VirtualMachineSpec {
         VirtualMachineSpec(
             id: id,
@@ -68,10 +64,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         }
     }
 
-    /// The smallest root disk: enough for a minimal cloud image.
     public static let minimumDiskSize: UInt64 = 4 << 30
 
-    /// Reads a `config.json`, refusing versions newer than this OSMates writes.
     public static func decode(_ data: Data) throws -> MachineConfiguration {
         struct Header: Decodable { var version: Int }
         let version: Int
@@ -90,7 +84,6 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         }
     }
 
-    /// The `config.json` representation: sorted keys and ISO 8601 dates, so that changes diff cleanly.
     public func encoded() throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -105,11 +98,19 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
-/// Where a machine's root disk came from.
+// The account cloud-init creates, kept so that the seed can be written again on every start.
+public struct GuestAccount: Codable, Hashable, Sendable {
+    public var user: String
+    public var authorizedKeys: [String]
+
+    public init(user: String, authorizedKeys: [String] = []) {
+        self.user = user
+        self.authorizedKeys = authorizedKeys
+    }
+}
+
 public struct ImageSource: Codable, Hashable, Sendable {
-    /// The catalog identifier of the image, such as `debian-13`.
     public var image: String
-    /// The digest of the downloaded file, such as `sha512:…`.
     public var digest: String
 
     public init(image: String, digest: String) {
@@ -118,7 +119,6 @@ public struct ImageSource: Codable, Hashable, Sendable {
     }
 }
 
-/// The files of a machine bundle in the library (ADR-0014).
 public struct MachineBundle: Hashable, Sendable {
     public static let pathExtension = "osmate"
 
@@ -128,7 +128,6 @@ public struct MachineBundle: Hashable, Sendable {
         url = library.appending(path: "\(id).\(Self.pathExtension)", directoryHint: .isDirectory)
     }
 
-    /// The bundle at `url`, for example while it is assembled under another name.
     public init(url: URL) {
         self.url = url
     }
@@ -141,7 +140,7 @@ public struct MachineBundle: Hashable, Sendable {
     public var serialLog: URL { url.appending(path: "serial.log") }
 }
 
-/// Machine names double as guest host names, so they follow the rules for a DNS label (RFC 1123).
+// Machine names are also guest host names, so they follow the rules for a DNS label (RFC 1123).
 public enum MachineName {
     public static func validate(_ name: String) throws {
         let allowed = Set("abcdefghijklmnopqrstuvwxyz0123456789-")
