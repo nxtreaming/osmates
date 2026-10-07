@@ -28,7 +28,10 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
             },
             guestAgent: VirtualizationEngine.GuestAgentEndpoint(port: GuestAgentClient.port) { connection in
                 try await GuestAgentClient.connect(over: connection)
-            }
+            },
+            // The worker runs from OSMates.app/Contents/Helpers.
+            macGuestTools: Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+                .appending(path: "Resources/MacGuestTools", directoryHint: .isDirectory)
         )
         let engine = EngineRouter([.virtualization: virtualization, .hypervisor: HypervisorEngine()])
         let runner = VirtualMachineRunner(id: id, worker: getpid(), coordinator: coordinator, engine: engine)

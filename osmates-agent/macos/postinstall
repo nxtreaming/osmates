@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+# Starts the agent now, replacing a running one, and on every boot after.
+launchctl bootout system/com.osmates.agent 2>/dev/null || true
+launchctl bootstrap system /Library/LaunchDaemons/com.osmates.agent.plist

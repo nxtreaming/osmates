@@ -73,4 +73,5 @@ noted that Linux lets only root listen on vsock ports below 1024.
 - Machines created before `config.json` kept the account keep the seed they have.
 - Anything that can use `osmatesd` can run programs as root in its machines. That is the same trust as
   controlling the machine's keyboard; a policy layer for agents is planned separately.
-- Windows and macOS guests need their own agent builds and installation.
+- macOS guests get the agent as an installer package (ADR-0019). Windows guests need their own build and
+  installation.

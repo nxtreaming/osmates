@@ -51,7 +51,7 @@ public struct VirtualMachineToolbox: MCPToolbox {
                     or macos for the newest macOS this Mac runs. The first machine made from an image downloads \
                     it, which can take minutes; macos downloads about 17 GB and then installs for several minutes. \
                     Start a Linux machine with vm_start and wait_for agent to know when vm_exec can be used. A macOS \
-                    machine has no guest agent: use screen_capture and input_actions.
+                    machine needs OSMates Agent.pkg from /Volumes/My Shared Files installed once for vm_exec.
                     """,
                 inputSchema: [
                     "type": "object",
@@ -176,7 +176,7 @@ public struct VirtualMachineToolbox: MCPToolbox {
                 name: "vm_exec",
                 title: "Run a program in a virtual machine",
                 description: """
-                    Runs a program in a running Linux machine and returns its exit status and output. argv is the \
+                    Runs a program in a running Linux or macOS machine and returns its exit status and output. argv is the \
                     program and its arguments; no shell interprets them, so pass ["sh", "-c", "..."] for pipes and \
                     variables. It runs as root unless user names another account, and is killed after \
                     timeout_seconds. Each output stream is cut at 64 KiB. A machine that is still booting is \
@@ -207,7 +207,7 @@ public struct VirtualMachineToolbox: MCPToolbox {
                 name: "vm_read_file",
                 title: "Read a file in a virtual machine",
                 description: """
-                    Reads a file in a running Linux machine, up to max_bytes. Text comes back as text; other bytes \
+                    Reads a file in a running Linux or macOS machine, up to max_bytes. Text comes back as text; other bytes \
                     as base64.
                     """,
                 inputSchema: [
@@ -228,7 +228,7 @@ public struct VirtualMachineToolbox: MCPToolbox {
                 name: "vm_write_file",
                 title: "Write a file in a virtual machine",
                 description: """
-                    Creates or replaces a file in a running Linux machine with content, at most 1 MiB. The file \
+                    Creates or replaces a file in a running Linux or macOS machine with content, at most 1 MiB. The file \
                     belongs to root unless owner names another account.
                     """,
                 inputSchema: [

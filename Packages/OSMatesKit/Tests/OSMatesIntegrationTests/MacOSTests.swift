@@ -14,6 +14,7 @@ extension IntegrationTests {
             let environment = try #require(environment)
             let ipsw = try #require(ProcessInfo.processInfo.environment["OSMATES_MACOS_IPSW"])
             let name = "it-macos-\(UUID().uuidString.prefix(8).lowercased())"
+            let user = Self.user
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             let machine = try decoder.decode(
@@ -21,8 +22,11 @@ extension IntegrationTests {
                 from: Data(
                     IntegrationEnvironment.run(
                         environment.cli,
-                        ["vm", "create", name, "--image", "macos", "--ipsw", ipsw, "--password-stdin", "--json"],
-                        input: "osmates-test\n"
+                        [
+                            "vm", "create", name, "--image", "macos", "--ipsw", ipsw, "--user", user,
+                            "--password-stdin", "--json",
+                        ],
+                        input: Self.password + "\n"
                     ).utf8))
             let bundle = MachineBundle(library: IntegrationTests.CloudImages.library, id: machine.id)
             let spec = machine.spec(in: bundle)
@@ -40,10 +44,6 @@ extension IntegrationTests {
             #expect(!FileManager.default.fileExists(atPath: bundle.seed.path))
 
             try environment.run(environment.cli, "vm", "start", name)
-            // Without a guest agent, guest requests fail at once.
-            let asked = ContinuousClock.now
-            #expect(throws: CommandFailure.self) { try environment.exec(name, ["true"]) }
-            #expect(ContinuousClock.now - asked < .seconds(10))
 
             // The provisioned account logs in by itself, and the desktop's menu bar shows Finder.
             let screenshot = environment.workDirectory.appending(path: "\(name).png")
@@ -53,6 +53,36 @@ extension IntegrationTests {
                 return try Self.text(in: screenshot).contains("Finder")
             }
             #expect(loggedIn, "the desktop did not appear")
+
+            // Installs the agent from the shared folder through the keyboard, as a person would.
+            for step: [String] in [
+                ["key", "cmd+space"], ["type", "Terminal"], ["key", "return"],
+                ["type", "sudo installer -pkg '/Volumes/My Shared Files/OSMates Agent.pkg' -target /\n"],
+                ["type", Self.password + "\n"],
+            ] {
+                try IntegrationEnvironment.run(environment.cli, ["vm", step[0], name, step[1]])
+                try await Task.sleep(for: .seconds(3))
+            }
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    try environment.run(environment.cli, "vm", "screenshot", name, "--output", screenshot.path)
+                    return try Self.text(in: screenshot).contains("The install was successful")
+                })
+
+            // macOS, like Linux, lets only root listen on a vsock port below 1024, which keeps the agent's port.
+            let bind = """
+                use Socket; socket(S, 40, SOCK_STREAM, 0) or die; \
+                print bind(S, pack("CCSLL", 12, 40, 0, 1022, 0xFFFFFFFF)) ? "bound" : "refused";
+                """
+            let probe = try environment.exec(name, ["perl", "-e", bind], options: ["--user", Self.user])
+            #expect(String(decoding: probe.standardOutput, as: UTF8.self) == "refused")
+
+            #expect(try environment.guestOutput(name, "sw_vers", "-productName") == "macOS")
+            #expect(try environment.exec(name, ["id", "-un"], options: ["--user", Self.user]).exitCode == 0)
+            let info = try JSONDecoder().decode(
+                GuestInfo.self, from: Data(environment.run(environment.cli, "vm", "info", name, "--json").utf8))
+            #expect(info.operatingSystem.hasPrefix("macOS "))
+            #expect(info.addresses.contains { IPv4Address($0.address) != nil })
 
             try environment.run(environment.cli, "vm", "stop", name)
             #expect(
@@ -68,6 +98,9 @@ extension IntegrationTests {
                     FileManager.default.fileExists(atPath: SnapshotFiles(url: $0).auxiliaryStorage.path)
                 })
         }
+
+        static let user = "osmates"
+        static let password = "osmates-test"
 
         static func text(in image: URL) throws -> String {
             let request = VNRecognizeTextRequest()

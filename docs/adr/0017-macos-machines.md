@@ -43,7 +43,8 @@ Apple's license does not allow redistributing restore images, and Apple publishe
    machine reports running from that boot, then it is deleted. Without one, Setup Assistant runs in the machine's
    window; OSMates does not automate it.
 6. **Snapshots.** A snapshot copies the auxiliary storage with the disk (ADR-0013).
-7. **No agent yet.** Guest requests to a macOS machine fail at once instead of waiting for an agent.
+7. **Agent.** Superseded by [ADR-0019](0019-macos-guest-agent.md): the agent comes as an installer package on a
+   shared folder.
 
 ## Consequences
 
@@ -52,5 +53,4 @@ Apple's license does not allow redistributing restore images, and Apple publishe
 - `vm create` for macOS takes as long as the download and the installation, about 7 minutes for the installation
   on this Mac; the CLI prints the progress.
 - Virtualization runs at most two macOS machines at once.
-- A macOS guest agent, delivered as a signed app, is the next step; until then `vm exec` and the file
-  tools do not reach macOS guests.
+- The guest agent needs one installation in the guest (ADR-0019).

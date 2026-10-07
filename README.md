@@ -21,7 +21,7 @@ Signing uses the development team in `Configs/Shared.xcconfig`.
 make build          # builds and signs .build/xcode/Build/Products/Debug/OSMates.app
 make test           # unit tests of the shared modules and the guest agent
 make integration    # end-to-end tests with real VMs (builds the app and the Linux test guest first)
-make agent          # builds only the guest agent, into .build/osmates-agent-linux-arm64
+make agent          # builds only the guest agents, into .build/agent
 make format         # formats the Swift sources with swift-format and the Rust sources with cargo fmt
 make lint           # checks formatting, and the guest agent with clippy
 make check          # lint and unit tests
@@ -60,7 +60,9 @@ echo "$PASSWORD" | "$OSMATES" vm create mac --image macos --password-stdin   # i
 ```
 
 `vm create --image macos` downloads Apple's newest restore image for this Mac, or installs the one `--ipsw` names,
-and its first boot creates your account and logs in ([ADR-0017](docs/adr/0017-macos-machines.md)).
+and its first boot creates your account and logs in ([ADR-0017](docs/adr/0017-macos-machines.md)). Install
+`OSMates Agent.pkg` from `/Volumes/My Shared Files` in the guest once to use `vm exec` and `vm copy` there
+([ADR-0019](docs/adr/0019-macos-guest-agent.md)).
 
 `vm create` makes a Linux machine from a vendor cloud image (Debian 13, Ubuntu 26.04 or Fedora 44), configured by
 cloud-init: an account named after you, with sudo and the SSH keys you pass. The first machine from an image

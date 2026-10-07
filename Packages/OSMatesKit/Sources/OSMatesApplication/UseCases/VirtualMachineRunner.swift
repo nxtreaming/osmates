@@ -176,8 +176,9 @@ public actor VirtualMachineRunner {
             } catch {
                 guard ContinuousClock.now + guestAgentRetryInterval < deadline, await machine.isRunning else {
                     throw ServiceError.guestAgentUnavailable(
-                        "Nothing answered in the guest within \(wait.formatted()). The agent runs in Linux machines "
-                            + "created from an image, once they have booted. (\(error))")
+                        "Nothing answered in the guest within \(wait.formatted()). Linux machines from an image run "
+                            + "the agent once they have booted; a macOS guest needs OSMates Agent.pkg from "
+                            + "/Volumes/My Shared Files installed once. (\(error))")
                 }
                 try await Task.sleep(for: guestAgentRetryInterval)
             }

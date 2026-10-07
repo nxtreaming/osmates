@@ -47,9 +47,6 @@ public actor VirtualMachineSupervisor {
 
     // Waits while the machine starts, as it does right after a start or a revert.
     private func startedMachine(_ id: VirtualMachineID) async throws -> any MachineControl {
-        if case .macOS = records[id]?.spec.boot {
-            throw ServiceError.guestAgentUnavailable("macOS guests have no guest agent yet.")
-        }
         let deadline = ContinuousClock.now + Self.startTimeout
         while records[id]?.status.state == .starting, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(100))

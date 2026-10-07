@@ -3,6 +3,8 @@ import OSMatesDomain
 import Virtualization
 
 struct VirtualMachineConfigurationBuilder {
+    var macGuestTools: URL?
+
     func makeConfiguration(
         for spec: VirtualMachineSpec,
         networkAttachment: VZNetworkDeviceAttachment?
@@ -53,6 +55,13 @@ struct VirtualMachineConfigurationBuilder {
             configuration.graphicsDevices = [graphics]
             configuration.keyboards = [VZMacKeyboardConfiguration()]
             configuration.pointingDevices = [VZMacTrackpadConfiguration()]
+            if let macGuestTools {
+                // macOS mounts a share with this tag at /Volumes/My Shared Files by itself.
+                let share = VZVirtioFileSystemDeviceConfiguration(
+                    tag: VZVirtioFileSystemDeviceConfiguration.macOSGuestAutomountTag)
+                share.share = VZSingleDirectoryShare(directory: VZSharedDirectory(url: macGuestTools, readOnly: true))
+                configuration.directorySharingDevices = [share]
+            }
         } else if let display = spec.display {
             // A Linux guest drives a virtio-gpu display and USB input devices with in-kernel drivers.
             let graphics = VZVirtioGraphicsDeviceConfiguration()

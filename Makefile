@@ -21,7 +21,7 @@ build:
 		$(XCODEBUILD_FLAGS) -quiet build
 
 agent:
-	scripts/build-guest-agent.sh .build/osmates-agent-linux-arm64
+	scripts/build-guest-agent.sh .build/agent
 
 test:
 	swift test --package-path $(PACKAGE) --skip OSMatesIntegrationTests

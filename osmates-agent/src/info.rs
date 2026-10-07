@@ -53,6 +53,7 @@ pub fn read() -> Result<Info, RpcError> {
     })
 }
 
+#[cfg(not(target_os = "macos"))]
 fn operating_system() -> String {
     let release = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
     release
@@ -60,6 +61,28 @@ fn operating_system() -> String {
         .find_map(|line| line.strip_prefix("PRETTY_NAME="))
         .map(|value| value.trim_matches('"').to_string())
         .unwrap_or_else(|| std::env::consts::OS.to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn operating_system() -> String {
+    let mut version = [0u8; 64];
+    let mut length = version.len();
+    // SAFETY: `version` holds `length` bytes, and the name is NUL-terminated.
+    let found = unsafe {
+        libc::sysctlbyname(
+            c"kern.osproductversion".as_ptr(),
+            version.as_mut_ptr().cast(),
+            &mut length,
+            std::ptr::null_mut(),
+            0,
+        )
+    } == 0;
+    let version =
+        CStr::from_bytes_until_nul(&version).map(|text| text.to_string_lossy().into_owned());
+    match version {
+        Ok(version) if found => format!("macOS {version}"),
+        _ => "macOS".to_string(),
+    }
 }
 
 // Global addresses only: no loopback, and no IPv6 link-local address, which needs an interface to be used.

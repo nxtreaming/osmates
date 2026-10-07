@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Usage: build-guest-agent.sh <output path>
+# Usage: build-guest-agent.sh <resources folder>
+# Writes osmates-agent-linux-arm64 and MacGuestTools/OSMates Agent.pkg there (ADR-0016, ADR-0019).
 
 if [[ $# -ne 1 ]]; then
-    echo "usage: $0 <output path>" >&2
+    echo "usage: $0 <resources folder>" >&2
     exit 64
 fi
-mkdir -p "$(dirname "$1")"
-OUTPUT="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
-TARGET="aarch64-unknown-linux-musl"
+mkdir -p "$1/MacGuestTools"
+OUTPUT="$(cd "$1" && pwd)"
 CRATE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../osmates-agent" && pwd)"
+# Xcode's identity when it signs the app; ad hoc otherwise, as in CI.
+IDENTITY="${EXPANDED_CODE_SIGN_IDENTITY:--}"
 
 # Xcode runs build phases with a PATH that lacks rustup's.
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
@@ -21,5 +23,18 @@ fi
 
 # Cargo reads .cargo/config.toml from the working directory, not from the manifest path.
 cd "$CRATE"
-cargo build --release --locked --target "$TARGET"
-install -m 0755 "target/$TARGET/release/osmates-agent" "$OUTPUT"
+cargo build --release --locked --target aarch64-unknown-linux-musl
+MACOSX_DEPLOYMENT_TARGET=27.0 cargo build --release --locked --target aarch64-apple-darwin
+install -m 0755 target/aarch64-unknown-linux-musl/release/osmates-agent "$OUTPUT/osmates-agent-linux-arm64"
+
+PACKAGE="$CRATE/target/macos-package"
+rm -rf "$PACKAGE"
+mkdir -p "$PACKAGE/root/Library/Application Support/OSMates" "$PACKAGE/root/Library/LaunchDaemons" "$PACKAGE/scripts"
+AGENT="$PACKAGE/root/Library/Application Support/OSMates/osmates-agent"
+install -m 0755 target/aarch64-apple-darwin/release/osmates-agent "$AGENT"
+codesign --force --sign "$IDENTITY" --options runtime --identifier com.osmates.agent "$AGENT"
+install -m 0644 macos/com.osmates.agent.plist "$PACKAGE/root/Library/LaunchDaemons/"
+install -m 0755 macos/postinstall "$PACKAGE/scripts/"
+VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+pkgbuild --quiet --root "$PACKAGE/root" --scripts "$PACKAGE/scripts" --identifier com.osmates.agent \
+    --version "$VERSION" --install-location / "$OUTPUT/MacGuestTools/OSMates Agent.pkg"

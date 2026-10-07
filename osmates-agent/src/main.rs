@@ -1,5 +1,5 @@
 // On other systems the agent only builds for its tests.
-#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#![cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
 
 mod clock;
 mod exec;
@@ -8,12 +8,12 @@ mod info;
 mod protocol;
 mod server;
 mod users;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod vsock;
 
 use std::process::ExitCode;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn main() -> ExitCode {
     let listener = match vsock::Listener::bind(protocol::PORT) {
         Ok(listener) => listener,
@@ -46,8 +46,8 @@ fn main() -> ExitCode {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn main() -> ExitCode {
-    eprintln!("osmates-agent runs in Linux guests");
+    eprintln!("osmates-agent runs in Linux and macOS guests");
     ExitCode::FAILURE
 }

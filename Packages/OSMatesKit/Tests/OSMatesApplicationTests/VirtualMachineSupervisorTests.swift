@@ -575,6 +575,5 @@ extension VirtualMachineSupervisorTests {
 
         #expect(assignment.spec.provisioning?.password == "secret")
         #expect(secrets.keys.isEmpty)
-        await #expect(throws: ServiceError.self) { try await supervisor.run(GuestCommand(["true"]), in: machine.id) }
     }
 }

@@ -1,0 +1,41 @@
+# ADR-0019: macOS guests get the agent as an installer package on a shared folder
+
+- Status: accepted
+- Date: 2026-10-08
+- Evidence: `IntegrationTests.MacOS` (opt-in), the agent's tests on macOS
+
+## Context
+
+The guest agent (ADR-0016) runs in Linux guests, which cloud-init sets up. A macOS guest has no such step: its
+first boot only creates an account (ADR-0017). Research §3.1 lists the documented ways to put files into a macOS
+guest: Remote Login and SSH, or a VirtioFS share with `macOSGuestAutomountTag`, which macOS mounts at
+`/Volumes/My Shared Files` by itself. Something in the guest still has to install what the share carries, as with
+other virtualization products' guest tools.
+
+A macOS guest has vsock too, and like Linux it lets only root listen on a port below 1024.
+
+## Decision
+
+1. **Agent.** The same Rust agent builds for `aarch64-apple-darwin`. It listens on vsock port 1023 as root and
+   accepts the host only. `guest/info` names the system from `kern.osproductversion`.
+2. **Package.** The build signs the agent with the app's identity, with the hardened runtime, and packages it with
+   `pkgbuild` as `OSMates Agent.pkg`. The package installs:
+   - `/Library/Application Support/OSMates/osmates-agent`;
+   - the LaunchDaemon `com.osmates.agent`, which keeps the agent running and logs to `/var/log/osmates-agent.log`.
+
+   Its postinstall script bootstraps the daemon.
+3. **Delivery.** The app carries the package in `Contents/Resources/MacGuestTools`. Every macOS machine gets that
+   folder as a read-only VirtioFS share with the automount tag.
+4. **Installation.** Someone installs the package once in the guest: a person or an agent through the screen,
+   or `sudo installer` over Remote Login. OSMates does not type it into the guest.
+5. **Host.** macOS machines use the agent like Linux ones: guest requests wait for it, and a restore from memory sets
+   the clock.
+
+## Consequences
+
+- After the one installation, `vm exec`, `vm copy`, `vm info` and the MCP tools work in macOS guests, as root or as
+  the account.
+- Until then, guest requests wait a minute and say where the installer is.
+- A release signs the agent and the package with Developer ID, and notarises the package; development builds sign
+  with the development identity, or ad hoc without one.
+- GUI and accessibility features, which need TCC permissions, need an app rather than this daemon later.

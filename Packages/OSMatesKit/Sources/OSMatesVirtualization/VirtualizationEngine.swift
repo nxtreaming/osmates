@@ -36,15 +36,19 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     private let bindNetwork: NetworkBinder
     private let presentDisplay: DisplayPresenter
     private let guestAgent: GuestAgentEndpoint
+    private let macGuestTools: URL?
 
+    // - macGuestTools: a folder that macOS guests see at /Volumes/My Shared Files, with the agent's installer.
     public init(
         bindNetwork: @escaping NetworkBinder,
         presentDisplay: @escaping DisplayPresenter,
-        guestAgent: GuestAgentEndpoint
+        guestAgent: GuestAgentEndpoint,
+        macGuestTools: URL? = nil
     ) {
         self.bindNetwork = bindNetwork
         self.presentDisplay = presentDisplay
         self.guestAgent = guestAgent
+        self.macGuestTools = macGuestTools
     }
 
     public func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?) async throws
@@ -58,7 +62,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
                 rebind: { lease in try await bindNetwork(network, lease) }
             )
         }
-        let configuration = try VirtualMachineConfigurationBuilder()
+        let configuration = try VirtualMachineConfigurationBuilder(macGuestTools: macGuestTools)
             .makeConfiguration(for: spec, networkAttachment: networkBinding?.binding.attachment)
         var persistentFiles = spec.disks.filter { !$0.readOnly }.map(\.image)
         switch spec.boot {
@@ -75,8 +79,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         return machine
     }
 
-    // The steps of Apple's "Installing macOS on a virtual machine": the restore image's most featureful supported
-    // configuration gives the hardware model, which the auxiliary storage is created for.
+    // Apple's "Installing macOS on a virtual machine"; the auxiliary storage is made for the image's hardware model.
     public func installMacOS(for spec: VirtualMachineSpec, progress: @escaping @Sendable (Double) -> Void) async throws
     {
         guard case .macOS(let boot) = spec.boot, let restoreImage = boot.restoreImage else {
@@ -92,7 +95,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
             try requirements.hardwareModel.dataRepresentation.write(to: boot.hardwareModel, options: .atomic)
             _ = try VZMacAuxiliaryStorage(
                 creatingStorageAt: boot.auxiliaryStorage, hardwareModel: requirements.hardwareModel)
-            let configuration = try VirtualMachineConfigurationBuilder().makeConfiguration(
+            let configuration = try VirtualMachineConfigurationBuilder(macGuestTools: macGuestTools).makeConfiguration(
                 for: spec, networkAttachment: nil)
             installer = VZMacOSInstaller(
                 virtualMachine: VZVirtualMachine(configuration: configuration), restoringFromImageAt: restoreImage)
