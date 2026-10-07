@@ -4,6 +4,8 @@ enum MemoryMap {
     static let variablesFlash: UInt64 = 0x0400_0000
     static let flashSize: UInt64 = 0x0400_0000
     static let gicDistributor: UInt64 = 0x0800_0000
+    // The GICv2m-style frame that message-signaled interrupts write to, where QEMU's virt machine has its v2m.
+    static let gicMessageFrame: UInt64 = 0x0802_0000
     static let gicRedistributors: UInt64 = 0x080A_0000
     static let uart: UInt64 = 0x0900_0000
     static let rtc: UInt64 = 0x0901_0000

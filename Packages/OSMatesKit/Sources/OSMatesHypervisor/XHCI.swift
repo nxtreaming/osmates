@@ -20,14 +20,20 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
     private let memory: GuestMemory
     private let devices: [any USBDevice]
 
-    init(memory: GuestMemory, devices: [any USBDevice], interruptLine: @escaping @Sendable (Bool) -> Void) {
+    init(
+        memory: GuestMemory, devices: [any USBDevice], interruptLine: @escaping @Sendable (Bool) -> Void,
+        sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void
+    ) {
         precondition(devices.count <= Self.portCount)
         self.memory = memory
         self.devices = devices
         state = State(ports: [])
         super.init(
             vendor: 0x1B36, device: 0x000D, classCode: 0x0C_0330,
-            bars: [0: BAR(size: 0x4000, is64Bit: true)], interruptLine: interruptLine)
+            bars: [0: BAR(size: 0x4000, is64Bit: true)],
+            messageTable: MessageTable(bar: 0, table: 0x3000, pending: 0x3800, vectors: 1),
+            interruptLine: interruptLine,
+            sendMessage: sendMessage)
         registers.withLock { reset() }
         for (index, device) in devices.enumerated() {
             device.connect { [weak self] in self?.wake(port: index + 1) }
@@ -158,7 +164,8 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
     // MARK: - Registers
 
     override func readBAR(_ index: Int, at offset: UInt64, width: Int) -> UInt64 {
-        registers.withLock {
+        if let value = readMessageTable(index, at: offset, width: width) { return value }
+        return registers.withLock {
             let aligned = offset & ~3
             if width == 8 {
                 return read32(aligned) | read32(aligned + 4) << 32
@@ -169,6 +176,7 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
     }
 
     override func writeBAR(_ index: Int, _ value: UInt64, at offset: UInt64, width: Int) {
+        if writeMessageTable(index, value, at: offset, width: width) { return }
         // Software writes registers as Dwords (5.1), and 64-bit registers as two of them or as one Qword.
         guard offset & 3 == 0, width >= 4 else { return }
         registers.withLock {
@@ -422,7 +430,9 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
         }
     }
 
+    // IP becomes set unless the handler is still busy with earlier events (EHB, 4.17.2).
     private func raisePending() {
+        guard state.interrupter.dequeue & 0b1000 == 0 else { return }
         if state.interrupter.management & 1 == 0 {
             state.status |= Status.eventInterrupt
         }
@@ -430,9 +440,13 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
         state.interrupter.dequeue |= 0b1000
     }
 
+    // The pin follows IP. A message goes out when IP becomes set, and clears it (5.5.2.1).
     private func updateInterrupt() {
-        let interrupter = state.interrupter.management
-        raiseInterrupt(interrupter & 0b11 == 0b11 && state.command & 0b100 != 0)
+        let enabled = state.interrupter.management & 0b10 != 0 && state.command & 0b100 != 0
+        if enabled, state.interrupter.management & 1 != 0, signal(vector: 0) {
+            state.interrupter.management &= ~1
+        }
+        raiseInterrupt(enabled && state.interrupter.management & 1 != 0)
     }
 
     // MARK: - Doorbells

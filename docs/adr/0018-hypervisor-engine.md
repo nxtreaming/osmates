@@ -32,7 +32,8 @@ Spike S6 found that EDK2 releases after 2024.08 hang in `wfi` under QEMU's Hyper
    - the virtual timer's activation, which it marks pending in the redistributor and unmasks once the timer stops
      firing.
 
-   Trapped system register reads return 0.
+   Trapped system register reads return 0. The vCPUs report a PMUv3 in `ID_AA64DFR0_EL1`, which
+   Hypervisor.framework then emulates with its interrupt, since Windows's boot manager reads the cycle counter.
 4. **Flash.** The firmware bank is mapped read-only. The variable bank is the machine's file, shared with the
    guest. It is read in place in read-array mode, and every write traps into Intel's CFI command set, as two
    interleaved 16-bit chips: erase, word and buffered programming, status and lock commands.
@@ -52,8 +53,9 @@ Spike S6 found that EDK2 releases after 2024.08 hang in `wfi` under QEMU's Hyper
   from spike S6 does not happen on this engine.
 - [ADR-0020](0020-hypervisor-devices.md) adds a display, disks and USB input,
   [ADR-0021](0021-hypervisor-acpi.md) ACPI tables, and [ADR-0022](0022-hypervisor-tpm.md) a TPM 2.0 and Secure
-  Boot with Microsoft's 2011 keys. The engine has no network, snapshots or reset yet, and the guest cannot type on
-  its serial console. Phase W1 adds them in this order: Microsoft's 2023 keys, virtio-net, installation media, then
-  installing Windows.
+  Boot with Microsoft's 2011 keys. With them, Windows 11 on Arm, installed in spike S6 and moved over with its TPM
+  state, boots to its desktop, takes the keyboard and the tablet, and finds its TPM ready.
+- The engine has no network, snapshots or reset yet, and the guest cannot type on its serial console. Phase W1 adds
+  them in this order: reset, installation media, Microsoft's 2023 keys, a network, then installing Windows.
 - `requestStop` stops the machine at once, because it has no power button yet.
 - Only spec files reach the engine for now: no library machine uses it until Windows can be installed.

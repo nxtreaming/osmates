@@ -15,8 +15,9 @@ device tree from the OS (`PlatformHasAcpiDtDxe`); the firmware itself still read
 
 1. **Tables.** The engine writes the tables QEMU's virt machine has for the same hardware:
    - FADT 6.3 of a hardware-reduced platform whose CPUs start through PSCI over HVC;
-   - MADT with a GIC CPU interface for each CPU, whose MPIDR has the CPU's index in Aff0, the GICv3 distributor and
-     the redistributor range;
+   - MADT with a GIC CPU interface for each CPU, whose MPIDR has the CPU's index in Aff0 and whose performance
+     interrupt is the PMU's PPI 23, the GICv3 distributor, the redistributor range and the MSI frame with its SPIs
+     ([ADR-0020](0020-hypervisor-devices.md));
    - GTDT with the timers' private interrupts 29, 30, 27 and 26, level-triggered, active high, always on;
    - MCFG for the enhanced configuration space of buses 0 to 15;
    - SPCR naming the PL011 as the console;
@@ -40,5 +41,5 @@ device tree from the OS (`PlatformHasAcpiDtDxe`); the firmware itself still read
 
 - Debian 13's cloud kernel boots through ACPI: its console from SPCR, its CPUs, the root bridge with `_OSC`, and its
   root file system on the NVMe disk with the interrupt from `_PRT`.
-- PCI devices interrupt through legacy INTx; MSI waits for the GIC's MSI support.
+- PCI devices interrupt through MSI-X, or through legacy INTx and `_PRT` when the OS does not enable it.
 - No PPTT, IORT, DBG2 or power button yet.

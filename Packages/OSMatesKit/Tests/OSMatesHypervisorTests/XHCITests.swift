@@ -47,9 +47,9 @@ import Testing
         pointer.initializeMemory(as: UInt8.self, repeating: 0, count: 1 << 20)
         memory = GuestMemory(base: Self.base, size: 1 << 20, pointer: pointer)
         let line = line
-        controller = XHCIController(memory: memory, devices: [input.keyboard, input.tablet]) { level in
-            line.level.withLock { $0 = level }
-        }
+        controller = XHCIController(
+            memory: memory, devices: [input.keyboard, input.tablet],
+            interruptLine: { level in line.level.withLock { $0 = level } }, sendMessage: { _, _ in })
         controller.writeConfiguration(0b110, at: 0x04, width: 2)
     }
 

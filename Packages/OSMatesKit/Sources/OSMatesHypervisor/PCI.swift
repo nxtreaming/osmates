@@ -11,17 +11,41 @@ class PCIFunction: @unchecked Sendable {
         var address: UInt64 = 0
     }
 
+    // MSI-X (PCI Local Bus 3.0, 6.8.2): a table of messages and their pending bits, in one of the BARs.
+    struct MessageTable {
+        var bar: Int
+        var table: UInt64
+        var pending: UInt64
+        var vectors: Int
+    }
+
+    // A vector's message address and data, and whether it is masked, as it is after a reset.
+    private struct Message {
+        var address: UInt64 = 0
+        var data: UInt32 = 0
+        var masked = true
+    }
+
     let lock = NSLock()
     private var configuration = [UInt8](repeating: 0, count: 4096)
     private var bars: [Int: BAR]
     private let interruptLine: @Sendable (Bool) -> Void
+    private let messageTable: MessageTable?
+    private var messages: [Message]
+    private var pendingMessages: UInt64 = 0
+    private let sendMessage: @Sendable (UInt64, UInt32) -> Void
+    private static let messageCapability = 0x40
 
     init(
-        vendor: UInt16, device: UInt16, classCode: UInt32, bars: [Int: BAR] = [:],
-        interruptLine: @escaping @Sendable (Bool) -> Void = { _ in }
+        vendor: UInt16, device: UInt16, classCode: UInt32, bars: [Int: BAR] = [:], messageTable: MessageTable? = nil,
+        interruptLine: @escaping @Sendable (Bool) -> Void = { _ in },
+        sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void = { _, _ in }
     ) {
         self.bars = bars
         self.interruptLine = interruptLine
+        self.messageTable = messageTable
+        self.sendMessage = sendMessage
+        messages = [Message](repeating: Message(), count: messageTable?.vectors ?? 0)
         set16(0x00, vendor)
         set16(0x02, device)
         // Revision, then the class code in its three bytes.
@@ -32,14 +56,101 @@ class PCIFunction: @unchecked Sendable {
         for (index, bar) in bars {
             set32(0x10 + index * 4, bar.is64Bit ? 0b100 : 0)
         }
+        if let messageTable {
+            precondition(messageTable.vectors <= 64)
+            addCapability(
+                at: Self.messageCapability,
+                [0x11, 0] + AML.bytes(UInt16(messageTable.vectors - 1))
+                    + AML.bytes(UInt32(messageTable.table) | UInt32(messageTable.bar))
+                    + AML.bytes(UInt32(messageTable.pending) | UInt32(messageTable.bar)))
+        }
     }
 
     var memoryEnabled: Bool { lock.withLock { configuration[0x04] & 0b10 != 0 } }
     var busMasterEnabled: Bool { lock.withLock { configuration[0x04] & 0b100 != 0 } }
 
+    // The legacy interrupt, which stays deasserted while the function uses MSI-X.
     func raiseInterrupt(_ level: Bool) {
-        let disabled = lock.withLock { configuration[0x05] & 0b100 != 0 }
+        let disabled = lock.withLock { configuration[0x05] & 0b100 != 0 || messagesEnabled }
         interruptLine(level && !disabled)
+    }
+
+    private var messagesEnabled: Bool {
+        messageTable != nil && configuration[Self.messageCapability + 3] & 0x80 != 0
+    }
+
+    private var messagesMasked: Bool {
+        configuration[Self.messageCapability + 3] & 0x40 != 0
+    }
+
+    // Sends the vector's message, or marks it pending while masked; false when MSI-X is off.
+    func signal(vector: Int) -> Bool {
+        lock.withLock {
+            guard messagesEnabled, messages.indices.contains(vector) else { return false }
+            if messagesMasked || messages[vector].masked {
+                pendingMessages |= 1 << vector
+            } else {
+                sendMessage(messages[vector].address, messages[vector].data)
+            }
+            return true
+        }
+    }
+
+    // Sends what became pending while masked, once nothing masks it any more.
+    private func sendPendingMessages() {
+        guard messagesEnabled, !messagesMasked else { return }
+        for vector in messages.indices where pendingMessages & 1 << vector != 0 && !messages[vector].masked {
+            pendingMessages &= ~(1 << vector)
+            sendMessage(messages[vector].address, messages[vector].data)
+        }
+    }
+
+    // The table and pending bits, or nil for any other offset of the BAR.
+    func readMessageTable(_ index: Int, at offset: UInt64, width: Int) -> UInt64? {
+        guard let messageTable, index == messageTable.bar else { return nil }
+        return lock.withLock {
+            let tableSize = UInt64(messageTable.vectors * 16)
+            if offset >= messageTable.table, offset - messageTable.table < tableSize {
+                let entry = Int(offset - messageTable.table) / 16
+                let message = messages[entry]
+                let words: [UInt32] = [
+                    UInt32(truncatingIfNeeded: message.address), UInt32(truncatingIfNeeded: message.address >> 32),
+                    message.data, message.masked ? 1 : 0,
+                ]
+                let word = Int(offset - messageTable.table) % 16 / 4
+                let low = UInt64(words[word])
+                return width == 8 && word % 2 == 0 ? low | UInt64(words[word + 1]) << 32 : low
+            }
+            if offset >= messageTable.pending, offset - messageTable.pending < 8 {
+                return pendingMessages >> ((offset - messageTable.pending) * 8)
+            }
+            return nil
+        }
+    }
+
+    // Applies a write to the table; false for any other offset of the BAR.
+    func writeMessageTable(_ index: Int, _ value: UInt64, at offset: UInt64, width: Int) -> Bool {
+        guard let messageTable, index == messageTable.bar else { return false }
+        return lock.withLock {
+            let tableSize = UInt64(messageTable.vectors * 16)
+            if offset >= messageTable.pending, offset - messageTable.pending < 8 { return true }
+            guard offset >= messageTable.table, offset - messageTable.table < tableSize else { return false }
+            let entry = Int(offset - messageTable.table) / 16
+            var words = (0..<width / 4).map { UInt32(truncatingIfNeeded: value >> ($0 * 32)) }
+            var word = Int(offset - messageTable.table) % 16 / 4
+            while !words.isEmpty, word < 4 {
+                let part = words.removeFirst()
+                switch word {
+                case 0: messages[entry].address = messages[entry].address & ~0xFFFF_FFFF | UInt64(part)
+                case 1: messages[entry].address = messages[entry].address & 0xFFFF_FFFF | UInt64(part) << 32
+                case 2: messages[entry].data = part
+                default: messages[entry].masked = part & 1 != 0
+                }
+                word += 1
+            }
+            sendPendingMessages()
+            return true
+        }
     }
 
     // The BAR and offset that `address` falls in, while memory decoding is on.
@@ -77,8 +188,12 @@ class PCIFunction: @unchecked Sendable {
                     configuration[register] = byte
                 case 0x10..<0x28:
                     break
+                // MSI-X Enable and Function Mask.
+                case Self.messageCapability + 3 where messageTable != nil:
+                    configuration[register] = byte & 0xC0
+                    sendPendingMessages()
                 default:
-                    writeCapability(byte, at: register)
+                    break
                 }
             }
             if (0x10..<0x28).contains(offset) {
@@ -91,9 +206,6 @@ class PCIFunction: @unchecked Sendable {
     private func implementsBARRegister(_ index: Int) -> Bool {
         bars[index] != nil || bars[index - 1]?.is64Bit == true
     }
-
-    // Writes to a capability's registers; the header's other registers are read-only.
-    func writeCapability(_ byte: UInt8, at register: Int) {}
 
     // Applies what the firmware wrote to the BARs: all ones asks for the size, anything else is an address.
     private func updateBARs() {
@@ -115,8 +227,8 @@ class PCIFunction: @unchecked Sendable {
     func readBAR(_ index: Int, at offset: UInt64, width: Int) -> UInt64 { 0 }
     func writeBAR(_ index: Int, _ value: UInt64, at offset: UInt64, width: Int) {}
 
-    // Capabilities, which subclasses place from 0x40 and chain through the next pointers.
-    func addCapability(at offset: Int, _ bytes: [UInt8]) {
+    // Capabilities, chained through their next pointers.
+    private func addCapability(at offset: Int, _ bytes: [UInt8]) {
         configuration.replaceSubrange(offset..<offset + bytes.count, with: bytes)
         configuration[0x06] |= 0x10
         if configuration[0x34] == 0 {

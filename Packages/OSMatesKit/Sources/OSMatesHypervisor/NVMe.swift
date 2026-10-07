@@ -12,6 +12,7 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
         var phase = true
         var completionQueue = 0
         var interrupts = true
+        var vector = 0
     }
 
     private struct State {
@@ -35,11 +36,13 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
     private let serial: String
     private let namespaceUUID: UUID
     static let blockSize = 512
+    // A vector for the admin queue and one for each of up to 31 I/O completion queues.
+    static let vectors = 32
     private static let pageSize = 4096
 
     init(
         memory: GuestMemory, disk url: URL, readOnly: Bool, serial: String, namespaceUUID: UUID,
-        interruptLine: @escaping @Sendable (Bool) -> Void
+        interruptLine: @escaping @Sendable (Bool) -> Void, sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void
     )
         throws
     {
@@ -52,7 +55,9 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
         self.namespaceUUID = namespaceUUID
         super.init(
             vendor: 0x1B36, device: 0x0010, classCode: 0x01_0802,
-            bars: [0: BAR(size: 0x4000, is64Bit: true)], interruptLine: interruptLine)
+            bars: [0: BAR(size: 0x4000, is64Bit: true)],
+            messageTable: MessageTable(bar: 0, table: 0x2000, pending: 0x3000, vectors: Self.vectors),
+            interruptLine: interruptLine, sendMessage: sendMessage)
     }
 
     deinit {
@@ -62,7 +67,8 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
     // MARK: - Registers
 
     override func readBAR(_ index: Int, at offset: UInt64, width: Int) -> UInt64 {
-        queues.withLock {
+        if let value = readMessageTable(index, at: offset, width: width) { return value }
+        return queues.withLock {
             switch offset {
             case 0x00:
                 // 1024 entries a queue, contiguous queues, a timeout of 2 seconds, the NVM command set, 4 KiB pages.
@@ -84,6 +90,7 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
     }
 
     override func writeBAR(_ index: Int, _ value: UInt64, at offset: UInt64, width: Int) {
+        if writeMessageTable(index, value, at: offset, width: width) { return }
         // The line follows the registers under the lock, so that two vCPUs cannot set it out of order.
         queues.withLock {
             switch offset {
@@ -173,6 +180,9 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
             completion.phase.toggle()
         }
         state.completion[queue] = completion
+        if completion.interrupts {
+            _ = signal(vector: completion.vector)
+        }
     }
 
     private static let success: UInt16 = 0
@@ -192,7 +202,9 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
         case 0x05:
             let id = Int(words[10] & 0xFFFF)
             guard id > 0, words[11] & 1 != 0 else { return (Self.invalidQueue, 0) }
-            state.completion[id] = Queue(base: prp1, size: Int(words[10] >> 16) + 1, interrupts: words[11] & 0b10 != 0)
+            state.completion[id] = Queue(
+                base: prp1, size: Int(words[10] >> 16) + 1, interrupts: words[11] & 0b10 != 0,
+                vector: Int(words[11] >> 16))
             return (Self.success, 0)
         case 0x01:
             let id = Int(words[10] & 0xFFFF)

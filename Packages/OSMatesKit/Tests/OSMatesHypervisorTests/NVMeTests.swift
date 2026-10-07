@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import OSMatesHypervisor
@@ -8,6 +9,12 @@ import Testing
     let memory: GuestMemory
     let disk: URL
     let controller: NVMeController
+    let signals = Signals()
+
+    final class Signals: Sendable {
+        let line = Mutex(false)
+        let messages = Mutex<[(UInt64, UInt32)]>([])
+    }
     static let base: UInt64 = 0x4000_0000
     static let adminSubmission = base + 0x1000
     static let adminCompletion = base + 0x2000
@@ -24,9 +31,11 @@ import Testing
         var contents = Data(count: 1 << 20)
         contents.replaceSubrange(512..<517, with: Data("BLOCK".utf8))
         try contents.write(to: disk)
+        let signals = signals
         controller = try NVMeController(
-            memory: memory, disk: disk, readOnly: false, serial: "TEST", namespaceUUID: Self.namespace
-        ) { _ in }
+            memory: memory, disk: disk, readOnly: false, serial: "TEST", namespaceUUID: Self.namespace,
+            interruptLine: { level in signals.line.withLock { $0 = level } },
+            sendMessage: { address, data in signals.messages.withLock { $0.append((address, data)) } })
         controller.writeConfiguration(0b110, at: 0x04, width: 2)
     }
 
@@ -42,7 +51,15 @@ import Testing
     }
 
     // Puts a command in a submission queue, rings its doorbell and returns the completion's status.
-    func submit(_ words: [UInt32], queue: Int = 0, slot: Int) -> UInt16 {
+    func submit(_ words: [UInt32], queue: Int = 0, slot: Int, completion entry: Int? = nil) -> UInt16 {
+        place(words, queue: queue, slot: slot)
+        register(0x1000 + UInt64(queue * 2 * 4), UInt64(slot + 1))
+        let status = completionWord(queue: queue, entry: entry ?? slot)
+        #expect(status & 0x1_0000 != 0, "the completion has the phase bit of the first pass")
+        return UInt16(status >> 17)
+    }
+
+    func place(_ words: [UInt32], queue: Int = 0, slot: Int) {
         var command = Data(count: 64)
         command.withUnsafeMutableBytes { bytes in
             for (index, word) in words.enumerated() {
@@ -50,13 +67,14 @@ import Testing
             }
         }
         let submission = queue == 0 ? Self.adminSubmission : Self.ioSubmission
-        let completion = queue == 0 ? Self.adminCompletion : Self.ioCompletion
         memory.write(command, at: submission + UInt64(slot * 64))
-        register(0x1000 + UInt64(queue * 2 * 4), UInt64(slot + 1))
-        let entry = memory.read(completion + UInt64(slot * 16), count: 16) ?? Data(count: 16)
-        let status = entry.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 12, as: UInt32.self) }
-        #expect(status & 0x1_0000 != 0, "the completion has the phase bit of the first pass")
-        return UInt16(status >> 17)
+    }
+
+    // The last Dword of a completion entry: its command identifier, phase and status.
+    func completionWord(queue: Int = 0, entry: Int) -> UInt32 {
+        let completion = queue == 0 ? Self.adminCompletion : Self.ioCompletion
+        let data = memory.read(completion + UInt64(entry * 16), count: 16) ?? Data(count: 16)
+        return data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 12, as: UInt32.self) }
     }
 
     func command(_ opcode: UInt32, id: UInt32, namespace: UInt32 = 0, prp1: UInt64 = 0, _ rest: [UInt32] = [])
@@ -90,6 +108,30 @@ import Testing
         let descriptors = memory.read(Self.buffer, count: 20) ?? Data()
         #expect(descriptors[0] == 3 && descriptors[1] == 16)
         #expect(descriptors[4..<20] == Data(withUnsafeBytes(of: Self.namespace.uuid, Array.init)))
+    }
+
+    @Test func signalsCompletionsWithMSIXInsteadOfThePin() {
+        // The MSI-X capability at 0x40: 32 vectors, the table at 0x2000 and the pending bits at 0x3000 of BAR 0.
+        #expect(controller.readConfiguration(at: 0x34, width: 1) == 0x40)
+        #expect(controller.readConfiguration(at: 0x40, width: 4) == 0x001F_0011)
+        #expect(controller.readConfiguration(at: 0x44, width: 4) == 0x2000)
+        controller.writeConfiguration(0x8000, at: 0x42, width: 2)
+        controller.writeBAR(0, 0x0802_0040, at: 0x2000, width: 8)
+        controller.writeBAR(0, 0x60, at: 0x2008, width: 4)
+        enable()
+
+        // Vector 0 starts masked, so the completion's message waits in the pending bits.
+        #expect(submit(command(0x06, id: 1, prp1: Self.buffer, [1]), slot: 0) == 0)
+        #expect(signals.messages.withLock { $0.isEmpty })
+        #expect(controller.readBAR(0, at: 0x3000, width: 8) == 1)
+        controller.writeBAR(0, 0, at: 0x200C, width: 4)
+        #expect(signals.messages.withLock { $0.map(\.0) } == [0x0802_0040])
+        #expect(signals.messages.withLock { $0.map(\.1) } == [0x60])
+        #expect(controller.readBAR(0, at: 0x3000, width: 8) == 0)
+
+        #expect(submit(command(0x06, id: 2, prp1: Self.buffer, [1]), slot: 1) == 0)
+        #expect(signals.messages.withLock { $0.count } == 2)
+        #expect(!signals.line.withLock { $0 }, "the pin stays quiet")
     }
 
     @Test func hardwiresTheBARsItLacksToZero() {

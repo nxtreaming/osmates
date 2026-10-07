@@ -28,16 +28,20 @@ EDK2's ArmVirtQemu firmware and Windows already have drivers for QEMU's virt dev
 3. **PCIe.** QEMU's virt layout: ECAM for 16 buses at `0x3F00_0000`, a 32-bit memory window from `0x1000_0000`,
    and the legacy interrupts of each slot swizzled onto SPIs 3 to 6, which the device tree's `interrupt-map`
    describes. Device 0 is the host bridge, the xHCI controller is in slot 1, and disks follow from slot 2. BAR
-   registers of BARs a function lacks read as zero.
+   registers of BARs a function lacks read as zero. Functions also have MSI-X, whose messages go to the GICv2m-style
+   frame of Hypervisor.framework's GIC at `0x0802_0000`, for 64 SPIs above the 64 that devices have lines for;
+   the device tree and the MADT describe the frame, and the pin stays quiet while MSI-X is on.
 4. **NVMe.** One controller and one namespace per disk: 512-byte blocks, admin and I/O queues, PRP lists, flush
-   through a volatile write cache that Set Features can turn off, and the pin-based interrupt with INTMS and INTMC.
+   through a volatile write cache that Set Features can turn off, and an MSI-X vector for each completion queue, or
+   the pin with INTMS and INTMC.
    The namespace's UUID is a version 5 UUID of the machine's identifier and the disk's index, so it stays the same
    from boot to boot; Linux skips a namespace without identification descriptors. The subsystem NQN is the one NVMe
    defines for controllers without their own.
 5. **xHCI.** HCIVERSION 1.0 with 32-byte contexts, 16 slots, one interrupter, 4 USB 2.0 ports and up to 16 event
    ring segments: the commands drivers use, control and interrupt transfers, Event Data TRBs, and events held back
-   while the event ring is full. It has no MSI, bulk, isochronous or USB 3 transfers, streams, link power
-   management or interrupt moderation yet.
+   while the event ring is full. Its interrupter raises the pin or one MSI-X vector, whose message clears IP, and
+   waits for software to clear EHB before interrupting again. It has no bulk, isochronous or USB 3 transfers,
+   streams, link power management or interrupt moderation yet.
 6. **Input.** A full-speed boot keyboard on port 1 and an absolute pointer on port 2, with three buttons, a wheel
    and AC Pan. Input actions become HID reports that wait, 1024 at most, until the guest polls for them: typing
    arrives in order at whatever rate the guest reads.
@@ -50,7 +54,8 @@ EDK2's ArmVirtQemu firmware and Windows already have drivers for QEMU's virt dev
 
 - EDK2 boots from an NVMe disk, shows its shell in the machine's window and in screenshots, and takes commands from
   `vm type` and `vm key`.
-- Windows gets a display, a disk and input that need no drivers from OSMates; the TPM comes next (ADR-0018).
+- Windows gets a display, a disk and input that need no drivers from OSMates. Its NVMe driver needs MSI-X: on the
+  pin, it takes the admin queue's interrupt without serving it, and the interrupt never stops.
 - The guest drives every device through trapped MMIO on its vCPU threads, which is slower than paravirtual
   devices; virtio comes later for speed.
 - Before a release, OSMates must register its own PCI vendor ID and USB IDs and switch the devices to them.

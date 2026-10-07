@@ -5,6 +5,9 @@ struct InterruptController {
     let distributorSize: UInt64
     let redistributorSize: UInt64
     let firstSPI: UInt32
+    let messageFrameSize: UInt64
+    // The SPIs that message-signaled interrupts raise, above the ones wired to devices.
+    let messageInterrupts: Range<UInt32>
 
     init(cpuCount: Int) throws {
         var distributorSize = 0
@@ -16,10 +19,23 @@ struct InterruptController {
         try check(hv_gic_get_distributor_base_alignment(&distributorAlignment), "hv_gic_get_distributor_base_alignment")
         try check(
             hv_gic_get_redistributor_base_alignment(&redistributorAlignment), "hv_gic_get_redistributor_base_alignment")
+        var messageFrameSize = 0
+        var messageFrameAlignment = 0
+        try check(hv_gic_get_msi_region_size(&messageFrameSize), "hv_gic_get_msi_region_size")
+        try check(hv_gic_get_msi_region_base_alignment(&messageFrameAlignment), "hv_gic_get_msi_region_base_alignment")
+        var firstSPI: UInt32 = 0
+        var count: UInt32 = 0
+        try check(hv_gic_get_spi_interrupt_range(&firstSPI, &count), "hv_gic_get_spi_interrupt_range")
         guard MemoryMap.gicDistributor % UInt64(distributorAlignment) == 0,
             MemoryMap.gicRedistributors % UInt64(redistributorAlignment) == 0,
-            MemoryMap.gicRedistributors + UInt64(redistributorSize * cpuCount) <= MemoryMap.uart
+            MemoryMap.gicRedistributors + UInt64(redistributorSize * cpuCount) <= MemoryMap.uart,
+            MemoryMap.gicMessageFrame % UInt64(messageFrameAlignment) == 0,
+            MemoryMap.gicMessageFrame + UInt64(messageFrameSize) <= MemoryMap.gicRedistributors,
+            MemoryMap.gicDistributor + UInt64(distributorSize) <= MemoryMap.gicMessageFrame,
+            count >= Self.wiredInterrupts + Self.messageInterruptCount
         else { throw HypervisorError.unsupported("this host's interrupt controller layout") }
+        let messageInterrupts =
+            firstSPI + Self.wiredInterrupts..<firstSPI + Self.wiredInterrupts + Self.messageInterruptCount
 
         let configuration = hv_gic_config_create()
         try check(
@@ -28,13 +44,26 @@ struct InterruptController {
         try check(
             hv_gic_config_set_redistributor_base(configuration, MemoryMap.gicRedistributors),
             "hv_gic_config_set_redistributor_base")
+        try check(
+            hv_gic_config_set_msi_region_base(configuration, MemoryMap.gicMessageFrame),
+            "hv_gic_config_set_msi_region_base")
+        try check(
+            hv_gic_config_set_msi_interrupt_range(
+                configuration, messageInterrupts.lowerBound, UInt32(messageInterrupts.count)),
+            "hv_gic_config_set_msi_interrupt_range")
         try check(hv_gic_create(configuration), "hv_gic_create")
 
-        var firstSPI: UInt32 = 0
-        var count: UInt32 = 0
-        try check(hv_gic_get_spi_interrupt_range(&firstSPI, &count), "hv_gic_get_spi_interrupt_range")
         self.distributorSize = UInt64(distributorSize)
         self.redistributorSize = UInt64(redistributorSize * cpuCount)
         self.firstSPI = firstSPI
+        self.messageFrameSize = UInt64(messageFrameSize)
+        self.messageInterrupts = messageInterrupts
     }
+
+    // SPIs 0 to 63 are for devices with interrupt lines, as on QEMU's virt machine.
+    private static let wiredInterrupts: UInt32 = 64
+    private static let messageInterruptCount: UInt32 = 64
+
+    // Where a device writes an SPI's number to raise it (GICv2m's GICM_SETSPI_NSR).
+    static let messageAddress = MemoryMap.gicMessageFrame + UInt64(HV_GIC_REG_GICM_SET_SPI_NSR.rawValue)
 }

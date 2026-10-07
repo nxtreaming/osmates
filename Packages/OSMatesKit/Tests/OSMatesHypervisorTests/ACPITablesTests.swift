@@ -55,7 +55,11 @@ import Testing
     }
 
     @Test func pointsFromTheRootToEveryTableWithValidChecksums() throws {
-        let loaded = try Loaded(ACPITables(cpuCount: 4, redistributorSize: 4 * 0x20000, hasTPM: true).files())
+        let loaded = try Loaded(
+            ACPITables(
+                cpuCount: 4, redistributorSize: 4 * 0x20000, messageFrameSize: 0x10000, messageInterrupts: 96..<160,
+                hasTPM: true
+            ).files())
         let rootPointer = try #require(loaded.blobs[ACPITables.rootPointerFile]?.data)
         #expect(String(decoding: rootPointer[0..<8], as: UTF8.self) == "RSD PTR ")
         #expect(rootPointer[0..<20].reduce(0, &+) == 0)
@@ -79,7 +83,7 @@ import Testing
                 #expect(table.integer(UInt32.self, at: 48) == 6, "the FIFO interface's start method")
             }
             if signatures.last == "APIC" {
-                #expect(table.count == 44 + 4 * 80 + 24 + 16)
+                #expect(table.count == 44 + 4 * 80 + 24 + 16 + 24)
             }
         }
         #expect(signatures == ["FACP", "APIC", "GTDT", "MCFG", "SPCR", "TPM2"])

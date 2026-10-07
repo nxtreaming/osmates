@@ -1,3 +1,5 @@
+import Hypervisor
+
 // The device tree the firmware reads, in the shape QEMU's virt machine gives.
 struct MachineDescription {
     let cpuCount: Int
@@ -7,6 +9,7 @@ struct MachineDescription {
 
     private static let gicHandle: UInt32 = 1
     private static let clockHandle: UInt32 = 2
+    private static let messageFrameHandle: UInt32 = 3
 
     func deviceTree() -> DeviceTreeNode {
         let root = DeviceTreeNode("")
@@ -32,6 +35,10 @@ struct MachineDescription {
             cpu.set("enable-method", string: "psci")
         }
 
+        let pmu = root.child("pmu")
+        pmu.set("compatible", string: "arm,armv8-pmuv3")
+        pmu.set("interrupts", cells: [1, UInt32(HV_GIC_INT_PERFORMANCE_MONITOR.rawValue) - 16, 4])
+
         let psci = root.child("psci")
         psci.set("compatible", strings: ["arm,psci-1.0", "arm,psci-0.2"])
         psci.set("method", string: "hvc")
@@ -51,6 +58,14 @@ struct MachineDescription {
         gic.set("#size-cells", cells: [2])
         gic.set("ranges")
         gic.set("phandle", cells: [Self.gicHandle])
+
+        let messageFrame = gic.child("v2m@8020000")
+        messageFrame.set("compatible", string: "arm,gic-v2m-frame")
+        messageFrame.set("msi-controller")
+        messageFrame.set("reg", regions: [(MemoryMap.gicMessageFrame, interruptController.messageFrameSize)])
+        messageFrame.set("arm,msi-base-spi", cells: [interruptController.messageInterrupts.lowerBound])
+        messageFrame.set("arm,msi-num-spis", cells: [UInt32(interruptController.messageInterrupts.count)])
+        messageFrame.set("phandle", cells: [Self.messageFrameHandle])
 
         // Private interrupts of the secure, non-secure, virtual and hypervisor timers, level triggered.
         let timer = root.child("timer")
@@ -100,6 +115,7 @@ struct MachineDescription {
                 UInt32(MemoryMap.pciMemorySize),
             ])
         pci.set("dma-coherent")
+        pci.set("msi-parent", cells: [Self.messageFrameHandle])
         pci.set("linux,pci-domain", cells: [0])
         pci.set("#interrupt-cells", cells: [1])
         pci.set("interrupt-map-mask", cells: [0x1800, 0, 0, 7])

@@ -53,6 +53,12 @@ final class VirtualCPU: @unchecked Sendable {
     func create() throws {
         try check(hv_vcpu_create(&handle, &exit, nil), "hv_vcpu_create")
         try check(hv_vcpu_set_sys_reg(handle, HV_SYS_REG_MPIDR_EL1, mpidr), "hv_vcpu_set_sys_reg")
+        // A PMUv3, which Windows's boot manager reads; Hypervisor.framework emulates it once the vCPU reports one.
+        var debugFeatures: UInt64 = 0
+        try check(hv_vcpu_get_sys_reg(handle, HV_SYS_REG_ID_AA64DFR0_EL1, &debugFeatures), "hv_vcpu_get_sys_reg")
+        try check(
+            hv_vcpu_set_sys_reg(handle, HV_SYS_REG_ID_AA64DFR0_EL1, debugFeatures & ~(0xF << 8) | 1 << 8),
+            "hv_vcpu_set_sys_reg")
     }
 
     func run() {

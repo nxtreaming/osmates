@@ -1,10 +1,31 @@
 import Foundation
+import Hypervisor
 
 // The ACPI tables of QEMU's virt machine, which EDK2 installs from fw_cfg's table loader (ADR-0021).
 struct ACPITables {
     let cpuCount: Int
     let redistributorSize: UInt64
+    let messageFrameSize: UInt64
+    let messageInterrupts: Range<UInt32>
     let hasTPM: Bool
+
+    init(cpuCount: Int, interruptController: InterruptController, hasTPM: Bool) {
+        self.init(
+            cpuCount: cpuCount, redistributorSize: interruptController.redistributorSize,
+            messageFrameSize: interruptController.messageFrameSize,
+            messageInterrupts: interruptController.messageInterrupts, hasTPM: hasTPM)
+    }
+
+    init(
+        cpuCount: Int, redistributorSize: UInt64, messageFrameSize: UInt64, messageInterrupts: Range<UInt32>,
+        hasTPM: Bool
+    ) {
+        self.cpuCount = cpuCount
+        self.redistributorSize = redistributorSize
+        self.messageFrameSize = messageFrameSize
+        self.messageInterrupts = messageInterrupts
+        self.hasTPM = hasTPM
+    }
 
     static let tablesFile = "etc/acpi/tables"
     static let rootPointerFile = "etc/acpi/rsdp"
@@ -99,6 +120,8 @@ struct ACPITables {
         for index in 0..<cpuCount {
             var cpu = Data([0x0B, 80, 0, 0])
             cpu.append(contentsOf: AML.bytes(UInt32(index)) + AML.bytes(UInt32(index)) + AML.bytes(UInt32(1)))
+            // No parking protocol; the PMU's level-triggered interrupt.
+            cpu.append(contentsOf: AML.bytes(UInt32(0)) + AML.bytes(UInt32(HV_GIC_INT_PERFORMANCE_MONITOR.rawValue)))
             cpu.append(Data(count: 68 - cpu.count))
             cpu.append(contentsOf: AML.bytes(UInt64(VirtualCPU.affinity(ofIndex: index))))
             cpu.append(Data(count: 80 - cpu.count))
@@ -108,6 +131,10 @@ struct ACPITables {
         body.append(contentsOf: AML.bytes(UInt32(0)) + [3, 0, 0, 0])
         body.append(contentsOf: [0x0E, 16, 0, 0] + AML.bytes(MemoryMap.gicRedistributors))
         body.append(contentsOf: AML.bytes(UInt32(redistributorSize)))
+        // The MSI frame, with its SPIs given here rather than read from GICM_TYPER.
+        body.append(contentsOf: [0x0D, 24, 0, 0] + AML.bytes(UInt32(0)) + AML.bytes(MemoryMap.gicMessageFrame))
+        body.append(contentsOf: AML.bytes(UInt32(1)) + AML.bytes(UInt16(messageInterrupts.count)))
+        body.append(contentsOf: AML.bytes(UInt16(messageInterrupts.lowerBound)))
         return Self.table("APIC", revision: 5, body)
     }
 

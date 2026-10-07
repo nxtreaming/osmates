@@ -77,24 +77,26 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         let uart = PL011(base: MemoryMap.uart) { console.write($0) }
         self.uart = uart
         let tpm = try boot.tpmState.map { try TPMInterface(tpm: TPM(state: $0)) }
-        let tables = ACPITables(
-            cpuCount: spec.cpuCount, redistributorSize: interruptController.redistributorSize, hasTPM: tpm != nil)
+        let tables = ACPITables(cpuCount: spec.cpuCount, interruptController: interruptController, hasTPM: tpm != nil)
         let configuration = FirmwareConfiguration(
             base: MemoryMap.firmwareConfiguration, memory: ram,
             files: [ramfb?.file].compactMap(\.self) + tables.files())
         let firstSPI = interruptController.firstSPI
         // The USB controller is in slot 1, the disks follow it.
-        let usb = XHCIController(memory: ram, devices: [input.keyboard, input.tablet]) { level in
-            hv_gic_set_spi(firstSPI + PCIInterrupts.line(forSlot: 1), level)
+        let sendMessage: @Sendable (UInt64, UInt32) -> Void = { address, data in
+            hv_gic_send_msi(address, data)
         }
+        let usb = XHCIController(
+            memory: ram, devices: [input.keyboard, input.tablet],
+            interruptLine: { level in hv_gic_set_spi(firstSPI + PCIInterrupts.line(forSlot: 1), level) },
+            sendMessage: sendMessage)
         let disks = try spec.disks.enumerated().map { index, disk in
             let slot = index + 2
             return try NVMeController(
                 memory: ram, disk: disk.image, readOnly: disk.readOnly, serial: "OSMATES\(index + 1)",
-                namespaceUUID: UUID(name: "\(spec.id)/disk/\(index)", namespace: Self.diskNamespace)
-            ) { level in
-                hv_gic_set_spi(firstSPI + PCIInterrupts.line(forSlot: slot), level)
-            }
+                namespaceUUID: UUID(name: "\(spec.id)/disk/\(index)", namespace: Self.diskNamespace),
+                interruptLine: { level in hv_gic_set_spi(firstSPI + PCIInterrupts.line(forSlot: slot), level) },
+                sendMessage: sendMessage)
         }
         let pci = PCIHost(devices: [usb] + disks)
         bus = MMIOBus(
