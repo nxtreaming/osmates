@@ -18,12 +18,24 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private var memory: [(pointer: UnsafeMutableRawPointer, size: Int)] = []
     private var uart: PL011?
     private(set) var bus = MMIOBus(devices: [])
+    let ram: GuestMemory
+    // The display, when the spec has one.
+    let ramfb: Ramfb?
+    let input = USBInput()
 
     init(spec: VirtualMachineSpec, boot: FirmwareBoot) throws {
         self.spec = spec
         self.boot = boot
         console = try Console(log: spec.serialConsoleLog)
         (events, continuation) = AsyncStream.makeStream(of: MachineEvent.self)
+        let size = Int(spec.memorySize)
+        guard let pointer = mmap(nil, size, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0),
+            pointer != MAP_FAILED
+        else { throw HypervisorError.call("mmap", errno) }
+        memory.append((pointer, size))
+        let ram = GuestMemory(base: MemoryMap.ram, size: spec.memorySize, pointer: pointer)
+        self.ram = ram
+        ramfb = spec.display == nil ? nil : Ramfb(memory: ram)
     }
 
     deinit {
@@ -43,7 +55,11 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     public func start() async throws {
         try check(hv_vm_create(nil), "hv_vm_create")
         let interruptController = try InterruptController(cpuCount: spec.cpuCount)
-        let ram = try map(anonymous: Int(spec.memorySize), at: MemoryMap.ram)
+        try check(
+            hv_vm_map(
+                ram.pointer, ram.base, Int(ram.size),
+                hv_memory_flags_t(HV_MEMORY_READ | HV_MEMORY_WRITE | HV_MEMORY_EXEC)),
+            "hv_vm_map")
         let code = try Flash(
             base: MemoryMap.codeFlash, memory: map(file: boot.code, writable: false), size: MemoryMap.flashSize,
             writable: false)
@@ -55,12 +71,30 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         let console = console
         let uart = PL011(base: MemoryMap.uart) { console.write($0) }
         self.uart = uart
-        bus = MMIOBus(devices: [code, variables, uart, PL031(base: MemoryMap.rtc)])
+        let configuration = FirmwareConfiguration(
+            base: MemoryMap.firmwareConfiguration, memory: ram, files: [ramfb?.file].compactMap(\.self))
+        let firstSPI = interruptController.firstSPI
+        // The USB controller is in slot 1, the disks follow it.
+        let usb = XHCIController(memory: ram, devices: [input.keyboard, input.tablet]) { level in
+            hv_gic_set_spi(firstSPI + PCIInterrupts.line(forSlot: 1), level)
+        }
+        let disks = try spec.disks.enumerated().map { index, disk in
+            let slot = index + 2
+            return try NVMeController(
+                memory: ram, disk: disk.image, readOnly: disk.readOnly, serial: "OSMATES\(index + 1)"
+            ) { level in
+                hv_gic_set_spi(firstSPI + PCIInterrupts.line(forSlot: slot), level)
+            }
+        }
+        let pci = PCIHost(devices: [usb] + disks)
+        bus = MMIOBus(devices: [
+            code, variables, uart, PL031(base: MemoryMap.rtc), configuration, pci, PCIMemoryWindow(host: pci),
+        ])
 
         let tree = MachineDescription(
             cpuCount: spec.cpuCount, memorySize: spec.memorySize, interruptController: interruptController
         ).deviceTree().encoded()
-        tree.withUnsafeBytes { ram.copyMemory(from: $0.baseAddress ?? UnsafeRawPointer(ram), byteCount: tree.count) }
+        ram.write(tree, at: MemoryMap.ram)
 
         cpus = (0..<spec.cpuCount).map { VirtualCPU(index: $0, machine: self) }
         state.withLock { $0.running = true }
@@ -148,11 +182,21 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     public func reconnectNetwork(to sharedNetwork: NetworkLease?) async throws {}
 
     public func screenshot() async throws -> Screenshot {
-        throw HypervisorError.unsupported("displays")
+        guard let ramfb else { throw HypervisorError.unsupported("screenshots of a machine without a display") }
+        guard let image = ramfb.png() else {
+            throw HypervisorError.unsupported("screenshots before the firmware draws")
+        }
+        return Screenshot(png: image.data, width: image.width, height: image.height)
     }
 
+    // Points are in the display's current mode, which the firmware or the guest chose.
     public func perform(_ actions: [InputAction]) async throws {
-        throw HypervisorError.unsupported("keyboards and pointers")
+        let mode = ramfb?.mode
+        let width = mode?.width ?? spec.display?.width ?? 0
+        let height = mode?.height ?? spec.display?.height ?? 0
+        for action in actions {
+            try input.perform(action, width: width, height: height)
+        }
     }
 
     public func snapshot(into directory: URL, includingMemory: Bool) async throws {
@@ -164,16 +208,6 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     }
 
     // MARK: - Memory
-
-    private func map(anonymous size: Int, at address: UInt64) throws -> UnsafeMutableRawPointer {
-        guard let pointer = mmap(nil, size, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0),
-            pointer != MAP_FAILED
-        else { throw HypervisorError.call("mmap", errno) }
-        memory.append((pointer, size))
-        let flags = hv_memory_flags_t(HV_MEMORY_READ | HV_MEMORY_WRITE | HV_MEMORY_EXEC)
-        try check(hv_vm_map(pointer, address, size, flags), "hv_vm_map")
-        return pointer
-    }
 
     // The variable store is shared with its file, so what the firmware writes persists.
     private func map(file: URL, writable: Bool) throws -> UnsafeMutableRawPointer {

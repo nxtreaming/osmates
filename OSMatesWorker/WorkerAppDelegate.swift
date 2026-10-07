@@ -1,5 +1,6 @@
 import AppKit
 import OSMatesApplication
+import OSMatesDomain
 import OSMatesGuestAgent
 import OSMatesHypervisor
 import OSMatesPlatform
@@ -19,13 +20,14 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         let coordinator = XPCWorkerCoordinator(connection: DaemonConnection())
+        let presentDisplay = { @MainActor [weak self] (view: NSView, spec: VirtualMachineSpec) in
+            let window = MachineWindow(showing: view, for: spec)
+            window.show()
+            self?.machineWindow = window
+        }
         let virtualization = VirtualizationEngine(
             bindNetwork: NetworkBinder(coordinator: coordinator).bind,
-            presentDisplay: { [weak self] view, spec in
-                let window = MachineWindow(showing: view, for: spec)
-                window.show()
-                self?.machineWindow = window
-            },
+            presentDisplay: presentDisplay,
             guestAgent: VirtualizationEngine.GuestAgentEndpoint(port: GuestAgentClient.port) { connection in
                 try await GuestAgentClient.connect(over: connection)
             },
@@ -33,7 +35,9 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
             macGuestTools: Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
                 .appending(path: "Resources/MacGuestTools", directoryHint: .isDirectory)
         )
-        let engine = EngineRouter([.virtualization: virtualization, .hypervisor: HypervisorEngine()])
+        let engine = EngineRouter([
+            .virtualization: virtualization, .hypervisor: HypervisorEngine(presentDisplay: presentDisplay),
+        ])
         let runner = VirtualMachineRunner(id: id, worker: getpid(), coordinator: coordinator, engine: engine)
         self.runner = runner
 

@@ -46,6 +46,9 @@ struct MachineDescription {
                 (MemoryMap.gicRedistributors, interruptController.redistributorSize),
             ])
         gic.set("#redistributor-regions", cells: [1])
+        gic.set("#address-cells", cells: [2])
+        gic.set("#size-cells", cells: [2])
+        gic.set("ranges")
         gic.set("phandle", cells: [Self.gicHandle])
 
         // Private interrupts of the secure, non-secure, virtual and hypervisor timers, level triggered.
@@ -74,6 +77,41 @@ struct MachineDescription {
         rtc.set("interrupts", cells: [0, MemoryMap.rtcInterrupt, 4])
         rtc.set("clocks", cells: [Self.clockHandle])
         rtc.set("clock-names", string: "apb_pclk")
+
+        let configuration = root.child("fw-cfg@9020000")
+        configuration.set("compatible", string: "qemu,fw-cfg-mmio")
+        configuration.set("reg", regions: [(MemoryMap.firmwareConfiguration, 0x18)])
+        configuration.set("dma-coherent")
+
+        // Legacy PCI interrupts: pin p of a device in slot s raises GIC line 3 + (s + p - 1) % 4.
+        let pci = root.child("pcie@10000000")
+        pci.set("compatible", string: "pci-host-ecam-generic")
+        pci.set("device_type", string: "pci")
+        pci.set("reg", regions: [(MemoryMap.pciConfiguration, MemoryMap.pciConfigurationSize)])
+        pci.set("bus-range", cells: [0, UInt32(MemoryMap.pciConfigurationSize >> 20) - 1])
+        pci.set("#address-cells", cells: [3])
+        pci.set("#size-cells", cells: [2])
+        pci.set(
+            "ranges",
+            cells: [
+                0x0100_0000, 0, 0, 0, UInt32(MemoryMap.pciIO), 0, UInt32(MemoryMap.pciIOSize),
+                0x0200_0000, 0, UInt32(MemoryMap.pciMemory), 0, UInt32(MemoryMap.pciMemory), 0,
+                UInt32(MemoryMap.pciMemorySize),
+            ])
+        pci.set("dma-coherent")
+        pci.set("linux,pci-domain", cells: [0])
+        pci.set("#interrupt-cells", cells: [1])
+        pci.set("interrupt-map-mask", cells: [0x1800, 0, 0, 7])
+        pci.set(
+            "interrupt-map",
+            cells: (0..<4).flatMap { slot in
+                (1...4).flatMap { pin -> [UInt32] in
+                    [
+                        UInt32(slot) << 11, 0, 0, UInt32(pin), Self.gicHandle, 0, 0, 0,
+                        PCIInterrupts.first + UInt32((slot + pin - 1) % 4), 4,
+                    ]
+                }
+            })
 
         let flash = root.child("flash@0")
         flash.set("compatible", string: "cfi-flash")

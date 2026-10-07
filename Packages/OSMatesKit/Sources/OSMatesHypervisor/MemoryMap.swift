@@ -7,6 +7,14 @@ enum MemoryMap {
     static let gicRedistributors: UInt64 = 0x080A_0000
     static let uart: UInt64 = 0x0900_0000
     static let rtc: UInt64 = 0x0901_0000
+    static let firmwareConfiguration: UInt64 = 0x0902_0000
+    static let pciMemory: UInt64 = 0x1000_0000
+    static let pciMemorySize: UInt64 = 0x2EFF_0000
+    static let pciIO: UInt64 = 0x3EFF_0000
+    static let pciIOSize: UInt64 = 0x1_0000
+    // 16 buses of enhanced configuration space.
+    static let pciConfiguration: UInt64 = 0x3F00_0000
+    static let pciConfigurationSize: UInt64 = 0x0100_0000
     static let deviceSize: UInt64 = 0x1000
     static let ram: UInt64 = 0x4000_0000
 

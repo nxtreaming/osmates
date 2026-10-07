@@ -1,7 +1,6 @@
 import Foundation
 import OSMatesDomain
 import Testing
-import Vision
 
 // Installs macOS from an IPSW file, which takes several minutes: set OSMATES_MACOS_IPSW to run it.
 extension IntegrationTests {
@@ -50,7 +49,7 @@ extension IntegrationTests {
             defer { try? FileManager.default.removeItem(at: screenshot) }
             let loggedIn = try await environment.eventually(timeout: .seconds(600)) {
                 try environment.run(environment.cli, "vm", "screenshot", name, "--output", screenshot.path)
-                return try Self.text(in: screenshot).contains("Finder")
+                return try ScreenText.recognize(in: screenshot).contains("Finder")
             }
             #expect(loggedIn, "the desktop did not appear")
 
@@ -66,7 +65,7 @@ extension IntegrationTests {
             #expect(
                 try await environment.eventually(timeout: .seconds(60)) {
                     try environment.run(environment.cli, "vm", "screenshot", name, "--output", screenshot.path)
-                    return try Self.text(in: screenshot).contains("The install was successful")
+                    return try ScreenText.recognize(in: screenshot).contains("The install was successful")
                 })
 
             // macOS, like Linux, lets only root listen on a vsock port below 1024, which keeps the agent's port.
@@ -101,12 +100,5 @@ extension IntegrationTests {
 
         static let user = "osmates"
         static let password = "osmates-test"
-
-        static func text(in image: URL) throws -> String {
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate
-            try VNImageRequestHandler(url: image).perform([request])
-            return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
-        }
     }
 }

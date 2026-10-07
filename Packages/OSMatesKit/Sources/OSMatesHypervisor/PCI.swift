@@ -1,0 +1,204 @@
+import Foundation
+import Hypervisor
+import Synchronization
+
+// A PCI function with a type 0 configuration header (PCI Local Bus 3.0, PCI Express Base 4.0, chapter 7).
+class PCIFunction: @unchecked Sendable {
+    // `configuration` and `bars` are guarded by `lock`; subclasses guard their own state.
+    struct BAR {
+        var size: UInt64
+        var is64Bit: Bool
+        var address: UInt64 = 0
+    }
+
+    let lock = NSLock()
+    private var configuration = [UInt8](repeating: 0, count: 4096)
+    private var bars: [Int: BAR]
+    private let interruptLine: @Sendable (Bool) -> Void
+
+    init(
+        vendor: UInt16, device: UInt16, classCode: UInt32, bars: [Int: BAR] = [:],
+        interruptLine: @escaping @Sendable (Bool) -> Void = { _ in }
+    ) {
+        self.bars = bars
+        self.interruptLine = interruptLine
+        set16(0x00, vendor)
+        set16(0x02, device)
+        // Revision, then the class code in its three bytes.
+        set32(0x08, classCode << 8)
+        // Interrupt pin A.
+        configuration[0x3D] = 1
+        // The status register lists capabilities when a subclass adds them.
+        for (index, bar) in bars {
+            set32(0x10 + index * 4, bar.is64Bit ? 0b100 : 0)
+        }
+    }
+
+    var memoryEnabled: Bool { lock.withLock { configuration[0x04] & 0b10 != 0 } }
+    var busMasterEnabled: Bool { lock.withLock { configuration[0x04] & 0b100 != 0 } }
+
+    func raiseInterrupt(_ level: Bool) {
+        let disabled = lock.withLock { configuration[0x05] & 0b100 != 0 }
+        interruptLine(level && !disabled)
+    }
+
+    // The BAR and offset that `address` falls in, while memory decoding is on.
+    func bar(at address: UInt64) -> (index: Int, offset: UInt64)? {
+        lock.withLock {
+            guard configuration[0x04] & 0b10 != 0 else { return nil }
+            for (index, bar) in bars
+            where bar.address != 0 && address >= bar.address && address - bar.address < bar.size {
+                return (index, address - bar.address)
+            }
+            return nil
+        }
+    }
+
+    func readConfiguration(at offset: Int, width: Int) -> UInt64 {
+        lock.withLock {
+            var value: UInt64 = 0
+            for index in 0..<width where offset + index < configuration.count {
+                value |= UInt64(configuration[offset + index]) << (8 * index)
+            }
+            return value
+        }
+    }
+
+    func writeConfiguration(_ value: UInt64, at offset: Int, width: Int) {
+        lock.withLock {
+            for index in 0..<width where offset + index < configuration.count {
+                let register = offset + index
+                let byte = UInt8(truncatingIfNeeded: value >> (8 * index))
+                switch register {
+                case 0x04, 0x05, 0x0C, 0x0D, 0x3C:
+                    configuration[register] = byte
+                case 0x10..<0x28:
+                    configuration[register] = byte
+                default:
+                    writeCapability(byte, at: register)
+                }
+            }
+            if (0x10..<0x28).contains(offset) {
+                updateBARs()
+            }
+        }
+    }
+
+    // Writes to a capability's registers; the header's other registers are read-only.
+    func writeCapability(_ byte: UInt8, at register: Int) {}
+
+    // Applies what the firmware wrote to the BARs: all ones asks for the size, anything else is an address.
+    private func updateBARs() {
+        for (index, bar) in bars {
+            let offset = 0x10 + index * 4
+            let low = UInt64(get32(offset))
+            let high = bar.is64Bit ? UInt64(get32(offset + 4)) : 0
+            let mask = ~(bar.size - 1)
+            var address = (high << 32 | low) & ~0xF & mask
+            if !bar.is64Bit { address &= 0xFFFF_FFFF }
+            bars[index]?.address = address
+            set32(offset, UInt32(truncatingIfNeeded: address) | (bar.is64Bit ? 0b100 : 0))
+            if bar.is64Bit {
+                set32(offset + 4, UInt32(truncatingIfNeeded: address >> 32))
+            }
+        }
+    }
+
+    func readBAR(_ index: Int, at offset: UInt64, width: Int) -> UInt64 { 0 }
+    func writeBAR(_ index: Int, _ value: UInt64, at offset: UInt64, width: Int) {}
+
+    // Capabilities, which subclasses place from 0x40 and chain through the next pointers.
+    func addCapability(at offset: Int, _ bytes: [UInt8]) {
+        configuration.replaceSubrange(offset..<offset + bytes.count, with: bytes)
+        configuration[0x06] |= 0x10
+        if configuration[0x34] == 0 {
+            configuration[0x34] = UInt8(offset)
+        } else {
+            var last = Int(configuration[0x34])
+            while configuration[last + 1] != 0 { last = Int(configuration[last + 1]) }
+            configuration[last + 1] = UInt8(offset)
+        }
+    }
+
+    func set16(_ offset: Int, _ value: UInt16) {
+        configuration[offset] = UInt8(value & 0xFF)
+        configuration[offset + 1] = UInt8(value >> 8)
+    }
+
+    func set32(_ offset: Int, _ value: UInt32) {
+        for index in 0..<4 { configuration[offset + index] = UInt8(truncatingIfNeeded: value >> (8 * index)) }
+    }
+
+    func get32(_ offset: Int) -> UInt32 {
+        (0..<4).reduce(0) { $0 | UInt32(configuration[offset + $1]) << (8 * $1) }
+    }
+}
+
+// The host bridge and its enhanced configuration space (ECAM), as QEMU's virt machine has them.
+final class PCIHost: MMIODevice, @unchecked Sendable {
+    // `functions` is set at creation and read-only after it.
+    let base = MemoryMap.pciConfiguration
+    let size = MemoryMap.pciConfigurationSize
+    let functions: [Int: PCIFunction]
+
+    // Functions by device number on bus 0; device 0 is the host bridge.
+    init(devices: [PCIFunction]) {
+        var functions: [Int: PCIFunction] = [0: PCIFunction(vendor: 0x1B36, device: 0x0008, classCode: 0x06_0000)]
+        for (index, device) in devices.enumerated() {
+            functions[index + 1] = device
+        }
+        self.functions = functions
+    }
+
+    func read(at offset: UInt64, width: Int) -> UInt64 {
+        guard let (function, register) = function(at: offset) else { return width == 8 ? .max : (1 << (width * 8)) - 1 }
+        return function.readConfiguration(at: register, width: width)
+    }
+
+    func write(_ value: UInt64, at offset: UInt64, width: Int) {
+        function(at: offset).map { $0.0.writeConfiguration(value, at: $0.1, width: width) }
+    }
+
+    private func function(at offset: UInt64) -> (PCIFunction, Int)? {
+        let bus = (offset >> 20) & 0xFF
+        let device = Int((offset >> 15) & 0x1F)
+        let function = (offset >> 12) & 0x7
+        guard bus == 0, function == 0, let found = functions[device] else { return nil }
+        return (found, Int(offset & 0xFFF))
+    }
+}
+
+// The 32-bit memory window that the firmware assigns BARs in.
+final class PCIMemoryWindow: MMIODevice {
+    let base = MemoryMap.pciMemory
+    let size = MemoryMap.pciMemorySize
+    let host: PCIHost
+
+    init(host: PCIHost) {
+        self.host = host
+    }
+
+    func read(at offset: UInt64, width: Int) -> UInt64 {
+        target(base + offset).map { $0.0.readBAR($0.1.index, at: $0.1.offset, width: width) } ?? 0
+    }
+
+    func write(_ value: UInt64, at offset: UInt64, width: Int) {
+        target(base + offset).map { $0.0.writeBAR($0.1.index, value, at: $0.1.offset, width: width) }
+    }
+
+    private func target(_ address: UInt64) -> (PCIFunction, (index: Int, offset: UInt64))? {
+        for function in host.functions.values {
+            if let bar = function.bar(at: address) { return (function, bar) }
+        }
+        return nil
+    }
+}
+
+// The legacy interrupt of the device in `slot`, swizzled onto four GIC lines as QEMU's virt machine does.
+enum PCIInterrupts {
+    static let first: UInt32 = 3
+
+    static func line(forSlot slot: Int) -> UInt32 {
+        first + UInt32(slot % 4)
+    }
+}

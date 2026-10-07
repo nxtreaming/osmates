@@ -1,0 +1,140 @@
+import Foundation
+import Synchronization
+
+// QEMU's fw_cfg, MMIO with DMA (docs/specs/fw_cfg.rst), which EDK2 reads named files from.
+final class FirmwareConfiguration: MMIODevice {
+    let base: UInt64
+    let size: UInt64 = 0x18
+    private let memory: GuestMemory
+    private let state: Mutex<State>
+
+    struct File {
+        var name: String
+        var data: Data
+        // Called with the file's contents after the guest writes to it; files without one are read-only.
+        var written: (@Sendable (Data) -> Void)?
+    }
+
+    private struct State {
+        var items: [UInt16: Data]
+        var files: [UInt16: File]
+        var selector: UInt16 = 0
+        var offset = 0
+        var dmaHigh: UInt64 = 0
+    }
+
+    private static let firstFile: UInt16 = 0x20
+
+    init(base: UInt64, memory: GuestMemory, files: [File]) {
+        self.base = base
+        self.memory = memory
+        var directory = Data()
+        directory.append(contentsOf: UInt32(files.count).bigEndianBytes)
+        var numbered: [UInt16: File] = [:]
+        for (index, file) in files.enumerated() {
+            let selector = Self.firstFile + UInt16(index)
+            numbered[selector] = file
+            directory.append(contentsOf: UInt32(file.data.count).bigEndianBytes)
+            directory.append(contentsOf: withUnsafeBytes(of: selector.bigEndian, Array.init))
+            directory.append(contentsOf: [0, 0])
+            var name = Array(file.name.utf8.prefix(55))
+            name += [UInt8](repeating: 0, count: 56 - name.count)
+            directory.append(contentsOf: name)
+        }
+        let items: [UInt16: Data] = [
+            0x0000: Data("QEMU".utf8),
+            // The traditional interface and DMA.
+            0x0001: Data([0x03, 0, 0, 0]),
+            0x0019: directory,
+        ]
+        state = Mutex(State(items: items, files: numbered))
+    }
+
+    func read(at offset: UInt64, width: Int) -> UInt64 {
+        guard offset == 0 else { return 0 }
+        return state.withLock { state in
+            let item = Self.contents(of: state.selector, in: state)
+            var value: UInt64 = 0
+            // Bytes come in order, whatever the width of the read.
+            for index in 0..<width where state.offset + index < item.count {
+                value |= UInt64(item[item.startIndex + state.offset + index]) << (8 * index)
+            }
+            state.offset += width
+            return value
+        }
+    }
+
+    func write(_ value: UInt64, at offset: UInt64, width: Int) {
+        switch (offset, width) {
+        case (0x08, 2):
+            state.withLock { state in
+                state.selector = UInt16(truncatingIfNeeded: value).byteSwapped
+                state.offset = 0
+            }
+        case (0x10, 8):
+            transfer(at: value.byteSwapped)
+        case (0x10, 4):
+            state.withLock { $0.dmaHigh = UInt64(UInt32(truncatingIfNeeded: value).byteSwapped) }
+        case (0x14, 4):
+            transfer(at: state.withLock { $0.dmaHigh } << 32 | UInt64(UInt32(truncatingIfNeeded: value).byteSwapped))
+        default:
+            break
+        }
+    }
+
+    private static func contents(of selector: UInt16, in state: State) -> Data {
+        state.items[selector] ?? state.files[selector]?.data ?? Data()
+    }
+
+    // A DMA request: control, length and address, big-endian, which the device clears when it has finished.
+    private func transfer(at address: UInt64) {
+        guard let request = memory.read(address, count: 16) else { return }
+        let control = UInt32(bigEndianBytes: request.prefix(4))
+        let length = Int(UInt32(bigEndianBytes: request.dropFirst(4).prefix(4)))
+        let target =
+            UInt64(UInt32(bigEndianBytes: request.dropFirst(8).prefix(4))) << 32
+            | UInt64(UInt32(bigEndianBytes: request.dropFirst(12).prefix(4)))
+        var failed = false
+        var written: (@Sendable (Data) -> Void, Data)?
+        state.withLock { state in
+            if control & 0x08 != 0 {
+                state.selector = UInt16(truncatingIfNeeded: control >> 16)
+                state.offset = 0
+            }
+            if control & 0x02 != 0 {
+                let item = Self.contents(of: state.selector, in: state)
+                var chunk = Data(count: length)
+                let available = max(0, min(length, item.count - state.offset))
+                if available > 0 {
+                    chunk.replaceSubrange(
+                        0..<available,
+                        with: item[item.startIndex + state.offset..<item.startIndex + state.offset + available])
+                }
+                failed = !memory.write(chunk, at: target)
+            } else if control & 0x10 != 0 {
+                if var file = state.files[state.selector], let callback = file.written,
+                    let data = memory.read(target, count: length), state.offset + length <= file.data.count
+                {
+                    file.data.replaceSubrange(state.offset..<state.offset + length, with: data)
+                    state.files[state.selector] = file
+                    written = (callback, file.data)
+                } else {
+                    failed = true
+                }
+            }
+            if control & (0x02 | 0x04 | 0x10) != 0 {
+                state.offset += length
+            }
+        }
+        if let (callback, data) = written {
+            callback(data)
+        }
+        memory.write(Data(UInt32(failed ? 1 : 0).bigEndianBytes), at: address)
+    }
+}
+
+extension UInt32 {
+    init(bigEndianBytes bytes: Data) {
+        self = bytes.reduce(0) { $0 << 8 | UInt32($1) }
+    }
+}

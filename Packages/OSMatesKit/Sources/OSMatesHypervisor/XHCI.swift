@@ -1,0 +1,895 @@
+import Foundation
+import Synchronization
+
+// An xHCI 1.2 controller with USB 2.0 root hub ports and one interrupter; section numbers are the specification's.
+final class XHCIController: PCIFunction, @unchecked Sendable {
+    // `state` is guarded by `registers`.
+    static let portCount = 4
+    static let slotCount = 16
+    private static let operational: UInt64 = 0x40
+    private static let ports: UInt64 = 0x440
+    private static let runtime: UInt64 = 0x1000
+    private static let doorbells: UInt64 = 0x2000
+    // Event ring segments at most, as the power of two that HCSPARAMS2 gives.
+    private static let segmentTableMax = 4
+    // TRBs one doorbell processes at most, so that a ring of Link TRBs cannot hold a vCPU forever.
+    private static let trbLimit = 1 << 16
+
+    private let registers = NSLock()
+    private var state: State
+    private let memory: GuestMemory
+    private let devices: [any USBDevice]
+
+    init(memory: GuestMemory, devices: [any USBDevice], interruptLine: @escaping @Sendable (Bool) -> Void) {
+        precondition(devices.count <= Self.portCount)
+        self.memory = memory
+        self.devices = devices
+        state = State(ports: [])
+        super.init(
+            vendor: 0x1B36, device: 0x000D, classCode: 0x0C_0330,
+            bars: [0: BAR(size: 0x4000, is64Bit: true)], interruptLine: interruptLine)
+        registers.withLock { reset() }
+        for (index, device) in devices.enumerated() {
+            device.connect { [weak self] in self?.wake(port: index + 1) }
+        }
+    }
+
+    // MARK: - State
+
+    private struct Ring {
+        var dequeue: UInt64 = 0
+        var cycle = false
+    }
+
+    private enum EndpointState: UInt32 {
+        case disabled = 0
+        case running, halted, stopped, error
+    }
+
+    private struct Endpoint {
+        var state: EndpointState
+        var ring: Ring
+    }
+
+    private struct Slot {
+        var port = 0
+        var context: UInt64 = 0
+        var endpoints: [Int: Endpoint] = [:]
+    }
+
+    private struct Interrupter {
+        var management: UInt32 = 0
+        var moderation: UInt32 = 0x0FA0
+        var tableSize: UInt32 = 0
+        var tableBase: UInt64 = 0
+        var dequeue: UInt64 = 0
+        var segments: [(base: UInt64, size: Int)] = []
+        var segment = 0
+        var index = 0
+        var cycle = true
+        // Events that wait for room on a full event ring (4.9.4).
+        var backlog: [(TRB, interrupt: Bool)] = []
+
+        var enqueue: UInt64 { segments[segment].base + UInt64(index * 16) }
+
+        var next: (segment: Int, index: Int) {
+            index + 1 < segments[segment].size ? (segment, index + 1) : ((segment + 1) % segments.count, 0)
+        }
+
+        var isFull: Bool {
+            let next = next
+            return segments[next.segment].base + UInt64(next.index * 16) == dequeue & ~0xF
+        }
+    }
+
+    private struct State {
+        var command: UInt32 = 0
+        var status: UInt32 = Status.halted
+        var notification: UInt32 = 0
+        var commandRing = Ring()
+        var commandRingRunning = false
+        var contexts: UInt64 = 0
+        var configuration: UInt32 = 0
+        var ports: [UInt32]
+        var slots: [Int: Slot] = [:]
+        var interrupter = Interrupter()
+        var started: ContinuousClock.Instant?
+
+        var running: Bool { command & 1 != 0 }
+    }
+
+    private enum Status {
+        static let halted: UInt32 = 1 << 0
+        static let eventInterrupt: UInt32 = 1 << 3
+        static let portChange: UInt32 = 1 << 4
+        static let writeOneToClear: UInt32 = 1 << 2 | 1 << 3 | 1 << 4 | 1 << 10
+    }
+
+    private enum PortStatus {
+        static let connected: UInt32 = 1 << 0
+        static let enabled: UInt32 = 1 << 1
+        static let reset: UInt32 = 1 << 4
+        static let linkState: UInt32 = 0xF << 5
+        static let power: UInt32 = 1 << 9
+        static let linkWriteStrobe: UInt32 = 1 << 16
+        static let connectChange: UInt32 = 1 << 17
+        static let resetChange: UInt32 = 1 << 21
+        static let linkChange: UInt32 = 1 << 22
+        static let changes: UInt32 = 0x7F << 17
+        static let wakeEnables: UInt32 = 0b111 << 25
+    }
+
+    private enum LinkState {
+        static let u0: UInt32 = 0
+        static let u3: UInt32 = 3
+        static let rxDetect: UInt32 = 5
+        static let polling: UInt32 = 7
+        static let resume: UInt32 = 15
+    }
+
+    // Completion codes (6.4.5).
+    fileprivate enum Completion: UInt32 {
+        case success = 1
+        case transactionError = 4
+        case trbError = 5
+        case stall = 6
+        case noSlots = 9
+        case slotNotEnabled = 11
+        case endpointNotEnabled = 12
+        case shortPacket = 13
+        case parameterError = 17
+        case contextStateError = 19
+        case commandRingStopped = 24
+    }
+
+    // HCRST (4.2): every register returns to its default and every port reports what is plugged into it.
+    private func reset() {
+        let ports = (0..<Self.portCount).map { index -> UInt32 in
+            guard let device = devices.indices.contains(index) ? devices[index] : nil else {
+                return PortStatus.power | LinkState.rxDetect << 5
+            }
+            device.reset()
+            return PortStatus.connected | PortStatus.power | PortStatus.connectChange | LinkState.polling << 5
+                | device.speed << 10
+        }
+        state = State(ports: ports)
+    }
+
+    // MARK: - Registers
+
+    override func readBAR(_ index: Int, at offset: UInt64, width: Int) -> UInt64 {
+        registers.withLock {
+            let aligned = offset & ~3
+            if width == 8 {
+                return read32(aligned) | read32(aligned + 4) << 32
+            }
+            let value = read32(aligned) >> ((offset & 3) * 8)
+            return width == 4 ? value : value & ((1 << (width * 8)) - 1)
+        }
+    }
+
+    override func writeBAR(_ index: Int, _ value: UInt64, at offset: UInt64, width: Int) {
+        // Software writes registers as Dwords (5.1), and 64-bit registers as two of them or as one Qword.
+        guard offset & 3 == 0, width >= 4 else { return }
+        registers.withLock {
+            write32(UInt32(truncatingIfNeeded: value), at: offset)
+            if width == 8 {
+                write32(UInt32(truncatingIfNeeded: value >> 32), at: offset + 4)
+            }
+            updateInterrupt()
+        }
+    }
+
+    private func read32(_ offset: UInt64) -> UInt64 {
+        let value: UInt32
+        switch offset {
+        // CAPLENGTH and HCIVERSION 1.0.
+        case 0x00: value = 0x0100_0000 | UInt32(Self.operational)
+        // HCSPARAMS1: device slots, one interrupter, ports.
+        case 0x04: value = UInt32(Self.slotCount) | 1 << 8 | UInt32(Self.portCount) << 24
+        // HCSPARAMS2: up to 2^ERST Max event ring segments.
+        case 0x08: value = UInt32(Self.segmentTableMax) << 4
+        case 0x0C: value = 0
+        // HCCPARAMS1: 64-bit addresses, no secondary stream IDs, extended capabilities from 0x20.
+        case 0x10: value = 1 | 1 << 7 | UInt32(0x20 >> 2) << 16
+        case 0x14: value = UInt32(Self.doorbells)
+        case 0x18: value = UInt32(Self.runtime)
+        case 0x1C: value = 0
+        // Supported Protocol capability (7.2): USB 2.0 on every port, with the default speed IDs.
+        case 0x20: value = 0x0200_0002
+        case 0x24: value = 0x2042_5355
+        case 0x28: value = UInt32(Self.portCount) << 8 | 1
+        case 0x2C: value = 0
+        case Self.operational + 0x00: value = state.command
+        case Self.operational + 0x04: value = state.status
+        // 4 KiB pages.
+        case Self.operational + 0x08: value = 1
+        case Self.operational + 0x14: value = state.notification
+        // CRCR reads as zero but for Command Ring Running.
+        case Self.operational + 0x18: value = state.commandRingRunning ? 1 << 3 : 0
+        case Self.operational + 0x1C: value = 0
+        case Self.operational + 0x30: value = UInt32(truncatingIfNeeded: state.contexts)
+        case Self.operational + 0x34: value = UInt32(truncatingIfNeeded: state.contexts >> 32)
+        case Self.operational + 0x38: value = state.configuration
+        case Self.ports..<Self.ports + UInt64(Self.portCount) * 0x10:
+            value = (offset - Self.ports) % 0x10 == 0 ? state.ports[Int(offset - Self.ports) / 0x10] : 0
+        case Self.runtime: value = microframeIndex
+        case Self.runtime + 0x20: value = state.interrupter.management
+        case Self.runtime + 0x24: value = state.interrupter.moderation
+        case Self.runtime + 0x28: value = state.interrupter.tableSize
+        case Self.runtime + 0x30: value = UInt32(truncatingIfNeeded: state.interrupter.tableBase)
+        case Self.runtime + 0x34: value = UInt32(truncatingIfNeeded: state.interrupter.tableBase >> 32)
+        case Self.runtime + 0x38: value = UInt32(truncatingIfNeeded: state.interrupter.dequeue)
+        case Self.runtime + 0x3C: value = UInt32(truncatingIfNeeded: state.interrupter.dequeue >> 32)
+        default: value = 0
+        }
+        return UInt64(value)
+    }
+
+    private func write32(_ value: UInt32, at offset: UInt64) {
+        switch offset {
+        case Self.operational + 0x00: writeCommand(value)
+        case Self.operational + 0x04: state.status &= ~(value & Status.writeOneToClear)
+        case Self.operational + 0x14: state.notification = value & 0xFFFF
+        case Self.operational + 0x18: writeCommandRing(low: value)
+        case Self.operational + 0x1C:
+            if !state.commandRingRunning {
+                state.commandRing.dequeue = state.commandRing.dequeue & 0xFFFF_FFFF | UInt64(value) << 32
+            }
+        case Self.operational + 0x30: state.contexts = state.contexts & ~0xFFFF_FFFF | UInt64(value & ~0x3F)
+        case Self.operational + 0x34: state.contexts = state.contexts & 0xFFFF_FFFF | UInt64(value) << 32
+        case Self.operational + 0x38: state.configuration = value & 0x3FF
+        case Self.ports..<Self.ports + UInt64(Self.portCount) * 0x10:
+            if (offset - Self.ports) % 0x10 == 0 {
+                writePort(Int(offset - Self.ports) / 0x10 + 1, value)
+            }
+        case Self.runtime + 0x20:
+            // IP is write-1-to-clear, IE read-write.
+            let pending = state.interrupter.management & 1 & ~value
+            state.interrupter.management = pending | value & 0b10
+        case Self.runtime + 0x24: state.interrupter.moderation = value
+        case Self.runtime + 0x28: state.interrupter.tableSize = value & 0xFFFF
+        case Self.runtime + 0x30:
+            state.interrupter.tableBase = state.interrupter.tableBase & ~0xFFFF_FFFF | UInt64(value & ~0x3F)
+            resetEventRing()
+        case Self.runtime + 0x34:
+            state.interrupter.tableBase = state.interrupter.tableBase & 0xFFFF_FFFF | UInt64(value) << 32
+            resetEventRing()
+        case Self.runtime + 0x38: writeEventDequeue(low: value)
+        case Self.runtime + 0x3C:
+            state.interrupter.dequeue = state.interrupter.dequeue & 0xFFFF_FFFF | UInt64(value) << 32
+            flushEvents()
+        case Self.doorbells...Self.doorbells + UInt64(Self.slotCount) * 4:
+            ring(doorbell: Int(offset - Self.doorbells) / 4, target: Int(value & 0xFF))
+        default:
+            break
+        }
+    }
+
+    private func writeCommand(_ value: UInt32) {
+        if value & 0b10 != 0 {
+            reset()
+            return
+        }
+        let wasRunning = state.running
+        // Run/Stop, Interrupter Enable, Host System Error Enable and Enable Wrap Event; CSS and CRS save nothing.
+        state.command = value & (1 | 1 << 2 | 1 << 3 | 1 << 10)
+        if state.running, !wasRunning {
+            state.status &= ~Status.halted
+            state.started = .now
+        } else if !state.running, wasRunning {
+            state.status |= Status.halted
+            state.commandRingRunning = false
+            state.started = nil
+        }
+    }
+
+    private func writeCommandRing(low value: UInt32) {
+        if state.commandRingRunning {
+            // Command Stop or Command Abort (4.6.1.2): commands complete as they are rung, so none is in progress.
+            if value & 0b110 != 0 {
+                state.commandRingRunning = false
+                post(.event(.commandCompletion, parameter: state.commandRing.dequeue, code: .commandRingStopped))
+            }
+            return
+        }
+        state.commandRing.dequeue = state.commandRing.dequeue & ~0xFFFF_FFFF | UInt64(value & ~0x3F)
+        state.commandRing.cycle = value & 1 != 0
+    }
+
+    private var microframeIndex: UInt32 {
+        guard let started = state.started else { return 0 }
+        let elapsed = ContinuousClock.now - started
+        let microseconds = elapsed.components.seconds * 1_000_000 + elapsed.components.attoseconds / 1_000_000_000_000
+        return UInt32(truncatingIfNeeded: microseconds / 125) & 0x3FFF
+    }
+
+    // MARK: - Ports
+
+    private func writePort(_ number: Int, _ value: UInt32) {
+        var status = state.ports[number - 1]
+        status &= ~(value & PortStatus.changes)
+        // Writing 1 to Port Enabled disables the port.
+        if value & PortStatus.enabled != 0 {
+            status &= ~PortStatus.enabled
+        }
+        status = status & ~PortStatus.wakeEnables | value & PortStatus.wakeEnables
+        var notify: UInt32 = 0
+        if value & PortStatus.linkWriteStrobe != 0 {
+            let current = status >> 5 & 0xF
+            let requested = value >> 5 & 0xF
+            switch requested {
+            case LinkState.u0 where current == LinkState.u3 || current == LinkState.resume:
+                status = status & ~PortStatus.linkState | LinkState.u0 << 5
+                notify |= PortStatus.linkChange
+            case LinkState.u3 where current < LinkState.u3:
+                status = status & ~PortStatus.linkState | LinkState.u3 << 5
+            case LinkState.resume where current == LinkState.u3:
+                status = status & ~PortStatus.linkState | LinkState.resume << 5
+            default:
+                break
+            }
+        }
+        // A USB 2.0 port reset (4.19.5.1) finishes at once: the port is enabled, in U0.
+        if value & PortStatus.reset != 0, status & PortStatus.connected != 0 {
+            devices[number - 1].reset()
+            status = status & ~PortStatus.linkState | PortStatus.enabled | LinkState.u0 << 5
+            notify |= PortStatus.resetChange
+        }
+        state.ports[number - 1] = status
+        if notify != 0 {
+            notifyPort(number, notify)
+        }
+    }
+
+    // A Port Status Change Event when a change bit goes from 0 to 1 (4.19.2).
+    private func notifyPort(_ number: Int, _ changes: UInt32) {
+        guard state.ports[number - 1] & changes != changes else { return }
+        state.ports[number - 1] |= changes
+        guard state.running else { return }
+        state.status |= Status.portChange
+        post(.event(.portStatusChange, parameter: UInt64(number) << 24, code: .success))
+    }
+
+    // MARK: - Event ring
+
+    private func resetEventRing() {
+        var interrupter = state.interrupter
+        interrupter.segments = []
+        interrupter.backlog = []
+        let count = min(Int(interrupter.tableSize), 1 << Self.segmentTableMax)
+        for entry in 0..<count {
+            let address = interrupter.tableBase + UInt64(entry * 16)
+            guard let base = memory.load(UInt64.self, at: address),
+                let size = memory.load(UInt32.self, at: address + 8),
+                (16...4096).contains(Int(size & 0xFFFF))
+            else {
+                interrupter.segments = []
+                break
+            }
+            interrupter.segments.append((base & ~0x3F, Int(size & 0xFFFF)))
+        }
+        interrupter.segment = 0
+        interrupter.index = 0
+        interrupter.cycle = true
+        state.interrupter = interrupter
+    }
+
+    private func writeEventDequeue(low value: UInt32) {
+        var dequeue = state.interrupter.dequeue & ~0xFFFF_FFFF | UInt64(value & ~0b1000)
+        // Event Handler Busy is write-1-to-clear.
+        if value & 0b1000 == 0 {
+            dequeue |= state.interrupter.dequeue & 0b1000
+        }
+        state.interrupter.dequeue = dequeue
+        flushEvents()
+    }
+
+    // Posts what waited for room, then interrupts again while events stay unread (4.17.2).
+    private func flushEvents() {
+        while !state.interrupter.backlog.isEmpty, !state.interrupter.isFull {
+            let (event, interrupt) = state.interrupter.backlog.removeFirst()
+            write(event, interrupt: interrupt)
+        }
+        let interrupter = state.interrupter
+        if !interrupter.segments.isEmpty, interrupter.dequeue & 0b1000 == 0,
+            interrupter.enqueue != interrupter.dequeue & ~0xF
+        {
+            raisePending()
+        }
+    }
+
+    private func post(_ event: TRB, interrupt: Bool = true) {
+        guard !state.interrupter.segments.isEmpty else { return }
+        if !state.interrupter.backlog.isEmpty || state.interrupter.isFull {
+            state.interrupter.backlog.append((event, interrupt))
+            return
+        }
+        write(event, interrupt: interrupt)
+    }
+
+    private func write(_ event: TRB, interrupt: Bool) {
+        var interrupter = state.interrupter
+        memory.write(event, at: interrupter.enqueue, cycle: interrupter.cycle)
+        let next = interrupter.next
+        if next.segment == 0, next.index == 0 {
+            interrupter.cycle.toggle()
+        }
+        (interrupter.segment, interrupter.index) = next
+        state.interrupter = interrupter
+        if interrupt {
+            raisePending()
+        }
+    }
+
+    private func raisePending() {
+        if state.interrupter.management & 1 == 0 {
+            state.status |= Status.eventInterrupt
+        }
+        state.interrupter.management |= 1
+        state.interrupter.dequeue |= 0b1000
+    }
+
+    private func updateInterrupt() {
+        let interrupter = state.interrupter.management
+        raiseInterrupt(interrupter & 0b11 == 0b11 && state.command & 0b100 != 0)
+    }
+
+    // MARK: - Doorbells
+
+    private func ring(doorbell: Int, target: Int) {
+        guard state.running else { return }
+        if doorbell == 0 {
+            if target == 0 { runCommands() }
+        } else if (1...31).contains(target) {
+            // Ringing a stopped endpoint restarts it (4.6.9); a halted one waits for Reset Endpoint.
+            if state.slots[doorbell]?.endpoints[target]?.state == .stopped {
+                state.slots[doorbell]?.endpoints[target]?.state = .running
+                if let slot = state.slots[doorbell] {
+                    setEndpointContext(slot, target, state: .running)
+                }
+            }
+            transfer(slot: doorbell, endpoint: target)
+        }
+    }
+
+    private func wake(port: Int) {
+        registers.withLock {
+            guard state.running else { return }
+            for (id, slot) in state.slots where slot.port == port {
+                for endpoint in slot.endpoints.keys.sorted() where endpoint > 1 {
+                    transfer(slot: id, endpoint: endpoint)
+                }
+            }
+            updateInterrupt()
+        }
+    }
+
+    // MARK: - Commands
+
+    private func runCommands() {
+        state.commandRingRunning = true
+        var processed = 0
+        while state.commandRingRunning, processed < Self.trbLimit,
+            let trb = memory.trb(at: state.commandRing.dequeue), trb.cycle == state.commandRing.cycle
+        {
+            processed += 1
+            let address = state.commandRing.dequeue
+            if trb.kind == .link {
+                state.commandRing.dequeue = trb.parameter & ~0xF
+                if trb.control & 0b10 != 0 { state.commandRing.cycle.toggle() }
+                continue
+            }
+            state.commandRing.dequeue += 16
+            let slot = Int(trb.control >> 24)
+            let (code, completedSlot) = execute(trb, slot: slot)
+            var event = TRB.event(.commandCompletion, parameter: address, code: code)
+            event.control |= UInt32(completedSlot) << 24
+            post(event)
+        }
+    }
+
+    private func execute(_ trb: TRB, slot id: Int) -> (Completion, Int) {
+        switch trb.kind {
+        case .enableSlot: return enableSlot()
+        case .noOp: return (.success, 0)
+        default: break
+        }
+        guard state.slots[id] != nil else { return (.slotNotEnabled, id) }
+        let endpoint = Int(trb.control >> 16 & 0x1F)
+        let input = trb.parameter & ~0xF
+        let flag = trb.control & 1 << 9 != 0
+        switch trb.kind {
+        case .disableSlot:
+            state.slots[id] = nil
+            return (.success, id)
+        case .addressDevice: return (addressDevice(id, input: input, blockSetAddress: flag), id)
+        case .configureEndpoint: return (configureEndpoints(id, input: input, deconfigure: flag), id)
+        case .evaluateContext: return (evaluateContext(id, input: input), id)
+        case .resetEndpoint: return (resetEndpoint(id, endpoint), id)
+        case .stopEndpoint: return (stopEndpoint(id, endpoint), id)
+        case .setDequeue: return (setDequeue(id, endpoint, trb.parameter), id)
+        case .resetDevice: return (resetDevice(id), id)
+        default: return (.trbError, id)
+        }
+    }
+
+    private func enableSlot() -> (Completion, Int) {
+        let enabled = min(Int(state.configuration & 0xFF), Self.slotCount)
+        guard enabled > 0, let id = (1...enabled).first(where: { state.slots[$0] == nil }) else { return (.noSlots, 0) }
+        state.slots[id] = Slot()
+        return (.success, id)
+    }
+
+    // Address Device (4.6.5): the slot gets its output context, the root hub port and the default control endpoint.
+    private func addressDevice(_ id: Int, input: UInt64, blockSetAddress: Bool) -> Completion {
+        guard let drop = memory.load(UInt32.self, at: input), let add = memory.load(UInt32.self, at: input + 4),
+            drop == 0, add == 0b11,
+            let slotContext = memory.read(input + 0x20, count: 0x20),
+            let controlContext = memory.read(input + 0x40, count: 0x20),
+            let output = memory.load(UInt64.self, at: state.contexts + UInt64(id) * 8), output != 0
+        else { return .parameterError }
+        let route = slotContext.dword(0) & 0xF_FFFF
+        let port = Int(slotContext.dword(1) >> 16 & 0xFF)
+        guard route == 0, port >= 1, port <= devices.count, state.ports[port - 1] & PortStatus.enabled != 0 else {
+            return .transactionError
+        }
+        let slotState: UInt32 = blockSetAddress ? 1 : 2
+        let address: UInt32 = blockSetAddress ? 0 : UInt32(id)
+        var slotOutput = slotContext
+        slotOutput.setDword(3, address | slotState << 27)
+        memory.write(slotOutput, at: output)
+        let ring = Ring(dequeue: controlContext.qword(8) & ~0xF, cycle: controlContext.dword(2) & 1 != 0)
+        var controlOutput = controlContext
+        controlOutput.setDword(0, controlContext.dword(0) & ~0b111 | EndpointState.running.rawValue)
+        memory.write(controlOutput, at: output + 0x20)
+        state.slots[id] = Slot(port: port, context: output, endpoints: [1: Endpoint(state: .running, ring: ring)])
+        return .success
+    }
+
+    // Configure Endpoint (4.6.6).
+    private func configureEndpoints(_ id: Int, input: UInt64, deconfigure: Bool) -> Completion {
+        guard var slot = state.slots[id], slot.context != 0 else { return .contextStateError }
+        if deconfigure {
+            slot.endpoints = slot.endpoints.filter { $0.key == 1 }
+            for endpoint in 2...31 {
+                setEndpointContext(slot, endpoint, state: .disabled)
+            }
+            setSlotContext(slot, entries: 1, state: 2)
+            state.slots[id] = slot
+            return .success
+        }
+        guard let drop = memory.load(UInt32.self, at: input), let add = memory.load(UInt32.self, at: input + 4),
+            let slotContext = memory.read(input + 0x20, count: 0x20)
+        else { return .parameterError }
+        for endpoint in 2...31 where drop & 1 << endpoint != 0 {
+            slot.endpoints[endpoint] = nil
+            setEndpointContext(slot, endpoint, state: .disabled)
+        }
+        for endpoint in 2...31 where add & 1 << endpoint != 0 {
+            let address = input + 0x20 * UInt64(endpoint + 1)
+            guard var context = memory.read(address, count: 0x20) else { return .parameterError }
+            let ring = Ring(dequeue: context.qword(8) & ~0xF, cycle: context.dword(2) & 1 != 0)
+            context.setDword(0, context.dword(0) & ~0b111 | EndpointState.running.rawValue)
+            memory.write(context, at: slot.context + 0x20 * UInt64(endpoint))
+            slot.endpoints[endpoint] = Endpoint(state: .running, ring: ring)
+        }
+        let entries = add & 1 != 0 ? slotContext.dword(0) >> 27 : UInt32(slot.endpoints.keys.max() ?? 1)
+        setSlotContext(slot, entries: entries, state: slot.endpoints.count > 1 ? 3 : 2)
+        state.slots[id] = slot
+        return .success
+    }
+
+    // Evaluate Context (4.6.7): the slot's exit latency and interrupter, and the control endpoint's packet size.
+    private func evaluateContext(_ id: Int, input: UInt64) -> Completion {
+        guard let slot = state.slots[id], slot.context != 0, let add = memory.load(UInt32.self, at: input + 4) else {
+            return .contextStateError
+        }
+        if add & 1 != 0, let slotContext = memory.read(input + 0x20, count: 0x20),
+            let current = memory.read(slot.context, count: 0x20)
+        {
+            var updated = current
+            updated.setDword(1, current.dword(1) & ~0xFFFF | slotContext.dword(1) & 0xFFFF)
+            updated.setDword(2, current.dword(2) & 0x3F_FFFF | slotContext.dword(2) & ~0x3F_FFFF)
+            memory.write(updated, at: slot.context)
+        }
+        if add & 0b10 != 0, let control = memory.load(UInt32.self, at: input + 0x40 + 4),
+            let current = memory.load(UInt32.self, at: slot.context + 0x20 + 4)
+        {
+            memory.store(current & 0xFFFF | control & 0xFFFF_0000, at: slot.context + 0x20 + 4)
+        }
+        return .success
+    }
+
+    private func resetEndpoint(_ id: Int, _ endpoint: Int) -> Completion {
+        guard let slot = state.slots[id], var current = slot.endpoints[endpoint] else { return .endpointNotEnabled }
+        guard current.state == .halted else { return .contextStateError }
+        current.state = .stopped
+        save(current, id, endpoint)
+        return .success
+    }
+
+    // Stop Endpoint (4.6.9): a transfer completes when it starts, so none is left half done.
+    private func stopEndpoint(_ id: Int, _ endpoint: Int) -> Completion {
+        guard let slot = state.slots[id], var current = slot.endpoints[endpoint] else { return .endpointNotEnabled }
+        guard current.state == .running else { return .contextStateError }
+        current.state = .stopped
+        save(current, id, endpoint)
+        return .success
+    }
+
+    private func setDequeue(_ id: Int, _ endpoint: Int, _ pointer: UInt64) -> Completion {
+        guard let slot = state.slots[id], var current = slot.endpoints[endpoint] else { return .endpointNotEnabled }
+        guard current.state == .stopped || current.state == .error else { return .contextStateError }
+        current.ring = Ring(dequeue: pointer & ~0xF, cycle: pointer & 1 != 0)
+        save(current, id, endpoint)
+        return .success
+    }
+
+    // Reset Device (4.6.11): the slot goes back to Default with only its control endpoint.
+    private func resetDevice(_ id: Int) -> Completion {
+        guard var slot = state.slots[id], slot.context != 0 else { return .contextStateError }
+        for endpoint in slot.endpoints.keys where endpoint > 1 {
+            setEndpointContext(slot, endpoint, state: .disabled)
+        }
+        slot.endpoints = slot.endpoints.filter { $0.key == 1 }
+        setSlotContext(slot, entries: 1, state: 1)
+        // The device has no address again.
+        if let fourth = memory.load(UInt32.self, at: slot.context + 12) {
+            memory.store(fourth & ~0xFF, at: slot.context + 12)
+        }
+        state.slots[id] = slot
+        return .success
+    }
+
+    private func save(_ endpoint: Endpoint, _ id: Int, _ number: Int) {
+        state.slots[id]?.endpoints[number] = endpoint
+        guard let slot = state.slots[id] else { return }
+        setEndpointContext(slot, number, state: endpoint.state, ring: endpoint.ring)
+    }
+
+    private func setEndpointContext(_ slot: Slot, _ endpoint: Int, state: EndpointState, ring: Ring? = nil) {
+        let address = slot.context + 0x20 * UInt64(endpoint)
+        if let current = memory.load(UInt32.self, at: address) {
+            memory.store(current & ~0b111 | state.rawValue, at: address)
+        }
+        if let ring {
+            memory.store(ring.dequeue | (ring.cycle ? 1 : 0), at: address + 8)
+        }
+    }
+
+    private func setSlotContext(_ slot: Slot, entries: UInt32, state slotState: UInt32) {
+        if let first = memory.load(UInt32.self, at: slot.context) {
+            memory.store(first & 0x07FF_FFFF | entries << 27, at: slot.context)
+        }
+        if let fourth = memory.load(UInt32.self, at: slot.context + 12) {
+            memory.store(fourth & 0x07FF_FFFF | slotState << 27, at: slot.context + 12)
+        }
+    }
+
+    // MARK: - Transfers
+
+    private enum Outcome {
+        // The device has nothing yet; the TD waits on the ring.
+        case pending
+        case completed(Completion, actual: Int)
+        case stalled
+    }
+
+    private func transfer(slot id: Int, endpoint number: Int) {
+        guard var slot = state.slots[id], var endpoint = slot.endpoints[number], endpoint.state == .running,
+            state.ports[slot.port - 1] & PortStatus.enabled != 0, state.ports[slot.port - 1] >> 5 & 0xF == LinkState.u0
+        else { return }
+        let device = devices[slot.port - 1]
+        var processed = 0
+        tds: while processed < Self.trbLimit, let td = fetchTD(endpoint.ring, control: number == 1) {
+            processed += td.trbs.count
+            switch number == 1 ? control(td.trbs, device) : interrupt(td.trbs, device, endpoint: number) {
+            case .pending:
+                break tds
+            case .completed(let code, let actual):
+                endpoint.ring = td.next
+                report(td.trbs, slot: id, endpoint: number, code: code, actual: actual)
+            case .stalled:
+                // The endpoint halts on the TD, which software moves past with Set TR Dequeue Pointer (4.10.2.1).
+                endpoint.state = .halted
+                report(td.trbs, slot: id, endpoint: number, code: .stall, actual: 0)
+                break tds
+            }
+        }
+        slot.endpoints[number] = endpoint
+        state.slots[id] = slot
+        if endpoint.state != .running {
+            setEndpointContext(slot, number, state: endpoint.state, ring: endpoint.ring)
+        }
+    }
+
+    // Nil until software has written the whole TD; a control TD runs from Setup to Status Stage (4.11.2.2).
+    private func fetchTD(_ ring: Ring, control: Bool) -> (trbs: [(UInt64, TRB)], next: Ring)? {
+        var ring = ring
+        var trbs: [(UInt64, TRB)] = []
+        var links = 0
+        while let trb = memory.trb(at: ring.dequeue), trb.cycle == ring.cycle {
+            if trb.kind == .link {
+                links += 1
+                guard links < Self.trbLimit else { return nil }
+                ring.dequeue = trb.parameter & ~0xF
+                if trb.control & 0b10 != 0 { ring.cycle.toggle() }
+                continue
+            }
+            trbs.append((ring.dequeue, trb))
+            ring.dequeue += 16
+            let inControl = control && trbs[0].1.kind == .setup && trb.kind != .status
+            if !trb.chain && !inControl {
+                return (trbs, ring)
+            }
+        }
+        return nil
+    }
+
+    private func control(_ trbs: [(UInt64, TRB)], _ device: any USBDevice) -> Outcome {
+        guard let setupTRB = trbs.first?.1, setupTRB.kind == .setup, setupTRB.control & TRB.immediate != 0 else {
+            return .completed(.trbError, actual: 0)
+        }
+        let setup = USBSetup(packet: setupTRB.parameter)
+        let buffers = trbs.dropFirst().map(\.1).filter { $0.kind == .data || $0.kind == .normal }
+        if setup.isIn {
+            guard let reply = device.control(setup, data: Data()) else { return .stalled }
+            return .completed(.success, actual: scatter(reply, into: buffers))
+        }
+        guard let data = gather(buffers) else { return .completed(.trbError, actual: 0) }
+        guard device.control(setup, data: data) != nil else { return .stalled }
+        return .completed(.success, actual: data.count)
+    }
+
+    private func interrupt(_ trbs: [(UInt64, TRB)], _ device: any USBDevice, endpoint: Int) -> Outcome {
+        // Odd device context indexes are IN endpoints.
+        guard endpoint % 2 == 1 else { return .completed(.trbError, actual: 0) }
+        guard let packet = device.interruptIn(endpoint: endpoint / 2) else { return .pending }
+        let buffers = trbs.map(\.1).filter { $0.kind == .normal }
+        return .completed(.success, actual: scatter(packet, into: buffers))
+    }
+
+    private func scatter(_ data: Data, into buffers: [TRB]) -> Int {
+        var offset = 0
+        for trb in buffers where offset < data.count {
+            let count = min(Int(trb.length), data.count - offset)
+            memory.write(data.subdata(in: offset..<offset + count), at: trb.parameter)
+            offset += count
+        }
+        return offset
+    }
+
+    private func gather(_ buffers: [TRB]) -> Data? {
+        var data = Data()
+        for trb in buffers {
+            let count = Int(trb.length)
+            if trb.control & TRB.immediate != 0 {
+                data.append(
+                    contentsOf: withUnsafeBytes(of: trb.parameter.littleEndian) { Array($0.prefix(min(count, 8))) })
+            } else {
+                guard let chunk = memory.read(trb.parameter, count: count) else { return nil }
+                data.append(chunk)
+            }
+        }
+        return data
+    }
+
+    // One Transfer Event per stage, at the first TRB that asks for it (4.10.1).
+    private func report(_ trbs: [(UInt64, TRB)], slot: Int, endpoint: Int, code: Completion, actual: Int) {
+        var left = actual
+        var reported = false
+        var short = false
+        var eventDataLength = 0
+        for (address, trb) in trbs {
+            var chunk = 0
+            switch trb.kind {
+            case .setup:
+                chunk = min(8, Int(trb.length))
+            case .data, .normal:
+                chunk = Int(trb.length)
+                if chunk > left {
+                    chunk = left
+                    if code == .success { short = true }
+                }
+                left -= chunk
+                eventDataLength += chunk
+            case .status:
+                reported = false
+                short = false
+            default:
+                break
+            }
+            let asks = trb.control & TRB.interruptOnCompletion != 0 || short && trb.control & TRB.interruptOnShort != 0
+            if !reported, asks || code != .success && left == 0 {
+                var event = TRB.event(
+                    .transferEvent, parameter: address, code: code == .success && short ? .shortPacket : code,
+                    length: UInt32(Int(trb.length) - chunk))
+                if trb.kind == .eventData {
+                    event.parameter = trb.parameter
+                    event.status = event.status & 0xFF00_0000 | UInt32(eventDataLength & 0xFF_FFFF)
+                    event.control |= 1 << 2
+                    eventDataLength = 0
+                }
+                event.control |= UInt32(endpoint) << 16 | UInt32(slot) << 24
+                post(event, interrupt: trb.control & TRB.blockEventInterrupt == 0)
+                reported = true
+                if code != .success { return }
+            }
+            if trb.kind == .setup {
+                reported = false
+                short = false
+            }
+        }
+    }
+}
+
+// A Transfer Request Block (4.11, 6.4).
+struct TRB: Equatable {
+    var parameter: UInt64
+    var status: UInt32
+    var control: UInt32
+
+    enum Kind: UInt32 {
+        case normal = 1
+        case setup, data, status
+        case link = 6
+        case eventData
+        case enableSlot = 9
+        case disableSlot, addressDevice, configureEndpoint, evaluateContext, resetEndpoint
+        case stopEndpoint, setDequeue, resetDevice
+        case noOp = 23
+        case transferEvent = 32
+        case commandCompletion, portStatusChange
+    }
+
+    static let interruptOnShort: UInt32 = 1 << 2
+    static let chained: UInt32 = 1 << 4
+    static let interruptOnCompletion: UInt32 = 1 << 5
+    static let immediate: UInt32 = 1 << 6
+    static let blockEventInterrupt: UInt32 = 1 << 9
+
+    var kind: Kind? { Kind(rawValue: control >> 10 & 0x3F) }
+    var cycle: Bool { control & 1 != 0 }
+    var chain: Bool { control & Self.chained != 0 }
+    var length: UInt32 { status & 0x1_FFFF }
+
+    fileprivate static func event(
+        _ kind: Kind, parameter: UInt64, code: XHCIController.Completion, length: UInt32 = 0
+    ) -> TRB {
+        TRB(parameter: parameter, status: code.rawValue << 24 | length & 0xFF_FFFF, control: kind.rawValue << 10)
+    }
+}
+
+extension GuestMemory {
+    fileprivate func trb(at address: UInt64) -> TRB? {
+        guard let control = load(UInt32.self, at: address + 12) else { return nil }
+        atomicMemoryFence(ordering: .acquiring)
+        guard let parameter = load(UInt64.self, at: address), let status = load(UInt32.self, at: address + 8) else {
+            return nil
+        }
+        return TRB(parameter: parameter, status: status, control: control)
+    }
+
+    // The cycle bit goes last, so that software polling the ring never sees a half-written event.
+    fileprivate func write(_ trb: TRB, at address: UInt64, cycle: Bool) {
+        store(trb.parameter, at: address)
+        store(trb.status, at: address + 8)
+        atomicMemoryFence(ordering: .releasing)
+        store(trb.control & ~1 | (cycle ? 1 : 0), at: address + 12)
+    }
+}
+
+extension Data {
+    fileprivate func dword(_ index: Int) -> UInt32 {
+        withUnsafeBytes { UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: index * 4, as: UInt32.self)) }
+    }
+
+    fileprivate func qword(_ offset: Int) -> UInt64 {
+        withUnsafeBytes { UInt64(littleEndian: $0.loadUnaligned(fromByteOffset: offset, as: UInt64.self)) }
+    }
+
+    fileprivate mutating func setDword(_ index: Int, _ value: UInt32) {
+        withUnsafeMutableBytes { $0.storeBytes(of: value.littleEndian, toByteOffset: index * 4, as: UInt32.self) }
+    }
+}
