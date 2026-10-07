@@ -73,10 +73,14 @@ extension IntegrationTests {
                     """
                     import json, socket, struct
                     s = socket.socket(socket.AF_VSOCK, socket.SOCK_STREAM)
-                    s.connect((1, 1023))
                     m = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"version": 1}}).encode()
-                    s.sendall(struct.pack(">I", len(m)) + m)
-                    print(repr(s.recv(100)))
+                    try:
+                        s.connect((1, 1023))
+                        s.sendall(struct.pack(">I", len(m)) + m)
+                        reply = s.recv(100)
+                    except (ConnectionResetError, BrokenPipeError):
+                        reply = b""
+                    print(repr(reply))
                     """,
                 ],
                 options: ["--user", "osmates"])
