@@ -22,6 +22,18 @@ import Testing
         #expect(digest?.hex == "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08")
     }
 
+    @Test func readsBSDStyleLines() {
+        let fedora = """
+            # Fedora-Cloud-Base-Generic-44-1.7.aarch64.qcow2: 528154624 bytes
+            SHA256 (Fedora-Cloud-Base-Generic-44-1.7.aarch64.qcow2) = 55c60a3b80d3616a08705afd0459e75fe9f03c54aba7a46e4002a41a72fa0d5b
+            """
+        #expect(
+            FileDigest.find("Fedora-Cloud-Base-Generic-44-1.7.aarch64.qcow2", in: fedora, algorithm: .sha256)?.hex
+                == "55c60a3b80d3616a08705afd0459e75fe9f03c54aba7a46e4002a41a72fa0d5b")
+        #expect(
+            FileDigest.find("Fedora-Cloud-Base-Generic-44-1.7.aarch64.qcow2", in: fedora, algorithm: .sha512) == nil)
+    }
+
     @Test func ignoresOtherFilesAndDigestsOfTheWrongLength() {
         #expect(FileDigest.find("debian-13-genericcloud-arm64.raw", in: sums, algorithm: .sha512) == nil)
         #expect(FileDigest.find("ubuntu.img", in: sums, algorithm: .sha512) == nil)

@@ -3,7 +3,8 @@
 - Status: accepted
 - Date: 2026-10-07
 - Evidence: probe [P1](../spikes/probes/p1), `IntegrationTests.CloudImages`, `OSMatesImagesTests` (with
-  `VendorImageTests` on Debian's archive), `OSMatesStorageTests`; research below
+  `VendorImageTests` on Debian's archive and Ubuntu's qcow2 image, and `OpenPGPTests` on Ubuntu's and Fedora's
+  signed checksums), `OSMatesStorageTests`; research below
 
 ## Context
 
@@ -32,19 +33,27 @@ Probe P1 and the integration test established:
 
 ## Decision
 
-1. **Catalog.** The domain holds the catalog of images (`GuestImage.catalog`). It starts with Debian 13
-   `genericcloud` as `.tar.xz`, the smallest download that needs no format conversion. Ubuntu 26.04 and Fedora 44
-   follow once OSMates has a qcow2 reader and an OpenPGP verifier.
+1. **Catalog.** The domain holds the catalog of images (`GuestImage.catalog`):
+   - Debian 13 `genericcloud` as `.tar.xz`, the smallest download that needs no format conversion;
+   - Ubuntu 26.04 and Fedora 44 `Generic`, as qcow2.
 2. **Verification.** OSMates fetches the vendor's checksum file over HTTPS from the vendor's own host and hashes the
-   image while downloading it. A mismatch deletes the download. Where a vendor signs its checksums, OSMates will
-   verify the signature with the vendor's public keys pinned in the app, using the Security framework rather than
-   `gpg`. Debian publishes no signature, so its images rest on HTTPS, as Debian recommends.
+   image while downloading it. A mismatch deletes the download.
+   - Where a vendor signs its checksums, OSMates verifies the OpenPGP signature first, with the vendor's public key
+     pinned by fingerprint in the catalog (`VendorKey`): Ubuntu's detached `SHA256SUMS.gpg`, and Fedora's
+     cleartext-signed `CHECKSUM`.
+   - The verifier is OSMates's own and covers what these vendors use: version 4 RSA keys, and signatures with
+     SHA-256 to SHA-512. The Security framework checks the RSA signature, so `gpg` is not needed.
+   - Debian publishes no signature, so its images rest on HTTPS, as Debian recommends.
 3. **Cache.** Base images live in `~/Library/Caches/OSMates/Images/<algorithm>-<digest>/` as a read-only RAW
    `disk.img`, next to a record of where they came from. A partial download resumes with an HTTP range request.
    When the checksum file cannot be fetched, the newest cached image of that catalog entry is used.
-4. **Unpacking.** xz is decompressed with the Compression framework, whose LZMA algorithm reads the xz format, and
-   tar is read by OSMates, including GNU sparse entries. Only blocks that hold data are written, and every other
-   range is punched as a hole.
+4. **Unpacking.** Only blocks that hold data are written, and every other range is punched as a hole.
+   - xz is decompressed with the Compression framework, whose LZMA algorithm reads the xz format, and tar is read
+     by OSMates, including GNU sparse entries.
+   - qcow2 is read by OSMates following QEMU's specification: versions 2 and 3, with plain, zero and
+     deflate-compressed clusters, which Compression's zlib algorithm decodes. Images with a backing file,
+     encryption, an external data file, zstd compression or subclusters are refused rather than misread. Ubuntu's
+     image unpacks in 5.5 seconds, identical to what `qemu-img convert` writes.
 5. **Disks.** A machine's root disk is an APFS clone of the cached base, grown to the requested size by truncation.
    The guest grows its partition on first boot. Disks stay RAW: DiskImageKit has no block I/O to fill an ASIF
    image, and a clone of a sparse RAW base costs nothing until it is written. Writable disks use host caching, which
@@ -79,5 +88,5 @@ Probe P1 and the integration test established:
   vsock, will remove the dependency on both.
 - A machine's serial log shows the guest's login prompt and the readiness line, not kernel messages, for images
   whose kernel console is `ttyAMA0`.
-- Supporting Ubuntu and Fedora needs a qcow2 reader (version 3, deflate-compressed clusters, which Compression's
-  zlib algorithm decodes) and an OpenPGP verifier for RSA signatures.
+- Fedora publishes a new signing key and a new respin name with each release, so a release's catalog entry pins
+  both, and a new release needs a catalog change.

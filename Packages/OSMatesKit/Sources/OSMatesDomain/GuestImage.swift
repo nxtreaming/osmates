@@ -11,6 +11,10 @@ public struct GuestImage: Codable, Hashable, Sendable, Identifiable {
     public var checksums: URL
     public var digestAlgorithm: DigestAlgorithm
     public var format: ImageFormat
+    /// How the vendor signs the checksum file; nil when it does not, and the checksums rest on HTTPS.
+    public var signature: ChecksumSignature?
+    /// The keys the signature must come from.
+    public var signingKeys: [VendorKey]
 
     public init(
         id: String,
@@ -18,7 +22,9 @@ public struct GuestImage: Codable, Hashable, Sendable, Identifiable {
         url: URL,
         checksums: URL,
         digestAlgorithm: DigestAlgorithm,
-        format: ImageFormat
+        format: ImageFormat,
+        signature: ChecksumSignature? = nil,
+        signingKeys: [VendorKey] = []
     ) {
         self.id = id
         self.title = title
@@ -26,6 +32,8 @@ public struct GuestImage: Codable, Hashable, Sendable, Identifiable {
         self.checksums = checksums
         self.digestAlgorithm = digestAlgorithm
         self.format = format
+        self.signature = signature
+        self.signingKeys = signingKeys
     }
 
     /// The name of the downloaded file, as the checksum file lists it.
@@ -36,12 +44,22 @@ public enum DigestAlgorithm: String, Codable, Hashable, Sendable {
     case sha256, sha512
 }
 
+/// How a vendor signs its checksum file with OpenPGP.
+public enum ChecksumSignature: Codable, Hashable, Sendable {
+    /// A detached signature of the file, at this URL.
+    case detached(URL)
+    /// The file itself is cleartext-signed.
+    case cleartext
+}
+
 /// How a downloaded image holds its disk.
 public enum ImageFormat: Codable, Hashable, Sendable {
     /// A RAW disk image.
     case raw
     /// An xz-compressed tar archive with a RAW disk image named `member`.
     case tarXZ(member: String)
+    /// A qcow2 disk image, as QEMU writes it.
+    case qcow2
 }
 
 extension GuestImage {
@@ -54,12 +72,37 @@ extension GuestImage {
             checksums: webURL("https://cloud.debian.org/images/cloud/trixie/latest/SHA512SUMS"),
             digestAlgorithm: .sha512,
             format: .tarXZ(member: "disk.raw")
-        )
+        ),
+        GuestImage(
+            id: "ubuntu-26.04",
+            title: "Ubuntu 26.04 LTS",
+            url: webURL(
+                "https://cloud-images.ubuntu.com/releases/26.04/release/ubuntu-26.04-server-cloudimg-arm64.img"),
+            checksums: webURL("https://cloud-images.ubuntu.com/releases/26.04/release/SHA256SUMS"),
+            digestAlgorithm: .sha256,
+            format: .qcow2,
+            signature: .detached(webURL("https://cloud-images.ubuntu.com/releases/26.04/release/SHA256SUMS.gpg")),
+            signingKeys: [.ubuntuCloudImages]
+        ),
+        GuestImage(
+            id: "fedora-44",
+            title: "Fedora 44 Cloud",
+            url: webURL(
+                "https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Cloud/aarch64/images/"
+                    + "Fedora-Cloud-Base-Generic-44-1.7.aarch64.qcow2"),
+            checksums: webURL(
+                "https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Cloud/aarch64/images/"
+                    + "Fedora-Cloud-44-1.7-aarch64-CHECKSUM"),
+            digestAlgorithm: .sha256,
+            format: .qcow2,
+            signature: .cleartext,
+            signingKeys: [.fedora44]
+        ),
     ]
 
     /// A URL written in the catalog, where a malformed one is a programming error.
-    private static func webURL(_ text: StaticString) -> URL {
-        guard let url = URL(string: "\(text)") else { preconditionFailure("\(text) is not a URL") }
+    private static func webURL(_ text: String) -> URL {
+        guard let url = URL(string: text) else { preconditionFailure("\(text) is not a URL") }
         return url
     }
 }
@@ -76,11 +119,17 @@ public struct FileDigest: Codable, Hashable, Sendable, CustomStringConvertible {
 
     public var description: String { "\(algorithm.rawValue):\(hex)" }
 
-    /// Finds the digest of `fileName` in a checksum file in the `sha256sum`/`sha512sum` format: lines of a hex
-    /// digest, a space, a space or `*`, and the file name.
+    /// Finds the digest of `fileName` in a checksum file. It reads the `sha256sum` format (a hex digest, a space, a
+    /// space or `*`, and the file name) and the BSD format (`SHA256 (name) = digest`).
     public static func find(_ fileName: String, in checksums: String, algorithm: DigestAlgorithm) -> FileDigest? {
         let length = algorithm == .sha256 ? 64 : 128
+        let bsdPrefix = "\(algorithm.rawValue.uppercased()) (\(fileName)) = "
         for line in checksums.split(whereSeparator: \.isNewline) {
+            if line.hasPrefix(bsdPrefix) {
+                let hex = line.dropFirst(bsdPrefix.count).trimmingCharacters(in: .whitespaces)
+                guard hex.count == length, hex.allSatisfy(\.isHexDigit) else { continue }
+                return FileDigest(algorithm: algorithm, hex: hex)
+            }
             let fields = line.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
             guard fields.count == 2 else { continue }
             let rest = fields[1].drop { $0 == " " }

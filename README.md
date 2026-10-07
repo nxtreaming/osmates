@@ -47,10 +47,11 @@ OSMATES="$APP/Contents/Helpers/osmates"
 "$OSMATES" vm delete dev
 ```
 
-`vm create` makes a Linux machine from a vendor cloud image, configured by cloud-init: an account named after you,
-with sudo and the SSH keys you pass. The first machine from an image downloads it. Machines live in
-`~/Library/Application Support/OSMates/Machines`, and images in `~/Library/Caches/OSMates/Images`. A machine writes
-`OSMATES-READY` and its address to its `serial.log` when it has booted.
+`vm create` makes a Linux machine from a vendor cloud image (Debian 13, Ubuntu 26.04 or Fedora 44), configured by
+cloud-init: an account named after you, with sudo and the SSH keys you pass. The first machine from an image
+downloads it. Machines live in `~/Library/Application Support/OSMates/Machines`, and images in
+`~/Library/Caches/OSMates/Images`. A machine writes `OSMATES-READY` and its address to its `serial.log` when it has
+booted.
 
 Agents use the same operations over MCP. Register `osmates mcp` with the agent:
 

@@ -3,6 +3,8 @@ import OSMatesDomain
 public enum ImageError: Error, Equatable, Sendable {
     /// The vendor's checksum file could not be fetched, or does not list the image.
     case checksumUnavailable(String)
+    /// The vendor's signature on the checksum file is missing, not from a pinned key, or does not verify.
+    case signatureInvalid(String)
     case downloadFailed(String)
     case digestMismatch(expected: FileDigest, actual: FileDigest)
     case invalidArchive(String)
@@ -17,6 +19,8 @@ extension ImageError: CustomStringConvertible {
         switch self {
         case .checksumUnavailable(let reason):
             "The image's checksum could not be obtained: \(reason)"
+        case .signatureInvalid(let reason):
+            "The image's checksums cannot be trusted: \(reason)"
         case .downloadFailed(let reason):
             "The image could not be downloaded: \(reason)"
         case .digestMismatch(let expected, let actual):

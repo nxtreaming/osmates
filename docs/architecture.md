@@ -101,7 +101,7 @@ Source dependencies point inward only.
 
 | Module | Layer | Imports | Contains |
 |---|---|---|---|
-| `OSMatesDomain` | domain | Foundation | `VirtualMachineID`, `VirtualMachineSpec`, `BootMethod`, `UEFIBoot`, `DiskSpec`, `NetworkSpec`, `NetworkAttachment`, `IPv4Address`, `MACAddress`, `VirtualMachineState`, `VirtualMachineStatus`, `DisplaySpec`, `Screenshot`, `InputAction`, `Keystroke`, `USKeyboardLayout`, `MachineConfiguration`, `MachineBundle`, `MachineRequest`, `GuestImage` (with the catalog), `FileDigest`, `CloudInitSeed`, and their validation |
+| `OSMatesDomain` | domain | Foundation | `VirtualMachineID`, `VirtualMachineSpec`, `BootMethod`, `UEFIBoot`, `DiskSpec`, `NetworkSpec`, `NetworkAttachment`, `IPv4Address`, `MACAddress`, `VirtualMachineState`, `VirtualMachineStatus`, `DisplaySpec`, `Screenshot`, `InputAction`, `Keystroke`, `USKeyboardLayout`, `MachineConfiguration`, `MachineBundle`, `MachineRequest`, `GuestImage` (with the catalog), `VendorKey`, `FileDigest`, `CloudInitSeed`, and their validation |
 | `OSMatesApplication` | application | Domain | the use cases, the ports they own, `ServiceError` |
 | `OSMatesContracts` | published language | Application, Domain | `DaemonRequest`, `DaemonReply`, `DaemonContract` (version, Mach service name) |
 | `OSMatesXPC` | adapter | Application, Contracts, Domain, XPC | `DaemonConnection`, `DaemonListener`, the message envelope, `XPCVirtualMachineService`, `XPCWorkerCoordinator`, `XPCMachineControl` |
@@ -109,7 +109,7 @@ Source dependencies point inward only.
 | `OSMatesVirtualization` | adapter | Application, Domain, Virtualization, AppKit, ScreenCaptureKit | `VirtualizationEngine`, `VirtualizationMachine`, the configuration builder, `InputSynthesizer`, `DisplayCapture` |
 | `OSMatesPlatform` | adapter | Application, Domain, AppKit, ServiceManagement, SystemConfiguration | `WorkspaceWorkerLauncher`, `LaunchAgentRegistration`, `SystemResolvers` |
 | `OSMatesStorage` | adapter | Application, Domain | `FileMachineStore`: machine bundles, root disks cloned with APFS, the cloud-init seed written with `hdiutil` ([ADR-0014](adr/0014-machine-bundles.md)) |
-| `OSMatesImages` | adapter | Application, Domain, CryptoKit, Compression | `ImageCache`: downloading and verifying vendor images, and unpacking them into sparse RAW disks ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md)) |
+| `OSMatesImages` | adapter | Application, Domain, CryptoKit, Compression, Security | `ImageCache`: downloading vendor images, verifying their checksums and the vendors' OpenPGP signatures, and unpacking tar.xz and qcow2 into sparse RAW disks ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md)) |
 | `OSMatesMCP` | adapter | Application, Domain, ImageIO | `MCPServer` (both MCP eras), `VirtualMachineToolbox`, `StdioTransport` ([ADR-0012](adr/0012-mcp-server.md)) |
 | `OSMatesTesting` | test support | Application, Domain | one fake per port |
 

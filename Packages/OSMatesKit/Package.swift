@@ -43,7 +43,9 @@ let package = Package(
         .testTarget(
             name: "OSMatesMCPTests", dependencies: ["OSMatesMCP", "OSMatesApplication", "OSMatesTesting"]),
         .testTarget(name: "OSMatesStorageTests", dependencies: ["OSMatesStorage", "OSMatesDomain"]),
-        .testTarget(name: "OSMatesImagesTests", dependencies: ["OSMatesImages", "OSMatesDomain"]),
+        .testTarget(
+            name: "OSMatesImagesTests", dependencies: ["OSMatesImages", "OSMatesDomain"],
+            resources: [.copy("Fixtures")]),
         // End-to-end tests against a signed build and real virtual machines. They are skipped unless
         // OSMATES_APP points at a built OSMates.app; run them with `make integration`.
         .testTarget(name: "OSMatesIntegrationTests", dependencies: ["OSMatesDomain"]),

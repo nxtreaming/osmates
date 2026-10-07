@@ -4,30 +4,58 @@ import Testing
 
 @testable import OSMatesImages
 
-/// Unpacks a real vendor archive, when one is provided: set OSMATES_VENDOR_IMAGES to a folder that holds
-/// `debian-13-genericcloud-arm64.tar.xz`, Debian's `SHA512SUMS`, and `disk.raw` as `tar` extracts it.
+/// Unpacks real vendor images when they are provided, and compares the disks with a reference. Set
+/// OSMATES_VENDOR_IMAGES to a folder with any of:
+///
+/// - `debian-13-genericcloud-arm64.tar.xz`, Debian's `SHA512SUMS`, and `debian.raw` as `tar` extracts it;
+/// - `ubuntu-26.04-server-cloudimg-arm64.img`, Ubuntu's `SHA256SUMS` and `SHA256SUMS.gpg`, and `ubuntu.raw` as
+///   `qemu-img convert -O raw` writes it.
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["OSMATES_VENDOR_IMAGES"] != nil))
 struct VendorImageTests {
+    let vendor = URL(
+        filePath: ProcessInfo.processInfo.environment["OSMATES_VENDOR_IMAGES"] ?? "/", directoryHint: .isDirectory)
+
+    func has(_ name: String) -> Bool {
+        FileManager.default.fileExists(atPath: vendor.appending(path: name).path)
+    }
+
     @Test func unpacksDebiansGNUSparseArchiveToTheSameDisk() async throws {
-        let vendor = URL(
-            filePath: ProcessInfo.processInfo.environment["OSMATES_VENDOR_IMAGES"]!, directoryHint: .isDirectory)
+        try await expectUnpacked(
+            GuestImage(
+                id: "debian-13", title: "Debian 13",
+                url: vendor.appending(path: "debian-13-genericcloud-arm64.tar.xz"),
+                checksums: vendor.appending(path: "SHA512SUMS"), digestAlgorithm: .sha512,
+                format: .tarXZ(member: "disk.raw")),
+            matches: "debian.raw")
+    }
+
+    @Test func unpacksUbuntusQCOW2ToTheSameDiskAsQEMU() async throws {
+        try await expectUnpacked(
+            GuestImage(
+                id: "ubuntu-26.04", title: "Ubuntu 26.04",
+                url: vendor.appending(path: "ubuntu-26.04-server-cloudimg-arm64.img"),
+                checksums: vendor.appending(path: "SHA256SUMS"), digestAlgorithm: .sha256, format: .qcow2,
+                signature: .detached(vendor.appending(path: "SHA256SUMS.gpg")), signingKeys: [.ubuntuCloudImages]),
+            matches: "ubuntu.raw")
+    }
+
+    func expectUnpacked(_ image: GuestImage, matches reference: String) async throws {
+        guard has(image.fileName), has(reference) else { return }
         let cache = ImageCache(
             directory: FileManager.default.temporaryDirectory.appending(
                 path: "osmates-vendor-\(UUID().uuidString)", directoryHint: .isDirectory))
-        let image = GuestImage(
-            id: "debian-13", title: "Debian 13",
-            url: vendor.appending(path: "debian-13-genericcloud-arm64.tar.xz"),
-            checksums: vendor.appending(path: "SHA512SUMS"), digestAlgorithm: .sha512,
-            format: .tarXZ(member: "disk.raw"))
+        defer { try? FileManager.default.removeItem(at: cache.directory) }
 
         let started = ContinuousClock.now
         let base = try await cache.baseImage(of: image)
-        print("unpacked in \(ContinuousClock.now - started)")
+        let elapsed = ContinuousClock.now - started
 
-        let reference = vendor.appending(path: "disk.raw").resolvingSymlinksInPath()
-        #expect(try size(of: base.url) == size(of: reference))
-        #expect(try sameContents(base.url, reference))
-        print("cache entry \(base.url.path)")
+        let expected = vendor.appending(path: reference).resolvingSymlinksInPath()
+        #expect(try size(of: base.url) == size(of: expected))
+        #expect(try sameContents(base.url, expected))
+        var info = stat()
+        stat(base.url.path, &info)
+        print("\(image.id): unpacked in \(elapsed), \(Int(info.st_blocks) * 512 >> 20) MiB on disk")
     }
 
     func size(of url: URL) throws -> UInt64 {

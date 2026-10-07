@@ -67,28 +67,52 @@ public actor ImageCache: ImageProvider {
 
     /// The digest the vendor publishes for the image, from its checksum file.
     private func publishedDigest(of image: GuestImage) async throws -> FileDigest {
-        guard ["https", "file"].contains(image.checksums.scheme), ["https", "file"].contains(image.url.scheme) else {
-            throw ImageError.checksumUnavailable("images and checksums must come over HTTPS")
+        let sources = [image.url, image.checksums] + (image.signature.flatMap(\.url).map { [$0] } ?? [])
+        guard sources.allSatisfy({ ["https", "file"].contains($0.scheme) }) else {
+            throw ImageError.checksumUnavailable("images, checksums and signatures must come over HTTPS")
         }
-        let data: Data
+        let checksums = try await Self.small(image.checksums)
+        let signature = try await image.signature.flatMap(\.url).asyncMap(Self.small)
+        let text = try Self.verifiedChecksums(checksums, of: image, detachedSignature: signature)
+        guard let digest = FileDigest.find(image.fileName, in: text, algorithm: image.digestAlgorithm) else {
+            throw ImageError.checksumUnavailable("\(image.checksums.absoluteString) does not list \(image.fileName)")
+        }
+        return digest
+    }
+
+    /// The checksum file's text, once its signature, if the vendor signs it, is verified against the pinned keys.
+    static func verifiedChecksums(_ data: Data, of image: GuestImage, detachedSignature: Data?) throws -> String {
+        guard let signature = image.signature else { return String(decoding: data, as: UTF8.self) }
         do {
-            let (body, response) = try await URLSession.shared.data(from: image.checksums)
-            if let http = response as? HTTPURLResponse, http.statusCode != 200 {
-                throw ImageError.checksumUnavailable("HTTP \(http.statusCode) from \(image.checksums.absoluteString)")
+            let keys = try image.signingKeys.flatMap { pinned in
+                try OpenPGP.publicKeys(Data(pinned.armored.utf8)).filter { $0.fingerprint == pinned.fingerprint }
             }
-            data = body
+            switch signature {
+            case .detached:
+                guard let detachedSignature else { throw OpenPGPError.malformed("a missing signature") }
+                try OpenPGP.verify(detached: detachedSignature, of: data, keys: keys)
+                return String(decoding: data, as: UTF8.self)
+            case .cleartext:
+                return try OpenPGP.verify(cleartext: String(decoding: data, as: UTF8.self), keys: keys)
+            }
+        } catch let error as OpenPGPError {
+            throw ImageError.signatureInvalid(error.description)
+        }
+    }
+
+    /// A small file, such as a checksum list or a signature.
+    private static func small(_ url: URL) async throws -> Data {
+        do {
+            let (body, response) = try await URLSession.shared.data(from: url)
+            if let http = response as? HTTPURLResponse, http.statusCode != 200 {
+                throw ImageError.checksumUnavailable("HTTP \(http.statusCode) from \(url.absoluteString)")
+            }
+            return body
         } catch let error as ImageError {
             throw error
         } catch {
             throw ImageError.checksumUnavailable(error.localizedDescription)
         }
-        guard
-            let digest = FileDigest.find(
-                image.fileName, in: String(decoding: data, as: UTF8.self), algorithm: image.digestAlgorithm)
-        else {
-            throw ImageError.checksumUnavailable("\(image.checksums.absoluteString) does not list \(image.fileName)")
-        }
-        return digest
     }
 
     private func fetch(_ url: URL, to file: URL, algorithm: DigestAlgorithm) async throws -> FileDigest {
@@ -148,11 +172,27 @@ public actor ImageCache: ImageProvider {
                 }
             }
             throw ImageError.memberMissing(member)
+        case .qcow2:
+            try QCOW2Reader(input).read(into: output)
         }
     }
 
     private static let diskName = "disk.img"
     private static let recordName = "image.json"
+}
+
+extension ChecksumSignature {
+    /// Where a detached signature is published.
+    var url: URL? {
+        if case .detached(let url) = self { url } else { nil }
+    }
+}
+
+extension Optional {
+    fileprivate func asyncMap<Mapped>(_ transform: (Wrapped) async throws -> Mapped) async rethrows -> Mapped? {
+        guard let value = self else { return nil }
+        return try await transform(value)
+    }
 }
 
 /// What a cache entry holds, kept next to its disk image.

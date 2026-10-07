@@ -2,8 +2,8 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-/// Machines in the library, made from a vendor cloud image (ADR-0014, ADR-0015): the CLI creates a Debian 13
-/// machine, which boots with UEFI, runs cloud-init from its seed and reports that it is ready on every boot. The
+/// Machines in the library, made from a vendor cloud image (ADR-0014, ADR-0015): the CLI creates a machine from
+/// each image in the catalog, which boots with UEFI, runs cloud-init from its seed and reports that it is ready on every boot. The
 /// first run downloads the image into the image cache.
 extension IntegrationTests {
     @Suite struct CloudImages {
@@ -11,17 +11,21 @@ extension IntegrationTests {
         static let library = URL.applicationSupportDirectory.appending(
             path: "OSMates/Machines", directoryHint: .isDirectory)
 
-        @Test(.timeLimit(.minutes(30)))
-        func createsBootsAndDeletesADebianMachine() async throws {
+        /// Every image in the catalog. The first run downloads each one, about 1.7 GB in all.
+        @Test(.timeLimit(.minutes(60)), arguments: GuestImage.catalog.map(\.id))
+        func createsBootsAndDeletesAMachine(from image: String) async throws {
             let environment = try #require(environment)
-            let name = "it-debian-\(UUID().uuidString.prefix(8).lowercased())"
+            let name = "it-\(image.prefix { $0 != "-" })-\(UUID().uuidString.prefix(8).lowercased())"
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             let machine = try decoder.decode(
                 MachineConfiguration.self,
                 from: Data(
-                    environment.run(environment.cli, "vm", "create", name, "--memory", "2G", "--disk", "8G", "--json")
-                        .utf8))
+                    environment.run(
+                        environment.cli, "vm", "create", name, "--image", image, "--memory", "2G", "--disk", "8G",
+                        "--json"
+                    )
+                    .utf8))
             let bundle = MachineBundle(library: Self.library, id: machine.id)
             let spec = machine.spec(in: bundle)
             defer {
@@ -29,7 +33,7 @@ extension IntegrationTests {
                 _ = try? environment.run(environment.cli, "vm", "delete", name)
             }
 
-            #expect(machine.name == name && machine.source?.image == "debian-13")
+            #expect(machine.name == name && machine.source?.image == image)
             for file in [bundle.configuration, bundle.rootDisk, bundle.seed] {
                 #expect(FileManager.default.fileExists(atPath: file.path), "missing \(file.lastPathComponent)")
             }
