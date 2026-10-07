@@ -83,6 +83,29 @@ extension VirtualMachineCommand {
         }
     }
 
+    struct Info: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Show what a machine's guest agent reports: its host name, system and addresses.")
+
+        @Argument(help: "The machine's identifier or name.")
+        var machine: String
+
+        @OptionGroup var output: OutputOptions
+
+        func run() async throws {
+            let service = makeService()
+            let info = try await service.guestInfo(of: try await runningMachine(machine, in: service).id)
+            if output.json {
+                try output.printJSON(info)
+                return
+            }
+            print("\(info.hostname): \(info.operatingSystem), kernel \(info.kernel)")
+            for address in info.addresses {
+                print("\(address.address)  \(address.interface)")
+            }
+        }
+    }
+
     struct Copy: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Copy a file into or out of a machine's guest.",

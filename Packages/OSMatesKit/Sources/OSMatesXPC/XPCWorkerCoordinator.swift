@@ -63,6 +63,8 @@ public final class XPCWorkerCoordinator: WorkerCoordinator {
                 case .writeFile(let chunk):
                     try await control.writeFile(chunk)
                     return .done
+                case .guestInfo:
+                    return .guestInfo(try await control.guestInfo())
                 }
             } catch let error as ServiceError {
                 return .failure(error)

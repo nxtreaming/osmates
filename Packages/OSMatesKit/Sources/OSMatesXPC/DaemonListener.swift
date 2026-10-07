@@ -97,6 +97,8 @@ private struct Router: Sendable {
             case .writeFile(let chunk, let id):
                 try await service.writeFile(chunk, in: id)
                 return (.done, nil)
+            case .guestInfo(let id):
+                return (.guestInfo(try await service.guestInfo(of: id)), nil)
             case .listImages:
                 return (.images(try await service.images()), nil)
             case .createMachine(let request):

@@ -186,6 +186,10 @@ extension VirtualMachineRunner: MachineControl {
         try await withGuestAgent { try await $0.write(chunk) }
     }
 
+    public func guestInfo() async throws -> GuestInfo {
+        try await withGuestAgent { try await $0.info() }
+    }
+
     // ServiceError is the only error type that crosses processes.
     private func withRunningMachine<Result: Sendable>(
         _ body: (any RunningMachine) async throws -> Result

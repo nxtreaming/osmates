@@ -4,6 +4,7 @@
 mod clock;
 mod exec;
 mod files;
+mod info;
 mod protocol;
 mod server;
 mod users;

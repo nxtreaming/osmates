@@ -9,4 +9,5 @@ public protocol MachineControl: Sendable {
     func run(_ command: GuestCommand) async throws -> GuestCommandResult
     func readFile(_ path: String, offset: UInt64, length: Int) async throws -> GuestFileChunk
     func writeFile(_ chunk: GuestFileWrite) async throws
+    func guestInfo() async throws -> GuestInfo
 }

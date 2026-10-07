@@ -20,6 +20,7 @@ public enum DaemonRequest: Codable, Sendable {
     case run(GuestCommand, machine: VirtualMachineID)
     case readFile(path: String, offset: UInt64, length: Int, machine: VirtualMachineID)
     case writeFile(GuestFileWrite, machine: VirtualMachineID)
+    case guestInfo(VirtualMachineID)
     case listImages
     case createMachine(MachineRequest)
     case startMachine(named: String)
@@ -41,6 +42,7 @@ public enum DaemonReply: Codable, Sendable {
     case screenshot(Screenshot)
     case commandResult(GuestCommandResult)
     case fileChunk(GuestFileChunk)
+    case guestInfo(GuestInfo)
     case images([GuestImage])
     case machine(MachineConfiguration)
     case snapshot(SnapshotRecord)
@@ -60,12 +62,14 @@ public enum WorkerRequest: Codable, Sendable {
     case run(GuestCommand)
     case readFile(path: String, offset: UInt64, length: Int)
     case writeFile(GuestFileWrite)
+    case guestInfo
 }
 
 public enum WorkerReply: Codable, Sendable {
     case screenshot(Screenshot)
     case commandResult(GuestCommandResult)
     case fileChunk(GuestFileChunk)
+    case guestInfo(GuestInfo)
     case done
     case failure(ServiceError)
     case rejected(String)

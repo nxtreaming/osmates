@@ -8,11 +8,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::protocol::{self, Request, RpcError};
-use crate::{clock, exec, files};
+use crate::{clock, exec, files, info};
 
 pub const MAX_IN_FLIGHT: usize = 16;
 
-const METHODS: [&str; 4] = ["exec", "file/read", "file/write", "clock/set"];
+const METHODS: [&str; 5] = ["exec", "file/read", "file/write", "clock/set", "guest/info"];
 
 #[derive(Debug, Deserialize)]
 struct HelloParams {
@@ -121,6 +121,7 @@ fn dispatch(method: &str, params: Value) -> Result<Value, RpcError> {
         )?)?)?),
         "file/write" => files::write(serde_json::from_value(params)?).map(|()| json!({})),
         "clock/set" => clock::set(serde_json::from_value(params)?).map(|()| json!({})),
+        "guest/info" => Ok(serde_json::to_value(info::read()?)?),
         _ => Err(RpcError::new(
             RpcError::METHOD_NOT_FOUND,
             format!("there is no method \"{method}\""),

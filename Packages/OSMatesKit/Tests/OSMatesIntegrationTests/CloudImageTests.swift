@@ -38,13 +38,14 @@ extension IntegrationTests {
             #expect(try environment.status(of: spec)?.state == .stopped)
 
             for boot in 1...2 {
-                try environment.run(environment.cli, "vm", "start", name)
-                let ready = try await environment.waitForConsole(
-                    spec, containing: CloudInitSeed.readyMarker, timeout: .seconds(120))
-                #expect(ready?.contains("192.168.") == true, "boot \(boot) did not report ready with an address")
+                try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
+                let info = try JSONDecoder().decode(
+                    GuestInfo.self, from: Data(environment.run(environment.cli, "vm", "info", name, "--json").utf8))
+                let address = info.addresses.map(\.address).first { $0.hasPrefix("192.168.") }
+                #expect(address != nil, "boot \(boot) has no address: \(info)")
                 #expect(try environment.guestOutput(name, "systemctl", "is-active", "osmates-agent") == "active")
-                if boot == 1, let address = ready?.split(separator: " ").dropFirst().first {
-                    #expect(try environment.ssh(String(address), user: "osmates", key: key, "id -un") == "osmates")
+                if boot == 1, let address {
+                    #expect(try environment.ssh(address, user: "osmates", key: key, "id -un") == "osmates")
                 }
                 try environment.run(environment.cli, "vm", "stop", name)
                 #expect(

@@ -9,4 +9,5 @@ public protocol GuestAgent: Sendable {
     func read(_ path: String, offset: UInt64, length: Int) async throws -> GuestFileChunk
     func write(_ chunk: GuestFileWrite) async throws
     func setClock(to date: Date) async throws
+    func info() async throws -> GuestInfo
 }

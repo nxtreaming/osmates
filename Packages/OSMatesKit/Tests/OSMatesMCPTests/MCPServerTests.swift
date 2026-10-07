@@ -332,6 +332,23 @@ struct Harness {
         #expect(control.guest.commands.first?.timeout == .seconds(5))
     }
 
+    @Test func startsAMachineAndWaitsForItsAgent() async throws {
+        let machine = try await supervisor.createMachine(
+            MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+
+        let call = Task { try await harness.callTool("vm_start", ["name": "dev", "wait_for": "agent"]) }
+        try await Task.sleep(for: .milliseconds(300))
+        _ = try await supervisor.checkIn(machine.id, worker: 7, control: control)
+        try await supervisor.report(.running, detail: nil, for: machine.id)
+        let result = try await call.value
+
+        #expect(result["isError"] == nil)
+        #expect(result["structuredContent"]?["guest"]?["addresses"]?.arrayValue?.first?["address"] == "192.168.64.2")
+        #expect(
+            result["content"]?.arrayValue?.first?["text"]
+                == "dev is running. Its agent answers: Fake Linux, 192.168.64.2.")
+    }
+
     @Test func writesGuestFiles() async throws {
         try await startMachine()
 

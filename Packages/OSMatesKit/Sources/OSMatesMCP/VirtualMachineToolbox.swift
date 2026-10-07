@@ -48,8 +48,8 @@ public struct VirtualMachineToolbox: MCPToolbox {
                 title: "Create a virtual machine",
                 description: """
                     Creates a Linux virtual machine from an image, such as debian-13, without starting it. The \
-                    first machine made from an image downloads the image, which can take minutes. The guest \
-                    reports that it is ready on its console once cloud-init has finished.
+                    first machine made from an image downloads the image, which can take minutes. Start it with \
+                    vm_start and wait_for agent to know when vm_exec can be used.
                     """,
                 inputSchema: [
                     "type": "object",
@@ -76,7 +76,8 @@ public struct VirtualMachineToolbox: MCPToolbox {
                 name: "vm_start",
                 title: "Start a virtual machine",
                 description: """
-                    Starts a machine by name, or from a spec file, and waits until it is running.
+                    Starts a machine by name, or from a spec file, and waits until it is running. With wait_for \
+                    agent it also waits for the guest agent, which vm_exec uses, and returns the guest's addresses.
                     """,
                 inputSchema: [
                     "type": "object",
@@ -88,6 +89,9 @@ public struct VirtualMachineToolbox: MCPToolbox {
                         "wait_seconds": [
                             "type": "integer", "minimum": 0, "maximum": 120,
                             "description": "How long to wait for the machine to run; default 30.",
+                        ],
+                        "wait_for": [
+                            "type": "string", "enum": ["running", "agent"], "description": "Default running.",
                         ],
                     ],
                     "additionalProperties": false,
@@ -378,11 +382,21 @@ public struct VirtualMachineToolbox: MCPToolbox {
             status = try await service.virtualMachines().first { $0.id == id } ?? status
         }
         let detail = status.detail.map { ": \($0)" } ?? ""
+        var text = "\(status.name) is \(status.state.rawValue)\(detail)."
+        var structured = try JSONValue(encoding: status)
+        if status.state == .running, arguments["wait_for"]?.stringValue == "agent" {
+            let info = try await service.readyGuest(id)
+            text +=
+                " Its agent answers: \(info.operatingSystem), "
+                + (info.addresses.isEmpty
+                    ? "no addresses." : info.addresses.map(\.address).joined(separator: ", ") + ".")
+            if case .object(var members) = structured {
+                members["guest"] = try JSONValue(encoding: info)
+                structured = .object(members)
+            }
+        }
         return MCPToolResult(
-            content: [.text("\(status.name) is \(status.state.rawValue)\(detail).")],
-            structuredContent: try JSONValue(encoding: status),
-            isError: status.state == .failed
-        )
+            content: [.text(text)], structuredContent: structured, isError: status.state == .failed)
     }
 
     private func createSnapshot(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {

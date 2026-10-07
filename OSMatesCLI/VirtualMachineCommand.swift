@@ -13,21 +13,29 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         subcommands: [
             Create.self, Start.self, List.self, Stop.self, Delete.self, Images.self,
             Screenshot.self, TypeText.self, Key.self, Move.self, Click.self, Drag.self, Scroll.self,
-            Exec.self, Copy.self,
+            Exec.self, Copy.self, Info.self,
         ]
     )
 
     struct Start: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Start a machine by name, or from a spec file.")
+            abstract: "Start a machine by name, or from a spec file.",
+            discussion: "--wait agent also waits for the guest agent, and prints the guest's addresses.")
+
+        enum Readiness: String, ExpressibleByArgument, CaseIterable {
+            case none, running, agent
+        }
 
         @Argument(
             help: "A machine's name or identifier, or the path of a VirtualMachineSpec JSON file.",
             completion: .file(extensions: ["json"]))
         var machine: String
 
-        @Option(help: "Seconds to wait for the machine to leave the starting state; 0 returns at once.")
-        var wait: Int = 30
+        @Option(help: "What to wait for: none, running or agent.")
+        var wait = Readiness.running
+
+        @Option(help: "Seconds to wait for the machine to leave the starting state.")
+        var timeout = 30
 
         func run() async throws {
             let service = makeService()
@@ -40,19 +48,23 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 started = try await service.startMachine(named: machine)
             }
             print("Starting \(started.name) (\(started.id)).")
-            guard wait > 0 else { return }
+            guard wait != .none else { return }
 
-            let deadline = ContinuousClock.now + .seconds(wait)
+            let deadline = ContinuousClock.now + .seconds(timeout)
             while ContinuousClock.now < deadline {
                 let status = try await service.virtualMachines().first { $0.id == started.id }
                 if let status, status.state != .starting {
                     print("\(status.name) is \(status.state.rawValue)\(status.detail.map { ": \($0)" } ?? "").")
                     if status.state != .running { throw ExitCode.failure }
+                    if wait == .agent {
+                        let info = try await service.readyGuest(started.id)
+                        print("Its agent answers: \(info.operatingSystem), \(addresses(of: info)).")
+                    }
                     return
                 }
                 try await Task.sleep(for: .milliseconds(250))
             }
-            throw ValidationError("\(started.name) did not leave the starting state within \(wait) seconds.")
+            throw ValidationError("\(started.name) did not leave the starting state within \(timeout) seconds.")
         }
     }
 
@@ -87,6 +99,10 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             print("Asked \(match.name) to shut down.")
         }
     }
+}
+
+func addresses(of info: GuestInfo) -> String {
+    info.addresses.isEmpty ? "no addresses" : info.addresses.map(\.address).joined(separator: ", ")
 }
 
 func runningMachine(_ text: String, in service: any VirtualMachineService) async throws -> VirtualMachineStatus {

@@ -47,6 +47,13 @@ struct XPCMachineControl: MachineControl {
         }
     }
 
+    func guestInfo() async throws -> GuestInfo {
+        guard case .guestInfo(let info) = try await send(.guestInfo) else {
+            throw ServiceError.controlFailed("The worker sent an unexpected reply to a guest information request.")
+        }
+        return info
+    }
+
     private func send(_ request: WorkerRequest) async throws -> WorkerReply {
         let reply: WorkerReply
         do {

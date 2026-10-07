@@ -114,6 +114,10 @@ public final class GuestAgentClient: GuestAgent {
         let _: Empty = try await call("clock/set", params)
     }
 
+    public func info() async throws -> GuestInfo {
+        try await call("guest/info", Empty())
+    }
+
     // MARK: - Requests
 
     private func call<Params: Encodable, Value: Decodable>(
@@ -297,7 +301,7 @@ private struct RPCError: Decodable {
     let message: String
 }
 
-private struct Empty: Decodable {}
+private struct Empty: Codable {}
 
 private struct HelloParams: Encodable {
     let version: Int

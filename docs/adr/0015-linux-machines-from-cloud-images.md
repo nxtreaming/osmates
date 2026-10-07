@@ -68,12 +68,11 @@ Probe P1 and the integration test established:
    - `network-config` (version 2): DHCP on the machine's device, matched by MAC address, plus extra name servers.
 
    Every string is a double-quoted YAML scalar, so no value can change a document's structure.
-8. **Readiness.** cloud-init's final stage runs `/var/lib/cloud/scripts/per-boot/osmates-ready` on every boot. The
-   script writes `OSMATES-READY` and the guest's addresses to `/dev/hvc0`. This does not depend on where the
-   distribution sends its kernel console. A systemd unit was tried first, and it failed: ordered after
+8. **Readiness.** Superseded by [ADR-0016](0016-guest-agent.md): a machine is ready when its guest agent answers.
+   Before the agent, cloud-init's final stage ran a per-boot script that wrote `OSMATES-READY` and the guest's
+   addresses to `/dev/hvc0`. A systemd unit was tried for it first, and it failed: ordered after
    `cloud-final.service` and wanted by `multi-user.target`, it forms an ordering cycle, because cloud-final runs
-   after `multi-user.target`, and systemd drops the unit on every boot after the first. The guest agent's
-   installer runs before it ([ADR-0016](0016-guest-agent.md)).
+   after `multi-user.target`, and systemd drops the unit on every boot after the first.
 9. **DNS.** The seed adds the host's own name servers to the guest's DNS, besides the one DHCP offers. The daemon
    reads them from the system configuration store (`State:/Network/Global/DNS`) and leaves out loopback and
    link-local addresses. Guests then resolve names on hosts where the gateway's proxy does not answer.
@@ -82,7 +81,7 @@ Probe P1 and the integration test established:
 
 - `osmates vm create`, `vm images` and `vm delete`, `vm start <name>`, and the MCP tool `vm_create` create and run
   machines. The first machine from an image downloads 207 MiB. After that, creating a machine takes moments, and
-  it is ready about 6 seconds after it starts.
+  its agent answers about 4 to 8 seconds after it starts.
 - The extra name servers are the ones the host had when the machine was created. If the host moves to another
   network and the gateway's proxy does not answer, the guest loses DNS. A DNS forwarder in the guest agent, over
   vsock, will remove the dependency on both.

@@ -36,6 +36,8 @@ noted that Linux lets only root listen on vsock ports below 1024.
    - `file/read` and `file/write`: one chunk of at most 512 KiB, at an offset. A file's first chunk creates or
      empties it and sets its mode and owner.
    - `clock/set`: sets `CLOCK_REALTIME`.
+   - `guest/info`: the host name, the system's name, the kernel release, and the addresses of every interface
+     but loopback, without IPv6 link-local ones.
 
    Errors are JSON-RPC errors; an operating system error carries its `errno`.
 4. **Host.** `OSMatesGuestAgent.GuestAgentClient` implements the `GuestAgent` port over a connection the
@@ -44,15 +46,18 @@ noted that Linux lets only root listen on vsock ports below 1024.
    request has a deadline, and the socket raises no `SIGPIPE`. The worker keeps one connection, opens it on the
    first request, retries for up to a minute while the guest boots, and opens another when it closes. After a
    restore from memory it sets the guest's clock.
-5. **Surface.** `VirtualMachineService` gains `run`, `readFile` and `writeFile`, which wait while a machine starts.
-   `osmates vm exec` and `osmates vm copy`, and the MCP tools `vm_exec`, `vm_read_file` and `vm_write_file`,
-   use them; whole files move chunk by chunk.
-6. **Installation.** The app carries the agent as `Contents/Resources/osmates-agent-linux-arm64`, built by a
+5. **Surface.** `VirtualMachineService` gains `run`, `readFile`, `writeFile` and `guestInfo`, which wait while a
+   machine starts. `osmates vm exec`, `vm copy` and `vm info`, and the MCP tools `vm_exec`, `vm_read_file` and
+   `vm_write_file`, use them; whole files move chunk by chunk.
+6. **Readiness.** A machine is ready when its agent answers and the guest has an IPv4 address; on later boots
+   the agent starts before DHCP has answered. `osmates vm start --wait agent` and `vm_start` with
+   `wait_for: agent` return then, or 30 seconds after the agent answers, with the guest's addresses. This replaces the line the seed's readiness script
+   wrote to the console (ADR-0015).
+7. **Installation.** The app carries the agent as `Contents/Resources/osmates-agent-linux-arm64`, built by a
    build phase of the app target. The library copies it onto every new machine's seed volume. A per-boot script
    from the seed installs it as `/usr/local/bin/osmates-agent`, or replaces it when the volume carries a
    different build, and starts the systemd unit `osmates-agent.service`, which starts it early on later boots.
-   The script runs before the readiness script, so a machine that reports ready has its agent running.
-7. **Updates.** `config.json` keeps the account cloud-init creates. Before each boot, but not before a restore
+8. **Updates.** `config.json` keeps the account cloud-init creates. Before each boot, but not before a restore
    from memory, the daemon writes the seed again with the same instance, so cloud-init does not set the machine
    up again and the per-boot script installs the app's current agent.
 

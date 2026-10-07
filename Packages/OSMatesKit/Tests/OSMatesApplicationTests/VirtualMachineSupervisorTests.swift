@@ -302,6 +302,7 @@ import Testing
         let chunk = try await supervisor.readFile("/home/dat/a", offset: 1, length: 1, in: spec.id)
 
         #expect(control.guest.commands == [GuestCommand(["id", "-u"], user: "dat")])
+        #expect(try await supervisor.guestInfo(of: spec.id) == FakeGuestAgent.info)
         #expect(chunk == GuestFileChunk(data: Data("b".utf8), isEnd: false))
     }
 

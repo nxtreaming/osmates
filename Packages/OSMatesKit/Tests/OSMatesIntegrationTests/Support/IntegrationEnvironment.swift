@@ -52,7 +52,7 @@ extension IntegrationEnvironment {
     }
 
     func start(_ machine: (url: URL, spec: VirtualMachineSpec)) throws {
-        try run(cli, "vm", "start", machine.url.path, "--wait", "30")
+        try run(cli, "vm", "start", machine.url.path)
     }
 
     func virtualMachines() throws -> [VirtualMachineStatus] {
@@ -157,7 +157,7 @@ extension IntegrationEnvironment {
 
     // Another build with the same bundle identifier, such as Xcode's in DerivedData, can own the LaunchAgent.
     func ensureDaemonRunsFromApp() throws {
-        if try daemonExecutable()?.hasPrefix(app.path) == true { return }
+        if try daemonExecutable()?.hasPrefix(app.path) == true, try !daemonPredatesBuild() { return }
         try run(
             URL(
                 filePath: "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/"
@@ -168,6 +168,16 @@ extension IntegrationEnvironment {
         guard executable.hasPrefix(app.path) else {
             throw CommandFailure(command: "osmatesd", output: "runs from \(executable), not from \(app.path)")
         }
+    }
+
+    // A daemon that was already running keeps the code it started with after the app is built again.
+    func daemonPredatesBuild() throws -> Bool {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(try daemonProcessIdentifier(), PROC_PIDTBSDINFO, 0, &info, size) == size else { return true }
+        let executable = app.appending(path: "Contents/Helpers/osmatesd")
+        let built = try FileManager.default.attributesOfItem(atPath: executable.path)[.modificationDate] as? Date
+        return Date(timeIntervalSince1970: TimeInterval(info.pbi_start_tvsec)) < built ?? .distantFuture
     }
 
     func daemonExecutable() throws -> String? {

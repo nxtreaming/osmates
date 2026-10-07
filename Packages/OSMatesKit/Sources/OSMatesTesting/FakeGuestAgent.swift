@@ -80,6 +80,15 @@ public final class FakeGuestAgent: GuestAgent {
         }
     }
 
+    public static let info = GuestInfo(
+        hostname: "fake", operatingSystem: "Fake Linux", kernel: "6.12",
+        addresses: [GuestAddress(interface: "enp0s1", address: "192.168.64.2")])
+
+    public func info() async throws -> GuestInfo {
+        try checkConnected()
+        return Self.info
+    }
+
     public func setClock(to date: Date) async throws {
         try checkConnected()
         state.withLock { $0.clockSettings.append(date) }

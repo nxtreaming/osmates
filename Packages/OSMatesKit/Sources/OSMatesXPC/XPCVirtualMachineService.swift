@@ -65,6 +65,13 @@ public struct XPCVirtualMachineService: VirtualMachineService {
         }
     }
 
+    public func guestInfo(of id: VirtualMachineID) async throws -> GuestInfo {
+        guard case .guestInfo(let info) = try await connection.send(.guestInfo(id)).reply else {
+            throw XPCTransportError.unexpectedReply("guestInfo")
+        }
+        return info
+    }
+
     public func images() async throws -> [GuestImage] {
         guard case .images(let images) = try await connection.send(.listImages).reply else {
             throw XPCTransportError.unexpectedReply("listImages")

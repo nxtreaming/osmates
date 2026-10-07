@@ -160,6 +160,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         try await startedMachine(id).writeFile(chunk)
     }
 
+    public func guestInfo(of id: VirtualMachineID) async throws -> GuestInfo {
+        try await startedMachine(id).guestInfo()
+    }
+
     private func validateGuestRequest(_ validation: () throws -> Void) throws {
         do {
             try validation()

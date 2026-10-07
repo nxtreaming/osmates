@@ -55,4 +55,8 @@ public final class FakeMachineControl: MachineControl {
     public func writeFile(_ chunk: GuestFileWrite) async throws {
         try await guest.write(chunk)
     }
+
+    public func guestInfo() async throws -> GuestInfo {
+        try await guest.info()
+    }
 }

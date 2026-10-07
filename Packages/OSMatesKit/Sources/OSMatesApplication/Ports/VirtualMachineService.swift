@@ -14,6 +14,8 @@ public protocol VirtualMachineService: Sendable {
     func readFile(_ path: String, offset: UInt64, length: Int, in id: VirtualMachineID) async throws
         -> GuestFileChunk
     func writeFile(_ chunk: GuestFileWrite, in id: VirtualMachineID) async throws
+    // Waits, like the other guest requests, until the guest agent answers.
+    func guestInfo(of id: VirtualMachineID) async throws -> GuestInfo
 
     func images() async throws -> [GuestImage]
     func createMachine(_ request: MachineRequest) async throws -> MachineConfiguration

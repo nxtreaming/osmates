@@ -39,7 +39,8 @@ OSMATES="$APP/Contents/Helpers/osmates"
 "$OSMATES" status
 "$OSMATES" vm images                                     # images machines can be made from
 "$OSMATES" vm create dev --memory 4G --disk 32G --ssh-key ~/.ssh/id_ed25519.pub
-"$OSMATES" vm start dev                                  # or a spec file: vm start <spec.json>
+"$OSMATES" vm start dev --wait agent                     # or a spec file: vm start <spec.json>
+"$OSMATES" vm info dev                                   # host name, system and addresses, from the agent
 "$OSMATES" vm list
 "$OSMATES" vm screenshot <machine> --output screen.png
 "$OSMATES" vm type <machine> "hello\n"
@@ -59,9 +60,9 @@ OSMATES="$APP/Contents/Helpers/osmates"
 `vm create` makes a Linux machine from a vendor cloud image (Debian 13, Ubuntu 26.04 or Fedora 44), configured by
 cloud-init: an account named after you, with sudo and the SSH keys you pass. The first machine from an image
 downloads it. Machines live in `~/Library/Application Support/OSMates/Machines`, and images in
-`~/Library/Caches/OSMates/Images`. A machine writes `OSMATES-READY` and its address to its `serial.log` when it has
-booted. Its guest agent, which `vm exec` and `vm copy` use, needs no network or SSH key: it answers the host over
-vsock ([ADR-0016](docs/adr/0016-guest-agent.md)).
+`~/Library/Caches/OSMates/Images`. The guest agent, which `vm exec` and `vm copy` use, needs no network or SSH
+key: it answers the host over vsock ([ADR-0016](docs/adr/0016-guest-agent.md)). `vm start --wait agent` returns
+once it answers, with the guest's addresses, and `vm info` shows them later.
 
 Agents use the same operations over MCP. Register `osmates mcp` with the agent:
 

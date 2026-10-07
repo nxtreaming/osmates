@@ -25,8 +25,6 @@ public struct CloudInitSeed: Hashable, Sendable {
         self.nameservers = nameservers
     }
 
-    public static let readyMarker = "OSMATES-READY"
-
     public var files: [String: String] {
         ["meta-data": metaData, "user-data": userData, "network-config": networkConfig]
     }
@@ -48,7 +46,6 @@ public struct CloudInitSeed: Hashable, Sendable {
         let files: [(path: String, permissions: String, content: String)] = [
             (Self.agentUnitPath, "0644", Self.agentUnit),
             (Self.agentInstallScriptPath, "0755", Self.agentInstallScript),
-            (Self.readyScriptPath, "0755", readyScript),
         ]
         let document = YAML.map([
             ("users", .list([.map(account)])),
@@ -88,10 +85,9 @@ public struct CloudInitSeed: Hashable, Sendable {
 
         """
 
-    // cloud-init runs per-boot scripts on every boot, in name order.
+    // cloud-init runs per-boot scripts on every boot, including the first.
     static let agentInstallScriptPath = "/var/lib/cloud/scripts/per-boot/osmates-agent"
 
-    // Sorts before osmates-ready, so a machine that reports ready has its agent running.
     static let agentInstallScript = """
         #!/bin/sh
         set -eu
@@ -118,18 +114,6 @@ public struct CloudInitSeed: Hashable, Sendable {
         fi
 
         """
-
-    // MARK: - Readiness
-
-    static let readyScriptPath = "/var/lib/cloud/scripts/per-boot/osmates-ready"
-
-    var readyScript: String {
-        """
-        #!/bin/sh
-        echo "\(Self.readyMarker) $(hostname -I)" > /dev/hvc0
-
-        """
-    }
 
     var networkConfig: String {
         var device: [(String, YAML)] = [
