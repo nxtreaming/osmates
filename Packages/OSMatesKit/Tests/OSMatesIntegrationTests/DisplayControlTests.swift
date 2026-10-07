@@ -100,6 +100,23 @@ extension IntegrationTests {
                 ])
         }
 
+        /// A long string sent in one action arrives whole and in order. Sent as one burst, most of it was lost.
+        @Test func longTextArrivesWholeAndInOrder() async throws {
+            let environment = try #require(environment)
+            let spec = try await startMachine(named: "s1-long-text", in: environment)
+            defer { environment.stop(spec) }
+            let text = "The quick brown fox jumps over the lazy dog, 0123456789 times! THE QUICK BROWN FOX jumps again."
+
+            let typed = try await events(from: "type", text, on: spec, in: environment)
+
+            let keyNames: [Character: String] = [" ": "SPACE", ",": "COMMA", "!": "1", ".": "DOT"]
+            let expected = text.flatMap { character in
+                let key = "KEY_" + (keyNames[character] ?? character.uppercased())
+                return character.isUppercase || character == "!" ? ["KEY_LEFTSHIFT", key] : [key]
+            }
+            #expect(typed.filter { $0.value == 1 }.map(\.code) == expected)
+        }
+
         @Test func pointerActionsLandOnTheGuestPixel() async throws {
             let environment = try #require(environment)
             let spec = try await startMachine(named: "s1-pointer", in: environment)

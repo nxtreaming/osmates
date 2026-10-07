@@ -20,9 +20,11 @@ enum DisplayCapture {
         let frame = view.convert(view.bounds, to: nil)
         configuration.sourceRect = CGRect(
             x: frame.minX, y: window.frame.height - frame.maxY, width: frame.width, height: frame.height)
-        // One image pixel per guest pixel, whatever the window's size and scale.
+        // One image pixel per guest pixel, whatever the window's size and scale. Without scalesToFit the output
+        // only scales down, so a window with fewer pixels than the guest display filled only part of the image.
         configuration.width = display.width
         configuration.height = display.height
+        configuration.scalesToFit = true
         configuration.showsCursor = false
         configuration.ignoreShadowsSingleWindow = true
         let image = try await SCScreenshotManager.captureImage(

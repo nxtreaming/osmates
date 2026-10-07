@@ -44,6 +44,7 @@ while the window is hidden?
 | `sourceRect` set to the view's frame, output size set to the guest display | The image is exactly the guest display: the test pattern's square is at (200, 100), 100 × 100 |
 | Window visible, ordered out, minimised, never shown | All four capture the current display |
 | Window at half size (one point per guest pixel on a Retina screen) | Same image; the output size does not depend on the window |
+| Window with fewer pixels than the guest display (found later, see below) | The display fills only part of the image, until `scalesToFit` is set |
 | macOS guest, 1440 × 900 at 80 ppi | Works the same |
 
 ### Input into a Linux guest (USB keyboard, USB screen-coordinate pointing device)
@@ -98,6 +99,30 @@ scrolls down. In Linux, a positive line scrolls up.
   - `DisplayCapture` uses ScreenCaptureKit.
 - **Worker:** `MachineWindow` shows the display; closing it only hides it.
 - **CLI:** `osmates vm screenshot`, `type`, `key`, `move`, `click`, `drag`, `scroll`.
+
+## Later findings: an agent driving a desktop
+
+The same day, Claude Code drove an Xfce desktop through `osmates mcp`. It found two faults that the integration
+test had missed, both now fixed and covered:
+
+- **Typed text lost keys.** A `type` action sent every keystroke in one turn of the main run loop. The view passes
+  key events on to the guest later, from the run loop, and the guest received only part of the burst: 41 to 61 of
+  the 113 key presses of a 95-character string. `Task.yield()` between keystrokes did not help. A 1 ms pause after
+  each keystroke delivered all 113, in order, in 0.24 s, three times out of three. The test had typed four
+  characters; `IntegrationTests.DisplayControl` now also types the 95-character string.
+- **Screenshots of a small window.** `SCStreamConfiguration.scalesToFit` is false by default, and then the output
+  "only scales down". When the window has fewer pixels than the guest display, the display filled only the
+  top-left part of the image, and the rest was transparent. The agent saw this once, with the window at about
+  1200 × 675 pixels for a 1600 × 900 display. The probe `capture-during-resize.swift` reproduces it: with a window of
+  820 × 616 pixels, the test pattern's square came out at (160, 81), 80 × 80, until `scalesToFit` was set. During an
+  animated resize, a few captures are off by a few pixels, whether the source rectangle comes from AppKit's frame
+  or from the window server's. A zoom gave no wrong capture.
+
+Two observations remain open:
+
+- The pointer does not appear in screenshots, so an agent cannot see where it left it.
+- GTK showed a text-selection handle after pointer input, which it does for touch input. The guest may take the
+  USB screen-coordinate device, a digitizer, for a touch screen. This is a guess.
 
 ## Conclusions
 

@@ -17,6 +17,8 @@ struct InputSynthesizer {
     /// is down.
     static let dragSteps = 8
     static let dragStepInterval = Duration.milliseconds(10)
+    /// The pause after each keystroke; see `letTheViewDeliver()`.
+    static let keystrokeInterval = Duration.milliseconds(1)
 
     let view: NSView
     let display: DisplaySpec
@@ -26,9 +28,11 @@ struct InputSynthesizer {
         switch action {
         case .press(let keystroke):
             press(keystroke, in: window)
+            await Self.letTheViewDeliver()
         case .type(let text):
             for keystroke in try USKeyboardLayout.keystrokes(typing: text) {
                 press(keystroke, in: window)
+                await Self.letTheViewDeliver()
             }
         case .move(let point):
             send(mouse: .mouseMoved, button: .left, at: point, in: window)
@@ -69,6 +73,14 @@ struct InputSynthesizer {
     }
 
     // MARK: - Keyboard
+
+    /// Lets the main run loop turn before the next keystroke. The view passes key events on to the guest's keyboard
+    /// later, from the run loop, and the guest receives only part of a burst sent in one turn: 41 to 61 of the 113
+    /// key presses of a 95-character string. `Task.yield()` is not enough; a 1 ms sleep delivers every keystroke,
+    /// in order, and types that string in 0.24 s.
+    private static func letTheViewDeliver() async {
+        try? await Task.sleep(for: keystrokeInterval)
+    }
 
     private func press(_ keystroke: Keystroke, in window: NSWindow) {
         let modifiers = KeyModifier.allCases.filter(keystroke.modifiers.contains)

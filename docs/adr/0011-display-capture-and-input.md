@@ -36,8 +36,11 @@ Spike S1 established, with a Linux guest that reports its input events with evte
    control keep working.
 3. **Screenshots.** ScreenCaptureKit captures the view's area of the worker's own window
    (`SCShareableContent.currentProcess`, `SCScreenshotManager`), at the display's size, and encodes it as PNG.
+   `scalesToFit` is on, so that a window with fewer pixels than the display still fills the image.
 4. **Input.** AppKit events, shaped like hardware events, go to the view's responder methods (`InputSynthesizer`).
-   This uses public API in a way Virtualization.framework does not document, so ADR-0002's conditions apply:
+   Each keystroke is followed by a 1 ms pause, because the guest loses part of a burst of keystrokes sent in one
+   turn of the run loop. This uses public API in a way Virtualization.framework does not document, so ADR-0002's
+   conditions apply:
    - `IntegrationTests.DisplayControl` is the canary and runs on every macOS beta;
    - the fallback is input through the guest agent (uinput on Linux, CGEvent on macOS), built in phase 1;
    - this ADR is the record.
