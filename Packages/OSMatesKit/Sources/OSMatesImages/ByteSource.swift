@@ -12,11 +12,25 @@ final class ByteSource {
 
     /// The decompressed bytes of an xz stream in `handle`. Compression's LZMA algorithm reads the xz format.
     static func xz(_ handle: FileHandle) throws -> ByteSource {
-        let filter = try InputFilter<Data>(.decompress, using: .lzma, bufferCapacity: 1 << 20) { count in
+        try xz(readingUpTo: { count in
             let data = try handle.read(upToCount: count)
             return data?.isEmpty == false ? data : nil
-        }
+        })
+    }
+
+    static func xz(readingUpTo read: @escaping (Int) throws -> Data?) throws -> ByteSource {
+        let filter = try InputFilter<Data>(.decompress, using: .lzma, bufferCapacity: 1 << 20, readingFrom: read)
         return ByteSource { count in try filter.readData(ofLength: count) }
+    }
+
+    // Up to `count` bytes, or nil at the end of the stream.
+    func read(upTo count: Int) throws -> Data? {
+        if buffer.isEmpty {
+            return try readChunk(count).flatMap { $0.isEmpty ? nil : $0 }
+        }
+        let result = buffer.prefix(count)
+        buffer.removeFirst(result.count)
+        return Data(result)
     }
 
     /// Exactly `count` bytes, or nil at the end of the stream. A stream that ends part-way is an error.

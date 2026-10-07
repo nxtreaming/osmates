@@ -47,6 +47,130 @@ public actor ImageCache: ImageProvider {
 
     static let restoreImageName = "restore.ipsw"
 
+    // Debian's signed InRelease file lists the Packages index's digest, and the index lists the package's.
+    public func firmware(_ firmware: FirmwarePackage) async throws -> UEFIFirmware {
+        let release: Data
+        do {
+            release = try await Self.small(firmware.release)
+        } catch {
+            if let cached = cachedFirmware(firmware).first { return cached }
+            throw error
+        }
+        let text: String
+        do {
+            let keys = try firmware.signingKeys.flatMap { pinned in
+                try OpenPGP.signingKeys(Data(pinned.armored.utf8), primary: pinned.fingerprint)
+            }
+            text = try OpenPGP.verify(cleartext: String(decoding: release, as: UTF8.self), keys: keys)
+        } catch let error as OpenPGPError {
+            throw ImageError.signatureInvalid(error.description)
+        }
+        let indexPath = "\(firmware.component)/binary-all/Packages.xz"
+        guard let indexDigest = DebianArchive.digest(of: indexPath, inRelease: text) else {
+            throw ImageError.checksumUnavailable("InRelease does not list \(indexPath)")
+        }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let index = directory.appending(path: "debian-\(firmware.suite)-Packages.xz.download")
+        defer { try? FileManager.default.removeItem(at: index) }
+        let indexActual = try await fetch(firmware.dists.appending(path: indexPath), to: index, algorithm: .sha256)
+        guard indexActual == indexDigest else {
+            throw ImageError.digestMismatch(expected: indexDigest, actual: indexActual)
+        }
+        guard let package = try DebianArchive.package(named: firmware.package, in: Self.decompressedText(index)) else {
+            throw ImageError.memberMissing(firmware.package)
+        }
+
+        let entry = directory.appending(path: "\(firmware.package)-\(package.version)", directoryHint: .isDirectory)
+        let cached = UEFIFirmware(
+            code: entry.appending(path: Self.firmwareCodeName),
+            variables: entry.appending(path: Self.firmwareVariablesName),
+            version: package.version)
+        if FileManager.default.fileExists(atPath: cached.variables.path) { return cached }
+
+        let deb = directory.appending(path: "\(entry.lastPathComponent).deb.download")
+        defer { try? FileManager.default.removeItem(at: deb) }
+        let debActual = try await fetch(firmware.mirror.appending(path: package.filename), to: deb, algorithm: .sha256)
+        guard debActual == package.digest else {
+            throw ImageError.digestMismatch(expected: package.digest, actual: debActual)
+        }
+        let staging = directory.appending(path: "\(entry.lastPathComponent).unpacking", directoryHint: .isDirectory)
+        try? FileManager.default.removeItem(at: staging)
+        do {
+            try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+            try Self.extract(
+                [
+                    firmware.code: staging.appending(path: Self.firmwareCodeName),
+                    firmware.variables: staging.appending(path: Self.firmwareVariablesName),
+                ],
+                fromDebian: deb)
+            for name in [Self.firmwareCodeName, Self.firmwareVariablesName] {
+                try FileManager.default.setAttributes(
+                    [.posixPermissions: 0o444], ofItemAtPath: staging.appending(path: name).path)
+            }
+            let record = CacheRecord(
+                image: firmware.package, url: firmware.mirror.appending(path: package.filename),
+                digest: package.digest, downloadedAt: .now)
+            try JSONEncoder().encode(record).write(to: staging.appending(path: Self.recordName))
+            try FileManager.default.moveItem(at: staging, to: entry)
+        } catch {
+            try? FileManager.default.removeItem(at: staging)
+            throw error
+        }
+        return cached
+    }
+
+    static let firmwareCodeName = "code.fd"
+    static let firmwareVariablesName = "variables.fd"
+
+    private func cachedFirmware(_ firmware: FirmwarePackage) -> [UEFIFirmware] {
+        let entries =
+            (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        return entries.filter { $0.lastPathComponent.hasPrefix(firmware.package + "-") }
+            .filter { FileManager.default.fileExists(atPath: $0.appending(path: Self.firmwareVariablesName).path) }
+            .sorted { $0.lastPathComponent > $1.lastPathComponent }
+            .map {
+                UEFIFirmware(
+                    code: $0.appending(path: Self.firmwareCodeName),
+                    variables: $0.appending(path: Self.firmwareVariablesName),
+                    version: String($0.lastPathComponent.dropFirst(firmware.package.count + 1)))
+            }
+    }
+
+    private static func decompressedText(_ xz: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: xz)
+        defer { try? handle.close() }
+        let source = try ByteSource.xz(handle)
+        var text = Data()
+        while let chunk = try source.read(upTo: 1 << 20) {
+            text.append(chunk)
+        }
+        return String(decoding: text, as: UTF8.self)
+    }
+
+    // Writes the package's files at the given paths, from its data.tar.xz member.
+    static func extract(_ files: [String: URL], fromDebian deb: URL) throws {
+        let archive = try FileHandle(forReadingFrom: deb)
+        defer { try? archive.close() }
+        let (offset, size) = try DebianArchive.member(named: "data.tar.xz", in: archive)
+        try archive.seek(toOffset: offset)
+        var left = size
+        let source = try ByteSource.xz(
+            readingUpTo: { count in
+                guard left > 0, let data = try archive.read(upToCount: Int(min(UInt64(count), left))), !data.isEmpty
+                else { return nil }
+                left -= UInt64(data.count)
+                return data
+            })
+        var tar = TarReader(source)
+        var remaining = files
+        while !remaining.isEmpty, let entry = try tar.next() {
+            let path = entry.name.hasPrefix("./") ? String(entry.name.dropFirst(2)) : entry.name
+            guard entry.isRegularFile, let destination = remaining.removeValue(forKey: path) else { continue }
+            try tar.read(entry, into: SparseFileWriter(creating: destination))
+        }
+        if let missing = remaining.keys.first { throw ImageError.memberMissing(missing) }
+    }
+
     public func baseImage(of image: GuestImage) async throws -> BaseImage {
         let digest: FileDigest
         do {
