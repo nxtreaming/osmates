@@ -2,7 +2,6 @@ import Foundation
 import OSMatesDomain
 import Virtualization
 
-/// Builds a `VZVirtualMachineConfiguration` from a `VirtualMachineSpec`.
 struct VirtualMachineConfigurationBuilder {
     func makeConfiguration(
         for spec: VirtualMachineSpec,
@@ -49,6 +48,9 @@ struct VirtualMachineConfigurationBuilder {
             configuration.pointingDevices = [VZUSBScreenCoordinatePointingDeviceConfiguration()]
         }
 
+        // The channel to the guest agent (ADR-0016).
+        configuration.socketDevices = [VZVirtioSocketDeviceConfiguration()]
+
         if let log = spec.serialConsoleLog {
             configuration.serialPorts = [try makeConsole(writingTo: log)]
         }
@@ -61,7 +63,6 @@ struct VirtualMachineConfigurationBuilder {
         return configuration
     }
 
-    /// A generic platform with the identity kept in `file`, created there the first time (ADR-0014).
     private func makePlatform(identifiedBy file: URL?) throws -> VZGenericPlatformConfiguration {
         let platform = VZGenericPlatformConfiguration()
         guard let file else { return platform }
@@ -82,7 +83,6 @@ struct VirtualMachineConfigurationBuilder {
         return platform
     }
 
-    /// The EFI variable store at `url`, created there the first time.
     private func makeVariableStore(at url: URL) throws -> VZEFIVariableStore {
         if FileManager.default.fileExists(atPath: url.path) {
             return VZEFIVariableStore(url: url)
@@ -94,8 +94,7 @@ struct VirtualMachineConfigurationBuilder {
         }
     }
 
-    /// A virtio block device. A writable disk uses host caching, which Linux guests need to keep ext4 intact,
-    /// and flushes to storage whenever the guest does (ADR-0013).
+    // Linux guests need host caching to keep ext4 intact; `.full` flushes when the guest does.
     private func makeDisk(_ disk: DiskSpec) throws -> VZStorageDeviceConfiguration {
         do {
             let attachment =

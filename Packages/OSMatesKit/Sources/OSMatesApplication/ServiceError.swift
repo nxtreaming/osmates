@@ -1,31 +1,27 @@
 import OSMatesDomain
 
-/// Why the service refused or failed a request. It is `Codable` because it crosses process boundaries.
+// Codable because it crosses process boundaries.
 public enum ServiceError: Error, Codable, Hashable, Sendable {
     case invalidSpecification(String)
     case alreadyRunning(VirtualMachineID)
     case unknownMachine(VirtualMachineID)
-    /// The machine's worker has not checked in yet, so it cannot be reached.
     case workerNotReady(VirtualMachineID)
     case networkUnavailable(String)
     case launchFailed(String)
-    /// The machine has no display, so it has no screen to capture and no keyboard or pointer to use.
     case displayUnavailable(VirtualMachineID)
     case invalidInput(String)
-    /// The worker could not capture the screen or deliver input.
     case controlFailed(String)
     case unknownImage(String)
-    /// No machine in the library has this name or identifier.
     case noSuchMachine(String)
     case machineExists(String)
-    /// The machine is running, so its bundle cannot change.
     case machineRunning(String)
-    /// The image could not be downloaded, verified or unpacked.
     case imageUnavailable(String)
-    /// The machine's bundle could not be written or removed.
     case storageFailed(String)
     case noSuchSnapshot(String)
     case snapshotFailed(String)
+    case invalidGuestRequest(String)
+    case guestAgentUnavailable(String)
+    case guestRequestFailed(String)
 }
 
 extension ServiceError: CustomStringConvertible {
@@ -65,6 +61,12 @@ extension ServiceError: CustomStringConvertible {
             "There is no snapshot named \"\(name)\"."
         case .snapshotFailed(let reason):
             "The snapshot could not be taken: \(reason)"
+        case .invalidGuestRequest(let reason):
+            "The request to the guest is invalid: \(reason)"
+        case .guestAgentUnavailable(let reason):
+            "The guest agent is unavailable: \(reason)"
+        case .guestRequestFailed(let reason):
+            "The guest agent could not carry out the request: \(reason)"
         }
     }
 }

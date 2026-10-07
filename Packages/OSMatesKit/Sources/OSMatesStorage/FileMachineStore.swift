@@ -3,7 +3,6 @@ import OSMatesApplication
 import OSMatesDomain
 import os
 
-/// The machine library on disk: one `<identifier>.osmate` folder per machine (ADR-0014).
 public struct FileMachineStore: MachineStore {
     public static var defaultLibrary: URL {
         URL.applicationSupportDirectory.appending(path: "OSMates/Machines", directoryHint: .isDirectory)
@@ -12,9 +11,11 @@ public struct FileMachineStore: MachineStore {
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "storage")
 
     public let library: URL
+    public let guestAgent: URL?
 
-    public init(library: URL = Self.defaultLibrary) {
+    public init(library: URL = Self.defaultLibrary, guestAgent: URL? = nil) {
         self.library = library
+        self.guestAgent = guestAgent
     }
 
     public func machines() async throws -> [MachineConfiguration] {
@@ -47,7 +48,7 @@ public struct FileMachineStore: MachineStore {
             try? FileManager.default.removeItem(at: staging.url)
             try FileManager.default.createDirectory(at: staging.url, withIntermediateDirectories: true)
             try DiskImageFile.clone(baseImage, to: staging.rootDisk, size: configuration.diskSize)
-            try SeedImage.write(seed, to: staging.seed)
+            try SeedImage.write(seed, guestAgent: guestAgent, to: staging.seed)
             try configuration.encoded().write(to: staging.configuration, options: .atomic)
             try FileManager.default.moveItem(at: staging.url, to: bundle.url)
         } catch {

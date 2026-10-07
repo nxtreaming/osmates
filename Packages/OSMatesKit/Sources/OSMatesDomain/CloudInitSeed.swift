@@ -1,17 +1,12 @@
 import Foundation
 
-/// The cloud-init NoCloud data source for a machine: the files of its `cidata` volume (ADR-0015).
 public struct CloudInitSeed: Hashable, Sendable {
-    /// Changes whenever cloud-init should treat the machine as new, for example after a clone.
     public var instanceID: String
     public var hostname: String
-    /// The account created for the person and their agents.
     public var user: String
     public var authorizedKeys: [String]
-    /// The machine's network device, which the network configuration matches.
     public var macAddress: MACAddress
-    /// Name servers the guest uses besides the one DHCP offers. The NAT gateway's DNS proxy does not answer when
-    /// another DNS server holds port 53 on the host (ADR-0015).
+    // The NAT gateway's DNS proxy fails when another server holds port 53 on the host (ADR-0015).
     public var nameservers: [IPv4Address]
 
     public init(
@@ -30,10 +25,8 @@ public struct CloudInitSeed: Hashable, Sendable {
         self.nameservers = nameservers
     }
 
-    /// The line the guest writes to its virtio console when it has finished booting, followed by its addresses.
     public static let readyMarker = "OSMATES-READY"
 
-    /// The files of the volume, by name.
     public var files: [String: String] {
         ["meta-data": metaData, "user-data": userData, "network-config": networkConfig]
     }
@@ -52,26 +45,84 @@ public struct CloudInitSeed: Hashable, Sendable {
         if !authorizedKeys.isEmpty {
             account.append(("ssh_authorized_keys", .list(authorizedKeys.map(YAML.string))))
         }
+        let files: [(path: String, permissions: String, content: String)] = [
+            (Self.agentUnitPath, "0644", Self.agentUnit),
+            (Self.agentInstallScriptPath, "0755", Self.agentInstallScript),
+            (Self.readyScriptPath, "0755", readyScript),
+        ]
         let document = YAML.map([
             ("users", .list([.map(account)])),
             (
                 "write_files",
-                .list([
-                    .map([
-                        ("path", .string(Self.readyScriptPath)),
-                        ("permissions", .string("0755")),
-                        ("content", .string(readyScript)),
-                    ])
-                ])
+                .list(
+                    files.map { file in
+                        .map([
+                            ("path", .string(file.path)),
+                            ("permissions", .string(file.permissions)),
+                            ("content", .string(file.content)),
+                        ])
+                    })
             ),
         ])
         return "#cloud-config\n" + YAML.render(document)
     }
 
-    /// cloud-init's final stage runs the scripts in this folder on every boot, including the first.
+    // MARK: - Guest agent (ADR-0016)
+
+    public static let agentFileName = "osmates-agent"
+    static let agentPath = "/usr/local/bin/osmates-agent"
+    static let agentUnitPath = "/etc/systemd/system/osmates-agent.service"
+
+    static let agentUnit = """
+        [Unit]
+        Description=OSMates guest agent
+        StartLimitIntervalSec=0
+
+        [Service]
+        ExecStart=\(agentPath)
+        Restart=always
+        RestartSec=2
+
+        [Install]
+        WantedBy=multi-user.target
+
+        """
+
+    // cloud-init runs per-boot scripts on every boot, in name order.
+    static let agentInstallScriptPath = "/var/lib/cloud/scripts/per-boot/osmates-agent"
+
+    // Sorts before osmates-ready, so a machine that reports ready has its agent running.
+    static let agentInstallScript = """
+        #!/bin/sh
+        set -eu
+        volume=$(blkid -L cidata || blkid -L CIDATA || true)
+        [ -n "$volume" ] || exit 0
+        mount_point=$(mktemp -d)
+        mount -o ro "$volume" "$mount_point"
+        status=unchanged
+        new="$mount_point/\(agentFileName)"
+        if [ -f "$new" ] && { [ ! -f \(agentPath) ] || [ "$(sha256sum < "$new")" != "$(sha256sum < \(agentPath))" ]; }
+        then
+            install -m 0755 "$new" \(agentPath).new
+            mv \(agentPath).new \(agentPath)
+            status=changed
+        fi
+        umount "$mount_point"
+        rmdir "$mount_point"
+        [ -f \(agentPath) ] || exit 0
+        systemctl enable osmates-agent.service
+        if [ "$status" = changed ]; then
+            systemctl restart osmates-agent.service
+        else
+            systemctl start osmates-agent.service
+        fi
+
+        """
+
+    // MARK: - Readiness
+
     static let readyScriptPath = "/var/lib/cloud/scripts/per-boot/osmates-ready"
 
-    /// Reports that the machine has booted and cloud-init has finished, with the guest's addresses.
     var readyScript: String {
         """
         #!/bin/sh
@@ -80,7 +131,6 @@ public struct CloudInitSeed: Hashable, Sendable {
         """
     }
 
-    /// Network configuration version 2: DHCP on the machine's device, plus the extra name servers.
     var networkConfig: String {
         var device: [(String, YAML)] = [
             ("match", .map([("macaddress", .string(macAddress.description))])),
@@ -93,8 +143,7 @@ public struct CloudInitSeed: Hashable, Sendable {
     }
 }
 
-/// A small YAML writer for the documents above. Every string is a double-quoted scalar with JSON escapes, which
-/// YAML 1.1 and 1.2 both read, so no value can change the document's structure.
+// Every string is a double-quoted scalar, so no value can change the document's structure.
 enum YAML: Hashable, Sendable {
     case string(String)
     case integer(Int)
@@ -131,7 +180,6 @@ enum YAML: Hashable, Sendable {
         }
     }
 
-    /// The node on one line: a scalar, an empty collection, or a list of scalars in flow style.
     private var inline: String? {
         switch self {
         case .string(let text): Self.quoted(text)

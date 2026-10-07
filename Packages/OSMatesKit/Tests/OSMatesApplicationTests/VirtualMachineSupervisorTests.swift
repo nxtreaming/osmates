@@ -1,3 +1,4 @@
+import Foundation
 import OSMatesApplication
 import OSMatesDomain
 import OSMatesTesting
@@ -281,6 +282,71 @@ import Testing
         await #expect(throws: ServiceError.workerNotReady(spec.id)) { try await supervisor.screenshot(of: spec.id) }
     }
 
+    // MARK: - Guest agent
+
+    func runningMachine(_ supervisor: VirtualMachineSupervisor) async throws -> VirtualMachineSpec {
+        let spec = Fixtures.spec()
+        _ = try await supervisor.start(spec)
+        _ = try await supervisor.checkIn(spec.id, worker: 4242, control: control)
+        try await supervisor.report(.running, detail: nil, for: spec.id)
+        return spec
+    }
+
+    @Test func forwardsGuestRequestsToTheWorker() async throws {
+        let supervisor = makeSupervisor()
+        let spec = try await runningMachine(supervisor)
+
+        _ = try await supervisor.run(GuestCommand(["id", "-u"], user: "dat"), in: spec.id)
+        try await supervisor.writeFile(
+            GuestFileWrite(path: "/home/dat/a", offset: 0, data: Data("abc".utf8), truncates: true), in: spec.id)
+        let chunk = try await supervisor.readFile("/home/dat/a", offset: 1, length: 1, in: spec.id)
+
+        #expect(control.guest.commands == [GuestCommand(["id", "-u"], user: "dat")])
+        #expect(chunk == GuestFileChunk(data: Data("b".utf8), isEnd: false))
+    }
+
+    @Test func rejectsInvalidGuestRequestsWithoutForwardingThem() async throws {
+        let supervisor = makeSupervisor()
+        let spec = try await runningMachine(supervisor)
+
+        await #expect(throws: ServiceError.invalidGuestRequest(GuestRequestError.noProgram.description)) {
+            try await supervisor.run(GuestCommand([]), in: spec.id)
+        }
+        await #expect(throws: ServiceError.invalidGuestRequest(GuestRequestError.relativePath("a").description)) {
+            try await supervisor.readFile("a", offset: 0, length: 1, in: spec.id)
+        }
+        await #expect(throws: ServiceError.invalidGuestRequest(GuestRequestError.invalidReadLength(0).description)) {
+            try await supervisor.readFile("/a", offset: 0, length: 0, in: spec.id)
+        }
+        let oversized = GuestFileWrite(
+            path: "/a", offset: 0, data: Data(count: GuestFile.maximumChunk + 1), truncates: true)
+        await #expect(throws: ServiceError.self) { try await supervisor.writeFile(oversized, in: spec.id) }
+        #expect(control.guest.commands.isEmpty)
+        #expect(control.guest[file: "/a"] == nil)
+    }
+
+    @Test func guestRequestsWaitForAStartingMachine() async throws {
+        let supervisor = makeSupervisor()
+        let spec = Fixtures.spec()
+        _ = try await supervisor.start(spec)
+
+        let request = Task { try await supervisor.run(GuestCommand(["true"]), in: spec.id) }
+        try await Task.sleep(for: .milliseconds(200))
+        _ = try await supervisor.checkIn(spec.id, worker: 4242, control: control)
+        try await supervisor.report(.running, detail: nil, for: spec.id)
+
+        #expect(try await request.value.exitCode == 0)
+    }
+
+    @Test func aStoppedMachineHasNoGuestAgent() async throws {
+        let supervisor = makeSupervisor()
+        let spec = Fixtures.spec()
+
+        await #expect(throws: ServiceError.unknownMachine(spec.id)) {
+            try await supervisor.run(GuestCommand(["true"]), in: spec.id)
+        }
+    }
+
     // MARK: - Library machines
 
     func createMachine(_ name: String = "dev", in supervisor: VirtualMachineSupervisor) async throws
@@ -332,7 +398,6 @@ import Testing
 }
 
 extension VirtualMachineSupervisorTests {
-    /// Starts a library machine and brings it to running, with `control` as its worker.
     func runMachine(_ machine: MachineConfiguration, in supervisor: VirtualMachineSupervisor, worker: Int32 = 7)
         async throws -> MachineAssignment
     {
@@ -415,5 +480,34 @@ extension VirtualMachineSupervisorTests {
         await #expect(throws: ServiceError.noSuchSnapshot("clean")) {
             try await supervisor.deleteSnapshot("clean", of: "dev")
         }
+    }
+}
+
+extension VirtualMachineSupervisorTests {
+    @Test func movesWholeFilesInChunks() async throws {
+        let supervisor = makeSupervisor()
+        let spec = try await runningMachine(supervisor)
+        let contents = Data((0..<(GuestFile.maximumChunk * 2 + 10)).map { UInt8($0 % 251) })
+
+        var pieces = [contents.prefix(100), contents.dropFirst(100)].makeIterator()
+        try await supervisor.writeFile("/data", mode: 0o600, in: spec.id) { pieces.next().map { Data($0) } }
+        var read = Data()
+        let complete = try await supervisor.readFile("/data", in: spec.id) { read.append($0) }
+        var head = Data()
+        let partial = try await supervisor.readFile("/data", in: spec.id, limit: 10) { head.append($0) }
+
+        #expect(control.guest[file: "/data"] == contents)
+        #expect(read == contents && complete)
+        #expect(head == contents.prefix(10) && !partial)
+    }
+
+    @Test func writesAnEmptyFile() async throws {
+        let supervisor = makeSupervisor()
+        let spec = try await runningMachine(supervisor)
+        control.guest[file: "/empty"] = Data("old".utf8)
+
+        try await supervisor.writeFile("/empty", in: spec.id) { nil }
+
+        #expect(control.guest[file: "/empty"] == Data())
     }
 }

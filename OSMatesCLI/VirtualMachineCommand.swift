@@ -6,10 +6,14 @@ import OSMatesDomain
 struct VirtualMachineCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "vm",
-        abstract: "Create, start, list, stop and delete virtual machines, and see and control them.",
+        abstract: """
+            Create, start, list, stop and delete virtual machines, see and control them, and run programs and copy \
+            files in their guests.
+            """,
         subcommands: [
             Create.self, Start.self, List.self, Stop.self, Delete.self, Images.self,
             Screenshot.self, TypeText.self, Key.self, Move.self, Click.self, Drag.self, Scroll.self,
+            Exec.self, Copy.self,
         ]
     )
 
@@ -85,7 +89,6 @@ struct VirtualMachineCommand: AsyncParsableCommand {
     }
 }
 
-/// The running machine whose identifier or name is `text`.
 func runningMachine(_ text: String, in service: any VirtualMachineService) async throws -> VirtualMachineStatus {
     let match = try await service.virtualMachines().first { status in
         !status.state.isFinal

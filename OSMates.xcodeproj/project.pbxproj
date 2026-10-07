@@ -17,6 +17,7 @@
 		1B0000000000000000000014 /* OSMatesVirtualization in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000014 /* OSMatesVirtualization */; };
 		1B0000000000000000000015 /* OSMatesVmnet in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000015 /* OSMatesVmnet */; };
 		1B0000000000000000000016 /* OSMatesXPC in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000016 /* OSMatesXPC */; };
+		1B0000000000000000000017 /* OSMatesGuestAgent in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000017 /* OSMatesGuestAgent */; };
 		1B0000000000000000000021 /* OSMatesApplication in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000021 /* OSMatesApplication */; };
 		1B0000000000000000000022 /* OSMatesContracts in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000022 /* OSMatesContracts */; };
 		1B0000000000000000000023 /* OSMatesPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000023 /* OSMatesPlatform */; };
@@ -93,18 +94,8 @@
 		0F0000000000000000000031 /* osmates */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = osmates; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
-/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		0B0000000000000000000012 /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
-			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
-			membershipExceptions = (
-				com.osmates.OSMates.Daemon.plist,
-			);
-			target = 0E0000000000000000000001 /* OSMatesDaemon */;
-		};
-/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
-
 /* Begin PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet section */
-		0B0000000000000000000011 /* PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet */ = {
+		0B0000000000000000000011 /* Exceptions for "OSMatesDaemon" folder in "Embed LaunchAgents" phase from "OSMates" target */ = {
 			isa = PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet;
 			buildPhase = 0C0000000000000000000025 /* Embed LaunchAgents */;
 			membershipExceptions = (
@@ -114,10 +105,29 @@
 /* End PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		0B0000000000000000000001 /* OSMates */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = OSMates; sourceTree = "<group>"; };
-		0B0000000000000000000002 /* OSMatesWorker */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = OSMatesWorker; sourceTree = "<group>"; };
-		0B0000000000000000000003 /* OSMatesDaemon */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (0B0000000000000000000012 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, 0B0000000000000000000011 /* PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = OSMatesDaemon; sourceTree = "<group>"; };
-		0B0000000000000000000004 /* OSMatesCLI */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = OSMatesCLI; sourceTree = "<group>"; };
+		0B0000000000000000000001 /* OSMates */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = OSMates;
+			sourceTree = "<group>";
+		};
+		0B0000000000000000000002 /* OSMatesWorker */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = OSMatesWorker;
+			sourceTree = "<group>";
+		};
+		0B0000000000000000000003 /* OSMatesDaemon */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				0B0000000000000000000011 /* Exceptions for "OSMatesDaemon" folder in "Embed LaunchAgents" phase from "OSMates" target */,
+			);
+			path = OSMatesDaemon;
+			sourceTree = "<group>";
+		};
+		0B0000000000000000000004 /* OSMatesCLI */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = OSMatesCLI;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -142,6 +152,7 @@
 				1B0000000000000000000014 /* OSMatesVirtualization in Frameworks */,
 				1B0000000000000000000015 /* OSMatesVmnet in Frameworks */,
 				1B0000000000000000000016 /* OSMatesXPC in Frameworks */,
+				1B0000000000000000000017 /* OSMatesGuestAgent in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -216,6 +227,7 @@
 				0C0000000000000000000021 /* Sources */,
 				0C0000000000000000000022 /* Frameworks */,
 				0C0000000000000000000023 /* Resources */,
+				0C0000000000000000000026 /* Build Guest Agent */,
 				0C0000000000000000000024 /* Embed Helpers */,
 				0C0000000000000000000025 /* Embed LaunchAgents */,
 			);
@@ -263,6 +275,7 @@
 				1A0000000000000000000014 /* OSMatesVirtualization */,
 				1A0000000000000000000015 /* OSMatesVmnet */,
 				1A0000000000000000000016 /* OSMatesXPC */,
+				1A0000000000000000000017 /* OSMatesGuestAgent */,
 			);
 			productName = OSMatesWorker;
 			productReference = 0D0000000000000000000031 /* OSMatesWorker.app */;
@@ -389,6 +402,29 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		0C0000000000000000000026 /* Build Guest Agent */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build Guest Agent";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/osmates-agent-linux-arm64",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$SRCROOT/scripts/build-guest-agent.sh\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/osmates-agent-linux-arm64\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		0C0000000000000000000021 /* Sources */ = {
@@ -545,6 +581,7 @@
 			buildSettings = {
 				COMBINE_HIDPI_IMAGES = YES;
 				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = OSMates;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
@@ -564,6 +601,7 @@
 			buildSettings = {
 				COMBINE_HIDPI_IMAGES = YES;
 				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = OSMates;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
@@ -776,6 +814,10 @@
 		1A0000000000000000000016 /* OSMatesXPC */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesXPC;
+		};
+		1A0000000000000000000017 /* OSMatesGuestAgent */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesGuestAgent;
 		};
 		1A0000000000000000000021 /* OSMatesApplication */ = {
 			isa = XCSwiftPackageProductDependency;

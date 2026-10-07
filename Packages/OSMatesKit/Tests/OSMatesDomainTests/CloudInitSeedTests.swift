@@ -26,7 +26,7 @@ import Testing
                 """)
     }
 
-    @Test func userDataCreatesTheUserAndTheReadinessScript() {
+    @Test func userDataCreatesTheUser() {
         let expected = """
             #cloud-config
             users:
@@ -36,12 +36,30 @@ import Testing
                 lock_passwd: true
                 ssh_authorized_keys: ["ssh-ed25519 AAAAC3Nza dat@mac"]
             write_files:
+
+            """
+        #expect(seed.userData.hasPrefix(expected))
+    }
+
+    // cloud-init runs per-boot scripts in name order, so the installer runs before the readiness script.
+    @Test func userDataInstallsTheAgentAndThenReportsReadiness() {
+        let files = seed.userData.components(separatedBy: "write_files:\n")[1]
+        let expected = """
+              - path: "/etc/systemd/system/osmates-agent.service"
+                permissions: "0644"
+                content: \(YAML.render(.string(CloudInitSeed.agentUnit)))\
+              - path: "/var/lib/cloud/scripts/per-boot/osmates-agent"
+                permissions: "0755"
+                content: \(YAML.render(.string(CloudInitSeed.agentInstallScript)))\
               - path: "/var/lib/cloud/scripts/per-boot/osmates-ready"
                 permissions: "0755"
                 content: "#!/bin/sh\\necho \\"OSMATES-READY $(hostname -I)\\" > /dev/hvc0\\n"
 
             """
-        #expect(seed.userData == expected)
+        #expect(files == expected)
+        #expect(CloudInitSeed.agentInstallScriptPath < CloudInitSeed.readyScriptPath)
+        #expect(CloudInitSeed.agentUnit.contains("ExecStart=/usr/local/bin/osmates-agent\n"))
+        #expect(CloudInitSeed.agentInstallScript.contains("$mount_point/osmates-agent"))
     }
 
     @Test func networkConfigMatchesTheDeviceAndAddsNameServers() {

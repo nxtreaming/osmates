@@ -1,5 +1,4 @@
-// Composition root of osmatesd, the per-user LaunchAgent that supervises workers and owns shared networks
-// (ADR-0005). launchd starts it on the first message to its Mach service.
+// osmatesd: the per-user LaunchAgent; launchd starts it on the first message to its Mach service.
 
 import Foundation
 import OSMatesApplication
@@ -20,10 +19,16 @@ guard let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() else
     exit(EXIT_FAILURE)
 }
 let workerApplication = executable.deletingLastPathComponent().appending(path: "OSMatesWorker.app")
+// A build without the agent still makes machines; they just have no agent (ADR-0016).
+let guestAgent = executable.deletingLastPathComponent().deletingLastPathComponent()
+    .appending(path: "Resources/osmates-agent-linux-arm64")
+if !FileManager.default.fileExists(atPath: guestAgent.path) {
+    logger.error("The guest agent is missing from \(guestAgent.path, privacy: .public)")
+}
 
 let networks = VmnetNetworkProvider()
 let library = MachineLibrary(
-    store: FileMachineStore(),
+    store: FileMachineStore(guestAgent: FileManager.default.fileExists(atPath: guestAgent.path) ? guestAgent : nil),
     images: ImageCache(),
     resolvers: SystemResolvers(),
     defaultUser: GuestUserName.suggested(from: NSUserName()),

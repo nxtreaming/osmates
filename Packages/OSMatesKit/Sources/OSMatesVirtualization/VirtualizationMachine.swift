@@ -4,13 +4,11 @@ import OSMatesApplication
 import OSMatesDomain
 import Virtualization
 
-/// `RunningMachine` backed by a `VZVirtualMachine` on the main queue.
 @MainActor
 final class VirtualizationMachine: NSObject, RunningMachine {
     typealias Rebind = @MainActor (NetworkLease?) async throws -> VirtualizationEngine.NetworkBinding
 
-    /// How long the network device stays detached when it moves to another network. Detaching makes the guest
-    /// see its link go down (spike S3b); the pause gives it time to notice before the link comes back up.
+    // Detaching makes the guest see its link go down (spike S3b); the pause lets it notice.
     static let linkDownInterval = Duration.seconds(2)
 
     nonisolated let events: AsyncStream<MachineEvent>
@@ -20,23 +18,19 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     private var networkBinding: VirtualizationEngine.NetworkBinding?
     private let rebindNetwork: Rebind?
     private let display: DisplaySpec?
-    /// The disk images and EFI variable store the guest writes to, which a snapshot copies.
     private let persistentFiles: [URL]
-    /// The view that shows the display and receives input, when the machine has a display.
+    private let guestAgent: VirtualizationEngine.GuestAgentEndpoint?
     let displayView: VZVirtualMachineView?
 
-    /// - Parameters:
-    ///   - network: the binding of the configuration's network device, and how to bind the device to another
-    ///     network later.
-    ///   - display: the display the configuration has, if any.
-    ///   - persistentFiles: the files the guest writes to, which a snapshot copies.
     init(
         configuration: VZVirtualMachineConfiguration,
         network: (binding: VirtualizationEngine.NetworkBinding, rebind: Rebind)?,
         display: DisplaySpec?,
-        persistentFiles: [URL] = []
+        persistentFiles: [URL] = [],
+        guestAgent: VirtualizationEngine.GuestAgentEndpoint? = nil
     ) {
         self.persistentFiles = persistentFiles
+        self.guestAgent = guestAgent
         virtualMachine = VZVirtualMachine(configuration: configuration)
         (events, eventContinuation) = AsyncStream.makeStream(of: MachineEvent.self)
         networkBinding = network?.binding
@@ -107,7 +101,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         }
     }
 
-    /// Writes what the host still caches of `file` to storage, so that a clone holds every write the guest synced.
+    // So that a clone holds every write the guest synced.
     private static func flush(_ file: URL) throws {
         let descriptor = open(file.path, O_RDWR)
         guard descriptor >= 0 else {
@@ -119,7 +113,6 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         }
     }
 
-    /// An APFS clone of `file`: instant, sharing every block until one of the copies changes.
     private static func clone(_ file: URL, to destination: URL) throws {
         guard copyfile(file.path, destination.path, nil, copyfile_flags_t(COPYFILE_CLONE)) == 0 else {
             throw VirtualizationError.snapshotFailed("cannot copy \(file.path): \(String(cString: strerror(errno)))")
@@ -155,6 +148,31 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         for action in actions {
             try await synthesizer.perform(action)
         }
+    }
+
+    func connectGuestAgent() async throws -> any GuestAgent {
+        guard let guestAgent, let device = virtualMachine.socketDevices.first as? VZVirtioSocketDevice else {
+            throw VirtualizationError.guestAgentUnreachable("the machine has no socket device")
+        }
+        let descriptor: Int32
+        do {
+            descriptor = try await withCheckedThrowingContinuation { continuation in
+                device.connect(toPort: guestAgent.port) { result in
+                    // The duplicate outlives the connection object, which closes its own descriptor.
+                    continuation.resume(
+                        with: result.map { connection in
+                            defer { connection.close() }
+                            return dup(connection.fileDescriptor)
+                        })
+                }
+            }
+        } catch {
+            throw VirtualizationError.guestAgentUnreachable(error.localizedDescription)
+        }
+        guard descriptor >= 0 else {
+            throw VirtualizationError.guestAgentUnreachable(String(cString: strerror(errno)))
+        }
+        return try await guestAgent.connect(FileHandle(fileDescriptor: descriptor, closeOnDealloc: true))
     }
 
     func reconnectNetwork(to sharedNetwork: NetworkLease?) async throws {

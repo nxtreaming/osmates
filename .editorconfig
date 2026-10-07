@@ -12,6 +12,9 @@ indent_size = 4
 [*.swift]
 max_line_length = 120
 
+[*.rs]
+max_line_length = 100
+
 [*.md]
 trim_trailing_whitespace = false
 max_line_length = off

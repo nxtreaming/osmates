@@ -24,11 +24,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The toolchain, components and target that osmates-agent/rust-toolchain.toml pins, for the guest agent.
+      - name: Install Rust
+        working-directory: osmates-agent
+        run: rustup toolchain install
+
       - name: Show toolchain
         run: |
           sw_vers
           xcodebuild -version
           swift --version
+          (cd osmates-agent && cargo --version)
 
       - name: Lint
         run: make lint

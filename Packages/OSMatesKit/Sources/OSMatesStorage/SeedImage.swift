@@ -1,12 +1,10 @@
 import Foundation
 import OSMatesDomain
 
-/// Writes a cloud-init NoCloud seed: an ISO 9660 volume labelled `cidata` with the seed's files (ADR-0015). It uses
-/// `hdiutil makehybrid`, which every Mac has.
 enum SeedImage {
     static let volumeName = "cidata"
 
-    static func write(_ seed: CloudInitSeed, to iso: URL) throws {
+    static func write(_ seed: CloudInitSeed, guestAgent: URL?, to iso: URL) throws {
         let folder = FileManager.default.temporaryDirectory.appending(
             path: "osmates-seed-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -14,6 +12,10 @@ enum SeedImage {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             for (name, text) in seed.files {
                 try Data(text.utf8).write(to: folder.appending(path: name))
+            }
+            if let guestAgent {
+                try FileManager.default.copyItem(
+                    at: guestAgent, to: folder.appending(path: CloudInitSeed.agentFileName))
             }
         } catch {
             throw StorageError.seedFailed(error.localizedDescription)

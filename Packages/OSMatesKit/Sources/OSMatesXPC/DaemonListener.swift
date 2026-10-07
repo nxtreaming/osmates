@@ -6,10 +6,7 @@ import Synchronization
 import XPC
 import os
 
-/// The daemon's side of XPC: decodes requests, calls the application, and replies. It accepts connections only
-/// from processes signed by the daemon's own team.
 public final class DaemonListener: Sendable {
-    /// Supplies the XPC object to send with a shared-network lease.
     public typealias NetworkObjectProvider = @Sendable (NetworkLease) -> xpc_object_t?
 
     private let listener: XPCListener
@@ -44,7 +41,6 @@ public final class DaemonListener: Sendable {
     }
 }
 
-/// The session of a connected process, through which the supervisor reaches a worker's machine.
 private final class Peer: Sendable {
     let session = Mutex<XPCSession?>(nil)
 
@@ -93,6 +89,13 @@ private struct Router: Sendable {
                 return (.screenshot(try await service.screenshot(of: id)), nil)
             case .perform(let actions, let id):
                 try await service.perform(actions, on: id)
+                return (.done, nil)
+            case .run(let command, let id):
+                return (.commandResult(try await service.run(command, in: id)), nil)
+            case .readFile(let path, let offset, let length, let id):
+                return (.fileChunk(try await service.readFile(path, offset: offset, length: length, in: id)), nil)
+            case .writeFile(let chunk, let id):
+                try await service.writeFile(chunk, in: id)
                 return (.done, nil)
             case .listImages:
                 return (.images(try await service.images()), nil)

@@ -4,8 +4,6 @@ import OSMatesContracts
 import OSMatesDomain
 import Synchronization
 
-/// `WorkerCoordinator` for workers. It also keeps the system object behind the machine's shared-network lease,
-/// which the worker's composition root hands to the virtualization adapter.
 public final class XPCWorkerCoordinator: WorkerCoordinator {
     private let connection: DaemonConnection
     private let networkObjects = Mutex<[UUID: XPCObject]>([:])
@@ -14,7 +12,6 @@ public final class XPCWorkerCoordinator: WorkerCoordinator {
         self.connection = connection
     }
 
-    /// Yields when the connection to `osmatesd` was lost; the worker should then `rejoin`.
     public var interruptions: AsyncStream<Void> {
         connection.interruptions
     }
@@ -43,12 +40,10 @@ public final class XPCWorkerCoordinator: WorkerCoordinator {
         }
     }
 
-    /// The serialised network the daemon sent with the lease, for `vmnet_network_create_with_serialization`.
     public func networkObject(for lease: NetworkLease) -> XPCObject? {
         networkObjects.withLock { $0[lease.id] }
     }
 
-    /// Answers the daemon's requests for the machine with `control`.
     private static func serving(_ control: any MachineControl) -> DaemonConnection.RequestHandler {
         { request in
             do {
@@ -60,6 +55,13 @@ public final class XPCWorkerCoordinator: WorkerCoordinator {
                     return .done
                 case .snapshot(let directory, let includingMemory):
                     try await control.snapshot(into: directory, includingMemory: includingMemory)
+                    return .done
+                case .run(let command):
+                    return .commandResult(try await control.run(command))
+                case .readFile(let path, let offset, let length):
+                    return .fileChunk(try await control.readFile(path, offset: offset, length: length))
+                case .writeFile(let chunk):
+                    try await control.writeFile(chunk)
                     return .done
                 }
             } catch let error as ServiceError {

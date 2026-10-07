@@ -1,0 +1,68 @@
+# ADR-0016: A Rust guest agent serves JSON-RPC over vsock to the host alone
+
+- Status: accepted
+- Date: 2026-10-07
+- Evidence: `IntegrationTests.GuestAgent`, `IntegrationTests.Snapshots`, `IntegrationTests.CloudImages`,
+  `OSMatesGuestAgentTests`, the agent's own tests (`cd osmates-agent && cargo test`)
+
+## Context
+
+Agents need to run programs in a machine and move files in and out of it, not only see its screen. SSH needs
+a key on the guest and a TCP connection to its address, and Local Network Privacy can block a process's
+connections to guest addresses (`docs/architecture.md`). A memory snapshot also brings back the guest's clock
+from when it was taken, and only something inside the guest can set it.
+
+Virtualization.framework gives each machine a virtio socket device (`VZVirtioSocketDevice`): the host connects
+to a port in the guest, without a network. Research §5.2 chose a Rust core for the agent, JSON-RPC 2.0 messages
+with a length prefix, a `hello` that starts every connection, and a guest that the host does not trust. It
+noted that Linux lets only root listen on vsock ports below 1024.
+
+## Decision
+
+1. **Agent.** `osmates-agent` is a Rust program in `osmates-agent/`, built as one static arm64 Linux executable
+   with the musl C library and Rust's own LLD, so no cross toolchain is needed. Its toolchain is pinned in
+   `rust-toolchain.toml` and its dependencies in `Cargo.lock`: `serde`, `serde_json`, `base64` and `libc`.
+2. **Channel.** The agent runs as root and listens on vsock port 1023. Only root can listen on a port below
+   1024, so a connection to it reaches root. It accepts connections from the host (context 2) only: a process in
+   the guest that reaches the port through the loopback transport is closed at once.
+3. **Protocol.** Each message is a 4-byte big-endian length and that much JSON, at most 1 MiB. Messages are
+   JSON-RPC 2.0. The host sends requests and the agent answers each on a thread of its own, at most 16 at once
+   per connection, in the order they finish. The first request is `hello` with the protocol version; the
+   agent answers with the version, its own version and the methods it serves:
+   - `exec`: runs an argument vector, never through a shell, as root or as a named account (its groups,
+     `HOME`, `USER`, `SHELL`), in a clean environment plus the variables the request adds. The program runs in
+     its own process group, and the group is killed when the timeout passes, at most an hour. Each output
+     stream keeps at most the requested limit, at most 256 KiB, and the rest is read and dropped.
+   - `file/read` and `file/write`: one chunk of at most 512 KiB, at an offset. A file's first chunk creates or
+     empties it and sets its mode and owner.
+   - `clock/set`: sets `CLOCK_REALTIME`.
+
+   Errors are JSON-RPC errors; an operating system error carries its `errno`.
+4. **Host.** `OSMatesGuestAgent.GuestAgentClient` implements the `GuestAgent` port over a connection the
+   Virtualization adapter opens to the port. It treats the guest as untrusted: a message that is too large,
+   answers no request or does not fit its request closes the connection, writes run on a queue of their own, every
+   request has a deadline, and the socket raises no `SIGPIPE`. The worker keeps one connection, opens it on the
+   first request, retries for up to a minute while the guest boots, and opens another when it closes. After a
+   restore from memory it sets the guest's clock.
+5. **Surface.** `VirtualMachineService` gains `run`, `readFile` and `writeFile`, which wait while a machine starts.
+   `osmates vm exec` and `osmates vm copy`, and the MCP tools `vm_exec`, `vm_read_file` and `vm_write_file`,
+   use them; whole files move chunk by chunk.
+6. **Installation.** The app carries the agent as `Contents/Resources/osmates-agent-linux-arm64`, built by a
+   build phase of the app target. The library copies it onto every new machine's seed volume. A per-boot script
+   from the seed installs it as `/usr/local/bin/osmates-agent`, or replaces it when the volume carries a
+   different build, and starts the systemd unit `osmates-agent.service`, which starts it early on later boots.
+   The script runs before the readiness script, so a machine that reports ready has its agent running.
+
+## Consequences
+
+- An agent drives a Linux machine without SSH, keys or network: commands, files and the clock. On this Mac the
+  agent answers about 4 seconds after a Debian machine starts, and moves a 5 MB file each way in a tenth of a
+  second.
+- The app target's build phase runs `cargo`, so building OSMates needs Rust (rustup) besides Xcode, and the
+  phase runs outside Xcode's script sandbox, which would block Cargo's own files.
+- Machines created before this change have no agent; their seed volume does not carry it.
+- An existing machine keeps the agent its seed volume carries. Delivering a newer agent to existing machines
+  needs the seed to be written again, which is a later change.
+- Anything that can use `osmatesd` can run programs as root in its machines. That is the same trust as
+  controlling the machine's keyboard; a policy layer for agents is planned separately.
+- Windows and macOS guests need their own agent builds and installation.

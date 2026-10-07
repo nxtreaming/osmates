@@ -4,8 +4,7 @@ import OSMatesContracts
 import OSMatesDomain
 import XPC
 
-/// `MachineControl` for the supervisor. It reaches the worker through the session the worker opened to the daemon,
-/// so the worker needs no listener of its own and both ends are already checked to be signed by the same team.
+// Uses the session the worker opened to the daemon, so the worker needs no listener of its own.
 struct XPCMachineControl: MachineControl {
     let session: XPCSession
 
@@ -25,6 +24,26 @@ struct XPCMachineControl: MachineControl {
     func snapshot(into directory: URL, includingMemory: Bool) async throws {
         guard case .done = try await send(.snapshot(into: directory, includingMemory: includingMemory)) else {
             throw ServiceError.controlFailed("The worker sent an unexpected reply to a snapshot request.")
+        }
+    }
+
+    func run(_ command: GuestCommand) async throws -> GuestCommandResult {
+        guard case .commandResult(let result) = try await send(.run(command)) else {
+            throw ServiceError.controlFailed("The worker sent an unexpected reply to a command.")
+        }
+        return result
+    }
+
+    func readFile(_ path: String, offset: UInt64, length: Int) async throws -> GuestFileChunk {
+        guard case .fileChunk(let chunk) = try await send(.readFile(path: path, offset: offset, length: length)) else {
+            throw ServiceError.controlFailed("The worker sent an unexpected reply to a file read.")
+        }
+        return chunk
+    }
+
+    func writeFile(_ chunk: GuestFileWrite) async throws {
+        guard case .done = try await send(.writeFile(chunk)) else {
+            throw ServiceError.controlFailed("The worker sent an unexpected reply to a file write.")
         }
     }
 

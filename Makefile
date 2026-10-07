@@ -1,4 +1,3 @@
-# Entry point for building, testing and formatting OSMates. See README.md.
 
 PROJECT       := OSMates.xcodeproj
 SCHEME        := OSMates
@@ -8,24 +7,27 @@ APP           := $(DERIVED_DATA)/Build/Products/$(CONFIGURATION)/OSMates.app
 PACKAGE       := Packages/OSMatesKit
 TEST_GUEST    := .cache/guest-images/test-guest
 SWIFT_SOURCES := OSMates OSMatesWorker OSMatesDaemon OSMatesCLI $(PACKAGE)/Package.swift $(PACKAGE)/Sources $(PACKAGE)/Tests
-# Extra xcodebuild arguments. CI, which has no signing identity, passes CODE_SIGNING_ALLOWED=NO instead.
+AGENT         := osmates-agent
+# CI has no signing identity and passes CODE_SIGNING_ALLOWED=NO instead.
 XCODEBUILD_FLAGS ?= -allowProvisioningUpdates
 
-.PHONY: all build test integration format lint check clean
+.PHONY: all build agent test integration format lint check clean
 
 all: build
 
-## Build and sign OSMates.app with the development team in Configs/Shared.xcconfig.
 build:
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration $(CONFIGURATION) \
 		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" \
 		$(XCODEBUILD_FLAGS) -quiet build
 
-## Unit tests of the shared modules.
+agent:
+	scripts/build-guest-agent.sh .build/osmates-agent-linux-arm64
+
 test:
 	swift test --package-path $(PACKAGE) --skip OSMatesIntegrationTests
+	cd $(AGENT) && cargo test --locked
 
-## End-to-end tests with real virtual machines; registers and unregisters the LaunchAgent.
+## Registers the LaunchAgent for the run and unregisters it afterwards.
 integration: build $(TEST_GUEST)/Image
 	OSMATES_APP="$(abspath $(APP))" OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
 		swift test --package-path $(PACKAGE) --filter OSMatesIntegrationTests
@@ -35,11 +37,15 @@ $(TEST_GUEST)/Image: scripts/make-test-guest.sh scripts/test-guest/init
 
 format:
 	xcrun swift-format format --in-place --recursive --parallel $(SWIFT_SOURCES)
+	cd $(AGENT) && cargo fmt
 
 lint:
 	xcrun swift-format lint --strict --recursive --parallel $(SWIFT_SOURCES)
+	cd $(AGENT) && cargo fmt --check
+	cd $(AGENT) && cargo clippy --locked --all-targets -- -D warnings
+	cd $(AGENT) && cargo clippy --locked --release --target aarch64-unknown-linux-musl -- -D warnings
 
 check: lint test
 
 clean:
-	rm -rf .build $(PACKAGE)/.build
+	rm -rf .build $(PACKAGE)/.build $(AGENT)/target

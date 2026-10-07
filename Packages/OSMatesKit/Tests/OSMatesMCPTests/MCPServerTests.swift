@@ -7,7 +7,6 @@ import OSMatesMCP
 import OSMatesTesting
 import Testing
 
-/// Records what the server sends, and waits for responses to requests that run in their own tasks.
 actor Client {
     private(set) var sent: [JSONValue] = []
 
@@ -43,7 +42,6 @@ struct Harness {
             instructions: "Test server.", send: { await client.send($0) })
     }
 
-    /// Sends a request and returns its response.
     func request(_ id: Int, _ method: String, _ params: JSONValue? = nil) async throws -> JSONValue {
         var message: JSONValue = ["jsonrpc": "2.0", "id": .number(Double(id)), "method": .string(method)]
         if let params, case .object(var members) = message {
@@ -54,7 +52,6 @@ struct Harness {
         return try await client.response(to: id)
     }
 
-    /// Sends a 2026-07-28 request, with the protocol version in `_meta`.
     static let modernMeta: JSONValue = [
         "io.modelcontextprotocol/protocolVersion": "2026-07-28",
         "io.modelcontextprotocol/clientCapabilities": [:],
@@ -133,7 +130,7 @@ struct Harness {
         #expect(initialize["result"]?["serverInfo"]?["name"] == "osmates")
 
         let tools = try await harness.request(2, "tools/list")
-        #expect(tools["result"]?["tools"]?.arrayValue?.count == 9)
+        #expect(tools["result"]?["tools"]?.arrayValue?.count == 12)
         #expect(tools["result"]?["ttlMs"] == nil)
         #expect(tools["result"]?["resultType"] == nil)
         #expect(try await harness.request(3, "ping")["result"] == [:])
@@ -152,7 +149,7 @@ struct Harness {
             $0["name"]?.stringValue
         }
 
-        #expect(Set(readOnly) == ["vm_list", "screen_capture", "vm_snapshots"])
+        #expect(Set(readOnly) == ["vm_list", "screen_capture", "vm_snapshots", "vm_read_file"])
         #expect(tools.allSatisfy { $0["inputSchema"]?["type"] == "object" })
     }
 
@@ -197,7 +194,13 @@ struct Harness {
     let harness: Harness
 
     init() throws {
-        control = FakeMachineControl(screenshot: try Self.png(width: 2048, height: 1536))
+        let guest = FakeGuestAgent { command in
+            GuestCommandResult(
+                exitCode: command.arguments.first == "false" ? 2 : 0,
+                standardOutput: Data(command.arguments.joined(separator: " ").utf8),
+                standardError: Data((command.user ?? "root").utf8))
+        }
+        control = FakeMachineControl(screenshot: try Self.png(width: 2048, height: 1536), guest: guest)
         harness = Harness(service: supervisor)
     }
 
@@ -310,6 +313,65 @@ struct Harness {
 
         #expect(result["isError"] == true)
         #expect(result["content"]?.arrayValue?.first?["text"]?.stringValue?.contains("alpine") == true)
+    }
+
+    @Test func runsAProgramAndReportsHowItEnded() async throws {
+        try await startMachine()
+
+        let result = try await harness.callTool(
+            "vm_exec", ["vm": "alpine", "argv": ["false", "x"], "user": "dat", "timeout_seconds": 5])
+
+        #expect(result["isError"] == nil)
+        #expect(result["structuredContent"]?["exit_code"] == 2)
+        #expect(result["structuredContent"]?["stdout"] == "false x")
+        #expect(result["structuredContent"]?["stderr"] == "dat")
+        #expect(result["structuredContent"]?["signal"] == .null)
+        #expect(
+            result["content"]?.arrayValue?.first?["text"]
+                == "false exited with status 2.\nstdout:\nfalse x\nstderr:\ndat")
+        #expect(control.guest.commands.first?.timeout == .seconds(5))
+    }
+
+    @Test func writesGuestFiles() async throws {
+        try await startMachine()
+
+        let result = try await harness.callTool(
+            "vm_write_file", ["vm": "alpine", "path": "/etc/motd", "content": "hello", "mode": "0600"])
+
+        #expect(result["isError"] == nil)
+        #expect(control.guest[file: "/etc/motd"] == Data("hello".utf8))
+    }
+
+    @Test func readsTextFiles() async throws {
+        try await startMachine()
+        control.guest[file: "/etc/motd"] = Data("hello".utf8)
+
+        let result = try await harness.callTool("vm_read_file", ["vm": "alpine", "path": "/etc/motd"])
+
+        #expect(result["structuredContent"]?["content"] == "hello")
+        #expect(result["structuredContent"]?["encoding"] == "utf-8")
+        #expect(result["structuredContent"]?["complete"] == true)
+    }
+
+    @Test func readsBinaryFilesAsBase64AndStopsAtTheLimit() async throws {
+        try await startMachine()
+        control.guest[file: "/bin/x"] = Data([0xFF, 0xFE, 0x00, 0x01])
+
+        let read = try await harness.callTool("vm_read_file", ["vm": "alpine", "path": "/bin/x", "max_bytes": 3])
+
+        #expect(read["structuredContent"]?["encoding"] == "base64")
+        #expect(read["structuredContent"]?["content"] == .string(Data([0xFF, 0xFE, 0x00]).base64EncodedString()))
+        #expect(read["structuredContent"]?["complete"] == false)
+    }
+
+    @Test func refusesAModeThatIsNotOctal() async throws {
+        try await startMachine()
+
+        let result = try await harness.callTool(
+            "vm_write_file", ["vm": "alpine", "path": "/x", "content": "", "mode": "rwx"])
+
+        #expect(result["isError"] == true)
+        #expect(control.guest[file: "/x"] == nil)
     }
 
     static func png(width: Int, height: Int) throws -> Screenshot {

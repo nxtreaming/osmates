@@ -30,6 +30,7 @@ Decisions and their reasons are recorded as ADRs in [`docs/adr`](adr/).
                        │
                        ▼ com.apple.Virtualization.VirtualMachine (one per VM, ends with the worker)
                 guest operating system
+                osmates-agent: root, vsock port 1023, answers the worker only (ADR-0016)
 ```
 
 | Process | Bundle identifier | Lifetime | Owns |
@@ -64,7 +65,10 @@ Starting a machine:
 6. To see or drive a machine, a client asks `osmatesd` for a screenshot or input actions. The supervisor checks
    the actions against the machine's display and forwards them to the worker over the session the worker opened
    ([ADR-0011](adr/0011-display-capture-and-input.md)).
-7. If `osmatesd` exits, every worker's XPC session ends. Each worker rejoins the daemon that launchd starts
+7. To run a program or move a file in the guest, a client asks `osmatesd`, which validates the request and
+   forwards it to the worker. The worker connects to the guest agent over vsock and asks it
+   ([ADR-0016](adr/0016-guest-agent.md)).
+8. If `osmatesd` exits, every worker's XPC session ends. Each worker rejoins the daemon that launchd starts
    next, which adopts the machine. A machine on a shared network moves to the network the new daemon creates
    ([ADR-0010](adr/0010-workers-rejoin-a-restarted-daemon.md)).
 
@@ -78,6 +82,7 @@ OSMates.app/Contents/
   Helpers/osmates
   Helpers/OSMatesWorker.app
   Library/LaunchAgents/com.osmates.OSMates.Daemon.plist
+  Resources/osmates-agent-linux-arm64    the guest agent, which new Linux machines get on their seed volume
 ```
 
 ## Layers
@@ -90,7 +95,7 @@ Source dependencies point inward only.
        │              │                  │                 │
        ▼              ▼                  ▼                 ▼
    OSMatesXPC   OSMatesVirtualization   OSMatesVmnet   OSMatesPlatform   OSMatesMCP    adapters
-                OSMatesStorage   OSMatesImages
+                OSMatesStorage   OSMatesImages   OSMatesGuestAgent
        │                         │            │              │
        ▼                         ▼            ▼              ▼
    OSMatesContracts ──────────► OSMatesApplication ◄──────── OSMatesTesting (fakes)
@@ -101,15 +106,16 @@ Source dependencies point inward only.
 
 | Module | Layer | Imports | Contains |
 |---|---|---|---|
-| `OSMatesDomain` | domain | Foundation | `VirtualMachineID`, `VirtualMachineSpec`, `BootMethod`, `UEFIBoot`, `DiskSpec`, `NetworkSpec`, `NetworkAttachment`, `IPv4Address`, `MACAddress`, `VirtualMachineState`, `VirtualMachineStatus`, `DisplaySpec`, `Screenshot`, `InputAction`, `Keystroke`, `USKeyboardLayout`, `MachineConfiguration`, `MachineBundle`, `MachineRequest`, `GuestImage` (with the catalog), `VendorKey`, `FileDigest`, `CloudInitSeed`, `SnapshotRecord`, and their validation |
+| `OSMatesDomain` | domain | Foundation | `VirtualMachineID`, `VirtualMachineSpec`, `BootMethod`, `UEFIBoot`, `DiskSpec`, `NetworkSpec`, `NetworkAttachment`, `IPv4Address`, `MACAddress`, `VirtualMachineState`, `VirtualMachineStatus`, `DisplaySpec`, `Screenshot`, `InputAction`, `Keystroke`, `USKeyboardLayout`, `MachineConfiguration`, `MachineBundle`, `MachineRequest`, `GuestImage` (with the catalog), `VendorKey`, `FileDigest`, `CloudInitSeed`, `SnapshotRecord`, `GuestCommand`, `GuestCommandResult`, `GuestFileChunk`, `GuestFileWrite`, and their validation |
 | `OSMatesApplication` | application | Domain | the use cases, the ports they own, `ServiceError` |
 | `OSMatesContracts` | published language | Application, Domain | `DaemonRequest`, `DaemonReply`, `DaemonContract` (version, Mach service name) |
 | `OSMatesXPC` | adapter | Application, Contracts, Domain, XPC | `DaemonConnection`, `DaemonListener`, the message envelope, `XPCVirtualMachineService`, `XPCWorkerCoordinator`, `XPCMachineControl` |
 | `OSMatesVmnet` | adapter | Application, Domain, vmnet | `VmnetNetwork`, `VmnetNetworkProvider` |
-| `OSMatesVirtualization` | adapter | Application, Domain, Virtualization, AppKit, ScreenCaptureKit | `VirtualizationEngine`, `VirtualizationMachine`, the configuration builder, `InputSynthesizer`, `DisplayCapture` |
+| `OSMatesVirtualization` | adapter | Application, Domain, Virtualization, AppKit, ScreenCaptureKit | `VirtualizationEngine`, `VirtualizationMachine` (with its connection to the guest agent's vsock port), the configuration builder, `InputSynthesizer`, `DisplayCapture` |
 | `OSMatesPlatform` | adapter | Application, Domain, AppKit, ServiceManagement, SystemConfiguration | `WorkspaceWorkerLauncher`, `LaunchAgentRegistration`, `SystemResolvers` |
 | `OSMatesStorage` | adapter | Application, Domain | `FileMachineStore`: machine bundles, root disks cloned with APFS, the cloud-init seed written with `hdiutil` ([ADR-0014](adr/0014-machine-bundles.md)) |
 | `OSMatesImages` | adapter | Application, Domain, CryptoKit, Compression, Security | `ImageCache`: downloading vendor images, verifying their checksums and the vendors' OpenPGP signatures, and unpacking tar.xz and qcow2 into sparse RAW disks ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md)) |
+| `OSMatesGuestAgent` | adapter | Application, Domain | `GuestAgentClient`: the agent's protocol over a stream connection, with the guest untrusted ([ADR-0016](adr/0016-guest-agent.md)) |
 | `OSMatesMCP` | adapter | Application, Domain, ImageIO | `MCPServer` (both MCP eras), `VirtualMachineToolbox`, `StdioTransport` ([ADR-0012](adr/0012-mcp-server.md)) |
 | `OSMatesTesting` | test support | Application, Domain | one fake per port |
 
@@ -137,7 +143,8 @@ type in its adapter, for example `LaunchAgentRegistration` (SMAppService) and `V
 |---|---|---|---|
 | `VirtualMachineService` | app, CLI, MCP tools | `VirtualMachineSupervisor` (daemon), `XPCVirtualMachineService` (clients) | the supervisor wired with fakes |
 | `WorkerCoordinator` | `VirtualMachineRunner` | `VirtualMachineSupervisor` (daemon), `XPCWorkerCoordinator` (worker) | `FakeWorkerCoordinator` |
-| `MachineControl` | `VirtualMachineSupervisor`: screenshots, input and snapshots of running machines | `VirtualMachineRunner` (worker), `XPCMachineControl` (daemon) | `FakeMachineControl` |
+| `MachineControl` | `VirtualMachineSupervisor`: screenshots, input, snapshots and guest requests of running machines | `VirtualMachineRunner` (worker), `XPCMachineControl` (daemon) | `FakeMachineControl` |
+| `GuestAgent` | `VirtualMachineRunner` | `GuestAgentClient`, connected by `VirtualizationMachine` | `FakeGuestAgent` |
 | `WorkerLauncher` | `VirtualMachineSupervisor` | `WorkspaceWorkerLauncher` | `FakeWorkerLauncher` |
 | `NetworkProvider` | `VirtualMachineSupervisor` | `VmnetNetworkProvider` | `FakeNetworkProvider` |
 | `VirtualMachineEngine`, `RunningMachine` | `VirtualMachineRunner` | `VirtualizationEngine`; later a Hypervisor.framework engine | `FakeEngine`, `FakeMachine` |
@@ -149,19 +156,20 @@ type in its adapter, for example `LaunchAgentRegistration` (SMAppService) and `V
 
 | Use case | Runs in | Does |
 |---|---|---|
-| `VirtualMachineSupervisor` (actor) | `osmatesd` | validates specs; launches and stops workers; answers check-ins; acquires shared networks; records reported states; marks machines whose worker exited as failed; adopts machines that rejoin after a restart; checks input against the display and forwards screenshots and input to the worker; creates, starts and deletes library machines; takes snapshots through the worker of a running machine, and reverts machines, stopping them first |
+| `VirtualMachineSupervisor` (actor) | `osmatesd` | validates specs; launches and stops workers; answers check-ins; acquires shared networks; records reported states; marks machines whose worker exited as failed; adopts machines that rejoin after a restart; checks input against the display and forwards screenshots and input to the worker; validates guest requests and forwards them to the worker, waiting while the machine starts; creates, starts and deletes library machines; takes snapshots through the worker of a running machine, and reverts machines, stopping them first |
 | `MachineLibrary` (actor) | `osmatesd` | creates machines from catalog images: reserves the name, gets the base image, and writes the bundle with a cloud-init seed; lists, finds and deletes machines; turns a machine into the spec a worker runs; keeps snapshots: stages, commits, lists, deletes and reverts them ([ADR-0013](adr/0013-live-snapshots.md)) |
-| `VirtualMachineRunner` (actor) | each worker | checks in; builds and starts the machine; turns its events into state reports; rejoins a restarted supervisor and moves the machine to a new shared network; serves `MachineControl`; shuts it down, asking the guest first |
+| `VirtualMachineRunner` (actor) | each worker | checks in; builds and starts the machine; turns its events into state reports; rejoins a restarted supervisor and moves the machine to a new shared network; serves `MachineControl`; keeps the connection to the guest agent, opening it again when it closes, and sets the guest's clock after a restore; shuts the machine down, asking the guest first |
 
-The app, the CLI and the MCP tools have no use cases of their own. Each CLI command, MCP tool call and XPC
+The app, the CLI and the MCP tools have no use cases of their own; `GuestFileTransfer` gives them whole files over
+the service's chunk operations. Each CLI command, MCP tool call and XPC
 request maps to `VirtualMachineService` operations.
 
 ## Composition roots
 
 | Target | Wires |
 |---|---|
-| `OSMatesDaemon/main.swift` | `FileMachineStore`, `ImageCache` and `SystemResolvers` into `MachineLibrary`; the library, `VmnetNetworkProvider` and `WorkspaceWorkerLauncher` into `VirtualMachineSupervisor`, exposed through `DaemonListener` |
-| `OSMatesWorker/WorkerAppDelegate.swift` | `XPCWorkerCoordinator` and `VirtualizationEngine` (with `NetworkBinder`, and `MachineWindow` to show the display) into `VirtualMachineRunner`; the connection's interruptions into `rejoin()` |
+| `OSMatesDaemon/main.swift` | `FileMachineStore` (with the guest agent from the app's resources), `ImageCache` and `SystemResolvers` into `MachineLibrary`; the library, `VmnetNetworkProvider` and `WorkspaceWorkerLauncher` into `VirtualMachineSupervisor`, exposed through `DaemonListener` |
+| `OSMatesWorker/WorkerAppDelegate.swift` | `XPCWorkerCoordinator` and `VirtualizationEngine` (with `NetworkBinder`, `MachineWindow` to show the display, and `GuestAgentClient` for the guest agent's port) into `VirtualMachineRunner`; the connection's interruptions into `rejoin()` |
 | `OSMates/OSMatesApp.swift` | `LaunchAgentRegistration` and `XPCVirtualMachineService` into the `@Observable` `ServiceModel` |
 | `OSMatesCLI/OSMatesCommand.swift` | `XPCVirtualMachineService` for every command; `osmates mcp` puts it behind `VirtualMachineToolbox` and `MCPServer` on stdio |
 
@@ -176,8 +184,9 @@ OSMatesWorker/           worker app target (AppKit); one instance per VM
 OSMatesDaemon/           osmatesd target and its LaunchAgent property list
 OSMatesCLI/              osmates command-line tool target
 Packages/OSMatesKit/     local Swift package: Sources/<Module>, Tests/<Module>Tests
+osmates-agent/           the guest agent, a Rust crate built for arm64 Linux (ADR-0016)
 Configs/Shared.xcconfig  settings shared by every target
-scripts/                 longer procedures, such as building the Linux test guest
+scripts/                 longer procedures, such as building the Linux test guest and the guest agent
 docs/                    architecture, ADRs, spike reports
 .github/workflows/       CI: lint, unit tests, unsigned build
 Makefile                 build, test, integration, format, lint, check
@@ -200,9 +209,10 @@ that a module never shadows an Apple framework of the same name.
 - **Logging:** `os.Logger` with subsystem `com.osmates.OSMates` and one category per process or module.
 - **IPC:** XPC with `XPCPeerRequirement.isFromSameTeam()` on both ends
   ([ADR-0007](adr/0007-ipc-contracts-and-wire-format.md)).
-- **Formatting:** `swift format` with `.swift-format` at the root; `.editorconfig` for editors. `make format`
-  formats and `make lint` checks.
-- **Tests:** Swift Testing. `make test` runs the unit tests in `Packages/OSMatesKit/Tests`.
+- **Formatting:** `swift format` with `.swift-format` at the root, `cargo fmt` and `cargo clippy` for the guest
+  agent; `.editorconfig` for editors. `make format` formats and `make lint` checks.
+- **Tests:** Swift Testing. `make test` runs the unit tests in `Packages/OSMatesKit/Tests` and the guest agent's
+  `cargo test`.
   `make integration` builds and signs the app, builds the Linux test guest and runs
   `OSMatesIntegrationTests` against real VMs. A platform limitation is kept as a `withKnownIssue` canary, which
   fails once Apple fixes it.
@@ -220,7 +230,7 @@ Found by spikes S1, S2, S3 and S3b, and in phase 1, and kept as tests or canarie
 | A vmnet network with an explicit subnet carries no traffic | No subnets, DHCP reservations or vmnet port forwarding yet; addresses come from the guest agent |
 | `osmatesd` keeps its state in memory | Workers rejoin a restarted daemon, which adopts their machines (spike S3b) |
 | Every worker instance shows the same name in the Dock | VMs are told apart by Dock icon and window title |
-| Local Network Privacy can block a process's connections to guest addresses ("Local network prohibited") | Host-to-guest control should use a vsock guest agent rather than TCP to the guest's address |
+| Local Network Privacy can block a process's connections to guest addresses ("Local network prohibited") | Host-to-guest control uses the guest agent over vsock rather than TCP to the guest's address ([ADR-0016](adr/0016-guest-agent.md)) |
 | Virtualization.framework has no public API for a display's pixels or for input | Screenshots come from the worker's own window through ScreenCaptureKit; input is AppKit events sent to the view, a technique kept under a canary ([ADR-0011](adr/0011-display-capture-and-input.md)) |
 | The NAT gateway's DNS proxy does not answer when another process holds an IPv4 address on port 53, such as dnsmasq from Laravel Valet | The cloud-init seed adds the host's name servers to the guest's DNS ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md)) |
 | APFS keeps only large gaps between writes as holes, and fills smaller ones with zeros on disk | Unpacked images get holes punched wherever no data was written |

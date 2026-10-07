@@ -9,7 +9,9 @@ organised and [`docs/adr`](docs/adr) for the decisions behind it.
 ## Requirements
 
 - macOS 27 on an Apple silicon Mac
-- Xcode 27.1 or later (Swift 6.4); nothing else needs installing
+- Xcode 27.1 or later (Swift 6.4)
+- [rustup](https://rustup.rs), for the guest agent; the build installs the Rust toolchain that
+  `osmates-agent/rust-toolchain.toml` pins
 
 Signing uses the development team in `Configs/Shared.xcconfig`.
 
@@ -17,10 +19,11 @@ Signing uses the development team in `Configs/Shared.xcconfig`.
 
 ```sh
 make build          # builds and signs .build/xcode/Build/Products/Debug/OSMates.app
-make test           # unit tests of the shared modules
+make test           # unit tests of the shared modules and the guest agent
 make integration    # end-to-end tests with real VMs (builds the app and the Linux test guest first)
-make format         # formats the Swift sources with swift-format
-make lint           # checks formatting
+make agent          # builds only the guest agent, into .build/osmates-agent-linux-arm64
+make format         # formats the Swift sources with swift-format and the Rust sources with cargo fmt
+make lint           # checks formatting, and the guest agent with clippy
 make check          # lint and unit tests
 ```
 
@@ -43,6 +46,9 @@ OSMATES="$APP/Contents/Helpers/osmates"
 "$OSMATES" vm key <machine> ctrl+c
 "$OSMATES" vm click <machine> 250 150 --button right
 "$OSMATES" vm scroll <machine> 250 150 --dy 3
+"$OSMATES" vm exec dev -- uname -a                       # through the guest agent, as root
+"$OSMATES" vm exec dev --user "$USER" -- sh -c 'echo $HOME'
+"$OSMATES" vm copy notes.txt dev:/tmp/                   # and back: vm copy dev:/tmp/notes.txt .
 "$OSMATES" snapshot create dev --name clean --memory   # the machine keeps running
 "$OSMATES" snapshot list dev
 "$OSMATES" snapshot revert dev clean
@@ -54,7 +60,8 @@ OSMATES="$APP/Contents/Helpers/osmates"
 cloud-init: an account named after you, with sudo and the SSH keys you pass. The first machine from an image
 downloads it. Machines live in `~/Library/Application Support/OSMates/Machines`, and images in
 `~/Library/Caches/OSMates/Images`. A machine writes `OSMATES-READY` and its address to its `serial.log` when it has
-booted.
+booted. Its guest agent, which `vm exec` and `vm copy` use, needs no network or SSH key: it answers the host over
+vsock ([ADR-0016](docs/adr/0016-guest-agent.md)).
 
 Agents use the same operations over MCP. Register `osmates mcp` with the agent:
 
@@ -64,8 +71,8 @@ codex mcp add osmates -- "$OSMATES" mcp        # Codex
 gemini mcp add -s user osmates "$OSMATES" mcp  # Gemini CLI
 ```
 
-The tools are `vm_list`, `vm_create`, `vm_start`, `vm_stop`, `vm_snapshot`, `vm_snapshots`, `vm_revert`,
-`screen_capture` and `input_actions`.
+The tools are `vm_list`, `vm_create`, `vm_start`, `vm_stop`, `vm_exec`, `vm_read_file`, `vm_write_file`,
+`vm_snapshot`, `vm_snapshots`, `vm_revert`, `screen_capture` and `input_actions`.
 
 A spec is a `VirtualMachineSpec` in JSON; `display` (`{"width": 1024, "height": 768}`) gives the machine a screen,
 a keyboard and a pointer. Coordinates are guest pixels from the top-left corner, as in screenshots.
@@ -79,8 +86,9 @@ a keyboard and a pointer. Coordinates are guest pixels from the top-left corner,
 | `OSMatesDaemon/` | `osmatesd`, the per-user LaunchAgent |
 | `OSMatesCLI/` | `osmates`, the command-line tool |
 | `Packages/OSMatesKit/` | shared modules (domain, use cases, adapters) and their tests |
+| `osmates-agent/` | the guest agent, in Rust |
 | `Configs/` | build settings shared by every target |
-| `scripts/` | test-guest tooling |
+| `scripts/` | building the test guest and the guest agent |
 | `docs/` | architecture, decisions, spike reports |
 | `.github/workflows/` | CI: lint, unit tests and an unsigned build |
 

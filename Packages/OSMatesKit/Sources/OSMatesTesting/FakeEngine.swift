@@ -3,7 +3,6 @@ import OSMatesApplication
 import OSMatesDomain
 import Synchronization
 
-/// A `VirtualMachineEngine` whose machines run until a test ends them.
 public final class FakeEngine: VirtualMachineEngine {
     private let state = Mutex<(machines: [FakeMachine], failure: (any Error)?)>(([], nil))
 
@@ -13,7 +12,6 @@ public final class FakeEngine: VirtualMachineEngine {
         state.withLock { $0.machines }
     }
 
-    /// Makes every later `makeMachine` throw `error`.
     public func fail(with error: any Error) {
         state.withLock { $0.failure = error }
     }
@@ -30,11 +28,11 @@ public final class FakeEngine: VirtualMachineEngine {
     }
 }
 
-/// A machine that starts at once and stops when a test calls `finish(with:)` or the runner stops it.
 public final class FakeMachine: RunningMachine {
     public let spec: VirtualMachineSpec
     public let sharedNetwork: NetworkLease?
     public let events: AsyncStream<MachineEvent>
+    public let guest = FakeGuestAgent()
 
     private struct State {
         var running = false
@@ -44,6 +42,8 @@ public final class FakeMachine: RunningMachine {
         var performed: [InputAction] = []
         var restoredFrom: URL?
         var snapshots: [(directory: URL, includingMemory: Bool)] = []
+        var guestAgentConnections = 0
+        var refusedGuestAgentConnections = 0
     }
 
     private let continuation: AsyncStream<MachineEvent>.Continuation
@@ -59,29 +59,24 @@ public final class FakeMachine: RunningMachine {
         state.withLock { $0.stopRequests }
     }
 
-    /// The networks the machine was moved to with `reconnectNetwork(to:)`, in order.
     public var reconnections: [NetworkLease?] {
         state.withLock { $0.reconnections }
     }
 
-    /// Every input action delivered to the machine, in order.
     public var performed: [InputAction] {
         state.withLock { $0.performed }
     }
 
-    /// Makes the guest ignore `requestStop`, as a guest without ACPI support would.
     public func ignoreStopRequests() {
         state.withLock { $0.ignoresStopRequests = true }
     }
 
-    /// Ends the machine with `event`, as the guest or the framework would.
     public func finish(with event: MachineEvent) {
         state.withLock { $0.running = false }
         continuation.yield(event)
         continuation.finish()
     }
 
-    /// Reports a non-final event, such as a lost network.
     public func emit(_ event: MachineEvent) {
         continuation.yield(event)
     }
@@ -101,12 +96,10 @@ public final class FakeMachine: RunningMachine {
         }
     }
 
-    /// The saved state the machine was started from, if it was restored.
     public var restoredFrom: URL? {
         state.withLock { $0.restoredFrom }
     }
 
-    /// The snapshots taken, in order.
     public var snapshots: [(directory: URL, includingMemory: Bool)] {
         state.withLock { $0.snapshots }
     }
@@ -129,11 +122,30 @@ public final class FakeMachine: RunningMachine {
         finish(with: .stopped)
     }
 
+    public var guestAgentConnections: Int {
+        state.withLock { $0.guestAgentConnections }
+    }
+
+    public func refuseGuestAgentConnections(_ count: Int) {
+        state.withLock { $0.refusedGuestAgentConnections = count }
+    }
+
+    public func connectGuestAgent() async throws -> any GuestAgent {
+        try state.withLock { state in
+            if state.refusedGuestAgentConnections > 0 {
+                state.refusedGuestAgentConnections -= 1
+                throw FakeMachineError.connectionRefused
+            }
+            state.guestAgentConnections += 1
+        }
+        guest.reconnect()
+        return guest
+    }
+
     public func reconnectNetwork(to sharedNetwork: NetworkLease?) async throws {
         state.withLock { $0.reconnections.append(sharedNetwork) }
     }
 
-    /// A black screenshot the size of the spec's display.
     public func screenshot() async throws -> Screenshot {
         guard let display = spec.display else { throw FakeMachineError.noDisplay }
         return Screenshot(png: Data(), width: display.width, height: display.height)
@@ -147,4 +159,5 @@ public final class FakeMachine: RunningMachine {
 
 public enum FakeMachineError: Error {
     case noDisplay
+    case connectionRefused
 }

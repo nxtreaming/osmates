@@ -72,8 +72,8 @@ Probe P1 and the integration test established:
    script writes `OSMATES-READY` and the guest's addresses to `/dev/hvc0`. This does not depend on where the
    distribution sends its kernel console. A systemd unit was tried first, and it failed: ordered after
    `cloud-final.service` and wanted by `multi-user.target`, it forms an ordering cycle, because cloud-final runs
-   after `multi-user.target`, and systemd drops the unit on every boot after the first. The guest agent replaces
-   the marker later.
+   after `multi-user.target`, and systemd drops the unit on every boot after the first. The guest agent's
+   installer runs before it ([ADR-0016](0016-guest-agent.md)).
 9. **DNS.** The seed adds the host's own name servers to the guest's DNS, besides the one DHCP offers. The daemon
    reads them from the system configuration store (`State:/Network/Global/DNS`) and leaves out loopback and
    link-local addresses. Guests then resolve names on hosts where the gateway's proxy does not answer.

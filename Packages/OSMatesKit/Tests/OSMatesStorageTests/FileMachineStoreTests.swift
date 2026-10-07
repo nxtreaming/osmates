@@ -16,7 +16,6 @@ import Testing
         library = root.appending(path: "Machines", directoryHint: .isDirectory)
         baseImage = root.appending(path: "base.img")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        // A small base image with recognisable bytes at both ends.
         var bytes = Data(repeating: 0, count: 1 << 20)
         bytes.replaceSubrange(0..<4, with: Data("BOOT".utf8))
         bytes.replaceSubrange(bytes.count - 4..<bytes.count, with: Data("TAIL".utf8))
@@ -46,7 +45,6 @@ import Testing
         #expect(attributes[.size] as? UInt64 == 8 << 30)
         #expect(attributes[.posixPermissions] as? Int == 0o644)
         try expectSeed(at: bundle.seed)
-        // Nothing is left over from assembling the bundle.
         #expect(try FileManager.default.contentsOfDirectory(atPath: library.path) == [bundle.url.lastPathComponent])
     }
 
@@ -96,10 +94,23 @@ import Testing
         await #expect(throws: StorageError.noBundle(configuration.id)) { try await store.delete(configuration.id) }
     }
 
-    /// The seed is an ISO 9660 volume labelled `cidata` that holds the three NoCloud files.
+    @Test func putsTheGuestAgentOnTheSeedVolume() async throws {
+        let agent = baseImage.deletingLastPathComponent().appending(path: "osmates-agent-linux-arm64")
+        let executable = Data("\u{7F}ELF a recognisable executable".utf8)
+        try executable.write(to: agent)
+        let store = FileMachineStore(library: library, guestAgent: agent)
+
+        let bundle = try await store.create(configuration(), rootDiskFrom: baseImage, seed: seed)
+
+        try expectSeed(at: bundle.seed)
+        let iso = try Data(contentsOf: bundle.seed)
+        #expect(iso.range(of: executable) != nil)
+        #expect(iso.range(of: Data(CloudInitSeed.agentFileName.uppercased().utf8)) != nil)
+    }
+
     func expectSeed(at url: URL) throws {
         let iso = try Data(contentsOf: url)
-        // The primary volume descriptor is at sector 16; its volume identifier starts at byte 40.
+        // ISO 9660: the primary volume descriptor is at sector 16, its volume identifier at byte 40.
         let descriptor = iso[(16 * 2048)..<(17 * 2048)]
         #expect(descriptor.prefix(6).dropFirst() == Data("CD001".utf8))
         let label = String(decoding: descriptor.dropFirst(40).prefix(32), as: UTF8.self)
@@ -123,10 +134,8 @@ extension FileMachineStoreTests {
         let files = bundle.snapshot(record.id)
         #expect(FileManager.default.fileExists(atPath: files.rootDisk.path))
         #expect(try Data(contentsOf: files.variableStore) == Data("nvram before".utf8))
-        // Only the committed snapshot is in the folder.
         #expect(try FileManager.default.contentsOfDirectory(atPath: bundle.snapshots.path) == [record.id.uuidString])
 
-        // The machine changes its disk and variable store, then goes back.
         let disk = try FileHandle(forWritingTo: bundle.rootDisk)
         try disk.write(contentsOf: Data("CHANGED".utf8))
         try disk.close()

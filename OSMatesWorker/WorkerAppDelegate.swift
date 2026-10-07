@@ -1,12 +1,11 @@
 import AppKit
 import OSMatesApplication
+import OSMatesGuestAgent
 import OSMatesPlatform
 import OSMatesVirtualization
 import OSMatesXPC
 import os
 
-/// Composition root of the worker: wires the XPC coordinator and the Virtualization engine into a
-/// `VirtualMachineRunner`, and owns the app's lifetime.
 final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
     private let logger = Logger(subsystem: "com.osmates.OSMates", category: "worker")
     private var runner: VirtualMachineRunner?
@@ -25,6 +24,9 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
                 let window = MachineWindow(showing: view, for: spec)
                 window.show()
                 self?.machineWindow = window
+            },
+            guestAgent: VirtualizationEngine.GuestAgentEndpoint(port: GuestAgentClient.port) { connection in
+                try await GuestAgentClient.connect(over: connection)
             }
         )
         let runner = VirtualMachineRunner(id: id, worker: getpid(), coordinator: coordinator, engine: engine)

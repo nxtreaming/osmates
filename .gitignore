@@ -11,3 +11,6 @@ xcuserdata/
 /.cache/
 
 .DS_Store
+
+# Rust build output (osmates-agent)
+/osmates-agent/target/

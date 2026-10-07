@@ -2,8 +2,7 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-/// Spike S5: `osmates mcp` serves agents both MCP eras over stdio, and the tools see and drive a real machine.
-/// Report: docs/spikes/2026-10-07-s5-mcp.md.
+// Spike S5: docs/spikes/2026-10-07-s5-mcp.md
 extension IntegrationTests {
     @Suite struct AgentProtocol {
         static var modernMeta: [String: Any] {
@@ -15,8 +14,7 @@ extension IntegrationTests {
 
         let environment = IntegrationEnvironment.current
 
-        /// Runs `osmates mcp`, sends `messages`, closes its input as a client does at the end of a session, and
-        /// returns the responses by request id.
+        // Closes stdin after the messages, as a client does when its session ends.
         func exchange(_ messages: [[String: Any]], in environment: IntegrationEnvironment) throws -> [Int: [String:
             Any]]
         {
@@ -85,7 +83,7 @@ extension IntegrationTests {
             #expect((discover["supportedVersions"] as? [String])?.contains("2025-06-18") == true)
             let tools = try #require(responses[2]?["result"] as? [String: Any])
             #expect(tools["resultType"] as? String == "complete")
-            #expect((tools["tools"] as? [[String: Any]])?.count == 9)
+            #expect((tools["tools"] as? [[String: Any]])?.count == 12)
 
             let capture = try #require(responses[3]?["result"] as? [String: Any])
             let content = try #require(capture["content"] as? [[String: Any]])

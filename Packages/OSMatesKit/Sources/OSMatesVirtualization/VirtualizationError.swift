@@ -3,21 +3,18 @@ import OSMatesDomain
 public enum VirtualizationError: Error, Sendable, Equatable {
     case invalidMACAddress(MACAddress)
     case consoleLogUnavailable(String, String)
-    /// The machine identifier file could not be read or created.
     case machineIdentifierUnavailable(String, String)
-    /// The EFI variable store could not be opened or created.
     case variableStoreUnavailable(String, String)
     case diskUnavailable(String, String)
-    /// The framework rejected the configuration.
     case configurationRejected(String)
     case startFailed(String)
     case restoreFailed(String)
     case snapshotFailed(String)
     case stopFailed(String)
-    /// The machine has no display, or its display is not in a window.
     case displayUnavailable
     case captureFailed(String)
     case inputFailed(String)
+    case guestAgentUnreachable(String)
 }
 
 extension VirtualizationError: CustomStringConvertible {
@@ -49,6 +46,8 @@ extension VirtualizationError: CustomStringConvertible {
             "The display could not be captured: \(reason)"
         case .inputFailed(let reason):
             "The input could not be delivered: \(reason)"
+        case .guestAgentUnreachable(let reason):
+            "Cannot connect to the guest agent: \(reason)"
         }
     }
 }

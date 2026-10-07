@@ -2,7 +2,6 @@ import OSMatesApplication
 import OSMatesContracts
 import OSMatesDomain
 
-/// `VirtualMachineService` for processes other than the daemon: the app and the command-line tool.
 public struct XPCVirtualMachineService: VirtualMachineService {
     private let connection: DaemonConnection
 
@@ -40,6 +39,29 @@ public struct XPCVirtualMachineService: VirtualMachineService {
     public func perform(_ actions: [InputAction], on id: VirtualMachineID) async throws {
         guard case .done = try await connection.send(.perform(actions, machine: id)).reply else {
             throw XPCTransportError.unexpectedReply("perform")
+        }
+    }
+
+    public func run(_ command: GuestCommand, in id: VirtualMachineID) async throws -> GuestCommandResult {
+        guard case .commandResult(let result) = try await connection.send(.run(command, machine: id)).reply else {
+            throw XPCTransportError.unexpectedReply("run")
+        }
+        return result
+    }
+
+    public func readFile(_ path: String, offset: UInt64, length: Int, in id: VirtualMachineID) async throws
+        -> GuestFileChunk
+    {
+        let request = DaemonRequest.readFile(path: path, offset: offset, length: length, machine: id)
+        guard case .fileChunk(let chunk) = try await connection.send(request).reply else {
+            throw XPCTransportError.unexpectedReply("readFile")
+        }
+        return chunk
+    }
+
+    public func writeFile(_ chunk: GuestFileWrite, in id: VirtualMachineID) async throws {
+        guard case .done = try await connection.send(.writeFile(chunk, machine: id)).reply else {
+            throw XPCTransportError.unexpectedReply("writeFile")
         }
     }
 

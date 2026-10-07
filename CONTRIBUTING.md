@@ -5,8 +5,10 @@ behind the rules are in [`docs/architecture.md`](docs/architecture.md) and [`doc
 
 ## Setup
 
-You need macOS 27 on an Apple silicon Mac and Xcode 27.1 or later. Nothing else needs installing: formatting
-uses `swift format` from the toolchain, and the only package dependency is resolved by Xcode and SwiftPM.
+You need macOS 27 on an Apple silicon Mac, Xcode 27.1 or later, and [rustup](https://rustup.rs) for the guest
+agent. Formatting uses `swift format` from the Xcode toolchain and `cargo fmt`. Package dependencies are resolved
+by Xcode and SwiftPM, and the agent's by Cargo from `osmates-agent/Cargo.lock`; rustup installs the Rust toolchain
+that `osmates-agent/rust-toolchain.toml` pins on first use.
 
 ```sh
 make build          # build and sign OSMates.app
@@ -36,6 +38,7 @@ launchctl kickstart -k gui/$(id -u)/com.osmates.OSMates.Daemon
 | Something a use case needs from the outside world | a port in `OSMatesApplication/Ports`, implemented by an adapter and faked in `OSMatesTesting` |
 | A message between processes | `OSMatesContracts` (increment `DaemonContract.version` if its meaning changes) |
 | Code that calls an Apple framework | the adapter module for that framework |
+| Code that runs in a guest | `osmates-agent/` (Rust); its protocol changes with `OSMatesGuestAgent` and ADR-0016 |
 | Wiring, argument parsing, process lifetime | the executable target |
 | UI | the `OSMates` app target; views read an `@Observable` model |
 

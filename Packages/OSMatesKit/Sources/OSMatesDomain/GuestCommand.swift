@@ -1,0 +1,177 @@
+import Foundation
+
+// The agent runs these arguments as given, never through a shell.
+public struct GuestCommand: Codable, Hashable, Sendable {
+    public var arguments: [String]
+    public var environment: [String: String]
+    public var workingDirectory: String?
+    public var user: String?
+    public var standardInput: Data?
+    public var timeout: Duration
+    public var outputLimit: Int
+
+    public static let defaultTimeout = Duration.seconds(60)
+    public static let maximumTimeout = Duration.seconds(60 * 60)
+    public static let defaultOutputLimit = 64 * 1024
+    // Both streams at this limit still fit in one 1 MiB agent message.
+    public static let maximumOutputLimit = 256 * 1024
+    public static let maximumInput = 512 * 1024
+
+    public init(
+        _ arguments: [String],
+        environment: [String: String] = [:],
+        workingDirectory: String? = nil,
+        user: String? = nil,
+        standardInput: Data? = nil,
+        timeout: Duration = Self.defaultTimeout,
+        outputLimit: Int = Self.defaultOutputLimit
+    ) {
+        self.arguments = arguments
+        self.environment = environment
+        self.workingDirectory = workingDirectory
+        self.user = user
+        self.standardInput = standardInput
+        self.timeout = timeout
+        self.outputLimit = outputLimit
+    }
+
+    public func validate() throws {
+        guard let program = arguments.first, !program.isEmpty else { throw GuestRequestError.noProgram }
+        for text in arguments + [workingDirectory, user].compactMap(\.self) where text.contains("\0") {
+            throw GuestRequestError.nulCharacter(text)
+        }
+        for (name, value) in environment {
+            guard !name.isEmpty, !name.contains("="), !name.contains("\0"), !value.contains("\0") else {
+                throw GuestRequestError.invalidVariable(name)
+            }
+        }
+        guard timeout > .zero, timeout <= Self.maximumTimeout else { throw GuestRequestError.invalidTimeout(timeout) }
+        guard (0...Self.maximumOutputLimit).contains(outputLimit) else {
+            throw GuestRequestError.invalidOutputLimit(outputLimit)
+        }
+        if let standardInput, standardInput.count > Self.maximumInput {
+            throw GuestRequestError.inputTooLarge(standardInput.count)
+        }
+    }
+}
+
+public struct GuestCommandResult: Codable, Hashable, Sendable {
+    public var exitCode: Int32?
+    public var signal: Int32?
+    public var standardOutput: Data
+    public var standardError: Data
+    public var standardOutputTruncated: Bool
+    public var standardErrorTruncated: Bool
+    public var timedOut: Bool
+
+    public init(
+        exitCode: Int32?,
+        signal: Int32? = nil,
+        standardOutput: Data = Data(),
+        standardError: Data = Data(),
+        standardOutputTruncated: Bool = false,
+        standardErrorTruncated: Bool = false,
+        timedOut: Bool = false
+    ) {
+        self.exitCode = exitCode
+        self.signal = signal
+        self.standardOutput = standardOutput
+        self.standardError = standardError
+        self.standardOutputTruncated = standardOutputTruncated
+        self.standardErrorTruncated = standardErrorTruncated
+        self.timedOut = timedOut
+    }
+}
+
+public enum GuestFile {
+    public static let maximumChunk = 512 * 1024
+
+    // The agent's working directory is not the user's, so paths must be absolute.
+    public static func validate(path: String) throws {
+        guard path.hasPrefix("/") else { throw GuestRequestError.relativePath(path) }
+        guard !path.contains("\0") else { throw GuestRequestError.nulCharacter(path) }
+    }
+
+    public static func validateRead(path: String, length: Int) throws {
+        try validate(path: path)
+        guard (1...maximumChunk).contains(length) else { throw GuestRequestError.invalidReadLength(length) }
+    }
+}
+
+public struct GuestFileChunk: Codable, Hashable, Sendable {
+    public var data: Data
+    public var isEnd: Bool
+
+    public init(data: Data, isEnd: Bool) {
+        self.data = data
+        self.isEnd = isEnd
+    }
+}
+
+public struct GuestFileWrite: Codable, Hashable, Sendable {
+    public var path: String
+    public var offset: UInt64
+    public var data: Data
+    // Set on a file's first chunk only: it creates or empties the file.
+    public var truncates: Bool
+    public var mode: UInt16?
+    public var owner: String?
+
+    public init(
+        path: String, offset: UInt64, data: Data, truncates: Bool, mode: UInt16? = nil, owner: String? = nil
+    ) {
+        self.path = path
+        self.offset = offset
+        self.data = data
+        self.truncates = truncates
+        self.mode = mode
+        self.owner = owner
+    }
+
+    public func validate() throws {
+        try GuestFile.validate(path: path)
+        guard data.count <= GuestFile.maximumChunk else { throw GuestRequestError.chunkTooLarge(data.count) }
+        if let mode, mode > 0o7777 { throw GuestRequestError.invalidMode(mode) }
+        if let owner, owner.contains("\0") { throw GuestRequestError.nulCharacter(owner) }
+    }
+}
+
+public enum GuestRequestError: Error, Equatable, Sendable {
+    case noProgram
+    case nulCharacter(String)
+    case invalidVariable(String)
+    case invalidTimeout(Duration)
+    case invalidOutputLimit(Int)
+    case inputTooLarge(Int)
+    case relativePath(String)
+    case chunkTooLarge(Int)
+    case invalidReadLength(Int)
+    case invalidMode(UInt16)
+}
+
+extension GuestRequestError: CustomStringConvertible {
+    public var description: String {
+        switch self {
+        case .noProgram:
+            "The command has no program to run."
+        case .nulCharacter(let text):
+            "\"\(text.replacingOccurrences(of: "\0", with: "\\0"))\" contains a NUL character."
+        case .invalidVariable(let name):
+            "\"\(name)\" is not a valid environment variable name."
+        case .invalidTimeout(let timeout):
+            "The timeout must be more than zero and at most \(GuestCommand.maximumTimeout), not \(timeout)."
+        case .invalidOutputLimit(let limit):
+            "The output limit must be between 0 and \(GuestCommand.maximumOutputLimit) bytes, not \(limit)."
+        case .inputTooLarge(let size):
+            "Standard input can be at most \(GuestCommand.maximumInput) bytes, not \(size)."
+        case .relativePath(let path):
+            "\"\(path)\" is not an absolute path."
+        case .chunkTooLarge(let size):
+            "A chunk can be at most \(GuestFile.maximumChunk) bytes, not \(size)."
+        case .invalidReadLength(let length):
+            "A read must ask for 1 to \(GuestFile.maximumChunk) bytes, not \(length)."
+        case .invalidMode(let mode):
+            "\(String(mode, radix: 8)) is not a valid file mode."
+        }
+    }
+}

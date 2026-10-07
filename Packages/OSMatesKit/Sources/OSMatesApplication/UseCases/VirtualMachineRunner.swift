@@ -1,45 +1,42 @@
 import Foundation
 import OSMatesDomain
 
-/// Runs the one virtual machine a worker was launched for, and reports every state change to the supervisor.
-/// Runs inside a worker.
 public actor VirtualMachineRunner {
     private let id: VirtualMachineID
     private let worker: Int32
     private let coordinator: any WorkerCoordinator
     private let engine: any VirtualMachineEngine
     private let retryDelays: [Duration]
+    private let guestAgentWait: Duration
 
     private var machine: (any RunningMachine)?
+    private var guestAgent: Task<any GuestAgent, any Error>?
     private var assignment: MachineAssignment?
-    /// The state last reported, which a restarted supervisor learns on `rejoin()`.
+    // Reported again to a restarted supervisor on rejoin().
     private var state = VirtualMachineState.starting
     private var isRejoining = false
     private var rejoinRequested = false
 
-    /// - Parameter retryDelays: how long `rejoin()` waits before each further attempt while the supervisor cannot
-    ///   be reached; the last delay repeats.
     public init(
         id: VirtualMachineID,
         worker: Int32,
         coordinator: any WorkerCoordinator,
         engine: any VirtualMachineEngine,
-        retryDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(5), .seconds(10)]
+        retryDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(5), .seconds(10)],
+        guestAgentWait: Duration = .seconds(60)
     ) {
         self.id = id
         self.worker = worker
         self.coordinator = coordinator
         self.engine = engine
         self.retryDelays = retryDelays
+        self.guestAgentWait = guestAgentWait
     }
 
-    /// Introduces the worker to the supervisor and returns the machine it should run.
     public func checkIn() async throws -> MachineAssignment {
         try await coordinator.checkIn(id, worker: worker, control: self)
     }
 
-    /// Builds and starts the machine, then returns once it has stopped. Failures are reported to the
-    /// supervisor rather than thrown.
     public func run(_ assignment: MachineAssignment) async {
         self.assignment = assignment
         do {
@@ -47,6 +44,10 @@ public actor VirtualMachineRunner {
             self.machine = machine
             if let savedState = assignment.spec.savedState {
                 try await machine.restore(from: savedState)
+                // The guest clock stood still while the machine was saved.
+                Task {
+                    try? await withGuestAgent(waiting: Self.clockWait) { try await $0.setClock(to: .now) }
+                }
             } else {
                 try await machine.start()
             }
@@ -66,9 +67,6 @@ public actor VirtualMachineRunner {
         }
     }
 
-    /// Registers the running machine again after the connection to the supervisor was interrupted, so that a
-    /// restarted supervisor knows it, and moves the machine to a new shared network when the supervisor had to
-    /// create one (ADR-0008). Retries until the supervisor answers or the machine stops.
     public func rejoin() async {
         rejoinRequested = true
         guard !isRejoining else { return }
@@ -94,7 +92,6 @@ public actor VirtualMachineRunner {
         }
     }
 
-    /// Asks the guest to shut down and stops the machine if it is still running after `timeout`.
     public func shutDown(timeout: Duration = .seconds(10)) async {
         guard let machine, await machine.isRunning else { return }
         await report(.stopping)
@@ -111,13 +108,56 @@ public actor VirtualMachineRunner {
 
     private func report(_ state: VirtualMachineState, detail: String? = nil) async {
         self.state = state
-        // The machine keeps running when the supervisor cannot be reached. The supervisor learns the state
-        // again when the worker rejoins.
+        // The machine keeps running when the supervisor is unreachable; rejoin() reports the state later.
         try? await coordinator.report(state, detail: detail, for: id)
     }
 
     private func delay(afterFailedAttempts attempts: Int) -> Duration {
         retryDelays.isEmpty ? .zero : retryDelays[min(attempts, retryDelays.count - 1)]
+    }
+
+    // A restored agent is already running, so setting the clock needs only a short wait.
+    static let clockWait = Duration.seconds(10)
+    static let guestAgentRetryInterval = Duration.milliseconds(500)
+
+    private func withGuestAgent<Result: Sendable>(
+        waiting wait: Duration? = nil,
+        _ body: (any GuestAgent) async throws -> Result
+    ) async throws -> Result {
+        guard let machine, await machine.isRunning else { throw ServiceError.workerNotReady(id) }
+        if let guestAgent, let agent = try? await guestAgent.value, agent.isConnected {
+            return try await body(agent)
+        }
+        let attempt = Task { [guestAgentWait] in
+            try await Self.connect(to: machine, waiting: wait ?? guestAgentWait)
+        }
+        guestAgent = attempt
+        let agent: any GuestAgent
+        do {
+            agent = try await attempt.value
+        } catch {
+            if guestAgent == attempt {
+                guestAgent = nil
+            }
+            throw error
+        }
+        return try await body(agent)
+    }
+
+    private static func connect(to machine: any RunningMachine, waiting wait: Duration) async throws -> any GuestAgent {
+        let deadline = ContinuousClock.now + wait
+        while true {
+            do {
+                return try await machine.connectGuestAgent()
+            } catch {
+                guard ContinuousClock.now + guestAgentRetryInterval < deadline, await machine.isRunning else {
+                    throw ServiceError.guestAgentUnavailable(
+                        "Nothing answered in the guest within \(wait.formatted()). The agent runs in Linux machines "
+                            + "created from an image, once they have booted. (\(error))")
+                }
+                try await Task.sleep(for: guestAgentRetryInterval)
+            }
+        }
     }
 }
 
@@ -134,7 +174,19 @@ extension VirtualMachineRunner: MachineControl {
         try await withRunningMachine { try await $0.snapshot(into: directory, includingMemory: includingMemory) }
     }
 
-    /// Runs `body` with the running machine, and reports its failures as `ServiceError`s, which cross processes.
+    public func run(_ command: GuestCommand) async throws -> GuestCommandResult {
+        try await withGuestAgent { try await $0.run(command) }
+    }
+
+    public func readFile(_ path: String, offset: UInt64, length: Int) async throws -> GuestFileChunk {
+        try await withGuestAgent { try await $0.read(path, offset: offset, length: length) }
+    }
+
+    public func writeFile(_ chunk: GuestFileWrite) async throws {
+        try await withGuestAgent { try await $0.write(chunk) }
+    }
+
+    // ServiceError is the only error type that crosses processes.
     private func withRunningMachine<Result: Sendable>(
         _ body: (any RunningMachine) async throws -> Result
     ) async throws -> Result {

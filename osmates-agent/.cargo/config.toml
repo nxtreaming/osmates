@@ -1,0 +1,3 @@
+# Rust's own LLD and the target's bundled musl link a static binary without a cross toolchain.
+[target.aarch64-unknown-linux-musl]
+linker = "rust-lld"

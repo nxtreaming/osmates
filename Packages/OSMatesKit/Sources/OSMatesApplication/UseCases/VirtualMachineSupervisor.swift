@@ -1,16 +1,11 @@
 import Foundation
 import OSMatesDomain
 
-/// Keeps track of every virtual machine and the worker that runs it. Runs inside `osmatesd`.
-///
-/// Clients start and stop machines through `VirtualMachineService`; workers check in and report state
-/// through `WorkerCoordinator`.
 public actor VirtualMachineSupervisor {
     private struct Record {
         var spec: VirtualMachineSpec
         var status: VirtualMachineStatus
         var sharedNetwork: NetworkLease?
-        /// How to reach the machine's worker, once it has checked in.
         var control: (any MachineControl)?
     }
 
@@ -41,18 +36,33 @@ public actor VirtualMachineSupervisor {
         records[id] = record
     }
 
-    /// The display and worker of a running machine that can be captured and controlled.
-    private func controllableMachine(_ id: VirtualMachineID) throws -> (DisplaySpec, any MachineControl) {
+    private func runningMachine(_ id: VirtualMachineID) throws -> any MachineControl {
         reapExitedWorkers()
         guard let record = records[id], !record.status.state.isFinal else { throw ServiceError.unknownMachine(id) }
-        guard let display = record.spec.display else { throw ServiceError.displayUnavailable(id) }
         guard record.status.state == .running, let control = record.control else {
             throw ServiceError.workerNotReady(id)
         }
+        return control
+    }
+
+    // Waits while the machine starts, as it does right after a start or a revert.
+    private func startedMachine(_ id: VirtualMachineID) async throws -> any MachineControl {
+        let deadline = ContinuousClock.now + Self.startTimeout
+        while records[id]?.status.state == .starting, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(100))
+            reapExitedWorkers()
+        }
+        return try runningMachine(id)
+    }
+
+    static let startTimeout = Duration.seconds(30)
+
+    private func controllableMachine(_ id: VirtualMachineID) throws -> (DisplaySpec, any MachineControl) {
+        let control = try runningMachine(id)
+        guard let display = records[id]?.spec.display else { throw ServiceError.displayUnavailable(id) }
         return (display, control)
     }
 
-    /// Marks machines whose worker has exited without a final report as failed.
     private func reapExitedWorkers() {
         for (id, record) in records where !record.status.state.isFinal {
             guard let worker = record.status.workerProcessIdentifier, !launcher.isRunning(worker) else { continue }
@@ -106,7 +116,6 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         await launcher.terminate(worker)
     }
 
-    /// The machines this supervisor knows, and the library machines that are not running.
     public func virtualMachines() async throws -> [VirtualMachineStatus] {
         reapExitedWorkers()
         var statuses = records.values.map(\.status)
@@ -132,6 +141,31 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.invalidInput(String(describing: error))
         }
         try await control.perform(actions)
+    }
+
+    public func run(_ command: GuestCommand, in id: VirtualMachineID) async throws -> GuestCommandResult {
+        try validateGuestRequest { try command.validate() }
+        return try await startedMachine(id).run(command)
+    }
+
+    public func readFile(_ path: String, offset: UInt64, length: Int, in id: VirtualMachineID) async throws
+        -> GuestFileChunk
+    {
+        try validateGuestRequest { try GuestFile.validateRead(path: path, length: length) }
+        return try await startedMachine(id).readFile(path, offset: offset, length: length)
+    }
+
+    public func writeFile(_ chunk: GuestFileWrite, in id: VirtualMachineID) async throws {
+        try validateGuestRequest { try chunk.validate() }
+        try await startedMachine(id).writeFile(chunk)
+    }
+
+    private func validateGuestRequest(_ validation: () throws -> Void) throws {
+        do {
+            try validation()
+        } catch {
+            throw ServiceError.invalidGuestRequest(String(describing: error))
+        }
     }
 
     public func images() async throws -> [GuestImage] {
@@ -216,10 +250,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         try await library.deleteSnapshot(library.snapshot(named: snapshotName, of: machine), of: machine)
     }
 
-    /// How long a revert waits for the machine's worker to shut it down: the worker's own timeout, and some margin.
+    // The worker's own stop timeout plus a margin.
     static let stopTimeout = Duration.seconds(30)
 
-    /// Waits until the machine has reached a final state, and returns whether it did within `timeout`.
     private func waitUntilFinal(_ id: VirtualMachineID, timeout: Duration) async -> Bool {
         let deadline = ContinuousClock.now + timeout
         while ContinuousClock.now < deadline {
@@ -277,8 +310,7 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         status.workerProcessIdentifier = worker
         records[spec.id] = Record(spec: spec, status: status, control: control)
 
-        // A restarted supervisor has lost the shared networks its predecessor owned, because a network ends
-        // with the process that created it (ADR-0008), so the machine joins a new one.
+        // A network ends with the process that created it (ADR-0008), so a restarted supervisor makes a new one.
         if case .vmnet(let network, .daemon, _) = spec.network {
             let lease: NetworkLease
             do {
