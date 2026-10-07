@@ -42,6 +42,16 @@ OSMATES="$APP/Contents/Helpers/osmates"
 "$OSMATES" vm scroll <machine> 250 150 --dy 3
 ```
 
+Agents use the same operations over MCP. Register `osmates mcp` with the agent:
+
+```sh
+claude mcp add osmates -- "$OSMATES" mcp       # Claude Code
+codex mcp add osmates -- "$OSMATES" mcp        # Codex
+gemini mcp add -s user osmates "$OSMATES" mcp  # Gemini CLI
+```
+
+The tools are `vm_list`, `vm_start`, `vm_stop`, `screen_capture` and `input_actions`.
+
 A spec is a `VirtualMachineSpec` in JSON; `display` (`{"width": 1024, "height": 768}`) gives the machine a screen,
 a keyboard and a pointer. Coordinates are guest pixels from the top-left corner, as in screenshots.
 

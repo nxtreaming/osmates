@@ -6,8 +6,8 @@ import PackageDescription
 //   OSMatesDomain        values and rules, Foundation only
 //   OSMatesApplication   use cases and the ports they own
 //   OSMatesContracts     messages between processes (published language)
-//   OSMatesXPC, OSMatesVmnet, OSMatesVirtualization, OSMatesPlatform
-//                        adapters: each implements ports with one technology and never imports another adapter
+//   OSMatesXPC, OSMatesVmnet, OSMatesVirtualization, OSMatesPlatform, OSMatesMCP
+//                        adapters: each covers one technology area and never imports another adapter
 //   OSMatesTesting       fakes for the ports
 let package = Package(
     name: "OSMatesKit",
@@ -20,6 +20,7 @@ let package = Package(
         .library(name: "OSMatesVmnet", targets: ["OSMatesVmnet"]),
         .library(name: "OSMatesVirtualization", targets: ["OSMatesVirtualization"]),
         .library(name: "OSMatesPlatform", targets: ["OSMatesPlatform"]),
+        .library(name: "OSMatesMCP", targets: ["OSMatesMCP"]),
     ],
     targets: [
         .target(name: "OSMatesDomain"),
@@ -29,11 +30,14 @@ let package = Package(
         .target(name: "OSMatesVmnet", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesVirtualization", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesPlatform", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
+        .target(name: "OSMatesMCP", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesTesting", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
 
         .testTarget(name: "OSMatesDomainTests", dependencies: ["OSMatesDomain"]),
         .testTarget(name: "OSMatesApplicationTests", dependencies: ["OSMatesApplication", "OSMatesTesting"]),
         .testTarget(name: "OSMatesXPCTests", dependencies: ["OSMatesXPC", "OSMatesContracts"]),
+        .testTarget(
+            name: "OSMatesMCPTests", dependencies: ["OSMatesMCP", "OSMatesApplication", "OSMatesTesting"]),
         // End-to-end tests against a signed build and real virtual machines. They are skipped unless
         // OSMATES_APP points at a built OSMates.app; run them with `make integration`.
         .testTarget(name: "OSMatesIntegrationTests", dependencies: ["OSMatesDomain"]),

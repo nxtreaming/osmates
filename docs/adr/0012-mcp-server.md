@@ -1,0 +1,47 @@
+# ADR-0012: A dual-era MCP server of our own, served by `osmates mcp`
+
+- Status: accepted
+- Date: 2026-10-07
+- Evidence: [spike S5](../spikes/2026-10-07-s5-mcp.md), `IntegrationTests.AgentProtocol`, `OSMatesMCPTests`
+
+## Context
+
+Agents reach OSMates over MCP. In October 2026 clients speak two eras:
+
+- **Modern (2026-07-28):** Claude Code. No handshake; every request carries its version and capabilities.
+- **Legacy (2025-06-18, 2025-11-25):** Codex, Gemini CLI, MCP Inspector, and Xcode through the Claude and Codex
+  agents it runs. They start with `initialize`.
+
+The Swift MCP SDK stops at 2025-11-25 and has had no commit since April 2026. The part of MCP that OSMates needs
+is small: JSON-RPC over stdio, discovery, and tools.
+
+## Decision
+
+1. **Our own core.** OSMates implements MCP in its own adapter module, `OSMatesMCP`. `MCPServer` is generic over
+   an `MCPToolbox`, and `VirtualMachineToolbox` is the OSMates tool set. The module depends on Application and
+   Domain only.
+2. **Both eras.** `MCPServer` serves modern requests statelessly by the version in their `_meta`, and serves legacy
+   clients after `initialize`, on the same connection if need be. It follows the modern MUST rules:
+   - `server/discover`;
+   - `resultType` on every result;
+   - `-32602` for missing required metadata;
+   - `-32022` with the supported versions.
+3. **Transport.** The transport is stdio: `osmates mcp`, launched by the agent. The process reaches `osmatesd` over
+   XPC (ADR-0007) like the rest of the command-line tool. HTTP waits until there is a need and a safety model for
+   it.
+4. **Tools.** The tools are thin calls into `VirtualMachineService`: `vm_list`, `vm_start`, `vm_stop`,
+   `screen_capture` and `input_actions`.
+   - Input uses the computer-use action vocabulary (`left_click`, `type`, `key`, `scroll` and so on).
+   - Coordinates are display pixels by default, or screenshot pixels or a 0–999 grid on request.
+   - Screenshots are scaled to a requested long edge (default 1280) and report their scale.
+   - Annotations mark `vm_list` and `screen_capture` read-only, and `vm_stop` and `input_actions` destructive.
+5. **Untrusted content.** Tool descriptions are fixed text. Nothing from a guest is ever placed in them, and the
+   server's instructions tell the model that guest content is untrusted.
+
+## Consequences
+
+- Any agent that speaks either era works without a bridge or SDK upgrade. When Codex and others move to the
+  modern era, nothing changes.
+- OSMates owns protocol conformance, so the unit tests encode each MUST rule that a client was seen to enforce,
+  and a spec revision means a code change here.
+- Until phase 3 adds approval and leases, any agent registered with OSMates can drive every running machine.

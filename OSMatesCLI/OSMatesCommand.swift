@@ -8,7 +8,7 @@ struct OSMatesCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "osmates",
         abstract: "Run and manage OSMates virtual machines.",
-        subcommands: [StatusCommand.self, VirtualMachineCommand.self]
+        subcommands: [StatusCommand.self, VirtualMachineCommand.self, MCPCommand.self]
     )
 }
 

@@ -36,7 +36,7 @@ Decisions and their reasons are recorded as ADRs in [`docs/adr`](adr/).
 | `OSMates.app` | `com.osmates.OSMates` | while the user has it open | UI; registering the LaunchAgent |
 | `osmatesd` | `com.osmates.OSMates.Daemon` | started on demand by launchd, per user | the list of machines and their states; shared vmnet networks ([ADR-0008](adr/0008-vmnet-network-ownership.md)) |
 | `OSMatesWorker.app` | `com.osmates.OSMates.Worker` | one instance per running VM | the `VZVirtualMachine`, its own vmnet network, its Dock tile ([ADR-0009](adr/0009-per-vm-dock-identity.md)) |
-| `osmates` | `com.osmates.OSMates.CLI` | one command | nothing; it is a client of `osmatesd` |
+| `osmates` | `com.osmates.OSMates.CLI` | one command, or an agent's MCP session (`osmates mcp`) | nothing; it is a client of `osmatesd` |
 
 A VM lives exactly as long as the process that owns its `VZVirtualMachine`
 ([ADR-0005](adr/0005-process-model.md)). The UI never owns a VM, so quitting or crashing the UI stops no VM,
@@ -51,6 +51,12 @@ Starting a machine:
    for one. A shared network travels as an XPC attachment.
 4. The worker builds and starts the machine, then reports `running`, `stopped`, `failed` or a lost network.
 5. If a worker exits without reporting a final state, the supervisor marks its machine `failed`.
+6. To see or drive a machine, a client asks `osmatesd` for a screenshot or input actions. The supervisor checks
+   the actions against the machine's display and forwards them to the worker over the session the worker opened
+   ([ADR-0011](adr/0011-display-capture-and-input.md)).
+7. If `osmatesd` exits, every worker's XPC session ends. Each worker rejoins the daemon that launchd starts
+   next, which adopts the machine. A machine on a shared network moves to the network the new daemon creates
+   ([ADR-0010](adr/0010-workers-rejoin-a-restarted-daemon.md)).
 
 The helpers sit where Apple's bundle guidelines put them. The CLI is in `Helpers`, not `MacOS`, because `osmates`
 and `OSMates` are the same name on a case-insensitive volume.
@@ -73,7 +79,7 @@ Source dependencies point inward only.
    OSMates      OSMatesWorker      OSMatesDaemon      OSMatesCLI         composition roots (Xcode targets)
        │              │                  │                 │
        ▼              ▼                  ▼                 ▼
-   OSMatesXPC   OSMatesVirtualization   OSMatesVmnet   OSMatesPlatform    adapters (one technology each)
+   OSMatesXPC   OSMatesVirtualization   OSMatesVmnet   OSMatesPlatform   OSMatesMCP    adapters
        │                         │            │              │
        ▼                         ▼            ▼              ▼
    OSMatesContracts ──────────► OSMatesApplication ◄──────── OSMatesTesting (fakes)
@@ -84,13 +90,14 @@ Source dependencies point inward only.
 
 | Module | Layer | Imports | Contains |
 |---|---|---|---|
-| `OSMatesDomain` | domain | Foundation | `VirtualMachineID`, `VirtualMachineSpec`, `BootMethod`, `NetworkSpec`, `NetworkAttachment`, `IPv4Address`, `MACAddress`, `VirtualMachineState`, `VirtualMachineStatus`, and their validation |
+| `OSMatesDomain` | domain | Foundation | `VirtualMachineID`, `VirtualMachineSpec`, `BootMethod`, `NetworkSpec`, `NetworkAttachment`, `IPv4Address`, `MACAddress`, `VirtualMachineState`, `VirtualMachineStatus`, `DisplaySpec`, `Screenshot`, `InputAction`, `Keystroke`, `USKeyboardLayout`, and their validation |
 | `OSMatesApplication` | application | Domain | the use cases, the ports they own, `ServiceError` |
 | `OSMatesContracts` | published language | Application, Domain | `DaemonRequest`, `DaemonReply`, `DaemonContract` (version, Mach service name) |
-| `OSMatesXPC` | adapter | Application, Contracts, Domain, XPC | `DaemonConnection`, `DaemonListener`, the message envelope, `XPCVirtualMachineService`, `XPCWorkerCoordinator` |
+| `OSMatesXPC` | adapter | Application, Contracts, Domain, XPC | `DaemonConnection`, `DaemonListener`, the message envelope, `XPCVirtualMachineService`, `XPCWorkerCoordinator`, `XPCMachineControl` |
 | `OSMatesVmnet` | adapter | Application, Domain, vmnet | `VmnetNetwork`, `VmnetNetworkProvider` |
-| `OSMatesVirtualization` | adapter | Application, Domain, Virtualization | `VirtualizationEngine`, `VirtualizationMachine`, the configuration builder |
+| `OSMatesVirtualization` | adapter | Application, Domain, Virtualization, AppKit, ScreenCaptureKit | `VirtualizationEngine`, `VirtualizationMachine`, the configuration builder, `InputSynthesizer`, `DisplayCapture` |
 | `OSMatesPlatform` | adapter | Application, Domain, AppKit, ServiceManagement | `WorkspaceWorkerLauncher`, `LaunchAgentRegistration` |
+| `OSMatesMCP` | adapter | Application, Domain, ImageIO | `MCPServer` (both MCP eras), `VirtualMachineToolbox`, `StdioTransport` ([ADR-0012](adr/0012-mcp-server.md)) |
 | `OSMatesTesting` | test support | Application, Domain | one fake per port |
 
 Rules:
@@ -115,8 +122,9 @@ type in its adapter, for example `LaunchAgentRegistration` (SMAppService) and `V
 
 | Port | Used by | Implementations | Fake |
 |---|---|---|---|
-| `VirtualMachineService` | app, CLI; later MCP | `VirtualMachineSupervisor` (daemon), `XPCVirtualMachineService` (clients) | the supervisor wired with fakes |
+| `VirtualMachineService` | app, CLI, MCP tools | `VirtualMachineSupervisor` (daemon), `XPCVirtualMachineService` (clients) | the supervisor wired with fakes |
 | `WorkerCoordinator` | `VirtualMachineRunner` | `VirtualMachineSupervisor` (daemon), `XPCWorkerCoordinator` (worker) | `FakeWorkerCoordinator` |
+| `MachineControl` | `VirtualMachineSupervisor` | `VirtualMachineRunner` (worker), `XPCMachineControl` (daemon) | `FakeMachineControl` |
 | `WorkerLauncher` | `VirtualMachineSupervisor` | `WorkspaceWorkerLauncher` | `FakeWorkerLauncher` |
 | `NetworkProvider` | `VirtualMachineSupervisor` | `VmnetNetworkProvider` | `FakeNetworkProvider` |
 | `VirtualMachineEngine`, `RunningMachine` | `VirtualMachineRunner` | `VirtualizationEngine`; later a Hypervisor.framework engine | `FakeEngine`, `FakeMachine` |
@@ -125,20 +133,20 @@ type in its adapter, for example `LaunchAgentRegistration` (SMAppService) and `V
 
 | Use case | Runs in | Does |
 |---|---|---|
-| `VirtualMachineSupervisor` (actor) | `osmatesd` | validates specs; launches and stops workers; answers check-ins; acquires shared networks; records reported states; marks machines whose worker exited as failed |
-| `VirtualMachineRunner` (actor) | each worker | checks in; builds and starts the machine; turns its events into state reports; shuts it down, asking the guest first |
+| `VirtualMachineSupervisor` (actor) | `osmatesd` | validates specs; launches and stops workers; answers check-ins; acquires shared networks; records reported states; marks machines whose worker exited as failed; adopts machines that rejoin after a restart; checks input against the display and forwards screenshots and input to the worker |
+| `VirtualMachineRunner` (actor) | each worker | checks in; builds and starts the machine; turns its events into state reports; rejoins a restarted supervisor and moves the machine to a new shared network; serves `MachineControl`; shuts it down, asking the guest first |
 
-The app and the CLI have no use cases of their own. Each CLI command and each XPC request maps to one
-`VirtualMachineService` operation.
+The app, the CLI and the MCP tools have no use cases of their own. Each CLI command, MCP tool call and XPC
+request maps to `VirtualMachineService` operations.
 
 ## Composition roots
 
 | Target | Wires |
 |---|---|
 | `OSMatesDaemon/main.swift` | `VmnetNetworkProvider` and `WorkspaceWorkerLauncher` into `VirtualMachineSupervisor`, exposed through `DaemonListener` |
-| `OSMatesWorker/WorkerAppDelegate.swift` | `XPCWorkerCoordinator` and `VirtualizationEngine` (with `NetworkBinder`) into `VirtualMachineRunner` |
+| `OSMatesWorker/WorkerAppDelegate.swift` | `XPCWorkerCoordinator` and `VirtualizationEngine` (with `NetworkBinder`, and `MachineWindow` to show the display) into `VirtualMachineRunner`; the connection's interruptions into `rejoin()` |
 | `OSMates/OSMatesApp.swift` | `LaunchAgentRegistration` and `XPCVirtualMachineService` into the `@Observable` `ServiceModel` |
-| `OSMatesCLI/OSMatesCommand.swift` | `XPCVirtualMachineService` for every command |
+| `OSMatesCLI/OSMatesCommand.swift` | `XPCVirtualMachineService` for every command; `osmates mcp` puts it behind `VirtualMachineToolbox` and `MCPServer` on stdio |
 
 Dependencies are passed through initialisers (Pure DI); there is no container.
 
@@ -187,12 +195,13 @@ that a module never shadows an Apple framework of the same name.
 
 ## Known platform constraints (macOS 27.0)
 
-Found by spikes S2 and S3 and kept as canaries in `OSMatesIntegrationTests`:
+Found by spikes S1, S2, S3 and S3b and kept as tests or canaries in `OSMatesIntegrationTests`:
 
 | Constraint | Consequence |
 |---|---|
-| A vmnet network ends with the process that created it, and VMs on it get no callback | Shared networks need worker reconnection (spike S3b) before they appear in the UI |
+| A vmnet network ends with the process that created it, and VMs on it get no callback | When `osmatesd` restarts, machines on a shared network move to a new network: about 4 s offline and a new address (spike S3b) |
 | A vmnet network with an explicit subnet carries no traffic | No subnets, DHCP reservations or vmnet port forwarding yet; addresses come from the guest agent |
-| `osmatesd` keeps its state in memory | Workers must re-report after a daemon restart (spike S3b) |
+| `osmatesd` keeps its state in memory | Workers rejoin a restarted daemon, which adopts their machines (spike S3b) |
 | Every worker instance shows the same name in the Dock | VMs are told apart by Dock icon and window title |
 | Local Network Privacy can block a process's connections to guest addresses ("Local network prohibited") | Host-to-guest control should use a vsock guest agent rather than TCP to the guest's address |
+| Virtualization.framework has no public API for a display's pixels or for input | Screenshots come from the worker's own window through ScreenCaptureKit; input is AppKit events sent to the view, a technique kept under a canary ([ADR-0011](adr/0011-display-capture-and-input.md)) |
