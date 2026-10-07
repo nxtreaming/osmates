@@ -1,6 +1,7 @@
 import AppKit
 import OSMatesApplication
 import OSMatesGuestAgent
+import OSMatesHypervisor
 import OSMatesPlatform
 import OSMatesVirtualization
 import OSMatesXPC
@@ -18,7 +19,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         let coordinator = XPCWorkerCoordinator(connection: DaemonConnection())
-        let engine = VirtualizationEngine(
+        let virtualization = VirtualizationEngine(
             bindNetwork: NetworkBinder(coordinator: coordinator).bind,
             presentDisplay: { [weak self] view, spec in
                 let window = MachineWindow(showing: view, for: spec)
@@ -29,6 +30,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
                 try await GuestAgentClient.connect(over: connection)
             }
         )
+        let engine = EngineRouter([.virtualization: virtualization, .hypervisor: HypervisorEngine()])
         let runner = VirtualMachineRunner(id: id, worker: getpid(), coordinator: coordinator, engine: engine)
         self.runner = runner
 

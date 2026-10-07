@@ -1,0 +1,214 @@
+import Darwin
+import Foundation
+import Hypervisor
+import OSMatesApplication
+import OSMatesDomain
+import Synchronization
+
+// A machine on Hypervisor.framework (ADR-0018). A process has at most one, so it lives in its own worker.
+public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked Sendable {
+    // The stored properties are set before `start` and read-only after it; `state` guards the rest.
+    public let events: AsyncStream<MachineEvent>
+    private let continuation: AsyncStream<MachineEvent>.Continuation
+    private let spec: VirtualMachineSpec
+    private let boot: FirmwareBoot
+    private let console: Console
+    private let state = Mutex<(running: Bool, stopping: Bool)>((false, false))
+    private var cpus: [VirtualCPU] = []
+    private var memory: [(pointer: UnsafeMutableRawPointer, size: Int)] = []
+    private var uart: PL011?
+    private(set) var bus = MMIOBus(devices: [])
+
+    init(spec: VirtualMachineSpec, boot: FirmwareBoot) throws {
+        self.spec = spec
+        self.boot = boot
+        console = try Console(log: spec.serialConsoleLog)
+        (events, continuation) = AsyncStream.makeStream(of: MachineEvent.self)
+    }
+
+    deinit {
+        for region in memory {
+            munmap(region.pointer, region.size)
+        }
+    }
+
+    public var isRunning: Bool {
+        get async { state.withLock { $0.running } }
+    }
+
+    var isStopping: Bool {
+        state.withLock { $0.stopping }
+    }
+
+    public func start() async throws {
+        try check(hv_vm_create(nil), "hv_vm_create")
+        let interruptController = try InterruptController(cpuCount: spec.cpuCount)
+        let ram = try map(anonymous: Int(spec.memorySize), at: MemoryMap.ram)
+        let code = try Flash(
+            base: MemoryMap.codeFlash, memory: map(file: boot.code, writable: false), size: MemoryMap.flashSize,
+            writable: false)
+        let variables = try Flash(
+            base: MemoryMap.variablesFlash, memory: map(file: boot.variables, writable: true),
+            size: MemoryMap.flashSize, writable: true)
+        try code.mapForReading()
+        try variables.mapForReading()
+        let console = console
+        let uart = PL011(base: MemoryMap.uart) { console.write($0) }
+        self.uart = uart
+        bus = MMIOBus(devices: [code, variables, uart, PL031(base: MemoryMap.rtc)])
+
+        let tree = MachineDescription(
+            cpuCount: spec.cpuCount, memorySize: spec.memorySize, interruptController: interruptController
+        ).deviceTree().encoded()
+        tree.withUnsafeBytes { ram.copyMemory(from: $0.baseAddress ?? UnsafeRawPointer(ram), byteCount: tree.count) }
+
+        cpus = (0..<spec.cpuCount).map { VirtualCPU(index: $0, machine: self) }
+        state.withLock { $0.running = true }
+        try await startThreads()
+        _ = cpus[0].powerOn(entry: MemoryMap.codeFlash, context: MemoryMap.ram)
+    }
+
+    // Every vCPU exists before any runs, because the interrupt controller's topology is fixed once one does.
+    private func startThreads() async throws {
+        let created = DispatchGroup()
+        let failure = Mutex<(any Error)?>(nil)
+        let finished = DispatchGroup()
+        for cpu in cpus {
+            created.enter()
+            finished.enter()
+            let thread = Thread {
+                do {
+                    try cpu.create()
+                    created.leave()
+                    cpu.run()
+                } catch {
+                    failure.withLock { $0 = error }
+                    created.leave()
+                }
+                finished.leave()
+            }
+            thread.name = "vCPU \(cpu.index)"
+            thread.start()
+        }
+        await withCheckedContinuation { continuation in created.notify(queue: .global()) { continuation.resume() } }
+        if let error = failure.withLock({ $0 }) {
+            stopThreads()
+            throw error
+        }
+        finished.notify(queue: .global()) { [self] in finish() }
+    }
+
+    func cpu(withAffinity mpidr: UInt64) -> VirtualCPU? {
+        cpus.first { $0.mpidr & 0xFF_00FF_FFFF == mpidr }
+    }
+
+    func powerOff() {
+        stopThreads()
+    }
+
+    // Resetting the machine is not supported yet; the guest powers off instead.
+    func reset() {
+        stopThreads()
+    }
+
+    func fail(_ reason: String) {
+        continuation.yield(.failed(reason))
+        stopThreads()
+    }
+
+    private func stopThreads() {
+        state.withLock { $0.stopping = true }
+        for cpu in cpus {
+            cpu.wake()
+        }
+        var handles = cpus.map(\.handle)
+        hv_vcpus_exit(&handles, UInt32(handles.count))
+    }
+
+    private func finish() {
+        hv_vm_destroy()
+        state.withLock { $0.running = false }
+        continuation.yield(.stopped)
+        continuation.finish()
+    }
+
+    public func requestStop() async throws {
+        // The machine has no power button yet.
+        stopThreads()
+    }
+
+    public func stop() async throws {
+        stopThreads()
+    }
+
+    public func restore(from savedState: URL) async throws {
+        throw HypervisorError.unsupported("restoring saved memory")
+    }
+
+    public func reconnectNetwork(to sharedNetwork: NetworkLease?) async throws {}
+
+    public func screenshot() async throws -> Screenshot {
+        throw HypervisorError.unsupported("displays")
+    }
+
+    public func perform(_ actions: [InputAction]) async throws {
+        throw HypervisorError.unsupported("keyboards and pointers")
+    }
+
+    public func snapshot(into directory: URL, includingMemory: Bool) async throws {
+        throw HypervisorError.unsupported("snapshots")
+    }
+
+    public func connectGuestAgent() async throws -> any GuestAgent {
+        throw HypervisorError.unsupported("guest agents")
+    }
+
+    // MARK: - Memory
+
+    private func map(anonymous size: Int, at address: UInt64) throws -> UnsafeMutableRawPointer {
+        guard let pointer = mmap(nil, size, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0),
+            pointer != MAP_FAILED
+        else { throw HypervisorError.call("mmap", errno) }
+        memory.append((pointer, size))
+        let flags = hv_memory_flags_t(HV_MEMORY_READ | HV_MEMORY_WRITE | HV_MEMORY_EXEC)
+        try check(hv_vm_map(pointer, address, size, flags), "hv_vm_map")
+        return pointer
+    }
+
+    // The variable store is shared with its file, so what the firmware writes persists.
+    private func map(file: URL, writable: Bool) throws -> UnsafeMutableRawPointer {
+        let descriptor = open(file.path, writable ? O_RDWR : O_RDONLY)
+        guard descriptor >= 0 else {
+            throw HypervisorError.firmwareUnavailable(file.path, String(cString: strerror(errno)))
+        }
+        defer { close(descriptor) }
+        let size = Int(MemoryMap.flashSize)
+        guard lseek(descriptor, 0, SEEK_END) == size else {
+            throw HypervisorError.firmwareUnavailable(file.path, "it is not \(size) bytes")
+        }
+        let protection = writable ? PROT_READ | PROT_WRITE : PROT_READ
+        guard let pointer = mmap(nil, size, protection, writable ? MAP_SHARED : MAP_PRIVATE, descriptor, 0),
+            pointer != MAP_FAILED
+        else { throw HypervisorError.firmwareUnavailable(file.path, String(cString: strerror(errno))) }
+        memory.append((pointer, size))
+        return pointer
+    }
+}
+
+// The serial console's output, written to the machine's console log as it comes: a prompt has no line end.
+final class Console: Sendable {
+    private let handle: FileHandle?
+
+    init(log: URL?) throws {
+        guard let log else {
+            handle = nil
+            return
+        }
+        try Data().write(to: log)
+        handle = try FileHandle(forWritingTo: log)
+    }
+
+    func write(_ byte: UInt8) {
+        handle?.write(Data([byte]))
+    }
+}

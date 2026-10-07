@@ -37,7 +37,7 @@ Decisions and their reasons are recorded as ADRs in [`docs/adr`](adr/).
 |---|---|---|---|
 | `OSMates.app` | `com.osmates.OSMates` | while the user has it open | UI; registering the LaunchAgent |
 | `osmatesd` | `com.osmates.OSMates.Daemon` | started on demand by launchd, per user | the list of machines and their states; the machine library and the image cache ([ADR-0014](adr/0014-machine-bundles.md), [ADR-0015](adr/0015-linux-machines-from-cloud-images.md)); shared vmnet networks ([ADR-0008](adr/0008-vmnet-network-ownership.md)) |
-| `OSMatesWorker.app` | `com.osmates.OSMates.Worker` | one instance per running VM | the `VZVirtualMachine`, its own vmnet network, its Dock tile ([ADR-0009](adr/0009-per-vm-dock-identity.md)) |
+| `OSMatesWorker.app` | `com.osmates.OSMates.Worker` | one instance per running VM | the `VZVirtualMachine`, or the Hypervisor.framework VM ([ADR-0018](adr/0018-hypervisor-engine.md)), its own vmnet network, its Dock tile ([ADR-0009](adr/0009-per-vm-dock-identity.md)) |
 | `osmates` | `com.osmates.OSMates.CLI` | one command, or an agent's MCP session (`osmates mcp`) | nothing; it is a client of `osmatesd` |
 
 A VM lives exactly as long as the process that owns its `VZVirtualMachine`
@@ -95,7 +95,7 @@ Source dependencies point inward only.
        │              │                  │                 │
        ▼              ▼                  ▼                 ▼
    OSMatesXPC   OSMatesVirtualization   OSMatesVmnet   OSMatesPlatform   OSMatesMCP    adapters
-                OSMatesStorage   OSMatesImages   OSMatesGuestAgent
+                OSMatesStorage   OSMatesImages   OSMatesGuestAgent   OSMatesHypervisor
        │                         │            │              │
        ▼                         ▼            ▼              ▼
    OSMatesContracts ──────────► OSMatesApplication ◄──────── OSMatesTesting (fakes)
@@ -114,7 +114,8 @@ Source dependencies point inward only.
 | `OSMatesVirtualization` | adapter | Application, Domain, Virtualization, AppKit, ScreenCaptureKit | `VirtualizationEngine`, `VirtualizationMachine` (with its connection to the guest agent's vsock port), the configuration builder, `InputSynthesizer`, `DisplayCapture` |
 | `OSMatesPlatform` | adapter | Application, Domain, AppKit, ServiceManagement, SystemConfiguration, Security | `WorkspaceWorkerLauncher`, `LaunchAgentRegistration`, `SystemResolvers`, `KeychainSecretStore` |
 | `OSMatesStorage` | adapter | Application, Domain | `FileMachineStore`: machine bundles, root disks cloned with APFS, the cloud-init seed written with `hdiutil` ([ADR-0014](adr/0014-machine-bundles.md)) |
-| `OSMatesImages` | adapter | Application, Domain, CryptoKit, Compression, Security, Virtualization | `ImageCache`: downloading vendor images, verifying their checksums and the vendors' OpenPGP signatures, and unpacking tar.xz and qcow2 into sparse RAW disks ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md)); downloading macOS restore images, which `RestoreImages` looks up ([ADR-0017](adr/0017-macos-machines.md)) |
+| `OSMatesImages` | adapter | Application, Domain, CryptoKit, Compression, Security, Virtualization | `ImageCache`: downloading vendor images, verifying their checksums and the vendors' OpenPGP signatures, and unpacking tar.xz and qcow2 into sparse RAW disks ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md)); downloading macOS restore images, which `RestoreImages` looks up ([ADR-0017](adr/0017-macos-machines.md)); fetching EDK2 from Debian's signed archive ([ADR-0018](adr/0018-hypervisor-engine.md)) |
+| `OSMatesHypervisor` | adapter | Application, Domain, Hypervisor | `HypervisorEngine`, `HypervisorMachine`: OSMates' own engine for machines that boot UEFI firmware, with the vCPUs, GICv3, PSCI, PL011, PL031, CFI flash and device tree of QEMU's virt layout ([ADR-0018](adr/0018-hypervisor-engine.md)) |
 | `OSMatesGuestAgent` | adapter | Application, Domain | `GuestAgentClient`: the agent's protocol over a stream connection, with the guest untrusted ([ADR-0016](adr/0016-guest-agent.md)) |
 | `OSMatesMCP` | adapter | Application, Domain, ImageIO | `MCPServer` (both MCP eras), `VirtualMachineToolbox`, `StdioTransport` ([ADR-0012](adr/0012-mcp-server.md)) |
 | `OSMatesTesting` | test support | Application, Domain | one fake per port |
@@ -147,7 +148,7 @@ type in its adapter, for example `LaunchAgentRegistration` (SMAppService) and `V
 | `GuestAgent` | `VirtualMachineRunner` | `GuestAgentClient`, connected by `VirtualizationMachine` | `FakeGuestAgent` |
 | `WorkerLauncher` | `VirtualMachineSupervisor` | `WorkspaceWorkerLauncher` | `FakeWorkerLauncher` |
 | `NetworkProvider` | `VirtualMachineSupervisor` | `VmnetNetworkProvider` | `FakeNetworkProvider` |
-| `VirtualMachineEngine`, `RunningMachine` | `VirtualMachineRunner` | `VirtualizationEngine`; later a Hypervisor.framework engine | `FakeEngine`, `FakeMachine` |
+| `VirtualMachineEngine`, `RunningMachine` | `VirtualMachineRunner` | `VirtualizationEngine`, `HypervisorEngine`, and `EngineRouter`, which picks one by boot method | `FakeEngine`, `FakeMachine` |
 | `MachineStore` | `MachineLibrary` | `FileMachineStore` | `FakeMachineStore` |
 | `ImageProvider` | `MachineLibrary` | `ImageCache` | `FakeImageProvider` |
 | `HostResolvers` | `MachineLibrary` | `SystemResolvers` | `FakeHostResolvers` |
@@ -171,7 +172,7 @@ request maps to `VirtualMachineService` operations.
 | Target | Wires |
 |---|---|
 | `OSMatesDaemon/main.swift` | `FileMachineStore` (with the guest agent from the app's resources), `ImageCache`, `RestoreImages`, `KeychainSecretStore` and `SystemResolvers` into `MachineLibrary`; the library, `VmnetNetworkProvider` and `WorkspaceWorkerLauncher` into `VirtualMachineSupervisor`, exposed through `DaemonListener` |
-| `OSMatesWorker/WorkerAppDelegate.swift` | `XPCWorkerCoordinator` and `VirtualizationEngine` (with `NetworkBinder`, `MachineWindow` to show the display, and `GuestAgentClient` for the guest agent's port) into `VirtualMachineRunner`; the connection's interruptions into `rejoin()` |
+| `OSMatesWorker/WorkerAppDelegate.swift` | `XPCWorkerCoordinator` and an `EngineRouter` over `VirtualizationEngine` (with `NetworkBinder`, `MachineWindow` to show the display, and `GuestAgentClient` for the guest agent's port) and `HypervisorEngine` into `VirtualMachineRunner`; the connection's interruptions into `rejoin()` |
 | `OSMates/OSMatesApp.swift` | `LaunchAgentRegistration` and `XPCVirtualMachineService` into the `@Observable` `ServiceModel` |
 | `OSMatesCLI/OSMatesCommand.swift` | `XPCVirtualMachineService` for every command; `osmates mcp` puts it behind `VirtualMachineToolbox` and `MCPServer` on stdio |
 

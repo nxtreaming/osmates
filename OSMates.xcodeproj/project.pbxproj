@@ -18,6 +18,7 @@
 		1B0000000000000000000015 /* OSMatesVmnet in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000015 /* OSMatesVmnet */; };
 		1B0000000000000000000016 /* OSMatesXPC in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000016 /* OSMatesXPC */; };
 		1B0000000000000000000017 /* OSMatesGuestAgent in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000017 /* OSMatesGuestAgent */; };
+		1B0000000000000000000018 /* OSMatesHypervisor in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000018 /* OSMatesHypervisor */; };
 		1B0000000000000000000021 /* OSMatesApplication in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000021 /* OSMatesApplication */; };
 		1B0000000000000000000022 /* OSMatesContracts in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000022 /* OSMatesContracts */; };
 		1B0000000000000000000023 /* OSMatesPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000023 /* OSMatesPlatform */; };
@@ -153,6 +154,7 @@
 				1B0000000000000000000015 /* OSMatesVmnet in Frameworks */,
 				1B0000000000000000000016 /* OSMatesXPC in Frameworks */,
 				1B0000000000000000000017 /* OSMatesGuestAgent in Frameworks */,
+				1B0000000000000000000018 /* OSMatesHypervisor in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -276,6 +278,7 @@
 				1A0000000000000000000015 /* OSMatesVmnet */,
 				1A0000000000000000000016 /* OSMatesXPC */,
 				1A0000000000000000000017 /* OSMatesGuestAgent */,
+				1A0000000000000000000018 /* OSMatesHypervisor */,
 			);
 			productName = OSMatesWorker;
 			productReference = 0D0000000000000000000031 /* OSMatesWorker.app */;
@@ -818,6 +821,10 @@
 		1A0000000000000000000017 /* OSMatesGuestAgent */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesGuestAgent;
+		};
+		1A0000000000000000000018 /* OSMatesHypervisor */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesHypervisor;
 		};
 		1A0000000000000000000021 /* OSMatesApplication */ = {
 			isa = XCSwiftPackageProductDependency;

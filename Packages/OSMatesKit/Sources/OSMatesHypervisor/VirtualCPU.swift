@@ -1,0 +1,326 @@
+import Darwin
+import Foundation
+import Hypervisor
+import os
+
+// One vCPU on a thread of its own: Hypervisor.framework runs a vCPU only on the thread that created it.
+final class VirtualCPU: @unchecked Sendable {
+    // `handle` and `exit` belong to the vCPU's thread; the other state is guarded by `condition`.
+    let index: Int
+    private(set) var handle: hv_vcpu_t = 0
+    private var exit: UnsafeMutablePointer<hv_vcpu_exit_t>?
+    private let machine: MachineContext
+    private let condition = NSCondition()
+    private var start: (entry: UInt64, context: UInt64)?
+    private var isOn = false
+    private var kicked = false
+    private var timerInjected = false
+
+    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
+
+    init(index: Int, machine: MachineContext) {
+        self.index = index
+        self.machine = machine
+    }
+
+    var mpidr: UInt64 { 1 << 31 | UInt64(index) }
+
+    var isPoweredOn: Bool {
+        condition.withLock { isOn }
+    }
+
+    // PSCI CPU_ON: returns false when the vCPU is already on.
+    func powerOn(entry: UInt64, context: UInt64) -> Bool {
+        condition.withLock {
+            guard !isOn, start == nil else { return false }
+            start = (entry, context)
+            condition.broadcast()
+            return true
+        }
+    }
+
+    func wake() {
+        condition.withLock {
+            kicked = true
+            condition.broadcast()
+        }
+    }
+
+    // Creates the vCPU on the calling thread, which must then call `run`.
+    func create() throws {
+        try check(hv_vcpu_create(&handle, &exit, nil), "hv_vcpu_create")
+        try check(hv_vcpu_set_sys_reg(handle, HV_SYS_REG_MPIDR_EL1, mpidr), "hv_vcpu_set_sys_reg")
+    }
+
+    func run() {
+        defer { hv_vcpu_destroy(handle) }
+        do {
+            while let start = waitForPowerOn() {
+                try set(.pc, start.entry)
+                try set(.x(0), start.context)
+                // EL1 with SP_EL1, and every exception masked, as after a reset.
+                try set(.cpsr, 0x3C5)
+                try execute()
+            }
+        } catch {
+            machine.fail(String(describing: error))
+        }
+    }
+
+    private func waitForPowerOn() -> (entry: UInt64, context: UInt64)? {
+        condition.withLock {
+            while start == nil, !machine.isStopping {
+                condition.wait()
+            }
+            guard let next = start, !machine.isStopping else { return nil }
+            start = nil
+            isOn = true
+            return next
+        }
+    }
+
+    private func powerOff() {
+        condition.withLock { isOn = false }
+    }
+
+    // Runs the vCPU until it powers off or the machine stops.
+    private func execute() throws {
+        guard let exit else { return }
+        while !machine.isStopping {
+            try updateTimer()
+            try check(hv_vcpu_run(handle), "hv_vcpu_run")
+            switch exit.pointee.reason {
+            case HV_EXIT_REASON_EXCEPTION:
+                if try handle(exit.pointee.exception) == .poweredOff {
+                    powerOff()
+                    return
+                }
+            case HV_EXIT_REASON_VTIMER_ACTIVATED:
+                try injectTimer()
+            case HV_EXIT_REASON_CANCELED:
+                continue
+            default:
+                throw HypervisorError.unhandledException(syndrome: 0, address: try get(.pc))
+            }
+        }
+    }
+
+    private enum Outcome {
+        case resume
+        case poweredOff
+    }
+
+    private func handle(_ exception: hv_vcpu_exit_exception_t) throws -> Outcome {
+        let syndrome = exception.syndrome
+        switch (syndrome >> 26) & 0x3F {
+        case 0x24:
+            try accessDevice(syndrome: syndrome, address: exception.physical_address)
+            try advance()
+        case 0x16:
+            // The return address of an HVC is already the next instruction.
+            return try callFirmware()
+        case 0x17:
+            try advance()
+            return try callFirmware()
+        case 0x01:
+            if syndrome & 1 == 0 {
+                try waitForInterrupt()
+            }
+            try advance()
+        case 0x18:
+            try accessSystemRegister(syndrome: syndrome)
+            try advance()
+        default:
+            throw HypervisorError.unhandledException(syndrome: syndrome, address: try get(.pc))
+        }
+        return .resume
+    }
+
+    // MARK: - Devices
+
+    // A data abort on a device register, decoded from its syndrome (ARM DDI 0487, ESR_EL2.ISS for data aborts).
+    private func accessDevice(syndrome: UInt64, address: UInt64) throws {
+        guard syndrome & (1 << 24) != 0 else {
+            throw HypervisorError.unhandledException(syndrome: syndrome, address: address)
+        }
+        let width = 1 << Int((syndrome >> 22) & 3)
+        let signExtends = syndrome & (1 << 21) != 0
+        let register = Int((syndrome >> 16) & 0x1F)
+        let isSixtyFourBit = syndrome & (1 << 15) != 0
+        let isWrite = syndrome & (1 << 6) != 0
+        let mask: UInt64 = width == 8 ? .max : (1 << (width * 8)) - 1
+        let target = machine.bus.device(at: address)
+        if isWrite {
+            let value = register == 31 ? 0 : try get(.x(register)) & mask
+            target?.device.write(value, at: target?.offset ?? 0, width: width)
+            if target == nil { Self.logger.debug("Ignored a write to \(String(address, radix: 16), privacy: .public)") }
+            return
+        }
+        var value = (target?.device.read(at: target?.offset ?? 0, width: width) ?? 0) & mask
+        if signExtends, width < 8, value & (1 << (width * 8 - 1)) != 0 {
+            value |= ~mask
+        }
+        if !isSixtyFourBit {
+            value &= 0xFFFF_FFFF
+        }
+        if register != 31 {
+            try set(.x(register), value)
+        }
+    }
+
+    // A trapped MRS or MSR (ARM DDI 0487, ESR_EL2.ISS for EC 0x18): reads give 0 and writes are ignored.
+    private func accessSystemRegister(syndrome: UInt64) throws {
+        let isRead = syndrome & 1 != 0
+        let register = Int((syndrome >> 5) & 0x1F)
+        if isRead, register != 31 {
+            try set(.x(register), 0)
+        }
+    }
+
+    // MARK: - PSCI
+
+    // PSCI 1.0 over HVC (ARM DEN 0022): the firmware's way to start vCPUs and to power the machine off.
+    private func callFirmware() throws -> Outcome {
+        let function = try get(.x(0)) & 0xFFFF_FFFF
+        let notSupported = UInt64(bitPattern: -1)
+        var result: UInt64 = 0
+        var outcome = Outcome.resume
+        switch function {
+        case 0x8400_0000:
+            result = 0x0001_0000
+        case 0x8400_000A:
+            let queried = try get(.x(1)) & 0xFFFF_FFFF
+            result = Self.supported.contains(queried) ? 0 : notSupported
+        case 0x8400_0001, 0xC400_0001:
+            try waitForInterrupt()
+        case 0x8400_0002:
+            outcome = .poweredOff
+        case 0x8400_0003, 0xC400_0003:
+            let target = try get(.x(1)) & 0xFF_00FF_FFFF
+            if let cpu = machine.cpu(withAffinity: target) {
+                result = cpu.powerOn(entry: try get(.x(2)), context: try get(.x(3))) ? 0 : UInt64(bitPattern: -4)
+            } else {
+                result = UInt64(bitPattern: -2)
+            }
+        case 0x8400_0004, 0xC400_0004:
+            let target = try get(.x(1)) & 0xFF_00FF_FFFF
+            result = machine.cpu(withAffinity: target).map { $0.isPoweredOn ? 0 : 1 } ?? UInt64(bitPattern: -2)
+        case 0x8400_0006:
+            // No trusted OS needs migrating.
+            result = 2
+        case 0x8400_0008:
+            machine.powerOff()
+            outcome = .poweredOff
+        case 0x8400_0009:
+            machine.reset()
+            outcome = .poweredOff
+        default:
+            result = notSupported
+        }
+        try set(.x(0), result)
+        return outcome
+    }
+
+    private static let supported: Set<UInt64> = [
+        0x8400_0000, 0x8400_0001, 0xC400_0001, 0x8400_0002, 0x8400_0003, 0xC400_0003, 0x8400_0004, 0xC400_0004,
+        0x8400_0006, 0x8400_0008, 0x8400_0009, 0x8400_000A,
+    ]
+
+    // MARK: - Timer and waiting
+
+    // The virtual timer's interrupt: Hypervisor.framework reports it once and masks it, and it is unmasked when
+    // the timer no longer fires.
+    private func injectTimer() throws {
+        try check(
+            hv_gic_set_redistributor_reg(handle, HV_GIC_REDISTRIBUTOR_REG_GICR_ISPENDR0, 1 << Self.timerInterrupt),
+            "hv_gic_set_redistributor_reg")
+        timerInjected = true
+    }
+
+    private func updateTimer() throws {
+        guard timerInjected else { return }
+        if let deadline = try timerDeadline(), deadline <= (try virtualCount()) { return }
+        timerInjected = false
+        try check(hv_vcpu_set_vtimer_mask(handle, false), "hv_vcpu_set_vtimer_mask")
+    }
+
+    // When the virtual timer fires next, in virtual counter ticks; nil when it is off or masked.
+    private func timerDeadline() throws -> UInt64? {
+        var control: UInt64 = 0
+        var compare: UInt64 = 0
+        try check(hv_vcpu_get_sys_reg(handle, HV_SYS_REG_CNTV_CTL_EL0, &control), "hv_vcpu_get_sys_reg")
+        try check(hv_vcpu_get_sys_reg(handle, HV_SYS_REG_CNTV_CVAL_EL0, &compare), "hv_vcpu_get_sys_reg")
+        return control & 0b11 == 0b01 ? compare : nil
+    }
+
+    private func virtualCount() throws -> UInt64 {
+        var offset: UInt64 = 0
+        try check(hv_vcpu_get_vtimer_offset(handle, &offset), "hv_vcpu_get_vtimer_offset")
+        return mach_absolute_time() &- offset
+    }
+
+    // WFI: sleeps until the timer fires or a device wakes the vCPU.
+    private func waitForInterrupt() throws {
+        let now = try virtualCount()
+        var wait = Self.longestWait
+        if let deadline = try timerDeadline() {
+            guard deadline > now else { return }
+            wait = min(wait, Self.seconds(ticks: deadline - now))
+        }
+        condition.withLock {
+            if !kicked, !machine.isStopping {
+                _ = condition.wait(until: Date.now.addingTimeInterval(wait))
+            }
+            kicked = false
+        }
+    }
+
+    private static let longestWait: TimeInterval = 0.1
+    private static let timerInterrupt: UInt64 = 27
+
+    private static func seconds(ticks: UInt64) -> TimeInterval {
+        var timebase = mach_timebase_info_data_t()
+        mach_timebase_info(&timebase)
+        return Double(ticks) * Double(timebase.numer) / Double(timebase.denom) / 1e9
+    }
+
+    // MARK: - Registers
+
+    private enum Register {
+        case x(Int)
+        case pc
+        case cpsr
+
+        var raw: hv_reg_t {
+            switch self {
+            case .x(let index): hv_reg_t(rawValue: HV_REG_X0.rawValue + UInt32(index))
+            case .pc: HV_REG_PC
+            case .cpsr: HV_REG_CPSR
+            }
+        }
+    }
+
+    private func get(_ register: Register) throws -> UInt64 {
+        var value: UInt64 = 0
+        try check(hv_vcpu_get_reg(handle, register.raw, &value), "hv_vcpu_get_reg")
+        return value
+    }
+
+    private func set(_ register: Register, _ value: UInt64) throws {
+        try check(hv_vcpu_set_reg(handle, register.raw, value), "hv_vcpu_set_reg")
+    }
+
+    private func advance() throws {
+        try set(.pc, try get(.pc) + 4)
+    }
+}
+
+// What a vCPU needs from the machine around it.
+protocol MachineContext: AnyObject, Sendable {
+    var bus: MMIOBus { get }
+    var isStopping: Bool { get }
+    func cpu(withAffinity mpidr: UInt64) -> VirtualCPU?
+    func powerOff()
+    func reset()
+    func fail(_ reason: String)
+}

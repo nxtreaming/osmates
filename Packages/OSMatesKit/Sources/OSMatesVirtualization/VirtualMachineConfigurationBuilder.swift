@@ -28,6 +28,8 @@ struct VirtualMachineConfigurationBuilder {
         case .macOS(let boot):
             configuration.platform = try makeMacPlatform(boot, identifiedBy: spec.machineIdentifierFile)
             configuration.bootLoader = VZMacOSBootLoader()
+        case .firmware:
+            throw VirtualizationError.configurationRejected("firmware machines run on the Hypervisor engine")
         }
         configuration.storageDevices = try spec.disks.map(makeDisk)
 

@@ -53,7 +53,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         switch boot {
         case .uefi, .macOS:
             guard !disks.isEmpty else { throw VirtualMachineSpecError.noBootDisk }
-        case .linuxKernel:
+        case .linuxKernel, .firmware:
             break
         }
         if case .macOS = boot, display == nil {
@@ -81,6 +81,31 @@ public enum BootMethod: Hashable, Sendable {
     case linuxKernel(LinuxKernelBoot)
     case uefi(UEFIBoot)
     case macOS(MacOSBoot)
+    // UEFI firmware on OSMates' own engine (ADR-0018), the way Windows will boot.
+    case firmware(FirmwareBoot)
+
+    public var engine: VirtualMachineEngineKind {
+        if case .firmware = self { .hypervisor } else { .virtualization }
+    }
+}
+
+public enum VirtualMachineEngineKind: String, Codable, Hashable, Sendable {
+    // Apple's Virtualization framework.
+    case virtualization
+    // OSMates' engine on Hypervisor.framework.
+    case hypervisor
+}
+
+public struct FirmwareBoot: Codable, Hashable, Sendable {
+    // The firmware, mapped read-only.
+    public var code: URL
+    // The machine's own variable store, which the firmware writes.
+    public var variables: URL
+
+    public init(code: URL, variables: URL) {
+        self.code = code
+        self.variables = variables
+    }
 }
 
 // One key names the method, such as {"uefi": {...}}; an unknown method is an error, not ignored.
@@ -89,6 +114,7 @@ extension BootMethod: Codable {
         static let linuxKernel = MethodKey(stringValue: "linuxKernel")
         static let uefi = MethodKey(stringValue: "uefi")
         static let macOS = MethodKey(stringValue: "macOS")
+        static let firmware = MethodKey(stringValue: "firmware")
 
         var stringValue: String
         var intValue: Int? { nil }
@@ -116,6 +142,8 @@ extension BootMethod: Codable {
             self = .uefi(try container.decode(UEFIBoot.self, forKey: key))
         case MethodKey.macOS.stringValue:
             self = .macOS(try container.decode(MacOSBoot.self, forKey: key))
+        case MethodKey.firmware.stringValue:
+            self = .firmware(try container.decode(FirmwareBoot.self, forKey: key))
         default:
             throw DecodingError.dataCorruptedError(
                 forKey: key,
@@ -134,6 +162,8 @@ extension BootMethod: Codable {
             try container.encode(boot, forKey: .uefi)
         case .macOS(let boot):
             try container.encode(boot, forKey: .macOS)
+        case .firmware(let boot):
+            try container.encode(boot, forKey: .firmware)
         }
     }
 }

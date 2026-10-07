@@ -64,7 +64,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         switch spec.boot {
         case .uefi(let boot): persistentFiles.append(boot.variableStore)
         case .macOS(let boot): persistentFiles.append(boot.auxiliaryStorage)
-        case .linuxKernel: break
+        case .linuxKernel, .firmware: break
         }
         let machine = VirtualizationMachine(
             configuration: configuration, network: networkBinding, display: spec.display,

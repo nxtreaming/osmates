@@ -1,0 +1,28 @@
+import Hypervisor
+
+public enum HypervisorError: Error, Equatable, Sendable {
+    case call(String, Int32)
+    case firmwareUnavailable(String, String)
+    case unhandledException(syndrome: UInt64, address: UInt64)
+    case unsupported(String)
+}
+
+extension HypervisorError: CustomStringConvertible {
+    public var description: String {
+        switch self {
+        case .call(let function, let result):
+            "Hypervisor.framework refused \(function) (\(String(UInt32(bitPattern: result), radix: 16)))."
+        case .firmwareUnavailable(let path, let reason):
+            "The firmware at \(path) cannot be used: \(reason)"
+        case .unhandledException(let syndrome, let address):
+            "The guest raised an exception OSMates does not handle (syndrome \(String(syndrome, radix: 16)), "
+                + "address \(String(address, radix: 16)))."
+        case .unsupported(let what):
+            "The Hypervisor engine does not support \(what) yet."
+        }
+    }
+}
+
+func check(_ result: hv_return_t, _ function: String) throws {
+    guard result == HV_SUCCESS else { throw HypervisorError.call(function, result) }
+}

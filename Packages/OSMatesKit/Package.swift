@@ -17,6 +17,7 @@ let package = Package(
         .library(name: "OSMatesStorage", targets: ["OSMatesStorage"]),
         .library(name: "OSMatesImages", targets: ["OSMatesImages"]),
         .library(name: "OSMatesGuestAgent", targets: ["OSMatesGuestAgent"]),
+        .library(name: "OSMatesHypervisor", targets: ["OSMatesHypervisor"]),
     ],
     targets: [
         .target(name: "OSMatesDomain"),
@@ -30,6 +31,7 @@ let package = Package(
         .target(name: "OSMatesStorage", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesImages", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesGuestAgent", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
+        .target(name: "OSMatesHypervisor", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesTesting", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
 
         .testTarget(name: "OSMatesDomainTests", dependencies: ["OSMatesDomain"]),
@@ -41,9 +43,10 @@ let package = Package(
         .testTarget(
             name: "OSMatesImagesTests", dependencies: ["OSMatesImages", "OSMatesDomain"],
             resources: [.copy("Fixtures")]),
+        .testTarget(name: "OSMatesHypervisorTests", dependencies: ["OSMatesHypervisor"]),
         .testTarget(
             name: "OSMatesGuestAgentTests", dependencies: ["OSMatesGuestAgent", "OSMatesApplication", "OSMatesDomain"]),
         // Skipped unless OSMATES_APP points at a signed build; `make integration` sets it.
-        .testTarget(name: "OSMatesIntegrationTests", dependencies: ["OSMatesDomain"]),
+        .testTarget(name: "OSMatesIntegrationTests", dependencies: ["OSMatesDomain", "OSMatesImages"]),
     ]
 )

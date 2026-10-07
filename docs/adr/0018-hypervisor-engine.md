@@ -1,0 +1,56 @@
+# ADR-0018: Windows runs on OSMates' own engine on Hypervisor.framework
+
+- Status: accepted
+- Date: 2026-10-07
+- Evidence: `IntegrationTests.HypervisorEngine`, `OSMatesHypervisorTests`, `DebianArchiveTests`, the opt-in
+  `DebianFirmwareTests`; spike S6
+
+## Context
+
+Virtualization.framework runs Windows only with private API, a custom firmware driver and an installation that
+avoids the TPM check. QEMU would run it, but as a GPL program in a separate process with control through QMP and
+VNC. The plan was a VMM of OSMates' own on Hypervisor.framework, compatible with QEMU's virt
+machine so that EDK2 and virtio-win run unchanged, and planned it as phase W1, 6 to 12 engineer-months.
+
+Spike S6 found that EDK2 releases after 2024.08 hang in `wfi` under QEMU's Hypervisor.framework accelerator.
+
+## Decision
+
+1. **Module.** `OSMatesHypervisor` is an adapter that implements the engine ports: `HypervisorEngine` and
+   `HypervisorMachine`. A worker runs one machine, because Hypervisor.framework allows one VM per process.
+   `EngineRouter` gives each spec the engine its boot method needs: the new `firmware` boot method runs on this
+   engine, every other on Virtualization. The worker has the `com.apple.security.hypervisor` entitlement.
+2. **Machine model.** QEMU's virt layout: the firmware and its variable store as two 64 MiB CFI flash banks at 0,
+   the GICv3 distributor at `0x0800_0000` and redistributors at `0x080A_0000`, a PL011 UART at `0x0900_0000`, a
+   PL031 clock at `0x0901_0000`, and memory from `0x4000_0000`. The engine writes a device tree at the start of
+   memory, where EDK2's ArmVirtQemu firmware reads it.
+3. **CPU and interrupts.** One thread per vCPU, all created before any runs. The interrupt controller is the GICv3
+   Hypervisor.framework provides in the kernel. The engine handles:
+   - data aborts on device registers, decoded from the syndrome;
+   - PSCI 1.0 calls over HVC, to start vCPUs and to power off;
+   - WFI, sleeping until the virtual timer's deadline;
+   - the virtual timer's activation, which it marks pending in the redistributor and unmasks once the timer stops
+     firing.
+
+   Trapped system register reads return 0.
+4. **Flash.** The firmware bank is mapped read-only. The variable bank is the machine's file, shared with the
+   guest. It is read in place in read-array mode, and every write traps into Intel's CFI command set, as two
+   interleaved 16-bit chips: erase, word and buffered programming, status and lock commands.
+5. **Firmware.** Until OSMates builds its own, the firmware is EDK2 as Debian packages it (`qemu-efi-aarch64`),
+   fetched from Debian's archive:
+   - the `InRelease` file, verified with Debian's archive keys pinned by fingerprint, through the signing subkeys
+     they bind;
+   - the SHA-256 it lists for `Packages.xz`, and the one `Packages.xz` lists for the package;
+   - the package's `data.tar.xz`, which gives `AAVMF_CODE.no-secboot.fd` and the variable store template.
+
+   The image cache keeps them as `qemu-efi-aarch64-<version>/`.
+
+## Consequences
+
+- EDK2 2025.02 boots to the UEFI shell in a few seconds, and an idle machine uses almost no CPU. The `wfi` hang
+  from spike S6 does not happen on this engine.
+- The engine has no display, input, disks, network, TPM, ACPI, snapshots or reset yet, and the guest cannot type
+  on its console. Phase W1 adds them in this order: ramfb and USB input, NVMe, a TPM 2.0 CRB with libtpms, fw_cfg
+  with ACPI tables, Secure Boot variables with Microsoft's 2011 and 2023 keys, virtio-net, then installing Windows.
+- `requestStop` stops the machine at once, because it has no power button yet.
+- Only spec files reach the engine for now: no library machine uses it until Windows can be installed.
