@@ -1,0 +1,47 @@
+# ADR-0013: Live snapshots pause, save, flush and clone, without restarting the machine
+
+- Status: accepted
+- Date: 2026-10-07
+- Evidence: [spike S4](../spikes/2026-10-07-s4-live-snapshots.md)
+
+## Context
+
+Agents and people need to snapshot a running machine and return to it: before an agent session, or before
+testing an installer. A snapshot can hold:
+
+- **the disk alone.** It is cheap with APFS `clonefile`, and returning to it is a cold boot.
+- **the disk and the memory.** Returning to it resumes the machine where it was, at the cost of a state file as
+  large as the memory in use.
+
+Spike S4 measured both on Linux and macOS guests. With `synchronizationMode: .full`, a snapshot taken while the
+machine is paused keeps every file the guest synced, and needs no stop or restore:
+pause → `saveMachineStateTo` → `F_FULLFSYNC` on the disk image → `clonefile` → resume.
+
+## Decision
+
+1. **Taking a snapshot.** The worker:
+   1. pauses the machine;
+   2. if the snapshot includes memory, saves its state;
+   3. flushes each writable disk image with `F_FULLFSYNC`;
+   4. clones the disks, the NVRAM or auxiliary storage, and the state into the snapshot's directory with
+      `clonefile`;
+   5. resumes the same machine.
+
+   It does not stop and restore the machine to take a snapshot.
+2. **Disks.** Writable disks use `synchronizationMode: .full`, so that what the guest synced is in the image file
+   when it is flushed.
+3. **Memory is opt-in.** Snapshots include memory only when asked (`include_memory`). The UI and the
+   tools show the state file's size.
+4. **Reverting.** Returning to a snapshot stops the machine and clones the snapshot's files back. If the snapshot
+   has memory, it restores the state into a new machine with the same configuration and resumes. Otherwise it
+   boots the disk, which the guest recovers like after a power cut.
+5. **Guest clock.** After restoring memory, the guest agent sets the guest's clock.
+
+## Consequences
+
+- A snapshot stops the guest for about the time its memory takes to save: under a second for a small guest,
+  about 3 s for a macOS desktop. A disk-only snapshot stops it only for the flush and clone: 0.02 to 0.65 s in
+  the spike, depending on how much the guest had just written.
+- Memory snapshots can use gigabytes each. Large restores can take tens of seconds on a host short of memory.
+- A memory snapshot can fail to restore after a host update, as the framework warns. Every snapshot can still be
+  reverted from its disk.
