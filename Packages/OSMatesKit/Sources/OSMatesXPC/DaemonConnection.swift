@@ -1,71 +1,111 @@
 import OSMatesApplication
 import OSMatesContracts
 import XPC
+import os
 
 /// A connection to `osmatesd`. It only connects to a daemon signed by the caller's team.
 ///
-/// launchd starts the daemon on the first message if it is registered and not running.
-public final class DaemonConnection: Sendable {
+/// launchd starts the daemon on the first message if it is registered and not running. An XPC session ends for
+/// good when the daemon exits, so the connection reports each lost session on `interruptions` and opens a new
+/// session for the next message, which starts the daemon again.
+public actor DaemonConnection {
     /// A reply and the XPC object that travelled with it.
     struct Response: Sendable {
         var reply: DaemonReply
         var attachment: XPCObject?
     }
 
-    private let session: XPCSession
+    typealias RequestHandler = @Sendable (WorkerRequest) async -> WorkerReply
 
-    public init(machServiceName: String = DaemonContract.machServiceName) throws {
-        do {
-            session = try XPCSession(machService: machServiceName, requirement: .isFromSameTeam())
-        } catch {
-            throw XPCTransportError.connectionFailed(String(describing: error))
-        }
+    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "xpc")
+
+    /// Yields once for every session that ended while the connection was in use, for example because the daemon
+    /// exited. Finishes when the connection is released.
+    public nonisolated let interruptions: AsyncStream<Void>
+
+    private let machServiceName: String
+    private let interruptionContinuation: AsyncStream<Void>.Continuation
+    private var current: XPCSession?
+    /// Counts sessions, so that a late cancellation of an old session does not discard its successor.
+    private var generation = 0
+    private var requestHandler: RequestHandler?
+
+    /// Creates the connection. The first message opens the session.
+    public init(machServiceName: String = DaemonContract.machServiceName) {
+        self.machServiceName = machServiceName
+        (interruptions, interruptionContinuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
     }
 
     deinit {
-        session.cancel(reason: "The connection was released.")
+        current?.cancel(reason: "The connection was released.")
+        interruptionContinuation.finish()
+    }
+
+    /// The current session, or a new one when the previous session ended.
+    private func session() throws -> XPCSession {
+        if let current { return current }
+        generation += 1
+        let generation = generation
+        let session: XPCSession
+        do {
+            session = try XPCSession(
+                machService: machServiceName,
+                requirement: .isFromSameTeam(),
+                incomingMessageHandler: { [weak self] (message: XPCDictionary) -> XPCDictionary? in
+                    let request = Result { try MessageEnvelope.decode(WorkerRequest.self, from: message).body }
+                    let pending = PendingReply(message: message)
+                    Task { await self?.respond(to: request, replyingTo: pending) }
+                    return nil
+                },
+                cancellationHandler: { [weak self] _ in
+                    Task { await self?.sessionEnded(generation) }
+                }
+            )
+        } catch {
+            throw XPCTransportError.connectionFailed(String(describing: error))
+        }
+        current = session
+        return session
+    }
+
+    private func sessionEnded(_ ended: Int) {
+        guard ended == generation, current != nil else { return }
+        current = nil
+        interruptionContinuation.yield()
     }
 
     func send(_ request: DaemonRequest) async throws -> Response {
-        let message = try MessageEnvelope.encode(request)
-        // The reply dictionary is not Sendable, so it is decoded on XPC's queue and only the decoded,
-        // Sendable response crosses back to the caller.
-        let result: Result<Response, any Error> = await withCheckedContinuation { continuation in
-            session.send(message: message) { reply in
-                continuation.resume(returning: Self.decode(reply))
-            }
-        }
-        let response = try result.get()
-        switch response.reply {
+        let (reply, attachment) = try await session().request(request, replyType: DaemonReply.self)
+        switch reply {
         case .failure(let error):
             throw error
         case .rejected(let reason):
             throw XPCTransportError.rejected(reason)
         default:
-            return response
+            return Response(reply: reply, attachment: attachment)
         }
     }
 
-    private static func decode(_ reply: Result<XPCDictionary, XPCRichError>) -> Result<Response, any Error> {
-        switch reply {
-        case .success(let dictionary):
-            Result {
-                let decoded = try MessageEnvelope.decode(DaemonReply.self, from: dictionary)
-                return Response(reply: decoded.body, attachment: decoded.attachment.map(XPCObject.init))
-            }
-        case .failure(let error):
-            .failure(XPCTransportError.transportFailed(String(describing: error)))
-        }
+    /// Answers the requests that `osmatesd` sends on this connection, which a worker serves for its machine.
+    /// Without a handler, such requests are rejected.
+    func handleRequests(with handler: @escaping RequestHandler) {
+        requestHandler = handler
     }
-}
 
-/// An XPC object received with a message, such as a serialised vmnet network.
-public struct XPCObject: @unchecked Sendable {
-    // Sendable because XPC objects are reference-counted and safe to read from any thread, and this one is
-    // never mutated after it is received.
-    public let object: xpc_object_t
-
-    init(_ object: xpc_object_t) {
-        self.object = object
+    private func respond(to request: Result<WorkerRequest, any Error>, replyingTo pending: PendingReply) async {
+        let reply: WorkerReply
+        switch (request, requestHandler) {
+        case (.success(let request), let handler?):
+            reply = await handler(request)
+        case (.success, nil):
+            reply = .rejected("This process does not serve requests from osmatesd.")
+        case (.failure(let error), _):
+            reply = .rejected(String(describing: error))
+        }
+        do {
+            pending.message.reply(try MessageEnvelope.encode(reply))
+        } catch {
+            Self.logger.error("Cannot encode a reply: \(String(describing: error), privacy: .public)")
+        }
     }
 }

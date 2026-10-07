@@ -24,6 +24,8 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
     public var workerProcessIdentifier: Int32?
     /// Why the machine failed or stopped, or a problem it reported while running.
     public var detail: String?
+    /// The machine's display, which screenshots and input coordinates refer to.
+    public var display: DisplaySpec?
     public var updatedAt: Date
 
     public init(
@@ -32,6 +34,7 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
         state: VirtualMachineState,
         workerProcessIdentifier: Int32? = nil,
         detail: String? = nil,
+        display: DisplaySpec? = nil,
         updatedAt: Date = .now
     ) {
         self.id = id
@@ -39,6 +42,7 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
         self.state = state
         self.workerProcessIdentifier = workerProcessIdentifier
         self.detail = detail
+        self.display = display
         self.updatedAt = updatedAt
     }
 }

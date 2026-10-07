@@ -10,7 +10,7 @@ struct OSMatesApp: App {
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @State private var model = ServiceModel(
         launchAgent: Self.launchAgent,
-        connect: { XPCVirtualMachineService(connection: try DaemonConnection()) }
+        service: XPCVirtualMachineService(connection: DaemonConnection())
     )
 
     var body: some Scene {

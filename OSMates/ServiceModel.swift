@@ -14,11 +14,11 @@ final class ServiceModel {
     private(set) var lastError: String?
 
     private let launchAgent: LaunchAgentRegistration
-    private let connect: () throws -> any VirtualMachineService
+    private let service: any VirtualMachineService
 
-    init(launchAgent: LaunchAgentRegistration, connect: @escaping () throws -> any VirtualMachineService) {
+    init(launchAgent: LaunchAgentRegistration, service: any VirtualMachineService) {
         self.launchAgent = launchAgent
-        self.connect = connect
+        self.service = service
     }
 
     func register() {
@@ -53,7 +53,6 @@ final class ServiceModel {
         registration = launchAgent.status
         guard registration == .enabled else { return }
         do {
-            let service = try connect()
             status = try await service.status()
             virtualMachines = try await service.virtualMachines()
             lastError = nil

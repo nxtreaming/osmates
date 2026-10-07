@@ -3,9 +3,23 @@
 #
 # Brings up eth0 with DHCP and prints lines starting with "OSMATES-TEST-GUEST" on the console, which
 # integration tests wait for. Answers every TCP connection on port 8080 with "osmates-test-guest <address>".
+# Like a distribution's network manager, it renews its DHCP lease whenever the link comes back up, for
+# example after the host moved the network device to another network.
+#
+# With a display, it draws a test pattern: a dark blue screen with a 100 x 100 yellow square whose top-left
+# corner is at (200, 100). It reports every event from every input device with evtest, whose lines start with
+# "Event: time".
+#
+# With a virtio disk, it mounts the ext4 file system on it at /data.
+#
 # Kernel command line options:
 #   osmates.address=<IPv4>/<prefix>   configure this address statically instead of using DHCP
 #   osmates.peer=<IPv4 address>       ping this address once the network is up and report the result
+#   osmates.disk=format               create a new ext4 file system on the disk before mounting it
+#   osmates.disk=check                check the disk instead of mounting it: e2fsck, then every file the load wrote
+#   osmates.load=io                   write 1 MiB files of random data to the disk, each with its SHA-256, and
+#                                     report each one once it is synced
+#   osmates.fill=<MiB>                fill that much memory with random data
 
 mount -t devtmpfs devtmpfs /dev
 exec < /dev/console > /dev/console 2>&1
@@ -16,16 +30,164 @@ while read -r module; do
     insmod "/lib/osmates-modules/$module.ko"
 done < /lib/osmates-modules/load-order
 
+# Repeats the bytes of file $1 until there are $2 bytes, and writes them to file $3.
+repeat_bytes() {
+    cp "$1" "$3.tmp"
+    while [ "$(wc -c < "$3.tmp")" -lt "$2" ]; do
+        cat "$3.tmp" "$3.tmp" > "$3.next" && mv "$3.next" "$3.tmp"
+    done
+    head -c "$2" "$3.tmp" > "$3" && rm "$3.tmp"
+}
+
+draw_test_pattern() {
+    [ -e /dev/fb0 ] || return
+    # Stop the framebuffer console from drawing over the pattern.
+    for console in /sys/class/vtconsole/vtcon*; do
+        grep -q "frame buffer" "$console/name" && echo 0 > "$console/bind"
+    done
+    width=$(cut -d, -f1 /sys/class/graphics/fb0/virtual_size)
+    height=$(cut -d, -f2 /sys/class/graphics/fb0/virtual_size)
+    stride=$(cat /sys/class/graphics/fb0/stride)
+    # Pixels in the framebuffer's XRGB8888 byte order: blue, green, red, unused.
+    printf '\140\060\040\377' > /tmp/background
+    printf '\000\320\360\377' > /tmp/marker
+    repeat_bytes /tmp/background "$stride" /tmp/background-row
+    repeat_bytes /tmp/background-row $((stride * height)) /tmp/screen
+    cat /tmp/screen > /dev/fb0
+    repeat_bytes /tmp/marker 400 /tmp/marker-row
+    row=100
+    while [ "$row" -lt 200 ]; do
+        dd if=/tmp/marker-row of=/dev/fb0 bs=4 seek=$((row * stride / 4 + 200)) count=100 conv=notrunc 2> /dev/null
+        row=$((row + 1))
+    done
+    rm /tmp/screen
+    echo "OSMATES-TEST-GUEST display width=$width height=$height marker=200,100,100,100"
+}
+
+# Starts evtest for every input device as it appears. evtest writes straight to the console, a terminal, so
+# that each event line is written at once.
+report_input() {
+    started=" "
+    while sleep 1; do
+        for device in /dev/input/event*; do
+            [ -e "$device" ] || continue
+            case "$started" in *" $device "*) continue ;; esac
+            started="$started$device "
+            event=${device#/dev/input/}
+            echo "OSMATES-TEST-GUEST input-device $event $(cat "/sys/class/input/$event/device/name")"
+            evtest "$device" > /dev/console 2>&1 &
+        done
+    done
+}
+
+option() {
+    sed -n "s/.*osmates\\.$1=\\([^ ]*\\).*/\\1/p" /proc/cmdline
+}
+
+# Checks the disk the way a restored snapshot is judged: the file system first, then every file the load wrote
+# and synced.
+check_disk() {
+    e2fsck -fy /dev/vda > /tmp/e2fsck.log 2>&1
+    status=$?
+    sed 's/^/OSMATES-TEST-GUEST e2fsck: /' /tmp/e2fsck.log
+    mount -t ext4 -o ro /dev/vda /data
+    files=0
+    bad=0
+    last=0
+    for sum in /data/load/*.sha256; do
+        [ -e "$sum" ] || continue
+        files=$((files + 1))
+        (cd /data/load && sha256sum -c -s "${sum##*/}") || bad=$((bad + 1))
+        seq=${sum##*/}
+        seq=${seq%.sha256}
+        [ "$seq" -gt "$last" ] && last=$seq
+    done
+    echo "OSMATES-TEST-GUEST check e2fsck=$status files=$files bad=$bad last=$last"
+}
+
+write_load() {
+    mkdir -p /data/load
+    seq=$(ls /data/load | sed -n 's/^0*\([0-9][0-9]*\)\.sha256$/\1/p' | sort -n | tail -n 1)
+    seq=${seq:-0}
+    while true; do
+        seq=$((seq + 1))
+        name=$(printf '%08d' "$seq")
+        dd if=/dev/urandom of="/data/load/$name" bs=1048576 count=1 2> /dev/null
+        (cd /data/load && sha256sum "$name" > "$name.sha256")
+        sync
+        echo "OSMATES-TEST-GUEST io seq=$seq"
+    done
+}
+
+draw_test_pattern
+report_input &
+
+if [ -b /dev/vda ]; then
+    mkdir -p /data
+    case "$(option disk)" in
+        format)
+            mkfs.ext4 -q -F /dev/vda && mount -t ext4 /dev/vda /data
+            ;;
+        check)
+            check_disk
+            ;;
+        *)
+            mount -t ext4 /dev/vda /data
+            ;;
+    esac
+    echo "OSMATES-TEST-GUEST disk $(grep -q ' /data ' /proc/mounts && echo mounted || echo unmounted)"
+fi
+if [ "$(option load)" = io ] && grep -q ' /data ext4 rw' /proc/mounts; then
+    write_load &
+fi
+fill=$(option fill)
+if [ -n "$fill" ]; then
+    mkdir -p /fill
+    mount -t tmpfs -o size="$((fill + 16))m" tmpfs /fill
+    dd if=/dev/urandom of=/fill/data bs=1048576 count="$fill" 2> /dev/null
+    echo "OSMATES-TEST-GUEST filled=$fill"
+fi
+
+current_address() {
+    ifconfig eth0 | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p'
+}
+
+request_lease() {
+    udhcpc -i eth0 -q -n -t 10 -s /usr/share/udhcpc/default.script > /dev/null 2>&1
+}
+
 ifconfig lo up
 ifconfig eth0 up
 static=$(sed -n 's/.*osmates\.address=\([0-9./]*\).*/\1/p' /proc/cmdline)
 if [ -n "$static" ]; then
     ip address add "$static" dev eth0
 else
-    udhcpc -i eth0 -q -n -t 10 -s /usr/share/udhcpc/default.script
+    request_lease
 fi
-address=$(ifconfig eth0 | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')
+address=$(current_address)
 echo "OSMATES-TEST-GUEST ready address=${address:-none}"
+
+if [ -z "$static" ]; then
+    (
+        carrier=$(cat /sys/class/net/eth0/carrier)
+        while sleep 1; do
+            now=$(cat /sys/class/net/eth0/carrier)
+            [ "$now" = "$carrier" ] && continue
+            carrier=$now
+            if [ "$carrier" = 1 ]; then
+                echo "OSMATES-TEST-GUEST link=up"
+                ip address flush dev eth0
+                request_lease
+                renewed=$(current_address)
+                # The waiting listener prepared its reply with the old address.
+                killall nc 2> /dev/null
+                echo "OSMATES-TEST-GUEST renewed address=${renewed:-none}"
+            else
+                echo "OSMATES-TEST-GUEST link=down"
+            fi
+        done
+    ) &
+fi
 
 peer=$(sed -n 's/.*osmates\.peer=\([0-9.]*\).*/\1/p' /proc/cmdline)
 if [ -n "$peer" ]; then
@@ -41,5 +203,5 @@ fi
 
 while true; do
     printf 'HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nosmates-test-guest %s\n' \
-        "$address" | nc -l -p 8080 || sleep 1
+        "$(current_address)" | nc -l -p 8080 || sleep 1
 done

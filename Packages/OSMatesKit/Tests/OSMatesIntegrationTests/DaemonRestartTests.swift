@@ -1,0 +1,109 @@
+import Foundation
+import OSMatesDomain
+import Testing
+
+/// Spike S3b: machines survive `osmatesd` exiting, and a restarted daemon learns them again. Report:
+/// docs/spikes/2026-10-07-s3b-daemon-restart.md. Decision: ADR-0008.
+extension IntegrationTests {
+    @Suite struct DaemonRestart {
+        let environment = IntegrationEnvironment.current
+
+        func sharedNetworkMachine(
+            named name: String,
+            on network: String,
+            in environment: IntegrationEnvironment
+        ) throws -> (url: URL, spec: VirtualMachineSpec) {
+            try environment.makeMachine(
+                named: name,
+                network: .vmnet(
+                    network: NetworkSpec(name: network), ownership: .daemon, macAddress: .randomLocallyAdministered())
+            )
+        }
+
+        func subnet(of address: String) -> Substring {
+            address[..<(address.lastIndex(of: ".") ?? address.endIndex)]
+        }
+
+        @Test func aRestartedDaemonLearnsTheRunningMachinesAgain() async throws {
+            let environment = try #require(environment)
+            let machine = try environment.makeMachine(
+                named: "s3b-relearn",
+                network: .vmnet(
+                    network: NetworkSpec(name: "integration-relearn"),
+                    ownership: .worker,
+                    macAddress: .randomLocallyAdministered()
+                )
+            )
+            defer { environment.stop(machine.spec) }
+            try environment.start(machine)
+            let worker = try #require(try environment.status(of: machine.spec)?.workerProcessIdentifier)
+            let daemon = try environment.daemonProcessIdentifier()
+
+            try environment.killDaemon()
+
+            let relearned = try await environment.eventually {
+                let status = try environment.status(of: machine.spec)
+                return status?.state == .running && status?.workerProcessIdentifier == worker
+            }
+            #expect(relearned, "osmatesd did not learn the running machine again")
+            #expect(try environment.daemonProcessIdentifier() != daemon)
+
+            try environment.run(environment.cli, "vm", "stop", machine.spec.id.description)
+            let stopped = try await environment.eventually { kill(worker, 0) != 0 }
+            #expect(stopped, "The worker did not quit after `osmates vm stop`")
+        }
+
+        @Test func machinesOnASharedNetworkReconnectAfterTheDaemonRestarts() async throws {
+            let environment = try #require(environment)
+            let machines = try ["s3b-shared-one", "s3b-shared-two"].map { name in
+                try sharedNetworkMachine(named: name, on: "integration-restart", in: environment)
+            }
+            defer {
+                for machine in machines { environment.stop(machine.spec) }
+            }
+            for machine in machines {
+                try environment.start(machine)
+                _ = try #require(try await environment.guestAddress(of: machine.spec))
+            }
+
+            try environment.killDaemon()
+
+            var addresses: [String] = []
+            for machine in machines {
+                let address = try #require(
+                    try await environment.renewedAddress(of: machine.spec),
+                    "\(machine.spec.name) did not renew its address")
+                #expect(await environment.httpReply(from: address) == "osmates-test-guest \(address)")
+                #expect(
+                    try environment.status(of: machine.spec)?.detail
+                        == "Joined a new shared network after osmatesd restarted.")
+                addresses.append(address)
+            }
+            #expect(Set(addresses.map(subnet)).count == 1, "The machines are on different networks: \(addresses)")
+        }
+
+        /// Canary: a vmnet network ends with the process that created it, so machines on a shared network lose it
+        /// while `osmatesd` is gone (ADR-0008, point 2). The daemon is unregistered to keep it gone, then registered
+        /// again, after which the machine reconnects.
+        @Test func aSharedNetworkEndsWithTheDaemon() async throws {
+            let environment = try #require(environment)
+            let machine = try sharedNetworkMachine(named: "s3b-outage", on: "integration-outage", in: environment)
+            defer { environment.stop(machine.spec) }
+            try environment.start(machine)
+            let address = try #require(try await environment.guestAddress(of: machine.spec))
+
+            try environment.unregisterDaemon()
+            defer { _ = try? environment.registerDaemon() }
+            try await Task.sleep(for: .seconds(2))
+            let reply = await environment.httpReply(from: address)
+            withKnownIssue("A vmnet network ends with the process that created it") {
+                #expect(reply != nil)
+            }
+
+            try environment.registerDaemon()
+            let renewed = try #require(
+                try await environment.renewedAddress(of: machine.spec), "The machine did not reconnect")
+            #expect(await environment.httpReply(from: renewed) == "osmates-test-guest \(renewed)")
+        }
+    }
+}

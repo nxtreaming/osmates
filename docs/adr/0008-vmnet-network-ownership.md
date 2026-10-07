@@ -1,6 +1,6 @@
 # ADR-0008: vmnet network ownership
 
-- Status: accepted
+- Status: accepted. Points 2 and 4 are amended by [ADR-0010](0010-workers-rejoin-a-restarted-daemon.md).
 - Date: 2026-10-06
 - Evidence: [spike S3](../spikes/2026-10-06-s3-network-handoff.md), `IntegrationTests.NetworkHandoff`
   in `Packages/OSMatesKit/Tests/OSMatesIntegrationTests`

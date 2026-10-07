@@ -6,6 +6,7 @@ import Testing
 @Suite struct VirtualMachineSupervisorTests {
     let networks = FakeNetworkProvider()
     let launcher = FakeWorkerLauncher()
+    let control = FakeMachineControl()
 
     func makeSupervisor() -> VirtualMachineSupervisor {
         VirtualMachineSupervisor(networks: networks, launcher: launcher, processIdentifier: 100, version: "1.0")
@@ -52,7 +53,7 @@ import Testing
         let spec = Fixtures.spec()
         _ = try await supervisor.start(spec)
 
-        let assignment = try await supervisor.checkIn(spec.id, worker: 4242)
+        let assignment = try await supervisor.checkIn(spec.id, worker: 4242, control: control)
 
         #expect(assignment.spec == spec)
         #expect(assignment.sharedNetwork == nil)
@@ -65,7 +66,7 @@ import Testing
         let spec = Fixtures.sharedNetworkSpec()
         _ = try await supervisor.start(spec)
 
-        let assignment = try await supervisor.checkIn(spec.id, worker: 4242)
+        let assignment = try await supervisor.checkIn(spec.id, worker: 4242, control: control)
 
         #expect(assignment.sharedNetwork?.networkName == "lab")
         #expect(networks.acquired.map(\.name) == ["lab"])
@@ -79,7 +80,7 @@ import Testing
         _ = try await supervisor.start(spec)
 
         await #expect(throws: ServiceError.networkUnavailable("simulated failure")) {
-            try await supervisor.checkIn(spec.id, worker: 4242)
+            try await supervisor.checkIn(spec.id, worker: 4242, control: control)
         }
     }
 
@@ -87,14 +88,16 @@ import Testing
         let supervisor = makeSupervisor()
         let id = VirtualMachineID()
 
-        await #expect(throws: ServiceError.unknownMachine(id)) { try await supervisor.checkIn(id, worker: 1) }
+        await #expect(throws: ServiceError.unknownMachine(id)) {
+            try await supervisor.checkIn(id, worker: 1, control: control)
+        }
     }
 
     @Test func recordsReportedStates() async throws {
         let supervisor = makeSupervisor()
         let spec = Fixtures.spec()
         _ = try await supervisor.start(spec)
-        _ = try await supervisor.checkIn(spec.id, worker: 4242)
+        _ = try await supervisor.checkIn(spec.id, worker: 4242, control: control)
 
         try await supervisor.report(.running, detail: nil, for: spec.id)
 
@@ -105,7 +108,7 @@ import Testing
         let supervisor = makeSupervisor()
         let spec = Fixtures.spec()
         _ = try await supervisor.start(spec)
-        _ = try await supervisor.checkIn(spec.id, worker: 4242)
+        _ = try await supervisor.checkIn(spec.id, worker: 4242, control: control)
         try await supervisor.report(.running, detail: nil, for: spec.id)
 
         launcher.exit(4242)
@@ -119,7 +122,7 @@ import Testing
         let supervisor = makeSupervisor()
         let spec = Fixtures.spec()
         _ = try await supervisor.start(spec)
-        _ = try await supervisor.checkIn(spec.id, worker: 4242)
+        _ = try await supervisor.checkIn(spec.id, worker: 4242, control: control)
 
         try await supervisor.stop(spec.id)
 
@@ -139,12 +142,135 @@ import Testing
         let supervisor = makeSupervisor()
         let spec = Fixtures.spec()
         _ = try await supervisor.start(spec)
-        _ = try await supervisor.checkIn(spec.id, worker: 4242)
+        _ = try await supervisor.checkIn(spec.id, worker: 4242, control: control)
         try await supervisor.report(.stopped, detail: nil, for: spec.id)
 
         let status = try await supervisor.start(spec)
 
         #expect(status.state == .starting)
         #expect(launcher.launched == [spec.id, spec.id])
+    }
+
+    @Test func aRestartedSupervisorAdoptsARejoiningMachine() async throws {
+        let supervisor = makeSupervisor()
+        let spec = Fixtures.spec()
+
+        let assignment = try await supervisor.rejoin(
+            MachineAssignment(spec: spec), state: .running, worker: 4242, control: control)
+
+        #expect(assignment == MachineAssignment(spec: spec))
+        let status = try #require(try await supervisor.virtualMachines().first)
+        #expect(status.id == spec.id)
+        #expect(status.state == .running)
+        #expect(status.workerProcessIdentifier == 4242)
+        #expect(launcher.launched.isEmpty)
+    }
+
+    @Test func anAdoptedMachineCanBeStopped() async throws {
+        let supervisor = makeSupervisor()
+        let spec = Fixtures.spec()
+        _ = try await supervisor.rejoin(MachineAssignment(spec: spec), state: .running, worker: 4242, control: control)
+
+        try await supervisor.stop(spec.id)
+
+        #expect(launcher.terminated == [4242])
+    }
+
+    @Test func aRestartedSupervisorLeasesANewSharedNetwork() async throws {
+        let supervisor = makeSupervisor()
+        let spec = Fixtures.sharedNetworkSpec()
+        let previous = NetworkLease(networkName: "lab")
+
+        let assignment = try await supervisor.rejoin(
+            MachineAssignment(spec: spec, sharedNetwork: previous), state: .running, worker: 4242, control: control)
+
+        let lease = try #require(assignment.sharedNetwork)
+        #expect(lease != previous)
+        #expect(lease.networkName == "lab")
+        #expect(networks.acquired.map(\.name) == ["lab"])
+    }
+
+    @Test func aSupervisorThatKnowsTheMachineKeepsItsNetwork() async throws {
+        let supervisor = makeSupervisor()
+        let spec = Fixtures.sharedNetworkSpec()
+        _ = try await supervisor.start(spec)
+        let assignment = try await supervisor.checkIn(spec.id, worker: 4242, control: control)
+
+        let renewed = try await supervisor.rejoin(assignment, state: .running, worker: 4242, control: control)
+
+        #expect(renewed == assignment)
+        #expect(networks.acquired.count == 1)
+        #expect(try await supervisor.virtualMachines().first?.state == .running)
+    }
+
+    @Test func rejectsAnInvalidSpecOnRejoin() async throws {
+        let supervisor = makeSupervisor()
+        var spec = Fixtures.spec()
+        spec.cpuCount = 0
+
+        await #expect(throws: ServiceError.self) {
+            try await supervisor.rejoin(MachineAssignment(spec: spec), state: .running, worker: 4242, control: control)
+        }
+        #expect(try await supervisor.virtualMachines().isEmpty)
+    }
+
+    func runningMachineWithDisplay(_ supervisor: VirtualMachineSupervisor) async throws -> VirtualMachineSpec {
+        var spec = Fixtures.spec()
+        spec.display = DisplaySpec(width: 1024, height: 768)
+        _ = try await supervisor.start(spec)
+        _ = try await supervisor.checkIn(spec.id, worker: 4242, control: control)
+        try await supervisor.report(.running, detail: nil, for: spec.id)
+        return spec
+    }
+
+    @Test func screenshotAsksTheMachinesWorker() async throws {
+        let supervisor = makeSupervisor()
+        let spec = try await runningMachineWithDisplay(supervisor)
+
+        let screenshot = try await supervisor.screenshot(of: spec.id)
+
+        #expect(screenshot.width == 1024 && screenshot.height == 768)
+        #expect(control.screenshots == 1)
+    }
+
+    @Test func performValidatesAndForwardsTheActions() async throws {
+        let supervisor = makeSupervisor()
+        let spec = try await runningMachineWithDisplay(supervisor)
+        let actions: [InputAction] = [
+            .type("Hi"), .click(at: DisplayPoint(x: 10, y: 20), button: .left, count: 2),
+        ]
+
+        try await supervisor.perform(actions, on: spec.id)
+
+        #expect(control.performed == actions)
+    }
+
+    @Test func rejectsInputOutsideTheDisplay() async throws {
+        let supervisor = makeSupervisor()
+        let spec = try await runningMachineWithDisplay(supervisor)
+
+        await #expect(throws: ServiceError.self) {
+            try await supervisor.perform([.move(to: DisplayPoint(x: 1024, y: 0))], on: spec.id)
+        }
+        #expect(control.performed.isEmpty)
+    }
+
+    @Test func aMachineWithoutADisplayCannotBeCaptured() async throws {
+        let supervisor = makeSupervisor()
+        let spec = Fixtures.spec()
+        _ = try await supervisor.start(spec)
+        _ = try await supervisor.checkIn(spec.id, worker: 4242, control: control)
+        try await supervisor.report(.running, detail: nil, for: spec.id)
+
+        await #expect(throws: ServiceError.displayUnavailable(spec.id)) { try await supervisor.screenshot(of: spec.id) }
+    }
+
+    @Test func aStartingMachineCannotBeControlledYet() async throws {
+        let supervisor = makeSupervisor()
+        var spec = Fixtures.spec()
+        spec.display = DisplaySpec(width: 1024, height: 768)
+        _ = try await supervisor.start(spec)
+
+        await #expect(throws: ServiceError.workerNotReady(spec.id)) { try await supervisor.screenshot(of: spec.id) }
     }
 }

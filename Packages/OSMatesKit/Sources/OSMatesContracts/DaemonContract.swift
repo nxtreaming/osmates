@@ -18,8 +18,11 @@ public enum DaemonRequest: Codable, Sendable {
     case start(VirtualMachineSpec)
     case stop(VirtualMachineID)
     case listVirtualMachines
+    case screenshot(VirtualMachineID)
+    case perform([InputAction], machine: VirtualMachineID)
 
     case checkIn(VirtualMachineID, worker: Int32)
+    case rejoin(MachineAssignment, state: VirtualMachineState, worker: Int32)
     case report(VirtualMachineState, detail: String?, machine: VirtualMachineID)
 }
 
@@ -27,10 +30,26 @@ public enum DaemonReply: Codable, Sendable {
     case status(ServiceStatus)
     case virtualMachine(VirtualMachineStatus)
     case virtualMachines([VirtualMachineStatus])
-    /// Carries the shared network's system object as a message attachment when `sharedNetwork` is set.
+    case screenshot(Screenshot)
+    /// Answers `checkIn` and `rejoin`. Carries the shared network's system object as a message attachment when
+    /// `sharedNetwork` is set.
     case assignment(MachineAssignment)
     case done
     case failure(ServiceError)
     /// The daemon could not process the message at all, for example because of a version mismatch.
+    case rejected(String)
+}
+
+/// A request from `osmatesd` to a worker, sent on the session the worker opened. It serves `MachineControl`.
+public enum WorkerRequest: Codable, Sendable {
+    case screenshot
+    case perform([InputAction])
+}
+
+public enum WorkerReply: Codable, Sendable {
+    case screenshot(Screenshot)
+    case done
+    case failure(ServiceError)
+    /// The worker could not process the message at all.
     case rejected(String)
 }

@@ -29,7 +29,8 @@ extension IntegrationEnvironment {
     /// Writes a spec for a test-guest machine and returns its file and the spec itself.
     func makeMachine(
         named name: String,
-        network: NetworkAttachment,
+        network: NetworkAttachment? = nil,
+        display: DisplaySpec? = nil,
         kernelOptions: String = ""
     ) throws -> (url: URL, spec: VirtualMachineSpec) {
         try FileManager.default.createDirectory(at: workDirectory, withIntermediateDirectories: true)
@@ -45,6 +46,7 @@ extension IntegrationEnvironment {
                 )
             ),
             network: network,
+            display: display,
             serialConsoleLog: workDirectory.appending(path: "\(name).console.log")
         )
         let url = workDirectory.appending(path: "\(name).json")
@@ -67,6 +69,14 @@ extension IntegrationEnvironment {
         try virtualMachines().first { $0.id == spec.id }
     }
 
+    /// The machine's console log so far, with Unix line endings.
+    func console(of spec: VirtualMachineSpec) -> String {
+        guard let url = spec.serialConsoleLog, let log = try? String(contentsOf: url, encoding: .utf8) else {
+            return ""
+        }
+        return log.replacingOccurrences(of: "\r\n", with: "\n")
+    }
+
     /// Waits until a line of the machine's console log contains `marker`, and returns that line.
     func waitForConsole(_ spec: VirtualMachineSpec, containing marker: String, timeout: Duration = .seconds(45))
         async throws -> String?
@@ -85,7 +95,17 @@ extension IntegrationEnvironment {
 
     /// The guest's IPv4 address, from the line the test guest prints once its network is up.
     func guestAddress(of spec: VirtualMachineSpec) async throws -> String? {
-        let line = try await waitForConsole(spec, containing: "OSMATES-TEST-GUEST ready address=")
+        try await address(after: "OSMATES-TEST-GUEST ready address=", in: spec)
+    }
+
+    /// The address the guest obtained after its link last came back up, for example after the host moved it to
+    /// another network.
+    func renewedAddress(of spec: VirtualMachineSpec) async throws -> String? {
+        try await address(after: "OSMATES-TEST-GUEST renewed address=", in: spec)
+    }
+
+    private func address(after marker: String, in spec: VirtualMachineSpec) async throws -> String? {
+        let line = try await waitForConsole(spec, containing: marker)
         guard let address = line?.split(separator: "=").last.map(String.init), address != "none" else { return nil }
         return address
     }
@@ -105,6 +125,30 @@ extension IntegrationEnvironment {
     func stop(_ spec: VirtualMachineSpec) {
         _ = try? run(cli, "vm", "stop", spec.id.description)
         _ = try? run(URL(filePath: "/usr/bin/pkill"), "-f", "OSMatesWorker --machine \(spec.id)")
+    }
+
+    /// The process identifier of the running `osmatesd`; asking starts the daemon if it is not running.
+    func daemonProcessIdentifier() throws -> Int32 {
+        struct Status: Decodable { var processIdentifier: Int32 }
+        return try JSONDecoder().decode(Status.self, from: Data(run(cli, "status", "--json").utf8)).processIdentifier
+    }
+
+    func registerDaemon() throws {
+        try run(appExecutable, "--register-daemon")
+    }
+
+    func unregisterDaemon() throws {
+        try run(appExecutable, "--unregister-daemon")
+    }
+
+    /// Polls `condition` once a second until it holds or `timeout` passes, and returns whether it held.
+    func eventually(timeout: Duration = .seconds(30), _ condition: () throws -> Bool) async throws -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while ContinuousClock.now < deadline {
+            if (try? condition()) == true { return true }
+            try await Task.sleep(for: .seconds(1))
+        }
+        return try condition()
     }
 
     var isDaemonRegistered: Bool {

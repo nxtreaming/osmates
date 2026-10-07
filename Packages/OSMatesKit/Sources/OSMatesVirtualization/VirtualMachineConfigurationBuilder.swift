@@ -33,6 +33,17 @@ struct VirtualMachineConfigurationBuilder {
             configuration.networkDevices = [device]
         }
 
+        if let display = spec.display {
+            // A Linux guest drives a virtio-gpu display and USB input devices with in-kernel drivers.
+            let graphics = VZVirtioGraphicsDeviceConfiguration()
+            graphics.scanouts = [
+                VZVirtioGraphicsScanoutConfiguration(widthInPixels: display.width, heightInPixels: display.height)
+            ]
+            configuration.graphicsDevices = [graphics]
+            configuration.keyboards = [VZUSBKeyboardConfiguration()]
+            configuration.pointingDevices = [VZUSBScreenCoordinatePointingDeviceConfiguration()]
+        }
+
         if let log = spec.serialConsoleLog {
             configuration.serialPorts = [try makeConsole(writingTo: log)]
         }

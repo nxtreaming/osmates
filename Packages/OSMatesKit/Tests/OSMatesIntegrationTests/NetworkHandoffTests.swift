@@ -75,27 +75,5 @@ extension IntegrationTests {
                 #expect(reply != nil)
             }
         }
-
-        /// Canary: a network ends with the process that created it, and the machines on it are not told (ADR-0008,
-        /// point 2).
-        @Test func machinesKeepTheirNetworkWhenTheDaemonExits() async throws {
-            let environment = try #require(environment)
-            let machine = try environment.makeMachine(
-                named: "s3-daemon-exit",
-                network: .vmnet(
-                    network: Self.sharedNetwork, ownership: .daemon, macAddress: .randomLocallyAdministered())
-            )
-            defer { environment.stop(machine.spec) }
-            try environment.start(machine)
-            let address = try #require(try await environment.guestAddress(of: machine.spec))
-
-            try environment.killDaemon()
-            try await Task.sleep(for: .seconds(2))
-
-            let reply = await environment.httpReply(from: address)
-            withKnownIssue("A vmnet network ends with the process that created it") {
-                #expect(reply != nil)
-            }
-        }
     }
 }

@@ -12,6 +12,10 @@ public protocol VirtualMachineService: Sendable {
     /// Asks the machine's worker to shut the machine down.
     func stop(_ id: VirtualMachineID) async throws
     func virtualMachines() async throws -> [VirtualMachineStatus]
+    /// Captures the machine's display.
+    func screenshot(of id: VirtualMachineID) async throws -> Screenshot
+    /// Performs keyboard and pointer actions on the machine, in order.
+    func perform(_ actions: [InputAction], on id: VirtualMachineID) async throws
 }
 
 /// The supervisor itself, as clients see it.

@@ -9,7 +9,7 @@ struct StatusCommand: AsyncParsableCommand {
     @OptionGroup var output: OutputOptions
 
     func run() async throws {
-        let status = try await connectService().status()
+        let status = try await makeService().status()
         if output.json {
             try output.printJSON(status)
             return

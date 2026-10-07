@@ -15,11 +15,11 @@ struct RegisteredDaemonTrait: SuiteTrait, TestScoping {
         }
         let wasRegistered = environment.isDaemonRegistered
         if !wasRegistered {
-            try environment.run(environment.appExecutable, "--register-daemon")
+            try environment.registerDaemon()
         }
         defer {
             if !wasRegistered {
-                _ = try? environment.run(environment.appExecutable, "--unregister-daemon")
+                _ = try? environment.unregisterDaemon()
             }
         }
         try await function()

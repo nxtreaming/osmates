@@ -1,3 +1,4 @@
+import Foundation
 import OSMatesApplication
 import OSMatesDomain
 import Synchronization
@@ -35,8 +36,16 @@ public final class FakeMachine: RunningMachine {
     public let sharedNetwork: NetworkLease?
     public let events: AsyncStream<MachineEvent>
 
+    private struct State {
+        var running = false
+        var stopRequests = 0
+        var ignoresStopRequests = false
+        var reconnections: [NetworkLease?] = []
+        var performed: [InputAction] = []
+    }
+
     private let continuation: AsyncStream<MachineEvent>.Continuation
-    private let state = Mutex<(running: Bool, stopRequests: Int, ignoresStopRequests: Bool)>((false, 0, false))
+    private let state = Mutex(State())
 
     init(spec: VirtualMachineSpec, sharedNetwork: NetworkLease?) {
         self.spec = spec
@@ -46,6 +55,16 @@ public final class FakeMachine: RunningMachine {
 
     public var stopRequests: Int {
         state.withLock { $0.stopRequests }
+    }
+
+    /// The networks the machine was moved to with `reconnectNetwork(to:)`, in order.
+    public var reconnections: [NetworkLease?] {
+        state.withLock { $0.reconnections }
+    }
+
+    /// Every input action delivered to the machine, in order.
+    public var performed: [InputAction] {
+        state.withLock { $0.performed }
     }
 
     /// Makes the guest ignore `requestStop`, as a guest without ACPI support would.
@@ -86,4 +105,23 @@ public final class FakeMachine: RunningMachine {
     public func stop() async throws {
         finish(with: .stopped)
     }
+
+    public func reconnectNetwork(to sharedNetwork: NetworkLease?) async throws {
+        state.withLock { $0.reconnections.append(sharedNetwork) }
+    }
+
+    /// A black screenshot the size of the spec's display.
+    public func screenshot() async throws -> Screenshot {
+        guard let display = spec.display else { throw FakeMachineError.noDisplay }
+        return Screenshot(png: Data(), width: display.width, height: display.height)
+    }
+
+    public func perform(_ actions: [InputAction]) async throws {
+        guard spec.display != nil else { throw FakeMachineError.noDisplay }
+        state.withLock { $0.performed.append(contentsOf: actions) }
+    }
+}
+
+public enum FakeMachineError: Error {
+    case noDisplay
 }

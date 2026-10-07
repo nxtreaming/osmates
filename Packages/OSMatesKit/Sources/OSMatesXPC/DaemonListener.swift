@@ -2,6 +2,7 @@ import Dispatch
 import OSMatesApplication
 import OSMatesContracts
 import OSMatesDomain
+import Synchronization
 import XPC
 import os
 
@@ -22,10 +23,16 @@ public final class DaemonListener: Sendable {
         let router = Router(service: service, coordinator: coordinator, networkObject: networkObject)
         do {
             listener = try XPCListener(service: machServiceName, requirement: .isFromSameTeam()) { request in
-                request.accept { (message: XPCDictionary) -> XPCDictionary? in
-                    router.handle(PendingRequest(message: message))
-                    return nil
-                }
+                let peer = Peer()
+                let (decision, session) = request.accept(
+                    incomingMessageHandler: { (message: XPCDictionary) -> XPCDictionary? in
+                        router.handle(PendingReply(message: message), from: peer)
+                        return nil
+                    },
+                    cancellationHandler: nil
+                )
+                peer.session.withLock { $0 = session }
+                return decision
             }
         } catch {
             throw XPCTransportError.connectionFailed(String(describing: error))
@@ -37,11 +44,13 @@ public final class DaemonListener: Sendable {
     }
 }
 
-/// A received message whose reply is sent later, from the task that handles it.
-private struct PendingRequest: @unchecked Sendable {
-    // Sendable because the received dictionary is never mutated, and XPC allows a reply to be sent from any
-    // thread with `XPCDictionary.reply(_:)`.
-    let message: XPCDictionary
+/// The session of a connected process, through which the supervisor reaches a worker's machine.
+private final class Peer: Sendable {
+    let session = Mutex<XPCSession?>(nil)
+
+    var control: (any MachineControl)? {
+        session.withLock { $0 }.map(XPCMachineControl.init)
+    }
 }
 
 private struct Router: Sendable {
@@ -51,12 +60,12 @@ private struct Router: Sendable {
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "xpc")
 
-    func handle(_ pending: PendingRequest) {
+    func handle(_ pending: PendingReply, from peer: Peer) {
         let request: Result<DaemonRequest, any Error> = Result {
             try MessageEnvelope.decode(DaemonRequest.self, from: pending.message).body
         }
         Task {
-            let (reply, attachment) = await respond(to: request)
+            let (reply, attachment) = await respond(to: request, from: peer)
             do {
                 pending.message.reply(try MessageEnvelope.encode(reply, attachment: attachment))
             } catch {
@@ -65,7 +74,10 @@ private struct Router: Sendable {
         }
     }
 
-    private func respond(to request: Result<DaemonRequest, any Error>) async -> (DaemonReply, xpc_object_t?) {
+    private func respond(
+        to request: Result<DaemonRequest, any Error>,
+        from peer: Peer
+    ) async -> (DaemonReply, xpc_object_t?) {
         do {
             switch try request.get() {
             case .status:
@@ -77,9 +89,18 @@ private struct Router: Sendable {
                 return (.done, nil)
             case .listVirtualMachines:
                 return (.virtualMachines(try await service.virtualMachines()), nil)
+            case .screenshot(let id):
+                return (.screenshot(try await service.screenshot(of: id)), nil)
+            case .perform(let actions, let id):
+                try await service.perform(actions, on: id)
+                return (.done, nil)
             case .checkIn(let id, let worker):
-                let assignment = try await coordinator.checkIn(id, worker: worker)
+                let assignment = try await coordinator.checkIn(id, worker: worker, control: try control(of: peer))
                 return (.assignment(assignment), assignment.sharedNetwork.flatMap(networkObject))
+            case .rejoin(let assignment, let state, let worker):
+                let renewed = try await coordinator.rejoin(
+                    assignment, state: state, worker: worker, control: try control(of: peer))
+                return (.assignment(renewed), renewed.sharedNetwork.flatMap(networkObject))
             case .report(let state, let detail, let id):
                 try await coordinator.report(state, detail: detail, for: id)
                 return (.done, nil)
@@ -90,5 +111,12 @@ private struct Router: Sendable {
             Self.logger.error("Rejected a request: \(String(describing: error), privacy: .public)")
             return (.rejected(String(describing: error)), nil)
         }
+    }
+}
+
+extension Router {
+    private func control(of peer: Peer) throws -> any MachineControl {
+        guard let control = peer.control else { throw XPCTransportError.malformedMessage("the worker has no session") }
+        return control
     }
 }

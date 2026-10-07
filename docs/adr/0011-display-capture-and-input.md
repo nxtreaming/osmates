@@ -1,0 +1,65 @@
+# ADR-0011: Agents see and control a machine through its display window
+
+- Status: accepted
+- Date: 2026-10-07
+- Evidence: [spike S1](../spikes/2026-10-07-s1-display-and-input.md), `IntegrationTests.DisplayControl`
+
+## Context
+
+Agents need a machine's screen and its keyboard and pointer. Virtualization.framework has no public API to read a
+display's framebuffer or to inject input. Private SPI offers both (`_VZVNCServer`, `_VZKeyEvent`), and ADR-0002
+rules it out.
+
+`VZCustomVirtioDevice` (macOS 27) cannot implement a virtio-input device: the driver selects what it reads by
+writing to the device's configuration space, and the API offers no callback for those writes.
+
+Spike S1 established, with a Linux guest that reports its input events with evtest:
+
+- **Capture.** ScreenCaptureKit captures the part of the worker's own window that shows the display, at the
+  guest's pixel size. It works whether the window is visible, hidden, minimised or was never shown, and needs no
+  Screen Recording permission.
+- **Input.** AppKit events sent to `VZVirtualMachineView`'s responder methods reach the guest's USB keyboard and
+  pointing device. That covers keys, modifiers, absolute pointer moves, all three buttons, drags, and vertical and
+  horizontal scrolling, also with the window hidden. `NSWindow.sendEvent(_:)` delivers keys but not pointer events.
+- **What the events must look like.** The events have to be shaped like hardware events:
+  - a modifier change has to carry its key's device-dependent flag, for example `NX_DEVICELSHIFTKEYMASK`, or it is
+    ignored;
+  - a mouse event has to carry its button number, or every button arrives as the left one.
+
+## Decision
+
+1. **Devices.** A Linux machine with a display (`VirtualMachineSpec.display`) gets a virtio-gpu display of exactly
+   that size, a USB keyboard and a USB screen-coordinate pointing device. A macOS machine will get a Mac display, a
+   Mac keyboard and a Mac trackpad, which spike S1 showed to work the same way. `automaticallyReconfiguresDisplay`
+   is off, so a screenshot pixel is a guest pixel.
+2. **Window.** The worker shows the display in a window it owns. Closing the window hides it; the machine and its
+   control keep working.
+3. **Screenshots.** ScreenCaptureKit captures the view's area of the worker's own window
+   (`SCShareableContent.currentProcess`, `SCScreenshotManager`), at the display's size, and encodes it as PNG.
+4. **Input.** AppKit events, shaped like hardware events, go to the view's responder methods (`InputSynthesizer`).
+   This uses public API in a way Virtualization.framework does not document, so ADR-0002's conditions apply:
+   - `IntegrationTests.DisplayControl` is the canary and runs on every macOS beta;
+   - the fallback is input through the guest agent (uinput on Linux, CGEvent on macOS), built in phase 1;
+   - this ADR is the record.
+5. **Coordinates and units.** Actions use guest pixels from the top-left corner, the same coordinates as
+   screenshots. A scroll is measured in wheel notches, and a positive value scrolls down. The engine translates
+   notches per guest family:
+   - a Linux guest gets 12 lines per notch, which it reads as 120 units of `REL_WHEEL_HI_RES`, and a positive line
+     scrolls it up;
+   - a macOS guest with its default natural scrolling counts one line as one notch, and a positive line scrolls
+     it down.
+
+   Text is typed as keystrokes on a US layout.
+6. **Reaching the worker.** The supervisor reaches a worker through the XPC session the worker opened (the
+   `MachineControl` port), so the worker has no listener of its own.
+7. **Adapter scope.** The Virtualization adapter uses AppKit and ScreenCaptureKit, because both are part of
+   operating a `VZVirtualMachineView`. This refines ADR-0004: an adapter covers one technology area.
+
+## Consequences
+
+- Agents can see and drive any guest that drives virtio-gpu and USB HID, without code in the guest.
+- A guest that uses another keyboard layout receives US keystrokes, and its text changes. The guest agent will
+  type text directly.
+- Input and capture depend on the worker's window existing, though not on it being visible.
+- If a macOS update changes how the view handles synthesised events, the canary fails, and input moves to the
+  guest agent until the change is understood.

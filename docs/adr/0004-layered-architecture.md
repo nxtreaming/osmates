@@ -1,6 +1,7 @@
 # ADR-0004: Layered architecture with ports and adapters
 
-- Status: accepted
+- Status: accepted. The adapter rule is refined by [ADR-0011](0011-display-capture-and-input.md): an adapter
+  covers one technology area.
 - Date: 2026-10-06
 - Evidence: a survey of the architecture of open-source macOS apps (2026-10-06)
 

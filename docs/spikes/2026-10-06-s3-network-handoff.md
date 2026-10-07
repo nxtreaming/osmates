@@ -77,8 +77,7 @@ Porting the checks to Swift Testing surfaced two more facts:
 
 ## Follow-up work
 
-- S3b: worker reconnection. Detect daemon loss through XPC session cancellation, re-acquire the network, replace
-  `VZNetworkDevice.attachment` at runtime, have the guest renew DHCP, and re-report state.
+- S3b: worker reconnection. Done: [spike S3b](2026-10-07-s3b-daemon-restart.md).
 - File Feedback with Apple for results 5–8. Include the probe and the integration test.
-- Keep the canaries (`explicitSubnetCarriesTraffic`, `machinesKeepTheirNetworkWhenTheDaemonExits`) and run
-  `make integration` on every macOS beta.
+- Keep the canaries (`explicitSubnetCarriesTraffic` here, `aSharedNetworkEndsWithTheDaemon` in
+  `IntegrationTests.DaemonRestart`) and run `make integration` on every macOS beta.

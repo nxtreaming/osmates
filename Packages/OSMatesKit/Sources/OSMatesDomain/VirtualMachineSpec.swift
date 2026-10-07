@@ -9,6 +9,9 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     public var memorySize: UInt64
     public var boot: BootMethod
     public var network: NetworkAttachment?
+    /// The display, with a keyboard and a pointing device. Without one, the machine is reached only through its
+    /// network and serial console.
+    public var display: DisplaySpec?
     /// File that receives the guest's serial console output.
     public var serialConsoleLog: URL?
 
@@ -19,6 +22,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         memorySize: UInt64,
         boot: BootMethod,
         network: NetworkAttachment? = nil,
+        display: DisplaySpec? = nil,
         serialConsoleLog: URL? = nil
     ) {
         self.id = id
@@ -27,6 +31,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.memorySize = memorySize
         self.boot = boot
         self.network = network
+        self.display = display
         self.serialConsoleLog = serialConsoleLog
     }
 
@@ -44,6 +49,11 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
             } catch let error as NetworkSpecError {
                 throw VirtualMachineSpecError.invalidNetwork(error)
             }
+        }
+        do {
+            try display?.validate()
+        } catch let error as DisplayError {
+            throw VirtualMachineSpecError.invalidDisplay(error)
         }
     }
 
@@ -141,6 +151,7 @@ public enum VirtualMachineSpecError: Error, Equatable, Sendable {
     case invalidCPUCount(Int)
     case insufficientMemory(UInt64)
     case invalidNetwork(NetworkSpecError)
+    case invalidDisplay(DisplayError)
 }
 
 extension VirtualMachineSpecError: CustomStringConvertible {
@@ -153,6 +164,8 @@ extension VirtualMachineSpecError: CustomStringConvertible {
         case .insufficientMemory(let size):
             "\(size) bytes of memory is less than the minimum of \(VirtualMachineSpec.minimumMemorySize)."
         case .invalidNetwork(let error):
+            error.description
+        case .invalidDisplay(let error):
             error.description
         }
     }

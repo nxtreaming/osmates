@@ -1,0 +1,132 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+import OSMatesDomain
+import Testing
+
+/// Spike S1: screenshots of a machine's display and keyboard and pointer input into the guest, through the
+/// command-line tool. The test guest draws a known pattern and reports what reaches its input devices with evtest.
+/// Report: docs/spikes/2026-10-07-s1-display-and-input.md. Decision: ADR-0011.
+extension IntegrationTests {
+    @Suite struct DisplayControl {
+        /// An event as evtest prints it, such as "type 1 (EV_KEY), code 30 (KEY_A), value 1".
+        struct InputEvent: Equatable, CustomStringConvertible {
+            var code: String
+            var value: Int
+
+            var description: String { "\(code)=\(value)" }
+        }
+
+        static let display = DisplaySpec(width: 1024, height: 768)
+        /// The maximum of the guest pointer's ABS_X and ABS_Y axes.
+        static let absoluteRange = 32767
+
+        let environment = IntegrationEnvironment.current
+
+        func startMachine(named name: String, in environment: IntegrationEnvironment) async throws
+            -> VirtualMachineSpec
+        {
+            let machine = try environment.makeMachine(named: name, display: Self.display)
+            try environment.start(machine)
+            _ = try #require(
+                try await environment.waitForConsole(machine.spec, containing: "OSMATES-TEST-GUEST display"))
+            _ = try #require(
+                try await environment.waitForConsole(machine.spec, containing: "OSMATES-TEST-GUEST input-device event1")
+            )
+            // evtest prints a device's capabilities before it reports events.
+            try await Task.sleep(for: .seconds(2))
+            return machine.spec
+        }
+
+        /// Runs `osmates vm <command> <machine> <arguments>` and returns the input events the guest reported for it.
+        func events(
+            from command: String,
+            _ arguments: String...,
+            on spec: VirtualMachineSpec,
+            in environment: IntegrationEnvironment
+        ) async throws -> [InputEvent] {
+            let before = environment.console(of: spec).count
+            try IntegrationEnvironment.run(environment.cli, ["vm", command, spec.name] + arguments)
+            try await Task.sleep(for: .seconds(2))
+            let output = environment.console(of: spec).dropFirst(before)
+            return output.split(separator: "\n").compactMap { line in
+                guard line.hasPrefix("Event: time"), !line.contains("SYN_REPORT"), !line.contains("EV_MSC") else {
+                    return nil
+                }
+                let fields = line.split(separator: " ")
+                guard let codeIndex = fields.firstIndex(of: "code"), codeIndex + 2 < fields.count,
+                    let value = fields.last.flatMap({ Int($0) })
+                else { return nil }
+                return InputEvent(
+                    code: String(fields[codeIndex + 2].trimmingCharacters(in: ["(", ")", ","])), value: value)
+            }
+        }
+
+        /// The guest pixel that an absolute pointer value lands on.
+        func pixel(_ value: Int, across size: Int) -> Int {
+            value * size / Self.absoluteRange
+        }
+
+        @Test func screenshotsShowTheGuestDisplayPixelForPixel() async throws {
+            let environment = try #require(environment)
+            let spec = try await startMachine(named: "s1-screenshot", in: environment)
+            defer { environment.stop(spec) }
+            let file = environment.workDirectory.appending(path: "s1-screenshot.png")
+
+            try environment.run(environment.cli, "vm", "screenshot", spec.name, "--output", file.path)
+
+            let source = try #require(CGImageSourceCreateWithURL(file as CFURL, nil))
+            let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            #expect(image.width == Self.display.width && image.height == Self.display.height)
+            #expect(try TestPattern.yellowSquare(in: image) == CGRect(x: 200, y: 100, width: 100, height: 100))
+        }
+
+        @Test func typedTextArrivesAsKeystrokesWithShift() async throws {
+            let environment = try #require(environment)
+            let spec = try await startMachine(named: "s1-keyboard", in: environment)
+            defer { environment.stop(spec) }
+
+            let typed = try await events(from: "type", "Ab1!", on: spec, in: environment)
+            #expect(
+                typed.filter { $0.value == 1 }.map(\.code)
+                    == ["KEY_LEFTSHIFT", "KEY_A", "KEY_B", "KEY_1", "KEY_LEFTSHIFT", "KEY_1"])
+
+            let combination = try await events(from: "key", "ctrl+c", "return", on: spec, in: environment)
+            #expect(
+                combination == [
+                    .init(code: "KEY_LEFTCTRL", value: 1), .init(code: "KEY_C", value: 1),
+                    .init(code: "KEY_C", value: 0), .init(code: "KEY_LEFTCTRL", value: 0),
+                    .init(code: "KEY_ENTER", value: 1), .init(code: "KEY_ENTER", value: 0),
+                ])
+        }
+
+        @Test func pointerActionsLandOnTheGuestPixel() async throws {
+            let environment = try #require(environment)
+            let spec = try await startMachine(named: "s1-pointer", in: environment)
+            defer { environment.stop(spec) }
+
+            let click = try await events(from: "click", "250", "150", "--button", "right", on: spec, in: environment)
+            let x = try #require(click.last { $0.code == "ABS_X" }?.value)
+            let y = try #require(click.last { $0.code == "ABS_Y" }?.value)
+            #expect(pixel(x, across: Self.display.width) == 250 && pixel(y, across: Self.display.height) == 150)
+            #expect(
+                click.filter { $0.code.hasPrefix("BTN_") } == [
+                    .init(code: "BTN_RIGHT", value: 1), .init(code: "BTN_RIGHT", value: 0),
+                ])
+
+            let drag = try await events(from: "drag", "10", "10", "600", "400", on: spec, in: environment)
+            #expect(drag.first { $0.code == "BTN_LEFT" } == .init(code: "BTN_LEFT", value: 1))
+            #expect(drag.last == .init(code: "BTN_LEFT", value: 0))
+            let endX = try #require(drag.last { $0.code == "ABS_X" }?.value)
+            let endY = try #require(drag.last { $0.code == "ABS_Y" }?.value)
+            #expect(pixel(endX, across: Self.display.width) == 600 && pixel(endY, across: Self.display.height) == 400)
+            #expect(
+                drag.filter { $0.code == "ABS_X" }.count > 2, "The guest did not see the pointer move during the drag")
+
+            let scroll = try await events(
+                from: "scroll", "250", "150", "--dy", "2", "--dx", "-1", on: spec, in: environment)
+            #expect(scroll.filter { $0.code == "REL_WHEEL" }.map(\.value).reduce(0, +) == -2)
+            #expect(scroll.filter { $0.code == "REL_HWHEEL" }.map(\.value).reduce(0, +) == -1)
+        }
+    }
+}

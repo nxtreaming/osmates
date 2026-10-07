@@ -17,6 +17,14 @@ public protocol RunningMachine: Sendable {
     func requestStop() async throws
     /// Stops the machine at once, like pulling the power cord.
     func stop() async throws
+    /// Moves the machine's network device to `sharedNetwork` after the network it was on ended. The guest sees
+    /// its link go down and come back up, and renews its address as it would after a cable was unplugged.
+    func reconnectNetwork(to sharedNetwork: NetworkLease?) async throws
+    /// Captures the machine's display. Throws when the machine has none.
+    func screenshot() async throws -> Screenshot
+    /// Delivers keyboard and pointer actions to the guest, in order. The actions have been validated against the
+    /// machine's display.
+    func perform(_ actions: [InputAction]) async throws
 }
 
 public enum MachineEvent: Sendable, Equatable {

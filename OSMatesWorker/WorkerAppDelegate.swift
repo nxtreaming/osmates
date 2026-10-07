@@ -10,6 +10,7 @@ import os
 final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
     private let logger = Logger(subsystem: "com.osmates.OSMates", category: "worker")
     private var runner: VirtualMachineRunner?
+    private var machineWindow: MachineWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let id = WorkspaceWorkerLauncher.machine(fromArguments: ProcessInfo.processInfo.arguments) else {
@@ -17,18 +18,25 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
             return
         }
-        let coordinator: XPCWorkerCoordinator
-        do {
-            coordinator = XPCWorkerCoordinator(connection: try DaemonConnection())
-        } catch {
-            logger.fault("The worker cannot reach osmatesd: \(String(describing: error), privacy: .public)")
-            NSApp.terminate(nil)
-            return
-        }
-
-        let engine = VirtualizationEngine(bindNetwork: NetworkBinder(coordinator: coordinator).bind)
+        let coordinator = XPCWorkerCoordinator(connection: DaemonConnection())
+        let engine = VirtualizationEngine(
+            bindNetwork: NetworkBinder(coordinator: coordinator).bind,
+            presentDisplay: { [weak self] view, spec in
+                let window = MachineWindow(showing: view, for: spec)
+                window.show()
+                self?.machineWindow = window
+            }
+        )
         let runner = VirtualMachineRunner(id: id, worker: getpid(), coordinator: coordinator, engine: engine)
         self.runner = runner
+
+        // When osmatesd exits, the machine keeps running and rejoins the supervisor that launchd starts next.
+        Task {
+            for await _ in coordinator.interruptions {
+                logger.notice("Lost the connection to osmatesd; rejoining")
+                await runner.rejoin()
+            }
+        }
         Task {
             do {
                 let assignment = try await runner.checkIn()

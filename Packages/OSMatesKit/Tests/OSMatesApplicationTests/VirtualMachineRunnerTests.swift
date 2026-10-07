@@ -8,7 +8,8 @@ import Testing
     let engine = FakeEngine()
 
     func makeRunner(_ coordinator: FakeWorkerCoordinator) -> VirtualMachineRunner {
-        VirtualMachineRunner(id: spec.id, worker: 77, coordinator: coordinator, engine: engine)
+        VirtualMachineRunner(
+            id: spec.id, worker: 77, coordinator: coordinator, engine: engine, retryDelays: [.milliseconds(1)])
     }
 
     /// Waits until `condition` holds, for checks against work that runs in another task.
@@ -100,5 +101,111 @@ import Testing
 
         #expect(await engine.machines.first?.isRunning == false)
         #expect(coordinator.reportedStates.last == .stopped)
+    }
+
+    @Test func rejoinTellsTheSupervisorTheCurrentState() async throws {
+        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+        let runner = makeRunner(coordinator)
+        let run = Task { await runner.run(MachineAssignment(spec: spec)) }
+        try await eventually { coordinator.reportedStates == [.running] }
+
+        await runner.rejoin()
+
+        #expect(coordinator.rejoins.map(\.state) == [.running])
+        #expect(coordinator.rejoins.map(\.worker) == [77])
+        #expect(engine.machines.first?.reconnections.isEmpty == true)
+        engine.machines.first?.finish(with: .stopped)
+        await run.value
+    }
+
+    @Test func rejoinMovesTheMachineToTheNewSharedNetwork() async throws {
+        let lease = NetworkLease(networkName: "lab")
+        let replacement = NetworkLease(networkName: "lab")
+        let assignment = MachineAssignment(spec: spec, sharedNetwork: lease)
+        let coordinator = FakeWorkerCoordinator(assignment: assignment)
+        coordinator.replaceSharedNetwork(with: replacement)
+        let runner = makeRunner(coordinator)
+        let run = Task { await runner.run(assignment) }
+        try await eventually { coordinator.reportedStates == [.running] }
+
+        await runner.rejoin()
+        await runner.rejoin()
+
+        #expect(engine.machines.first?.reconnections == [replacement])
+        #expect(coordinator.rejoins.map(\.sharedNetwork) == [lease, replacement])
+        #expect(coordinator.reports.last?.detail == "Joined a new shared network after osmatesd restarted.")
+        engine.machines.first?.finish(with: .stopped)
+        await run.value
+    }
+
+    @Test func rejoinRetriesUntilTheSupervisorAnswers() async throws {
+        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+        coordinator.failNextRejoins(3)
+        let runner = makeRunner(coordinator)
+        let run = Task { await runner.run(MachineAssignment(spec: spec)) }
+        try await eventually { coordinator.reportedStates == [.running] }
+
+        await runner.rejoin()
+
+        #expect(coordinator.rejoins.count == 4)
+        engine.machines.first?.finish(with: .stopped)
+        await run.value
+    }
+
+    @Test func rejoinGivesUpOnceTheMachineHasStopped() async throws {
+        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+        let runner = makeRunner(coordinator)
+        let run = Task { await runner.run(MachineAssignment(spec: spec)) }
+        try await eventually { coordinator.reportedStates == [.running] }
+        engine.machines.first?.finish(with: .stopped)
+        await run.value
+
+        coordinator.failNextRejoins(.max)
+        await runner.rejoin()
+
+        #expect(coordinator.rejoins.isEmpty)
+    }
+
+    @Test func checkInHandsTheRunnerToTheSupervisor() async throws {
+        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+        let runner = makeRunner(coordinator)
+
+        _ = try await runner.checkIn()
+
+        #expect(coordinator.control as? VirtualMachineRunner === runner)
+    }
+
+    @Test func forwardsScreenshotsAndInputToTheMachine() async throws {
+        var spec = spec
+        spec.display = DisplaySpec(width: 800, height: 600)
+        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+        let runner = makeRunner(coordinator)
+        let run = Task { await runner.run(MachineAssignment(spec: spec)) }
+        try await eventually { coordinator.reportedStates == [.running] }
+
+        let screenshot = try await runner.screenshot()
+        try await runner.perform([.press(Keystroke(.return))])
+
+        #expect(screenshot.width == 800)
+        #expect(engine.machines.first?.performed == [.press(Keystroke(.return))])
+        engine.machines.first?.finish(with: .stopped)
+        await run.value
+    }
+
+    @Test func reportsEngineFailuresAsServiceErrors() async throws {
+        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+        let runner = makeRunner(coordinator)
+        let run = Task { await runner.run(MachineAssignment(spec: spec)) }
+        try await eventually { coordinator.reportedStates == [.running] }
+
+        await #expect(throws: ServiceError.self) { try await runner.screenshot() }
+        engine.machines.first?.finish(with: .stopped)
+        await run.value
+    }
+
+    @Test func cannotBeControlledBeforeTheMachineRuns() async {
+        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+
+        await #expect(throws: ServiceError.workerNotReady(spec.id)) { try await makeRunner(coordinator).screenshot() }
     }
 }

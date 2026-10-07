@@ -1,3 +1,4 @@
+import AppKit
 import OSMatesApplication
 import OSMatesDomain
 import Virtualization
@@ -23,21 +24,36 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     /// the network can come from another adapter (vmnet) or another process (the daemon's shared networks).
     public typealias NetworkBinder = @MainActor (NetworkAttachment, NetworkLease?) async throws -> NetworkBinding
 
-    private let bindNetwork: NetworkBinder
+    /// Shows a machine's display, a `VZVirtualMachineView`, in a window. The composition root supplies it, because
+    /// windows belong to the app. The machine captures the display from that window and sends input to the view.
+    public typealias DisplayPresenter = @MainActor (NSView, VirtualMachineSpec) -> Void
 
-    public init(bindNetwork: @escaping NetworkBinder) {
+    private let bindNetwork: NetworkBinder
+    private let presentDisplay: DisplayPresenter
+
+    public init(bindNetwork: @escaping NetworkBinder, presentDisplay: @escaping DisplayPresenter) {
         self.bindNetwork = bindNetwork
+        self.presentDisplay = presentDisplay
     }
 
     public func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?) async throws
         -> any RunningMachine
     {
-        var binding: NetworkBinding?
+        var networkBinding: (binding: NetworkBinding, rebind: VirtualizationMachine.Rebind)?
         if let network = spec.network {
-            binding = try await bindNetwork(network, sharedNetwork)
+            let bindNetwork = bindNetwork
+            networkBinding = (
+                try await bindNetwork(network, sharedNetwork),
+                rebind: { lease in try await bindNetwork(network, lease) }
+            )
         }
         let configuration = try VirtualMachineConfigurationBuilder()
-            .makeConfiguration(for: spec, networkAttachment: binding?.attachment)
-        return VirtualizationMachine(configuration: configuration, retaining: binding?.retainedObject)
+            .makeConfiguration(for: spec, networkAttachment: networkBinding?.binding.attachment)
+        let machine = VirtualizationMachine(
+            configuration: configuration, network: networkBinding, display: spec.display)
+        if let view = machine.displayView {
+            presentDisplay(view, spec)
+        }
+        return machine
     }
 }

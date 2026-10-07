@@ -2,7 +2,7 @@ import OSMatesApplication
 import OSMatesDomain
 import Synchronization
 
-/// A `WorkerCoordinator` that assigns one machine and records every state report.
+/// A `WorkerCoordinator` that assigns one machine and records every check-in, rejoin and state report.
 public final class FakeWorkerCoordinator: WorkerCoordinator {
     public struct Report: Equatable, Sendable {
         public var state: VirtualMachineState
@@ -14,8 +14,26 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
         }
     }
 
+    public struct Rejoin: Equatable, Sendable {
+        public var state: VirtualMachineState
+        public var worker: Int32
+        public var sharedNetwork: NetworkLease?
+    }
+
+    /// The error thrown by rejoins that `failNextRejoins(_:)` makes fail.
+    public struct Unreachable: Error {}
+
+    private struct State {
+        var checkIns: [Int32] = []
+        var control: (any MachineControl)?
+        var rejoins: [Rejoin] = []
+        var reports: [Report] = []
+        var failingRejoins = 0
+        var replacementNetwork: NetworkLease?
+    }
+
     private let assignment: MachineAssignment
-    private let state = Mutex<(checkIns: [Int32], reports: [Report])>(([], []))
+    private let state = Mutex(State())
 
     public init(assignment: MachineAssignment) {
         self.assignment = assignment
@@ -23,6 +41,15 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
 
     public var checkIns: [Int32] {
         state.withLock { $0.checkIns }
+    }
+
+    /// The control the worker handed over at its latest check-in or rejoin.
+    public var control: (any MachineControl)? {
+        state.withLock { $0.control }
+    }
+
+    public var rejoins: [Rejoin] {
+        state.withLock { $0.rejoins }
     }
 
     public var reports: [Report] {
@@ -33,9 +60,42 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
         reports.map(\.state)
     }
 
-    public func checkIn(_ id: VirtualMachineID, worker: Int32) async throws -> MachineAssignment {
-        state.withLock { $0.checkIns.append(worker) }
+    /// Makes the next `count` rejoins throw, as when the supervisor cannot be reached.
+    public func failNextRejoins(_ count: Int) {
+        state.withLock { $0.failingRejoins = count }
+    }
+
+    /// Makes later rejoins answer with `lease`, as a restarted supervisor that created the network again does.
+    public func replaceSharedNetwork(with lease: NetworkLease) {
+        state.withLock { $0.replacementNetwork = lease }
+    }
+
+    public func checkIn(_ id: VirtualMachineID, worker: Int32, control: any MachineControl) async throws
+        -> MachineAssignment
+    {
+        state.withLock { state in
+            state.checkIns.append(worker)
+            state.control = control
+        }
         return assignment
+    }
+
+    public func rejoin(
+        _ assignment: MachineAssignment,
+        state: VirtualMachineState,
+        worker: Int32,
+        control: any MachineControl
+    ) async throws -> MachineAssignment {
+        let replacement = try self.state.withLock { recorded in
+            recorded.control = control
+            recorded.rejoins.append(Rejoin(state: state, worker: worker, sharedNetwork: assignment.sharedNetwork))
+            if recorded.failingRejoins > 0 {
+                recorded.failingRejoins -= 1
+                throw Unreachable()
+            }
+            return recorded.replacementNetwork
+        }
+        return MachineAssignment(spec: assignment.spec, sharedNetwork: replacement ?? assignment.sharedNetwork)
     }
 
     public func report(_ state: VirtualMachineState, detail: String?, for id: VirtualMachineID) async throws {

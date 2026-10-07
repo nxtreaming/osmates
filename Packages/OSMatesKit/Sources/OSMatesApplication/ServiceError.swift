@@ -9,6 +9,11 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case workerNotReady(VirtualMachineID)
     case networkUnavailable(String)
     case launchFailed(String)
+    /// The machine has no display, so it has no screen to capture and no keyboard or pointer to use.
+    case displayUnavailable(VirtualMachineID)
+    case invalidInput(String)
+    /// The worker could not capture the screen or deliver input.
+    case controlFailed(String)
 }
 
 extension ServiceError: CustomStringConvertible {
@@ -26,6 +31,12 @@ extension ServiceError: CustomStringConvertible {
             "The network is unavailable: \(reason)"
         case .launchFailed(let reason):
             "The worker could not be launched: \(reason)"
+        case .displayUnavailable(let id):
+            "Virtual machine \(id) has no display."
+        case .invalidInput(let reason):
+            "The input is invalid: \(reason)"
+        case .controlFailed(let reason):
+            "The worker could not carry out the request: \(reason)"
         }
     }
 }

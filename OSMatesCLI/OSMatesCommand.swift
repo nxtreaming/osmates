@@ -13,6 +13,6 @@ struct OSMatesCommand: AsyncParsableCommand {
 }
 
 /// The composition root of every command: the service, reached over XPC.
-func connectService() throws -> any VirtualMachineService {
-    XPCVirtualMachineService(connection: try DaemonConnection())
+func makeService() -> any VirtualMachineService {
+    XPCVirtualMachineService(connection: DaemonConnection())
 }

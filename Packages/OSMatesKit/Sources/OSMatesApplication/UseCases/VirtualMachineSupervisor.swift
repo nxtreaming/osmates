@@ -10,6 +10,8 @@ public actor VirtualMachineSupervisor {
         var spec: VirtualMachineSpec
         var status: VirtualMachineStatus
         var sharedNetwork: NetworkLease?
+        /// How to reach the machine's worker, once it has checked in.
+        var control: (any MachineControl)?
     }
 
     private let networks: any NetworkProvider
@@ -34,6 +36,17 @@ public actor VirtualMachineSupervisor {
         change(&record.status)
         record.status.updatedAt = .now
         records[id] = record
+    }
+
+    /// The display and worker of a running machine that can be captured and controlled.
+    private func controllableMachine(_ id: VirtualMachineID) throws -> (DisplaySpec, any MachineControl) {
+        reapExitedWorkers()
+        guard let record = records[id], !record.status.state.isFinal else { throw ServiceError.unknownMachine(id) }
+        guard let display = record.spec.display else { throw ServiceError.displayUnavailable(id) }
+        guard record.status.state == .running, let control = record.control else {
+            throw ServiceError.workerNotReady(id)
+        }
+        return (display, control)
     }
 
     /// Marks machines whose worker has exited without a final report as failed.
@@ -68,7 +81,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if let existing = records[spec.id], !existing.status.state.isFinal {
             throw ServiceError.alreadyRunning(spec.id)
         }
-        let status = VirtualMachineStatus(id: spec.id, name: spec.name, state: .starting)
+        let status = VirtualMachineStatus(id: spec.id, name: spec.name, state: .starting, display: spec.display)
         records[spec.id] = Record(spec: spec, status: status)
         do {
             try await launcher.launch(spec.id)
@@ -94,12 +107,32 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         reapExitedWorkers()
         return records.values.map(\.status).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
+
+    public func screenshot(of id: VirtualMachineID) async throws -> Screenshot {
+        let (_, control) = try controllableMachine(id)
+        return try await control.screenshot()
+    }
+
+    public func perform(_ actions: [InputAction], on id: VirtualMachineID) async throws {
+        let (display, control) = try controllableMachine(id)
+        do {
+            for action in actions {
+                try action.validate(on: display)
+            }
+        } catch {
+            throw ServiceError.invalidInput(String(describing: error))
+        }
+        try await control.perform(actions)
+    }
 }
 
 extension VirtualMachineSupervisor: WorkerCoordinator {
-    public func checkIn(_ id: VirtualMachineID, worker: Int32) async throws -> MachineAssignment {
+    public func checkIn(_ id: VirtualMachineID, worker: Int32, control: any MachineControl) async throws
+        -> MachineAssignment
+    {
         guard let record = records[id] else { throw ServiceError.unknownMachine(id) }
         update(id) { $0.workerProcessIdentifier = worker }
+        records[id]?.control = control
 
         var sharedNetwork: NetworkLease?
         if case .vmnet(let network, .daemon, _) = record.spec.network {
@@ -111,6 +144,47 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
             records[id]?.sharedNetwork = sharedNetwork
         }
         return MachineAssignment(spec: record.spec, sharedNetwork: sharedNetwork)
+    }
+
+    public func rejoin(
+        _ assignment: MachineAssignment,
+        state: VirtualMachineState,
+        worker: Int32,
+        control: any MachineControl
+    ) async throws -> MachineAssignment {
+        let spec = assignment.spec
+        if let record = records[spec.id] {
+            // Only the connection was interrupted; this supervisor still owns the machine and its network.
+            update(spec.id) { status in
+                status.state = state
+                status.workerProcessIdentifier = worker
+            }
+            records[spec.id]?.control = control
+            return MachineAssignment(spec: record.spec, sharedNetwork: record.sharedNetwork)
+        }
+
+        do {
+            try spec.validate()
+        } catch {
+            throw ServiceError.invalidSpecification(String(describing: error))
+        }
+        var status = VirtualMachineStatus(id: spec.id, name: spec.name, state: state, display: spec.display)
+        status.workerProcessIdentifier = worker
+        records[spec.id] = Record(spec: spec, status: status, control: control)
+
+        // A restarted supervisor has lost the shared networks its predecessor owned, because a network ends
+        // with the process that created it (ADR-0008), so the machine joins a new one.
+        if case .vmnet(let network, .daemon, _) = spec.network {
+            let lease: NetworkLease
+            do {
+                lease = try await networks.acquire(network)
+            } catch {
+                throw ServiceError.networkUnavailable(String(describing: error))
+            }
+            records[spec.id]?.sharedNetwork = lease
+            return MachineAssignment(spec: spec, sharedNetwork: lease)
+        }
+        return MachineAssignment(spec: spec)
     }
 
     public func report(_ state: VirtualMachineState, detail: String?, for id: VirtualMachineID) async throws {

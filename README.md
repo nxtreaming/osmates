@@ -32,9 +32,18 @@ To use a build by hand:
 ```sh
 APP=.build/xcode/Build/Products/Debug/OSMates.app
 "$APP/Contents/MacOS/OSMates" --register-daemon    # or open the app and choose Register
-"$APP/Contents/Helpers/osmates" status
-"$APP/Contents/Helpers/osmates" vm start <spec.json>
+OSMATES="$APP/Contents/Helpers/osmates"
+"$OSMATES" status
+"$OSMATES" vm start <spec.json>
+"$OSMATES" vm screenshot <machine> --output screen.png
+"$OSMATES" vm type <machine> "hello\n"
+"$OSMATES" vm key <machine> ctrl+c
+"$OSMATES" vm click <machine> 250 150 --button right
+"$OSMATES" vm scroll <machine> 250 150 --dy 3
 ```
+
+A spec is a `VirtualMachineSpec` in JSON; `display` (`{"width": 1024, "height": 768}`) gives the machine a screen,
+a keyboard and a pointer. Coordinates are guest pixels from the top-left corner, as in screenshots.
 
 ## Layout
 

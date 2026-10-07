@@ -1,12 +1,16 @@
 import ArgumentParser
 import Foundation
+import OSMatesApplication
 import OSMatesDomain
 
 struct VirtualMachineCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "vm",
-        abstract: "Start, list and stop virtual machines.",
-        subcommands: [Start.self, List.self, Stop.self]
+        abstract: "Start, list, stop, see and control virtual machines.",
+        subcommands: [
+            Start.self, List.self, Stop.self,
+            Screenshot.self, TypeText.self, Key.self, Move.self, Click.self, Drag.self, Scroll.self,
+        ]
     )
 
     struct Start: AsyncParsableCommand {
@@ -20,7 +24,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
 
         func run() async throws {
             let decoded = try JSONDecoder().decode(VirtualMachineSpec.self, from: Data(contentsOf: URL(filePath: spec)))
-            let service = try connectService()
+            let service = makeService()
             _ = try await service.start(decoded)
             print("Starting \(decoded.name) (\(decoded.id)).")
             guard wait > 0 else { return }
@@ -45,7 +49,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         @OptionGroup var output: OutputOptions
 
         func run() async throws {
-            let statuses = try await connectService().virtualMachines()
+            let statuses = try await makeService().virtualMachines()
             if output.json {
                 try output.printJSON(statuses)
                 return
@@ -64,16 +68,20 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         var machine: String
 
         func run() async throws {
-            let service = try connectService()
-            let statuses = try await service.virtualMachines()
-            let match = statuses.first { status in
-                status.id.description.caseInsensitiveCompare(machine) == .orderedSame || status.name == machine
-            }
-            guard let match, !match.state.isFinal else {
-                throw ValidationError("No running virtual machine matches \"\(machine)\".")
-            }
+            let service = makeService()
+            let match = try await runningMachine(machine, in: service)
             try await service.stop(match.id)
             print("Asked \(match.name) to shut down.")
         }
     }
+}
+
+/// The running machine whose identifier or name is `text`.
+func runningMachine(_ text: String, in service: any VirtualMachineService) async throws -> VirtualMachineStatus {
+    let match = try await service.virtualMachines().first { status in
+        !status.state.isFinal
+            && (status.id.description.caseInsensitiveCompare(text) == .orderedSame || status.name == text)
+    }
+    guard let match else { throw ValidationError("No running virtual machine matches \"\(text)\".") }
+    return match
 }
