@@ -19,6 +19,27 @@ import Testing
         )
     }
 
+    @Test func runsWindowsOnItsOwnFirmwareWithATPM() throws {
+        var machine = configuration()
+        machine.operatingSystem = .windows
+        machine.network = nil
+        machine.display = DisplaySpec(width: 1280, height: 800)
+        let bundle = MachineBundle(library: URL(filePath: "/Library/Machines"), id: machine.id)
+
+        let spec = machine.spec(in: bundle)
+
+        #expect(
+            spec.boot
+                == .firmware(
+                    FirmwareBoot(
+                        code: bundle.url.appending(path: "firmware.fd"),
+                        variables: bundle.url.appending(path: "nvram.bin"),
+                        tpmState: bundle.url.appending(path: "tpm", directoryHint: .isDirectory))))
+        #expect(spec.disks == [DiskSpec(image: bundle.rootDisk)])
+        #expect(spec.serialConsoleLog == bundle.serialLog)
+        try spec.validate()
+    }
+
     @Test func runsMacOSFromItsHardwareModelAndAuxiliaryStorage() throws {
         var machine = configuration()
         machine.operatingSystem = .macOS

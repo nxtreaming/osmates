@@ -54,8 +54,30 @@ public actor FakeMachineStore: MachineStore {
             url: URL(filePath: "/fake/Machines/.\(configuration.id).creating", directoryHint: .isDirectory))
     }
 
+    public private(set) var answerFiles: [VirtualMachineID: WindowsAnswerFile] = [:]
+    public private(set) var installationMedia: [VirtualMachineID: URL] = [:]
+
+    public func stageWindows(
+        _ configuration: MachineConfiguration, firmware: UEFIFirmware, installationMedia: URL,
+        answerFile: WindowsAnswerFile
+    ) async throws -> MachineBundle {
+        answerFiles[configuration.id] = answerFile
+        self.installationMedia[configuration.id] = installationMedia
+        return try await stage(configuration)
+    }
+
     public func commitStaged(_ id: VirtualMachineID) async throws {
         configurations[id] = staged.removeValue(forKey: id)
+    }
+
+    private let consoles = Mutex<[VirtualMachineID: String]>([:])
+
+    public nonisolated func setConsole(_ text: String, of id: VirtualMachineID) {
+        consoles.withLock { $0[id] = text }
+    }
+
+    public nonisolated func console(of spec: VirtualMachineSpec) -> String {
+        consoles.withLock { $0[spec.id] ?? "" }
     }
 
     public func discardStaged(_ id: VirtualMachineID) async {
@@ -120,6 +142,14 @@ public actor FakeImageProvider: ImageProvider {
         requests.append(RestoreImage.catalogID)
         if let failure { throw failure }
         return image.url.isFileURL ? image.url : URL(filePath: "/fake/Images/macos-\(image.build)/restore.ipsw")
+    }
+
+    public func firmware(_ package: FirmwarePackage) async throws -> UEFIFirmware {
+        requests.append(package.id)
+        if let failure { throw failure }
+        let entry = URL(filePath: "/fake/Images/\(package.id)-1", directoryHint: .isDirectory)
+        return UEFIFirmware(
+            code: entry.appending(path: "code.fd"), variables: entry.appending(path: "variables.fd"), version: "1")
     }
 
     public func baseImage(of image: GuestImage) async throws -> BaseImage {

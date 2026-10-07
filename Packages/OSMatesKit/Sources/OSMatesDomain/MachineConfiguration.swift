@@ -72,6 +72,20 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
                 network: network,
                 display: display
             )
+        case .windows:
+            VirtualMachineSpec(
+                id: id,
+                name: name,
+                cpuCount: cpuCount,
+                memorySize: memorySize,
+                boot: .firmware(
+                    FirmwareBoot(
+                        code: bundle.firmwareCode, variables: bundle.variableStore, tpmState: bundle.tpmState)),
+                disks: [DiskSpec(image: bundle.rootDisk)],
+                network: network,
+                display: display,
+                serialConsoleLog: bundle.serialLog
+            )
         }
     }
 
@@ -133,6 +147,7 @@ public struct GuestAccount: Codable, Hashable, Sendable {
 public enum GuestOperatingSystem: String, Codable, Hashable, Sendable {
     case linux
     case macOS
+    case windows
 }
 
 public struct ImageSource: Codable, Hashable, Sendable {
@@ -168,6 +183,12 @@ public struct MachineBundle: Hashable, Sendable {
     public var serialLog: URL { url.appending(path: "serial.log") }
     public var hardwareModel: URL { url.appending(path: "hardware-model.bin") }
     public var auxiliaryStorage: URL { url.appending(path: "auxiliary-storage.bin") }
+    // A Windows machine keeps the firmware it was installed with, whose measurements its TPM has taken.
+    public var firmwareCode: URL { url.appending(path: "firmware.fd") }
+    public var tpmState: URL { url.appending(path: "tpm", directoryHint: .isDirectory) }
+    // In the bundle only while Windows installs.
+    public var installationMedia: URL { url.appending(path: "install.iso") }
+    public var answerFile: URL { url.appending(path: "unattend.iso") }
 }
 
 // Machine names are also guest host names, so they follow the rules for a DNS label (RFC 1123).

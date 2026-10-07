@@ -11,7 +11,9 @@ extension VirtualMachineCommand {
                 The first machine made from an image downloads the image, which can take a few minutes. A macOS \
                 machine downloads Apple's newest restore image for this Mac, about 17 GB, unless --ipsw names one, \
                 and installs it, which takes several minutes more. With --password-stdin, its first boot creates \
-                your account and logs in; without, Setup Assistant runs in its window.
+                your account and logs in; without, Setup Assistant runs in its window. A Windows machine installs \
+                Windows 11 Pro from the ISO image that --iso names, which takes about 20 minutes, and needs \
+                --password-stdin for its account.
                 """
         )
 
@@ -24,10 +26,10 @@ extension VirtualMachineCommand {
         @Option(help: "Number of virtual CPUs.")
         var cpus = 4
 
-        @Option(help: "Memory, such as 4G or 512M. Defaults to 4G, or 8G for macOS.")
+        @Option(help: "Memory, such as 4G or 512M. Defaults to 4G, or 8G for macOS and Windows.")
         var memory: ByteCount?
 
-        @Option(help: "Size of the root disk, such as 32G. Defaults to 32G, or 64G for macOS.")
+        @Option(help: "Size of the root disk, such as 32G. Defaults to 32G, or 64G for macOS and Windows.")
         var disk: ByteCount?
 
         @Option(help: "Give the machine a screen of this size, such as 1600x900, with a keyboard and pointer.")
@@ -42,7 +44,10 @@ extension VirtualMachineCommand {
         @Option(help: "macOS: a restore image (IPSW) file to install instead of the newest one.")
         var ipsw: String?
 
-        @Flag(help: "macOS: read the account's password from standard input.")
+        @Option(help: "Windows: the ISO image of Windows 11 for Arm, from Microsoft, to install.")
+        var iso: String?
+
+        @Flag(help: "macOS and Windows: read the account's password from standard input.")
         var passwordStdin = false
 
         @Flag(help: "macOS: turn on Remote Login (SSH) for the account.")
@@ -55,18 +60,24 @@ extension VirtualMachineCommand {
                 try String(contentsOf: URL(filePath: (path as NSString).expandingTildeInPath), encoding: .utf8)
                     .trimmingCharacters(in: .whitespacesAndNewlines)
             }
-            let macOS = image == RestoreImage.catalogID
+            // The systems that install into the machine, and are larger than a cloud image.
+            let installs = [RestoreImage.catalogID, WindowsInstallation.catalogID].contains(image)
             let password = passwordStdin ? readLine(strippingNewline: true) ?? "" : nil
+            let file = { (path: String) in URL(filePath: (path as NSString).expandingTildeInPath) }
             let request = MachineRequest(
                 name: name, image: image, cpuCount: cpus,
-                memorySize: memory?.bytes ?? (macOS ? 8 << 30 : 4 << 30),
-                diskSize: disk?.bytes ?? (macOS ? 64 << 30 : 32 << 30),
+                memorySize: memory?.bytes ?? (installs ? 8 << 30 : 4 << 30),
+                diskSize: disk?.bytes ?? (installs ? 64 << 30 : 32 << 30),
                 display: display?.spec, user: user, authorizedKeys: keys,
-                restoreImageFile: ipsw.map { URL(filePath: ($0 as NSString).expandingTildeInPath) },
+                restoreImageFile: ipsw.map(file), installationMedia: iso.map(file),
                 password: password, enablesRemoteLogin: remoteLogin)
             let service = makeService()
-            // Installing macOS takes minutes; its progress shows in the machine's status meanwhile.
-            let progress = macOS && !output.json ? Task { await printProgress(of: name, in: service) } : nil
+            if image == WindowsInstallation.catalogID, !output.json {
+                // Setup reports no progress to the host; the machine's window shows it. Written at once, as below.
+                FileHandle.standardOutput.write(Data("Installing Windows 11, which takes about 20 minutes.\n".utf8))
+            }
+            // Installing takes minutes; its progress shows in the machine's status meanwhile.
+            let progress = installs && !output.json ? Task { await printProgress(of: name, in: service) } : nil
             defer { progress?.cancel() }
             let machine = try await service.createMachine(request)
             if output.json {
@@ -105,9 +116,12 @@ extension VirtualMachineCommand {
             for image in images {
                 print("\(image.id.padding(toLength: 12, withPad: " ", startingAt: 0))  \(image.title)")
             }
-            print(
-                "\(RestoreImage.catalogID.padding(toLength: 12, withPad: " ", startingAt: 0))  The newest macOS this Mac runs"
-            )
+            for (id, title) in [
+                (RestoreImage.catalogID, "The newest macOS this Mac runs"),
+                (WindowsInstallation.catalogID, "Windows 11 for Arm, from the ISO image that --iso names"),
+            ] {
+                print("\(id.padding(toLength: 12, withPad: " ", startingAt: 0))  \(title)")
+            }
         }
     }
 }

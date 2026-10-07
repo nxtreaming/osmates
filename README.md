@@ -59,12 +59,19 @@ OSMATES="$APP/Contents/Helpers/osmates"
 "$OSMATES" vm delete dev
 echo "$PASSWORD" | "$OSMATES" vm create mac --image macos --password-stdin   # installs the newest macOS
 "$OSMATES" vm start mac
+echo "$PASSWORD" | "$OSMATES" vm create win --image windows --iso Win11_Arm64.iso --password-stdin
+"$OSMATES" vm start win
 ```
 
 `vm create --image macos` downloads Apple's newest restore image for this Mac, or installs the one `--ipsw` names,
 and its first boot creates your account and logs in ([ADR-0017](docs/adr/0017-macos-machines.md)). Install
 `OSMates Agent.pkg` from `/Volumes/My Shared Files` in the guest once to use `vm exec` and `vm copy` there
 ([ADR-0019](docs/adr/0019-macos-guest-agent.md)).
+
+`vm create --image windows` installs Windows 11 Pro from the ISO image of Windows 11 for Arm that you download from
+Microsoft, with a local account of your name and that password, in about 20 minutes
+([ADR-0024](docs/adr/0024-windows-machines.md)). Its first start logs the account in. The machine has Secure Boot and a TPM 2.0, and no network or
+guest agent yet: use its window, or `vm screenshot`, `vm type`, `vm key` and `vm click`.
 
 `vm create` makes a Linux machine from a vendor cloud image (Debian 13, Ubuntu 26.04 or Fedora 44), configured by
 cloud-init: an account named after you, with sudo and the SSH keys you pass. The first machine from an image

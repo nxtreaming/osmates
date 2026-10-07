@@ -48,10 +48,12 @@ public struct VirtualMachineToolbox: MCPToolbox {
                 title: "Create a virtual machine",
                 description: """
                     Creates a virtual machine from an image without starting it: a Linux image such as debian-13, \
-                    or macos for the newest macOS this Mac runs. The first machine made from an image downloads \
-                    it, which can take minutes; macos downloads about 17 GB and then installs for several minutes. \
+                    macos for the newest macOS this Mac runs, or windows for Windows 11 from an ISO image. The \
+                    first machine made from an image downloads it, which can take minutes; macos downloads about \
+                    17 GB and then installs for several minutes; windows installs for about 20 minutes. \
                     Start a Linux machine with vm_start and wait_for agent to know when vm_exec can be used. A macOS \
-                    machine needs OSMates Agent.pkg from /Volumes/My Shared Files installed once for vm_exec.
+                    machine needs OSMates Agent.pkg from /Volumes/My Shared Files installed once for vm_exec. A \
+                    Windows machine has no agent and no network yet: use its screen, keyboard and pointer.
                     """,
                 inputSchema: [
                     "type": "object",
@@ -65,18 +67,23 @@ public struct VirtualMachineToolbox: MCPToolbox {
                             "type": "string",
                             "description": """
                             macos: the account's password, so that its first boot creates the account and logs in. \
-                            Without it, Setup Assistant runs on the screen.
+                            Without it, Setup Assistant runs on the screen. windows: the account's password, which \
+                            is required.
                             """,
+                        ],
+                        "installation_media": [
+                            "type": "string",
+                            "description": "windows: the path of the ISO image of Windows 11 for Arm, from Microsoft.",
                         ],
                         "remote_login": ["type": "boolean", "description": "macos: turn on Remote Login (SSH)."],
                         "cpus": ["type": "integer", "minimum": 1, "maximum": 32, "description": "Default 4."],
                         "memory_gib": [
                             "type": "integer", "minimum": 1, "maximum": 256,
-                            "description": "Default 4, or 8 for macos.",
+                            "description": "Default 4, or 8 for macos and windows.",
                         ],
                         "disk_gib": [
                             "type": "integer", "minimum": 4, "maximum": 2048,
-                            "description": "Default 32, or 64 for macos.",
+                            "description": "Default 32, or 64 for macos and windows.",
                         ],
                         "display": [
                             "type": "object", "description": "Give the machine a screen, keyboard and pointer.",
@@ -355,14 +362,15 @@ public struct VirtualMachineToolbox: MCPToolbox {
             display = DisplaySpec(width: width, height: height)
         }
         let image = arguments["image"]?.stringValue ?? "debian-13"
-        let macOS = image == RestoreImage.catalogID
+        let installs = [RestoreImage.catalogID, WindowsInstallation.catalogID].contains(image)
         let request = MachineRequest(
             name: name,
             image: image,
             cpuCount: arguments["cpus"]?.intValue ?? 4,
-            memorySize: UInt64(arguments["memory_gib"]?.intValue ?? (macOS ? 8 : 4)) << 30,
-            diskSize: UInt64(arguments["disk_gib"]?.intValue ?? (macOS ? 64 : 32)) << 30,
+            memorySize: UInt64(arguments["memory_gib"]?.intValue ?? (installs ? 8 : 4)) << 30,
+            diskSize: UInt64(arguments["disk_gib"]?.intValue ?? (installs ? 64 : 32)) << 30,
             display: display,
+            installationMedia: arguments["installation_media"]?.stringValue.map { URL(filePath: $0) },
             password: arguments["password"]?.stringValue,
             enablesRemoteLogin: arguments["remote_login"]?.boolValue ?? false
         )

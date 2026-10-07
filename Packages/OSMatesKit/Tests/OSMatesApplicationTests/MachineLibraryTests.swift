@@ -80,7 +80,7 @@ import Testing
         // The name stays reserved until the installation ends.
         await #expect(throws: ServiceError.machineExists("mac")) { try await library.stageMacOS(macOSRequest()) }
 
-        try await library.commitMacOS(machine)
+        try await library.commitStaged(machine)
         #expect(try await library.machine(named: "mac") == machine)
     }
 
@@ -103,7 +103,7 @@ import Testing
 
     @Test func provisionsTheFirstBootOnly() async throws {
         let (machine, _) = try await library.stageMacOS(macOSRequest())
-        try await library.commitMacOS(machine)
+        try await library.commitStaged(machine)
 
         let first = try await library.startSpec(for: machine)
         await library.forgetProvisioning(of: machine.id)
@@ -118,16 +118,74 @@ import Testing
     @Test func discardingAStagedMachineForgetsItsPassword() async throws {
         let (machine, _) = try await library.stageMacOS(macOSRequest())
 
-        await library.discardMacOS(machine)
+        await library.discardStaged(machine)
 
         #expect(await store.staged.isEmpty)
         #expect(secrets.keys.isEmpty)
         _ = try await library.stageMacOS(macOSRequest())
     }
 
+    // MARK: - Windows
+
+    static let media = URL(filePath: "/Users/dat/Downloads/Win11_Arm64.iso")
+
+    func windowsRequest(
+        name: String = "win", password: String? = "secret", media: URL? = MachineLibraryTests.media,
+        memory: UInt64 = 8 << 30
+    ) -> MachineRequest {
+        MachineRequest(
+            name: name, image: WindowsInstallation.catalogID, cpuCount: 4, memorySize: memory, diskSize: 64 << 30,
+            installationMedia: media, password: password)
+    }
+
+    @Test func stagesAWindowsMachineWithTheDiscsSetupReads() async throws {
+        let (machine, install) = try await library.stageWindows(windowsRequest())
+
+        #expect(machine.operatingSystem == .windows)
+        #expect(machine.network == nil)
+        #expect(machine.display == DisplaySpec(width: 1280, height: 800))
+        #expect(machine.source == ImageSource(image: "windows"))
+        #expect(await store.staged[machine.id] == machine)
+        #expect(await store.installationMedia[machine.id] == Self.media)
+        #expect(
+            await store.answerFiles[machine.id]
+                == WindowsAnswerFile(computerName: "WIN", user: "dat", password: "secret"))
+        #expect(await images.requests == ["edk2-secure-boot"])
+        let bundle = MachineBundle(
+            url: URL(filePath: "/fake/Machines/.\(machine.id).creating", directoryHint: .isDirectory))
+        #expect(
+            install.boot
+                == .firmware(
+                    FirmwareBoot(
+                        code: bundle.firmwareCode, variables: bundle.variableStore, tpmState: bundle.tpmState)))
+        #expect(
+            install.disks == [
+                DiskSpec(image: bundle.rootDisk), .opticalDisc(bundle.installationMedia),
+                .opticalDisc(bundle.answerFile),
+            ])
+        try install.validate()
+        await #expect(throws: ServiceError.machineExists("win")) { try await library.stageWindows(windowsRequest()) }
+
+        // The machine that joins the library has its disk alone, and no password is kept.
+        try await library.commitStaged(machine)
+        #expect(library.spec(for: machine).disks.map(\.media) == [.disk])
+        #expect(secrets.keys.isEmpty)
+    }
+
+    @Test func refusesAWindowsMachineThatCannotInstall() async throws {
+        for request in [
+            windowsRequest(media: nil), windowsRequest(password: nil), windowsRequest(password: ""),
+            windowsRequest(memory: 2 << 30), windowsRequest(name: "a-name-too-long1"), windowsRequest(name: "2026"),
+        ] {
+            await #expect(throws: ServiceError.self) { try await library.stageWindows(request) }
+        }
+        #expect(await store.staged.isEmpty)
+        _ = try await library.stageWindows(windowsRequest())
+    }
+
     @Test func macOSMachinesHaveNoSeed() async throws {
         let (machine, _) = try await library.stageMacOS(macOSRequest())
-        try await library.commitMacOS(machine)
+        try await library.commitStaged(machine)
 
         try await library.refreshSeed(of: machine)
 

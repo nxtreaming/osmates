@@ -1,0 +1,84 @@
+import Foundation
+import OSMatesDomain
+import Testing
+
+// Installs Windows 11 from Microsoft's ISO image, which takes about 20 minutes: set OSMATES_WINDOWS_ISO to run it.
+extension IntegrationTests {
+    @Suite(
+        .enabled(if: ProcessInfo.processInfo.environment["OSMATES_WINDOWS_ISO"] != nil, "Set OSMATES_WINDOWS_ISO."))
+    struct Windows {
+        let environment = IntegrationEnvironment.current
+        static let password = "osmates-integration"
+
+        @Test(.timeLimit(.minutes(90)))
+        func installsWindowsAndLogsIn() async throws {
+            let environment = try #require(environment)
+            let iso = try #require(ProcessInfo.processInfo.environment["OSMATES_WINDOWS_ISO"])
+            let name = "it-win-\(UUID().uuidString.prefix(6).lowercased())"
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let machine = try decoder.decode(
+                MachineConfiguration.self,
+                from: Data(
+                    IntegrationEnvironment.run(
+                        environment.cli,
+                        [
+                            "vm", "create", name, "--image", "windows", "--iso", iso, "--user", "osmates",
+                            "--password-stdin", "--json",
+                        ],
+                        input: Self.password + "\n"
+                    ).utf8))
+            let bundle = MachineBundle(library: IntegrationTests.CloudImages.library, id: machine.id)
+            let spec = machine.spec(in: bundle)
+            defer {
+                environment.stop(spec)
+                _ = try? environment.run(environment.cli, "vm", "delete", name)
+            }
+            #expect(machine.operatingSystem == .windows)
+            for file in [bundle.configuration, bundle.rootDisk, bundle.firmwareCode, bundle.variableStore] {
+                #expect(FileManager.default.fileExists(atPath: file.path), "missing \(file.lastPathComponent)")
+            }
+            // Setup's discs, the answer file's password with them, are gone.
+            for file in [bundle.installationMedia, bundle.answerFile] {
+                #expect(!FileManager.default.fileExists(atPath: file.path), "left \(file.lastPathComponent)")
+            }
+            // The machine's own platform key, and Microsoft's certificates of 2011 and 2023.
+            let variables = try FirmwareVariableStore(image: Data(contentsOf: bundle.variableStore))
+            let keys = SecureBoot.certificates(in: variables["PK", SecureBoot.globalVariable]?.data ?? Data())
+            #expect(keys.count == 1)
+            let database = variables["db", SecureBoot.imageSecurityDatabase]?.data ?? Data()
+            #expect(SecureBoot.certificates(in: database).count >= SecureBoot.signatureDatabase.count)
+
+            try environment.run(environment.cli, "vm", "start", name)
+
+            // Setup's one automatic logon was cut short by the shutdown that ended it, so the first start logs in.
+            let screenshot = environment.workDirectory.appending(path: "\(name).png")
+            defer { try? FileManager.default.removeItem(at: screenshot) }
+            func screen() throws -> String {
+                try environment.run(environment.cli, "vm", "screenshot", name, "--output", screenshot.path)
+                return try ScreenText.recognize(in: screenshot)
+            }
+            // The desktop has the Microsoft Edge icon; Vision misreads the Recycle Bin's label at this size.
+            #expect(
+                try await environment.eventually(timeout: .seconds(600)) { try screen().contains("Edge") },
+                "the desktop did not appear")
+
+            // Restart from the Win+X menu, through PSCI; from then on Windows asks for the password.
+            for key in ["esc", "cmd+x", "u", "r"] {
+                try environment.run(environment.cli, "vm", "key", name, key)
+                try await Task.sleep(for: .seconds(2))
+            }
+            let asksForPassword = try await environment.eventually(timeout: .seconds(300)) {
+                if try screen().contains("Password") { return true }
+                // A click lifts the lock screen.
+                _ = try? environment.run(environment.cli, "vm", "click", name, "400", "300")
+                return false
+            }
+            #expect(asksForPassword, "the sign-in screen did not appear")
+            try environment.run(environment.cli, "vm", "type", name, Self.password + "\n")
+            #expect(
+                try await environment.eventually(timeout: .seconds(300)) { try screen().contains("Edge") },
+                "the password did not log in")
+        }
+    }
+}

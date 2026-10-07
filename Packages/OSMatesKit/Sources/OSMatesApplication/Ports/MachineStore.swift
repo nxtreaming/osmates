@@ -10,10 +10,18 @@ public protocol MachineStore: Sendable {
     func delete(_ id: VirtualMachineID) async throws
     func bundle(for id: VirtualMachineID) -> MachineBundle
 
-    // A macOS machine is installed in a staging bundle, which appears in the library once installation succeeds.
+    // A machine whose system is installed into it starts in a staging bundle, which appears in the library once
+    // the installation succeeds.
     func stage(_ configuration: MachineConfiguration) async throws -> MachineBundle
+    // A staged Windows machine, with its firmware and what Setup reads: the installation media and the answer file.
+    func stageWindows(
+        _ configuration: MachineConfiguration, firmware: UEFIFirmware, installationMedia: URL,
+        answerFile: WindowsAnswerFile
+    ) async throws -> MachineBundle
     func commitStaged(_ id: VirtualMachineID) async throws
     func discardStaged(_ id: VirtualMachineID) async
+    // What a machine has written to the serial console log that its spec names.
+    func console(of spec: VirtualMachineSpec) -> String
 
     func snapshots(of id: VirtualMachineID) async throws -> [SnapshotRecord]
     func stageSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async throws
@@ -27,6 +35,7 @@ public protocol ImageProvider: Sendable {
     func baseImage(of image: GuestImage) async throws -> BaseImage
     // A local file for the restore image, downloaded the first time when it is on the network.
     func restoreImage(_ image: RestoreImage) async throws -> URL
+    func firmware(_ package: FirmwarePackage) async throws -> UEFIFirmware
 }
 
 public protocol RestoreImageCatalog: Sendable {

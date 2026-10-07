@@ -9,8 +9,11 @@ public struct MachineRequest: Codable, Hashable, Sendable {
     public var display: DisplaySpec?
     public var user: String?
     public var authorizedKeys: [String]
-    // macOS only: an IPSW file instead of the newest restore image, and the account's password and remote login.
+    // macOS only: an IPSW file instead of the newest restore image, and remote login.
     public var restoreImageFile: URL?
+    // Windows only: the ISO image of Microsoft's installation media.
+    public var installationMedia: URL?
+    // The password of the account of a macOS or Windows machine.
     public var password: String?
     public var enablesRemoteLogin: Bool
 
@@ -24,6 +27,7 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         user: String? = nil,
         authorizedKeys: [String] = [],
         restoreImageFile: URL? = nil,
+        installationMedia: URL? = nil,
         password: String? = nil,
         enablesRemoteLogin: Bool = false
     ) {
@@ -36,6 +40,7 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         self.user = user
         self.authorizedKeys = authorizedKeys
         self.restoreImageFile = restoreImageFile
+        self.installationMedia = installationMedia
         self.password = password
         self.enablesRemoteLogin = enablesRemoteLogin
     }

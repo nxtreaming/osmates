@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesDomain
 import OSMatesStorage
+import Security
 import Testing
 
 @Suite struct FileMachineStoreTests {
@@ -137,6 +138,81 @@ import Testing
 }
 
 extension FileMachineStoreTests {
+    @Test func stagesAWindowsMachineAndKeepsSetupsDiscsOutOfTheLibrary() async throws {
+        let root = library.deletingLastPathComponent()
+        let firmware = UEFIFirmware(
+            code: root.appending(path: "code.fd"), variables: root.appending(path: "variables.fd"), version: "1")
+        try Data("CODE".utf8).write(to: firmware.code)
+        var template = try FirmwareVariableStore(image: Self.blankVariables())
+        template.set(
+            FirmwareVariableStore.Variable(
+                name: "Timeout", vendor: SecureBoot.globalVariable, attributes: 0x7, data: Data([3, 0])))
+        try template.image().write(to: firmware.variables)
+        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: firmware.variables.path)
+        var machine = configuration(name: "win")
+        machine.operatingSystem = .windows
+        let answers = WindowsAnswerFile(computerName: "WIN", user: "dat", password: "secret")
+        let exists = { (file: URL) in FileManager.default.fileExists(atPath: file.path) }
+
+        let staging = try await store.stageWindows(
+            machine, firmware: firmware, installationMedia: baseImage, answerFile: answers)
+
+        #expect(try await store.machines().isEmpty, "not in the library yet")
+        #expect(try Data(contentsOf: staging.firmwareCode) == Data("CODE".utf8))
+        #expect(FileManager.default.isWritableFile(atPath: staging.variableStore.path))
+        // The template's variables, and Secure Boot's with a platform key of the machine's own.
+        let variables = try FirmwareVariableStore(image: Data(contentsOf: staging.variableStore))
+        #expect(variables.variables.map(\.name) == ["Timeout", "db", "KEK", "PK"])
+        let keys = SecureBoot.certificates(in: variables["PK", SecureBoot.globalVariable]?.data ?? Data())
+        let platformKey = try #require(keys.first.flatMap { SecCertificateCreateWithData(nil, $0 as CFData) })
+        #expect(SecCertificateCopySubjectSummary(platformKey) as String? == "OSMates Platform Key \(machine.id)")
+        #expect(try Data(contentsOf: staging.installationMedia).prefix(4) == Data("BOOT".utf8))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: staging.tpmState.path).isEmpty)
+        let size = try FileManager.default.attributesOfItem(atPath: staging.rootDisk.path)[.size] as? UInt64
+        #expect(size == 8 << 30)
+        let disc = try Data(contentsOf: staging.answerFile)
+        #expect(disc.range(of: Data("<ComputerName>WIN</ComputerName>".utf8)) != nil)
+
+        try Data("BdsDxe: starting Boot0001".utf8).write(to: staging.serialLog)
+        #expect(store.console(of: machine.spec(in: staging)) == "BdsDxe: starting Boot0001")
+
+        try await store.commitStaged(machine.id)
+        let bundle = store.bundle(for: machine.id)
+        #expect(try await store.machines() == [machine])
+        #expect(!exists(bundle.installationMedia) && !exists(bundle.answerFile))
+        #expect(exists(bundle.firmwareCode) && exists(bundle.variableStore) && exists(bundle.rootDisk))
+        #expect(!exists(staging.url))
+    }
+
+    // A firmware volume whose one 64 KiB block holds an empty authenticated variable store.
+    static func blankVariables() -> Data {
+        var volume = Data(count: 16)
+        volume.append(contentsOf: [0x8D, 0x2B, 0xF1, 0xFF, 0x96, 0x76, 0x8B, 0x4C])
+        volume.append(contentsOf: [0xA9, 0x85, 0x27, 0x47, 0x07, 0x5B, 0x4F, 0x50])
+        volume.append(contentsOf: [0, 0, 1, 0, 0, 0, 0, 0] + Array("_FVH".utf8) + [0xFF, 0xFE, 0x04, 0, 72, 0])
+        volume.append(contentsOf: [0, 0, 0, 0, 0, 2, 1, 0, 0, 0, 0, 0, 1, 0] + [UInt8](repeating: 0, count: 8))
+        volume.append(contentsOf: [0x78, 0x2C, 0xF3, 0xAA, 0x7B, 0x94, 0x9A, 0x43])
+        volume.append(contentsOf: [0xA1, 0x80, 0x2E, 0x14, 0x4E, 0xC3, 0x77, 0x92])
+        volume.append(contentsOf: [0xB8, 0xFF, 0, 0, 0x5A, 0xFE] + [UInt8](repeating: 0, count: 6))
+        return volume + Data(repeating: 0xFF, count: 0x1_0000 - volume.count)
+    }
+
+    @Test func leavesNoStagingBundleWhenWindowsMediaIsMissing() async throws {
+        let root = library.deletingLastPathComponent()
+        let variables = root.appending(path: "variables.fd")
+        try Self.blankVariables().write(to: variables)
+        let firmware = UEFIFirmware(code: baseImage, variables: variables, version: "1")
+        var machine = configuration(name: "win")
+        machine.operatingSystem = .windows
+
+        await #expect(throws: StorageError.self) {
+            try await store.stageWindows(
+                machine, firmware: firmware, installationMedia: root.appending(path: "missing.iso"),
+                answerFile: WindowsAnswerFile(computerName: "WIN", user: "dat", password: "secret"))
+        }
+        #expect((try? FileManager.default.contentsOfDirectory(atPath: library.path))?.isEmpty ?? true)
+    }
+
     @Test func snapshotsAStoppedMachineAndRevertsToIt() async throws {
         let configuration = configuration()
         let bundle = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)

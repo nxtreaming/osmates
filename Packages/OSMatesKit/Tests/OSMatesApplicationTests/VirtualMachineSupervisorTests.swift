@@ -16,9 +16,10 @@ import Testing
         library = .fake(store: store, secrets: secrets)
     }
 
-    func makeSupervisor() -> VirtualMachineSupervisor {
+    func makeSupervisor(mediaBootTimeout: Duration = .seconds(10)) -> VirtualMachineSupervisor {
         VirtualMachineSupervisor(
-            networks: networks, launcher: launcher, library: library, processIdentifier: 100, version: "1.0")
+            networks: networks, launcher: launcher, library: library, processIdentifier: 100, version: "1.0",
+            mediaBoot: (mediaBootTimeout, .milliseconds(1)))
     }
 
     @Test func startLaunchesAWorkerAndReportsStarting() async throws {
@@ -562,6 +563,52 @@ extension VirtualMachineSupervisorTests {
         await #expect(throws: ServiceError.launchFailed("The installer failed.")) { try await creation.value }
         #expect(await store.staged.isEmpty)
         #expect(secrets.keys.isEmpty)
+        #expect(try await supervisor.virtualMachines().isEmpty)
+    }
+
+    static let windowsRequest = MachineRequest(
+        name: "win", image: WindowsInstallation.catalogID, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
+        installationMedia: URL(filePath: "/isos/win11.iso"), password: "secret")
+
+    @Test func installsWindowsFromItsMediaBeforeTheMachineJoinsTheLibrary() async throws {
+        let supervisor = makeSupervisor()
+        let creation = Task { try await supervisor.createMachine(Self.windowsRequest) }
+        let id = try await launchedWorker()
+        let assignment = try await supervisor.checkIn(id, worker: 9, control: control)
+        #expect(assignment.spec.disks.map(\.media) == [.disk, .opticalDisc, .opticalDisc])
+        try await supervisor.report(.running, detail: nil, for: id)
+
+        store.setConsole("BdsDxe: loading Boot0001 \"UEFI OSMates OSMates DVD-ROM Drive 0123456789AB\"\r\n", of: id)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(control.performed.isEmpty, "no key before the firmware starts the disc")
+        store.setConsole("BdsDxe: starting Boot0001 \"UEFI OSMates OSMates DVD-ROM Drive 0123456789AB\"\r\n", of: id)
+        for _ in 0..<500 where control.performed.count < 5 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(control.performed == Array(repeating: .press(Keystroke(.return)), count: 5))
+
+        // Setup shuts the machine down when it is done.
+        try await supervisor.report(.stopped, detail: nil, for: id)
+        let machine = try await creation.value
+        #expect(machine.operatingSystem == .windows)
+        #expect(await store.configurations[machine.id] == machine)
+        #expect(await store.staged.isEmpty)
+        #expect(try await supervisor.virtualMachines().map(\.state) == [.stopped])
+    }
+
+    @Test func discardsAWindowsMachineWhoseFirmwareNeverStartsTheMedia() async throws {
+        let supervisor = makeSupervisor(mediaBootTimeout: .milliseconds(200))
+        let creation = Task { try await supervisor.createMachine(Self.windowsRequest) }
+        let id = try await launchedWorker()
+        _ = try await supervisor.checkIn(id, worker: 9, control: control)
+        try await supervisor.report(.running, detail: nil, for: id)
+
+        await #expect(throws: ServiceError.launchFailed("The firmware did not start the installation media.")) {
+            try await creation.value
+        }
+        #expect(launcher.terminated == [9])
+        #expect(control.performed.isEmpty)
+        #expect(await store.staged.isEmpty)
         #expect(try await supervisor.virtualMachines().isEmpty)
     }
 

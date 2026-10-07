@@ -97,7 +97,7 @@ public actor MachineLibrary {
     }
 
     // A macOS machine in a staging bundle, and the spec that installs macOS into it. The name stays reserved until
-    // `commitMacOS` or `discardMacOS`.
+    // `commitStaged` or `discardStaged`.
     public func stageMacOS(_ request: MachineRequest) async throws -> (MachineConfiguration, VirtualMachineSpec) {
         var machine = try newMachine(for: request, operatingSystem: .macOS)
         if let password = request.password {
@@ -146,15 +146,68 @@ public actor MachineLibrary {
         }
     }
 
-    public func commitMacOS(_ machine: MachineConfiguration) async throws {
+    // A Windows machine in a staging bundle, and the spec that runs Setup in it from the installation media, with
+    // the answer file on a second disc. The name stays reserved until `commitStaged` or `discardStaged`.
+    public func stageWindows(_ request: MachineRequest) async throws -> (MachineConfiguration, VirtualMachineSpec) {
+        let machine = try newMachine(for: request, operatingSystem: .windows)
+        guard let media = request.installationMedia else {
+            throw ServiceError.invalidSpecification(
+                "A Windows machine needs installation media: the ISO image of Windows 11 for Arm from Microsoft.")
+        }
+        guard let password = request.password, !password.isEmpty else {
+            throw ServiceError.invalidSpecification("A Windows machine needs a password for its account.")
+        }
+        guard machine.name.count <= WindowsInstallation.maximumNameLength, !machine.name.allSatisfy(\.isNumber) else {
+            throw ServiceError.invalidSpecification(
+                "A Windows machine's name has at most \(WindowsInstallation.maximumNameLength) characters, "
+                    + "and not only digits.")
+        }
+        guard machine.cpuCount >= WindowsInstallation.minimumCPUCount,
+            machine.memorySize >= WindowsInstallation.minimumMemorySize,
+            machine.diskSize >= WindowsInstallation.minimumDiskSize
+        else {
+            throw ServiceError.invalidSpecification(
+                "Windows 11 needs at least \(WindowsInstallation.minimumCPUCount) CPUs, "
+                    + "\(WindowsInstallation.minimumMemorySize >> 30) GiB of memory and a "
+                    + "\(WindowsInstallation.minimumDiskSize >> 30) GiB disk.")
+        }
+        try await reserve(machine.name)
+        do {
+            let firmware: UEFIFirmware
+            do {
+                firmware = try await images.firmware(.edk2SecureBoot)
+            } catch {
+                throw ServiceError.imageUnavailable(String(describing: error))
+            }
+            var created = machine
+            created.source = ImageSource(image: WindowsInstallation.catalogID)
+            let answers = WindowsAnswerFile(
+                computerName: machine.name.uppercased(), user: machine.account.user, password: password)
+            let bundle = try await storing {
+                try await store.stageWindows(created, firmware: firmware, installationMedia: media, answerFile: answers)
+            }
+            var install = created.spec(in: bundle)
+            install.disks += [.opticalDisc(bundle.installationMedia), .opticalDisc(bundle.answerFile)]
+            return (created, install)
+        } catch {
+            reservedNames.remove(machine.name)
+            throw error
+        }
+    }
+
+    public func commitStaged(_ machine: MachineConfiguration) async throws {
         defer { reservedNames.remove(machine.name) }
         try await storing { try await store.commitStaged(machine.id) }
     }
 
-    public func discardMacOS(_ machine: MachineConfiguration) async {
+    public func discardStaged(_ machine: MachineConfiguration) async {
         defer { reservedNames.remove(machine.name) }
         await store.discardStaged(machine.id)
         forgetProvisioning(of: machine.id)
+    }
+
+    public nonisolated func console(of spec: VirtualMachineSpec) -> String {
+        store.console(of: spec)
     }
 
     private func newMachine(for request: MachineRequest, operatingSystem: GuestOperatingSystem) throws
@@ -167,8 +220,9 @@ public actor MachineLibrary {
             cpuCount: request.cpuCount,
             memorySize: request.memorySize,
             diskSize: request.diskSize,
-            network: .nat(macAddress: MACAddress.randomLocallyAdministered()),
-            display: request.display ?? (operatingSystem == .macOS ? Self.macOSDisplay : nil),
+            // The Hypervisor.framework engine, which runs Windows, has no network device yet.
+            network: operatingSystem == .windows ? nil : .nat(macAddress: MACAddress.randomLocallyAdministered()),
+            display: request.display ?? Self.defaultDisplay[operatingSystem],
             account: GuestAccount(
                 user: user, authorizedKeys: request.authorizedKeys, enablesRemoteLogin: request.enablesRemoteLogin)
         )
@@ -181,8 +235,10 @@ public actor MachineLibrary {
         return machine
     }
 
-    // The size Apple's sample code gives a macOS guest's display.
-    static let macOSDisplay = DisplaySpec(width: 1920, height: 1200)
+    // macOS gets the size Apple's sample code gives a guest's display. Windows draws in the mode its firmware set.
+    static let defaultDisplay: [GuestOperatingSystem: DisplaySpec] = [
+        .macOS: DisplaySpec(width: 1920, height: 1200), .windows: DisplaySpec(width: 1280, height: 800),
+    ]
 
     private func reserve(_ name: String) async throws {
         guard !reservedNames.contains(name), try await !machines().contains(where: { $0.name == name }) else {

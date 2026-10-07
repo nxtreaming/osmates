@@ -13,6 +13,8 @@ public actor VirtualMachineSupervisor {
     private let launcher: any WorkerLauncher
     private let library: MachineLibrary
     private let identity: (processIdentifier: Int32, version: String, startedAt: Date)
+    // How long the firmware has to start installation media, and how far apart the keys for it are pressed.
+    private let mediaBoot: (timeout: Duration, keyInterval: Duration)
     private var records: [VirtualMachineID: Record] = [:]
 
     public init(
@@ -21,11 +23,13 @@ public actor VirtualMachineSupervisor {
         library: MachineLibrary,
         processIdentifier: Int32,
         version: String,
-        startedAt: Date = .now
+        startedAt: Date = .now,
+        mediaBoot: (timeout: Duration, keyInterval: Duration) = (.seconds(60), .seconds(1))
     ) {
         self.networks = networks
         self.launcher = launcher
         self.library = library
+        self.mediaBoot = mediaBoot
         identity = (processIdentifier, version, startedAt)
     }
 
@@ -177,30 +181,72 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     public func createMachine(_ request: MachineRequest) async throws -> MachineConfiguration {
-        guard request.image == RestoreImage.catalogID else { return try await library.create(request) }
-        let (machine, install) = try await library.stageMacOS(request)
+        switch request.image {
+        case RestoreImage.catalogID:
+            // A worker installs macOS into the staged bundle and stops.
+            let (machine, install) = try await library.stageMacOS(request)
+            try await self.install("macOS", in: machine, with: install)
+            return machine
+        case WindowsInstallation.catalogID:
+            // Setup runs in the staged machine and shuts it down at the end, as the answer file has it do.
+            let (machine, install) = try await library.stageWindows(request)
+            try await self.install("Windows", in: machine, with: install) {
+                try await self.bootInstallationMedia(of: install)
+            }
+            return machine
+        default:
+            return try await library.create(request)
+        }
+    }
+
+    // Runs `spec` until its machine stops; the staged bundle then joins the library.
+    private func install(
+        _ system: String, in machine: MachineConfiguration, with spec: VirtualMachineSpec,
+        afterStart: () async throws -> Void = {}
+    ) async throws {
         do {
-            // A worker installs macOS into the staged bundle and stops; the bundle joins the library afterwards.
-            _ = try await start(install)
+            _ = try await start(spec)
+            try await afterStart()
             let finished = await waitUntilFinal(machine.id, timeout: Self.installTimeout)
             let status = records[machine.id]?.status
-            if !finished, let worker = status?.workerProcessIdentifier {
+            guard finished, status?.state == .stopped else {
+                throw ServiceError.launchFailed(status?.detail ?? "\(system) was not installed in time.")
+            }
+            records[machine.id] = nil
+            try await library.commitStaged(machine)
+        } catch {
+            if let status = records[machine.id]?.status, !status.state.isFinal,
+                let worker = status.workerProcessIdentifier
+            {
                 await launcher.terminate(worker)
             }
             records[machine.id] = nil
-            guard finished, status?.state == .stopped else {
-                throw ServiceError.launchFailed(status?.detail ?? "macOS was not installed in time.")
-            }
-            try await library.commitMacOS(machine)
-        } catch {
-            records[machine.id] = nil
-            await library.discardMacOS(machine)
+            await library.discardStaged(machine)
             throw error
         }
-        return machine
     }
 
     static let installTimeout = Duration.seconds(2 * 60 * 60)
+
+    // Microsoft's media boots only when a key is pressed in the five seconds after the firmware starts it. The
+    // firmware says on its console when it starts the disc in the DVD-ROM drive.
+    private func bootInstallationMedia(of spec: VirtualMachineSpec) async throws {
+        let deadline = ContinuousClock.now + mediaBoot.timeout
+        let startsDisc = { (line: Substring) in line.contains("BdsDxe: starting") && line.contains("DVD-ROM Drive") }
+        while !library.console(of: spec).split(whereSeparator: \.isNewline).contains(where: startsDisc) {
+            reapExitedWorkers()
+            guard ContinuousClock.now < deadline, records[spec.id]?.status.state.isFinal == false else {
+                throw ServiceError.launchFailed("The firmware did not start the installation media.")
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        for _ in 0..<Self.mediaKeyPresses {
+            try? await perform([.press(Keystroke(.return))], on: spec.id)
+            try await Task.sleep(for: mediaBoot.keyInterval)
+        }
+    }
+
+    static let mediaKeyPresses = 5
 
     public func startMachine(named name: String) async throws -> VirtualMachineStatus {
         let machine = try await library.machine(named: name)

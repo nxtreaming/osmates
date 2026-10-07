@@ -106,9 +106,46 @@ public struct FileMachineStore: MachineStore {
         return staging
     }
 
-    public func commitStaged(_ id: VirtualMachineID) async throws {
+    public func stageWindows(
+        _ configuration: MachineConfiguration, firmware: UEFIFirmware, installationMedia: URL,
+        answerFile: WindowsAnswerFile
+    ) async throws -> MachineBundle {
+        let staging = try await stage(configuration)
         do {
-            try FileManager.default.moveItem(at: stagingBundle(id).url, to: bundle(for: id).url)
+            try DiskImageFile.copy(firmware.code, to: staging.firmwareCode)
+            // Secure Boot trusts the machine's own platform key and Microsoft's certificates (ADR-0025).
+            var variables = try FirmwareVariableStore(image: Data(contentsOf: firmware.variables))
+            variables.enrollSecureBoot(
+                platformKey: try PlatformKey.certificate(commonName: "OSMates Platform Key \(configuration.id)"))
+            try variables.image().write(to: staging.variableStore)
+            try FileManager.default.createDirectory(at: staging.tpmState, withIntermediateDirectories: true)
+            try DiskImageFile.copy(installationMedia, to: staging.installationMedia)
+            try DiscImage.write(to: staging.answerFile, volumeName: WindowsAnswerFile.volumeName) { folder in
+                try Data(answerFile.text.utf8).write(to: folder.appending(path: WindowsAnswerFile.fileName))
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: staging.url)
+            if let error = error as? StorageError { throw error }
+            let reason: String
+            switch error {
+            case let error as DiscImageError: reason = error.reason
+            case let error as PlatformKey.Failure: reason = error.reason
+            case let error as FirmwareVariableStoreError: reason = error.description
+            default: reason = error.localizedDescription
+            }
+            throw StorageError.writeFailed(staging.url.path, reason)
+        }
+        return staging
+    }
+
+    public func commitStaged(_ id: VirtualMachineID) async throws {
+        let staging = stagingBundle(id)
+        // What only the installation read stays out of the library, the answer file's password with it.
+        for file in [staging.installationMedia, staging.answerFile] {
+            try? FileManager.default.removeItem(at: file)
+        }
+        do {
+            try FileManager.default.moveItem(at: staging.url, to: bundle(for: id).url)
         } catch {
             throw StorageError.writeFailed(bundle(for: id).url.path, error.localizedDescription)
         }
@@ -116,6 +153,11 @@ public struct FileMachineStore: MachineStore {
 
     public func discardStaged(_ id: VirtualMachineID) async {
         try? FileManager.default.removeItem(at: stagingBundle(id).url)
+    }
+
+    public func console(of spec: VirtualMachineSpec) -> String {
+        guard let log = spec.serialConsoleLog, let contents = try? Data(contentsOf: log) else { return "" }
+        return String(decoding: contents, as: UTF8.self)
     }
 
     private func stagingBundle(_ id: VirtualMachineID) -> MachineBundle {

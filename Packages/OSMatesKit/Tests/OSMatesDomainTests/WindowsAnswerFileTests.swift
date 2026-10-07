@@ -1,0 +1,51 @@
+import Foundation
+import Testing
+
+@testable import OSMatesDomain
+
+@Suite struct WindowsAnswerFileTests {
+    let answers = WindowsAnswerFile(computerName: "DEV", user: "dat", password: "p<&>\"'word")
+
+    func document() throws -> XMLDocument {
+        try XMLDocument(xmlString: answers.text)
+    }
+
+    func values(_ path: String) throws -> [String] {
+        try document().nodes(forXPath: path).compactMap(\.stringValue)
+    }
+
+    @Test func isWellFormedAndHasEveryPassOfSetup() throws {
+        #expect(
+            try values("/*[local-name()='unattend']/*[local-name()='settings']/@pass") == [
+                "windowsPE", "specialize", "oobeSystem",
+            ])
+        #expect(try values("//*[local-name()='component']/@processorArchitecture").allSatisfy { $0 == "arm64" })
+    }
+
+    @Test func installsTheEditionToTheFirstDiskWithoutActivatingIt() throws {
+        #expect(try values("//*[local-name()='DiskConfiguration']//*[local-name()='DiskID']") == ["0"])
+        #expect(try values("//*[local-name()='CreatePartition']/*[local-name()='Type']") == ["EFI", "MSR", "Primary"])
+        #expect(try values("//*[local-name()='MetaData']/*[local-name()='Value']") == ["Windows 11 Pro"])
+        #expect(try values("//*[local-name()='ProductKey']/*[local-name()='Key']") == [WindowsAnswerFile.setupKey])
+    }
+
+    @Test func createsTheAccountAndShutsDownAtItsFirstLogon() throws {
+        #expect(try values("//*[local-name()='ComputerName']") == ["DEV"])
+        #expect(try values("//*[local-name()='LocalAccount']/*[local-name()='Name']") == ["dat"])
+        #expect(try values("//*[local-name()='LocalAccount']/*[local-name()='Group']") == ["Administrators"])
+        // The password comes back whole from its escaped form, for the account and for its one automatic logon.
+        #expect(try values("//*[local-name()='Password']/*[local-name()='Value']") == ["p<&>\"'word", "p<&>\"'word"])
+        #expect(try values("//*[local-name()='AutoLogon']/*[local-name()='LogonCount']") == ["1"])
+        #expect(
+            try values("//*[local-name()='SynchronousCommand']/*[local-name()='CommandLine']") == [
+                "shutdown.exe /s /t 0"
+            ])
+    }
+
+    @Test func passesOverNoHardwareRequirement() {
+        // The registry keys and settings that make Setup skip its checks.
+        for bypass in ["LabConfig", "BypassTPMCheck", "BypassSecureBootCheck", "BypassRAMCheck", "RunSynchronous"] {
+            #expect(!answers.text.contains(bypass))
+        }
+    }
+}
