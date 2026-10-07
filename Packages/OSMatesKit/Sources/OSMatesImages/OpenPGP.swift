@@ -2,52 +2,57 @@ import CryptoKit
 import Foundation
 import Security
 
-/// Verifies the OpenPGP signatures vendors put on their checksum files (RFC 9580), with keys pinned by fingerprint.
-/// It covers what Ubuntu and Fedora use: version 4 RSA keys, and version 4 signatures with SHA-256, SHA-384 or
-/// SHA-512 over binary data (detached) or canonical text (cleartext signed). Anything else is refused.
+// Vendors' OpenPGP signatures (RFC 9580): version 4 RSA with SHA-256 to SHA-512; anything else is refused.
 enum OpenPGP {
     struct PublicKey {
-        /// The version 4 fingerprint: 40 uppercase hex digits.
         var fingerprint: String
         var key: SecKey
 
-        /// The low 64 bits of the fingerprint, which older signatures name their issuer by.
         var keyID: String { String(fingerprint.suffix(16)) }
     }
 
     struct Signature: Equatable {
         var type: UInt8
         var hashAlgorithm: UInt8
-        /// The signature packet from its version through its hashed subpackets, which the signature covers.
         var hashedPart: Data
-        /// The issuer's key ID or fingerprint, in uppercase hex.
         var issuers: [String]
+        // The key flags subpacket of a binding signature: 0x02 lets a subkey sign data.
+        var keyFlags: UInt8?
         var leftBits: Data
         var value: Data
     }
 
     // MARK: - Verifying
 
-    /// Checks `signature`, binary or ASCII-armored, over `data` against `keys`.
     static func verify(detached signature: Data, of data: Data, keys: [PublicKey]) throws {
         let packets = try packets(in: isArmored(signature) ? try dearmor(signature) : signature)
-        let signatures = try packets.filter { $0.tag == 2 }.map { try parseSignature($0.body) }
-        guard !signatures.isEmpty else { throw OpenPGPError.malformed("no signature packet") }
-        try verifyAny(signatures, data: data, keys: keys)
+        try verifyAny(try supportedSignatures(in: packets), data: data, keys: keys)
     }
 
-    /// Checks a cleartext-signed message and returns the text that was signed.
     static func verify(cleartext message: String, keys: [PublicKey]) throws -> String {
         let (text, signature) = try splitCleartext(message)
-        let signatures = try packets(in: dearmor(Data(signature.utf8))).filter { $0.tag == 2 }.map {
-            try parseSignature($0.body)
-        }
-        guard !signatures.isEmpty else { throw OpenPGPError.malformed("no signature packet") }
+        let signatures = try supportedSignatures(in: packets(in: dearmor(Data(signature.utf8))))
         try verifyAny(signatures, data: Data(text.utf8), keys: keys)
         return text
     }
 
-    /// Succeeds when one of the signatures was made by one of the keys.
+    // Signatures this verifier cannot read, such as EdDSA beside RSA in Debian's InRelease, are skipped.
+    private static func supportedSignatures(in packets: [Packet]) throws -> [Signature] {
+        let packets = packets.filter { $0.tag == 2 }
+        guard !packets.isEmpty else { throw OpenPGPError.malformed("no signature packet") }
+        var firstError: (any Error)?
+        let signatures = packets.compactMap { packet -> Signature? in
+            do {
+                return try parseSignature(packet.body)
+            } catch {
+                firstError = firstError ?? error
+                return nil
+            }
+        }
+        if signatures.isEmpty, let firstError { throw firstError }
+        return signatures
+    }
+
     private static func verifyAny(_ signatures: [Signature], data: Data, keys: [PublicKey]) throws {
         var lastError: any Error = OpenPGPError.unknownSigner
         for signature in signatures {
@@ -69,7 +74,7 @@ enum OpenPGP {
     private static func verify(_ signature: Signature, data: Data, key: PublicKey) throws {
         let content: Data
         switch signature.type {
-        case 0x00: content = data
+        case 0x00, 0x18: content = data
         case 0x01: content = canonicalText(data)
         default: throw OpenPGPError.unsupported("signature type \(signature.type)")
         }
@@ -95,11 +100,49 @@ enum OpenPGP {
 
     // MARK: - Keys
 
-    /// The primary keys and subkeys in an ASCII-armored or binary key block.
     static func publicKeys(_ block: Data) throws -> [PublicKey] {
         try packets(in: isArmored(block) ? dearmor(block) : block)
             .filter { $0.tag == 6 || $0.tag == 14 }
             .map { try parsePublicKey($0.body) }
+    }
+
+    // Debian signs with subkeys, so subkeys the pinned primary key binds for signing count too (RFC 9580 5.2.4).
+    static func signingKeys(_ block: Data, primary fingerprint: String) throws -> [PublicKey] {
+        var keys: [PublicKey] = []
+        var primary: (packet: Data, key: PublicKey)?
+        var subkey: (packet: Data, key: PublicKey)?
+        for packet in try packets(in: isArmored(block) ? dearmor(block) : block) {
+            switch packet.tag {
+            case 6:
+                let key = try parsePublicKey(packet.body)
+                primary = key.fingerprint == fingerprint ? (packet.body, key) : nil
+                subkey = nil
+                if let primary { keys.append(primary.key) }
+            case 14:
+                // Keys of algorithms this verifier lacks are not candidates.
+                subkey = (try? parsePublicKey(packet.body)).map { (packet.body, $0) }
+            case 2:
+                guard let primary, let candidate = subkey,
+                    let binding = try? parseSignature(packet.body), binding.type == 0x18,
+                    binding.keyFlags.map({ $0 & 0x02 != 0 }) ?? true
+                else { continue }
+                let signed = keyMaterial(primary.packet) + keyMaterial(candidate.packet)
+                if (try? verify(binding, data: signed, key: primary.key)) != nil {
+                    keys.append(candidate.key)
+                    subkey = nil
+                }
+            default:
+                continue
+            }
+        }
+        return keys
+    }
+
+    // A key packet as signatures over keys hash it.
+    private static func keyMaterial(_ body: Data) -> Data {
+        var material = Data([0x99])
+        material.append(contentsOf: withUnsafeBytes(of: UInt16(body.count).bigEndian, Array.init))
+        return material + body
     }
 
     private static func parsePublicKey(_ body: Data) throws -> PublicKey {
@@ -114,10 +157,7 @@ enum OpenPGP {
         let modulus = try reader.mpi()
         let exponent = try reader.mpi()
 
-        var fingerprintInput = Data([0x99])
-        fingerprintInput.append(contentsOf: withUnsafeBytes(of: UInt16(body.count).bigEndian, Array.init))
-        fingerprintInput.append(body)
-        let fingerprint = Insecure.SHA1.hash(data: fingerprintInput).map { String(format: "%02X", $0) }.joined()
+        let fingerprint = Insecure.SHA1.hash(data: keyMaterial(body)).map { String(format: "%02X", $0) }.joined()
 
         let attributes: [CFString: Any] = [
             kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeyClass: kSecAttrKeyClassPublic,
@@ -149,16 +189,18 @@ enum OpenPGP {
         let unhashed = try reader.bytes(Int(try reader.uint16()))
         let leftBits = try reader.bytes(2)
         let value = try reader.mpi()
-        let issuers = try subpacketIssuers(hashed) + subpacketIssuers(unhashed)
+        let (hashedIssuers, keyFlags) = try subpackets(hashed)
+        let issuers = hashedIssuers + (try subpackets(unhashed).issuers)
         return Signature(
             type: type, hashAlgorithm: hashAlgorithm, hashedPart: Data(hashedPart), issuers: issuers,
-            leftBits: leftBits, value: value)
+            keyFlags: keyFlags, leftBits: leftBits, value: value)
     }
 
-    /// The issuer key IDs (subpacket 16) and fingerprints (subpacket 33) in a subpacket area.
-    private static func subpacketIssuers(_ area: Data) throws -> [String] {
+    // Issuer key IDs (16), issuer fingerprints (33) and key flags (27).
+    private static func subpackets(_ area: Data) throws -> (issuers: [String], keyFlags: UInt8?) {
         var reader = Reader(area)
         var issuers: [String] = []
+        var keyFlags: UInt8?
         while !reader.isAtEnd {
             let first = Int(try reader.byte())
             let length: Int =
@@ -175,10 +217,11 @@ enum OpenPGP {
             switch type {
             case 16: issuers.append(hex(content))
             case 33 where content.first == 4: issuers.append(hex(content.dropFirst()))
+            case 27: keyFlags = content.first
             default: break
             }
         }
-        return issuers
+        return (issuers, keyFlags)
     }
 
     // MARK: - Packets and armor
@@ -226,7 +269,6 @@ enum OpenPGP {
         data.prefix(64).range(of: Data("-----BEGIN PGP".utf8)) != nil
     }
 
-    /// The binary data of an ASCII-armored block: the base64 lines after the headers, up to the checksum line.
     static func dearmor(_ data: Data) throws -> Data {
         let lines = String(decoding: data, as: UTF8.self).components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -239,7 +281,6 @@ enum OpenPGP {
         return decoded
     }
 
-    /// Splits a cleartext-signed message into the signed text and its armored signature, undoing dash escaping.
     static func splitCleartext(_ message: String) throws -> (text: String, signature: String) {
         let lines = message.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
         guard let begin = lines.firstIndex(of: "-----BEGIN PGP SIGNED MESSAGE-----"),
@@ -254,7 +295,6 @@ enum OpenPGP {
         return (text, lines[signature...].joined(separator: "\n"))
     }
 
-    /// Text in the form signatures over text cover: every line ending is CR LF.
     static func canonicalText(_ data: Data) -> Data {
         let text = String(decoding: data, as: UTF8.self).replacingOccurrences(of: "\r\n", with: "\n")
         return Data(text.replacingOccurrences(of: "\n", with: "\r\n").utf8)
@@ -295,7 +335,6 @@ enum OpenPGP {
             try bytes(4).reduce(0) { $0 << 8 | UInt32($1) }
         }
 
-        /// A multiprecision integer: a bit count, then the big-endian bytes.
         mutating func mpi() throws -> Data {
             let bits = Int(try uint16())
             return try bytes((bits + 7) / 8)
@@ -303,7 +342,6 @@ enum OpenPGP {
     }
 }
 
-/// Just enough DER to give the Security framework an RSA public key (PKCS #1 RSAPublicKey).
 private enum DER {
     static func integer(_ magnitude: Data) -> Data {
         var bytes = Data(magnitude.drop { $0 == 0 })
@@ -331,7 +369,6 @@ private enum DER {
 enum OpenPGPError: Error, Equatable {
     case malformed(String)
     case unsupported(String)
-    /// None of the signatures names a pinned key.
     case unknownSigner
     case badSignature
 }

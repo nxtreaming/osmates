@@ -85,7 +85,7 @@ public actor ImageCache: ImageProvider {
         guard let signature = image.signature else { return String(decoding: data, as: UTF8.self) }
         do {
             let keys = try image.signingKeys.flatMap { pinned in
-                try OpenPGP.publicKeys(Data(pinned.armored.utf8)).filter { $0.fingerprint == pinned.fingerprint }
+                try OpenPGP.signingKeys(Data(pinned.armored.utf8), primary: pinned.fingerprint)
             }
             switch signature {
             case .detached:

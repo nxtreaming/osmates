@@ -64,6 +64,25 @@ import Testing
         #expect(throws: OpenPGPError.badSignature) { try OpenPGP.verify(cleartext: message, keys: keys("fedora.gpg")) }
     }
 
+    // Debian's InRelease carries RSA signatures by the archive keys' subkeys and an EdDSA one.
+    @Test func verifiesDebiansInReleaseThroughTheArchiveKeysSubkeys() throws {
+        let message = String(decoding: try Self.fixture("debian-trixie-InRelease"), as: UTF8.self)
+        let primary = VendorKey.debianArchive13
+        let keys = try OpenPGP.signingKeys(Data(primary.armored.utf8), primary: primary.fingerprint)
+
+        #expect(keys.count > 1)
+        #expect(try OpenPGP.verify(cleartext: message, keys: keys).contains("Suite: stable"))
+        #expect(throws: OpenPGPError.unknownSigner) {
+            try OpenPGP.verify(cleartext: message, keys: keys.filter { $0.fingerprint == primary.fingerprint })
+        }
+    }
+
+    @Test func ignoresSubkeysOfAnotherPrimaryKey() throws {
+        let keys = try OpenPGP.signingKeys(
+            Data(VendorKey.debianArchive13.armored.utf8), primary: VendorKey.debianArchive12.fingerprint)
+        #expect(keys.isEmpty)
+    }
+
     @Test func canonicalisesTextToCRLF() {
         #expect(OpenPGP.canonicalText(Data("a\nb\r\nc\n".utf8)) == Data("a\r\nb\r\nc\r\n".utf8))
     }
