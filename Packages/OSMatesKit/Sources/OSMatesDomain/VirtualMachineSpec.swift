@@ -52,12 +52,15 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         }
         switch boot {
         case .uefi, .macOS:
-            guard !disks.isEmpty else { throw VirtualMachineSpecError.noBootDisk }
+            guard disks.contains(where: { $0.media == .disk }) else { throw VirtualMachineSpecError.noBootDisk }
         case .linuxKernel, .firmware:
             break
         }
         if case .macOS = boot, display == nil {
             throw VirtualMachineSpecError.noDisplay
+        }
+        guard disks.allSatisfy({ $0.media != .opticalDisc || $0.readOnly }) else {
+            throw VirtualMachineSpecError.writableOpticalDisc
         }
         try provisioning?.validate()
         if case .vmnet(let network, _, _) = network {
@@ -231,11 +234,23 @@ public struct GuestProvisioning: Codable, Hashable, Sendable {
 public struct DiskSpec: Codable, Hashable, Sendable {
     public var image: URL
     public var readOnly: Bool
+    public var media: DiskMedia
 
-    public init(image: URL, readOnly: Bool = false) {
+    public init(image: URL, readOnly: Bool = false, media: DiskMedia = .disk) {
         self.image = image
         self.readOnly = readOnly
+        self.media = media
     }
+
+    public static func opticalDisc(_ image: URL) -> DiskSpec {
+        DiskSpec(image: image, readOnly: true, media: .opticalDisc)
+    }
+}
+
+public enum DiskMedia: String, Codable, Sendable {
+    case disk
+    // An image of a CD or DVD, such as an installer's: a guest only reads it, from a drive on a USB bus.
+    case opticalDisc
 }
 
 public enum NetworkAttachment: Codable, Hashable, Sendable {
@@ -262,6 +277,7 @@ public enum VirtualMachineSpecError: Error, Equatable, Sendable {
     case invalidNetwork(NetworkSpecError)
     case invalidDisplay(DisplayError)
     case noBootDisk
+    case writableOpticalDisc
     case noDisplay
     case invalidProvisioning(String)
 }
@@ -281,6 +297,8 @@ extension VirtualMachineSpecError: CustomStringConvertible {
             error.description
         case .noBootDisk:
             "A machine that boots from a disk needs one."
+        case .writableOpticalDisc:
+            "An optical disc is read-only."
         case .noDisplay:
             "A macOS machine needs a display."
         case .invalidProvisioning(let reason):

@@ -157,7 +157,11 @@ struct VirtualMachineConfigurationBuilder {
                 ? try VZDiskImageStorageDeviceAttachment(url: disk.image, readOnly: true)
                 : try VZDiskImageStorageDeviceAttachment(
                     url: disk.image, readOnly: false, cachingMode: .cached, synchronizationMode: .full)
-            return VZVirtioBlockDeviceConfiguration(attachment: attachment)
+            switch disk.media {
+            case .disk: return VZVirtioBlockDeviceConfiguration(attachment: attachment)
+            // Virtualization has no optical drive; an installer's image goes on a USB disk, as Apple's samples do.
+            case .opticalDisc: return VZUSBMassStorageDeviceConfiguration(attachment: attachment)
+            }
         } catch {
             throw VirtualizationError.diskUnavailable(disk.image.path, error.localizedDescription)
         }

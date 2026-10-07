@@ -49,7 +49,7 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
         throws
     {
         disk = open(url.path, readOnly ? O_RDONLY : O_RDWR)
-        guard disk >= 0 else { throw HypervisorError.firmwareUnavailable(url.path, String(cString: strerror(errno))) }
+        guard disk >= 0 else { throw HypervisorError.diskUnavailable(url.path, String(cString: strerror(errno))) }
         blocks = UInt64(max(0, lseek(disk, 0, SEEK_END))) / UInt64(Self.blockSize)
         self.memory = memory
         self.readOnly = readOnly

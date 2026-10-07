@@ -9,6 +9,7 @@ import Testing
 @Suite struct XHCITests {
     let memory: GuestMemory
     let input = USBInput()
+    let loopback = Loopback()
     let controller: XHCIController
     let line = Line()
     static let base: UInt64 = 0x4000_0000
@@ -20,10 +21,47 @@ import Testing
     static let inputContext = base + 0x5000
     static let control = base + 0x6000
     static let interrupt = base + 0x7000
+    static let bulkOut = base + 0x8000
+    static let bulkIn = base + 0x9000
     static let buffer = base + 0x10000
 
     final class Line: Sendable {
         let level = Mutex(false)
+    }
+
+    // A high-speed device that sends back on its bulk IN endpoint what its bulk OUT endpoint took.
+    final class Loopback: USBDevice, Sendable {
+        let speed = USBSpeed.high
+        let held = Mutex(Data())
+        let stalls = Mutex(false)
+        let wake = Mutex<(@Sendable () -> Void)?>(nil)
+
+        func connect(wake: @escaping @Sendable () -> Void) {
+            self.wake.withLock { $0 = wake }
+        }
+
+        func reset() {
+            held.withLock { $0 = Data() }
+        }
+
+        func control(_ setup: USBSetup, data: Data) -> Data? {
+            Data()
+        }
+
+        func transferIn(endpoint: Int, length: Int) -> USBTransfer {
+            if stalls.withLock({ $0 }) { return .stalled }
+            return held.withLock { held in
+                guard !held.isEmpty else { return .pending }
+                let part = Data(held.prefix(length))
+                held = Data(held.dropFirst(length))
+                return .completed(part)
+            }
+        }
+
+        func transferOut(endpoint: Int, data: Data) -> USBTransfer {
+            held.withLock { $0.append(data) }
+            return .completed(Data())
+        }
     }
 
     // Producer rings of 16 TRBs whose last is a Link TRB back to the start; the event ring has 16 TRBs too.
@@ -40,6 +78,8 @@ import Testing
     let commandRing = Ring(base: Self.commands)
     let controlRing = Ring(base: Self.control)
     let interruptRing = Ring(base: Self.interrupt)
+    let bulkOutRing = Ring(base: Self.bulkOut)
+    let bulkInRing = Ring(base: Self.bulkIn)
     let eventRing = Ring(base: Self.events)
 
     init() {
@@ -48,7 +88,7 @@ import Testing
         memory = GuestMemory(base: Self.base, size: 1 << 20, pointer: pointer)
         let line = line
         controller = XHCIController(
-            memory: memory, devices: [input.keyboard, input.tablet],
+            memory: memory, devices: [input.keyboard, input.tablet, loopback],
             interruptLine: { level in line.level.withLock { $0 = level } }, sendMessage: { _, _ in })
         controller.writeConfiguration(0b110, at: 0x04, width: 2)
     }
@@ -130,22 +170,42 @@ import Testing
     }
 
     func addressKeyboard() throws -> UInt32 {
+        try address(port: 1, speed: 1, packetSize: 8)
+    }
+
+    func address(port: UInt32, speed: UInt32, packetSize: UInt32) throws -> UInt32 {
         let enabled = try #require(command(9))
         #expect(enabled.status >> 24 == 1)
         let slot = enabled.control >> 24
         memory.store(Self.output, at: Self.contexts + UInt64(slot) * 8)
         memory.store(UInt32(0), at: Self.inputContext)
         memory.store(UInt32(0b11), at: Self.inputContext + 4)
-        // Slot context: one context entry, full speed, root hub port 1.
-        memory.store(UInt32(1 << 27 | 1 << 20), at: Self.inputContext + 0x20)
-        memory.store(UInt32(1 << 16), at: Self.inputContext + 0x24)
-        // Control endpoint: 3 errors, control type, 8-byte packets, the ring with cycle 1.
-        memory.store(UInt32(3 << 1 | 4 << 3 | 8 << 16), at: Self.inputContext + 0x40 + 4)
+        // Slot context: one context entry, the speed and the root hub port.
+        memory.store(UInt32(1 << 27 | speed << 20), at: Self.inputContext + 0x20)
+        memory.store(UInt32(port << 16), at: Self.inputContext + 0x24)
+        // Control endpoint: 3 errors, control type, the packet size, the ring with cycle 1.
+        memory.store(UInt32(3 << 1 | 4 << 3 | packetSize << 16), at: Self.inputContext + 0x40 + 4)
         memory.store(Self.control | 1, at: Self.inputContext + 0x40 + 8)
-        set(0x440, 1 << 4 | 1 << 9)
-        #expect(nextEvent()?.parameter == 1 << 24)
+        set(0x440 + UInt64(port - 1) * 0x10, 1 << 4 | 1 << 9)
+        #expect(nextEvent()?.parameter == UInt64(port) << 24)
         let addressed = try #require(command(11, parameter: Self.inputContext, slot: slot))
         #expect(addressed.status >> 24 == 1)
+        return slot
+    }
+
+    // The loopback device on port 3, with endpoint 2 OUT at DCI 4 and endpoint 1 IN at DCI 3.
+    func configureLoopback() throws -> UInt32 {
+        let slot = try address(port: 3, speed: 3, packetSize: 64)
+        memory.store(UInt32(0), at: Self.inputContext)
+        memory.store(UInt32(0b11001), at: Self.inputContext + 4)
+        memory.store(UInt32(4 << 27 | 3 << 20), at: Self.inputContext + 0x20)
+        for (index, type, ring) in [(3, UInt32(6), Self.bulkIn), (4, UInt32(2), Self.bulkOut)] {
+            let endpoint = Self.inputContext + 0x20 * UInt64(index + 1)
+            memory.store(UInt32(3 << 1 | type << 3 | 512 << 16), at: endpoint + 4)
+            memory.store(ring | 1, at: endpoint + 8)
+        }
+        let configured = try #require(command(12, parameter: Self.inputContext, slot: slot))
+        #expect(configured.status >> 24 == 1)
         return slot
     }
 
@@ -168,16 +228,17 @@ import Testing
     @Test func describesItselfAndItsPorts() {
         #expect(controller.readBAR(0, at: 0, width: 1) == 0x40)
         #expect(controller.readBAR(0, at: 2, width: 2) == 0x0100)
-        #expect(register(0x04) >> 24 == 4)
-        // The Supported Protocol capability names USB 2.0 for ports 1 to 4.
+        #expect(register(0x04) >> 24 == 8)
+        // The Supported Protocol capability names USB 2.0 for ports 1 to 8.
         #expect(register(0x20) == 0x0200_0002)
-        #expect(register(0x28) == 0x0401)
+        #expect(register(0x28) == 0x0801)
 
         let keyboard = register(0x440)
         #expect(keyboard & 1 == 1, "connected")
         #expect(keyboard & 1 << 17 != 0, "connect change")
         #expect(keyboard >> 10 & 0xF == 1, "full speed")
-        #expect(register(0x460) & 1 == 0, "nothing on port 3")
+        #expect(register(0x460) >> 10 & 0xF == 3, "high speed")
+        #expect(register(0x470) & 1 == 0, "nothing on port 4")
         #expect(register(0x44) & 1 == 1, "halted until started")
     }
 
@@ -284,6 +345,65 @@ import Testing
         controlTransfer(USBSetup(requestType: 0x80, request: 0x08, length: 1), length: 1)
         #expect(nextEvent()?.status == 1 << 24)
         #expect(memory.load(UInt32.self, at: Self.output + 0x20).map { $0 & 0b111 } == 1, "running again")
+    }
+
+    @Test func movesBulkDataOutAndBackIn() throws {
+        start()
+        let slot = try configureLoopback()
+        let sent = Data((0..<1500).map { UInt8(truncatingIfNeeded: $0) })
+        memory.write(sent, at: Self.buffer)
+        // One TD of two chained TRBs, split where the bytes need not line up with packets.
+        enqueue(bulkOutRing, Self.buffer, status: 1000, control: 1 << 10 | 1 << 4)
+        enqueue(bulkOutRing, Self.buffer + 1000, status: 500, control: 1 << 10 | 1 << 5)
+        set(0x2000 + UInt64(slot) * 4, 4)
+        let out = try #require(nextEvent())
+        #expect(out.status == 1 << 24)
+        #expect(out.parameter == Self.bulkOut + 16)
+        #expect(out.control >> 16 & 0x1F == 4)
+        #expect(loopback.held.withLock { $0 } == sent)
+
+        enqueue(bulkInRing, Self.buffer + 0x1000, status: 700, control: 1 << 10 | 1 << 4 | 1 << 2)
+        enqueue(bulkInRing, Self.buffer + 0x1000 + 700, status: 800, control: 1 << 10 | 1 << 5 | 1 << 2)
+        set(0x2000 + UInt64(slot) * 4, 3)
+        #expect(nextEvent()?.status == 1 << 24)
+        #expect(memory.read(Self.buffer + 0x1000, count: 1500) == sent)
+    }
+
+    @Test func endsABulkINTransferAtAShortPacketAndWaitsWithoutData() throws {
+        start()
+        let slot = try configureLoopback()
+        enqueue(bulkInRing, Self.buffer, status: 512, control: 1 << 10 | 1 << 5 | 1 << 2)
+        set(0x2000 + UInt64(slot) * 4, 3)
+        #expect(nextEvent() == nil, "the device has nothing yet")
+
+        // The OUT transfer readies the IN endpoint, whose TD then completes without another doorbell.
+        memory.write(Data(repeating: 0x5A, count: 100), at: Self.buffer + 0x1000)
+        enqueue(bulkOutRing, Self.buffer + 0x1000, status: 100, control: 1 << 10 | 1 << 5)
+        set(0x2000 + UInt64(slot) * 4, 4)
+        #expect(nextEvent().map { $0.control >> 16 & 0x1F } == 4)
+        let short = try #require(nextEvent())
+        #expect(short.status == 13 << 24 | (512 - 100), "a short packet with 412 bytes left")
+        #expect(short.control >> 16 & 0x1F == 3)
+        #expect(memory.read(Self.buffer, count: 100) == Data(repeating: 0x5A, count: 100))
+    }
+
+    @Test func haltsABulkEndpointThatStallsAndRunsItAgain() throws {
+        start()
+        let slot = try configureLoopback()
+        loopback.stalls.withLock { $0 = true }
+        enqueue(bulkInRing, Self.buffer, status: 13, control: 1 << 10 | 1 << 5)
+        set(0x2000 + UInt64(slot) * 4, 3)
+        #expect(nextEvent().map { $0.status >> 24 } == 6)
+        #expect(memory.load(UInt32.self, at: Self.output + 0x20 * 3).map { $0 & 0b111 } == 2, "halted")
+
+        loopback.stalls.withLock { $0 = false }
+        loopback.held.withLock { $0 = Data([1, 2, 3]) }
+        #expect(command(14, slot: slot, flags: 3 << 16)?.status == 1 << 24)
+        #expect(command(16, parameter: Self.bulkIn | 1, slot: slot, flags: 3 << 16)?.status == 1 << 24)
+        set(0x2000 + UInt64(slot) * 4, 3)
+        let again = try #require(nextEvent())
+        #expect(again.status == 13 << 24 | 10)
+        #expect(memory.read(Self.buffer, count: 3) == Data([1, 2, 3]))
     }
 
     @Test func holdsEventsWhileTheRingIsFull() throws {

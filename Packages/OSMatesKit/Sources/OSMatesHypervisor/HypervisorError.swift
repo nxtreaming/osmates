@@ -3,6 +3,7 @@ import Hypervisor
 public enum HypervisorError: Error, Equatable, Sendable {
     case call(String, Int32)
     case firmwareUnavailable(String, String)
+    case diskUnavailable(String, String)
     case unhandledException(syndrome: UInt64, address: UInt64)
     case unsupported(String)
 }
@@ -14,6 +15,8 @@ extension HypervisorError: CustomStringConvertible {
             "Hypervisor.framework refused \(function) (\(String(UInt32(bitPattern: result), radix: 16)))."
         case .firmwareUnavailable(let path, let reason):
             "The firmware at \(path) cannot be used: \(reason)"
+        case .diskUnavailable(let path, let reason):
+            "The disk image at \(path) cannot be used: \(reason)"
         case .unhandledException(let syndrome, let address):
             "The guest raised an exception OSMates does not handle (syndrome \(String(syndrome, radix: 16)), "
                 + "address \(String(address, radix: 16)))."

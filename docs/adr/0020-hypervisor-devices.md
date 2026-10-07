@@ -38,11 +38,12 @@ EDK2's ArmVirtQemu firmware and Windows already have drivers for QEMU's virt dev
    The namespace's UUID is a version 5 UUID of the machine's identifier and the disk's index, so it stays the same
    from boot to boot; Linux skips a namespace without identification descriptors. The subsystem NQN is the one NVMe
    defines for controllers without their own.
-5. **xHCI.** HCIVERSION 1.0 with 32-byte contexts, 16 slots, one interrupter, 4 USB 2.0 ports and up to 16 event
-   ring segments: the commands drivers use, control and interrupt transfers, Event Data TRBs, and events held back
-   while the event ring is full. Its interrupter raises the pin or one MSI-X vector, whose message clears IP, and
-   waits for software to clear EHB before interrupting again. It has no bulk, isochronous or USB 3 transfers,
-   streams, link power management or interrupt moderation yet.
+5. **xHCI.** HCIVERSION 1.0 with 32-byte contexts, 16 slots, one interrupter, 8 USB 2.0 ports and up to 16 event
+   ring segments: the commands drivers use, control, interrupt and bulk transfers
+   ([ADR-0023](0023-optical-discs.md)), Event Data TRBs, and events held back while the event ring is full. Its
+   interrupter raises the pin or one MSI-X vector, whose message clears IP, and waits for software to clear EHB
+   before interrupting again. It has no isochronous or USB 3 transfers, streams, link power management or
+   interrupt moderation yet.
 6. **Input.** A full-speed boot keyboard on port 1 and an absolute pointer on port 2, with three buttons, a wheel
    and AC Pan. Input actions become HID reports that wait, 1024 at most, until the guest polls for them: typing
    arrives in order at whatever rate the guest reads.

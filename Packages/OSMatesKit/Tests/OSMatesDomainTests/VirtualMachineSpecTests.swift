@@ -83,15 +83,17 @@ import Testing
               "boot": { "uefi": { "variableStore": "file:///vm/nvram.bin" } },
               "machineIdentifierFile": "file:///vm/machine-identifier.bin",
               "disks": [
-                { "image": "file:///vm/disk.img", "readOnly": false },
-                { "image": "file:///vm/cidata.iso", "readOnly": true }
+                { "image": "file:///vm/disk.img", "readOnly": false, "media": "disk" },
+                { "image": "file:///vm/cidata.iso", "readOnly": true, "media": "disk" },
+                { "image": "file:///vm/installer.iso", "readOnly": true, "media": "opticalDisc" }
               ]
             }
             """
         let decoded = try JSONDecoder().decode(VirtualMachineSpec.self, from: Data(json.utf8))
         #expect(decoded.boot == .uefi(UEFIBoot(variableStore: URL(filePath: "/vm/nvram.bin"))))
         #expect(decoded.machineIdentifierFile == URL(filePath: "/vm/machine-identifier.bin"))
-        #expect(decoded.disks.map(\.readOnly) == [false, true])
+        #expect(decoded.disks.map(\.readOnly) == [false, true, true])
+        #expect(decoded.disks[2] == .opticalDisc(URL(filePath: "/vm/installer.iso")))
         try decoded.validate()
     }
 
@@ -99,6 +101,14 @@ import Testing
         var machine = spec()
         machine.boot = .uefi(UEFIBoot(variableStore: URL(filePath: "/vm/nvram.bin")))
         #expect(throws: VirtualMachineSpecError.noBootDisk) { try machine.validate() }
+        machine.disks = [.opticalDisc(URL(filePath: "/vm/installer.iso"))]
+        #expect(throws: VirtualMachineSpecError.noBootDisk) { try machine.validate() }
+    }
+
+    @Test func keepsOpticalDiscsReadOnly() {
+        var machine = spec()
+        machine.disks = [DiskSpec(image: URL(filePath: "/vm/installer.iso"), media: .opticalDisc)]
+        #expect(throws: VirtualMachineSpecError.writableOpticalDisc) { try machine.validate() }
     }
 
     @Test func roundTripsThroughJSON() throws {

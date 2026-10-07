@@ -94,10 +94,10 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             hv_gic_send_msi(address, data)
         }
         let usb = XHCIController(
-            memory: ram, devices: [input.keyboard, input.tablet],
+            memory: ram, devices: [input.keyboard, input.tablet] + (try opticalDrives()),
             interruptLine: { level in hv_gic_set_spi(firstSPI + PCIInterrupts.line(forSlot: 1), level) },
             sendMessage: sendMessage)
-        let disks = try spec.disks.enumerated().map { index, disk in
+        let disks = try spec.disks.filter { $0.media == .disk }.enumerated().map { index, disk in
             let slot = index + 2
             return try NVMeController(
                 memory: ram, disk: disk.image, readOnly: disk.readOnly, serial: "OSMATES\(index + 1)",
@@ -123,6 +123,19 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         state.withLock { $0.running = true }
         try await startThreads()
         _ = cpus[0].powerOn(entry: MemoryMap.codeFlash, context: MemoryMap.ram, generation: 0)
+    }
+
+    // Optical discs are in USB drives, on the root hub ports after the keyboard's and the tablet's.
+    private func opticalDrives() throws -> [any USBDevice] {
+        let discs = spec.disks.filter { $0.media == .opticalDisc }
+        let ports = XHCIController.portCount - 2
+        guard discs.count <= ports else { throw HypervisorError.unsupported("more than \(ports) optical discs") }
+        return try discs.enumerated().map { index, disc in
+            // A drive keeps its serial number from boot to boot, as a guest tells its devices apart by it.
+            let identifier = UUID(name: "\(spec.id)/optical/\(index)", namespace: Self.diskNamespace)
+            let serial = String(identifier.uuidString.filter(\.isHexDigit).prefix(12))
+            return USBMassStorage(drive: try OpticalDrive(image: disc.image, serial: serial), serial: serial)
+        }
     }
 
     // Every vCPU exists before any runs, because the interrupt controller's topology is fixed once one does.

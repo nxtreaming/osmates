@@ -4,7 +4,7 @@ import Synchronization
 // An xHCI 1.2 controller with USB 2.0 root hub ports and one interrupter; section numbers are the specification's.
 final class XHCIController: PCIFunction, @unchecked Sendable {
     // `state` is guarded by `registers`.
-    static let portCount = 4
+    static let portCount = 8
     static let slotCount = 16
     private static let operational: UInt64 = 0x40
     private static let ports: UInt64 = 0x440
@@ -14,6 +14,8 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
     private static let segmentTableMax = 4
     // TRBs one doorbell processes at most, so that a ring of Link TRBs cannot hold a vCPU forever.
     private static let trbLimit = 1 << 16
+    // A bulk or interrupt TD moves in parts of this size, a multiple of every packet size, however large it is.
+    private static let transferPart = 1 << 20
 
     private let registers = NSLock()
     private var state: State
@@ -59,6 +61,8 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
     private struct Endpoint {
         var state: EndpointState
         var ring: Ring
+        // Bytes of the TD at the dequeue pointer that have moved, when its device stopped part way.
+        var progress = 0
     }
 
     private struct Slot {
@@ -474,19 +478,35 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
                     setEndpointContext(slot, target, state: .running)
                 }
             }
-            transfer(slot: doorbell, endpoint: target)
+            var budget = Self.trbLimit
+            if transfer(slot: doorbell, endpoint: target, budget: &budget) {
+                serve(slot: doorbell, budget: &budget)
+            }
         }
     }
 
     private func wake(port: Int) {
         registers.withLock {
             guard state.running else { return }
-            for (id, slot) in state.slots where slot.port == port {
-                for endpoint in slot.endpoints.keys.sorted() where endpoint > 1 {
-                    transfer(slot: id, endpoint: endpoint)
-                }
+            for id in state.slots.keys.sorted() where state.slots[id]?.port == port {
+                var budget = Self.trbLimit
+                serve(slot: id, budget: &budget)
             }
             updateInterrupt()
+        }
+    }
+
+    // A transfer on one endpoint can ready another, as a command on a bulk OUT endpoint readies its data on the IN
+    // one, so the slot's endpoints run until none has a TD its device takes.
+    private func serve(slot id: Int, budget: inout Int) {
+        var progressed = true
+        while progressed, budget > 0 {
+            progressed = false
+            for endpoint in (state.slots[id]?.endpoints.keys.sorted() ?? []) where endpoint > 1 {
+                if transfer(slot: id, endpoint: endpoint, budget: &budget) {
+                    progressed = true
+                }
+            }
         }
     }
 
@@ -647,6 +667,7 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
         guard let slot = state.slots[id], var current = slot.endpoints[endpoint] else { return .endpointNotEnabled }
         guard current.state == .stopped || current.state == .error else { return .contextStateError }
         current.ring = Ring(dequeue: pointer & ~0xF, cycle: pointer & 1 != 0)
+        current.progress = 0
         save(current, id, endpoint)
         return .success
     }
@@ -701,23 +722,31 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
         case stalled
     }
 
-    private func transfer(slot id: Int, endpoint number: Int) {
+    // Whether a TD completed or stalled.
+    private func transfer(slot id: Int, endpoint number: Int, budget: inout Int) -> Bool {
         guard var slot = state.slots[id], var endpoint = slot.endpoints[number], endpoint.state == .running,
             state.ports[slot.port - 1] & PortStatus.enabled != 0, state.ports[slot.port - 1] >> 5 & 0xF == LinkState.u0
-        else { return }
+        else { return false }
         let device = devices[slot.port - 1]
-        var processed = 0
-        tds: while processed < Self.trbLimit, let td = fetchTD(endpoint.ring, control: number == 1) {
-            processed += td.trbs.count
-            switch number == 1 ? control(td.trbs, device) : interrupt(td.trbs, device, endpoint: number) {
+        var progressed = false
+        tds: while budget > 0, let td = fetchTD(endpoint.ring, control: number == 1) {
+            budget -= td.trbs.count
+            let outcome =
+                number == 1
+                ? control(td.trbs, device) : data(td.trbs, device, endpoint: number, progress: &endpoint.progress)
+            switch outcome {
             case .pending:
                 break tds
             case .completed(let code, let actual):
                 endpoint.ring = td.next
+                endpoint.progress = 0
+                progressed = true
                 report(td.trbs, slot: id, endpoint: number, code: code, actual: actual)
             case .stalled:
                 // The endpoint halts on the TD, which software moves past with Set TR Dequeue Pointer (4.10.2.1).
                 endpoint.state = .halted
+                endpoint.progress = 0
+                progressed = true
                 report(td.trbs, slot: id, endpoint: number, code: .stall, actual: 0)
                 break tds
             }
@@ -727,6 +756,7 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
         if endpoint.state != .running {
             setEndpointContext(slot, number, state: endpoint.state, ring: endpoint.ring)
         }
+        return progressed
     }
 
     // Nil until software has written the whole TD; a control TD runs from Setup to Status Stage (4.11.2.2).
@@ -770,35 +800,78 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
         return .completed(.success, actual: data.count)
     }
 
-    private func interrupt(_ trbs: [(UInt64, TRB)], _ device: any USBDevice, endpoint: Int) -> Outcome {
-        // Odd device context indexes are IN endpoints.
-        guard endpoint % 2 == 1 else { return .completed(.trbError, actual: 0) }
-        guard let packet = device.interruptIn(endpoint: endpoint / 2) else { return .pending }
+    // A bulk or interrupt TD; odd device context indexes are IN endpoints. An IN TD ends at a short part.
+    private func data(_ trbs: [(UInt64, TRB)], _ device: any USBDevice, endpoint: Int, progress: inout Int) -> Outcome {
         let buffers = trbs.map(\.1).filter { $0.kind == .normal }
-        return .completed(.success, actual: scatter(packet, into: buffers))
-    }
-
-    private func scatter(_ data: Data, into buffers: [TRB]) -> Int {
-        var offset = 0
-        for trb in buffers where offset < data.count {
-            let count = min(Int(trb.length), data.count - offset)
-            memory.write(data.subdata(in: offset..<offset + count), at: trb.parameter)
-            offset += count
-        }
-        return offset
-    }
-
-    private func gather(_ buffers: [TRB]) -> Data? {
-        var data = Data()
-        for trb in buffers {
-            let count = Int(trb.length)
-            if trb.control & TRB.immediate != 0 {
-                data.append(
-                    contentsOf: withUnsafeBytes(of: trb.parameter.littleEndian) { Array($0.prefix(min(count, 8))) })
+        let total = buffers.reduce(0) { $0 + Int($1.length) }
+        let isIn = endpoint % 2 == 1
+        repeat {
+            let count = min(total - progress, Self.transferPart)
+            let result: USBTransfer
+            if isIn {
+                result = device.transferIn(endpoint: endpoint / 2, length: count)
             } else {
-                guard let chunk = memory.read(trb.parameter, count: count) else { return nil }
-                data.append(chunk)
+                guard let part = gather(buffers, from: progress, count: count) else {
+                    return .completed(.trbError, actual: progress)
+                }
+                result = device.transferOut(endpoint: endpoint / 2, data: part)
             }
+            switch result {
+            case .pending:
+                return .pending
+            case .stalled:
+                return .stalled
+            case .completed(let part):
+                guard isIn else {
+                    progress += count
+                    continue
+                }
+                progress += scatter(part.prefix(count), into: buffers, at: progress)
+                if part.count < count {
+                    return .completed(.success, actual: progress)
+                }
+            }
+        } while progress < total
+        return .completed(.success, actual: progress)
+    }
+
+    // Writes `data` from byte `start` of the buffers on, as far as they reach.
+    private func scatter(_ data: Data, into buffers: [TRB], at start: Int = 0) -> Int {
+        var position = 0
+        var written = 0
+        for trb in buffers where written < data.count {
+            let length = Int(trb.length)
+            let skip = max(0, start + written - position)
+            if skip < length {
+                let count = min(length - skip, data.count - written)
+                let part = data.subdata(in: data.startIndex + written..<data.startIndex + written + count)
+                memory.write(part, at: trb.parameter + UInt64(skip))
+                written += count
+            }
+            position += length
+        }
+        return written
+    }
+
+    // Reads `count` bytes from byte `start` of the buffers on, or all of them.
+    private func gather(_ buffers: [TRB], from start: Int = 0, count: Int? = nil) -> Data? {
+        var data = Data()
+        var position = 0
+        for trb in buffers {
+            let length = Int(trb.length)
+            let lower = max(start, position)
+            let upper = count.map { min(start + $0, position + length) } ?? position + length
+            if lower < upper {
+                if trb.control & TRB.immediate != 0 {
+                    let bytes = withUnsafeBytes(of: trb.parameter.littleEndian) { Array($0) }
+                    data.append(contentsOf: bytes[min(lower - position, 8)..<min(upper - position, 8)])
+                } else {
+                    guard let part = memory.read(trb.parameter + UInt64(lower - position), count: upper - lower)
+                    else { return nil }
+                    data.append(part)
+                }
+            }
+            position += length
         }
         return data
     }

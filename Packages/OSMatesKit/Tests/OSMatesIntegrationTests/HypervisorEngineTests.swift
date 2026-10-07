@@ -106,6 +106,39 @@ extension IntegrationTests {
             #expect(try Data(contentsOf: disk).firstRange(of: Data("usb-typed".utf8)) != nil)
         }
 
+        // The firmware reads a file from a UDF disc in the USB DVD-ROM drive.
+        @Test(.timeLimit(.minutes(10)))
+        func readsAnOpticalDiscFromItsUSBDrive() async throws {
+            let environment = try #require(environment)
+            let contents = environment.workDirectory.appending(
+                path: "uefi-disc-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+            let disc = contents.appendingPathExtension("iso")
+            try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: contents) }
+            defer { try? FileManager.default.removeItem(at: disc) }
+            try Data("optical-disc-read\n".utf8).write(to: contents.appending(path: "hello.txt"))
+            try environment.run(
+                URL(filePath: "/usr/bin/hdiutil"), "makehybrid", "-quiet", "-ov", "-udf", "-udf-volume-name", "OSMATES",
+                "-o", disc.path, contents.path)
+            let (spec, work) = try await makeMachine(
+                named: "uefi-disc", in: environment, disks: [.opticalDisc(disc)],
+                display: DisplaySpec(width: 1280, height: 800))
+            defer { try? FileManager.default.removeItem(at: work) }
+            defer { environment.stop(spec) }
+
+            try environment.run(environment.cli, "vm", "start", work.appending(path: "spec.json").path)
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    let text = Self.text(of: environment.console(of: spec))
+                    return text.contains("/USB(0x2,0x0)/VenMedia(") && text.hasSuffix("Shell> ")
+                }, "\(Self.text(of: environment.console(of: spec)).suffix(2000))")
+            try environment.run(environment.cli, "vm", "type", spec.name, "type fs0:\\hello.txt\n")
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    Self.text(of: environment.console(of: spec)).contains("\noptical-disc-read")
+                }, "\(Self.text(of: environment.console(of: spec)).suffix(500))")
+        }
+
         // Debian boots through shim with Microsoft's keys, measured into the TPM, and finds its devices through ACPI.
         @Test(.timeLimit(.minutes(10)))
         func bootsLinuxWithSecureBootAndATPM() async throws {
