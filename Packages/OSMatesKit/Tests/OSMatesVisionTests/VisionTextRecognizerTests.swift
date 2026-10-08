@@ -1,12 +1,21 @@
 import CoreGraphics
 import CoreText
+import Darwin
 import Foundation
 import ImageIO
 import OSMatesDomain
 import OSMatesVision
 import Testing
 
-@Suite struct VisionTextRecognizerTests {
+// Vision's text recognition fails in a virtual Mac, as GitHub's hosted runners are.
+private let runsInVirtualMac: Bool = {
+    var present: Int32 = 0
+    var size = MemoryLayout<Int32>.size
+    return sysctlbyname("kern.hv_vmm_present", &present, &size, nil, 0) == 0 && present != 0
+}()
+
+@Suite(.enabled(if: !runsInVirtualMac, "Vision reads no text in a virtual Mac."))
+struct VisionTextRecognizerTests {
     // Black text on white at a known place, in an image of 800 by 400 pixels.
     static func image(_ text: String, at origin: CGPoint) throws -> Data {
         let context = try #require(
