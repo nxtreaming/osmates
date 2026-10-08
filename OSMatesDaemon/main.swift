@@ -48,13 +48,17 @@ let supervisor = VirtualMachineSupervisor(
     networks: networks,
     launcher: WorkspaceWorkerLauncher(workerApplication: workerApplication),
     library: library,
+    processes: SystemProcessMonitor(),
     processIdentifier: getpid(),
     version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
 )
+let jobs = JobQueue(service: supervisor, output: FileJobOutputStore(), host: HostFiles())
+Task { await supervisor.resume() }
 
 do {
     let listener = try DaemonListener(
         service: supervisor,
+        jobs: jobs,
         coordinator: supervisor,
         networkObject: { networks.serialization(for: $0) }
     )

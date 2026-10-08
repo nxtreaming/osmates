@@ -32,6 +32,8 @@
 		1B0000000000000000000033 /* OSMatesXPC in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000033 /* OSMatesXPC */; };
 		1B0000000000000000000034 /* ArgumentParser in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000034 /* ArgumentParser */; };
 		1B0000000000000000000035 /* OSMatesMCP in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000035 /* OSMatesMCP */; };
+		1B0000000000000000000036 /* OSMatesClients in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000036 /* OSMatesClients */; };
+		1B0000000000000000000037 /* OSMatesVision in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000037 /* OSMatesVision */; };
 		1C0000000000000000000001 /* osmatesd in Embed Helpers */ = {isa = PBXBuildFile; fileRef = 0E0000000000000000000031 /* osmatesd */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		1C0000000000000000000002 /* osmates in Embed Helpers */ = {isa = PBXBuildFile; fileRef = 0F0000000000000000000031 /* osmates */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		1C0000000000000000000003 /* OSMatesWorker.app in Embed Helpers */ = {isa = PBXBuildFile; fileRef = 0D0000000000000000000031 /* OSMatesWorker.app */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
@@ -182,6 +184,8 @@
 				1B0000000000000000000033 /* OSMatesXPC in Frameworks */,
 				1B0000000000000000000034 /* ArgumentParser in Frameworks */,
 				1B0000000000000000000035 /* OSMatesMCP in Frameworks */,
+				1B0000000000000000000036 /* OSMatesClients in Frameworks */,
+				1B0000000000000000000037 /* OSMatesVision in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -334,6 +338,8 @@
 				1A0000000000000000000033 /* OSMatesXPC */,
 				1A0000000000000000000034 /* ArgumentParser */,
 				1A0000000000000000000035 /* OSMatesMCP */,
+				1A0000000000000000000036 /* OSMatesClients */,
+				1A0000000000000000000037 /* OSMatesVision */,
 			);
 			productName = osmates;
 			productReference = 0F0000000000000000000031 /* osmates */;
@@ -884,6 +890,14 @@
 		1A0000000000000000000035 /* OSMatesMCP */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesMCP;
+		};
+		1A0000000000000000000036 /* OSMatesClients */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesClients;
+		};
+		1A0000000000000000000037 /* OSMatesVision */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesVision;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

@@ -41,6 +41,24 @@ public actor FakeMachineStore: MachineStore {
         configurations[id] = nil
     }
 
+    public func update(_ configuration: MachineConfiguration) async throws {
+        if let failure { throw failure }
+        configurations[configuration.id] = configuration
+    }
+
+    public private(set) var clones: [(clone: VirtualMachineID, source: VirtualMachineID, files: SnapshotFiles?)] = []
+
+    public func clone(
+        _ configuration: MachineConfiguration, from source: VirtualMachineID, files: SnapshotFiles?,
+        seed: CloudInitSeed?
+    ) async throws -> MachineBundle {
+        if let failure { throw failure }
+        configurations[configuration.id] = configuration
+        seeds[configuration.id] = seed
+        clones.append((configuration.id, source, files))
+        return bundle(for: configuration.id)
+    }
+
     public nonisolated func bundle(for id: VirtualMachineID) -> MachineBundle {
         MachineBundle(library: URL(filePath: "/fake/Machines", directoryHint: .isDirectory), id: id)
     }

@@ -4,12 +4,12 @@ import ImageIO
 import OSMatesDomain
 import Testing
 
-/// Spike S1: screenshots of a machine's display and keyboard and pointer input into the guest, through the
-/// command-line tool. The test guest draws a known pattern and reports what reaches its input devices with evtest.
-/// Report: docs/spikes/2026-10-07-s1-display-and-input.md. Decision: ADR-0011.
+// Spike S1: screenshots of a machine's display and keyboard and pointer input into the guest, through the
+// command-line tool. The test guest draws a known pattern and reports what reaches its input devices with evtest.
+// Report: docs/spikes/2026-10-07-s1-display-and-input.md. Decision: ADR-0011.
 extension IntegrationTests {
     @Suite struct DisplayControl {
-        /// An event as evtest prints it, such as "type 1 (EV_KEY), code 30 (KEY_A), value 1".
+        // An event as evtest prints it, such as "type 1 (EV_KEY), code 30 (KEY_A), value 1".
         struct InputEvent: Equatable, CustomStringConvertible {
             var code: String
             var value: Int
@@ -18,7 +18,7 @@ extension IntegrationTests {
         }
 
         static let display = DisplaySpec(width: 1024, height: 768)
-        /// The maximum of the guest pointer's ABS_X and ABS_Y axes.
+        // The maximum of the guest pointer's ABS_X and ABS_Y axes.
         static let absoluteRange = 32767
 
         let environment = IntegrationEnvironment.current
@@ -38,7 +38,7 @@ extension IntegrationTests {
             return machine.spec
         }
 
-        /// Runs `osmates vm <command> <machine> <arguments>` and returns the input events the guest reported for it.
+        // Runs `osmates vm <command> <machine> <arguments>` and returns the input events the guest reported for it.
         func events(
             from command: String,
             _ arguments: String...,
@@ -62,7 +62,7 @@ extension IntegrationTests {
             }
         }
 
-        /// The guest pixel that an absolute pointer value lands on.
+        // The guest pixel that an absolute pointer value lands on.
         func pixel(_ value: Int, across size: Int) -> Int {
             value * size / Self.absoluteRange
         }
@@ -100,7 +100,7 @@ extension IntegrationTests {
                 ])
         }
 
-        /// A long string sent in one action arrives whole and in order. Sent as one burst, most of it was lost.
+        // A long string sent in one action arrives whole and in order. Sent as one burst, most of it was lost.
         @Test func longTextArrivesWholeAndInOrder() async throws {
             let environment = try #require(environment)
             let spec = try await startMachine(named: "s1-long-text", in: environment)
@@ -144,6 +144,51 @@ extension IntegrationTests {
                 from: "scroll", "250", "150", "--dy", "2", "--dx", "-1", on: spec, in: environment)
             #expect(scroll.filter { $0.code == "REL_WHEEL" }.map(\.value).reduce(0, +) == -2)
             #expect(scroll.filter { $0.code == "REL_HWHEEL" }.map(\.value).reduce(0, +) == -1)
+        }
+
+        // AG-08: modifiers held during pointer actions, the buttons there are, scrolls by part of a notch.
+        @Test func pointerActionsHoldModifiersAndScrollByPartOfANotch() async throws {
+            let environment = try #require(environment)
+            let spec = try await startMachine(named: "m1-pointer", in: environment)
+            defer { environment.stop(spec) }
+
+            let click = try await events(from: "click", "250", "150", "--holding", "shift", on: spec, in: environment)
+            #expect(
+                click.filter { $0.code.hasPrefix("BTN_") || $0.code.hasPrefix("KEY_") } == [
+                    .init(code: "KEY_LEFTSHIFT", value: 1), .init(code: "BTN_LEFT", value: 1),
+                    .init(code: "BTN_LEFT", value: 0), .init(code: "KEY_LEFTSHIFT", value: 0),
+                ])
+
+            // The framework's pointing device has three buttons, and would send these as the middle one.
+            for button in ["back", "forward"] {
+                let refusal = #expect(throws: CommandFailure.self) {
+                    try environment.run(environment.cli, "vm", "click", spec.name, "250", "150", "--button", button)
+                }
+                #expect(refusal?.output.contains("no \(button) button") == true, "\(String(describing: refusal))")
+            }
+
+            let half = try await events(from: "scroll", "250", "150", "--dy", "0.5", on: spec, in: environment)
+            #expect(half.filter { $0.code == "REL_WHEEL_HI_RES" }.map(\.value).reduce(0, +) == -60)
+        }
+
+        // AG-07: input changes the frame count, which a wait sees.
+        @Test func inputMovesTheFrameCount() async throws {
+            let environment = try #require(environment)
+            let spec = try await startMachine(named: "m1-frames", in: environment)
+            defer { environment.stop(spec) }
+            func frame() throws -> UInt64 {
+                let output = try environment.run(
+                    environment.cli, "vm", "wait", spec.name, "--until", "stable", "--quiet", "300")
+                return try #require(UInt64(output.filter(\.isNumber)))
+            }
+
+            let before = try frame()
+            try environment.run(environment.cli, "vm", "key", spec.name, "shift")
+            let started = ContinuousClock.now
+            let changed = try environment.run(
+                environment.cli, "vm", "wait", spec.name, "--since", String(before), "--timeout", "5")
+            #expect(ContinuousClock.now - started < .seconds(2))
+            #expect(try #require(UInt64(changed.filter(\.isNumber))) > before)
         }
     }
 }

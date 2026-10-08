@@ -59,6 +59,7 @@ public final class FakeMachine: RunningMachine {
         var snapshots: [(directory: URL, includingMemory: Bool)] = []
         var guestAgentConnections = 0
         var refusedGuestAgentConnections = 0
+        var frame: UInt64 = 1
     }
 
     private let continuation: AsyncStream<MachineEvent>.Continuation
@@ -162,13 +163,36 @@ public final class FakeMachine: RunningMachine {
     }
 
     public func screenshot() async throws -> Screenshot {
-        guard let display = spec.display else { throw FakeMachineError.noDisplay }
-        return Screenshot(png: Data(), width: display.width, height: display.height)
+        let display = try currentDisplay()
+        return Screenshot(png: Data(), width: display.width, height: display.height, frame: display.frame)
     }
 
+    public func displayState() async throws -> DisplayState {
+        try currentDisplay()
+    }
+
+    private func currentDisplay() throws -> DisplayState {
+        guard let display = spec.display else { throw FakeMachineError.noDisplay }
+        return DisplayState(frame: state.withLock { $0.frame }, width: display.width, height: display.height)
+    }
+
+    // The screen changes with every input and at no other time.
+    public func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait {
+        let current = try currentDisplay()
+        switch condition {
+        case .changed(let frame): return DisplayWait(state: current, isSatisfied: current.frame > frame)
+        case .stable: return DisplayWait(state: current, isSatisfied: true)
+        }
+    }
+
+    // Takes its time between actions, as a machine's devices do.
     public func perform(_ actions: [InputAction]) async throws {
         guard spec.display != nil else { throw FakeMachineError.noDisplay }
-        state.withLock { $0.performed.append(contentsOf: actions) }
+        for action in actions {
+            state.withLock { $0.performed.append(action) }
+            await Task.yield()
+        }
+        state.withLock { $0.frame += 1 }
     }
 }
 

@@ -2,7 +2,7 @@ import OSMatesApplication
 import OSMatesDomain
 import Synchronization
 
-/// A `WorkerCoordinator` that assigns one machine and records every check-in, rejoin and state report.
+// A `WorkerCoordinator` that assigns one machine and records every check-in, rejoin and state report.
 public final class FakeWorkerCoordinator: WorkerCoordinator {
     public struct Report: Equatable, Sendable {
         public var state: VirtualMachineState
@@ -20,7 +20,7 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
         public var sharedNetwork: NetworkLease?
     }
 
-    /// The error thrown by rejoins that `failNextRejoins(_:)` makes fail.
+    // The error thrown by rejoins that `failNextRejoins(_:)` makes fail.
     public struct Unreachable: Error {}
 
     private struct State {
@@ -28,6 +28,7 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
         var control: (any MachineControl)?
         var rejoins: [Rejoin] = []
         var reports: [Report] = []
+        var events: [VirtualMachineEvent.Kind] = []
         var failingRejoins = 0
         var replacementNetwork: NetworkLease?
     }
@@ -43,7 +44,7 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
         state.withLock { $0.checkIns }
     }
 
-    /// The control the worker handed over at its latest check-in or rejoin.
+    // The control the worker handed over at its latest check-in or rejoin.
     public var control: (any MachineControl)? {
         state.withLock { $0.control }
     }
@@ -60,12 +61,16 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
         reports.map(\.state)
     }
 
-    /// Makes the next `count` rejoins throw, as when the supervisor cannot be reached.
+    public var events: [VirtualMachineEvent.Kind] {
+        state.withLock { $0.events }
+    }
+
+    // Makes the next `count` rejoins throw, as when the supervisor cannot be reached.
     public func failNextRejoins(_ count: Int) {
         state.withLock { $0.failingRejoins = count }
     }
 
-    /// Makes later rejoins answer with `lease`, as a restarted supervisor that created the network again does.
+    // Makes later rejoins answer with `lease`, as a restarted supervisor that created the network again does.
     public func replaceSharedNetwork(with lease: NetworkLease) {
         state.withLock { $0.replacementNetwork = lease }
     }
@@ -100,5 +105,9 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
 
     public func report(_ state: VirtualMachineState, detail: String?, for id: VirtualMachineID) async throws {
         self.state.withLock { $0.reports.append(Report(state: state, detail: detail)) }
+    }
+
+    public func record(_ event: VirtualMachineEvent.Kind, for id: VirtualMachineID) async throws {
+        state.withLock { $0.events.append(event) }
     }
 }

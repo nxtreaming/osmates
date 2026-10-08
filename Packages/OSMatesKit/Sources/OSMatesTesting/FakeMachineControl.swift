@@ -6,7 +6,8 @@ import Synchronization
 public final class FakeMachineControl: MachineControl {
     private let display: DisplaySpec
     private let image: Screenshot?
-    private let state = Mutex<(performed: [InputAction], screenshots: Int, snapshots: [URL])>(([], 0, []))
+    private let state = Mutex<(performed: [InputAction], screenshots: Int, snapshots: [URL], frame: UInt64)>(
+        ([], 0, [], 1))
     public let guest: FakeGuestAgent
 
     public init(
@@ -28,35 +29,71 @@ public final class FakeMachineControl: MachineControl {
     }
 
     public func screenshot() async throws -> Screenshot {
-        state.withLock { $0.screenshots += 1 }
-        return image ?? Screenshot(png: Data(), width: display.width, height: display.height)
+        let frame = state.withLock { state in
+            state.screenshots += 1
+            return state.frame
+        }
+        return image ?? Screenshot(png: Data(), width: display.width, height: display.height, frame: frame)
+    }
+
+    public func displayState() async throws -> DisplayState {
+        DisplayState(frame: state.withLock { $0.frame }, width: display.width, height: display.height)
+    }
+
+    // Every input changes the screen.
+    public func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait {
+        let current = try await displayState()
+        switch condition {
+        case .changed(let frame): return DisplayWait(state: current, isSatisfied: current.frame > frame)
+        case .stable: return DisplayWait(state: current, isSatisfied: true)
+        }
     }
 
     public func perform(_ actions: [InputAction]) async throws {
-        state.withLock { $0.performed.append(contentsOf: actions) }
+        state.withLock { state in
+            state.performed.append(contentsOf: actions)
+            state.frame += 1
+        }
     }
 
     public var snapshots: [URL] {
         state.withLock { $0.snapshots }
     }
 
-    public func snapshot(into directory: URL, includingMemory: Bool) async throws {
+    public func snapshot(into directory: URL, includingMemory: Bool) async throws -> Bool {
         state.withLock { $0.snapshots.append(directory) }
+        guard !includingMemory else { return true }
+        return (try? await guest.flushDisks()) != nil
     }
 
-    public func run(_ command: GuestCommand) async throws -> GuestCommandResult {
-        try await guest.run(command)
+    public func guest(_ request: GuestRequest) async throws -> GuestReply {
+        switch request {
+        case .run(let command): return .commandResult(try await guest.run(command))
+        case .startProcess(let process): return .process(try await guest.startProcess(process))
+        case .writeInput(let process, let data, let closing, let wait):
+            return .accepted(try await guest.writeInput(data, closing: closing, to: process, waiting: wait))
+        case .readOutput(let process, let stream, let offset, let length, let wait):
+            return .output(try await guest.readOutput(stream, of: process, at: offset, length: length, waiting: wait))
+        case .waitForProcess(let process, let wait):
+            return .processState(try await guest.waitForProcess(process, upTo: wait))
+        case .signalProcess(let process, let signal): try await guest.signalProcess(process, with: signal)
+        case .releaseProcess(let process): try await guest.releaseProcess(process)
+        case .readFile(let path, let offset, let length):
+            return .fileChunk(try await guest.read(path, offset: offset, length: length))
+        case .writeFile(let chunk): try await guest.write(chunk)
+        case .fileStatus(let path): return .fileStatus(try await guest.status(ofFile: path))
+        case .fileDigest(let path): return .fileDigest(try await guest.digest(ofFile: path))
+        case .info: return .info(try await guest.info())
+        case .sessionState: return .session(try await guest.sessionState())
+        }
+        return .done
     }
 
-    public func readFile(_ path: String, offset: UInt64, length: Int) async throws -> GuestFileChunk {
-        try await guest.read(path, offset: offset, length: length)
+    public func agentStatus() async -> GuestAgentStatus {
+        GuestAgentStatus(guest: try? await guest.info(), session: try? await guest.sessionState())
     }
 
-    public func writeFile(_ chunk: GuestFileWrite) async throws {
-        try await guest.write(chunk)
-    }
-
-    public func guestInfo() async throws -> GuestInfo {
-        try await guest.info()
+    public func workerLog() async throws -> String {
+        "worker log"
     }
 }

@@ -68,7 +68,7 @@ import Testing
         #expect(machine.operatingSystem == .macOS)
         #expect(machine.display == DisplaySpec(width: 1920, height: 1200))
         #expect(machine.source == ImageSource(image: "macos", build: "26A434"))
-        #expect(machine.account == GuestAccount(user: "dat", enablesRemoteLogin: true))
+        #expect(machine.account == GuestAccount(user: "dat", enablesRemoteLogin: true, isProvisioned: false))
         #expect(await store.staged[machine.id] == machine)
         guard case .macOS(let boot) = install.boot else {
             Issue.record("expected a macOS boot")
@@ -106,13 +106,14 @@ import Testing
         try await library.commitStaged(machine)
 
         let first = try await library.startSpec(for: machine)
-        await library.forgetProvisioning(of: machine.id)
-        let second = try await library.startSpec(for: machine)
+        await library.markProvisioned(machine.id)
+        let second = try await library.startSpec(for: library.machine(named: machine.name))
 
         #expect(
             first.provisioning
                 == GuestProvisioning(fullName: "dat", user: "dat", password: "secret", enablesRemoteLogin: true))
         #expect(second.provisioning == nil)
+        #expect(try await library.password(of: machine) == "secret", "the password stays for signing in")
     }
 
     @Test func discardingAStagedMachineForgetsItsPassword() async throws {
@@ -166,10 +167,10 @@ import Testing
         try install.validate()
         await #expect(throws: ServiceError.machineExists("win")) { try await library.stageWindows(windowsRequest()) }
 
-        // The machine that joins the library has its disk alone, and no password is kept.
+        // The machine that joins the library has its disk alone; the Keychain keeps the password for signing in.
         try await library.commitStaged(machine)
         #expect(library.spec(for: machine).disks.map(\.media) == [.disk])
-        #expect(secrets.keys.isEmpty)
+        #expect(try secrets.secret(for: machine.id.description) == "secret")
     }
 
     @Test func refusesAWindowsMachineThatCannotInstall() async throws {
@@ -235,5 +236,35 @@ import Testing
         #expect(try await library.machine(named: "dev") == machine)
         #expect(try await library.machine(named: machine.id.description.lowercased()) == machine)
         await #expect(throws: ServiceError.noSuchMachine("web")) { try await library.machine(named: "web") }
+    }
+
+    // MARK: - Clones
+
+    @Test func clonesWithANewIdentity() async throws {
+        let source = try await library.create(request())
+        try secrets.store("secret", for: source.id.description)
+        let owner = MachineOwner(processIdentifier: 42, startedAt: Date(timeIntervalSince1970: 1000))
+
+        let clone = try await library.clone(
+            source, files: nil, snapshot: nil, as: "dev-copy", isEphemeral: true, owner: owner)
+
+        #expect(clone.id != source.id && clone.name == "dev-copy")
+        #expect(clone.network?.macAddress != source.network?.macAddress)
+        #expect(clone.origin == MachineOrigin(machine: source.id, name: source.name))
+        #expect(clone.isEphemeral && clone.owner == owner)
+        #expect(clone.account == source.account && clone.diskSize == source.diskSize)
+        #expect(await store.clones.first?.source == source.id)
+        // cloud-init sees a new instance, so it sets the new host name and makes new host keys.
+        #expect(await store.seeds[clone.id]?.instanceID == clone.id.description.lowercased())
+        #expect(await store.seeds[clone.id]?.hostname == "dev-copy")
+        #expect(try await library.password(of: clone) == "secret")
+    }
+
+    @Test func refusesACloneWithATakenName() async throws {
+        let source = try await library.create(request())
+
+        await #expect(throws: ServiceError.machineExists(source.name)) {
+            try await library.clone(source, files: nil, snapshot: nil, as: source.name, isEphemeral: false, owner: nil)
+        }
     }
 }

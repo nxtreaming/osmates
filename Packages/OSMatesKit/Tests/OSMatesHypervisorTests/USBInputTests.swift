@@ -1,0 +1,56 @@
+import Foundation
+import OSMatesDomain
+import Testing
+
+@testable import OSMatesHypervisor
+
+@Suite struct USBInputTests {
+    let input = USBInput()
+
+    init() {
+        for device in [input.keyboard, input.tablet] {
+            _ = device.control(USBSetup(requestType: 0x00, request: 0x09, value: 1), data: Data())
+        }
+    }
+
+    // The guest takes the keyboard's reports before the tablet's each time it looks, as a guest may.
+    @Test func aShiftClickReachesTheGuestInOrder() async throws {
+        let click = Task {
+            try await input.perform(
+                .click(at: DisplayPoint(x: 10, y: 10), button: .left, count: 1, modifiers: [.shift]), width: 800,
+                height: 600)
+        }
+        var taken: [String] = []
+        while taken.count < 5 {
+            if case .completed(let report) = input.keyboard.transferIn(endpoint: 1, length: 8) {
+                taken.append(report[0] == 0 ? "shift up" : "shift down")
+            }
+            if case .completed(let report) = input.tablet.transferIn(endpoint: 1, length: 7) {
+                taken.append(report[0] == 0 ? "pointer" : "button down")
+            }
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        try await click.value
+
+        #expect(taken == ["shift down", "pointer", "button down", "pointer", "shift up"])
+    }
+
+    // The keyboard's reports for an action that uses no other device.
+    func keyboardReports(of action: InputAction) async throws -> [Data] {
+        try await input.perform(action, width: 800, height: 600)
+        var taken: [Data] = []
+        while case .completed(let report) = input.keyboard.transferIn(endpoint: 1, length: 8) {
+            taken.append(report)
+        }
+        return taken
+    }
+
+    @Test func aModifierAlreadyHeldStaysHeldAfterAKeystroke() async throws {
+        _ = try await keyboardReports(of: .keyDown(.shift))
+
+        let keystroke = try await keyboardReports(of: .press(Keystroke(.a, modifiers: [.shift])))
+
+        // Shift is bit 1 of the first byte, and A is usage 4.
+        #expect(keystroke == [Data([0x02, 0, 0x04, 0, 0, 0, 0, 0]), Data([0x02, 0, 0, 0, 0, 0, 0, 0])])
+    }
+}

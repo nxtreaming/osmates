@@ -10,6 +10,7 @@ use crate::protocol::RpcError;
 #[derive(Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Info {
+    pub agent_version: &'static str,
     pub hostname: String,
     pub operating_system: String,
     pub kernel: String,
@@ -24,6 +25,7 @@ pub struct Address {
 
 pub fn read() -> Result<Info, RpcError> {
     Ok(Info {
+        agent_version: env!("CARGO_PKG_VERSION"),
         hostname: hostname()
             .map_err(|error| RpcError::system("cannot read the host name", &error))?,
         operating_system: operating_system(),
@@ -352,6 +354,7 @@ mod tests {
     #[test]
     fn describes_this_system() {
         let info = read().unwrap();
+        assert_eq!(info.agent_version, env!("CARGO_PKG_VERSION"));
         assert!(!info.hostname.is_empty());
         assert!(!info.kernel.is_empty());
         assert!(!info.operating_system.is_empty());

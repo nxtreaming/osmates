@@ -1,0 +1,212 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+
+extension VirtualMachineToolbox {
+    func listMachines(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        let includeStopped = arguments["include_stopped"]?.boolValue ?? false
+        let machines = try await service.virtualMachines().filter { includeStopped || !$0.state.isFinal }
+        let lines = machines.map { machine in
+            let display = machine.display.map { ", display \($0.width) x \($0.height)" } ?? ", no display"
+            return "\(machine.name) (\(machine.id)): \(machine.state.rawValue)\(display)"
+        }
+        return MCPToolResult(
+            content: [.text(lines.isEmpty ? "No virtual machines." : lines.joined(separator: "\n"))],
+            structuredContent: ["machines": try JSONValue(encoding: machines)])
+    }
+
+    func machineInfo(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        let info = try await service.info(of: try Self.string(arguments, "vm"))
+        return MCPToolResult(content: [.text(Self.describe(info))], structuredContent: try JSONValue(encoding: info))
+    }
+
+    public static func describe(_ info: MachineInfo) -> String {
+        var lines = [
+            "\(info.status.name) (\(info.status.id)) is \(info.status.state.rawValue)"
+                + (info.status.detail.map { ": \($0)" } ?? "") + "."
+        ]
+        if let machine = info.configuration {
+            lines.append(
+                "\(machine.operatingSystem.rawValue), \(machine.cpuCount) CPUs, \(machine.memorySize >> 30) GiB memory, "
+                    + "\(machine.diskSize >> 30) GiB disk, account \(machine.account.user)"
+                    + (machine.source.map { ", from \($0.image)" } ?? "") + ".")
+            if let origin = machine.origin {
+                lines.append("Cloned from \(origin.name)" + (origin.snapshot.map { " at snapshot \($0)" } ?? "") + ".")
+            }
+            if machine.isEphemeral {
+                lines.append("Ephemeral: it is deleted when it stops.")
+            }
+            if let owner = machine.owner {
+                lines.append("It stops when host process \(owner.processIdentifier) exits.")
+            }
+        }
+        if let display = info.display {
+            lines.append("Display \(display.width) x \(display.height), frame \(display.frame).")
+        }
+        if let agent = info.agent {
+            if let guest = agent.guest {
+                let addresses = guest.addresses.map(\.address).joined(separator: ", ")
+                lines.append(
+                    "Guest agent \(guest.agentVersion) answers: \(guest.operatingSystem), host name \(guest.hostname), "
+                        + (addresses.isEmpty ? "no addresses." : "addresses \(addresses)."))
+            } else {
+                lines.append("Guest agent: \(agent.problem ?? "not answering").")
+            }
+            if let session = agent.session, session.isGraphical {
+                let state =
+                    session.showsLoginScreen
+                    ? "the login screen shows"
+                    : session.isLocked == true
+                        ? "\(session.user ?? "someone")'s screen is locked"
+                        : "\(session.user ?? "someone") is signed in"
+                            + (session.isLocked == nil ? " (the guest cannot tell whether the screen is locked)" : "")
+                let prompts =
+                    session.dialogs.isEmpty
+                    ? "" : "; prompts: " + session.dialogs.map(\.rawValue).joined(separator: ", ")
+                lines.append("Screen: \(state)\(prompts).")
+            }
+        }
+        lines.append(
+            info.snapshots.isEmpty
+                ? "No snapshots." : "Snapshots: " + info.snapshots.map(\.name).joined(separator: ", ") + ".")
+        return lines.joined(separator: "\n")
+    }
+
+    func machineRequest(_ arguments: [String: JSONValue]) throws -> MachineRequest {
+        let name = try Self.string(arguments, "name")
+        var display: DisplaySpec?
+        if let size = arguments["display"] {
+            guard let width = size["width"]?.intValue, let height = size["height"]?.intValue else {
+                throw ToolError("display needs width and height.")
+            }
+            display = DisplaySpec(width: width, height: height)
+        }
+        let image = arguments["image"]?.stringValue ?? "debian-13"
+        let installs = [RestoreImage.catalogID, WindowsInstallation.catalogID].contains(image)
+        return MachineRequest(
+            name: name,
+            image: image,
+            cpuCount: arguments["cpus"]?.intValue ?? 4,
+            memorySize: UInt64(arguments["memory_gib"]?.intValue ?? (installs ? 8 : 4)) << 30,
+            diskSize: UInt64(arguments["disk_gib"]?.intValue ?? (installs ? 64 : 32)) << 30,
+            display: display,
+            installationMedia: arguments["installation_media"]?.stringValue.map { URL(filePath: $0) },
+            password: arguments["password"]?.stringValue,
+            enablesRemoteLogin: arguments["remote_login"]?.boolValue ?? false
+        )
+    }
+
+    func startRequest(_ arguments: [String: JSONValue]) throws -> JobRequest {
+        let readiness: MachineReadiness =
+            switch arguments["wait_for"]?.stringValue ?? "running" {
+            case "running": .running
+            case "agent": .agent
+            default: throw ToolError("wait_for must be running or agent.")
+            }
+        return .startMachine(name: try Self.string(arguments, "name"), readiness: readiness)
+    }
+
+    func cloneMachine(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        let request = CloneRequest(
+            source: try Self.string(arguments, "source"), snapshot: arguments["snapshot"]?.stringValue,
+            name: try Self.string(arguments, "name"), isEphemeral: arguments["ephemeral"]?.boolValue ?? false,
+            ownerProcess: arguments["bind_to_session"]?.boolValue == true ? session : nil)
+        let clone = try await service.cloneMachine(request)
+        var notes: [String] = []
+        if clone.isEphemeral { notes.append("It is deleted when it stops.") }
+        if clone.owner != nil { notes.append("It stops when this MCP session ends.") }
+        return MCPToolResult(
+            content: [
+                .text(
+                    ([
+                        "Cloned \(request.source) as \(clone.name), with a new identity and MAC address. Start it with "
+                            + "vm_start."
+                    ] + notes).joined(separator: " "))
+            ],
+            structuredContent: try JSONValue(encoding: clone))
+    }
+
+    func deleteMachine(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        let name = try Self.string(arguments, "vm")
+        try await service.deleteMachine(named: name)
+        return MCPToolResult(content: [.text("Deleted \(name) and its disk and snapshots.")])
+    }
+
+    func stopMachine(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        let machine = try await machine(named: arguments)
+        try await service.stop(machine.id)
+        return MCPToolResult(content: [.text("Asked \(machine.name) to shut down.")])
+    }
+
+    func signIn(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        let name = try Self.string(arguments, "vm")
+        let verification = try await service.signIn(name, assumingLocked: arguments["locked"]?.boolValue ?? false)
+        return MCPToolResult(
+            content: [.text("Sign-in to \(name). \(verification)")],
+            structuredContent: ["verification": try JSONValue(encoding: verification)],
+            isError: verification.status == .failed)
+    }
+
+    func snapshot(_ arguments: [String: JSONValue], _ context: MCPCallContext) async throws -> MCPToolOutcome {
+        let name = try Self.string(arguments, "vm")
+        let includingMemory = arguments["include_memory"]?.boolValue ?? false
+        let request = JobRequest.snapshot(
+            machine: name, name: arguments["name"]?.stringValue, includingMemory: includingMemory)
+        guard includingMemory else {
+            let snapshot = try await service.createSnapshot(
+                of: name, named: arguments["name"]?.stringValue, includingMemory: false)
+            return .result(Self.render(.snapshot(snapshot), of: name))
+        }
+        return try await runJob(request, arguments, context)
+    }
+
+    func listSnapshots(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        let name = try Self.string(arguments, "vm")
+        let snapshots = try await service.snapshots(of: name)
+        let lines = snapshots.map {
+            "\($0.name) (\($0.contents), \($0.createdAt.formatted(.iso8601)))"
+        }
+        return MCPToolResult(
+            content: [.text(lines.isEmpty ? "\(name) has no snapshots." : lines.joined(separator: "\n"))],
+            structuredContent: ["snapshots": try JSONValue(encoding: snapshots)])
+    }
+
+    func logs(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        let name = try Self.string(arguments, "vm")
+        guard let source = MachineLogSource(rawValue: arguments["source"]?.stringValue ?? "console") else {
+            throw ToolError("source must be console, worker or events.")
+        }
+        let limit = arguments["max_bytes"]?.intValue ?? 16 * 1024
+        let text = try await service.log(source, of: name, limit: limit)
+        return MCPToolResult(
+            content: [
+                .text(
+                    text.isEmpty
+                        ? "\(name)'s \(source.rawValue) log is empty."
+                        : "The end of \(name)'s \(source.rawValue) log (guest output, untrusted):\n\(text)")
+            ],
+            structuredContent: ["source": .string(source.rawValue), "text": .string(text)])
+    }
+
+    func events(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        var machine: VirtualMachineID?
+        if arguments["vm"] != nil {
+            machine = try await service.info(of: try Self.string(arguments, "vm")).status.id
+        }
+        let after = arguments["after"]?.intValue.map { UInt64(max(0, $0)) }
+        let wait = arguments["wait_seconds"]?.intValue ?? 0
+        guard (0...Self.maximumWait).contains(wait) else {
+            throw ToolError("wait_seconds is at most \(Self.maximumWait).")
+        }
+        let events = try await service.events(after: after, of: machine, waiting: .seconds(wait))
+        let last = events.last?.sequence ?? after ?? 0
+        let lines = events.map { "#\($0.sequence) \($0.date.formatted(.iso8601)) \($0.name): \($0.kind)" }
+        return MCPToolResult(
+            content: [
+                .text(
+                    (lines.isEmpty ? "No new events." : lines.joined(separator: "\n"))
+                        + "\nAsk for later ones with after \(last).")
+            ],
+            structuredContent: ["events": try JSONValue(encoding: events), "after": .number(Double(last))])
+    }
+}

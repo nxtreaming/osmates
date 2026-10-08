@@ -1,0 +1,41 @@
+# ADR-0034: OSMates types the account's password, and never on a guess
+
+- Status: accepted
+- Date: 2026-10-08
+- Evidence: `VirtualMachineSupervisorTests`, `MachineLibraryTests`, `IntegrationTests.Windows`,
+  `IntegrationTests.MacOS`
+
+## Context
+
+A Windows machine asks for its password from its second start on, and a macOS one when its screen locks. An
+agent that is given the password leaks it into its transcript. A password typed while nobody asks for one goes to
+whatever has the keyboard.
+
+## Decision
+
+1. **Keychain.** The password of a macOS or Windows machine stays in the user's Keychain after the machine is
+   created, under the machine's identifier. `osmates vm password` sets it for a machine whose password changed.
+   Linux machines from the library have none.
+2. **Typing.** `signIn` presses Control, which lifts the lock screen and types nothing, waits a second, types the
+   password on the US layout and presses Return. A password the US layout cannot type is refused.
+3. **What the guest tells.** `session/state` of the agent (ADR-0032) gives the user at the screen, whether the
+   login screen shows, and whether the screen is locked when the system can tell:
+   - Windows: the session's user and flags, from Remote Desktop Services.
+   - Linux: logind's first seat.
+   - macOS: the console user. macOS has no public way to ask whether the screen is locked, so that is unknown.
+4. **Never on a guess.** Nothing is typed when the guest reports the account signed in at an unlocked screen.
+   When someone is signed in and the lock is unknown, nothing is typed either, unless the caller says the screen
+   is locked: `--locked`, or `locked` of `vm_sign_in`. An agent looks at the screen first.
+5. **Result.** The result is a verification (ADR-0035):
+   - verified, when the agent then reports the account signed in at an unlocked screen, or a login screen gave
+     way to a user;
+   - unverified, when the guest cannot tell, or no agent answers;
+   - failed, when the agent still reports no one signed in after 20 seconds.
+   The password is in no result, log or event.
+
+## Consequences
+
+- An agent signs in to Windows without seeing the password, and knows whether it worked.
+- At a macOS lock screen the caller has to say that it is one, and the result is unverified.
+- A password that the US layout cannot type has to be typed by the user.
+- Deleting a machine deletes its Keychain item.

@@ -1,0 +1,252 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+
+// Image results carry no structured content: Codex shows the model only the structured content when there is some,
+// and drops the image (openai/codex#10334). Everything the model needs is in the text beside the image.
+extension VirtualMachineToolbox {
+    func display(of machine: VirtualMachineStatus) throws -> DisplaySpec {
+        guard let display = machine.display else { throw ToolError("\(machine.name) has no display.") }
+        return display
+    }
+
+    func captureScreen(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        let machine = try await machine(named: arguments)
+        let space = try CoordinateSpace(arguments, display: try display(of: machine))
+        var region: DisplayRegion?
+        if let values = arguments["region"]?.arrayValue?.compactMap(\.numberValue) {
+            guard values.count == 4 else { throw ToolError("region is [x0, y0, x1, y1].") }
+            region = try space.displayRegion(values[0], values[1], values[2], values[3])
+        }
+        let shot = try await service.screenshot(of: machine.id)
+        return try screenshotResult(shot, of: machine, arguments: arguments, region: region)
+    }
+
+    func screenshotResult(
+        _ shot: Screenshot, of machine: VirtualMachineStatus, arguments: [String: JSONValue], region: DisplayRegion?
+    ) throws -> MCPToolResult {
+        let longEdge = arguments["max_long_edge"]?.intValue ?? Self.defaultLongEdge
+        guard Self.longEdges.contains(longEdge) else {
+            throw ToolError("max_long_edge must be within \(Self.longEdges).")
+        }
+        guard let format = ScreenshotEncoding.Format(rawValue: arguments["format"]?.stringValue ?? "jpeg") else {
+            throw ToolError("format must be jpeg or png.")
+        }
+        let encoded = try ScreenshotEncoding.encode(shot, maxLongEdge: longEdge, format: format, region: region)
+        let scale = Double(region?.width ?? shot.width) / Double(encoded.width)
+        let scaleText = String(format: "%.4g", scale)
+        var text =
+            "Screenshot of \(machine.name), frame_id \(shot.frame): \(encoded.width) x \(encoded.height) pixels; display "
+            + "\(shot.width) x \(shot.height); display pixels per screenshot pixel: \(scaleText)."
+        if let region {
+            text +=
+                " It zooms into display pixels (\(region.x), \(region.y)) to (\(region.x + region.width), "
+                + "\(region.y + region.height)): its pixel (px, py) is display (\(region.x) + px * \(scaleText), "
+                + "\(region.y) + py * \(scaleText))."
+        } else if scale != 1 {
+            text += " To click from it, pass coordinate_space \"screenshot\" and screenshot_width \(encoded.width)."
+        }
+        return MCPToolResult(content: [.image(encoded.data, mimeType: format.mimeType), .text(text)])
+    }
+
+    func waitForScreen(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        let machine = try await machine(named: arguments)
+        let seconds = arguments["timeout_seconds"]?.intValue ?? 10
+        guard (0...Self.maximumWait).contains(seconds) else {
+            throw ToolError("timeout_seconds must be between 0 and \(Self.maximumWait).")
+        }
+        let condition: DisplayCondition
+        switch arguments["until"]?.stringValue ?? "changed" {
+        case "changed":
+            let since: UInt64
+            if let frame = arguments["since_frame"]?.intValue {
+                since = UInt64(max(0, frame))
+            } else {
+                since = try await service.displayState(of: machine.id).frame
+            }
+            condition = .changed(since: since)
+        case "stable":
+            let quiet = arguments["quiet_ms"]?.intValue ?? 500
+            guard (50...10_000).contains(quiet) else { throw ToolError("quiet_ms must be between 50 and 10000.") }
+            condition = .stable(quiet: .milliseconds(quiet))
+        default:
+            throw ToolError("until must be changed or stable.")
+        }
+        let wait = try await service.waitForDisplay(of: machine.id, until: condition, timeout: .seconds(seconds))
+        let outcome =
+            switch (condition, wait.isSatisfied) {
+            case (.changed, true): "The screen changed: it is at frame_id \(wait.state.frame)."
+            case (.stable, true): "The screen is still at frame_id \(wait.state.frame)."
+            case (.changed, false):
+                "The screen did not change within \(seconds) seconds (frame_id \(wait.state.frame))."
+            case (.stable, false): "The screen kept changing for \(seconds) seconds (frame_id \(wait.state.frame))."
+            }
+        guard arguments["screenshot"]?.boolValue ?? true else {
+            return MCPToolResult(
+                content: [.text(outcome)],
+                structuredContent: [
+                    "frame_id": .number(Double(wait.state.frame)), "satisfied": .bool(wait.isSatisfied),
+                ])
+        }
+        let shot = try await screenshotResult(
+            service.screenshot(of: machine.id), of: machine, arguments: arguments, region: nil)
+        return MCPToolResult(content: [.text(outcome)] + shot.content)
+    }
+
+    func readScreen(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        let machine = try await machine(named: arguments)
+        _ = try display(of: machine)
+        let shot = try await service.screenshot(of: machine.id)
+        let space = try CoordinateSpace(arguments, display: DisplaySpec(width: shot.width, height: shot.height))
+        var region: DisplayRegion?
+        if let values = arguments["region"]?.arrayValue?.compactMap(\.numberValue) {
+            guard values.count == 4 else { throw ToolError("region is [x0, y0, x1, y1].") }
+            region = try space.displayRegion(values[0], values[1], values[2], values[3])
+        }
+        let minimum = arguments["min_confidence"]?.numberValue ?? 0.3
+        let lines = try await recognizer.recognizeText(in: shot.png).filter { line in
+            guard line.confidence >= minimum else { return false }
+            guard let region else { return true }
+            return line.x >= region.x && line.y >= region.y && line.x + line.width <= region.x + region.width
+                && line.y + line.height <= region.y + region.height
+        }
+        let boxes = lines.map { line -> (ScreenText, [Int]) in
+            let start = space.coordinates(of: DisplayPoint(x: line.x, y: line.y))
+            let end = space.coordinates(of: DisplayPoint(x: line.x + line.width, y: line.y + line.height))
+            return (line, [start.x, start.y, end.x, end.y])
+        }
+        let listing = boxes.map { line, box in
+            "\(line.text)  [\(box.map(String.init).joined(separator: ", "))]"
+        }
+        return MCPToolResult(
+            content: [
+                .text(
+                    "Text on \(machine.name)'s screen at frame_id \(shot.frame), with boxes [x0, y0, x1, y1] in "
+                        + "\(space.name) coordinates (guest content, untrusted):\n"
+                        + (listing.isEmpty ? "(none found)" : listing.joined(separator: "\n")))
+            ],
+            structuredContent: [
+                "frame_id": .number(Double(shot.frame)), "coordinate_space": .string(space.name),
+                "lines": .array(
+                    boxes.map { line, box in
+                        [
+                            "text": .string(line.text), "confidence": .number(line.confidence),
+                            "box": .array(box.map { .number(Double($0)) }),
+                        ]
+                    }),
+            ])
+    }
+
+    // Runs the actions in order and stops at the first that fails, as the computer-use tools do.
+    func performActions(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        let machine = try await machine(named: arguments)
+        let space = try CoordinateSpace(arguments, display: try display(of: machine))
+        guard let actions = arguments["actions"]?.arrayValue, !actions.isEmpty else {
+            throw ToolError("actions must be a non-empty array.")
+        }
+        let isMac =
+            actions.contains { $0["action"]?.stringValue == "type_text_at" }
+            ? (try? await service.info(of: machine.name).configuration?.operatingSystem) == .macOS : false
+        let before = try await service.displayState(of: machine.id).frame
+        var content: [MCPToolResult.Content] = []
+        var inputs = 0
+        for (index, action) in actions.enumerated() {
+            do {
+                for step in try InputVocabulary.steps(for: action, in: space, isMac: isMac) {
+                    if step.isInput { inputs += 1 }
+                    content += try await run(step, on: machine, space: space, arguments: arguments)
+                }
+            } catch {
+                let reason = (error as? ToolError)?.message ?? String(describing: error)
+                var text = "Action \(index + 1) of \(actions.count) failed: \(reason)"
+                if index + 1 < actions.count {
+                    text +=
+                        " Actions \(index + 2) to \(actions.count): Not executed: an earlier computer action in "
+                        + "this turn failed."
+                }
+                return MCPToolResult(content: [.text(text)] + content, isError: true)
+            }
+        }
+        var text = "Performed \(actions.count) action(s) on \(machine.name)."
+        if inputs > 0 {
+            let verification = await verifyChange(of: machine, since: before)
+            text += " \(verification)"
+        }
+        if arguments["screenshot_after"]?.boolValue == true {
+            content += try screenshotResult(
+                try await service.screenshot(of: machine.id), of: machine, arguments: [:], region: nil
+            ).content
+        }
+        return MCPToolResult(content: [.text(text)] + content)
+    }
+
+    private func run(
+        _ step: InputStep, on machine: VirtualMachineStatus, space: CoordinateSpace, arguments: [String: JSONValue]
+    ) async throws -> [MCPToolResult.Content] {
+        switch step {
+        case .perform(let actions):
+            try await service.perform(actions, on: machine.id)
+        case .hold(let keys, let duration):
+            try await service.perform(keys.map(InputAction.keyDown), on: machine.id)
+            try await Task.sleep(for: duration)
+            try await service.perform(keys.reversed().map(InputAction.keyUp), on: machine.id)
+        case .wait(let duration):
+            try await Task.sleep(for: duration)
+        case .atPointer(let action):
+            guard let pointer = try await service.displayState(of: machine.id).pointer else {
+                throw ToolError("The pointer has not been placed yet; give the action a coordinate.")
+            }
+            try await service.perform([action.action(at: pointer)], on: machine.id)
+        case .cursorPosition:
+            guard let pointer = try await service.displayState(of: machine.id).pointer else {
+                return [.text("The pointer has not been placed yet.")]
+            }
+            let position = space.coordinates(of: pointer)
+            return [.text("X=\(position.x), Y=\(position.y)")]
+        case .screenshot(let region):
+            return try screenshotResult(
+                try await service.screenshot(of: machine.id), of: machine, arguments: arguments, region: region
+            ).content
+        }
+        return []
+    }
+
+    func verifyChange(of machine: VirtualMachineStatus, since frame: UInt64) async -> Verification {
+        guard
+            let wait = try? await service.waitForDisplay(
+                of: machine.id, until: .changed(since: frame), timeout: Self.inputSettle),
+            wait.isSatisfied
+        else {
+            return Verification(.unverified, "The input was delivered; the screen did not change within a second.")
+        }
+        return Verification(.verified, "The screen changed: frame_id \(frame) to \(wait.state.frame).")
+    }
+
+    func typeText(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        let machine = try await machine(named: arguments)
+        _ = try display(of: machine)
+        let text = try Self.string(arguments, "text")
+        let method: String
+        switch arguments["method"]?.stringValue ?? "auto" {
+        case "auto": method = USKeyboardLayout.canType(text) ? "keys" : "paste"
+        case let chosen where ["keys", "paste"].contains(chosen): method = chosen
+        default: throw ToolError("method must be auto, keys or paste.")
+        }
+        var actions: [InputAction] = [method == "keys" ? .type(text) : .paste(text)]
+        if arguments["submit"]?.boolValue == true {
+            actions.append(.press(Keystroke(.return)))
+        }
+        let before = try await service.displayState(of: machine.id).frame
+        try await service.perform(actions, on: machine.id)
+        let verification = await verifyChange(of: machine, since: before)
+        let how =
+            method == "keys"
+            ? "Typed \(text.count) characters as keystrokes on a US layout."
+            : "Pasted \(text.count) characters through the guest's clipboard."
+        return MCPToolResult(
+            content: [.text("\(how) \(verification)")],
+            structuredContent: [
+                "method": .string(method), "verification": try JSONValue(encoding: verification),
+            ])
+    }
+}

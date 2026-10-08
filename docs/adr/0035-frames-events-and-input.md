@@ -1,0 +1,64 @@
+# ADR-0035: Frames are counted, the guest is watched, and input says whether it showed
+
+- Status: accepted
+- Date: 2026-10-08
+- Evidence: `FrameChangeTests`, `MachineDisplayTests`, `USBInputTests`, `InputTests`,
+  `VirtualMachineRunnerTests`, `VirtualMachineSupervisorTests`, `IntegrationTests.DisplayControl`,
+  `IntegrationTests.AgentCore` (`describesMachinesAndTheirEvents`), `IntegrationTests.Windows`
+
+## Context
+
+After a click an agent took a screenshot and hoped the screen had caught up. It could not tell a click that did
+nothing from one whose effect came late, and it learned of a login screen or a system prompt only by looking.
+ADR-0011 gave machines a display, screenshots and input; this builds on it.
+
+## Decision
+
+1. **Frames.** A display has a frame count that rises with every change to what it shows.
+   - The engine counts the virtio GPU's presents and cursor moves, and changes to the ramfb's pixels, which it
+     compares in full at most every 10 ms.
+   - Virtualization.framework reports no frames. The worker streams its own window with ScreenCaptureKit, which
+     needs no permission for a process's own windows, at up to 30 frames a second in sRGB, and counts a frame
+     whose pixels differ from the one before. The stream starts with the first request and stops after a minute
+     without one.
+   `FrameChange` compares every byte, so no change is missed. A screenshot carries the frame it shows.
+2. **Waits.** `waitForDisplay` returns when the frame count has passed a given frame, or has stood still for a
+   given time, or after at most 300 seconds. `screen_wait` and `osmates vm wait` use it.
+3. **Verification.** An operation's result says `verified`, `unverified` or `failed`, with the evidence:
+   - input: the screen changed within a second, by the frame count;
+   - a program: the agent reported how it ended;
+   - a transfer: both ends have the same SHA-256 (ADR-0032);
+   - signing in: what the agent says of the session (ADR-0034).
+4. **Input.** An action is a key press, a key or a button down or up, typed text, pasted text, a move, a click
+   with held modifiers, a drag along a path, or a scroll by notches and parts of one. Keys and buttons that go
+   down stay down until they come up.
+   - Order: the keyboard and the pointer are two devices, and a guest may read the later one first. The engine
+     sends on one device once the guest has taken the other's reports, for at most 100 ms. The framework's
+     devices tell nothing, so the worker pauses 50 ms when input moves between them.
+   - The framework's pointing device has three buttons, and its keyboard no Print Screen, Scroll Lock, Pause or
+     F21 to F24: those are refused. The engine's tablet has five buttons.
+   - The worker runs one caller's actions at a time, so a click of one never lands between another's shift down
+     and shift up. A modifier a caller already holds stays held after a keystroke or a click that names it.
+5. **Paste.** `clipboard/set` of the agent puts text on the clipboard of the user at the screen: a helper in that
+   user's session in Windows, `pbcopy` in the user's session in macOS. The worker then presses the paste shortcut.
+   Linux guests have no clipboard for it yet and answer that it is not available.
+6. **Watching the guest.** The worker asks the agent every 2 seconds what the screen shows and turns changes into
+   events: the agent connecting, the agent silent for 10 seconds, a guest whose agent is silent and whose screen
+   is still for 30 seconds, the login screen, a user signing in, locking and unlocking, a system prompt showing
+   and closing. A system prompt is Windows' elevation prompt, by `consent.exe` in the session, and macOS's
+   authorization prompt, by `SecurityAgent`.
+7. **Events.** `osmatesd` numbers events as it learns of them, with the machines' state changes, and keeps the
+   last 2000. A reader asks for those after a number and may wait up to 30 seconds for one. `vm_events`,
+   `osmates vm events --follow` and a subscription to `osmates://{vm}/events` read them.
+8. **Logs.** `vm_logs` and `osmates vm logs` give the end of a machine's serial console, of what its worker
+   logged, read from the worker's own log store, or of its events.
+
+## Consequences
+
+- An agent waits for the screen instead of sleeping, and knows when input had no visible effect. On Windows a
+  click shows in a new frame well within 200 ms.
+- Counting frames on Virtualization.framework costs a capture stream while someone watches the display.
+- A shift-click costs 100 ms more on Virtualization.framework, for the two pauses.
+- macOS does not tell whether its screen is locked, and its privacy prompts come from a process that stays, so
+  neither becomes an event.
+- Events are lost when the daemon restarts; the machines' states are learned again (ADR-0010).

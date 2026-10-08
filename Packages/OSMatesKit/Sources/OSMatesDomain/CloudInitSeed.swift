@@ -119,6 +119,8 @@ public struct CloudInitSeed: Hashable, Sendable {
         var device: [(String, YAML)] = [
             ("match", .map([("macaddress", .string(macAddress.description))])),
             ("dhcp4", .bool(true)),
+            // A clone keeps the systemd machine ID that networkd derives its client ID from by default.
+            ("dhcp-identifier", .string("mac")),
         ]
         if !nameservers.isEmpty {
             device.append(("nameservers", .map([("addresses", .list(nameservers.map { .string($0.description) }))])))

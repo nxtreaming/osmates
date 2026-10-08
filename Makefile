@@ -12,7 +12,10 @@ AGENT         := osmates-agent
 # CI has no signing identity and passes CODE_SIGNING_ALLOWED=NO instead.
 XCODEBUILD_FLAGS ?= -allowProvisioningUpdates
 
-.PHONY: all build agent libtpms test integration format lint check clean
+# The MCP clients `make contract` drives; each calls its model, and needs its command-line tool signed in.
+CLIENTS       ?= claude,codex,gemini,cursor
+
+.PHONY: all build agent libtpms test integration contract format lint check clean
 
 all: build
 
@@ -38,6 +41,11 @@ test: $(LIBTPMS)
 integration: build $(TEST_GUEST)/Image
 	OSMATES_APP="$(abspath $(APP))" OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
 		swift test --package-path $(PACKAGE) --filter OSMatesIntegrationTests
+
+contract: build $(TEST_GUEST)/Image
+	OSMATES_CONTRACT_CLIENTS="$(CLIENTS)" OSMATES_APP="$(abspath $(APP))" \
+		OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
+		swift test --package-path $(PACKAGE) --filter "IntegrationTests/ClientContract"
 
 $(TEST_GUEST)/Image: scripts/make-test-guest.sh scripts/test-guest/init
 	scripts/make-test-guest.sh

@@ -1,0 +1,138 @@
+import CryptoKit
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+
+extension VirtualMachineToolbox {
+    static let defaultCommandTimeout = 600
+
+    func process(_ arguments: [String: JSONValue], background: Bool) throws -> GuestProcessRequest {
+        guard let argv = arguments["argv"]?.arrayValue?.compactMap(\.stringValue), !argv.isEmpty else {
+            throw ToolError("argv must be a non-empty array of strings.")
+        }
+        let seconds = arguments["timeout_seconds"]?.intValue
+        guard seconds.map({ (1...3600).contains($0) }) ?? true else {
+            throw ToolError("timeout_seconds must be between 1 and 3600.")
+        }
+        let timeout = seconds ?? (background ? nil : Self.defaultCommandTimeout)
+        return GuestProcessRequest(
+            argv, environment: try Self.environment(arguments), workingDirectory: arguments["cwd"]?.stringValue,
+            user: arguments["user"]?.stringValue, takesInput: arguments["stdin"] != nil,
+            timeout: timeout.map { .seconds($0) })
+    }
+
+    func execute(_ arguments: [String: JSONValue], _ context: MCPCallContext) async throws -> MCPToolOutcome {
+        let machine = try await machine(named: arguments)
+        let background = arguments["background"]?.boolValue ?? false
+        let request = JobRequest.execute(
+            machine: machine.name, process: try process(arguments, background: background),
+            input: arguments["stdin"]?.stringValue.map { Data($0.utf8) })
+        guard background else { return try await runJob(request, arguments, context) }
+        let status = try await jobs.startJob(request)
+        return .result(
+            MCPToolResult(
+                content: [
+                    .text(
+                        "Started \(status.summary) in the background as job \(status.id). Read its output with "
+                            + "job_output {\"job\": \"\(status.id)\"}, check it with job_status and stop it with "
+                            + "job_cancel.")
+                ],
+                structuredContent: ["job": .string(status.id.description), "state": .string(status.state.rawValue)]))
+    }
+
+    func readFile(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        let machine = try await machine(named: arguments)
+        let path = try Self.string(arguments, "path")
+        let limit = arguments["max_bytes"]?.intValue ?? Self.defaultFileLimit
+        guard (1...Self.maximumFileLimit).contains(limit) else {
+            throw ToolError("max_bytes must be between 1 and \(Self.maximumFileLimit); use vm_pull for larger files.")
+        }
+        var contents = Data()
+        let complete = try await service.readFile(path, in: machine.id, limit: UInt64(limit)) { contents.append($0) }
+        let note = complete ? "" : " It continues beyond max_bytes; vm_pull copies all of it."
+        if let text = String(data: contents, encoding: .utf8) {
+            return MCPToolResult(
+                content: [.text("\(path) (\(contents.count) bytes, guest content).\(note)\n" + text)],
+                structuredContent: [
+                    "path": .string(path), "encoding": "utf-8", "content": .string(text), "complete": .bool(complete),
+                ])
+        }
+        return MCPToolResult(
+            content: [
+                .text(
+                    "\(path) is not UTF-8 text; \(contents.count) bytes in base64.\(note)\n"
+                        + contents.base64EncodedString())
+            ],
+            structuredContent: [
+                "path": .string(path), "encoding": "base64", "content": .string(contents.base64EncodedString()),
+                "complete": .bool(complete),
+            ])
+    }
+
+    func writeFile(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        let machine = try await machine(named: arguments)
+        let path = try Self.string(arguments, "path")
+        guard let content = arguments["content"]?.stringValue else { throw ToolError("content is required.") }
+        let data: Data
+        switch arguments["encoding"]?.stringValue ?? "utf-8" {
+        case "utf-8": data = Data(content.utf8)
+        case "base64":
+            guard let decoded = Data(base64Encoded: content) else { throw ToolError("content is not base64.") }
+            data = decoded
+        default: throw ToolError("encoding must be utf-8 or base64.")
+        }
+        guard data.count <= Self.maximumFileLimit else {
+            throw ToolError("content can be at most \(Self.maximumFileLimit) bytes; use vm_push for larger files.")
+        }
+        var mode: UInt16?
+        if let text = arguments["mode"]?.stringValue {
+            guard let value = UInt16(text, radix: 8), value <= 0o7777 else {
+                throw ToolError("mode must be octal permissions, such as 0644.")
+            }
+            mode = value
+        }
+        var remaining: Data? = data
+        try await service.writeFile(path, mode: mode, owner: arguments["owner"]?.stringValue, in: machine.id) {
+            defer { remaining = nil }
+            return remaining
+        }
+        let digest = try await service.fileDigest(path, in: machine.id)
+        let written = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let verification =
+            digest.sha256 == written
+            ? Verification(.verified, "The guest agent reads back \(digest.size) bytes with the same SHA-256.")
+            : Verification(.failed, "The guest agent reads back \(digest.size) bytes with another SHA-256.")
+        return MCPToolResult(
+            content: [.text("Wrote \(data.count) bytes to \(path) in \(machine.name). \(verification)")],
+            structuredContent: [
+                "path": .string(path), "bytes": .number(Double(data.count)),
+                "verification": try JSONValue(encoding: verification),
+            ],
+            isError: verification.status == .failed)
+    }
+
+    func transfer(_ tool: String, _ arguments: [String: JSONValue]) throws -> JobRequest {
+        let paths = FileCopy(
+            host: try Self.string(arguments, "host_path"), guest: try Self.string(arguments, "guest_path"))
+        guard paths.host.hasPrefix("/") else { throw ToolError("host_path must be an absolute path on this Mac.") }
+        return .transfer(
+            FileTransfer(
+                machine: try Self.string(arguments, "vm"), direction: tool == "vm_push" ? .push : .pull, paths: paths,
+                owner: arguments["owner"]?.stringValue))
+    }
+
+    func runRequest(_ arguments: [String: JSONValue]) throws -> RunRequest {
+        func copies(_ key: String) throws -> [FileCopy] {
+            try (arguments[key]?.arrayValue ?? []).map { copy in
+                guard let host = copy["host_path"]?.stringValue, host.hasPrefix("/"),
+                    let guest = copy["guest_path"]?.stringValue
+                else { throw ToolError("\(key) entries need an absolute host_path and a guest_path.") }
+                return FileCopy(host: host, guest: guest)
+            }
+        }
+        return RunRequest(
+            source: try Self.string(arguments, "source"), snapshot: arguments["snapshot"]?.stringValue,
+            process: try process(arguments, background: false), copiesIn: try copies("copy_in"),
+            copiesOut: try copies("copy_out"))
+    }
+}

@@ -2,14 +2,15 @@ import ArgumentParser
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesVision
 
-/// The machine a control command acts on.
+// The machine a control command acts on.
 struct MachineArgument: ParsableArguments {
     @Argument(help: "The machine's identifier or name.")
     var machine: String
 }
 
-/// A point on the display, in guest pixels from the top-left corner.
+// A point on the display, in guest pixels from the top-left corner.
 struct PointArguments: ParsableArguments {
     @Argument(help: "Horizontal position in guest pixels from the left edge.")
     var x: Int
@@ -22,15 +23,31 @@ struct PointArguments: ParsableArguments {
     }
 }
 
-/// Reads a `--button` option.
+// Modifier keys held during a click, drag or scroll.
+struct ModifierOptions: ParsableArguments {
+    @Option(help: "Keys to hold, joined by +, such as shift or ctrl+alt.")
+    var holding: String?
+
+    func modifiers() throws -> Set<KeyModifier> {
+        guard let holding else { return [] }
+        return Set(
+            try holding.split(separator: "+").map { name in
+                guard let modifier = Key(name: String(name))?.modifier else {
+                    throw ValidationError("\"\(name)\" is not a modifier; use shift, ctrl, alt or cmd.")
+                }
+                return modifier
+            })
+    }
+}
+
 func mouseButton(_ text: String) throws -> MouseButton {
     guard let button = MouseButton(rawValue: text.lowercased()) else {
-        throw ValidationError("\"\(text)\" is not a button; use left, right or middle.")
+        throw ValidationError("\"\(text)\" is not a button; use left, right, middle, back or forward.")
     }
     return button
 }
 
-/// Performs `actions` on the machine named by `machine`.
+// Performs `actions` on the machine named by `machine`.
 func perform(_ actions: [InputAction], on machine: MachineArgument) async throws {
     let service = makeService()
     try await service.perform(actions, on: try await runningMachine(machine.machine, in: service).id)
@@ -51,39 +68,124 @@ extension VirtualMachineCommand {
             let screenshot = try await service.screenshot(of: machine.id)
             let url = URL(filePath: output ?? "\(machine.name).png")
             try screenshot.png.write(to: url)
-            print("Saved \(screenshot.width) x \(screenshot.height) screenshot of \(machine.name) to \(url.path).")
+            print(
+                "Saved \(screenshot.width) x \(screenshot.height) screenshot of \(machine.name), frame "
+                    + "\(screenshot.frame), to \(url.path).")
+        }
+    }
+
+    struct Text: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Print the text on a machine's screen, each line with its box in display pixels.")
+
+        @OptionGroup var target: MachineArgument
+
+        @OptionGroup var output: OutputOptions
+
+        func run() async throws {
+            let service = makeService()
+            let machine = try await runningMachine(target.machine, in: service)
+            let lines = try await VisionTextRecognizer().recognizeText(in: service.screenshot(of: machine.id).png)
+            if output.json {
+                try output.printJSON(lines)
+                return
+            }
+            for line in lines {
+                print("\(line.x),\(line.y) \(line.width)x\(line.height)  \(line.text)")
+            }
+        }
+    }
+
+    struct Wait: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Wait until a machine's screen changes, or until it is still.",
+            discussion: "Prints the frame it ended at, and fails when the time ran out first.")
+
+        enum Until: String, ExpressibleByArgument, CaseIterable {
+            case changed, stable
+        }
+
+        @OptionGroup var target: MachineArgument
+
+        @Option(help: "changed or stable.")
+        var until = Until.changed
+
+        @Option(help: "For changed: a frame number; by default the frame when the command starts.")
+        var since: UInt64?
+
+        @Option(help: "For stable: milliseconds without a new frame.")
+        var quiet = 500
+
+        @Option(help: "Seconds to wait at most.")
+        var timeout = 30
+
+        func run() async throws {
+            let service = makeService()
+            let machine = try await runningMachine(target.machine, in: service)
+            let condition: DisplayCondition
+            switch until {
+            case .changed:
+                if let since {
+                    condition = .changed(since: since)
+                } else {
+                    condition = .changed(since: try await service.displayState(of: machine.id).frame)
+                }
+            case .stable:
+                condition = .stable(quiet: .milliseconds(quiet))
+            }
+            let wait = try await service.waitForDisplay(of: machine.id, until: condition, timeout: .seconds(timeout))
+            print("Frame \(wait.state.frame).")
+            if !wait.isSatisfied { throw ExitCode.failure }
         }
     }
 
     struct TypeText: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            commandName: "type", abstract: "Type text on the machine's keyboard, with a US layout.")
+            commandName: "type",
+            abstract: "Type text on the machine's keyboard, or paste it through the guest's clipboard.",
+            discussion: """
+                keys types on a US layout. paste puts the text on the clipboard of the user signed in at the guest's \
+                screen and presses the paste shortcut, which works with any layout and characters. auto, the \
+                default, types what a US layout can and pastes the rest.
+                """)
+
+        enum Method: String, ExpressibleByArgument, CaseIterable {
+            case auto, keys, paste
+        }
 
         @OptionGroup var target: MachineArgument
 
         @Argument(help: "The text to type. \\n types Return.")
         var text: String
 
+        @Option(help: "auto, keys or paste.")
+        var method = Method.auto
+
         func run() async throws {
-            try await perform([.type(text.replacingOccurrences(of: "\\n", with: "\n"))], on: target)
+            let text = text.replacingOccurrences(of: "\\n", with: "\n")
+            let pastes = method == .paste || (method == .auto && !USKeyboardLayout.canType(text))
+            try await perform([pastes ? .paste(text) : .type(text)], on: target)
         }
     }
 
     struct Key: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Press keys, such as return, shift+a, ctrl+c or cmd+space.")
+            abstract: "Press keys, such as return, shift+a, ctrl+c, cmd+space or CTRL+ENTER.")
 
         @OptionGroup var target: MachineArgument
 
         @Argument(help: "Keys to press in order, each a key with optional modifiers joined by +.")
         var keys: [String]
 
+        @Option(help: "Times to press them.")
+        var repeating = 1
+
         func run() async throws {
             let keystrokes = try keys.map { text in
                 guard let keystroke = Keystroke(text) else { throw ValidationError("\"\(text)\" is not a key.") }
                 return InputAction.press(keystroke)
             }
-            try await perform(keystrokes, on: target)
+            try await perform(Array(repeating: keystrokes, count: max(1, repeating)).flatMap { $0 }, on: target)
         }
     }
 
@@ -103,37 +205,44 @@ extension VirtualMachineCommand {
 
         @OptionGroup var target: MachineArgument
         @OptionGroup var position: PointArguments
+        @OptionGroup var modifiers: ModifierOptions
 
-        @Option(help: "left, right or middle.", transform: mouseButton)
+        @Option(help: "left, right, middle, back or forward.", transform: mouseButton)
         var button = MouseButton.left
 
         @Option(help: "Clicks in a row: 2 for a double click.")
         var count = 1
 
         func run() async throws {
-            try await perform([.click(at: position.point, button: button, count: count)], on: target)
+            try await perform(
+                [.click(at: position.point, button: button, count: count, modifiers: try modifiers.modifiers())],
+                on: target)
         }
     }
 
     struct Drag: AsyncParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "Drag from one point to another.")
+        static let configuration = CommandConfiguration(abstract: "Drag through points.")
 
         @OptionGroup var target: MachineArgument
+        @OptionGroup var modifiers: ModifierOptions
 
-        @Argument(help: "Start and end points: x1 y1 x2 y2, in guest pixels.")
+        @Argument(help: "Points to drag through: x1 y1 x2 y2 and so on, in guest pixels.")
         var coordinates: [Int]
 
-        @Option(help: "left, right or middle.", transform: mouseButton)
+        @Option(help: "left, right, middle, back or forward.", transform: mouseButton)
         var button = MouseButton.left
 
         func validate() throws {
-            guard coordinates.count == 4 else { throw ValidationError("Give four coordinates: x1 y1 x2 y2.") }
+            guard coordinates.count >= 4, coordinates.count.isMultiple(of: 2) else {
+                throw ValidationError("Give at least two points: x1 y1 x2 y2.")
+            }
         }
 
         func run() async throws {
-            let start = DisplayPoint(x: coordinates[0], y: coordinates[1])
-            let end = DisplayPoint(x: coordinates[2], y: coordinates[3])
-            try await perform([.drag(from: start, to: end, button: button)], on: target)
+            let path = stride(from: 0, to: coordinates.count, by: 2).map {
+                DisplayPoint(x: coordinates[$0], y: coordinates[$0 + 1])
+            }
+            try await perform([.drag(path: path, button: button, modifiers: try modifiers.modifiers())], on: target)
         }
     }
 
@@ -142,16 +251,19 @@ extension VirtualMachineCommand {
 
         @OptionGroup var target: MachineArgument
         @OptionGroup var position: PointArguments
+        @OptionGroup var modifiers: ModifierOptions
 
         @Option(name: .customLong("dy"), parsing: .unconditional, help: "Notches to scroll down; negative scrolls up.")
-        var deltaY = 0
+        var deltaY = 0.0
 
         @Option(
             name: .customLong("dx"), parsing: .unconditional, help: "Notches to scroll right; negative scrolls left.")
-        var deltaX = 0
+        var deltaX = 0.0
 
         func run() async throws {
-            try await perform([.scroll(at: position.point, deltaX: deltaX, deltaY: deltaY)], on: target)
+            try await perform(
+                [.scroll(at: position.point, deltaX: deltaX, deltaY: deltaY, modifiers: try modifiers.modifiers())],
+                on: target)
         }
     }
 }

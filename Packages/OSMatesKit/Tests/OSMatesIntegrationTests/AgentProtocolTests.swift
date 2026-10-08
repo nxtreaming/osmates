@@ -83,7 +83,9 @@ extension IntegrationTests {
             #expect((discover["supportedVersions"] as? [String])?.contains("2025-06-18") == true)
             let tools = try #require(responses[2]?["result"] as? [String: Any])
             #expect(tools["resultType"] as? String == "complete")
-            #expect((tools["tools"] as? [[String: Any]])?.count == 12)
+            let names = Set(((tools["tools"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String })
+            #expect(
+                names.isSuperset(of: ["vm_exec", "job_status", "screen_text", "screen_wait", "type_text", "vm_run"]))
 
             let capture = try #require(responses[3]?["result"] as? [String: Any])
             let content = try #require(capture["content"] as? [[String: Any]])
@@ -92,10 +94,15 @@ extension IntegrationTests {
             #expect(image.width == 512 && image.height == 384)
             let square = try #require(try TestPattern.yellowSquare(in: image))
             #expect(abs(square.minX - 100) <= 1 && abs(square.minY - 50) <= 1, "Square at \(square)")
-            #expect((capture["structuredContent"] as? [String: Any])?["scale"] as? Double == 2)
+            // Codex drops images that come with structured content, so the scale is in the text.
+            #expect(capture["structuredContent"] == nil)
+            let caption = content.compactMap { $0["text"] as? String }.joined()
+            #expect(caption.contains("display pixels per screenshot pixel: 2") && caption.contains("frame_id"))
 
             let input = try #require(responses[4]?["result"] as? [String: Any])
             #expect(input["isError"] == nil)
+            let report = ((input["content"] as? [[String: Any]]) ?? []).compactMap { $0["text"] as? String }.joined()
+            #expect(report.contains("Verified: The screen changed"), "\(report)")
             try await Task.sleep(for: .seconds(2))
             let pressed = environment.console(of: spec).dropFirst(consoleBefore).split(separator: "\n")
                 .filter { $0.contains("EV_KEY") && $0.hasSuffix("value 1") }

@@ -2,18 +2,21 @@ import ArgumentParser
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesMCP
+import OSMatesXPC
 
 struct VirtualMachineCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "vm",
         abstract: """
-            Create, start, list, stop and delete virtual machines, see and control them, and run programs and copy \
-            files in their guests.
+            Create, clone, start, list, stop and delete virtual machines, see and control them, and run programs and \
+            copy files in their guests.
             """,
         subcommands: [
-            Create.self, Start.self, List.self, Stop.self, Delete.self, Images.self,
-            Screenshot.self, TypeText.self, Key.self, Move.self, Click.self, Drag.self, Scroll.self,
-            Exec.self, Copy.self, Info.self,
+            Create.self, Clone.self, Start.self, List.self, Info.self, Stop.self, Delete.self, Images.self,
+            SignIn.self, Password.self, Logs.self, Events.self,
+            Screenshot.self, Text.self, Wait.self, TypeText.self, Key.self, Move.self, Click.self, Drag.self,
+            Scroll.self, Exec.self, Copy.self,
         ]
     )
 
@@ -34,37 +37,29 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         @Option(help: "What to wait for: none, running or agent.")
         var wait = Readiness.running
 
-        @Option(help: "Seconds to wait for the machine to leave the starting state.")
-        var timeout = 30
-
         func run() async throws {
             let service = makeService()
-            let started: VirtualMachineStatus
             if machine.hasSuffix(".json") {
                 let spec = try JSONDecoder().decode(
                     VirtualMachineSpec.self, from: Data(contentsOf: URL(filePath: machine)))
-                started = try await service.start(spec)
-            } else {
-                started = try await service.startMachine(named: machine)
+                let started = try await service.start(spec)
+                printNow("Starting \(started.name) (\(started.id)).")
+                return
             }
-            print("Starting \(started.name) (\(started.id)).")
-            guard wait != .none else { return }
-
-            let deadline = ContinuousClock.now + .seconds(timeout)
-            while ContinuousClock.now < deadline {
-                let status = try await service.virtualMachines().first { $0.id == started.id }
-                if let status, status.state != .starting {
-                    print("\(status.name) is \(status.state.rawValue)\(status.detail.map { ": \($0)" } ?? "").")
-                    if status.state != .running { throw ExitCode.failure }
-                    if wait == .agent {
-                        let info = try await service.readyGuest(started.id)
-                        print("Its agent answers: \(info.operatingSystem), \(addresses(of: info)).")
-                    }
-                    return
-                }
-                try await Task.sleep(for: .milliseconds(250))
+            guard wait != .none else {
+                let started = try await service.startMachine(named: machine)
+                printNow("Starting \(started.name) (\(started.id)).")
+                return
             }
-            throw ValidationError("\(started.name) did not leave the starting state within \(timeout) seconds.")
+            let job = try await service.startJob(
+                .startMachine(name: machine, readiness: wait == .agent ? .agent : .running))
+            guard case .started(let status, let guest) = try result(of: try await follow(job, in: service)) else {
+                return
+            }
+            printNow("\(status.name) is \(status.state.rawValue)\(status.detail.map { ": \($0)" } ?? "").")
+            if let guest {
+                printNow("Its agent answers: \(guest.operatingSystem), \(addresses(of: guest)).")
+            }
         }
     }
 
@@ -86,6 +81,25 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         }
     }
 
+    struct Info: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Describe a machine: its state, system, guest agent, addresses, screen and snapshots.")
+
+        @Argument(help: "The machine's name or identifier.")
+        var machine: String
+
+        @OptionGroup var output: OutputOptions
+
+        func run() async throws {
+            let info = try await makeService().info(of: machine)
+            if output.json {
+                try output.printJSON(info)
+                return
+            }
+            print(VirtualMachineToolbox.describe(info))
+        }
+    }
+
     struct Stop: AsyncParsableCommand {
         static let configuration = CommandConfiguration(abstract: "Shut a virtual machine down.")
 
@@ -97,6 +111,100 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             let match = try await runningMachine(machine, in: service)
             try await service.stop(match.id)
             print("Asked \(match.name) to shut down.")
+        }
+    }
+
+    struct SignIn: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "sign-in",
+            abstract: "Type the account's password at a macOS or Windows machine's login or lock screen.",
+            discussion: """
+                The password comes from the Keychain, where `vm create` or `vm password` put it. Nothing is typed \
+                when the account is already signed in. macOS does not tell whether its screen is locked: pass \
+                --locked when it shows the lock screen.
+                """)
+
+        @Argument(help: "The machine's name or identifier.")
+        var machine: String
+
+        @Flag(help: "The screen shows the lock screen, for a guest that cannot tell.")
+        var locked = false
+
+        func run() async throws {
+            let verification = try await makeService().signIn(machine, assumingLocked: locked)
+            print(verification)
+            if verification.status == .failed { throw ExitCode.failure }
+        }
+    }
+
+    struct Password: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Keep a new password for a macOS or Windows machine's account, read from standard input.",
+            discussion: "Change the password in the guest as well; this only tells OSMates, for `vm sign-in`.")
+
+        @Argument(help: "The machine's name or identifier.")
+        var machine: String
+
+        func run() async throws {
+            guard let password = readLine(strippingNewline: true), !password.isEmpty else {
+                throw ValidationError("Write the password to standard input.")
+            }
+            try await makeService().setPassword(password, of: machine)
+            print("Kept the new password for \(machine) in the Keychain.")
+        }
+    }
+
+    struct Logs: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Print the end of a machine's console, worker or event log.")
+
+        @Argument(help: "The machine's name or identifier.")
+        var machine: String
+
+        @Option(help: "console, worker or events.")
+        var source = "console"
+
+        @Option(help: "How much of the end to print, in bytes.")
+        var bytes = 64 * 1024
+
+        func run() async throws {
+            guard let source = MachineLogSource(rawValue: source) else {
+                throw ValidationError("The source is console, worker or events.")
+            }
+            print(try await makeService().log(source, of: machine, limit: bytes))
+        }
+    }
+
+    struct Events: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Print machines' events: state changes, the guest agent, the login screen, prompts.")
+
+        @Argument(help: "Only this machine's events.")
+        var machine: String?
+
+        @Flag(help: "Keep printing new events until interrupted.")
+        var follow = false
+
+        @OptionGroup var output: OutputOptions
+
+        func run() async throws {
+            let service = makeService()
+            var id: VirtualMachineID?
+            if let machine {
+                id = try await service.info(of: machine).status.id
+            }
+            var after: UInt64?
+            repeat {
+                let events = try await service.events(after: after, of: id, waiting: follow ? .seconds(30) : .zero)
+                for event in events {
+                    if output.json {
+                        try output.printJSON(event)
+                    } else {
+                        printNow("#\(event.sequence)  \(event.date.formatted(.iso8601))  \(event.name)  \(event.kind)")
+                    }
+                }
+                after = events.last?.sequence ?? after
+            } while follow
         }
     }
 }

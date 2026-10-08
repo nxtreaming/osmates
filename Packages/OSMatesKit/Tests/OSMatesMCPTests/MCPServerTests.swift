@@ -19,13 +19,17 @@ actor Client {
     }
 
     func response(to id: Int) async throws -> JSONValue {
-        for _ in 0..<500 {
-            if let response = sent.first(where: { $0["id"] == .number(Double(id)) }) {
+        for _ in 0..<1000 {
+            if let response = sent.first(where: { $0["id"] == .number(Double(id)) && $0["method"] == nil }) {
                 return response
             }
             try await Task.sleep(for: .milliseconds(5))
         }
         throw TimedOut()
+    }
+
+    func notifications(_ method: String) -> [JSONValue] {
+        sent.filter { $0["method"]?.stringValue == method }
     }
 
     struct TimedOut: Error {}
@@ -34,12 +38,22 @@ actor Client {
 struct Harness {
     let client = Client()
     let server: MCPServer
+    let supervisor: VirtualMachineSupervisor
+    let jobs: JobQueue
 
-    init(service: any VirtualMachineService) {
+    init(
+        control: FakeMachineControl = FakeMachineControl(), recognizer: FakeTextRecognizer = FakeTextRecognizer(),
+        profile: ToolProfile = .full, store: FakeMachineStore = FakeMachineStore()
+    ) {
         let client = client
+        supervisor = VirtualMachineSupervisor(
+            networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(), library: .fake(store: store),
+            processes: FakeProcessMonitor(running: [99]), processIdentifier: 1, version: "1")
+        jobs = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem())
         server = MCPServer(
-            toolbox: VirtualMachineToolbox(service: service), name: "osmates", version: "1.0",
-            instructions: "Test server.", send: { await client.send($0) })
+            toolbox: VirtualMachineToolbox(
+                service: supervisor, jobs: jobs, recognizer: recognizer, profile: profile, session: 99),
+            name: "osmates", version: "1.0", instructions: "Test server.", send: { await client.send($0) })
     }
 
     func request(_ id: Int, _ method: String, _ params: JSONValue? = nil) async throws -> JSONValue {
@@ -52,35 +66,52 @@ struct Harness {
         return try await client.response(to: id)
     }
 
+    func notify(_ method: String, _ params: JSONValue) async throws {
+        await server.receive(
+            try JSONEncoder().encode(["jsonrpc": "2.0", "method": .string(method), "params": params] as JSONValue))
+    }
+
     static let modernMeta: JSONValue = [
         "io.modelcontextprotocol/protocolVersion": "2026-07-28",
         "io.modelcontextprotocol/clientCapabilities": [:],
     ]
 
-    func modern(_ id: Int, _ method: String, _ params: [String: JSONValue] = [:]) async throws -> JSONValue {
+    static let tasksMeta: JSONValue = [
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": ["extensions": ["io.modelcontextprotocol/tasks": [:]]],
+    ]
+
+    func modern(_ id: Int, _ method: String, _ params: [String: JSONValue] = [:], meta: JSONValue = modernMeta)
+        async throws -> JSONValue
+    {
         var params = params
-        params["_meta"] = Self.modernMeta
+        params["_meta"] = meta
         return try await request(id, method, .object(params))
     }
 
     func callTool(_ name: String, _ arguments: JSONValue) async throws -> JSONValue {
-        let response = try await modern(9, "tools/call", ["name": .string(name), "arguments": arguments])
+        let response = try await modern(
+            Int.random(in: 1000...1_000_000_000), "tools/call", ["name": .string(name), "arguments": arguments])
         return try #require(response["result"])
+    }
+
+    func initializeLegacy(_ version: String = "2025-11-25") async throws {
+        _ = try await request(
+            1, "initialize", ["protocolVersion": .string(version), "capabilities": [:], "clientInfo": ["name": "test"]])
     }
 }
 
 @Suite struct MCPProtocolTests {
-    let harness = Harness(
-        service: VirtualMachineSupervisor(
-            networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(), library: .fake(), processIdentifier: 1,
-            version: "1"))
+    let harness = Harness()
 
-    @Test func discoverListsBothEras() async throws {
+    @Test func discoverListsBothErasAndTheTasksExtension() async throws {
         let result = try #require(try await harness.modern(1, "server/discover")["result"])
 
         #expect(result["supportedVersions"]?.arrayValue?.first == "2026-07-28")
         #expect(result["supportedVersions"]?.arrayValue?.contains("2025-06-18") == true)
         #expect(result["capabilities"]?["tools"] != nil)
+        #expect(result["capabilities"]?["resources"]?["subscribe"] == true)
+        #expect(result["capabilities"]?["extensions"]?["io.modelcontextprotocol/tasks"] != nil)
         #expect(result["ttlMs"] == 0)
         #expect(result["resultType"] == "complete")
         #expect(result["_meta"]?["io.modelcontextprotocol/serverInfo"]?["name"] == "osmates")
@@ -91,6 +122,7 @@ struct Harness {
         let call = try await harness.modern(2, "tools/call", ["name": "vm_list", "arguments": [:]])
 
         #expect(tools["result"]?["resultType"] == "complete")
+        #expect(tools["result"]?["cacheScope"] == "public")
         #expect(call["result"]?["resultType"] == "complete")
     }
 
@@ -128,9 +160,11 @@ struct Harness {
             ["protocolVersion": "2025-06-18", "capabilities": [:], "clientInfo": ["name": "codex", "version": "1"]])
         #expect(initialize["result"]?["protocolVersion"] == "2025-06-18")
         #expect(initialize["result"]?["serverInfo"]?["name"] == "osmates")
+        #expect(initialize["result"]?["capabilities"]?["tasks"] == nil, "tasks came with 2025-11-25")
 
         let tools = try await harness.request(2, "tools/list")
-        #expect(tools["result"]?["tools"]?.arrayValue?.count == 12)
+        #expect(tools["result"]?["tools"]?.arrayValue?.count == VirtualMachineToolbox.allTools.count)
+        #expect(tools["result"]?["tools"]?.arrayValue?.allSatisfy { $0["execution"] == nil } == true)
         #expect(tools["result"]?["ttlMs"] == nil)
         #expect(tools["result"]?["resultType"] == nil)
         #expect(try await harness.request(3, "ping")["result"] == [:])
@@ -143,16 +177,6 @@ struct Harness {
         #expect(initialize["result"]?["protocolVersion"] == "2025-11-25")
     }
 
-    @Test func marksReadOnlyTools() async throws {
-        let tools = try #require(try await harness.modern(1, "tools/list")["result"]?["tools"]?.arrayValue)
-        let readOnly = tools.filter { $0["annotations"]?["readOnlyHint"] == true }.compactMap {
-            $0["name"]?.stringValue
-        }
-
-        #expect(Set(readOnly) == ["vm_list", "screen_capture", "vm_snapshots", "vm_read_file"])
-        #expect(tools.allSatisfy { $0["inputSchema"]?["type"] == "object" })
-    }
-
     @Test func reportsAnUnknownToolAsAProtocolError() async throws {
         let response = try await harness.modern(1, "tools/call", ["name": "format_disk", "arguments": [:]])
 
@@ -160,7 +184,7 @@ struct Harness {
     }
 
     @Test func reportsAnUnknownMethod() async throws {
-        #expect(try await harness.modern(1, "resources/list")["error"]?["code"] == -32601)
+        #expect(try await harness.modern(1, "prompts/list")["error"]?["code"] == -32601)
     }
 
     @Test func finishAnswersEveryRequestStillRunning() async throws {
@@ -184,225 +208,162 @@ struct Harness {
 
         #expect(await harness.client.sent.first?["error"]?["code"] == -32700)
     }
-}
 
-@Suite struct VirtualMachineToolboxTests {
-    let control: FakeMachineControl
-    let supervisor = VirtualMachineSupervisor(
-        networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(), library: .fake(), processIdentifier: 1,
-        version: "1")
-    let harness: Harness
+    // MARK: - Resources
 
-    init() throws {
-        let guest = FakeGuestAgent { command in
-            GuestCommandResult(
-                exitCode: command.arguments.first == "false" ? 2 : 0,
-                standardOutput: Data(command.arguments.joined(separator: " ").utf8),
-                standardError: Data((command.user ?? "root").utf8))
-        }
-        control = FakeMachineControl(screenshot: try Self.png(width: 2048, height: 1536), guest: guest)
-        harness = Harness(service: supervisor)
-    }
-
-    func startMachine() async throws {
-        var spec = VirtualMachineSpec(
-            name: "alpine", cpuCount: 1, memorySize: 512 << 20,
-            boot: .linuxKernel(LinuxKernelBoot(kernel: URL(filePath: "/Image"), commandLine: "")),
-            display: DisplaySpec(width: 1024, height: 768))
-        spec.id = VirtualMachineID()
-        _ = try await supervisor.start(spec)
-        _ = try await supervisor.checkIn(spec.id, worker: 7, control: control)
-        try await supervisor.report(.running, detail: nil, for: spec.id)
-    }
-
-    @Test func listsMachinesWithTheirDisplays() async throws {
-        try await startMachine()
-
-        let result = try await harness.callTool("vm_list", [:])
-
-        #expect(result["structuredContent"]?["machines"]?.arrayValue?.first?["display"]?["width"] == 1024)
-    }
-
-    @Test func clicksAtDisplayPixels() async throws {
-        try await startMachine()
-
-        let result = try await harness.callTool(
-            "input_actions", ["vm": "alpine", "actions": [["action": "left_click", "coordinate": [100, 200]]]])
-
-        #expect(result["isError"] == nil)
-        #expect(control.performed == [.click(at: DisplayPoint(x: 100, y: 200), button: .left, count: 1)])
-    }
-
-    @Test(arguments: [
-        (JSONValue.object(["coordinate_space": "screenshot", "screenshot_width": 512]), DisplayPoint(x: 200, y: 100)),
-        (JSONValue.object(["coordinate_space": "normalized_1000"]), DisplayPoint(x: 102, y: 38)),
-    ])
-    func mapsOtherCoordinateSpaces(space: JSONValue, expected: DisplayPoint) async throws {
-        try await startMachine()
-        var arguments = try #require(space.objectValue)
-        arguments["vm"] = "alpine"
-        arguments["actions"] = [["action": "mouse_move", "coordinate": [100, 50]]]
-
-        _ = try await harness.callTool("input_actions", .object(arguments))
-
-        #expect(control.performed == [.move(to: expected)])
-    }
-
-    @Test func translatesKeysTextAndScrolling() async throws {
-        try await startMachine()
-
-        _ = try await harness.callTool(
-            "input_actions",
-            [
-                "vm": "alpine",
-                "actions": [
-                    ["action": "key", "text": "ctrl+a return"], ["action": "type", "text": "hi"],
-                    ["action": "scroll", "coordinate": [10, 10], "scroll_direction": "down", "scroll_amount": 2],
-                    ["action": "double_click", "coordinate": [5, 5]],
-                ],
-            ])
-
-        #expect(
-            control.performed == [
-                .press(Keystroke(.a, modifiers: [.control])), .press(Keystroke(.return)), .type("hi"),
-                .scroll(at: DisplayPoint(x: 10, y: 10), deltaX: 0, deltaY: 2),
-                .click(at: DisplayPoint(x: 5, y: 5), button: .left, count: 2),
-            ])
-    }
-
-    @Test func stopsAtTheFirstFailingAction() async throws {
-        try await startMachine()
-
-        let result = try await harness.callTool(
-            "input_actions",
-            [
-                "vm": "alpine",
-                "actions": [
-                    ["action": "type", "text": "ok"], ["action": "teleport"], ["action": "type", "text": "no"],
-                ],
-            ])
-
-        #expect(result["isError"] == true)
-        #expect(control.performed == [.type("ok")])
-    }
-
-    @Test func reportsInputOutsideTheDisplayAsAToolError() async throws {
-        try await startMachine()
-
-        let result = try await harness.callTool(
-            "input_actions", ["vm": "alpine", "actions": [["action": "mouse_move", "coordinate": [5000, 10]]]])
-
-        #expect(result["isError"] == true)
-    }
-
-    @Test func scalesScreenshotsAndReportsTheScale() async throws {
-        try await startMachine()
-
-        let result = try await harness.callTool("screen_capture", ["vm": "alpine", "max_long_edge": 1024])
-
-        #expect(result["structuredContent"]?["width"] == 1024)
-        #expect(result["structuredContent"]?["height"] == 768)
-        #expect(result["structuredContent"]?["scale"] == 2)
-        #expect(result["content"]?.arrayValue?.first?["mimeType"] == "image/jpeg")
-    }
-
-    @Test func namesTheRunningMachinesWhenOneIsMissing() async throws {
-        try await startMachine()
-
-        let result = try await harness.callTool("screen_capture", ["vm": "windows"])
-
-        #expect(result["isError"] == true)
-        #expect(result["content"]?.arrayValue?.first?["text"]?.stringValue?.contains("alpine") == true)
-    }
-
-    @Test func runsAProgramAndReportsHowItEnded() async throws {
-        try await startMachine()
-
-        let result = try await harness.callTool(
-            "vm_exec", ["vm": "alpine", "argv": ["false", "x"], "user": "dat", "timeout_seconds": 5])
-
-        #expect(result["isError"] == nil)
-        #expect(result["structuredContent"]?["exit_code"] == 2)
-        #expect(result["structuredContent"]?["stdout"] == "false x")
-        #expect(result["structuredContent"]?["stderr"] == "dat")
-        #expect(result["structuredContent"]?["signal"] == .null)
-        #expect(
-            result["content"]?.arrayValue?.first?["text"]
-                == "false exited with status 2.\nstdout:\nfalse x\nstderr:\ndat")
-        #expect(control.guest.commands.first?.timeout == .seconds(5))
-    }
-
-    @Test func startsAMachineAndWaitsForItsAgent() async throws {
-        let machine = try await supervisor.createMachine(
+    @Test func servesTheGuideAndMachineResources() async throws {
+        _ = try await harness.supervisor.createMachine(
             MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
 
-        let call = Task { try await harness.callTool("vm_start", ["name": "dev", "wait_for": "agent"]) }
-        try await Task.sleep(for: .milliseconds(300))
-        _ = try await supervisor.checkIn(machine.id, worker: 7, control: control)
-        try await supervisor.report(.running, detail: nil, for: machine.id)
-        let result = try await call.value
+        let list = try #require(try await harness.modern(1, "resources/list")["result"])
+        let templates = try #require(try await harness.modern(2, "resources/templates/list")["result"])
+        let guide = try #require(try await harness.modern(3, "resources/read", ["uri": "osmates://guide"])["result"])
+        let info = try #require(try await harness.modern(4, "resources/read", ["uri": "osmates://dev/info"])["result"])
+        let missing = try await harness.modern(5, "resources/read", ["uri": "osmates://nope/info"])
 
-        #expect(result["isError"] == nil)
-        #expect(result["structuredContent"]?["guest"]?["addresses"]?.arrayValue?.first?["address"] == "192.168.64.2")
         #expect(
-            result["content"]?.arrayValue?.first?["text"]
-                == "dev is running. Its agent answers: Fake Linux, 192.168.64.2.")
+            list["resources"]?.arrayValue?.compactMap { $0["uri"]?.stringValue } == [
+                "osmates://guide", "osmates://dev/info",
+            ])
+        #expect(list["ttlMs"] == 0)
+        #expect(templates["resourceTemplates"]?.arrayValue?.count == 3)
+        #expect(guide["contents"]?.arrayValue?.first?["mimeType"] == "text/markdown")
+        #expect(info["contents"]?.arrayValue?.first?["text"]?.stringValue?.contains("\"name\" : \"dev\"") == true)
+        #expect(missing["error"]?["code"] == -32602)
+        #expect(missing["error"]?["data"]?["uri"] == "osmates://nope/info")
     }
 
-    @Test func writesGuestFiles() async throws {
-        try await startMachine()
+    @Test func notifiesASubscriptionWhenAMachineChanges() async throws {
+        let machine = try await harness.supervisor.createMachine(
+            MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+        await harness.server.receive(
+            try JSONEncoder().encode(
+                [
+                    "jsonrpc": "2.0", "id": 7, "method": "subscriptions/listen",
+                    "params": [
+                        "_meta": Harness.modernMeta,
+                        "notifications": ["resourceSubscriptions": ["osmates://dev/events"], "toolsListChanged": true],
+                    ],
+                ] as JSONValue))
+        try await Task.sleep(for: .milliseconds(200))
 
-        let result = try await harness.callTool(
-            "vm_write_file", ["vm": "alpine", "path": "/etc/motd", "content": "hello", "mode": "0600"])
+        _ = try await harness.supervisor.startMachine(named: "dev")
+        for _ in 0..<200 where await harness.client.notifications("notifications/resources/updated").isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
 
-        #expect(result["isError"] == nil)
-        #expect(control.guest[file: "/etc/motd"] == Data("hello".utf8))
+        let acknowledged = try #require(
+            await harness.client.notifications("notifications/subscriptions/acknowledged").first)
+        #expect(acknowledged["params"]?["_meta"]?["io.modelcontextprotocol/subscriptionId"] == 7)
+        #expect(acknowledged["params"]?["notifications"]?["toolsListChanged"] == nil)
+        let updated = try #require(await harness.client.notifications("notifications/resources/updated").first)
+        #expect(updated["params"]?["uri"] == "osmates://dev/events")
+        #expect(updated["params"]?["_meta"]?["io.modelcontextprotocol/subscriptionId"] == 7)
+        _ = machine
+        try await harness.notify("notifications/cancelled", ["requestId": 7])
+        await harness.server.finish()
+        #expect(await harness.client.sent.allSatisfy { $0["id"] != 7 || $0["method"] != nil }, "no response follows")
     }
 
-    @Test func readsTextFiles() async throws {
-        try await startMachine()
-        control.guest[file: "/etc/motd"] = Data("hello".utf8)
+    // MARK: - Progress and tasks
 
-        let result = try await harness.callTool("vm_read_file", ["vm": "alpine", "path": "/etc/motd"])
-
-        #expect(result["structuredContent"]?["content"] == "hello")
-        #expect(result["structuredContent"]?["encoding"] == "utf-8")
-        #expect(result["structuredContent"]?["complete"] == true)
+    func slowMachine() async throws {
+        _ = try await harness.supervisor.createMachine(
+            MachineRequest(name: "slow", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
     }
 
-    @Test func readsBinaryFilesAsBase64AndStopsAtTheLimit() async throws {
-        try await startMachine()
-        control.guest[file: "/bin/x"] = Data([0xFF, 0xFE, 0x00, 0x01])
+    // Its worker never checks in, so starting it waits.
+    @Test func answersWithAJobWhenAnOperationOutlastsTheWait() async throws {
+        try await slowMachine()
 
-        let read = try await harness.callTool("vm_read_file", ["vm": "alpine", "path": "/bin/x", "max_bytes": 3])
+        let result = try await harness.callTool("vm_start", ["name": "slow", "wait_seconds": 1])
 
-        #expect(read["structuredContent"]?["encoding"] == "base64")
-        #expect(read["structuredContent"]?["content"] == .string(Data([0xFF, 0xFE, 0x00]).base64EncodedString()))
-        #expect(read["structuredContent"]?["complete"] == false)
+        let text = try #require(result["content"]?.arrayValue?.first?["text"]?.stringValue)
+        let job = try #require(result["structuredContent"]?["job"]?.stringValue)
+        #expect(text.contains(job) && text.contains("job_status"))
+        #expect(result["structuredContent"]?["state"] == "running")
     }
 
-    @Test func refusesAModeThatIsNotOctal() async throws {
-        try await startMachine()
+    @Test func sendsProgressOnlyForARequestThatAsks() async throws {
+        try await slowMachine()
 
-        let result = try await harness.callTool(
-            "vm_write_file", ["vm": "alpine", "path": "/x", "content": "", "mode": "rwx"])
+        _ = try await harness.modern(
+            1, "tools/call", ["name": "vm_start", "arguments": ["name": "slow", "wait_seconds": 2]],
+            meta: [
+                "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                "io.modelcontextprotocol/clientCapabilities": [:], "progressToken": "start-1",
+            ])
+        _ = try await harness.modern(2, "tools/call", ["name": "vm_list", "arguments": [:]])
 
-        #expect(result["isError"] == true)
-        #expect(control.guest[file: "/x"] == nil)
+        let progress = await harness.client.notifications("notifications/progress")
+        #expect(!progress.isEmpty)
+        #expect(progress.allSatisfy { $0["params"]?["progressToken"] == "start-1" })
+        let values = progress.compactMap { $0["params"]?["progress"]?.numberValue }
+        #expect(values == values.sorted() && Set(values).count == values.count, "progress only goes forward")
+        // Nothing for the request after its response.
+        let sent = await harness.client.sent
+        let response = try #require(sent.firstIndex { $0["id"] == 1 && $0["method"] == nil })
+        #expect(sent[response...].allSatisfy { $0["method"] != "notifications/progress" })
     }
 
-    static func png(width: Int, height: Int) throws -> Screenshot {
-        let context = try #require(
-            CGContext(
-                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
-        context.setFillColor(CGColor(red: 0.2, green: 0.3, blue: 0.6, alpha: 1))
-        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-        let image = try #require(context.makeImage())
-        let data = NSMutableData()
-        let destination = try #require(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
-        CGImageDestinationAddImage(destination, image, nil)
-        #expect(CGImageDestinationFinalize(destination))
-        return Screenshot(png: data as Data, width: width, height: height)
+    @Test func answersAClientThatTakesTasksWithATask() async throws {
+        try await slowMachine()
+
+        let created = try #require(
+            try await harness.modern(
+                1, "tools/call", ["name": "vm_start", "arguments": ["name": "slow"]], meta: Harness.tasksMeta)["result"]
+        )
+        #expect(created["resultType"] == "task")
+        #expect(created["status"] == "working")
+        #expect(created["ttlMs"] != nil && created["pollIntervalMs"] != nil && created["createdAt"] != nil)
+        let id = try #require(created["taskId"]?.stringValue)
+
+        let working = try #require(
+            try await harness.modern(2, "tasks/get", ["taskId": .string(id)], meta: Harness.tasksMeta)["result"])
+        #expect(working["resultType"] == "complete" && working["status"] == "working")
+        _ = try await harness.modern(3, "tasks/cancel", ["taskId": .string(id)], meta: Harness.tasksMeta)
+        var status: JSONValue?
+        for _ in 0..<100 {
+            status = try await harness.modern(4, "tasks/get", ["taskId": .string(id)], meta: Harness.tasksMeta)[
+                "result"]?["status"]
+            if status == "cancelled" { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(status == "cancelled")
+        let unknown = try await harness.modern(5, "tasks/get", ["taskId": "job-000000000000"], meta: Harness.tasksMeta)
+        #expect(unknown["error"]?["code"] == -32602)
+        let undeclared = try await harness.modern(6, "tasks/get", ["taskId": .string(id)])
+        #expect(undeclared["error"]?["code"] == -32021)
+    }
+
+    @Test func servesTheTasksOf2025_11_25() async throws {
+        try await harness.initializeLegacy()
+        try await slowMachine()
+        let tools = try await harness.request(2, "tools/list")
+        let start = tools["result"]?["tools"]?.arrayValue?.first { $0["name"] == "vm_start" }
+        #expect(start?["execution"]?["taskSupport"] == "optional")
+
+        let created = try #require(
+            try await harness.request(
+                3, "tools/call", ["name": "vm_start", "arguments": ["name": "slow"], "task": ["ttl": 60000]])["result"])
+        let id = try #require(created["task"]?["taskId"]?.stringValue)
+        #expect(created["task"]?["status"] == "working" && created["task"]?["pollInterval"] != nil)
+
+        let listed = try await harness.request(4, "tasks/list")
+        #expect(listed["result"]?["tasks"]?.arrayValue?.contains { $0["taskId"]?.stringValue == id } == true)
+        let cancelled = try await harness.request(5, "tasks/cancel", ["taskId": .string(id)])
+        #expect(cancelled["result"]?["taskId"]?.stringValue == id)
+        let result = try await harness.request(6, "tasks/result", ["taskId": .string(id)])
+        #expect(result["result"]?["isError"] == true)
+        #expect(result["result"]?["_meta"]?["io.modelcontextprotocol/related-task"]?["taskId"]?.stringValue == id)
+        let forbidden = try await harness.request(
+            7, "tools/call", ["name": "vm_list", "arguments": [:], "task": ["ttl": 1]])
+        #expect(forbidden["error"]?["code"] == -32601)
+    }
+}
+
+extension JSONValue {
+    var numberValue: Double? {
+        if case .number(let value) = self { value } else { nil }
     }
 }

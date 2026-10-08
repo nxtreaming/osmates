@@ -1,0 +1,68 @@
+# ADR-0036: The MCP tools speak the clients' vocabularies, in text first, behind a profile
+
+- Status: accepted
+- Date: 2026-10-08
+- Evidence: `ToolSchemaTests`, `MCPServerTests`, `VirtualMachineToolboxTests`, `OSMatesClientsTests`,
+  `VisionTextRecognizerTests`, `IntegrationTests.AgentProtocol`, `IntegrationTests.ClientContract`
+- Builds on ADR-0012, which serves the 2026-07-28 and the earlier MCP eras from one stdio server.
+
+## Context
+
+The 12 tools of ADR-0012 worked in one client. Others dropped the screenshot, refused a schema, cut a
+description or gave up on a long call. Each model family also drives a screen with words of its own, and a model
+made to translate them makes mistakes.
+
+## Decision
+
+1. **Tools.** 27 tools in five groups: machines (`vm_list`, `vm_info`, `vm_create`, `vm_clone`, `vm_delete`,
+   `vm_start`, `vm_stop`, `vm_sign_in`, `vm_logs`, `vm_events`), snapshots (`vm_snapshot`, `vm_snapshots`,
+   `vm_revert`), the guest (`vm_exec`, `vm_read_file`, `vm_write_file`, `vm_push`, `vm_pull`, `vm_run`), the screen
+   (`screen_capture`, `screen_wait`, `screen_text`, `input_actions`, `type_text`) and jobs (`job_status`,
+   `job_output`, `job_cancel`). Long ones are jobs (ADR-0031).
+2. **Text first.** Every result says in text what happened, with each id a later call needs: job, frame, machine,
+   snapshot. Structured content repeats it for clients that read it.
+3. **Images.** A result with an image has no structured content: Codex drops every content block of a result
+   that has one (openai/codex#10334). The image's facts, its size, scale and frame, are in the text.
+4. **Input vocabulary.** `input_actions` takes the actions of Anthropic's computer tool, OpenAI's computer tool
+   and Gemini's computer use as they are, with their key names: `left_click`, `click`, `click_at`, `key`,
+   `keypress`, `hotkey`, `scroll` in notches or in pixels, `left_mouse_down`, `hold_key`, `wait` up to 300
+   seconds, `cursor_position`, `zoom`. After a failed action the rest of a batch is not run, and says so.
+   `type_text` types on the US layout or pastes (ADR-0035).
+5. **Coordinates.** Display pixels from the top-left corner by default. `coordinate_space` `screenshot` with
+   `screenshot_width` takes the pixels of a scaled screenshot, and `normalized_1000` a 0 to 999 grid.
+6. **Reading the screen.** `screen_capture` scales to `max_long_edge` and takes a `region` at full resolution.
+   `screen_text` reads the text with Vision on the host, behind the `TextRecognizer` port, and gives each line's
+   box in display pixels. `screen_wait` waits for a change or for stillness (ADR-0035).
+7. **Schemas.** `ToolSchemaTests` holds every tool to what the Claude API, Amazon Bedrock, Gemini, OpenAI, Codex
+   and Claude Code accept: an object at the root without combinators, one string type on every node, `enum` only
+   on strings, names of `[a-zA-Z0-9_-]{1,64}`, a schema under 5,000 bytes, a description under 2,048 characters.
+   Ranges are checked by the server, since clients drop them.
+8. **Profiles.** `osmates mcp --profile` lists and takes only some tools: `read-only` looks, `operator` also uses
+   the machines there are, `full` also creates, clones, deletes and runs throwaway machines. A tool outside the
+   profile is unknown to the client. The profile is a filter in the server process, not a boundary: the daemon
+   enforces nothing until machines have permissions (roadmap SF-01).
+9. **Resources.** `osmates://guide` tells how to use the tools. `osmates://{vm}/info`, `/screen` and `/events`
+   give a machine's state, display and events. A subscription to info or events is told of the machine's events,
+   through `subscriptions/listen` or `resources/subscribe`.
+10. **No state in the connection.** The server keeps nothing a later call needs. A session goes on after its
+    machine reverts or restarts and after `osmatesd` restarts.
+11. **Registering.** `osmates mcp install <client>` registers the server with Claude Code, Claude Desktop, Codex,
+    Gemini CLI, Antigravity, Grok Build, Cursor, VS Code, Devin, Cline, Zed, OpenCode and Xcode: through the
+    client's own command where it has one, else by editing its JSON, JSONC or TOML file. It shows the change to
+    its own entry, keeps a backup and the file's mode, and `uninstall` takes the entry out. `--profile` is part of
+    the entry.
+12. **Plugin.** `plugins/osmates` is a Claude Code plugin with the server and a skill, and the repository is its
+    marketplace. A test holds the skill to tools that exist.
+13. **Contract tests.** `IntegrationTests.ClientContract` runs Claude Code, Codex, Gemini CLI and Cursor's agent
+    headless against a machine that shows a test pattern, and passes a client whose model reads the square's
+    colour and place from `screen_capture`. `make contract` runs them, and a nightly workflow on a self-hosted
+    runner.
+
+## Consequences
+
+- One tool call drives the screen whichever model family writes it.
+- The first `screen_text` of a new build takes minutes, while the system prepares Vision's model for it.
+- VS Code and Xcode have no headless mode, so no contract test: Xcode runs the Claude and Codex agents that are
+  tested, and VS Code's era is covered by `IntegrationTests.AgentProtocol`.
+- A profile narrows what a client is offered. It does not stop another process of the user from calling the
+  daemon.

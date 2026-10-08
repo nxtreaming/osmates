@@ -9,6 +9,13 @@ public protocol MachineStore: Sendable {
     func writeSeed(_ seed: CloudInitSeed, for id: VirtualMachineID) async throws
     func delete(_ id: VirtualMachineID) async throws
     func bundle(for id: VirtualMachineID) -> MachineBundle
+    func update(_ configuration: MachineConfiguration) async throws
+    // A new machine with the files of another, as they are in its bundle or in `files`, a snapshot of it. The clone
+    // gets no machine identifier, so the engine makes a new one on its first start.
+    func clone(
+        _ configuration: MachineConfiguration, from source: VirtualMachineID, files: SnapshotFiles?,
+        seed: CloudInitSeed?
+    ) async throws -> MachineBundle
 
     // A machine whose system is installed into it starts in a staging bundle, which appears in the library once
     // the installation succeeds.

@@ -1,0 +1,246 @@
+import Foundation
+import OSMatesDomain
+
+// Runs long operations as jobs in osmatesd, keeps their status and output, and forgets them a while after they end
+// (ADR-0031). A job's handle works from any client and outlives the connection that started it.
+public actor JobQueue {
+    private struct Entry {
+        var status: JobStatus
+        var task: Task<Void, Never>?
+        var finishedAt: ContinuousClock.Instant?
+    }
+
+    private let service: any VirtualMachineService
+    private let output: any JobOutputStore
+    private let host: any HostFileSystem
+    private let retention: Duration
+    private let startTimeout: Duration
+    private var entries: [JobID: Entry] = [:]
+
+    public init(
+        service: any VirtualMachineService, output: any JobOutputStore, host: any HostFileSystem,
+        retention: Duration = .seconds(60 * 60), startTimeout: Duration = .seconds(180)
+    ) {
+        self.service = service
+        self.output = output
+        self.host = host
+        self.retention = retention
+        self.startTimeout = startTimeout
+    }
+
+    static let maximumWait = Duration.seconds(30)
+
+    private func setProgress(_ progress: JobProgress, of id: JobID) {
+        guard entries[id]?.status.state == .running else { return }
+        entries[id]?.status.progress = progress
+        entries[id]?.status.updatedAt = .now
+    }
+
+    private func write(_ data: Data, to stream: GuestOutputStream, of id: JobID) async throws {
+        guard !data.isEmpty else { return }
+        try await output.append(data, to: stream, of: id)
+        entries[id]?.status.output[stream, default: 0] += UInt64(data.count)
+        entries[id]?.status.updatedAt = .now
+    }
+
+    private func finish(_ id: JobID, _ state: JobState, result: JobResult? = nil, failure: String? = nil) {
+        entries[id]?.status.state = state
+        entries[id]?.status.result = result
+        entries[id]?.status.failure = failure.map(ServiceFailure.init)
+        entries[id]?.status.updatedAt = .now
+        entries[id]?.task = nil
+        entries[id]?.finishedAt = .now
+    }
+
+    private func prune() async {
+        let now = ContinuousClock.now
+        for (id, entry) in entries {
+            guard let finished = entry.finishedAt, now - finished > retention else { continue }
+            entries[id] = nil
+            await output.remove(id)
+        }
+    }
+
+    private func execute(_ id: JobID, _ request: JobRequest) async {
+        let progress: FileTransfers.Progress = { [weak self] progress in await self?.setProgress(progress, of: id) }
+        do {
+            let result = try await perform(request, id: id, progress: progress)
+            try Task.checkCancellation()
+            finish(id, .succeeded, result: result)
+        } catch is CancellationError {
+            finish(id, .cancelled)
+        } catch {
+            finish(id, Task.isCancelled ? .cancelled : .failed, failure: String(describing: error))
+        }
+    }
+
+    private func perform(_ request: JobRequest, id: JobID, progress: @escaping FileTransfers.Progress) async throws
+        -> JobResult
+    {
+        let write: DisposableRun.Output = { [weak self] stream, data in try await self?.write(data, to: stream, of: id)
+        }
+        switch request {
+        case .createMachine(let machine):
+            await progress(JobProgress(message: "Creating \(machine.name) from \(machine.image)"))
+            let watcher = Task { await followDetail(of: machine.name, progress: progress) }
+            defer { watcher.cancel() }
+            return .machine(try await service.createMachine(machine))
+        case .cloneMachine(let clone):
+            await progress(JobProgress(message: "Cloning \(clone.source) as \(clone.name)"))
+            return .machine(try await service.cloneMachine(clone))
+        case .startMachine(let name, let readiness):
+            return try await start(name, readiness: readiness, progress: progress)
+        case .snapshot(let machine, let name, let includingMemory):
+            await progress(JobProgress(message: "Snapshotting \(machine)"))
+            return .snapshot(
+                try await service.createSnapshot(of: machine, named: name, includingMemory: includingMemory))
+        case .revert(let machine, let snapshot):
+            await progress(JobProgress(message: "Reverting \(machine) to \(snapshot)"))
+            return .reverted(try await service.revert(machine, to: snapshot))
+        case .execute(let machine, let process, let input):
+            return .process(try await execute(process, input: input, in: running(machine), output: write))
+        case .run(let run):
+            let disposable = DisposableRun(service: service, host: host, startTimeout: startTimeout)
+            return .run(try await disposable.perform(run, progress: progress, output: write))
+        case .transfer(let transfer):
+            return .transfer(
+                try await FileTransfers(service: service, host: host)
+                    .perform(transfer, in: running(transfer.machine), progress: progress))
+        }
+    }
+
+    // A machine being created shows how far its installation is in its status.
+    private func followDetail(of name: String, progress: FileTransfers.Progress) async {
+        var last: String?
+        while !Task.isCancelled {
+            if let detail = try? await service.virtualMachines().first(where: { $0.name == name })?.detail,
+                detail != last
+            {
+                last = detail
+                await progress(JobProgress(message: detail))
+            }
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
+
+    private func start(_ name: String, readiness: MachineReadiness, progress: FileTransfers.Progress) async throws
+        -> JobResult
+    {
+        await progress(JobProgress(message: "Starting \(name)"))
+        var status = try await service.startMachine(named: name)
+        let deadline = ContinuousClock.now + startTimeout
+        while status.state == .starting, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(250))
+            status = try await service.virtualMachines().first { $0.id == status.id } ?? status
+        }
+        guard status.state == .running else {
+            throw ServiceError.launchFailed("\(name) is \(status.state.rawValue): \(status.detail ?? "no detail")")
+        }
+        guard readiness == .agent else { return .started(status, guest: nil) }
+        await progress(JobProgress(message: "Waiting for the guest agent of \(name)"))
+        return .started(status, guest: try await service.readyGuest(status.id, timeout: startTimeout))
+    }
+
+    private func running(_ machine: String) async throws -> VirtualMachineID {
+        let found = try await service.virtualMachines().first { status in
+            !status.state.isFinal
+                && (status.name == machine || status.id.description.caseInsensitiveCompare(machine) == .orderedSame)
+        }
+        guard let found else { throw ServiceError.noSuchMachine(machine) }
+        return found.id
+    }
+
+    private func execute(
+        _ request: GuestProcessRequest, input: Data?, in id: VirtualMachineID, output: @escaping DisposableRun.Output
+    ) async throws -> GuestProcessState {
+        let process = try await service.startProcess(request, in: id)
+        let channel = ServiceProcessChannel(service: service, process: process)
+        do {
+            let exit = try await channel.killingOnCancel {
+                // Nobody can feed a job later, so a program that reads its input gets what there is and its end.
+                async let feeding: Void = Self.feed(request.takesInput ? input ?? Data() : nil, to: channel)
+                async let errors: Void = channel.receiveOutput(.standardError) { try await output(.standardError, $0) }
+                try await channel.receiveOutput(.standardOutput) { try await output(.standardOutput, $0) }
+                _ = try await (feeding, errors)
+                return try await channel.waitForExit()
+            }
+            try? await channel.release()
+            return exit
+        } catch {
+            try? await channel.release()
+            throw error
+        }
+    }
+
+    private static func feed(_ input: Data?, to channel: ServiceProcessChannel) async throws {
+        guard let input else { return }
+        var pending: Data? = input
+        try await channel.sendInput {
+            defer { pending = nil }
+            return pending
+        }
+    }
+}
+
+extension JobQueue: JobService {
+    public func startJob(_ request: JobRequest) async throws -> JobStatus {
+        await prune()
+        let id = JobID()
+        let status = JobStatus(id: id, kind: request.kind, summary: request.summary, machine: request.machine)
+        entries[id] = Entry(status: status)
+        entries[id]?.task = Task { await execute(id, request) }
+        return status
+    }
+
+    public func job(_ id: JobID, waiting wait: Duration) async throws -> JobStatus {
+        guard wait >= .zero, wait <= Self.maximumWait else {
+            throw ServiceError.invalidInput("A wait for a job lasts at most \(Self.maximumWait).")
+        }
+        let deadline = ContinuousClock.now + wait
+        while true {
+            guard let status = entries[id]?.status else { throw ServiceError.noSuchJob(id.description) }
+            if status.state.isFinal || ContinuousClock.now >= deadline {
+                return status
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    public func jobOutput(
+        _ id: JobID, stream: GuestOutputStream, at offset: UInt64, length: Int, waiting wait: Duration
+    ) async throws -> GuestOutputChunk {
+        guard (1...GuestProcessLimits.maximumChunk).contains(length), wait >= .zero, wait <= Self.maximumWait else {
+            throw ServiceError.invalidInput(
+                "Read 1 to \(GuestProcessLimits.maximumChunk) bytes, waiting at most \(Self.maximumWait).")
+        }
+        let deadline = ContinuousClock.now + wait
+        while true {
+            guard let status = entries[id]?.status else { throw ServiceError.noSuchJob(id.description) }
+            let total = status.output[stream] ?? 0
+            guard offset <= total else {
+                throw ServiceError.invalidInput("The job has written \(total) bytes there, not \(offset).")
+            }
+            if offset < total || status.state.isFinal || ContinuousClock.now >= deadline {
+                let data =
+                    offset < total
+                    ? try await output.read(
+                        stream, of: id, at: offset, length: Int(min(UInt64(length), total - offset)))
+                    : Data()
+                return GuestOutputChunk(
+                    data: data, offset: offset,
+                    isEnd: status.state.isFinal && offset + UInt64(data.count) == total)
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    public func cancelJob(_ id: JobID) async throws {
+        guard let entry = entries[id] else { throw ServiceError.noSuchJob(id.description) }
+        entry.task?.cancel()
+    }
+
+    public func jobs() async throws -> [JobStatus] {
+        await prune()
+        return entries.values.map(\.status).sorted { $0.createdAt < $1.createdAt }
+    }
+}

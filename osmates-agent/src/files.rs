@@ -1,6 +1,7 @@
 #[cfg(unix)]
 use std::fs::Permissions;
 use std::fs::{File, OpenOptions};
+use std::io::Read;
 #[cfg(unix)]
 use std::os::unix::fs::{FileExt, OpenOptionsExt, PermissionsExt};
 #[cfg(unix)]
@@ -8,15 +9,14 @@ use std::os::unix::io::AsRawFd;
 #[cfg(windows)]
 use std::os::windows::fs::FileExt;
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 
 use crate::protocol::RpcError;
 #[cfg(unix)]
 use crate::users::Account;
 
-// Base64 encoded, a chunk still fits in one message.
+// A chunk is the bytes of one message.
 pub const MAX_CHUNK: usize = 512 * 1024;
 
 #[derive(Debug, Deserialize)]
@@ -30,7 +30,6 @@ pub struct ReadParams {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Chunk {
-    pub data: String,
     pub eof: bool,
 }
 
@@ -39,11 +38,36 @@ pub struct Chunk {
 pub struct WriteParams {
     pub path: String,
     pub offset: u64,
-    pub data: String,
     #[serde(default)]
     pub truncate: bool,
     pub mode: Option<u32>,
     pub owner: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PathParams {
+    pub path: String,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Stat {
+    pub kind: Kind,
+    pub size: u64,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    File,
+    Directory,
+    Symlink,
+    Other,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Digest {
+    pub size: u64,
+    pub sha256: String,
 }
 
 // A path that is absolute for the host may not be for this system, such as C:\x in Linux or /x in Windows.
@@ -56,7 +80,8 @@ fn check(path: &str) -> Result<(), RpcError> {
     Ok(())
 }
 
-pub fn read(params: ReadParams) -> Result<Chunk, RpcError> {
+// The chunk's bytes go with the answer.
+pub fn read(params: ReadParams) -> Result<(Chunk, Vec<u8>), RpcError> {
     check(&params.path)?;
     if params.length > MAX_CHUNK {
         return Err(RpcError::invalid_params(format!(
@@ -81,17 +106,12 @@ pub fn read(params: ReadParams) -> Result<Chunk, RpcError> {
         }
     }
     data.truncate(filled);
-    Ok(Chunk {
-        data: BASE64.encode(&data),
-        eof: filled < params.length,
-    })
+    let eof = filled < params.length;
+    Ok((Chunk { eof }, data))
 }
 
-pub fn write(params: WriteParams) -> Result<(), RpcError> {
+pub fn write(params: WriteParams, data: &[u8]) -> Result<(), RpcError> {
     check(&params.path)?;
-    let data = BASE64
-        .decode(&params.data)
-        .map_err(|error| RpcError::invalid_params(format!("data: {error}")))?;
     if data.len() > MAX_CHUNK {
         return Err(RpcError::invalid_params(format!(
             "data must be at most {MAX_CHUNK} bytes"
@@ -108,7 +128,72 @@ pub fn write(params: WriteParams) -> Result<(), RpcError> {
             .open(&params.path)
             .map_err(|error| failure(&params, "open", error))?
     };
-    write_all_at(&file, &data, params.offset).map_err(|error| failure(&params, "write", error))
+    write_all_at(&file, data, params.offset).map_err(|error| failure(&params, "write", error))
+}
+
+// Follows symbolic links, so only one that leads nowhere is described as a link.
+pub fn stat(params: PathParams) -> Result<Stat, RpcError> {
+    describe(&params.path)
+}
+
+fn describe(path: &str) -> Result<Stat, RpcError> {
+    check(path)?;
+    let metadata = match std::fs::metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) => match std::fs::symlink_metadata(path) {
+            Ok(link) if link.is_symlink() => {
+                return Ok(Stat {
+                    kind: Kind::Symlink,
+                    size: link.len(),
+                });
+            }
+            _ => return Err(RpcError::system(&format!("cannot read {path}"), &error)),
+        },
+    };
+    let kind = if metadata.is_file() {
+        Kind::File
+    } else if metadata.is_dir() {
+        Kind::Directory
+    } else {
+        Kind::Other
+    };
+    Ok(Stat {
+        kind,
+        size: metadata.len(),
+    })
+}
+
+pub fn digest(params: PathParams) -> Result<Digest, RpcError> {
+    let path = params.path;
+    // Opening a FIFO would wait for a writer.
+    if describe(&path)?.kind != Kind::File {
+        return Err(RpcError::invalid_params(format!(
+            "{path} is not a regular file"
+        )));
+    }
+    let failure =
+        |action: &str, error| RpcError::system(&format!("cannot {action} {path}"), &error);
+    let mut file = File::open(&path).map_err(|error| failure("open", error))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; 64 * 1024];
+    let mut size = 0;
+    loop {
+        match file.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(count) => {
+                hasher.update(&buffer[..count]);
+                size += count as u64;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(failure("read", error)),
+        }
+    }
+    let sha256 = hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    Ok(Digest { size, sha256 })
 }
 
 fn failure(params: &WriteParams, action: &str, error: std::io::Error) -> RpcError {
@@ -215,24 +300,26 @@ mod tests {
         truncate: bool,
         mode: Option<u32>,
     ) -> Result<(), RpcError> {
-        write(WriteParams {
-            path: path.into(),
-            offset,
-            data: BASE64.encode(data),
-            truncate,
-            mode,
-            owner: None,
-        })
+        write(
+            WriteParams {
+                path: path.into(),
+                offset,
+                truncate,
+                mode,
+                owner: None,
+            },
+            data,
+        )
     }
 
     fn read_chunk(path: &str, offset: u64, length: usize) -> (Vec<u8>, bool) {
-        let chunk = read(ReadParams {
+        let (chunk, data) = read(ReadParams {
             path: path.into(),
             offset,
             length,
         })
         .unwrap();
-        (BASE64.decode(chunk.data).unwrap(), chunk.eof)
+        (data, chunk.eof)
     }
 
     #[test]
@@ -276,6 +363,49 @@ mod tests {
         let error = write_chunk(&scratch("missing"), 4, b"x", false, None).unwrap_err();
         assert_eq!(error.code, RpcError::SYSTEM_ERROR);
         assert_eq!(error.data.unwrap()["errno"], libc::ENOENT);
+    }
+
+    #[test]
+    fn describes_files_directories_and_dangling_links() {
+        let path = scratch("described");
+        write_chunk(&path, 0, b"twelve bytes", true, None).unwrap();
+        let link = scratch("dangling");
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(scratch("nowhere"), &link).unwrap();
+        let stat = |path: &str| stat(PathParams { path: path.into() });
+
+        assert_eq!(
+            stat(&path).unwrap(),
+            Stat {
+                kind: Kind::File,
+                size: 12
+            }
+        );
+        assert_eq!(stat("/").unwrap().kind, Kind::Directory);
+        assert_eq!(stat("/dev/null").unwrap().kind, Kind::Other);
+        assert_eq!(stat(&link).unwrap().kind, Kind::Symlink);
+        let error = stat(&scratch("nowhere")).unwrap_err();
+        assert_eq!(error.code, RpcError::SYSTEM_ERROR);
+        assert_eq!(error.data.unwrap()["errno"], libc::ENOENT);
+    }
+
+    #[test]
+    fn digests_a_regular_file() {
+        let path = scratch("digested");
+        write_chunk(&path, 0, b"abc", true, None).unwrap();
+        let digest = |path: &str| digest(PathParams { path: path.into() });
+        assert_eq!(
+            digest(&path).unwrap(),
+            Digest {
+                size: 3,
+                sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".into()
+            }
+        );
+        assert_eq!(digest("/").unwrap_err().code, RpcError::INVALID_PARAMS);
+        assert_eq!(
+            digest(&scratch("absent")).unwrap_err().code,
+            RpcError::SYSTEM_ERROR
+        );
     }
 
     #[test]

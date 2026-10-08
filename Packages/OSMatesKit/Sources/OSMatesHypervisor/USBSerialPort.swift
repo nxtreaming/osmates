@@ -32,8 +32,39 @@ final class USBSerialPort: USBDevice, @unchecked Sendable {
         var waiting = false
         var link: Link?
         var notifications: [Data] = []
-        var toGuest = Data()
+        var toGuest = ByteQueue()
         var fromGuest = Data()
+    }
+
+    // Bytes in the order they came, taken from the front without moving the rest: the guest takes 4 KiB at a time
+    // from up to 1 MiB.
+    struct ByteQueue {
+        private var chunks: [Data] = []
+        private var offset = 0
+        private(set) var count = 0
+
+        var isEmpty: Bool { count == 0 }
+
+        mutating func append(_ data: Data) {
+            guard !data.isEmpty else { return }
+            chunks.append(data)
+            count += data.count
+        }
+
+        mutating func take(upTo length: Int) -> Data {
+            var taken = Data(capacity: min(length, count))
+            while taken.count < length, let first = chunks.first {
+                let part = min(length - taken.count, first.count - offset)
+                taken.append(first[(first.startIndex + offset)..<(first.startIndex + offset + part)])
+                offset += part
+                if offset == first.count {
+                    chunks.removeFirst()
+                    offset = 0
+                }
+            }
+            count -= taken.count
+            return taken
+        }
     }
 
     // A connection's socket, closed once both threads that use it are done with it.
@@ -79,6 +110,12 @@ final class USBSerialPort: USBDevice, @unchecked Sendable {
         // Writes to a host process that has gone fail rather than raise SIGPIPE.
         var on: Int32 = 1
         setsockopt(sockets[1], SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+        // A message is up to 1 MiB; the default of 8 KiB would hand it over in over a hundred pieces.
+        var size = Int32(Self.bufferLimit)
+        for socket in sockets {
+            setsockopt(socket, SOL_SOCKET, SO_SNDBUF, &size, socklen_t(MemoryLayout<Int32>.size))
+            setsockopt(socket, SOL_SOCKET, SO_RCVBUF, &size, socklen_t(MemoryLayout<Int32>.size))
+        }
         lock.lock()
         guard state.standard.configuration != 0, state.waiting, state.link == nil else {
             lock.unlock()
@@ -89,7 +126,7 @@ final class USBSerialPort: USBDevice, @unchecked Sendable {
         let link = Link(socket: sockets[1])
         state.waiting = false
         state.link = link
-        state.toGuest = Data()
+        state.toGuest = ByteQueue()
         state.fromGuest = Data()
         state.notifications.append(Self.serialState(connected: true))
         let wake = self.wake
@@ -120,7 +157,7 @@ final class USBSerialPort: USBDevice, @unchecked Sendable {
                 lock.unlock()
                 return
             }
-            state.toGuest.append(contentsOf: buffer.prefix(count))
+            state.toGuest.append(Data(buffer.prefix(count)))
             let wake = self.wake
             lock.unlock()
             wake?()
@@ -180,7 +217,7 @@ final class USBSerialPort: USBDevice, @unchecked Sendable {
         guard let link = state.link else { return }
         state.link = nil
         shutdown(link.socket, SHUT_RDWR)
-        state.toGuest = Data()
+        state.toGuest = ByteQueue()
         state.fromGuest = Data()
         if notifying {
             state.notifications.append(Self.serialState(connected: false))
@@ -205,10 +242,9 @@ final class USBSerialPort: USBDevice, @unchecked Sendable {
             case Self.bulkIn:
                 guard !state.standard.halted.contains(Self.bulkIn) else { return .stalled }
                 guard !state.toGuest.isEmpty else { return .pending }
-                let part = state.toGuest.prefix(length)
-                state.toGuest.removeFirst(part.count)
+                let part = state.toGuest.take(upTo: length)
                 lock.broadcast()
-                return .completed(Data(part))
+                return .completed(part)
             default:
                 return .pending
             }

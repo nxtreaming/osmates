@@ -45,11 +45,8 @@ extension IntegrationTests {
             try environment.run(environment.cli, "vm", "start", name)
 
             // The provisioned account logs in by itself, and the desktop's menu bar shows Finder.
-            let screenshot = environment.workDirectory.appending(path: "\(name).png")
-            defer { try? FileManager.default.removeItem(at: screenshot) }
             let loggedIn = try await environment.eventually(timeout: .seconds(600)) {
-                try environment.run(environment.cli, "vm", "screenshot", name, "--output", screenshot.path)
-                return try ScreenText.recognize(in: screenshot).contains("Finder")
+                try environment.screenText(of: name).contains("Finder")
             }
             #expect(loggedIn, "the desktop did not appear")
 
@@ -64,8 +61,7 @@ extension IntegrationTests {
             }
             #expect(
                 try await environment.eventually(timeout: .seconds(60)) {
-                    try environment.run(environment.cli, "vm", "screenshot", name, "--output", screenshot.path)
-                    return try ScreenText.recognize(in: screenshot).contains("The install was successful")
+                    try environment.screenText(of: name).contains("The install was successful")
                 })
 
             // macOS, like Linux, lets only root listen on a vsock port below 1024, which keeps the agent's port.
@@ -78,10 +74,34 @@ extension IntegrationTests {
 
             #expect(try environment.guestOutput(name, "sw_vers", "-productName") == "macOS")
             #expect(try environment.exec(name, ["id", "-un"], options: ["--user", Self.user]).exitCode == 0)
-            let info = try JSONDecoder().decode(
-                GuestInfo.self, from: Data(environment.run(environment.cli, "vm", "info", name, "--json").utf8))
+            let info = try #require(
+                try decoder.decode(
+                    MachineInfo.self, from: Data(environment.run(environment.cli, "vm", "info", name, "--json").utf8)
+                ).agent?.guest)
             #expect(info.operatingSystem.hasPrefix("macOS "))
             #expect(info.addresses.contains { IPv4Address($0.address) != nil })
+
+            // AG-03: a program streams 1 GiB both ways.
+            let gibibyte = try environment.makeGibibyte(named: "\(name).gib")
+            defer { try? FileManager.default.removeItem(at: gibibyte.url) }
+            #expect(try environment.sha256(of: gibibyte.url, echoedBy: ["/bin/cat"], in: name) == gibibyte.sha256)
+
+            // AG-06: text in any layout arrives through the signed-in user's clipboard, here in Terminal.
+            try environment.run(environment.cli, "vm", "type", name, "--method", "paste", "echo Xin chào")
+            #expect(try await environment.eventually { try environment.screenText(of: name).contains("Xin chào") })
+
+            // AG-17: macOS does not tell whether its screen is locked, so nothing is typed until the caller says it
+            // is; then the password from the Keychain brings Terminal's window back.
+            func showsTerminal() throws -> Bool {
+                try environment.screenText(of: name).contains("The install was successful")
+            }
+            try environment.run(environment.cli, "vm", "key", name, "ctrl+cmd+q")
+            #expect(try await environment.eventually(timeout: .seconds(60)) { try !showsTerminal() }, "the lock screen")
+            let unasked = try environment.run(environment.cli, "vm", "sign-in", name)
+            #expect(unasked.hasPrefix("Unverified: Nothing was typed"), "\(unasked)")
+            let asked = try environment.run(environment.cli, "vm", "sign-in", name, "--locked")
+            #expect(asked.hasPrefix("Unverified: The password was typed"), "\(asked)")
+            #expect(try await environment.eventually(timeout: .seconds(60)) { try showsTerminal() }, "the desktop")
 
             try environment.run(environment.cli, "vm", "stop", name)
             #expect(

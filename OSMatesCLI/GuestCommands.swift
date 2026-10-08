@@ -2,6 +2,7 @@ import ArgumentParser
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesXPC
 
 extension VirtualMachineCommand {
     struct Exec: AsyncParsableCommand {
@@ -10,9 +11,10 @@ extension VirtualMachineCommand {
             discussion: """
                 Put the program after --, so that its options stay its own: osmates vm exec dev -- ls -l /etc. \
                 The guest agent runs it with the arguments as given; no shell interprets them. Run a shell for \
-                pipes and variables: osmates vm exec dev -- sh -c 'ls | wc -l'. The program's output is printed \
-                as it wrote it, and this command exits with the program's exit status, 128 plus the signal that \
-                ended it, or 124 when it ran out of time.
+                pipes and variables: osmates vm exec dev -- sh -c 'ls | wc -l'. Its output streams to this \
+                command's as it comes, --stdin streams this command's input to it, and Control-C interrupts it. This \
+                command exits with the program's exit status, 128 plus the signal that ended it, or 124 when it ran \
+                out of time. --detach runs it as a job instead; follow that with `osmates job`.
                 """
         )
 
@@ -32,11 +34,15 @@ extension VirtualMachineCommand {
             help: ArgumentHelp("Add a variable to the program's environment.", valueName: "name=value"))
         var environment: [String] = []
 
-        @Option(help: "Seconds the program may run before it is killed.")
-        var timeout = 60
+        @Option(help: "Seconds the program may run before it is killed; no limit by default.")
+        var timeout: Int?
 
-        @Flag(name: .customLong("stdin"), help: "Pass this command's standard input to the program, up to 512 KiB.")
+        @Flag(
+            name: [.customShort("i"), .customLong("stdin")], help: "Pass this command's standard input to the program.")
         var passesInput = false
+
+        @Flag(help: "Run it as a job and print the job's id.")
+        var detach = false
 
         @OptionGroup var output: OutputOptions
 
@@ -52,146 +58,121 @@ extension VirtualMachineCommand {
                 }
                 variables[String(entry[..<separator])] = String(entry[entry.index(after: separator)...])
             }
-            let command = GuestCommand(
-                arguments,
-                environment: variables,
-                workingDirectory: workingDirectory,
-                user: user,
-                standardInput: passesInput ? try FileHandle.standardInput.readToEnd() ?? Data() : nil,
-                timeout: .seconds(timeout),
-                outputLimit: GuestCommand.maximumOutputLimit
-            )
+            let request = GuestProcessRequest(
+                arguments, environment: variables, workingDirectory: workingDirectory, user: user,
+                takesInput: passesInput, timeout: timeout.map { .seconds($0) })
             let service = makeService()
-            let result = try await service.run(command, in: try await runningMachine(machine, in: service).id)
-            if output.json {
-                try output.printJSON(result)
+            let target = try await runningMachine(machine, in: service)
+            if detach {
+                let input = passesInput ? try FileHandle.standardInput.readToEnd() ?? Data() : nil
+                let job = try await service.startJob(.execute(machine: target.name, process: request, input: input))
+                if output.json {
+                    try output.printJSON(job)
+                } else {
+                    print("Started job \(job.id): \(job.summary).")
+                }
                 return
             }
-            FileHandle.standardOutput.write(result.standardOutput)
-            FileHandle.standardError.write(result.standardError)
-            if result.standardOutputTruncated || result.standardErrorTruncated {
-                printError("osmates: the output was cut at \(GuestCommand.maximumOutputLimit / 1024) KiB per stream.")
+            if output.json {
+                let command = GuestCommand(
+                    arguments, environment: variables, workingDirectory: workingDirectory, user: user,
+                    standardInput: passesInput ? try FileHandle.standardInput.readToEnd() ?? Data() : nil,
+                    timeout: .seconds(timeout ?? Int(GuestCommand.maximumTimeout.components.seconds)),
+                    outputLimit: GuestCommand.maximumOutputLimit)
+                try output.printJSON(try await service.run(command, in: target.id))
+                return
             }
-            if result.timedOut {
-                printError("osmates: the program was killed after \(timeout) seconds.")
-                throw ExitCode(124)
+            let exit = try await stream(request, in: target.id, service: service)
+            if exit.timedOut {
+                printError("osmates: the program was killed after \(timeout ?? 0) seconds.")
             }
-            if let signal = result.signal {
-                throw ExitCode(128 + signal)
+            let code = processExitCode(exit)
+            if code != 0 { throw ExitCode(code) }
+        }
+
+        // Output streams as the program writes it, and input goes to it no faster than it reads.
+        private func stream(_ request: GuestProcessRequest, in id: VirtualMachineID, service: XPCVirtualMachineService)
+            async throws
+            -> GuestProcessState
+        {
+            let channel = ServiceProcessChannel(
+                service: service, process: try await service.startProcess(request, in: id))
+            let interrupt = onInterrupt {
+                Task { try? await channel.signal(.interrupt) }
             }
-            if let code = result.exitCode, code != 0 {
-                throw ExitCode(code)
+            defer { interrupt.cancel() }
+            do {
+                async let feeding: Void = feedInput(to: channel)
+                async let errors: Void = channel.receiveOutput(.standardError) { FileHandle.standardError.write($0) }
+                try await channel.receiveOutput(.standardOutput) { FileHandle.standardOutput.write($0) }
+                try await errors
+                try await feeding
+                let exit = try await channel.waitForExit()
+                try? await channel.release()
+                return exit
+            } catch {
+                try? await channel.signal(.kill)
+                try? await channel.release()
+                throw error
             }
         }
-    }
 
-    struct Info: AsyncParsableCommand {
-        static let configuration = CommandConfiguration(
-            abstract: "Show what a machine's guest agent reports: its host name, system and addresses.")
-
-        @Argument(help: "The machine's identifier or name.")
-        var machine: String
-
-        @OptionGroup var output: OutputOptions
-
-        func run() async throws {
-            let service = makeService()
-            let info = try await service.guestInfo(of: try await runningMachine(machine, in: service).id)
-            if output.json {
-                try output.printJSON(info)
-                return
-            }
-            print("\(info.hostname): \(info.operatingSystem), kernel \(info.kernel)")
-            for address in info.addresses {
-                print("\(address.address)  \(address.interface)")
-            }
+        private func feedInput(to channel: ServiceProcessChannel) async throws {
+            guard passesInput else { return }
+            try await channel.sendInput { try await StandardInput.read() }
         }
     }
 
     struct Copy: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Copy a file into or out of a machine's guest.",
+            abstract: "Copy a file or a folder into or out of a machine's guest.",
             discussion: """
                 Name the guest side as <machine>:<absolute path>, as scp does: osmates vm copy notes.txt \
-                dev:/home/dat/ or osmates vm copy dev:/var/log/syslog . In Windows the path starts with its drive: \
-                win:C:\\Users\\Public\\ . A guest path that ends with a slash is a folder, and the file keeps its \
-                name. A file copied into a Linux or macOS guest keeps its permissions and belongs to root unless \
-                --owner names another account.
+                dev:/home/dat/ or osmates vm copy dev:/var/log . In Windows the path starts with its drive: \
+                win:C:\\Users\\Public\\ . A destination that ends with a slash, or is a folder, receives the item under \
+                its own name. Folders move as tar streams. Files are checked by their SHA-256 at the other end. What \
+                is copied into a Linux or macOS guest belongs to root unless --owner names another account.
                 """
         )
 
-        @Argument(help: "The file to copy: a local path, or <machine>:<path>.")
+        @Argument(help: "What to copy: a local path, or <machine>:<path>.")
         var source: String
 
         @Argument(help: "Where to copy it: a local path or folder, or <machine>:<path>.")
         var destination: String
 
-        @Option(help: "The guest account that owns a file copied into the guest.")
+        @Option(help: "The guest account that owns what is copied into the guest.")
         var owner: String?
 
         func run() async throws {
-            let service = makeService()
+            let transfer: FileTransfer
             switch (GuestLocation(source), GuestLocation(destination)) {
             case (nil, let guest?):
-                try await copyIn(from: URL(filePath: source), to: guest, service: service)
+                transfer = FileTransfer(
+                    machine: guest.machine, direction: .push,
+                    paths: FileCopy(host: Self.absolute(source), guest: guest.path),
+                    owner: owner)
             case (let guest?, nil):
-                try await copyOut(from: guest, to: URL(filePath: destination), service: service)
+                var host = Self.absolute(destination)
+                if destination.hasSuffix("/") { host += "/" }
+                transfer = FileTransfer(
+                    machine: guest.machine, direction: .pull, paths: FileCopy(host: host, guest: guest.path))
             case (nil, nil):
                 throw ValidationError("Name the guest side as <machine>:<path>.")
             case (_?, _?):
                 throw ValidationError("Copy between two guests through this Mac.")
             }
+            let service = makeService()
+            let job = try await service.startJob(.transfer(transfer))
+            guard case .transfer(let copied) = try result(of: try await follow(job, in: service)) else { return }
+            print("Copied \(copied.bytes) bytes to \(copied.destination). \(copied.verification)")
+            if copied.verification.status == .failed { throw ExitCode.failure }
         }
 
-        private func copyIn(from local: URL, to guest: GuestLocation, service: any VirtualMachineService)
-            async throws
-        {
-            let attributes = try FileManager.default.attributesOfItem(atPath: local.path)
-            guard attributes[.type] as? FileAttributeType == .typeRegular else {
-                throw ValidationError("\(local.path) is not a file.")
-            }
-            let mode = (attributes[.posixPermissions] as? NSNumber).map { UInt16(truncating: $0) & 0o7777 }
-            let path = GuestFile.isFolder(guest.path) ? guest.path + local.lastPathComponent : guest.path
-            let machine = try await runningMachine(guest.machine, in: service)
-            let file = try FileHandle(forReadingFrom: local)
-            defer { try? file.close() }
-            var size = 0
-            try await service.writeFile(path, mode: mode, owner: owner, in: machine.id) {
-                let data = try file.read(upToCount: GuestFile.maximumChunk)
-                size += data?.count ?? 0
-                return data?.isEmpty == false ? data : nil
-            }
-            print("Copied \(size) bytes to \(machine.name):\(path).")
-        }
-
-        private func copyOut(from guest: GuestLocation, to local: URL, service: any VirtualMachineService)
-            async throws
-        {
-            var isFolder: ObjCBool = false
-            let exists = FileManager.default.fileExists(atPath: local.path, isDirectory: &isFolder)
-            let target =
-                exists && isFolder.boolValue ? local.appending(path: GuestFile.lastComponent(of: guest.path)) : local
-            let machine = try await runningMachine(guest.machine, in: service)
-            // The file appears under its own name only once it is complete.
-            let partial = target.deletingLastPathComponent().appending(path: ".\(target.lastPathComponent).partial")
-            guard FileManager.default.createFile(atPath: partial.path, contents: nil) else {
-                throw ValidationError("Cannot write \(partial.path).")
-            }
-            let file = try FileHandle(forWritingTo: partial)
-            var size = 0
-            do {
-                _ = try await service.readFile(guest.path, in: machine.id) { data in
-                    try file.write(contentsOf: data)
-                    size += data.count
-                }
-                try file.close()
-                _ = try FileManager.default.replaceItemAt(target, withItemAt: partial)
-            } catch {
-                try? file.close()
-                try? FileManager.default.removeItem(at: partial)
-                throw error
-            }
-            print("Copied \(size) bytes from \(machine.name):\(guest.path) to \(target.path).")
+        // osmatesd copies, from its own working directory.
+        static func absolute(_ path: String) -> String {
+            URL(filePath: (path as NSString).expandingTildeInPath, relativeTo: .currentDirectory()).standardizedFileURL
+                .path
         }
     }
 }
@@ -210,6 +191,19 @@ struct GuestLocation {
     }
 }
 
-func printError(_ message: String) {
-    FileHandle.standardError.write(Data((message + "\n").utf8))
+// Reads standard input on a thread of its own, so that a blocking read does not hold up the others.
+enum StandardInput {
+    private static let queue = DispatchQueue(label: "com.osmates.OSMates.standard-input")
+
+    static func read() async throws -> Data? {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                continuation.resume(
+                    with: Result {
+                        let data = try FileHandle.standardInput.read(upToCount: GuestProcessLimits.maximumChunk)
+                        return data?.isEmpty == false ? data : nil
+                    })
+            }
+        }
+    }
 }

@@ -22,6 +22,14 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case invalidGuestRequest(String)
     case guestAgentUnavailable(String)
     case guestRequestFailed(String)
+    case noSuchGuestProcess(String)
+    // The program no longer reads its input, or never had any.
+    case guestInputClosed
+    // Output before `available` was read and given up already.
+    case guestOutputDiscarded(available: UInt64)
+    // The guest has no graphical session, nobody is signed in, or its system lacks the feature.
+    case guestFeatureUnavailable(String)
+    case noSuchJob(String)
 }
 
 extension ServiceError: CustomStringConvertible {
@@ -67,6 +75,16 @@ extension ServiceError: CustomStringConvertible {
             "The guest agent is unavailable: \(reason)"
         case .guestRequestFailed(let reason):
             "The guest agent could not carry out the request: \(reason)"
+        case .noSuchGuestProcess(let process):
+            "The guest has no process \(process); it ended and was released, or the guest restarted."
+        case .guestInputClosed:
+            "The program no longer reads its input."
+        case .guestOutputDiscarded(let available):
+            "That output was already read and discarded; it is available from offset \(available)."
+        case .guestFeatureUnavailable(let reason):
+            "The guest cannot do that: \(reason)"
+        case .noSuchJob(let job):
+            "There is no job \(job); jobs are kept for an hour after they end, and until osmatesd restarts."
         }
     }
 }

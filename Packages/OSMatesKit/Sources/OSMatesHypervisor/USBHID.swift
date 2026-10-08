@@ -57,6 +57,11 @@ final class USBHIDDevice: USBDevice, @unchecked Sendable {
         wake?()
     }
 
+    // Whether the guest has taken every report, or is not set up to take any.
+    var isDrained: Bool {
+        lock.withLock { state.reports.isEmpty || state.standard.configuration == 0 }
+    }
+
     // The last output report, such as the keyboard's LEDs.
     var output: Data {
         lock.withLock { state.output }

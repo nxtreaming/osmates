@@ -15,6 +15,10 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var source: ImageSource?
     public var account: GuestAccount
     public var createdAt: Date
+    // Deleted once it stops (ADR-0033).
+    public var isEphemeral: Bool
+    public var owner: MachineOwner?
+    public var origin: MachineOrigin?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -27,7 +31,10 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         display: DisplaySpec? = nil,
         source: ImageSource? = nil,
         account: GuestAccount,
-        createdAt: Date = .now
+        createdAt: Date = .now,
+        isEphemeral: Bool = false,
+        owner: MachineOwner? = nil,
+        origin: MachineOrigin? = nil
     ) {
         version = Self.currentVersion
         self.id = id
@@ -42,6 +49,9 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.account = account
         // config.json keeps whole seconds.
         self.createdAt = Date(timeIntervalSince1970: createdAt.timeIntervalSince1970.rounded(.down))
+        self.isEphemeral = isEphemeral
+        self.owner = owner
+        self.origin = origin
     }
 
     public func spec(in bundle: MachineBundle) -> VirtualMachineSpec {
@@ -136,11 +146,41 @@ public struct GuestAccount: Codable, Hashable, Sendable {
     public var authorizedKeys: [String]
     // macOS guests only; Linux guests always run SSH.
     public var enablesRemoteLogin: Bool
+    // False while a macOS machine's first boot has yet to create the account from its password.
+    public var isProvisioned: Bool
 
-    public init(user: String, authorizedKeys: [String] = [], enablesRemoteLogin: Bool = false) {
+    public init(
+        user: String, authorizedKeys: [String] = [], enablesRemoteLogin: Bool = false, isProvisioned: Bool = true
+    ) {
         self.user = user
         self.authorizedKeys = authorizedKeys
         self.enablesRemoteLogin = enablesRemoteLogin
+        self.isProvisioned = isProvisioned
+    }
+}
+
+// The host process a machine belongs to: once it exits, the machine stops. The start time tells it from a later
+// process with the same identifier.
+public struct MachineOwner: Codable, Hashable, Sendable {
+    public var processIdentifier: Int32
+    public var startedAt: Date
+
+    public init(processIdentifier: Int32, startedAt: Date) {
+        self.processIdentifier = processIdentifier
+        self.startedAt = Date(timeIntervalSince1970: startedAt.timeIntervalSince1970.rounded(.down))
+    }
+}
+
+// The machine, and the snapshot of it, that a clone was made from.
+public struct MachineOrigin: Codable, Hashable, Sendable {
+    public var machine: VirtualMachineID
+    public var name: String
+    public var snapshot: String?
+
+    public init(machine: VirtualMachineID, name: String, snapshot: String? = nil) {
+        self.machine = machine
+        self.name = name
+        self.snapshot = snapshot
     }
 }
 

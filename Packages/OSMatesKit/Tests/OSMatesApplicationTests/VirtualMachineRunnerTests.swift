@@ -1,8 +1,9 @@
 import Foundation
-import OSMatesApplication
 import OSMatesDomain
 import OSMatesTesting
 import Testing
+
+@testable import OSMatesApplication
 
 @Suite struct VirtualMachineRunnerTests {
     let spec = Fixtures.spec()
@@ -13,7 +14,11 @@ import Testing
     {
         VirtualMachineRunner(
             id: spec.id, worker: 77, coordinator: coordinator, engine: engine, retryDelays: [.milliseconds(1)],
-            guestAgentWait: guestAgentWait)
+            timing: VirtualMachineRunner.Timing(
+                guestAgentWait: guestAgentWait, heartbeatInterval: .milliseconds(20),
+                heartbeatTimeout: .milliseconds(200), agentLostAfter: .milliseconds(100),
+                unresponsiveAfter: .milliseconds(200)),
+            workerLog: { "worker log" })
     }
 
     func eventually(_ condition: () async -> Bool) async throws {
@@ -195,6 +200,29 @@ import Testing
         await run.value
     }
 
+    @Test func oneCallersInputFinishesBeforeTheNextStarts() async throws {
+        var spec = spec
+        spec.display = DisplaySpec(width: 800, height: 600)
+        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+        let runner = makeRunner(coordinator)
+        let run = Task { await runner.run(MachineAssignment(spec: spec)) }
+        try await eventually { coordinator.reportedStates == [.running] }
+        let shiftClick: [InputAction] = [
+            .keyDown(.shift), .click(at: DisplayPoint(x: 1, y: 1), button: .left, count: 1, modifiers: []),
+            .keyUp(.shift),
+        ]
+        let typing: [InputAction] = [.press(Keystroke(.a)), .press(Keystroke(.b)), .press(Keystroke(.c))]
+
+        async let first: Void = runner.perform(shiftClick)
+        async let second: Void = runner.perform(typing)
+        _ = try await (first, second)
+
+        let performed = try #require(engine.machines.first).performed
+        #expect(performed == shiftClick + typing || performed == typing + shiftClick)
+        engine.machines.first?.finish(with: .stopped)
+        await run.value
+    }
+
     @Test func reportsEngineFailuresAsServiceErrors() async throws {
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
         let runner = makeRunner(coordinator)
@@ -209,7 +237,7 @@ import Testing
     // MARK: - Guest agent
 
     func runningMachine(_ spec: VirtualMachineSpec? = nil, guestAgentWait: Duration = .seconds(10)) async throws
-        -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>)
+        -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator)
     {
         let spec = spec ?? self.spec
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
@@ -217,57 +245,173 @@ import Testing
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }
         try await eventually { coordinator.reportedStates == [.running] }
         let machine = try #require(engine.machines.first)
-        return (runner, machine, run)
+        return (runner, machine, run, coordinator)
     }
 
     @Test func runsGuestRequestsOverOneAgentConnection() async throws {
-        let (runner, machine, run) = try await runningMachine()
+        let (runner, machine, run, _) = try await runningMachine()
 
-        let result = try await runner.run(GuestCommand(["uname", "-a"]))
-        try await runner.writeFile(GuestFileWrite(path: "/tmp/note", offset: 0, data: Data("hi".utf8), truncates: true))
-        let chunk = try await runner.readFile("/tmp/note", offset: 0, length: 10)
+        let result = try await runner.guest(.run(GuestCommand(["uname", "-a"])))
+        _ = try await runner.guest(
+            .writeFile(GuestFileWrite(path: "/tmp/note", offset: 0, data: Data("hi".utf8), truncates: true)))
+        let chunk = try await runner.guest(.readFile(path: "/tmp/note", offset: 0, length: 10))
 
-        #expect(result.exitCode == 0)
+        #expect(result == .commandResult(GuestCommandResult(exitCode: 0)))
         #expect(machine.guest.commands.map(\.arguments) == [["uname", "-a"]])
-        #expect(chunk == GuestFileChunk(data: Data("hi".utf8), isEnd: true))
+        #expect(chunk == .fileChunk(GuestFileChunk(data: Data("hi".utf8), isEnd: true)))
         #expect(machine.guestAgentConnections == 1)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    // A command runs as a process the agent keeps: started, fed, read to its end, waited for and released.
+    @Test func runsACommandAsAProcessAndReleasesIt() async throws {
+        let (runner, machine, run, _) = try await runningMachine()
+
+        let result = try await runner.guest(.run(GuestCommand(["cat"], standardInput: Data("in".utf8), outputLimit: 1)))
+
+        #expect(machine.guest.commands.first?.standardInput == Data("in".utf8))
+        #expect(machine.guest.releasedProcesses.count == 1)
+        guard case .commandResult(let outcome) = result else { throw ServiceError.controlFailed("no result") }
+        #expect(outcome.exitCode == 0)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    @Test func passesProcessRequestsToTheAgent() async throws {
+        let (runner, machine, run, _) = try await runningMachine()
+
+        guard case .process(let process) = try await runner.guest(.startProcess(GuestProcessRequest(["true"]))) else {
+            throw ServiceError.controlFailed("no process")
+        }
+        let state = try await runner.guest(.waitForProcess(process: process, wait: .zero))
+        _ = try await runner.guest(.signalProcess(process: process, signal: .terminate))
+        _ = try await runner.guest(.releaseProcess(process: process))
+
+        #expect(state == .processState(GuestProcessState(isRunning: false, exitCode: 0)))
+        #expect(machine.guest.releasedProcesses == [process])
         machine.finish(with: .stopped)
         await run.value
     }
 
     @Test func waitsForTheAgentWhileTheGuestBoots() async throws {
-        let (runner, machine, run) = try await runningMachine()
+        let (runner, machine, run, _) = try await runningMachine()
         machine.refuseGuestAgentConnections(2)
 
-        _ = try await runner.run(GuestCommand(["true"]))
+        _ = try await runner.guest(.run(GuestCommand(["true"])))
 
-        #expect(machine.guestAgentConnections == 1)
+        #expect(machine.guestAgentConnections >= 1)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    // A snapshot without memory has what the guest wrote only once the guest has written it to its disks.
+    @Test func flushesTheGuestsDisksBeforeASnapshotWithoutMemory() async throws {
+        let (runner, machine, run, _) = try await runningMachine(guestAgentWait: .milliseconds(100))
+        let directory = URL(filePath: "/tmp/snapshot")
+
+        #expect(try await runner.snapshot(into: directory, includingMemory: false))
+        #expect(machine.guest.diskFlushes == 1)
+        #expect(try await runner.snapshot(into: directory, includingMemory: true))
+        #expect(machine.guest.diskFlushes == 1, "the memory holds what is not on the disks")
+
+        machine.refuseGuestAgentConnections(.max)
+        machine.guest.disconnect()
+        #expect(try await runner.snapshot(into: directory, includingMemory: false) == false)
+        #expect(machine.snapshots.map(\.includingMemory) == [false, true, false])
         machine.finish(with: .stopped)
         await run.value
     }
 
     @Test func givesUpOnAGuestWithoutAnAgent() async throws {
-        let (runner, machine, run) = try await runningMachine(guestAgentWait: .milliseconds(100))
+        let (runner, machine, run, _) = try await runningMachine(guestAgentWait: .milliseconds(100))
         machine.refuseGuestAgentConnections(.max)
+        machine.guest.disconnect()
 
         await #expect {
-            try await runner.run(GuestCommand(["true"]))
+            try await runner.guest(.run(GuestCommand(["true"])))
         } throws: { error in
             if case .guestAgentUnavailable = error as? ServiceError { true } else { false }
         }
+        let status = await runner.agentStatus()
+        #expect(status.guest == nil && status.problem != nil)
         machine.finish(with: .stopped)
         await run.value
     }
 
     @Test func connectsAgainAfterTheConnectionCloses() async throws {
-        let (runner, machine, run) = try await runningMachine()
-        _ = try await runner.run(GuestCommand(["true"]))
+        let (runner, machine, run, _) = try await runningMachine()
+        _ = try await runner.guest(.run(GuestCommand(["true"])))
 
         machine.guest.disconnect()
-        _ = try await runner.run(GuestCommand(["true"]))
+        _ = try await runner.guest(.run(GuestCommand(["true"])))
 
-        #expect(machine.guestAgentConnections == 2)
+        #expect(machine.guestAgentConnections >= 2)
         #expect(machine.guest.commands.count == 2)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    // Text arrives through the guest's clipboard and the paste shortcut, whatever the guest's keyboard layout.
+    @Test(arguments: [false, true])
+    func pastesThroughTheGuestClipboard(isMac: Bool) async throws {
+        var spec = spec
+        spec.display = DisplaySpec(width: 800, height: 600)
+        if isMac {
+            spec.boot = .macOS(
+                MacOSBoot(hardwareModel: URL(filePath: "/hw"), auxiliaryStorage: URL(filePath: "/aux")))
+        }
+        let (runner, machine, run, _) = try await runningMachine(spec)
+
+        try await runner.perform([.type("a"), .paste("ä ü"), .press(Keystroke(.return))])
+
+        #expect(machine.guest.clipboard == ["ä ü"])
+        #expect(
+            machine.performed == [
+                .type("a"), .press(Keystroke(.v, modifiers: [isMac ? .command : .control])), .press(Keystroke(.return)),
+            ])
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    // The monitor turns the agent's heartbeat and what the screen shows into events.
+    @Test func reportsWhatTheGuestShows() async throws {
+        let (_, machine, run, coordinator) = try await runningMachine()
+
+        try await eventually { coordinator.events.contains(.signedIn(user: "dat")) }
+        #expect(coordinator.events.first == .agentConnected(version: "0.2.0"))
+        machine.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: true, dialogs: [.elevation])
+        try await eventually { coordinator.events.contains(.dialogShown(.elevation)) }
+        #expect(coordinator.events.contains(.locked))
+        machine.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+        try await eventually { coordinator.events.contains(.loginScreen) }
+        #expect(coordinator.events.contains(.dialogClosed(.elevation)))
+
+        machine.guest.disconnect()
+        machine.refuseGuestAgentConnections(.max)
+        try await eventually { coordinator.events.contains(.agentLost) }
+        try await eventually { coordinator.events.contains(.guestUnresponsive) }
+        machine.refuseGuestAgentConnections(0)
+        try await eventually { coordinator.events.filter { $0 == .agentConnected(version: "0.2.0") }.count == 2 }
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    @Test func turnsSessionChangesIntoEvents() {
+        let signedIn = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
+
+        #expect(
+            VirtualMachineRunner.changes(from: nil, to: GuestSessionState(isGraphical: true, showsLoginScreen: true))
+                == [.loginScreen])
+        #expect(VirtualMachineRunner.changes(from: nil, to: signedIn) == [.signedIn(user: "dat")])
+        #expect(VirtualMachineRunner.changes(from: signedIn, to: signedIn).isEmpty)
+        #expect(VirtualMachineRunner.changes(from: nil, to: GuestSessionState(isGraphical: false)).isEmpty)
+    }
+
+    @Test func readsTheWorkersLog() async throws {
+        let (runner, machine, run, _) = try await runningMachine()
+
+        #expect(try await runner.workerLog() == "worker log")
         machine.finish(with: .stopped)
         await run.value
     }
@@ -276,7 +420,7 @@ import Testing
         var spec = spec
         spec.savedState = URL(filePath: "/tmp/state.vzvmsave")
         let before = Date.now
-        let (_, machine, run) = try await runningMachine(spec)
+        let (_, machine, run, _) = try await runningMachine(spec)
 
         try await eventually { machine.guest.clockSettings.count == 1 }
         #expect(try #require(machine.guest.clockSettings.first) >= before)

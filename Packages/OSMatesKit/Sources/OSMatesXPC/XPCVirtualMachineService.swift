@@ -1,140 +1,173 @@
+import Foundation
 import OSMatesApplication
 import OSMatesContracts
 import OSMatesDomain
 
-public struct XPCVirtualMachineService: VirtualMachineService {
+public struct XPCVirtualMachineService: VirtualMachineService, JobService {
     private let connection: DaemonConnection
 
     public init(connection: DaemonConnection) {
         self.connection = connection
     }
 
-    public func status() async throws -> ServiceStatus {
-        guard case .status(let status) = try await connection.send(.status).reply else {
-            throw XPCTransportError.unexpectedReply("status")
+    private func send<Value>(_ request: DaemonRequest, _ operation: String, _ extract: (DaemonReply) -> Value?)
+        async throws -> Value
+    {
+        guard let value = extract(try await connection.send(request).reply) else {
+            throw XPCTransportError.unexpectedReply(operation)
         }
-        return status
+        return value
+    }
+
+    private func perform(_ request: DaemonRequest, _ operation: String) async throws {
+        try await send(request, operation) { if case .done = $0 { () } else { nil } }
+    }
+
+    public func status() async throws -> ServiceStatus {
+        try await send(.status, "status") { if case .status(let status) = $0 { status } else { nil } }
     }
 
     public func start(_ spec: VirtualMachineSpec) async throws -> VirtualMachineStatus {
-        guard case .virtualMachine(let status) = try await connection.send(.start(spec)).reply else {
-            throw XPCTransportError.unexpectedReply("start")
-        }
-        return status
+        try await send(.start(spec), "start") { if case .virtualMachine(let status) = $0 { status } else { nil } }
     }
 
     public func stop(_ id: VirtualMachineID) async throws {
-        guard case .done = try await connection.send(.stop(id)).reply else {
-            throw XPCTransportError.unexpectedReply("stop")
+        try await perform(.stop(id), "stop")
+    }
+
+    public func virtualMachines() async throws -> [VirtualMachineStatus] {
+        try await send(.listVirtualMachines, "listVirtualMachines") {
+            if case .virtualMachines(let statuses) = $0 { statuses } else { nil }
         }
+    }
+
+    public func info(of machine: String) async throws -> MachineInfo {
+        try await send(.info(machine: machine), "info") { if case .info(let info) = $0 { info } else { nil } }
     }
 
     public func screenshot(of id: VirtualMachineID) async throws -> Screenshot {
-        guard case .screenshot(let screenshot) = try await connection.send(.screenshot(id)).reply else {
-            throw XPCTransportError.unexpectedReply("screenshot")
+        try await send(.screenshot(id), "screenshot") { if case .screenshot(let image) = $0 { image } else { nil } }
+    }
+
+    public func displayState(of id: VirtualMachineID) async throws -> DisplayState {
+        try await send(.displayState(id), "displayState") {
+            if case .displayState(let state) = $0 { state } else { nil }
         }
-        return screenshot
+    }
+
+    public func waitForDisplay(of id: VirtualMachineID, until condition: DisplayCondition, timeout: Duration)
+        async throws -> DisplayWait
+    {
+        try await send(.waitForDisplay(id, until: condition, timeout: timeout), "waitForDisplay") {
+            if case .displayWait(let wait) = $0 { wait } else { nil }
+        }
     }
 
     public func perform(_ actions: [InputAction], on id: VirtualMachineID) async throws {
-        guard case .done = try await connection.send(.perform(actions, machine: id)).reply else {
-            throw XPCTransportError.unexpectedReply("perform")
+        try await perform(.perform(actions, machine: id), "perform")
+    }
+
+    public func guest(_ request: GuestRequest, in id: VirtualMachineID) async throws -> GuestReply {
+        try await send(.guest(request, machine: id), "guest") { if case .guest(let reply) = $0 { reply } else { nil } }
+    }
+
+    public func signIn(_ machine: String, assumingLocked: Bool) async throws -> Verification {
+        try await send(.signIn(machine: machine, assumingLocked: assumingLocked), "signIn") {
+            if case .verification(let verification) = $0 { verification } else { nil }
         }
     }
 
-    public func run(_ command: GuestCommand, in id: VirtualMachineID) async throws -> GuestCommandResult {
-        guard case .commandResult(let result) = try await connection.send(.run(command, machine: id)).reply else {
-            throw XPCTransportError.unexpectedReply("run")
-        }
-        return result
-    }
-
-    public func readFile(_ path: String, offset: UInt64, length: Int, in id: VirtualMachineID) async throws
-        -> GuestFileChunk
-    {
-        let request = DaemonRequest.readFile(path: path, offset: offset, length: length, machine: id)
-        guard case .fileChunk(let chunk) = try await connection.send(request).reply else {
-            throw XPCTransportError.unexpectedReply("readFile")
-        }
-        return chunk
-    }
-
-    public func writeFile(_ chunk: GuestFileWrite, in id: VirtualMachineID) async throws {
-        guard case .done = try await connection.send(.writeFile(chunk, machine: id)).reply else {
-            throw XPCTransportError.unexpectedReply("writeFile")
-        }
-    }
-
-    public func guestInfo(of id: VirtualMachineID) async throws -> GuestInfo {
-        guard case .guestInfo(let info) = try await connection.send(.guestInfo(id)).reply else {
-            throw XPCTransportError.unexpectedReply("guestInfo")
-        }
-        return info
+    public func setPassword(_ password: String, of machine: String) async throws {
+        try await perform(.setPassword(password, machine: machine), "setPassword")
     }
 
     public func images() async throws -> [GuestImage] {
-        guard case .images(let images) = try await connection.send(.listImages).reply else {
-            throw XPCTransportError.unexpectedReply("listImages")
-        }
-        return images
+        try await send(.listImages, "listImages") { if case .images(let images) = $0 { images } else { nil } }
     }
 
     public func createMachine(_ request: MachineRequest) async throws -> MachineConfiguration {
-        guard case .machine(let machine) = try await connection.send(.createMachine(request)).reply else {
-            throw XPCTransportError.unexpectedReply("createMachine")
+        try await send(.createMachine(request), "createMachine") {
+            if case .machine(let machine) = $0 { machine } else { nil }
         }
-        return machine
+    }
+
+    public func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {
+        try await send(.cloneMachine(request), "cloneMachine") {
+            if case .machine(let machine) = $0 { machine } else { nil }
+        }
     }
 
     public func startMachine(named name: String) async throws -> VirtualMachineStatus {
-        guard case .virtualMachine(let status) = try await connection.send(.startMachine(named: name)).reply else {
-            throw XPCTransportError.unexpectedReply("startMachine")
+        try await send(.startMachine(named: name), "startMachine") {
+            if case .virtualMachine(let status) = $0 { status } else { nil }
         }
-        return status
     }
 
     public func deleteMachine(named name: String) async throws {
-        guard case .done = try await connection.send(.deleteMachine(named: name)).reply else {
-            throw XPCTransportError.unexpectedReply("deleteMachine")
-        }
+        try await perform(.deleteMachine(named: name), "deleteMachine")
     }
 
     public func createSnapshot(of machine: String, named name: String?, includingMemory: Bool) async throws
         -> SnapshotRecord
     {
-        let request = DaemonRequest.createSnapshot(machine: machine, name: name, includingMemory: includingMemory)
-        guard case .snapshot(let snapshot) = try await connection.send(request).reply else {
-            throw XPCTransportError.unexpectedReply("createSnapshot")
-        }
-        return snapshot
+        try await send(
+            .createSnapshot(machine: machine, name: name, includingMemory: includingMemory), "createSnapshot"
+        ) { if case .snapshot(let snapshot) = $0 { snapshot } else { nil } }
     }
 
     public func snapshots(of machine: String) async throws -> [SnapshotRecord] {
-        guard case .snapshots(let snapshots) = try await connection.send(.listSnapshots(machine: machine)).reply else {
-            throw XPCTransportError.unexpectedReply("listSnapshots")
+        try await send(.listSnapshots(machine: machine), "listSnapshots") {
+            if case .snapshots(let snapshots) = $0 { snapshots } else { nil }
         }
-        return snapshots
     }
 
     public func revert(_ machine: String, to snapshot: String) async throws -> VirtualMachineStatus {
-        let request = DaemonRequest.revertSnapshot(machine: machine, snapshot: snapshot)
-        guard case .virtualMachine(let status) = try await connection.send(request).reply else {
-            throw XPCTransportError.unexpectedReply("revertSnapshot")
+        try await send(.revertSnapshot(machine: machine, snapshot: snapshot), "revertSnapshot") {
+            if case .virtualMachine(let status) = $0 { status } else { nil }
         }
-        return status
     }
 
     public func deleteSnapshot(_ snapshot: String, of machine: String) async throws {
-        let request = DaemonRequest.deleteSnapshot(machine: machine, snapshot: snapshot)
-        guard case .done = try await connection.send(request).reply else {
-            throw XPCTransportError.unexpectedReply("deleteSnapshot")
+        try await perform(.deleteSnapshot(machine: machine, snapshot: snapshot), "deleteSnapshot")
+    }
+
+    public func log(_ source: MachineLogSource, of machine: String, limit: Int) async throws -> String {
+        try await send(.log(source, machine: machine, limit: limit), "log") {
+            if case .log(let text) = $0 { text } else { nil }
         }
     }
 
-    public func virtualMachines() async throws -> [VirtualMachineStatus] {
-        guard case .virtualMachines(let statuses) = try await connection.send(.listVirtualMachines).reply else {
-            throw XPCTransportError.unexpectedReply("listVirtualMachines")
+    public func events(after sequence: UInt64?, of machine: VirtualMachineID?, waiting wait: Duration) async throws
+        -> [VirtualMachineEvent]
+    {
+        try await send(.events(after: sequence, machine: machine, wait: wait), "events") {
+            if case .events(let events) = $0 { events } else { nil }
         }
-        return statuses
+    }
+
+    public func startJob(_ request: JobRequest) async throws -> JobStatus {
+        try await send(.startJob(request), "startJob") { if case .job(let status) = $0 { status } else { nil } }
+    }
+
+    public func job(_ id: JobID, waiting wait: Duration) async throws -> JobStatus {
+        try await send(.job(id, wait: wait), "job") { if case .job(let status) = $0 { status } else { nil } }
+    }
+
+    public func jobOutput(
+        _ id: JobID, stream: GuestOutputStream, at offset: UInt64, length: Int, waiting wait: Duration
+    )
+        async throws -> GuestOutputChunk
+    {
+        try await send(.jobOutput(id, stream: stream, offset: offset, length: length, wait: wait), "jobOutput") {
+            if case .output(let chunk) = $0 { chunk } else { nil }
+        }
+    }
+
+    public func cancelJob(_ id: JobID) async throws {
+        try await perform(.cancelJob(id), "cancelJob")
+    }
+
+    public func jobs() async throws -> [JobStatus] {
+        try await send(.listJobs, "listJobs") { if case .jobs(let jobs) = $0 { jobs } else { nil } }
     }
 }

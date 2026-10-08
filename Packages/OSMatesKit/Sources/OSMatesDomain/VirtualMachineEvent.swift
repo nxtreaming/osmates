@@ -1,0 +1,95 @@
+import Foundation
+
+// Something that happened to a machine or on its screen, numbered in the order osmatesd learned of it.
+public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
+    public enum Kind: Codable, Hashable, Sendable {
+        case state(VirtualMachineState, detail: String?)
+        case agentConnected(version: String)
+        // The guest agent stopped answering while the machine runs.
+        case agentLost
+        // The agent has not answered for a while and the screen has not changed either.
+        case guestUnresponsive
+        case loginScreen
+        case signedIn(user: String)
+        case locked
+        case unlocked
+        case dialogShown(GuestDialog)
+        case dialogClosed(GuestDialog)
+    }
+
+    public var sequence: UInt64
+    public var machine: VirtualMachineID
+    public var name: String
+    public var date: Date
+    public var kind: Kind
+
+    public init(sequence: UInt64, machine: VirtualMachineID, name: String, date: Date = .now, kind: Kind) {
+        self.sequence = sequence
+        self.machine = machine
+        self.name = name
+        self.date = date
+        self.kind = kind
+    }
+
+    public var id: UInt64 { sequence }
+}
+
+extension VirtualMachineEvent.Kind: CustomStringConvertible {
+    public var description: String {
+        switch self {
+        case .state(let state, let detail): detail.map { "\(state.rawValue): \($0)" } ?? state.rawValue
+        case .agentConnected(let version): "guest agent \(version) connected"
+        case .agentLost: "the guest agent stopped answering"
+        case .guestUnresponsive: "the guest is not responding"
+        case .loginScreen: "the login screen shows"
+        case .signedIn(let user): "\(user) is signed in"
+        case .locked: "the screen is locked"
+        case .unlocked: "the screen is unlocked"
+        case .dialogShown(let dialog): "a system prompt shows: \(dialog.rawValue)"
+        case .dialogClosed(let dialog): "the system prompt closed: \(dialog.rawValue)"
+        }
+    }
+}
+
+// What osmatesd and the machine's guest agent know about a machine now.
+public struct MachineInfo: Codable, Hashable, Sendable {
+    public var status: VirtualMachineStatus
+    // Nil for a machine started from a spec file rather than the library.
+    public var configuration: MachineConfiguration?
+    public var display: DisplayState?
+    public var agent: GuestAgentStatus?
+    public var snapshots: [SnapshotRecord]
+
+    public init(
+        status: VirtualMachineStatus, configuration: MachineConfiguration? = nil, display: DisplayState? = nil,
+        agent: GuestAgentStatus? = nil, snapshots: [SnapshotRecord] = []
+    ) {
+        self.status = status
+        self.configuration = configuration
+        self.display = display
+        self.agent = agent
+        self.snapshots = snapshots
+    }
+}
+
+public struct GuestAgentStatus: Codable, Hashable, Sendable {
+    public var guest: GuestInfo?
+    public var session: GuestSessionState?
+    // Why the agent did not answer.
+    public var problem: String?
+
+    public init(guest: GuestInfo? = nil, session: GuestSessionState? = nil, problem: String? = nil) {
+        self.guest = guest
+        self.session = session
+        self.problem = problem
+    }
+}
+
+public enum MachineLogSource: String, Codable, Hashable, Sendable, CaseIterable {
+    // What the guest wrote to its serial console.
+    case console
+    // What the machine's worker logged while it runs.
+    case worker
+    // The machine's events.
+    case events
+}

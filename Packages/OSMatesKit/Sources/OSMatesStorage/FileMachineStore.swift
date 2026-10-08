@@ -96,6 +96,56 @@ public struct FileMachineStore: MachineStore {
         MachineBundle(library: library, id: id)
     }
 
+    public func update(_ configuration: MachineConfiguration) async throws {
+        let bundle = bundle(for: configuration.id)
+        guard FileManager.default.fileExists(atPath: bundle.url.path) else {
+            throw StorageError.noBundle(configuration.id)
+        }
+        do {
+            try configuration.encoded().write(to: bundle.configuration, options: .atomic)
+        } catch {
+            throw StorageError.writeFailed(bundle.configuration.path, error.localizedDescription)
+        }
+    }
+
+    // Every file but the machine identifier, which the engine makes anew, and the snapshots, logs and seed.
+    public func clone(
+        _ configuration: MachineConfiguration, from source: VirtualMachineID, files: SnapshotFiles?,
+        seed: CloudInitSeed?
+    ) async throws -> MachineBundle {
+        let original = bundle(for: source)
+        let bundle = bundle(for: configuration.id)
+        let staging = stagingBundle(configuration.id)
+        do {
+            try? FileManager.default.removeItem(at: staging.url)
+            try FileManager.default.createDirectory(at: staging.url, withIntermediateDirectories: true)
+            let copies: [(URL, URL)] = [
+                (files?.rootDisk ?? original.rootDisk, staging.rootDisk),
+                (files?.variableStore ?? original.variableStore, staging.variableStore),
+                (files?.auxiliaryStorage ?? original.auxiliaryStorage, staging.auxiliaryStorage),
+                (original.hardwareModel, staging.hardwareModel),
+                (original.firmwareCode, staging.firmwareCode),
+            ]
+            for (file, copy) in copies where FileManager.default.fileExists(atPath: file.path) {
+                try DiskImageFile.copy(file, to: copy)
+            }
+            let tpm = files?.tpmState ?? original.tpmState
+            if FileManager.default.fileExists(atPath: tpm.path) {
+                try FileManager.default.copyItem(at: tpm, to: staging.tpmState)
+            }
+            if let seed {
+                try SeedImage.write(seed, guestAgent: guestAgent, to: staging.seed)
+            }
+            try configuration.encoded().write(to: staging.configuration, options: .atomic)
+            try FileManager.default.moveItem(at: staging.url, to: bundle.url)
+        } catch {
+            try? FileManager.default.removeItem(at: staging.url)
+            if let error = error as? StorageError { throw error }
+            throw StorageError.writeFailed(bundle.url.path, error.localizedDescription)
+        }
+        return bundle
+    }
+
     public func stage(_ configuration: MachineConfiguration) async throws -> MachineBundle {
         guard !FileManager.default.fileExists(atPath: bundle(for: configuration.id).url.path) else {
             throw StorageError.bundleExists(bundle(for: configuration.id).url.path)

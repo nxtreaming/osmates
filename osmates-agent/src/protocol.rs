@@ -7,12 +7,22 @@ use serde_json::{Value, json};
 #[cfg(unix)]
 pub const PORT: u32 = 1023;
 
-pub const VERSIONS: [u32; 1] = [1];
+pub const VERSIONS: [u32; 1] = [2];
 
+// A message's JSON and the bytes it carries, each at most this long.
 pub const MAX_MESSAGE: usize = 1 << 20;
 
-pub fn read_message(reader: &mut impl Read) -> io::Result<Option<Vec<u8>>> {
-    let mut header = [0u8; 4];
+// A JSON-RPC object, and the bytes of a file or a stream that go with it. The bytes stay out of the JSON, which
+// would need a third more room for them and time to encode them.
+#[derive(Debug, Default, PartialEq)]
+pub struct Message {
+    pub json: Vec<u8>,
+    pub data: Vec<u8>,
+}
+
+// On the wire: the JSON's length and the bytes' length as big-endian 32-bit numbers, the JSON, the bytes.
+pub fn read_message(reader: &mut impl Read) -> io::Result<Option<Message>> {
+    let mut header = [0u8; 8];
     let first = loop {
         match reader.read(&mut header[..1]) {
             Ok(count) => break count,
@@ -24,32 +34,41 @@ pub fn read_message(reader: &mut impl Read) -> io::Result<Option<Vec<u8>>> {
         return Ok(None);
     }
     reader.read_exact(&mut header[1..])?;
-    let length = u32::from_be_bytes(header) as usize;
-    if length == 0 || length > MAX_MESSAGE {
+    let json = u32::from_be_bytes([header[0], header[1], header[2], header[3]]) as usize;
+    let data = u32::from_be_bytes([header[4], header[5], header[6], header[7]]) as usize;
+    if json == 0 || json > MAX_MESSAGE || data > MAX_MESSAGE {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            format!("a message of {length} bytes is outside 1...{MAX_MESSAGE}"),
-        ));
-    }
-    let mut message = vec![0u8; length];
-    reader.read_exact(&mut message)?;
-    Ok(Some(message))
-}
-
-pub fn write_message(writer: &mut impl Write, message: &[u8]) -> io::Result<()> {
-    if message.is_empty() || message.len() > MAX_MESSAGE {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
             format!(
-                "a message of {} bytes is outside 1...{MAX_MESSAGE}",
-                message.len()
+                "a message of {json} and {data} bytes is outside 1...{MAX_MESSAGE} and 0...{MAX_MESSAGE}"
             ),
         ));
     }
-    let length = u32::try_from(message.len()).expect("MAX_MESSAGE fits in 32 bits");
-    let mut frame = Vec::with_capacity(4 + message.len());
-    frame.extend_from_slice(&length.to_be_bytes());
-    frame.extend_from_slice(message);
+    let mut message = Message {
+        json: vec![0u8; json],
+        data: vec![0u8; data],
+    };
+    reader.read_exact(&mut message.json)?;
+    reader.read_exact(&mut message.data)?;
+    Ok(Some(message))
+}
+
+pub fn write_message(writer: &mut impl Write, json: &[u8], data: &[u8]) -> io::Result<()> {
+    if json.is_empty() || json.len() > MAX_MESSAGE || data.len() > MAX_MESSAGE {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "a message of {} and {} bytes is outside 1...{MAX_MESSAGE} and 0...{MAX_MESSAGE}",
+                json.len(),
+                data.len()
+            ),
+        ));
+    }
+    let mut frame = Vec::with_capacity(8 + json.len() + data.len());
+    frame.extend_from_slice(&(json.len() as u32).to_be_bytes());
+    frame.extend_from_slice(&(data.len() as u32).to_be_bytes());
+    frame.extend_from_slice(json);
+    frame.extend_from_slice(data);
     writer.write_all(&frame)?;
     writer.flush()
 }
@@ -81,6 +100,10 @@ impl RpcError {
     pub const HELLO_REQUIRED: i64 = -32001;
     pub const UNSUPPORTED_VERSION: i64 = -32002;
     pub const BUSY: i64 = -32003;
+    pub const NO_SUCH_PROCESS: i64 = -32004;
+    pub const DISCARDED: i64 = -32005;
+    pub const INPUT_CLOSED: i64 = -32006;
+    pub const UNAVAILABLE: i64 = -32007;
 
     pub fn new(code: i64, message: impl Into<String>) -> Self {
         RpcError {
@@ -92,6 +115,10 @@ impl RpcError {
 
     pub fn invalid_params(message: impl Into<String>) -> Self {
         RpcError::new(Self::INVALID_PARAMS, message)
+    }
+
+    pub fn unavailable(message: impl Into<String>) -> Self {
+        RpcError::new(Self::UNAVAILABLE, message)
     }
 
     pub fn system(context: &str, error: &io::Error) -> Self {
@@ -132,32 +159,48 @@ mod tests {
     #[test]
     fn messages_round_trip() {
         let mut buffer = Vec::new();
-        write_message(&mut buffer, b"{}").unwrap();
-        write_message(&mut buffer, b"[1]").unwrap();
-        assert_eq!(&buffer[..4], &[0, 0, 0, 2]);
+        write_message(&mut buffer, b"{}", b"").unwrap();
+        write_message(&mut buffer, b"[1]", &[0, 255, 7]).unwrap();
+        assert_eq!(&buffer[..8], &[0, 0, 0, 2, 0, 0, 0, 0]);
 
         let mut reader = buffer.as_slice();
-        assert_eq!(read_message(&mut reader).unwrap().unwrap(), b"{}");
-        assert_eq!(read_message(&mut reader).unwrap().unwrap(), b"[1]");
+        let first = read_message(&mut reader).unwrap().unwrap();
+        assert_eq!((first.json.as_slice(), first.data.len()), (&b"{}"[..], 0));
+        let second = read_message(&mut reader).unwrap().unwrap();
+        assert_eq!(second.json, b"[1]");
+        assert_eq!(second.data, [0, 255, 7]);
         assert!(read_message(&mut reader).unwrap().is_none());
     }
 
     #[test]
     fn oversized_and_empty_messages_are_refused() {
-        let header = ((MAX_MESSAGE + 1) as u32).to_be_bytes();
+        let too_long = ((MAX_MESSAGE + 1) as u32).to_be_bytes();
+        let header = [too_long, [0; 4]].concat();
         let error = read_message(&mut header.as_slice()).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
 
-        let error = read_message(&mut [0u8, 0, 0, 0].as_slice()).unwrap_err();
+        let header = [[0, 0, 0, 2], too_long].concat();
+        let error = read_message(&mut header.as_slice()).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
 
-        let error = write_message(&mut Vec::new(), &vec![b' '; MAX_MESSAGE + 1]).unwrap_err();
+        let error = read_message(&mut [0u8; 8].as_slice()).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+
+        let long = vec![b' '; MAX_MESSAGE + 1];
+        let error = write_message(&mut Vec::new(), &long, b"").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        let error = write_message(&mut Vec::new(), b"{}", &long).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
     }
 
     #[test]
     fn a_message_cut_short_is_an_error() {
-        let error = read_message(&mut [0u8, 0, 0, 5, b'{'].as_slice()).unwrap_err();
+        let cut = [0u8, 0, 0, 5, 0, 0, 0, 0, b'{'];
+        let error = read_message(&mut cut.as_slice()).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
+
+        let cut = [0u8, 0, 0, 2, 0, 0, 0, 3, b'{', b'}', 1];
+        let error = read_message(&mut cut.as_slice()).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
     }
 

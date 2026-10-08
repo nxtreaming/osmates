@@ -46,6 +46,28 @@ public struct MachineRequest: Codable, Hashable, Sendable {
     }
 }
 
+// A new machine from another one, or from one of its snapshots: the same disk, with a new name, identity and network
+// address.
+public struct CloneRequest: Codable, Hashable, Sendable {
+    public var source: String
+    public var snapshot: String?
+    public var name: String
+    // Deleted once it stops.
+    public var isEphemeral: Bool
+    // Stopped once this host process exits.
+    public var ownerProcess: Int32?
+
+    public init(
+        source: String, snapshot: String? = nil, name: String, isEphemeral: Bool = false, ownerProcess: Int32? = nil
+    ) {
+        self.source = source
+        self.snapshot = snapshot
+        self.name = name
+        self.isEphemeral = isEphemeral
+        self.ownerProcess = ownerProcess
+    }
+}
+
 public enum GuestUserName {
     public static let fallback = "osmates"
 

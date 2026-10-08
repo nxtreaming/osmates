@@ -58,9 +58,7 @@ public actor MachineLibrary {
     // The spec of a boot, with the guest account to provision on the first boot of a macOS machine.
     public func startSpec(for machine: MachineConfiguration) throws -> VirtualMachineSpec {
         var spec = spec(for: machine)
-        if machine.operatingSystem == .macOS,
-            let password = try mapStorageErrors({ try secrets.secret(for: machine.id.description) })
-        {
+        if machine.operatingSystem == .macOS, !machine.account.isProvisioned, let password = try password(of: machine) {
             spec.provisioning = GuestProvisioning(
                 fullName: machine.account.user, user: machine.account.user, password: password,
                 enablesRemoteLogin: machine.account.enablesRemoteLogin)
@@ -68,9 +66,26 @@ public actor MachineLibrary {
         return spec
     }
 
-    // macOS reads the account only on its first boot, so the password is not kept after it.
-    public func forgetProvisioning(of id: VirtualMachineID) {
-        try? secrets.removeSecret(for: id.description)
+    // macOS creates the account on the machine's first boot only.
+    public func markProvisioned(_ id: VirtualMachineID) async {
+        guard var machine = try? await machines().first(where: { $0.id == id }), !machine.account.isProvisioned else {
+            return
+        }
+        machine.account.isProvisioned = true
+        try? await store.update(machine)
+    }
+
+    // The account's password, which the Keychain keeps for signing in (ADR-0034).
+    public func password(of machine: MachineConfiguration) throws -> String? {
+        try mapStorageErrors { try secrets.secret(for: machine.id.description) }
+    }
+
+    public func setPassword(_ password: String, of machine: MachineConfiguration) throws {
+        guard machine.operatingSystem != .linux else {
+            throw ServiceError.invalidSpecification("Linux machines from the library sign in with SSH keys.")
+        }
+        guard !password.isEmpty else { throw ServiceError.invalidSpecification("The password is empty.") }
+        try mapStorageErrors { try secrets.store(password, for: machine.id.description) }
     }
 
     public func create(_ request: MachineRequest) async throws -> MachineConfiguration {
@@ -130,6 +145,7 @@ public actor MachineLibrary {
                 throw ServiceError.imageUnavailable(String(describing: error))
             }
             machine.source = ImageSource(image: RestoreImage.catalogID, build: image.build)
+            machine.account.isProvisioned = request.password == nil
             let bundle = try await storing { try await store.stage(machine) }
             if let password = request.password {
                 try mapStorageErrors { try secrets.store(password, for: machine.id.description) }
@@ -186,6 +202,7 @@ public actor MachineLibrary {
             let bundle = try await storing {
                 try await store.stageWindows(created, firmware: firmware, installationMedia: media, answerFile: answers)
             }
+            try mapStorageErrors { try secrets.store(password, for: machine.id.description) }
             var install = created.spec(in: bundle)
             install.disks += [.opticalDisc(bundle.installationMedia), .opticalDisc(bundle.answerFile)]
             // Setup installs what the media holds, and asks for no account of Microsoft's, without a network.
@@ -205,7 +222,7 @@ public actor MachineLibrary {
     public func discardStaged(_ machine: MachineConfiguration) async {
         defer { reservedNames.remove(machine.name) }
         await store.discardStaged(machine.id)
-        forgetProvisioning(of: machine.id)
+        try? secrets.removeSecret(for: machine.id.description)
     }
 
     public nonisolated func console(of spec: VirtualMachineSpec) -> String {
@@ -269,7 +286,58 @@ public actor MachineLibrary {
 
     public func delete(_ machine: MachineConfiguration) async throws {
         try await storing { try await store.delete(machine.id) }
-        forgetProvisioning(of: machine.id)
+        try? secrets.removeSecret(for: machine.id.description)
+    }
+
+    // MARK: - Clones (ADR-0033)
+
+    // A clone of `source`, from `files` when they hold a snapshot of it. It keeps the source's system, account and
+    // password, and gets a new identity: identifier, name, MAC address and machine identifier.
+    public func clone(
+        _ source: MachineConfiguration, files: SnapshotFiles?, snapshot: String?, as name: String, isEphemeral: Bool,
+        owner: MachineOwner?
+    ) async throws -> MachineConfiguration {
+        var clone = source
+        clone.id = VirtualMachineID()
+        clone.name = name
+        clone.createdAt = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded(.down))
+        clone.isEphemeral = isEphemeral
+        clone.owner = owner
+        clone.origin = MachineOrigin(machine: source.id, name: source.name, snapshot: snapshot)
+        clone.network = source.network.map { network in
+            switch network {
+            case .nat: .nat(macAddress: MACAddress.randomLocallyAdministered())
+            case .vmnet(let spec, let ownership, _):
+                .vmnet(network: spec, ownership: ownership, macAddress: MACAddress.randomLocallyAdministered())
+            }
+        }
+        do {
+            try clone.validate()
+        } catch {
+            throw ServiceError.invalidSpecification(String(describing: error))
+        }
+        try await reserve(name)
+        defer { reservedNames.remove(name) }
+        try await storing { _ = try await store.clone(clone, from: source.id, files: files, seed: seed(for: clone)) }
+        if let password = try password(of: source) {
+            try mapStorageErrors { try secrets.store(password, for: clone.id.description) }
+        }
+        return clone
+    }
+
+    // A file for a running machine's disks while they are cloned, which `discardStagedSnapshot` removes.
+    public nonisolated func stagedClone(of machine: MachineConfiguration, _ id: UUID) -> SnapshotFiles {
+        store.bundle(for: machine.id).stagedSnapshot(id)
+    }
+
+    public func discardStagedClone(of machine: MachineConfiguration, _ id: UUID) async {
+        await store.discardStagedSnapshot(id, of: machine.id)
+    }
+
+    public nonisolated func snapshotFiles(_ snapshot: SnapshotRecord, of machine: MachineConfiguration)
+        -> SnapshotFiles
+    {
+        store.bundle(for: machine.id).snapshot(snapshot.id)
     }
 
     // MARK: - Snapshots (ADR-0013)

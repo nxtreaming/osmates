@@ -10,6 +10,7 @@ import Testing
     let control = FakeMachineControl()
     let store = FakeMachineStore()
     let secrets = FakeSecretStore()
+    let processes = FakeProcessMonitor(running: [4242])
     let library: MachineLibrary
 
     init() {
@@ -18,8 +19,11 @@ import Testing
 
     func makeSupervisor(mediaBootTimeout: Duration = .seconds(10)) -> VirtualMachineSupervisor {
         VirtualMachineSupervisor(
-            networks: networks, launcher: launcher, library: library, processIdentifier: 100, version: "1.0",
-            mediaBoot: (mediaBootTimeout, .milliseconds(1)))
+            networks: networks, launcher: launcher, library: library, processes: processes, processIdentifier: 100,
+            version: "1.0",
+            timing: VirtualMachineSupervisor.Timing(
+                mediaBootTimeout: mediaBootTimeout, mediaKeyInterval: .milliseconds(1),
+                signInSettle: .milliseconds(1), signInVerification: .seconds(1), rejoinGrace: .milliseconds(50)))
     }
 
     @Test func startLaunchesAWorkerAndReportsStarting() async throws {
@@ -247,7 +251,7 @@ import Testing
         let supervisor = makeSupervisor()
         let spec = try await runningMachineWithDisplay(supervisor)
         let actions: [InputAction] = [
-            .type("Hi"), .click(at: DisplayPoint(x: 10, y: 20), button: .left, count: 2),
+            .type("Hi"), .click(at: DisplayPoint(x: 10, y: 20), button: .left, count: 2, modifiers: [.shift]),
         ]
 
         try await supervisor.perform(actions, on: spec.id)
@@ -445,6 +449,20 @@ extension VirtualMachineSupervisorTests {
         #expect(try await supervisor.snapshots(of: "dev").map(\.id) == [snapshot.id])
     }
 
+    @Test func marksADiskSnapshotWhoseGuestDidNotFlushItsDisks() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await createMachine(in: supervisor)
+        _ = try await runMachine(machine, in: supervisor)
+
+        let flushed = try await supervisor.createSnapshot(of: "dev", named: "flushed", includingMemory: false)
+        control.guest.disconnect()
+        let unflushed = try await supervisor.createSnapshot(of: "dev", named: "unflushed", includingMemory: false)
+
+        #expect(!flushed.isCrashConsistent && flushed.caveat == nil)
+        #expect(unflushed.isCrashConsistent && unflushed.contents == "disk, as after a power cut")
+        #expect(try await supervisor.snapshots(of: "dev").map(\.isCrashConsistent) == [false, true])
+    }
+
     @Test func revertingToMemoryStopsTheMachineAndResumesItFromTheSnapshot() async throws {
         let supervisor = makeSupervisor()
         let machine = try await createMachine(in: supervisor)
@@ -621,6 +639,253 @@ extension VirtualMachineSupervisorTests {
         try await supervisor.report(.running, detail: nil, for: machine.id)
 
         #expect(assignment.spec.provisioning?.password == "secret")
-        #expect(secrets.keys.isEmpty)
+        #expect(await store.configurations[machine.id]?.account.isProvisioned == true)
+        #expect(secrets.keys == [machine.id.description], "the password stays for signing in")
+    }
+}
+
+// MARK: - Events, clones, owners, signing in (ADR-0033, ADR-0034, ADR-0035)
+
+extension VirtualMachineSupervisorTests {
+    func libraryMachine(_ supervisor: VirtualMachineSupervisor, name: String = "dev") async throws
+        -> MachineConfiguration
+    {
+        try await supervisor.createMachine(
+            MachineRequest(name: name, image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+    }
+
+    func run(_ machine: MachineConfiguration, in supervisor: VirtualMachineSupervisor, worker: Int32 = 7) async throws {
+        _ = try await supervisor.startMachine(named: machine.name)
+        _ = try await supervisor.checkIn(machine.id, worker: worker, control: control)
+        try await supervisor.report(.running, detail: nil, for: machine.id)
+    }
+
+    @Test func recordsStateChangesAndWhatWorkersSaw() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await libraryMachine(supervisor)
+        try await run(machine, in: supervisor)
+        try await supervisor.record(.loginScreen, for: machine.id)
+
+        let events = try await supervisor.events(after: nil, of: machine.id, waiting: .zero)
+
+        #expect(events.map(\.kind) == [.state(.starting, detail: nil), .state(.running, detail: nil), .loginScreen])
+        #expect(events.map(\.sequence) == [1, 2, 3])
+        #expect(try await supervisor.events(after: 3, of: nil, waiting: .milliseconds(50)).isEmpty)
+        let log = try await supervisor.log(.events, of: "dev", limit: 4096)
+        #expect(log.contains("the login screen shows"))
+    }
+
+    @Test func waitsForTheNextEvent() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await libraryMachine(supervisor)
+        try await run(machine, in: supervisor)
+
+        let waiting = Task { try await supervisor.events(after: 2, of: machine.id, waiting: .seconds(5)) }
+        try await Task.sleep(for: .milliseconds(100))
+        try await supervisor.record(.agentLost, for: machine.id)
+
+        #expect(try await waiting.value.map(\.kind) == [.agentLost])
+    }
+
+    @Test func clonesAStoppedMachineAndARunningOne() async throws {
+        let supervisor = makeSupervisor()
+        let source = try await libraryMachine(supervisor)
+
+        let stopped = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy"))
+        #expect(stopped.origin?.machine == source.id)
+        #expect(await store.clones.last?.files == nil)
+
+        try await run(source, in: supervisor)
+        let running = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "live"))
+        #expect(running.origin?.machine == source.id)
+        #expect(control.snapshots.count == 1, "the running machine's disks are cloned while it is paused")
+        #expect(await store.clones.last?.files != nil)
+    }
+
+    @Test func clonesASnapshot() async throws {
+        let supervisor = makeSupervisor()
+        _ = try await libraryMachine(supervisor)
+        let snapshot = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
+
+        let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", snapshot: "clean", name: "copy"))
+
+        #expect(clone.origin?.snapshot == "clean")
+        #expect(await store.clones.last?.files?.url.lastPathComponent == snapshot.id.uuidString)
+    }
+
+    @Test func deletesAnEphemeralCloneOnceItStops() async throws {
+        let supervisor = makeSupervisor()
+        _ = try await libraryMachine(supervisor)
+        let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "scratch", isEphemeral: true))
+        try await run(clone, in: supervisor, worker: 8)
+
+        try await supervisor.report(.stopped, detail: nil, for: clone.id)
+
+        for _ in 0..<100 where await store.configurations[clone.id] != nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(await store.configurations[clone.id] == nil)
+        #expect(try await supervisor.virtualMachines().map(\.name) == ["dev"])
+    }
+
+    @Test func stopsAnOwnedCloneWhenItsOwnerExits() async throws {
+        let supervisor = makeSupervisor()
+        _ = try await libraryMachine(supervisor)
+        let clone = try await supervisor.cloneMachine(
+            CloneRequest(source: "dev", name: "owned", isEphemeral: true, ownerProcess: 4242))
+        try await run(clone, in: supervisor, worker: 8)
+        #expect(clone.owner?.processIdentifier == 4242)
+
+        processes.exit(4242)
+
+        for _ in 0..<100 where !launcher.terminated.contains(8) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(launcher.terminated.contains(8))
+    }
+
+    @Test func stopsAnOwnedCloneWhoseOwnerExitedWhileItStarted() async throws {
+        let supervisor = makeSupervisor()
+        _ = try await libraryMachine(supervisor)
+        let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "owned", ownerProcess: 4242))
+        _ = try await supervisor.startMachine(named: "owned")
+
+        processes.exit(4242)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(launcher.terminated.isEmpty, "no worker has checked in yet")
+        _ = try await supervisor.checkIn(clone.id, worker: 8, control: control)
+
+        for _ in 0..<100 where !launcher.terminated.contains(8) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(launcher.terminated.contains(8))
+    }
+
+    @Test func refusesAnOwnerThatIsNotRunning() async throws {
+        let supervisor = makeSupervisor()
+        _ = try await libraryMachine(supervisor)
+
+        await #expect(throws: ServiceError.self) {
+            try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "orphan", ownerProcess: 1))
+        }
+    }
+
+    @Test func deletesEphemeralMachinesNoWorkerRejoinedAfterARestart() async throws {
+        let first = makeSupervisor()
+        _ = try await libraryMachine(first)
+        let clone = try await first.cloneMachine(CloneRequest(source: "dev", name: "left", isEphemeral: true))
+
+        let restarted = makeSupervisor()
+        await restarted.resume()
+
+        for _ in 0..<100 where await store.configurations[clone.id] != nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(await store.configurations[clone.id] == nil)
+    }
+
+    func windowsMachine(_ supervisor: VirtualMachineSupervisor) async throws -> MachineConfiguration {
+        let creation = Task { try await supervisor.createMachine(Self.windowsRequest) }
+        let id = try await launchedWorker()
+        _ = try await supervisor.checkIn(id, worker: 9, control: control)
+        try await supervisor.report(.running, detail: nil, for: id)
+        store.setConsole("BdsDxe: starting Boot0001 \"UEFI OSMates OSMates DVD-ROM Drive 1\"\r\n", of: id)
+        for _ in 0..<500 where control.performed.count < 5 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try await supervisor.report(.stopped, detail: nil, for: id)
+        return try await creation.value
+    }
+
+    @Test func signsInWithThePasswordFromTheKeychain() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 11)
+        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+        let before = control.performed.count
+        Task {
+            try? await Task.sleep(for: .milliseconds(50))
+            control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
+        }
+
+        let verification = try await supervisor.signIn("win", assumingLocked: false)
+
+        #expect(verification.status == .verified)
+        #expect(
+            Array(control.performed.dropFirst(before))
+                == [.press(Keystroke(.control)), .type("secret"), .press(Keystroke(.return))])
+        #expect(!verification.evidence.contains("secret"))
+    }
+
+    @Test func reportsAFailedSignIn() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 11)
+        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+
+        #expect(try await supervisor.signIn("win", assumingLocked: false).status == .failed)
+        try await supervisor.setPassword("new password", of: "win")
+        #expect(secrets.keys == [machine.id.description])
+    }
+
+    // macOS does not tell whether its screen is locked, and a password typed at an unlocked one goes to an app.
+    @Test func typesNothingOnAGuessThatTheScreenIsLocked() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 11)
+        control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: nil)
+        let before = control.performed.count
+
+        let unasked = try await supervisor.signIn("win", assumingLocked: false)
+        #expect(unasked.status == .unverified && unasked.evidence.hasPrefix("Nothing was typed"))
+        #expect(control.performed.count == before)
+
+        let asked = try await supervisor.signIn("win", assumingLocked: true)
+        #expect(asked.status == .unverified && asked.evidence.hasPrefix("The password was typed"))
+        #expect(control.performed.count == before + 3)
+
+        control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
+        #expect(try await supervisor.signIn("win", assumingLocked: true).evidence == "dat is already signed in.")
+        #expect(control.performed.count == before + 3)
+    }
+
+    @Test func aLoginScreenThatGivesWayToAUserIsVerifiedWithoutTheLockState() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 11)
+        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+        Task {
+            try? await Task.sleep(for: .milliseconds(50))
+            control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: nil)
+        }
+
+        let verification = try await supervisor.signIn("win", assumingLocked: false)
+
+        #expect(verification == Verification(.verified, "The guest agent reports dat signed in at the login screen."))
+    }
+
+    @Test func describesAMachine() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await libraryMachine(supervisor)
+        let stopped = try await supervisor.info(of: "dev")
+        #expect(stopped.status.state == .stopped && stopped.configuration == machine && stopped.agent == nil)
+
+        try await run(machine, in: supervisor)
+        let running = try await supervisor.info(of: "dev")
+
+        #expect(running.status.state == .running)
+        #expect(running.agent?.guest == FakeGuestAgent.info)
+        await #expect(throws: ServiceError.noSuchMachine("nope")) { try await supervisor.info(of: "nope") }
+    }
+
+    @Test func readsTheWorkersLogOfARunningMachine() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await libraryMachine(supervisor)
+        await #expect(throws: ServiceError.self) { try await supervisor.log(.worker, of: "dev", limit: 100) }
+
+        try await run(machine, in: supervisor)
+
+        #expect(try await supervisor.log(.worker, of: "dev", limit: 100) == "worker log")
+        #expect(try await supervisor.log(.worker, of: "dev", limit: 3) == "log")
     }
 }

@@ -22,6 +22,8 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     private let guestAgent: VirtualizationEngine.GuestAgentEndpoint?
     private let provisioning: GuestProvisioning?
     let displayView: VZVirtualMachineView?
+    private let displayStream: DisplayStream?
+    private let input = InputState()
 
     init(
         configuration: VZVirtualMachineConfiguration,
@@ -45,8 +47,10 @@ final class VirtualizationMachine: NSObject, RunningMachine {
             // The display keeps the size the spec asks for, so that screenshot pixels stay guest pixels.
             view.automaticallyReconfiguresDisplay = false
             displayView = view
+            displayStream = display.map { DisplayStream(view: view, display: $0) }
         } else {
             displayView = nil
+            displayStream = nil
         }
         super.init()
         virtualMachine.delegate = self
@@ -152,14 +156,35 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         eventContinuation.finish()
     }
 
+    // The display stream's newest frame, or a capture of the window before the stream has one.
     func screenshot() async throws -> Screenshot {
-        guard let displayView, let display else { throw VirtualizationError.displayUnavailable }
-        return try await DisplayCapture.capture(displayView, display: display)
+        guard let displayView, let display, let displayStream else { throw VirtualizationError.displayUnavailable }
+        if let (image, frame) = try await displayStream.latest() {
+            return Screenshot(
+                png: try DisplayCapture.png(image), width: image.width, height: image.height, frame: frame)
+        }
+        var screenshot = try await DisplayCapture.capture(displayView, display: display)
+        screenshot.frame = try await displayStream.frame
+        return screenshot
+    }
+
+    func displayState() async throws -> DisplayState {
+        guard let display, let displayStream else { throw VirtualizationError.displayUnavailable }
+        return DisplayState(
+            frame: try await displayStream.frame, width: display.width, height: display.height, pointer: input.pointer)
+    }
+
+    func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait {
+        guard let display, let displayStream else { throw VirtualizationError.displayUnavailable }
+        let (frame, isSatisfied) = try await displayStream.wait(for: condition, timeout: timeout)
+        return DisplayWait(
+            state: DisplayState(frame: frame, width: display.width, height: display.height, pointer: input.pointer),
+            isSatisfied: isSatisfied)
     }
 
     func perform(_ actions: [InputAction]) async throws {
         guard let displayView, let display else { throw VirtualizationError.displayUnavailable }
-        let synthesizer = InputSynthesizer(view: displayView, display: display)
+        let synthesizer = InputSynthesizer(view: displayView, display: display, state: input)
         for action in actions {
             try await synthesizer.perform(action)
         }

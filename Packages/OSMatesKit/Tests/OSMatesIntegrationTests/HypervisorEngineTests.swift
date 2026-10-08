@@ -95,9 +95,7 @@ extension IntegrationTests {
                     Self.text(of: environment.console(of: spec)).contains("\nusb-typed")
                 }, "\(Self.text(of: environment.console(of: spec)).suffix(500))")
 
-            let screenshot = work.appending(path: "screen.png")
-            try environment.run(environment.cli, "vm", "screenshot", spec.name, "--output", screenshot.path)
-            #expect(try ScreenText.recognize(in: screenshot).contains("usb-typed"))
+            #expect(try environment.screenText(of: spec.name).contains("usb-typed"))
 
             try environment.run(environment.cli, "vm", "stop", spec.name)
             #expect(

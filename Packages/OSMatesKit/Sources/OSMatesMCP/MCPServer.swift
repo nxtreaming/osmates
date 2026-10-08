@@ -1,15 +1,17 @@
 import Foundation
+import Synchronization
 import os
 
-/// A tool an MCP server offers.
 public struct MCPTool: Sendable {
     public var name: String
     public var title: String
     public var description: String
     public var inputSchema: JSONValue
     public var outputSchema: JSONValue?
-    /// `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`.
+    // `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`.
     public var annotations: JSONValue
+    // A long tool, which may answer with a task.
+    public var supportsTasks: Bool
 
     public init(
         name: String,
@@ -17,7 +19,8 @@ public struct MCPTool: Sendable {
         description: String,
         inputSchema: JSONValue,
         outputSchema: JSONValue? = nil,
-        annotations: JSONValue
+        annotations: JSONValue,
+        supportsTasks: Bool = false
     ) {
         self.name = name
         self.title = title
@@ -25,9 +28,10 @@ public struct MCPTool: Sendable {
         self.inputSchema = inputSchema
         self.outputSchema = outputSchema
         self.annotations = annotations
+        self.supportsTasks = supportsTasks
     }
 
-    var json: JSONValue {
+    func json(listingTasks: Bool) -> JSONValue {
         var members: [String: JSONValue] = [
             "name": .string(name), "title": .string(title), "description": .string(description),
             "inputSchema": inputSchema, "annotations": annotations,
@@ -35,11 +39,14 @@ public struct MCPTool: Sendable {
         if let outputSchema {
             members["outputSchema"] = outputSchema
         }
+        if listingTasks, supportsTasks {
+            members["execution"] = ["taskSupport": "optional"]
+        }
         return .object(members)
     }
 }
 
-/// What a tool call produced. Failures the model can act on are results with `isError`, not protocol errors.
+// What a tool call produced. Failures the model can act on are results with `isError`, not protocol errors.
 public struct MCPToolResult: Sendable {
     public enum Content: Sendable {
         case text(String)
@@ -82,37 +89,181 @@ public struct MCPToolResult: Sendable {
     }
 }
 
-/// The tools an MCP server serves, and what they do.
-public protocol MCPToolbox: Sendable {
-    var tools: [MCPTool] { get }
-    /// Runs a tool. Called only with the name of a tool in `tools`.
-    func call(_ name: String, arguments: [String: JSONValue]) async -> MCPToolResult
+// What a tool call may do beyond answering.
+public struct MCPCallContext: Sendable {
+    public enum Tasks: Sendable {
+        // The client takes no task.
+        case unsupported
+        // The client takes a task when the tool does not finish soon.
+        case allowed
+        // The client asked for a task.
+        case required
+    }
+
+    public typealias Progress = @Sendable (_ progress: Double, _ total: Double?, _ message: String?) async -> Void
+
+    // Nil when the client did not ask for progress.
+    public var progress: Progress?
+    public var tasks: Tasks
+
+    public init(progress: Progress? = nil, tasks: Tasks = .unsupported) {
+        self.progress = progress
+        self.tasks = tasks
+    }
 }
 
-/// An MCP server that speaks both protocol eras (spike S5):
-///
-/// - modern (2026-07-28): every request names its version in `_meta`; the server answers `server/discover` and
-///   keeps no session;
-/// - legacy (2025-11-25 and earlier): an `initialize` handshake selects a version for the rest of the connection.
-///
-/// It serves tools only. Requests are handled concurrently, and `notifications/cancelled` cancels one.
+public enum MCPToolOutcome: Sendable {
+    case result(MCPToolResult)
+    case task(MCPTask)
+}
+
+// A long tool call that goes on after its request has been answered.
+public struct MCPTask: Sendable {
+    public enum State: Sendable {
+        case running, finished, cancelled
+    }
+
+    public var id: String
+    public var state: State
+    public var message: String?
+    public var createdAt: Date
+    public var updatedAt: Date
+    // The tool's result, once it finished.
+    public var result: MCPToolResult?
+
+    public init(
+        id: String, state: State, message: String? = nil, createdAt: Date, updatedAt: Date,
+        result: MCPToolResult? = nil
+    ) {
+        self.id = id
+        self.state = state
+        self.message = message
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.result = result
+    }
+}
+
+public struct MCPResource: Sendable {
+    public var uri: String
+    public var name: String
+    public var title: String
+    public var description: String
+    public var mimeType: String
+
+    public init(uri: String, name: String, title: String, description: String, mimeType: String) {
+        self.uri = uri
+        self.name = name
+        self.title = title
+        self.description = description
+        self.mimeType = mimeType
+    }
+
+    var json: JSONValue {
+        [
+            "uri": .string(uri), "name": .string(name), "title": .string(title),
+            "description": .string(description), "mimeType": .string(mimeType),
+        ]
+    }
+}
+
+public struct MCPResourceTemplate: Sendable {
+    public var uriTemplate: String
+    public var name: String
+    public var title: String
+    public var description: String
+    public var mimeType: String
+
+    public init(uriTemplate: String, name: String, title: String, description: String, mimeType: String) {
+        self.uriTemplate = uriTemplate
+        self.name = name
+        self.title = title
+        self.description = description
+        self.mimeType = mimeType
+    }
+
+    var json: JSONValue {
+        [
+            "uriTemplate": .string(uriTemplate), "name": .string(name), "title": .string(title),
+            "description": .string(description), "mimeType": .string(mimeType),
+        ]
+    }
+}
+
+public enum MCPResourceContents: Sendable {
+    case text(uri: String, mimeType: String, String)
+    case blob(uri: String, mimeType: String, Data)
+
+    var json: JSONValue {
+        switch self {
+        case .text(let uri, let mimeType, let text):
+            ["uri": .string(uri), "mimeType": .string(mimeType), "text": .string(text)]
+        case .blob(let uri, let mimeType, let data):
+            ["uri": .string(uri), "mimeType": .string(mimeType), "blob": .string(data.base64EncodedString())]
+        }
+    }
+}
+
+public struct MCPResourceNotFound: Error, Sendable {
+    public var uri: String
+
+    public init(uri: String) {
+        self.uri = uri
+    }
+}
+
+// The tools and resources an MCP server serves, and what they do.
+public protocol MCPToolbox: Sendable {
+    var tools: [MCPTool] { get }
+    // Runs a tool. Called only with the name of a tool in `tools`.
+    func call(_ name: String, arguments: [String: JSONValue], context: MCPCallContext) async -> MCPToolOutcome
+    func task(_ id: String) async -> MCPTask?
+    func cancelTask(_ id: String) async -> MCPTask?
+    func tasks() async -> [MCPTask]
+
+    var resourceTemplates: [MCPResourceTemplate] { get }
+    func resources() async -> [MCPResource]
+    func readResource(_ uri: String) async throws -> [MCPResourceContents]
+    // Yields each of `uris` whose resource changes, until the stream's consumer stops.
+    func changes(of uris: [String]) -> AsyncStream<String>
+}
+
+// An MCP server that speaks both protocol eras (spike S5):
+//
+// - modern (2026-07-28): every request names its version in `_meta`; the server answers `server/discover` and
+//   keeps no session;
+// - legacy (2025-11-25 and earlier): an `initialize` handshake selects a version for the rest of the connection.
+//
+// It serves tools, with tasks for the long ones (the 2026-07-28 tasks extension and 2025-11-25's tasks), and
+// resources with subscriptions. Requests are handled concurrently, and `notifications/cancelled` cancels one.
 public actor MCPServer {
     public static let modernVersions = ["2026-07-28"]
     public static let legacyVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
     static let protocolVersionKey = "io.modelcontextprotocol/protocolVersion"
     static let clientCapabilitiesKey = "io.modelcontextprotocol/clientCapabilities"
-    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "mcp")
     static let serverInfoKey = "io.modelcontextprotocol/serverInfo"
+    static let subscriptionKey = "io.modelcontextprotocol/subscriptionId"
+    static let relatedTaskKey = "io.modelcontextprotocol/related-task"
+    static let tasksExtension = "io.modelcontextprotocol/tasks"
+    // The first legacy version with tasks.
+    static let legacyTasksVersion = "2025-11-25"
+    // How long a finished task stays readable, and how often a client should ask about it.
+    static let taskTTL = 60 * 60 * 1000
+    static let pollInterval = 2000
+    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "mcp")
 
     private let toolbox: any MCPToolbox
     private let serverInfo: JSONValue
     private let instructions: String
     private let send: @Sendable (JSONValue) async -> Void
-    /// The version an `initialize` handshake chose for legacy requests on this connection.
+    // The version an `initialize` handshake chose for legacy requests on this connection.
     private var legacyVersion: String?
     private var running: [JSONValue: Task<Void, Never>] = [:]
+    // A legacy client's subscriptions, which belong to its connection.
+    private var subscribed: Set<String> = []
+    private var subscriptionStream: Task<Void, Never>?
 
-    /// - Parameter send: writes one message to the client; the transport keeps the messages whole and in order.
+    // `send` writes one message to the client; the transport keeps the messages whole and in order.
     public init(
         toolbox: any MCPToolbox,
         name: String,
@@ -126,8 +277,8 @@ public actor MCPServer {
         self.send = send
     }
 
-    /// Handles one message from the client. Requests run in their own task, so a slow tool call does not hold up
-    /// the next message.
+    // Handles one message from the client. Requests run in their own task, so a slow tool call does not hold up
+    // the next message.
     public func receive(_ data: Data) async {
         let message: JSONRPCMessage
         do {
@@ -142,9 +293,11 @@ public actor MCPServer {
             return
         }
         running[id] = Task {
-            let response: JSONValue
+            let response: JSONValue?
             do {
-                response = JSONRPCMessage.result(try await self.respond(to: method, params: message.params), id: id)
+                response = try await self.respond(to: method, params: message.params, id: id).map {
+                    JSONRPCMessage.result($0, id: id)
+                }
             } catch let error as JSONRPCError {
                 response = JSONRPCMessage.error(error, id: id)
             } catch {
@@ -152,7 +305,7 @@ public actor MCPServer {
                     JSONRPCError(code: JSONRPCError.internalError, message: String(describing: error)), id: id)
             }
             // A cancelled request gets no response.
-            if !Task.isCancelled {
+            if let response, !Task.isCancelled {
                 await self.send(response)
             }
             self.finished(id)
@@ -163,31 +316,40 @@ public actor MCPServer {
         running[id] = nil
     }
 
-    /// Waits for the requests still running, so that a client that closes its end after its last request still
-    /// gets every response.
+    // Waits for the requests still running, so that a client that closes its end after its last request still
+    // gets every response. Subscriptions end, since nobody listens any more.
     public func finish() async {
+        subscriptionStream?.cancel()
+        for (id, task) in running where listening.contains(id) {
+            task.cancel()
+        }
         while let task = running.values.first {
             await task.value
         }
     }
 
+    private var listening: Set<JSONValue> = []
+
     private func notify(_ method: String, params: JSONValue?) {
         if method == "notifications/cancelled", let id = params?["requestId"] {
             running.removeValue(forKey: id)?.cancel()
+            listening.remove(id)
         }
         // notifications/initialized and others need no action.
     }
 
-    private func respond(to method: String, params: JSONValue?) async throws -> JSONValue {
-        if method == "initialize" {
-            return initialize(params)
-        }
-        let version: String
+    private struct Request {
+        var version: String
+        var isModern: Bool
+        var capabilities: JSONValue?
+    }
+
+    private func classify(_ method: String, params: JSONValue?) throws -> Request {
         let meta = params?["_meta"]
         if meta?[Self.protocolVersionKey] != nil || meta?[Self.clientCapabilitiesKey] != nil {
             // A modern request: both fields are required, and their absence makes it malformed.
             guard let requested = meta?[Self.protocolVersionKey]?.stringValue,
-                meta?[Self.clientCapabilitiesKey]?.objectValue != nil
+                let capabilities = meta?[Self.clientCapabilitiesKey], capabilities.objectValue != nil
             else {
                 throw JSONRPCError(
                     code: JSONRPCError.invalidParams,
@@ -203,54 +365,204 @@ public actor MCPServer {
                     ]
                 )
             }
-            version = requested
-        } else if let legacyVersion {
-            version = legacyVersion
-        } else if method == "server/discover" {
-            version = Self.modernVersions[0]
-        } else {
-            throw JSONRPCError(
-                code: JSONRPCError.invalidParams,
-                message:
-                    "The request names no protocol version. Send \(Self.protocolVersionKey) in _meta (2026-07-28), "
-                    + "or initialize first (\(Self.legacyVersions.joined(separator: ", ")))."
-            )
+            return Request(
+                version: requested, isModern: Self.modernVersions.contains(requested), capabilities: capabilities)
         }
-        let isModern = Self.modernVersions.contains(version)
-        Self.logger.info("\(method, privacy: .public) (\(version, privacy: .public))")
+        if let legacyVersion {
+            return Request(version: legacyVersion, isModern: false, capabilities: nil)
+        }
+        if method == "server/discover" {
+            return Request(version: Self.modernVersions[0], isModern: true, capabilities: nil)
+        }
+        throw JSONRPCError(
+            code: JSONRPCError.invalidParams,
+            message:
+                "The request names no protocol version. Send \(Self.protocolVersionKey) in _meta (2026-07-28), "
+                + "or initialize first (\(Self.legacyVersions.joined(separator: ", "))).")
+    }
+
+    // Nil when the request ends without a response, as a subscription the client cancelled does.
+    private func respond(to method: String, params: JSONValue?, id: JSONValue) async throws -> JSONValue? {
+        if method == "initialize" {
+            return initialize(params)
+        }
+        let request = try classify(method, params: params)
+        Self.logger.info("\(method, privacy: .public) (\(request.version, privacy: .public))")
+        let isModern = request.isModern
+        let legacyTasks = !isModern && request.version == Self.legacyTasksVersion
+        let modernTasks = isModern && request.capabilities?["extensions"]?[Self.tasksExtension] != nil
 
         var result: JSONValue
         switch method {
         case "server/discover":
             result = [
                 "supportedVersions": .array((Self.modernVersions + Self.legacyVersions).map(JSONValue.string)),
-                "capabilities": ["tools": ["listChanged": false]],
+                "capabilities": [
+                    "tools": [:], "resources": ["subscribe": true], "extensions": .object([Self.tasksExtension: [:]]),
+                ],
                 "instructions": .string(instructions),
-                "ttlMs": 0, "cacheScope": "public",
             ]
         case "ping" where !isModern:
             result = [:]
         case "tools/list":
-            result = ["tools": .array(toolbox.tools.map(\.json))]
-            if isModern {
-                result = result.merging(["ttlMs": 0, "cacheScope": "public"])
-            }
+            result = ["tools": .array(toolbox.tools.map { $0.json(listingTasks: legacyTasks) })]
         case "tools/call":
-            guard let name = params?["name"]?.stringValue, toolbox.tools.contains(where: { $0.name == name }) else {
-                throw JSONRPCError(
-                    code: JSONRPCError.invalidParams,
-                    message: "Unknown tool \(params?["name"]?.stringValue ?? "(none)").")
+            return try await callTool(params, request: request, legacyTasks: legacyTasks, modernTasks: modernTasks)
+        case "tasks/get", "tasks/cancel", "tasks/update", "tasks/result", "tasks/list":
+            return try await task(method, params: params, isModern: isModern, enabled: modernTasks || legacyTasks)
+        case "resources/list":
+            result = ["resources": .array(await toolbox.resources().map(\.json))]
+        case "resources/templates/list":
+            result = ["resourceTemplates": .array(toolbox.resourceTemplates.map(\.json))]
+        case "resources/read":
+            guard let uri = params?["uri"]?.stringValue else {
+                throw JSONRPCError(code: JSONRPCError.invalidParams, message: "resources/read needs a uri.")
             }
-            result = await toolbox.call(name, arguments: params?["arguments"]?.objectValue ?? [:]).json
+            do {
+                result = ["contents": .array(try await toolbox.readResource(uri).map(\.json))]
+            } catch let error as MCPResourceNotFound {
+                throw JSONRPCError(
+                    code: JSONRPCError.invalidParams, message: "There is no resource \(error.uri).",
+                    data: ["uri": .string(error.uri)])
+            }
+        case "resources/subscribe" where !isModern, "resources/unsubscribe" where !isModern:
+            guard let uri = params?["uri"]?.stringValue else {
+                throw JSONRPCError(code: JSONRPCError.invalidParams, message: "\(method) needs a uri.")
+            }
+            if method == "resources/subscribe" { subscribed.insert(uri) } else { subscribed.remove(uri) }
+            followSubscriptions()
+            result = [:]
+        case "subscriptions/listen" where isModern:
+            await listen(params, id: id)
+            return nil
         default:
             throw JSONRPCError(code: JSONRPCError.methodNotFound, message: "\(method) is not supported.")
         }
-        // Modern results say what kind of result they are; all of these are final.
-        return isModern
-            ? result.merging(["resultType": "complete", "_meta": [Self.serverInfoKey: serverInfo]]) : result
+        return complete(result, isModern: isModern)
     }
 
-    /// Answers a legacy client's handshake with the version it asked for, or the newest legacy version.
+    // Modern results say what kind of result they are; lists and reads also say how long they may be cached.
+    private func complete(_ result: JSONValue, isModern: Bool, cached ttl: Int? = 0) -> JSONValue {
+        guard isModern else { return result }
+        var members: JSONValue = ["resultType": "complete", "_meta": [Self.serverInfoKey: serverInfo]]
+        if let ttl {
+            members = members.merging(["ttlMs": .number(Double(ttl)), "cacheScope": "public"])
+        }
+        return result.merging(members)
+    }
+
+    private func callTool(_ params: JSONValue?, request: Request, legacyTasks: Bool, modernTasks: Bool) async throws
+        -> JSONValue
+    {
+        guard let name = params?["name"]?.stringValue, let tool = toolbox.tools.first(where: { $0.name == name }) else {
+            throw JSONRPCError(
+                code: JSONRPCError.invalidParams,
+                message: "Unknown tool \(params?["name"]?.stringValue ?? "(none)").")
+        }
+        let wantsTask = params?["task"] != nil
+        if wantsTask, !legacyTasks || !tool.supportsTasks {
+            throw JSONRPCError(code: JSONRPCError.methodNotFound, message: "\(name) does not run as a task.")
+        }
+        let tasks: MCPCallContext.Tasks =
+            wantsTask ? .required : modernTasks && tool.supportsTasks ? .allowed : .unsupported
+        var reporter: ProgressReporter?
+        var progress: MCPCallContext.Progress?
+        if let token = params?["_meta"]?["progressToken"] {
+            let created = ProgressReporter(token: token, send: send)
+            reporter = created
+            progress = { value, total, message in await created.report(value, total: total, message: message) }
+        }
+        let context = MCPCallContext(progress: progress, tasks: tasks)
+        let outcome = await toolbox.call(name, arguments: params?["arguments"]?.objectValue ?? [:], context: context)
+        // No progress may follow the response.
+        reporter?.close()
+        switch outcome {
+        case .result(let result):
+            return complete(result.json, isModern: request.isModern, cached: nil)
+        case .task(let task) where request.isModern:
+            return task.json(isModern: true).merging(["resultType": "task"])
+        case .task(let task):
+            return ["task": task.json(isModern: false)]
+        }
+    }
+
+    private func task(_ method: String, params: JSONValue?, isModern: Bool, enabled: Bool) async throws -> JSONValue {
+        guard enabled else {
+            throw JSONRPCError(
+                code: JSONRPCError.missingCapability, message: "Missing required client capability",
+                data: ["requiredCapabilities": ["extensions": .object([Self.tasksExtension: [:]])]])
+        }
+        if method == "tasks/list", !isModern {
+            return ["tasks": .array(await toolbox.tasks().map { $0.json(isModern: false) })]
+        }
+        guard let id = params?["taskId"]?.stringValue else {
+            throw JSONRPCError(code: JSONRPCError.invalidParams, message: "\(method) needs a taskId.")
+        }
+        let unknown = JSONRPCError(code: JSONRPCError.invalidParams, message: "Failed to retrieve task: Task not found")
+        switch method {
+        case "tasks/get":
+            guard let task = await toolbox.task(id) else { throw unknown }
+            return isModern ? complete(task.detailedJSON, isModern: true, cached: nil) : task.json(isModern: false)
+        case "tasks/cancel":
+            guard let task = await toolbox.cancelTask(id) else { throw unknown }
+            return isModern ? complete([:], isModern: true, cached: nil) : task.json(isModern: false)
+        case "tasks/result" where !isModern:
+            while true {
+                guard let task = await toolbox.task(id) else { throw unknown }
+                if task.state != .running {
+                    let result = task.result ?? .failure("The task was cancelled.")
+                    return result.json.merging(["_meta": [Self.relatedTaskKey: ["taskId": .string(id)]]])
+                }
+                try await Task.sleep(for: .milliseconds(Self.pollInterval / 4))
+            }
+        case "tasks/update" where isModern:
+            guard await toolbox.task(id) != nil else { throw unknown }
+            throw JSONRPCError(code: JSONRPCError.invalidParams, message: "The task asks for no input.")
+        default:
+            throw JSONRPCError(code: JSONRPCError.methodNotFound, message: "\(method) is not supported.")
+        }
+    }
+
+    // A modern subscription: acknowledged first, then a notification for each change, until the client cancels it.
+    private func listen(_ params: JSONValue?, id: JSONValue) async {
+        let uris = params?["notifications"]?["resourceSubscriptions"]?.arrayValue?.compactMap(\.stringValue) ?? []
+        listening.insert(id)
+        await send([
+            "jsonrpc": "2.0", "method": "notifications/subscriptions/acknowledged",
+            "params": [
+                "_meta": [Self.subscriptionKey: id],
+                "notifications": ["resourceSubscriptions": .array(uris.map(JSONValue.string))],
+            ],
+        ])
+        for await uri in toolbox.changes(of: uris) {
+            guard !Task.isCancelled else { return }
+            await send([
+                "jsonrpc": "2.0", "method": "notifications/resources/updated",
+                "params": ["_meta": [Self.subscriptionKey: id], "uri": .string(uri)],
+            ])
+        }
+    }
+
+    // A legacy client's subscriptions notify without a subscription id, for as long as the connection lasts.
+    private func followSubscriptions() {
+        subscriptionStream?.cancel()
+        let uris = Array(subscribed)
+        guard !uris.isEmpty else {
+            subscriptionStream = nil
+            return
+        }
+        let (toolbox, send) = (toolbox, send)
+        subscriptionStream = Task {
+            for await uri in toolbox.changes(of: uris) {
+                guard !Task.isCancelled else { return }
+                await send([
+                    "jsonrpc": "2.0", "method": "notifications/resources/updated", "params": ["uri": .string(uri)],
+                ])
+            }
+        }
+    }
+
+    // Answers a legacy client's handshake with the version it asked for, or the newest legacy version.
     private func initialize(_ params: JSONValue?) -> JSONValue {
         let requested = params?["protocolVersion"]?.stringValue ?? ""
         let version = Self.legacyVersions.contains(requested) ? requested : Self.legacyVersions[0]
@@ -259,17 +571,84 @@ public actor MCPServer {
         Self.logger.info(
             "initialize from \(client, privacy: .public): asked \(requested, privacy: .public), using \(version, privacy: .public)"
         )
+        var capabilities: JSONValue = [
+            "tools": ["listChanged": false], "resources": ["subscribe": true, "listChanged": false],
+        ]
+        if version == Self.legacyTasksVersion {
+            capabilities = capabilities.merging([
+                "tasks": ["list": [:], "cancel": [:], "requests": ["tools": ["call": [:]]]]
+            ])
+        }
         return [
             "protocolVersion": .string(version),
-            "capabilities": ["tools": ["listChanged": false]],
+            "capabilities": capabilities,
             "serverInfo": serverInfo,
             "instructions": .string(instructions),
         ]
     }
 }
 
+// Progress for one request: only while it runs, and only forward.
+private final class ProgressReporter: Sendable {
+    private let token: JSONValue
+    private let send: @Sendable (JSONValue) async -> Void
+    private let state = Mutex<(open: Bool, last: Double?)>((true, nil))
+
+    init(token: JSONValue, send: @escaping @Sendable (JSONValue) async -> Void) {
+        self.token = token
+        self.send = send
+    }
+
+    func report(_ progress: Double, total: Double?, message: String?) async {
+        let accepted = state.withLock { state in
+            guard state.open, state.last.map({ progress > $0 }) ?? true else { return false }
+            state.last = progress
+            return true
+        }
+        guard accepted else { return }
+        var params: [String: JSONValue] = ["progressToken": token, "progress": .number(progress)]
+        params["total"] = total.map(JSONValue.number)
+        params["message"] = message.map(JSONValue.string)
+        await send(["jsonrpc": "2.0", "method": "notifications/progress", "params": .object(params)])
+    }
+
+    func close() {
+        state.withLock { $0.open = false }
+    }
+}
+
+extension MCPTask {
+    private static let dates = Date.ISO8601FormatStyle()
+
+    func status(isModern: Bool) -> String {
+        switch state {
+        case .running: "working"
+        case .cancelled: "cancelled"
+        case .finished: isModern || result?.isError != true ? "completed" : "failed"
+        }
+    }
+
+    func json(isModern: Bool) -> JSONValue {
+        var members: [String: JSONValue] = [
+            "taskId": .string(id), "status": .string(status(isModern: isModern)),
+            "createdAt": .string(createdAt.formatted(Self.dates)),
+            "lastUpdatedAt": .string(updatedAt.formatted(Self.dates)),
+            isModern ? "ttlMs" : "ttl": .number(Double(MCPServer.taskTTL)),
+            isModern ? "pollIntervalMs" : "pollInterval": .number(Double(MCPServer.pollInterval)),
+        ]
+        members["statusMessage"] = message.map(JSONValue.string)
+        return .object(members)
+    }
+
+    // A finished task carries the tool's result.
+    var detailedJSON: JSONValue {
+        guard state == .finished, let result else { return json(isModern: true) }
+        return json(isModern: true).merging(["result": result.json])
+    }
+}
+
 extension JSONValue {
-    /// The object with `other`'s members added.
+    // The object with `other`'s members added.
     func merging(_ other: JSONValue) -> JSONValue {
         guard case .object(var members) = self, case .object(let added) = other else { return self }
         members.merge(added) { _, new in new }

@@ -31,6 +31,9 @@ extension IntegrationEnvironment {
         kernelOptions: String = ""
     ) throws -> (url: URL, spec: VirtualMachineSpec) {
         try FileManager.default.createDirectory(at: workDirectory, withIntermediateDirectories: true)
+        // The worker empties the log a moment after `vm start` returns; an earlier run's must not be read meanwhile.
+        let log = workDirectory.appending(path: "\(name).console.log")
+        try? FileManager.default.removeItem(at: log)
         let spec = VirtualMachineSpec(
             name: name,
             cpuCount: 1,
@@ -44,7 +47,7 @@ extension IntegrationEnvironment {
             ),
             network: network,
             display: display,
-            serialConsoleLog: workDirectory.appending(path: "\(name).console.log")
+            serialConsoleLog: log
         )
         let url = workDirectory.appending(path: "\(name).json")
         try JSONEncoder().encode(spec).write(to: url)
@@ -132,6 +135,30 @@ extension IntegrationEnvironment {
         return String(decoding: result.standardOutput, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    // The text on a machine's screen, as `osmates vm text` reads it.
+    func screenText(of machine: String) throws -> String {
+        let lines = try JSONDecoder().decode(
+            [ScreenText].self, from: Data(run(cli, "vm", "text", machine, "--json").utf8))
+        return lines.map(\.text).joined(separator: "\n")
+    }
+
+    // 1 GiB of random data in a file, and its SHA-256.
+    func makeGibibyte(named name: String) throws -> (url: URL, sha256: String) {
+        let url = workDirectory.appending(path: name)
+        let shell = URL(filePath: "/bin/sh")
+        try Self.run(shell, ["-c", "head -c 1073741824 /dev/urandom > \"$1\"", "sh", url.path])
+        return (url, try Self.run(shell, ["-c", "shasum -a 256 < \"$1\"", "sh", url.path]))
+    }
+
+    // The SHA-256 of what a program in the guest writes back of a file fed to its input. A shell pipeline carries the
+    // data, which never passes through the test's own memory.
+    func sha256(of file: URL, echoedBy program: [String], in machine: String) throws -> String {
+        let script =
+            "cli=$1 machine=$2 file=$3; shift 3; \"$cli\" vm exec -i \"$machine\" -- \"$@\" < \"$file\" | shasum -a 256"
+        return try Self.run(
+            URL(filePath: "/bin/sh"), ["-c", script, "sh", cli.path, machine, file.path] + program)
+    }
+
     func makeSSHKey(named name: String) throws -> URL {
         let key = workDirectory.appending(path: name)
         try? FileManager.default.removeItem(at: key)
@@ -213,10 +240,13 @@ extension IntegrationEnvironment {
     }
 
     @discardableResult
-    static func run(_ executable: URL, _ arguments: [String], input: String? = nil) throws -> String {
+    static func run(_ executable: URL, _ arguments: [String], input: String? = nil, in directory: URL? = nil) throws
+        -> String
+    {
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments
+        process.currentDirectoryURL = directory
         let output = Pipe()
         let errors = Pipe()
         let standardInput = Pipe()

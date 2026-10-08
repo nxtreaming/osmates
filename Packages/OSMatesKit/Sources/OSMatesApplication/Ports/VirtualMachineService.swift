@@ -7,18 +7,23 @@ public protocol VirtualMachineService: Sendable {
     func start(_ spec: VirtualMachineSpec) async throws -> VirtualMachineStatus
     func stop(_ id: VirtualMachineID) async throws
     func virtualMachines() async throws -> [VirtualMachineStatus]
+    func info(of machine: String) async throws -> MachineInfo
+
     func screenshot(of id: VirtualMachineID) async throws -> Screenshot
+    func displayState(of id: VirtualMachineID) async throws -> DisplayState
+    func waitForDisplay(of id: VirtualMachineID, until condition: DisplayCondition, timeout: Duration) async throws
+        -> DisplayWait
     func perform(_ actions: [InputAction], on id: VirtualMachineID) async throws
     // Waits while the machine starts and its guest boots (ADR-0016).
-    func run(_ command: GuestCommand, in id: VirtualMachineID) async throws -> GuestCommandResult
-    func readFile(_ path: String, offset: UInt64, length: Int, in id: VirtualMachineID) async throws
-        -> GuestFileChunk
-    func writeFile(_ chunk: GuestFileWrite, in id: VirtualMachineID) async throws
-    // Waits, like the other guest requests, until the guest agent answers.
-    func guestInfo(of id: VirtualMachineID) async throws -> GuestInfo
+    func guest(_ request: GuestRequest, in id: VirtualMachineID) async throws -> GuestReply
+    // Types the account's password from the Keychain at the login screen; it never leaves osmatesd otherwise.
+    // `assumingLocked` says the screen shows the lock screen, for a guest that cannot tell.
+    func signIn(_ machine: String, assumingLocked: Bool) async throws -> Verification
+    func setPassword(_ password: String, of machine: String) async throws
 
     func images() async throws -> [GuestImage]
     func createMachine(_ request: MachineRequest) async throws -> MachineConfiguration
+    func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration
     func startMachine(named name: String) async throws -> VirtualMachineStatus
     func deleteMachine(named name: String) async throws
 
@@ -29,6 +34,22 @@ public protocol VirtualMachineService: Sendable {
     // A snapshot with memory resumes the machine; one without boots it again if it was running.
     func revert(_ machine: String, to snapshot: String) async throws -> VirtualMachineStatus
     func deleteSnapshot(_ snapshot: String, of machine: String) async throws
+
+    func log(_ source: MachineLogSource, of machine: String, limit: Int) async throws -> String
+    // Events after `sequence`, of one machine or all, waiting up to `wait` for the first.
+    func events(after sequence: UInt64?, of machine: VirtualMachineID?, waiting wait: Duration) async throws
+        -> [VirtualMachineEvent]
+}
+
+public protocol JobService: Sendable {
+    func startJob(_ request: JobRequest) async throws -> JobStatus
+    // Returns once the job ends or `wait` passes.
+    func job(_ id: JobID, waiting wait: Duration) async throws -> JobStatus
+    // Unlike a guest process's, a job's output stays readable from any offset while the job is kept.
+    func jobOutput(_ id: JobID, stream: GuestOutputStream, at offset: UInt64, length: Int, waiting wait: Duration)
+        async throws -> GuestOutputChunk
+    func cancelJob(_ id: JobID) async throws
+    func jobs() async throws -> [JobStatus]
 }
 
 public struct ServiceStatus: Codable, Hashable, Sendable {

@@ -263,7 +263,7 @@ import Testing
         #expect(register(0x440) & (1 << 17 | 1 << 21) == 0)
     }
 
-    @Test func enumeratesTheKeyboardAndDeliversItsReports() throws {
+    @Test func enumeratesTheKeyboardAndDeliversItsReports() async throws {
         start()
         let slot = try addressKeyboard()
         #expect(memory.load(UInt32.self, at: Self.output + 12).map { $0 >> 27 } == 2, "addressed")
@@ -285,7 +285,7 @@ import Testing
         set(0x2000 + 4, 3)
         #expect(nextEvent() == nil, "nothing to report yet")
 
-        try input.perform(.press(Keystroke(.a, modifiers: [.shift])), width: 800, height: 600)
+        try await input.perform(.press(Keystroke(.a, modifiers: [.shift])), width: 800, height: 600)
         let report = try #require(nextEvent())
         #expect(report.status == 1 << 24)
         #expect(report.parameter == Self.interrupt)
@@ -295,6 +295,47 @@ import Testing
         set(0x2000 + 4, 3)
         #expect(nextEvent()?.status == 1 << 24)
         #expect(memory.read(Self.buffer + 0x100, count: 8) == Data([0x02, 0, 0x04, 0, 0, 0, 0, 0]))
+    }
+
+    // Windows cancels a transfer by stopping its endpoint, and waits two seconds for the TD's Stopped event.
+    @Test func reportsATDLeftOnTheRingWhenItsEndpointStops() async throws {
+        start()
+        let slot = try addressKeyboard()
+        try configureKeyboard(slot)
+
+        // Nothing on the ring: a Force Stopped Event at the dequeue pointer.
+        let idle = try #require(command(15, slot: slot, flags: 3 << 16))
+        #expect(idle.kind == .transferEvent && idle.status == 27 << 24)
+        #expect(idle.parameter == Self.interrupt)
+        #expect(idle.control >> 24 == slot && idle.control >> 16 & 0x1F == 3)
+        let stopped = try #require(nextEvent())
+        #expect(stopped.kind == .commandCompletion && stopped.status >> 24 == 1)
+
+        // A TD the keyboard has no report for yet stops with all of its 8 bytes left.
+        enqueue(interruptRing, Self.buffer + 0x100, status: 8, control: 1 << 10 | 1 << 5 | 1 << 2)
+        set(0x2000 + UInt64(slot) * 4, 3)
+        #expect(nextEvent() == nil)
+        let waiting = try #require(command(15, slot: slot, flags: 3 << 16))
+        #expect(waiting.kind == .transferEvent)
+        #expect(waiting.status == 26 << 24 | 8)
+        #expect(waiting.parameter == Self.interrupt)
+        #expect(waiting.control >> 24 == slot && waiting.control >> 16 & 0x1F == 3)
+        #expect(nextEvent()?.kind == .commandCompletion)
+
+        // The driver moves past it; a TD it then writes without ringing has not started.
+        let moved = try #require(command(16, parameter: (Self.interrupt + 16) | 1, slot: slot, flags: 3 << 16))
+        #expect(moved.status >> 24 == 1)
+        set(0x2000 + UInt64(slot) * 4, 3)
+        enqueue(interruptRing, Self.buffer + 0x100, status: 8, control: 1 << 10 | 1 << 5 | 1 << 2)
+        let unstarted = try #require(command(15, slot: slot, flags: 3 << 16))
+        #expect(unstarted.status >> 24 == 27)
+        #expect(unstarted.parameter == Self.interrupt + 16)
+        #expect(nextEvent()?.kind == .commandCompletion)
+
+        // Rung again, the endpoint goes on with the TD.
+        set(0x2000 + UInt64(slot) * 4, 3)
+        try await input.perform(.keyDown(.a), width: 800, height: 600)
+        #expect(nextEvent()?.status == 1 << 24)
     }
 
     @Test func reportsAShortPacketThenTheStatusStage() throws {
@@ -432,12 +473,12 @@ import Testing
         #expect(register(0x58) & 1 << 3 == 0)
     }
 
-    @Test func turnsActionsIntoReports() throws {
+    @Test func turnsActionsIntoReports() async throws {
         #expect(
             USBInput.tabletReport(DisplayPoint(x: 399, y: 0), width: 800, height: 600, buttons: 1)
                 == Data([1, 0xEB, 0x3F, 0x1B, 0x00, 0, 0]))
-        #expect(throws: InputError.self) {
-            try input.perform(.move(to: DisplayPoint(x: 800, y: 0)), width: 800, height: 600)
+        await #expect(throws: InputError.self) {
+            try await input.perform(.move(to: DisplayPoint(x: 800, y: 0)), width: 800, height: 600)
         }
     }
 }

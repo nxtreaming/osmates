@@ -14,10 +14,11 @@ public final class DaemonListener: Sendable {
     public init(
         machServiceName: String = DaemonContract.machServiceName,
         service: any VirtualMachineService,
+        jobs: any JobService,
         coordinator: any WorkerCoordinator,
         networkObject: @escaping NetworkObjectProvider
     ) throws {
-        let router = Router(service: service, coordinator: coordinator, networkObject: networkObject)
+        let router = Router(service: service, jobs: jobs, coordinator: coordinator, networkObject: networkObject)
         do {
             listener = try XPCListener(service: machServiceName, requirement: .isFromSameTeam()) { request in
                 let peer = Peer()
@@ -51,6 +52,7 @@ private final class Peer: Sendable {
 
 private struct Router: Sendable {
     let service: any VirtualMachineService
+    let jobs: any JobService
     let coordinator: any WorkerCoordinator
     let networkObject: DaemonListener.NetworkObjectProvider
 
@@ -85,24 +87,30 @@ private struct Router: Sendable {
                 return (.done, nil)
             case .listVirtualMachines:
                 return (.virtualMachines(try await service.virtualMachines()), nil)
+            case .info(let machine):
+                return (.info(try await service.info(of: machine)), nil)
             case .screenshot(let id):
                 return (.screenshot(try await service.screenshot(of: id)), nil)
+            case .displayState(let id):
+                return (.displayState(try await service.displayState(of: id)), nil)
+            case .waitForDisplay(let id, let condition, let timeout):
+                return (.displayWait(try await service.waitForDisplay(of: id, until: condition, timeout: timeout)), nil)
             case .perform(let actions, let id):
                 try await service.perform(actions, on: id)
                 return (.done, nil)
-            case .run(let command, let id):
-                return (.commandResult(try await service.run(command, in: id)), nil)
-            case .readFile(let path, let offset, let length, let id):
-                return (.fileChunk(try await service.readFile(path, offset: offset, length: length, in: id)), nil)
-            case .writeFile(let chunk, let id):
-                try await service.writeFile(chunk, in: id)
+            case .guest(let request, let id):
+                return (.guest(try await service.guest(request, in: id)), nil)
+            case .signIn(let machine, let assumingLocked):
+                return (.verification(try await service.signIn(machine, assumingLocked: assumingLocked)), nil)
+            case .setPassword(let password, let machine):
+                try await service.setPassword(password, of: machine)
                 return (.done, nil)
-            case .guestInfo(let id):
-                return (.guestInfo(try await service.guestInfo(of: id)), nil)
             case .listImages:
                 return (.images(try await service.images()), nil)
             case .createMachine(let request):
                 return (.machine(try await service.createMachine(request)), nil)
+            case .cloneMachine(let request):
+                return (.machine(try await service.cloneMachine(request)), nil)
             case .startMachine(let name):
                 return (.virtualMachine(try await service.startMachine(named: name)), nil)
             case .deleteMachine(let name):
@@ -119,6 +127,22 @@ private struct Router: Sendable {
             case .deleteSnapshot(let machine, let snapshot):
                 try await service.deleteSnapshot(snapshot, of: machine)
                 return (.done, nil)
+            case .log(let source, let machine, let limit):
+                return (.log(try await service.log(source, of: machine, limit: limit)), nil)
+            case .events(let sequence, let machine, let wait):
+                return (.events(try await service.events(after: sequence, of: machine, waiting: wait)), nil)
+            case .startJob(let request):
+                return (.job(try await jobs.startJob(request)), nil)
+            case .job(let id, let wait):
+                return (.job(try await jobs.job(id, waiting: wait)), nil)
+            case .jobOutput(let id, let stream, let offset, let length, let wait):
+                let chunk = try await jobs.jobOutput(id, stream: stream, at: offset, length: length, waiting: wait)
+                return (.output(chunk), nil)
+            case .cancelJob(let id):
+                try await jobs.cancelJob(id)
+                return (.done, nil)
+            case .listJobs:
+                return (.jobs(try await jobs.jobs()), nil)
             case .checkIn(let id, let worker):
                 let assignment = try await coordinator.checkIn(id, worker: worker, control: try control(of: peer))
                 return (.assignment(assignment), assignment.sharedNetwork.flatMap(networkObject))
@@ -128,6 +152,9 @@ private struct Router: Sendable {
                 return (.assignment(renewed), renewed.sharedNetwork.flatMap(networkObject))
             case .report(let state, let detail, let id):
                 try await coordinator.report(state, detail: detail, for: id)
+                return (.done, nil)
+            case .record(let event, let id):
+                try await coordinator.record(event, for: id)
                 return (.done, nil)
             }
         } catch let error as ServiceError {

@@ -1,0 +1,172 @@
+import Foundation
+
+// A program the guest agent runs and keeps, with its standard streams and exit status, until it is released.
+public struct GuestProcessRequest: Codable, Hashable, Sendable {
+    public var arguments: [String]
+    public var environment: [String: String]
+    public var workingDirectory: String?
+    public var user: String?
+    // Without input the program reads an empty file.
+    public var takesInput: Bool
+    // The agent kills the program and whatever holds its output open when it passes.
+    public var timeout: Duration?
+
+    public init(
+        _ arguments: [String],
+        environment: [String: String] = [:],
+        workingDirectory: String? = nil,
+        user: String? = nil,
+        takesInput: Bool = false,
+        timeout: Duration? = nil
+    ) {
+        self.arguments = arguments
+        self.environment = environment
+        self.workingDirectory = workingDirectory
+        self.user = user
+        self.takesInput = takesInput
+        self.timeout = timeout
+    }
+
+    public func validate() throws {
+        guard let program = arguments.first, !program.isEmpty else { throw GuestRequestError.noProgram }
+        for text in arguments + [workingDirectory, user].compactMap(\.self) where text.contains("\0") {
+            throw GuestRequestError.nulCharacter(text)
+        }
+        for (name, value) in environment {
+            guard !name.isEmpty, !name.contains("="), !name.contains("\0"), !value.contains("\0") else {
+                throw GuestRequestError.invalidVariable(name)
+            }
+        }
+        if let timeout, timeout <= .zero || timeout > GuestCommand.maximumTimeout {
+            throw GuestRequestError.invalidTimeout(timeout)
+        }
+    }
+}
+
+// The machine and the agent's id for the process, written as "<machine>/<process>".
+public struct GuestProcessID: Hashable, Sendable, Codable, LosslessStringConvertible {
+    public var machine: VirtualMachineID
+    public var process: String
+
+    public init(machine: VirtualMachineID, process: String) {
+        self.machine = machine
+        self.process = process
+    }
+
+    public init?(_ description: String) {
+        let parts = description.split(separator: "/", maxSplits: 1)
+        guard parts.count == 2, let machine = VirtualMachineID(String(parts[0])), !parts[1].isEmpty else {
+            return nil
+        }
+        self.init(machine: machine, process: String(parts[1]))
+    }
+
+    public var description: String {
+        "\(machine)/\(process)"
+    }
+}
+
+public enum GuestOutputStream: String, Codable, CodingKeyRepresentable, Hashable, Sendable, CaseIterable {
+    case standardOutput = "stdout"
+    case standardError = "stderr"
+}
+
+// Bytes of a stream from `offset`, its absolute position. Asking for an offset gives up the bytes before it.
+public struct GuestOutputChunk: Codable, Hashable, Sendable {
+    public var data: Data
+    public var offset: UInt64
+    // The stream has closed and `data` reaches its last byte.
+    public var isEnd: Bool
+
+    public init(data: Data, offset: UInt64, isEnd: Bool) {
+        self.data = data
+        self.offset = offset
+        self.isEnd = isEnd
+    }
+}
+
+public struct GuestProcessState: Codable, Hashable, Sendable {
+    public var isRunning: Bool
+    public var exitCode: Int32?
+    public var signal: Int32?
+    public var timedOut: Bool
+
+    public init(isRunning: Bool, exitCode: Int32? = nil, signal: Int32? = nil, timedOut: Bool = false) {
+        self.isRunning = isRunning
+        self.exitCode = exitCode
+        self.signal = signal
+        self.timedOut = timedOut
+    }
+}
+
+// Windows guests end the program for each of them.
+public enum GuestSignal: String, Codable, Hashable, Sendable, CaseIterable {
+    case interrupt, terminate, kill
+}
+
+public enum GuestProcessLimits {
+    // What one request to the agent carries, and how long one waits for a stream or the program.
+    public static let maximumChunk = 512 * 1024
+    public static let maximumWait = Duration.seconds(10)
+}
+
+public enum GuestFileKind: String, Codable, Hashable, Sendable {
+    case file, directory, symlink, other
+}
+
+public struct GuestFileStatus: Codable, Hashable, Sendable {
+    public var kind: GuestFileKind
+    public var size: UInt64
+
+    public init(kind: GuestFileKind, size: UInt64) {
+        self.kind = kind
+        self.size = size
+    }
+}
+
+public struct GuestFileDigest: Codable, Hashable, Sendable {
+    public var size: UInt64
+    // Lowercase hexadecimal.
+    public var sha256: String
+
+    public init(size: UInt64, sha256: String) {
+        self.size = size
+        self.sha256 = sha256
+    }
+}
+
+// What a person at the guest's screen sees, as the guest agent reports it.
+public struct GuestSessionState: Codable, Hashable, Sendable {
+    public var isGraphical: Bool
+    public var user: String?
+    public var showsLoginScreen: Bool
+    // Nil when the guest cannot tell.
+    public var isLocked: Bool?
+    public var dialogs: [GuestDialog]
+
+    public init(
+        isGraphical: Bool, user: String? = nil, showsLoginScreen: Bool = false, isLocked: Bool? = nil,
+        dialogs: [GuestDialog] = []
+    ) {
+        self.isGraphical = isGraphical
+        self.user = user
+        self.showsLoginScreen = showsLoginScreen
+        self.isLocked = isLocked
+        self.dialogs = dialogs
+    }
+
+    // Whether someone is signed in and can use the screen. Nil when someone is signed in and the guest cannot tell
+    // whether the screen is locked, as macOS, which has no public way to ask.
+    public var isSignedIn: Bool? {
+        guard user != nil, !showsLoginScreen else { return false }
+        return isLocked.map { !$0 }
+    }
+}
+
+public enum GuestDialog: String, Codable, Hashable, Sendable {
+    // Windows' User Account Control prompt.
+    case elevation
+    // macOS asking for an administrator's password. Its other prompts, as when an app asks to use protected
+    // files, cannot be told apart from outside.
+    case authorization
+}
