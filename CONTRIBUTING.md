@@ -23,7 +23,8 @@ Downloads, Documents and the Desktop: macOS asks before a process reads there, a
 
 `make contract` runs the clients that `CLIENTS` names (`claude,codex,gemini,cursor` by default), each through its
 own command-line tool, which must be installed and signed in. The first `screen_text` or `vm text` of a new build
-takes minutes, while the system prepares Vision's text model for the binary.
+takes minutes, while the system prepares Vision's text model for the binary. Vision reads no text in a virtual Mac,
+so its unit test runs only on a real one, not in CI.
 
 Signing uses the development team in `Configs/Shared.xcconfig`. To build without signing, run
 `make build XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO`, as CI does.
