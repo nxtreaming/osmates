@@ -1,0 +1,40 @@
+# ADR-0033: Clones get a new identity, may be ephemeral and owned, and serve throwaway runs
+
+- Status: accepted
+- Date: 2026-10-08
+- Evidence: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`,
+  `IntegrationTests.AgentCore` (`clonesRunningMachines`, `runsInAThrowawayClone`)
+
+## Context
+
+An agent that may break a machine should work on a copy, and a copy nobody deletes fills the disk. A copy that
+keeps its source's addresses collides with it on the network.
+
+## Decision
+
+1. **Source.** A clone is made from a machine or from one of its snapshots. The disks, the variable store, the
+   auxiliary storage and the TPM state are copied with APFS clones, so a copy costs no space until it changes.
+2. **Running source.** A running machine's disks are copied as for a snapshot without memory: after its agent
+   has flushed the guest's disks (ADR-0032), with its vCPUs paused.
+3. **Identity.** A clone gets a new identifier, a new name (a name in use is refused), a new MAC address and a new
+   machine identifier, which is not copied and is made on its first boot. It keeps the system, the account and the
+   password. Its origin, the source and the snapshot, is recorded.
+4. **Linux.** The seed is written again for the clone, with a new instance, so cloud-init sets the host name.
+   The seed asks for `dhcp-identifier: mac`, so a clone gets a lease of its own.
+5. **Ephemeral.** A machine marked ephemeral is deleted when it stops. A daemon that restarts deletes the stopped
+   ephemeral machines it finds, after the time workers have to rejoin.
+6. **Owner.** A machine may have an owner, a host process by its identifier and start time. The daemon watches
+   the process and stops the machine when it exits. `bind_to_session` makes the MCP server process the owner;
+   `--owner-pid` names another.
+7. **Runs.** `DisposableRun` clones a machine as ephemeral, starts it, waits for its agent, copies files in, runs
+   one command with its output in the job (ADR-0031), copies files out, and stops the clone. The clone is stopped
+   whether the command failed, the copy failed or the job was cancelled. `osmates run` exits with the command's
+   exit code; `vm_run` reports it.
+
+## Consequences
+
+- A clone of a running Debian machine takes under a second and boots with its own host name and address.
+- systemd's `/etc/machine-id` stays the source's. A guest that needs its own regenerates it.
+- The engine gives a Windows machine no SMBIOS tables yet (roadmap WE-01), so a clone's identity there is its MAC
+  address and its disks' namespace identifiers.
+- A clone shares disk blocks with its source until either changes them.

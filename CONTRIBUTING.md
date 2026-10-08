@@ -14,11 +14,16 @@ that `osmates-agent/rust-toolchain.toml` pins on first use.
 make build          # build and sign OSMates.app
 make check          # lint and unit tests; run before every push
 make integration    # end-to-end tests with real VMs
+make contract       # real MCP clients against a machine; they call models
 ```
 
 Two integration suites install a system, and run only when a variable names its image: `OSMATES_MACOS_IPSW` for
 macOS, and `OSMATES_WINDOWS_ISO` for Windows 11 for Arm, which takes about 25 minutes. Keep those images outside
 Downloads, Documents and the Desktop: macOS asks before a process reads there, and a worker waits on the question.
+
+`make contract` runs the clients that `CLIENTS` names (`claude,codex,gemini,cursor` by default), each through its
+own command-line tool, which must be installed and signed in. The first `screen_text` or `vm text` of a new build
+takes minutes, while the system prepares Vision's text model for the binary.
 
 Signing uses the development team in `Configs/Shared.xcconfig`. To build without signing, run
 `make build XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO`, as CI does.
@@ -42,7 +47,8 @@ launchctl kickstart -k gui/$(id -u)/com.osmates.OSMates.Daemon
 | Something a use case needs from the outside world | a port in `OSMatesApplication/Ports`, implemented by an adapter and faked in `OSMatesTesting` |
 | A message between processes | `OSMatesContracts` (increment `DaemonContract.version` if its meaning changes) |
 | Code that calls an Apple framework | the adapter module for that framework |
-| Code that runs in a guest | `osmates-agent/` (Rust); its protocol changes with `OSMatesGuestAgent` and ADR-0016 |
+| Code that runs in a guest | `osmates-agent/` (Rust); its protocol changes with `OSMatesGuestAgent` and ADR-0032 |
+| An MCP tool | its definition in `OSMatesMCP/ToolDefinitions.swift`, which `ToolSchemaTests` checks, its profile in `ToolProfile`, and the skill in `plugins/osmates` if it changes how tools are used |
 | Wiring, argument parsing, process lifetime | the executable target |
 | UI | the `OSMates` app target; views read an `@Observable` model |
 

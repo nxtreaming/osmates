@@ -22,6 +22,7 @@ Decisions and their reasons are recorded as ADRs in [`docs/adr`](adr/).
                 │ VirtualMachineSupervisor: launches workers,  │
                 │ records their states, owns shared networks   │
                 │ MachineLibrary: machine bundles and images   │
+                │ JobQueue: long operations and their output   │
                 └──────────────────────────────────────────────┘
                    │ launches (NSWorkspace)  ▲ XPC: check-in, state reports
                    ▼                         │
@@ -37,7 +38,7 @@ Decisions and their reasons are recorded as ADRs in [`docs/adr`](adr/).
 | Process | Bundle identifier | Lifetime | Owns |
 |---|---|---|---|
 | `OSMates.app` | `com.osmates.OSMates` | while the user has it open | UI; registering the LaunchAgent |
-| `osmatesd` | `com.osmates.OSMates.Daemon` | started on demand by launchd, per user | the list of machines and their states; the machine library and the image cache ([ADR-0014](adr/0014-machine-bundles.md), [ADR-0015](adr/0015-linux-machines-from-cloud-images.md)); shared vmnet networks ([ADR-0008](adr/0008-vmnet-network-ownership.md)) |
+| `osmatesd` | `com.osmates.OSMates.Daemon` | started on demand by launchd, per user | the list of machines and their states; the machine library and the image cache ([ADR-0014](adr/0014-machine-bundles.md), [ADR-0015](adr/0015-linux-machines-from-cloud-images.md)); shared vmnet networks ([ADR-0008](adr/0008-vmnet-network-ownership.md)); jobs and their output ([ADR-0031](adr/0031-jobs.md)); the machines' events ([ADR-0035](adr/0035-frames-events-and-input.md)) |
 | `OSMatesWorker.app` | `com.osmates.OSMates.Worker` | one instance per running VM | the `VZVirtualMachine`, or the Hypervisor.framework VM ([ADR-0018](adr/0018-hypervisor-engine.md)), its own vmnet network, its Dock tile ([ADR-0009](adr/0009-per-vm-dock-identity.md)) |
 | `osmates` | `com.osmates.OSMates.CLI` | one command, or an agent's MCP session (`osmates mcp`) | nothing; it is a client of `osmatesd` |
 
@@ -73,6 +74,10 @@ Starting a machine:
 8. If `osmatesd` exits, every worker's XPC session ends. Each worker rejoins the daemon that launchd starts
    next, which adopts the machine. A machine on a shared network moves to the network the new daemon creates
    ([ADR-0010](adr/0010-workers-rejoin-a-restarted-daemon.md)).
+9. An operation that can take long runs as a job in `osmatesd`: a client starts it, gets an id, and waits for it
+   at most 30 seconds at a time ([ADR-0031](adr/0031-jobs.md)).
+10. While a machine runs, its worker asks the guest agent what the screen shows and reports changes to
+    `osmatesd`, which numbers them as events ([ADR-0035](adr/0035-frames-events-and-input.md)).
 
 The helpers sit where Apple's bundle guidelines put them. The CLI is in `Helpers`, not `MacOS`, because `osmates`
 and `OSMates` are the same name on a case-insensitive volume.
@@ -98,8 +103,8 @@ Source dependencies point inward only.
    OSMates      OSMatesWorker      OSMatesDaemon      OSMatesCLI         composition roots (Xcode targets)
        │              │                  │                 │
        ▼              ▼                  ▼                 ▼
-   OSMatesXPC   OSMatesVirtualization   OSMatesVmnet   OSMatesPlatform   OSMatesMCP    adapters
-                OSMatesStorage   OSMatesImages   OSMatesGuestAgent   OSMatesHypervisor ──► OSMatesTPM
+   OSMatesXPC   OSMatesVirtualization   OSMatesVmnet   OSMatesPlatform   OSMatesMCP   OSMatesClients    adapters
+                OSMatesStorage   OSMatesImages   OSMatesGuestAgent   OSMatesVision   OSMatesHypervisor ──► OSMatesTPM
        │                         │            │              │
        ▼                         ▼            ▼              ▼
    OSMatesContracts ──────────► OSMatesApplication ◄──────── OSMatesTesting (fakes)
@@ -110,19 +115,21 @@ Source dependencies point inward only.
 
 | Module | Layer | Imports | Contains |
 |---|---|---|---|
-| `OSMatesDomain` | domain | Foundation | `VirtualMachineID`, `VirtualMachineSpec`, `BootMethod`, `UEFIBoot`, `DiskSpec`, `NetworkSpec`, `NetworkAttachment`, `IPv4Address`, `MACAddress`, `VirtualMachineState`, `VirtualMachineStatus`, `DisplaySpec`, `Screenshot`, `InputAction`, `Keystroke`, `USKeyboardLayout`, `MachineConfiguration`, `MachineBundle`, `MachineRequest`, `GuestImage` (with the catalog), `VendorKey`, `FileDigest`, `CloudInitSeed`, `SnapshotRecord`, `GuestCommand`, `GuestCommandResult`, `GuestFileChunk`, `GuestFileWrite`, `GuestInfo`, `RestoreImage`, `GuestProvisioning`, `WindowsAnswerFile`, `FirmwareVariableStore`, `SecureBoot` (with Microsoft's certificates), and their validation |
+| `OSMatesDomain` | domain | Foundation | `VirtualMachineID`, `VirtualMachineSpec`, `BootMethod`, `UEFIBoot`, `DiskSpec`, `NetworkSpec`, `NetworkAttachment`, `IPv4Address`, `MACAddress`, `VirtualMachineState`, `VirtualMachineStatus`, `DisplaySpec`, `Screenshot`, `InputAction`, `Keystroke`, `USKeyboardLayout`, `MachineConfiguration`, `MachineBundle`, `MachineRequest`, `GuestImage` (with the catalog), `VendorKey`, `FileDigest`, `CloudInitSeed`, `SnapshotRecord`, `GuestCommand`, `GuestCommandResult`, `GuestFileChunk`, `GuestFileWrite`, `GuestInfo`, `GuestProcessRequest`, `GuestRequest`, `GuestSessionState`, `JobRequest`, `JobStatus`, `Verification`, `VirtualMachineEvent`, `MachineInfo`, `CloneRequest`, `DisplayState`, `FrameChange`, `ScreenText`, `RestoreImage`, `GuestProvisioning`, `WindowsAnswerFile`, `FirmwareVariableStore`, `SecureBoot` (with Microsoft's certificates), and their validation |
 | `OSMatesApplication` | application | Domain | the use cases, the ports they own, `ServiceError` |
 | `OSMatesContracts` | published language | Application, Domain | `DaemonRequest`, `DaemonReply`, `DaemonContract` (version, Mach service name) |
 | `OSMatesXPC` | adapter | Application, Contracts, Domain, XPC | `DaemonConnection`, `DaemonListener`, the message envelope, `XPCVirtualMachineService`, `XPCWorkerCoordinator`, `XPCMachineControl` |
 | `OSMatesVmnet` | adapter | Application, Domain, vmnet | `VmnetNetwork`, `VmnetNetworkProvider`, `VmnetInterface` for the frames of a network adapter OSMates emulates ([ADR-0026](adr/0026-hypervisor-network.md)) |
-| `OSMatesVirtualization` | adapter | Application, Domain, Virtualization, AppKit, ScreenCaptureKit | `VirtualizationEngine`, `VirtualizationMachine` (with its connection to the guest agent's vsock port), the configuration builder (with the macOS guest tools share), `InputSynthesizer`, `DisplayCapture` |
-| `OSMatesPlatform` | adapter | Application, Domain, AppKit, ServiceManagement, SystemConfiguration, Security | `WorkspaceWorkerLauncher`, `LaunchAgentRegistration`, `SystemResolvers`, `KeychainSecretStore` |
-| `OSMatesStorage` | adapter | Application, Domain, Security | `FileMachineStore`: machine bundles, root disks cloned with APFS, the cloud-init seed written with `hdiutil` ([ADR-0014](adr/0014-machine-bundles.md)); a Windows machine's installation media, answer file disc ([ADR-0024](adr/0024-windows-machines.md)) and Secure Boot variables with its `PlatformKey` ([ADR-0025](adr/0025-secure-boot-keys.md)) |
+| `OSMatesVirtualization` | adapter | Application, Domain, Virtualization, AppKit, ScreenCaptureKit | `VirtualizationEngine`, `VirtualizationMachine` (with its connection to the guest agent's vsock port), the configuration builder (with the macOS guest tools share), `InputSynthesizer`, `DisplayCapture`, `DisplayStream`, which counts the display's frames ([ADR-0035](adr/0035-frames-events-and-input.md)) |
+| `OSMatesPlatform` | adapter | Application, Domain, AppKit, ServiceManagement, SystemConfiguration, Security, CryptoKit, OSLog | `WorkspaceWorkerLauncher`, `LaunchAgentRegistration`, `SystemResolvers`, `KeychainSecretStore`, `SystemProcessMonitor`, `HostFiles` (files, SHA-256 and `bsdtar` on the host), `ProcessLog` |
+| `OSMatesStorage` | adapter | Application, Domain, Security | `FileMachineStore`: machine bundles, root disks cloned with APFS, the cloud-init seed written with `hdiutil` ([ADR-0014](adr/0014-machine-bundles.md)); a Windows machine's installation media, answer file disc ([ADR-0024](adr/0024-windows-machines.md)) and Secure Boot variables with its `PlatformKey` ([ADR-0025](adr/0025-secure-boot-keys.md)); clones ([ADR-0033](adr/0033-clones-and-runs.md)); `FileJobOutputStore` ([ADR-0031](adr/0031-jobs.md)) |
 | `OSMatesImages` | adapter | Application, Domain, CryptoKit, Compression, Security, Virtualization | `ImageCache`: downloading vendor images, verifying their checksums and the vendors' OpenPGP signatures, and unpacking tar.xz and qcow2 into sparse RAW disks ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md)); downloading macOS restore images, which `RestoreImages` looks up ([ADR-0017](adr/0017-macos-machines.md)); fetching EDK2 from Debian's signed archive ([ADR-0018](adr/0018-hypervisor-engine.md)) |
 | `OSMatesHypervisor` | adapter | Application, Domain, TPM, Hypervisor | `HypervisorEngine`, `HypervisorMachine`: OSMates' own engine for machines that boot UEFI firmware, with the vCPUs, GICv3, PSCI, PL011, PL031, CFI flash and device tree of QEMU's virt layout ([ADR-0018](adr/0018-hypervisor-engine.md)); fw_cfg, ramfb, PCIe, NVMe, and xHCI with a USB keyboard and tablet ([ADR-0020](adr/0020-hypervisor-devices.md)); a virtio GPU over PCI with an EDID, beside the ramfb ([ADR-0030](adr/0030-virtio-gpu.md)); USB DVD-ROM drives for optical discs ([ADR-0023](adr/0023-optical-discs.md)); a USB NCM network adapter ([ADR-0026](adr/0026-hypervisor-network.md)); a USB serial port for the guest agent ([ADR-0028](adr/0028-windows-guest-agent.md)); an ACPI power button ([ADR-0027](adr/0027-power-button.md)); ACPI tables and their AML ([ADR-0021](adr/0021-hypervisor-acpi.md)); the TPM's FIFO interface ([ADR-0022](adr/0022-hypervisor-tpm.md)); snapshots of the disks while the vCPUs are held out of the guest ([ADR-0029](adr/0029-hypervisor-snapshots.md)) |
 | `OSMatesTPM` | adapter | libtpms and libcrypto (`CLibTPMS`, built by `scripts/build-libtpms.sh`) | `TPM`: a TPM 2.0 from libtpms whose state persists in a directory ([ADR-0022](adr/0022-hypervisor-tpm.md)) |
-| `OSMatesGuestAgent` | adapter | Application, Domain | `GuestAgentClient`: the agent's protocol over a stream connection, with the guest untrusted ([ADR-0016](adr/0016-guest-agent.md)) |
-| `OSMatesMCP` | adapter | Application, Domain, ImageIO | `MCPServer` (both MCP eras), `VirtualMachineToolbox`, `StdioTransport` ([ADR-0012](adr/0012-mcp-server.md)) |
+| `OSMatesGuestAgent` | adapter | Application, Domain | `GuestAgentClient`: the agent's protocol over a stream connection, with the guest untrusted ([ADR-0016](adr/0016-guest-agent.md), [ADR-0032](adr/0032-agent-protocol-2.md)) |
+| `OSMatesVision` | adapter | Application, Domain, Vision | `VisionTextRecognizer`: the text in an image, with boxes ([ADR-0036](adr/0036-mcp-surface.md)) |
+| `OSMatesMCP` | adapter | Application, Domain, ImageIO | `MCPServer` (both MCP eras, tasks, resources, subscriptions), `VirtualMachineToolbox` with its tools, input vocabulary, coordinate spaces and resources, `ToolProfile`, `StdioTransport` ([ADR-0012](adr/0012-mcp-server.md), [ADR-0036](adr/0036-mcp-surface.md)) |
+| `OSMatesClients` | adapter | Foundation | `ClientRegistrar`: adds and removes the `osmates` server in the user configuration of MCP clients, editing their JSONC and TOML files in place, or through the client's own command ([ADR-0036](adr/0036-mcp-surface.md)) |
 | `OSMatesTesting` | test support | Application, Domain | one fake per port |
 
 Rules:
@@ -147,9 +154,10 @@ type in its adapter, for example `LaunchAgentRegistration` (SMAppService) and `V
 
 | Port | Used by | Implementations | Fake |
 |---|---|---|---|
-| `VirtualMachineService` | app, CLI, MCP tools | `VirtualMachineSupervisor` (daemon), `XPCVirtualMachineService` (clients) | the supervisor wired with fakes |
+| `VirtualMachineService` | app, CLI, MCP tools, `JobQueue` | `VirtualMachineSupervisor` (daemon), `XPCVirtualMachineService` (clients) | the supervisor wired with fakes |
+| `JobService` | CLI, MCP tools | `JobQueue` (daemon), `XPCVirtualMachineService` (clients) | the queue wired with fakes |
 | `WorkerCoordinator` | `VirtualMachineRunner` | `VirtualMachineSupervisor` (daemon), `XPCWorkerCoordinator` (worker) | `FakeWorkerCoordinator` |
-| `MachineControl` | `VirtualMachineSupervisor`: screenshots, input, snapshots and guest requests of running machines | `VirtualMachineRunner` (worker), `XPCMachineControl` (daemon) | `FakeMachineControl` |
+| `MachineControl` | `VirtualMachineSupervisor`: screenshots, the display's state and waits, input, snapshots, guest requests, the agent's status and the worker's log of running machines | `VirtualMachineRunner` (worker), `XPCMachineControl` (daemon) | `FakeMachineControl` |
 | `GuestAgent` | `VirtualMachineRunner` | `GuestAgentClient`, connected by `VirtualizationMachine` | `FakeGuestAgent` |
 | `WorkerLauncher` | `VirtualMachineSupervisor` | `WorkspaceWorkerLauncher` | `FakeWorkerLauncher` |
 | `NetworkProvider` | `VirtualMachineSupervisor` | `VmnetNetworkProvider` | `FakeNetworkProvider` |
@@ -158,28 +166,37 @@ type in its adapter, for example `LaunchAgentRegistration` (SMAppService) and `V
 | `ImageProvider` | `MachineLibrary` | `ImageCache` | `FakeImageProvider` |
 | `HostResolvers` | `MachineLibrary` | `SystemResolvers` | `FakeHostResolvers` |
 | `RestoreImageCatalog` | `MachineLibrary` | `RestoreImages` | `FakeRestoreImageCatalog` |
-| `SecretStore` | `MachineLibrary`: a macOS account's password until its first boot | `KeychainSecretStore` | `FakeSecretStore` |
+| `SecretStore` | `MachineLibrary`: the password of a macOS or Windows account, for signing in ([ADR-0034](adr/0034-signing-in.md)) | `KeychainSecretStore` | `FakeSecretStore` |
+| `ProcessMonitor` | `VirtualMachineSupervisor`: the host process that owns a machine | `SystemProcessMonitor` | `FakeProcessMonitor` |
+| `JobOutputStore` | `JobQueue` | `FileJobOutputStore` | `FakeJobOutputStore` |
+| `HostFileSystem` | `FileTransfers`, `DisposableRun` | `HostFiles` | `FakeHostFileSystem` |
+| `TextRecognizer` | the `screen_text` tool, `osmates vm text` | `VisionTextRecognizer` | `FakeTextRecognizer` |
+| `GuestProcessChannel` | everything that streams a guest process | `AgentProcessChannel` (worker), `ServiceProcessChannel` (daemon and clients) | `FakeGuestAgent` behind either |
 
 ## Use cases
 
 | Use case | Runs in | Does |
 |---|---|---|
-| `VirtualMachineSupervisor` (actor) | `osmatesd` | validates specs; launches and stops workers; answers check-ins; acquires shared networks; records reported states; marks machines whose worker exited as failed; adopts machines that rejoin after a restart; checks input against the display and forwards screenshots and input to the worker; validates guest requests and forwards them to the worker, waiting while the machine starts; creates, starts and deletes library machines; installs a macOS machine through a worker before it joins the library, and forgets its password once it has booted; takes snapshots through the worker of a running machine, and reverts machines, stopping them first |
+| `VirtualMachineSupervisor` (actor) | `osmatesd` | validates specs; launches and stops workers; answers check-ins; acquires shared networks; records reported states; marks machines whose worker exited as failed; adopts machines that rejoin after a restart; checks input against the display and forwards screenshots, display waits and input to the worker; validates guest requests and forwards them to the worker, waiting while the machine starts; creates, clones, starts and deletes library machines; installs a macOS machine through a worker before it joins the library; takes snapshots through the worker of a running machine, and reverts machines, stopping them first; signs in with the password from the Keychain; stops a machine whose owner exits and deletes an ephemeral one that stops; keeps the events |
+| `JobQueue` (actor) | `osmatesd` | runs long operations as jobs over the supervisor, keeps their status and output, cancels them, and forgets them an hour after they end |
+| `FileTransfers` | `osmatesd`, in a job | copies a file with a SHA-256 check of both ends, and a folder as a tar stream through a guest process |
+| `DisposableRun` | `osmatesd`, in a job | one command in a throwaway clone: clone, start, copy in, run, copy out, stop |
 | `MachineLibrary` (actor) | `osmatesd` | stages macOS machines with a restore image and the spec that installs it; creates machines from catalog images: reserves the name, gets the base image, and writes the bundle with a cloud-init seed; lists, finds and deletes machines; turns a machine into the spec a worker runs; writes the seed again before a boot, with the current guest agent; keeps snapshots: stages, commits, lists, deletes and reverts them ([ADR-0013](adr/0013-live-snapshots.md)) |
-| `VirtualMachineRunner` (actor) | each worker | checks in; builds and starts the machine; turns its events into state reports; rejoins a restarted supervisor and moves the machine to a new shared network; serves `MachineControl`; installs macOS when the spec carries a restore image, reporting progress; keeps the connection to the guest agent, opening it again when it closes, and sets the guest's clock after a restore; shuts the machine down, asking the guest first |
+| `VirtualMachineRunner` (actor) | each worker | checks in; builds and starts the machine; turns its events into state reports; rejoins a restarted supervisor and moves the machine to a new shared network; serves `MachineControl`; installs macOS when the spec carries a restore image, reporting progress; keeps the connection to the guest agent, opening it again when it closes, and sets the guest's clock after a restore; has the guest flush its disks before a snapshot without memory; pastes through the guest's clipboard; watches the guest and reports what its screen shows; shuts the machine down, asking the guest first |
 
-The app, the CLI and the MCP tools have no use cases of their own; `GuestFileTransfer` gives them whole files over
-the service's chunk operations. Each CLI command, MCP tool call and XPC
-request maps to `VirtualMachineService` operations.
+The app, the CLI and the MCP tools have no use cases of their own. `GuestFileTransfer` gives them whole files over
+the service's chunk operations, and `GuestRequests` typed calls over its one guest request. Each CLI command, MCP
+tool call and XPC request maps to `VirtualMachineService` and `JobService` operations.
 
 ## Composition roots
 
 | Target | Wires |
 |---|---|
-| `OSMatesDaemon/main.swift` | `FileMachineStore` (with the guest agents from the app's resources), `ImageCache`, `RestoreImages`, `KeychainSecretStore` and `SystemResolvers` into `MachineLibrary`; the library, `VmnetNetworkProvider` and `WorkspaceWorkerLauncher` into `VirtualMachineSupervisor`, exposed through `DaemonListener` |
-| `OSMatesWorker/WorkerAppDelegate.swift` | `XPCWorkerCoordinator` and an `EngineRouter` over `VirtualizationEngine` (with `NetworkBinder`, `MachineWindow` to show the display, and `GuestAgentClient` for the guest agent's port) and `HypervisorEngine` (whose framebuffer shows in the same `MachineWindow`, with `GuestAgentClient` for its serial port) into `VirtualMachineRunner`; the connection's interruptions into `rejoin()` |
+| `OSMatesDaemon/main.swift` | `FileMachineStore` (with the guest agents from the app's resources), `ImageCache`, `RestoreImages`, `KeychainSecretStore` and `SystemResolvers` into `MachineLibrary`; the library, `VmnetNetworkProvider`, `WorkspaceWorkerLauncher` and `SystemProcessMonitor` into `VirtualMachineSupervisor`; the supervisor, `FileJobOutputStore` and `HostFiles` into `JobQueue`; both exposed through `DaemonListener` |
+| `OSMatesWorker/WorkerAppDelegate.swift` | `XPCWorkerCoordinator` and an `EngineRouter` over `VirtualizationEngine` (with `NetworkBinder`, `MachineWindow` to show the display, and `GuestAgentClient` for the guest agent's port) and `HypervisorEngine` (whose framebuffer shows in the same `MachineWindow`, with `GuestAgentClient` for its serial port) into `VirtualMachineRunner`, with `ProcessLog` for the worker's log; the connection's interruptions into `rejoin()` |
 | `OSMates/OSMatesApp.swift` | `LaunchAgentRegistration` and `XPCVirtualMachineService` into the `@Observable` `ServiceModel` |
-| `OSMatesCLI/OSMatesCommand.swift` | `XPCVirtualMachineService` for every command; `osmates mcp` puts it behind `VirtualMachineToolbox` and `MCPServer` on stdio |
+| `OSMatesCLI/OSMatesCommand.swift` | `XPCVirtualMachineService` for every command; `osmates mcp` puts it, a `ToolProfile` and `VisionTextRecognizer` behind `VirtualMachineToolbox` and `MCPServer` on stdio |
+| `OSMatesCLI/MCPClientCommands.swift` | `ClientRegistrar` with the user's home and environment, for `osmates mcp install`, `uninstall` and `clients` |
 
 Dependencies are passed through initialisers (Pure DI); there is no container.
 
@@ -192,13 +209,14 @@ OSMatesWorker/           worker app target (AppKit); one instance per VM
 OSMatesDaemon/           osmatesd target and its LaunchAgent property list
 OSMatesCLI/              osmates command-line tool target
 Packages/OSMatesKit/     local Swift package: Sources/<Module>, Tests/<Module>Tests
-osmates-agent/           the guest agent, a Rust crate built for arm64 Linux, macOS and Windows (ADR-0016, 0019, 0028)
+osmates-agent/           the guest agent, a Rust crate built for arm64 Linux, macOS and Windows (ADR-0016, 0019, 0028, 0032)
+plugins/osmates/         the Claude Code plugin: the MCP server and a skill; .claude-plugin/ is its marketplace
 ThirdParty/              files from other projects that the app carries, unchanged, with their licenses (ADR-0030)
 Configs/Shared.xcconfig  settings shared by every target
 scripts/                 longer procedures, such as building the Linux test guest and the guest agent
 docs/                    roadmap, architecture, ADRs, spike reports
-.github/workflows/       CI: lint, unit tests, unsigned build
-Makefile                 build, test, integration, format, lint, check
+.github/workflows/       CI: lint, unit tests, unsigned build; the nightly client contract tests
+Makefile                 build, test, integration, contract, format, lint, check
 ```
 
 Each target folder is named after its target. Entitlements sit in the target's folder as
@@ -224,7 +242,8 @@ that a module never shadows an Apple framework of the same name.
   `cargo test`.
   `make integration` builds and signs the app, builds the Linux test guest and runs
   `OSMatesIntegrationTests` against real VMs. A platform limitation is kept as a `withKnownIssue` canary, which
-  fails once Apple fixes it.
+  fails once Apple fixes it. `make contract` runs real MCP clients against a machine; they call models, so it runs
+  on request and nightly ([ADR-0036](adr/0036-mcp-surface.md)).
 - **Project file:** edit it in Xcode. Source files need no project change, because folders are synchronized
   ([ADR-0006](adr/0006-project-structure-and-tooling.md)).
 - **Decisions:** anything that changes these rules or the process model gets an ADR.
@@ -243,3 +262,7 @@ Found by spikes S1, S2, S3 and S3b, and in phase 1, and kept as tests or canarie
 | Virtualization.framework has no public API for a display's pixels or for input | Screenshots come from the worker's own window through ScreenCaptureKit; input is AppKit events sent to the view, a technique kept under a canary ([ADR-0011](adr/0011-display-capture-and-input.md)) |
 | The NAT gateway's DNS proxy does not answer when another process holds an IPv4 address on port 53, such as dnsmasq from Laravel Valet | The cloud-init seed adds the host's name servers to the guest's DNS ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md)) |
 | APFS keeps only large gaps between writes as holes, and fills smaller ones with zeros on disk | Unpacked images get holes punched wherever no data was written |
+| Virtualization.framework does not tell when a display's frame changes | The worker counts frames from a ScreenCaptureKit stream of its own window while someone watches ([ADR-0035](adr/0035-frames-events-and-input.md)) |
+| The framework's keyboard and pointing device reach the guest on paths of their own, and its pointing device has three buttons | Input pauses 50 ms when it moves between them; back and forward are refused on these machines |
+| macOS has no public way for a daemon to ask whether the screen is locked | A macOS guest's lock state is unknown; signing in at its lock screen needs the caller to say that it is one ([ADR-0034](adr/0034-signing-in.md)) |
+| Windows reads its USB serial port 4 KiB at a time | The agent's channel in Windows carries about 90 MB/s each way ([ADR-0032](adr/0032-agent-protocol-2.md)) |

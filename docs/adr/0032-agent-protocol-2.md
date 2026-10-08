@@ -1,0 +1,65 @@
+# ADR-0032: Agent protocol 2: processes that outlive requests, bytes beside the JSON, checked transfers
+
+- Status: accepted
+- Date: 2026-10-08
+- Evidence: the agent's tests (`cd osmates-agent && cargo test`), `GuestAgentClientTests`, `XHCITests`,
+  `USBSerialPortTests`, `IntegrationTests.AgentCore`, `IntegrationTests.Windows`, `IntegrationTests.MacOS`
+- Supersedes the protocol of ADR-0016; the channels of ADR-0016, ADR-0019 and ADR-0028 stay.
+
+## Context
+
+Protocol 1 had one `exec` that ran a program to its end and kept at most 256 KiB of its output, and files moved
+as base64 in JSON. A program could not run in the background, take input as it went or write a lot. In Windows a
+copy into the guest ran at 4 MB/s, and often stopped.
+
+## Decision
+
+1. **Version.** The agent serves version 2 only. Nothing was released with version 1.
+2. **Frame.** A message is two big-endian 32-bit lengths, a JSON-RPC object and bytes, each at most 1 MiB. The
+   bytes of a file or a stream travel as they are, beside the JSON. Base64 inside the JSON cost a third more room
+   and time on both ends.
+3. **Processes.** `process/start` returns an id. The program runs in its own process group (a job object in
+   Windows), as root or a named account.
+   - Output: the agent holds up to 4 MiB of each stream. A program that writes faster than the host reads blocks.
+     `process/output` reads at an absolute offset, at most 512 KiB, waiting up to 10 seconds; reading at an offset
+     lets go of what came before it. An offset already let go answers `-32005` with the first one left.
+   - Input: `process/input` takes what fits in a 1 MiB queue, waits up to `waitMs` for room and answers how much
+     it took. `close` ends the input once all of it is taken.
+   - `process/wait` waits up to 10 seconds. `process/signal` sends interrupt, terminate or kill.
+     `process/release` kills what still runs and forgets the process.
+   - The agent keeps at most 64 processes, kills one after its timeout (at most an hour), and forgets one nobody
+     has asked about for 10 minutes.
+4. **Files.** `file/read` and `file/write` move chunks of at most 512 KiB at offsets, four at a time. `file/stat`
+   tells a file from a folder. `file/digest` is the SHA-256 of a file. The agent for Windows is built with the
+   CPU's SHA-2 instructions, which every Mac with Apple silicon gives its guests and Rust cannot detect there.
+5. **Disks.** `disk/flush` writes what the guest's file systems hold in memory to its disks: `sync` in Linux,
+   `sync_volume_np` on every local writable volume in macOS, `FlushFileBuffers` on every fixed volume in Windows.
+   The worker calls it before a snapshot without memory and before cloning a running machine. A snapshot taken
+   without it is marked crash-consistent and says so.
+6. **Screen.** `session/state` and `clipboard/set` are in ADR-0034 and ADR-0035.
+7. **Errors.** `-32004` no such process, `-32005` output let go, `-32006` input closed, `-32007` not available in
+   this system. At most 64 requests are in progress on a connection.
+8. **Client.** Every request has a deadline. A reply to a request the host gave up on, by a deadline or a
+   cancelled task, is dropped. Any other message that answers no request closes the connection, and so do 64
+   requests left unanswered, a chunk of a file that is short without being its end, and bytes with an answer that
+   has none.
+9. **Transfers.** `FileTransfers` copies a file in chunks and compares the SHA-256 of both ends. A folder goes as
+   a tar stream through a process: the guest's `tar`, and `bsdtar` on the host without macOS metadata. They run
+   as jobs with progress (ADR-0031): `vm_push`, `vm_pull`, `osmates vm copy`.
+10. **Windows' link.** Two faults of the engine's USB controller and serial port held it back (ADR-0020,
+    ADR-0028):
+    - Windows cancels a read by stopping the endpoint, then waits two seconds for a Transfer Event that tells
+      where it stopped. The controller now sends one for every Stop Endpoint (xHCI 4.6.9): Stopped for a TD its
+      device had, Stopped - Length Invalid for one not started or an empty ring.
+    - The port took bytes from the front of a 1 MiB buffer by moving the rest. It now keeps them as a queue.
+
+## Consequences
+
+- A program can run for hours, take a gigabyte of input and write a gigabyte back. 1 GiB through `cat` takes 12
+  seconds in Debian and in macOS, and 21 seconds through PowerShell in Windows, with equal hashes.
+- 1 GiB copies into Windows at about 90 MB/s and out at 93 MB/s, into macOS at 400 MB/s. Windows reads its
+  serial port 4 KiB at a time, which is what bounds it; a just-installed Windows, still busy, takes half of that.
+- The fix to Stop Endpoint also ends a two-second wait at every other transfer Windows cancels.
+- A machine's agent and the host must be of one build's protocol. Linux and macOS guests get the app's agent from
+  the seed and the shared folder; a Windows guest keeps the one Setup installed until it is updated by hand.
+- A snapshot of a running machine without memory has what the guest had written only when its agent answers.

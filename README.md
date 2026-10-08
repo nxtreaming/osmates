@@ -22,6 +22,7 @@ Signing uses the development team in `Configs/Shared.xcconfig`.
 make build          # builds and signs .build/xcode/Build/Products/Debug/OSMates.app
 make test           # unit tests of the shared modules and the guest agent
 make integration    # end-to-end tests with real VMs (builds the app and the Linux test guest first)
+make contract       # real MCP clients against a machine; they call models (CLIENTS=claude,codex,gemini,cursor)
 make agent          # builds only the guest agents, into .build/agent
 make libtpms        # builds libtpms and OpenSSL's libcrypto for the TPM; build and test do it first
 make format         # formats the Swift sources with swift-format and the Rust sources with cargo fmt
@@ -42,16 +43,26 @@ OSMATES="$APP/Contents/Helpers/osmates"
 "$OSMATES" vm images                                     # images machines can be made from
 "$OSMATES" vm create dev --memory 4G --disk 32G --ssh-key ~/.ssh/id_ed25519.pub
 "$OSMATES" vm start dev --wait agent                     # or a spec file: vm start <spec.json>
-"$OSMATES" vm info dev                                   # host name, system and addresses, from the agent
+"$OSMATES" vm info dev                                   # state, system, agent, addresses, screen, snapshots
 "$OSMATES" vm list
+"$OSMATES" vm events dev --follow                        # the agent, the login screen, prompts, state changes
+"$OSMATES" vm logs dev --source console                  # or worker, or events
 "$OSMATES" vm screenshot <machine> --output screen.png
-"$OSMATES" vm type <machine> "hello\n"
+"$OSMATES" vm text <machine>                             # the text on the screen, with boxes
+"$OSMATES" vm wait <machine> --until stable              # or --since <frame>, for the next change
+"$OSMATES" vm type <machine> "hello\n"                   # --method paste goes through the guest's clipboard
 "$OSMATES" vm key <machine> ctrl+c
-"$OSMATES" vm click <machine> 250 150 --button right
+"$OSMATES" vm click <machine> 250 150 --button right --holding shift
+"$OSMATES" vm drag <machine> 100 100 300 200
 "$OSMATES" vm scroll <machine> 250 150 --dy 3
 "$OSMATES" vm exec dev -- uname -a                       # through the guest agent, as root
 "$OSMATES" vm exec dev --user "$USER" -- sh -c 'echo $HOME'
-"$OSMATES" vm copy notes.txt dev:/tmp/                   # and back: vm copy dev:/tmp/notes.txt .
+tar c src | "$OSMATES" vm exec -i dev -- tar x -C /srv   # input and output stream, however large
+"$OSMATES" vm exec --detach dev -- make -C /srv          # a job: follow it with osmates job
+"$OSMATES" job list                                      # and job status, output, cancel
+"$OSMATES" vm copy notes.txt dev:/tmp/                   # files and folders; back: vm copy dev:/tmp/notes.txt .
+"$OSMATES" vm clone dev scratch --ephemeral              # a copy with its own identity, deleted when it stops
+"$OSMATES" run dev --copy-in src:/srv/src -- make -C /srv/src test   # one command in a throwaway clone
 "$OSMATES" snapshot create dev --name clean --memory   # the machine keeps running
 "$OSMATES" snapshot list dev
 "$OSMATES" snapshot revert dev clean
@@ -61,6 +72,7 @@ echo "$PASSWORD" | "$OSMATES" vm create mac --image macos --password-stdin   # i
 "$OSMATES" vm start mac
 echo "$PASSWORD" | "$OSMATES" vm create win --image windows --iso Win11_Arm64.iso --password-stdin
 "$OSMATES" vm start win
+"$OSMATES" vm sign-in win                                # types the password from the Keychain
 ```
 
 `vm create --image macos` downloads Apple's newest restore image for this Mac, or installs the one `--ipsw` names,
@@ -86,16 +98,23 @@ key: it answers the host over vsock ([ADR-0016](docs/adr/0016-guest-agent.md)), 
 `vm start --wait agent` returns
 once it answers, with the guest's addresses, and `vm info` shows them later.
 
-Agents use the same operations over MCP. Register `osmates mcp` with the agent:
+Agents use the same operations over MCP. Register `osmates mcp` with an agent:
 
 ```sh
-claude mcp add osmates -- "$OSMATES" mcp       # Claude Code
-codex mcp add osmates -- "$OSMATES" mcp        # Codex
-gemini mcp add -s user osmates "$OSMATES" mcp  # Gemini CLI
+"$OSMATES" mcp clients                              # the agents osmates knows, and where each is registered
+"$OSMATES" mcp install claude-code                  # shows the change first; --profile read-only narrows the tools
+"$OSMATES" mcp uninstall claude-code
 ```
 
-The tools are `vm_list`, `vm_create`, `vm_start`, `vm_stop`, `vm_exec`, `vm_read_file`, `vm_write_file`,
-`vm_snapshot`, `vm_snapshots`, `vm_revert`, `screen_capture` and `input_actions`.
+It knows Claude Code, Claude Desktop, Codex, Gemini CLI, Antigravity, Grok Build, Cursor, VS Code, Devin, Cline,
+Zed, OpenCode and Xcode. Claude Code can also take the plugin in `plugins/osmates`, which adds a skill:
+`claude plugin marketplace add osmates/osmates`, then `claude plugin install osmates@osmates`.
+
+The 27 tools cover machines, snapshots, programs and files in the guest, the screen and jobs
+([ADR-0036](docs/adr/0036-mcp-surface.md)). A long operation answers within 30 seconds or returns a job
+([ADR-0031](docs/adr/0031-jobs.md)). `input_actions` takes the computer-use actions of Anthropic, OpenAI and Gemini
+as they are, and results say whether their effect was verified
+([ADR-0035](docs/adr/0035-frames-events-and-input.md)).
 
 A spec is a `VirtualMachineSpec` in JSON; `display` (`{"width": 1024, "height": 768}`) gives the machine a screen,
 a keyboard and a pointer. Coordinates are guest pixels from the top-left corner, as in screenshots.
@@ -110,11 +129,12 @@ a keyboard and a pointer. Coordinates are guest pixels from the top-left corner,
 | `OSMatesCLI/` | `osmates`, the command-line tool |
 | `Packages/OSMatesKit/` | shared modules (domain, use cases, adapters) and their tests |
 | `osmates-agent/` | the guest agent, in Rust |
+| `plugins/osmates/` | the Claude Code plugin: the MCP server and a skill |
 | `ThirdParty/` | files from other projects that the app carries, with their licenses |
 | `Configs/` | build settings shared by every target |
 | `scripts/` | building the test guest and the guest agent |
 | `docs/` | roadmap, architecture, decisions, spike reports |
-| `.github/workflows/` | CI: lint, unit tests and an unsigned build |
+| `.github/workflows/` | CI: lint, unit tests and an unsigned build; nightly client contract tests |
 
 ## Contributing
 

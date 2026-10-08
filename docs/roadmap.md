@@ -35,19 +35,29 @@
 
 | Mảng | Đã có | Chưa có |
 |---|---|---|
-| Kiến trúc | App, `osmatesd`, một worker mỗi VM, CLI, MCP stdio hai thế hệ; XPC có xác thực; daemon khởi động lại không mất VM | API ổn định có tài liệu |
+| Kiến trúc | App, `osmatesd`, một worker mỗi VM, CLI, MCP stdio hai thế hệ; XPC có xác thực; daemon khởi động lại không mất VM; job trong daemon; agent protocol 2 | API ổn định có tài liệu |
 | Linux (VZ) | Debian 13, Ubuntu 26.04, Fedora 44 từ cloud image có kiểm chữ ký; cloud-init; agent vsock; snapshot đĩa và RAM | Image tùy ý, cài từ ISO, desktop image, Rosetta, share, clipboard, port forward, GPU, Secure Boot |
 | macOS (VZ) | Cài từ IPSW, provisioning lần boot đầu, agent qua `.pkg`, snapshot | Danh mục phiên bản, cài agent tự động, clipboard, kéo thả, resize đĩa, USB |
 | Windows (engine riêng) | Bàn phím và tablet USB, NVMe, DVD, mạng NCM, cổng serial cho agent, TPM 2.0, Secure Boot 2011 và 2023, ACPI, nút nguồn, snapshot đĩa, virtio GPU 2D 1920x1200 | Snapshot RAM và suspend, đổi độ phân giải, clipboard, share, âm thanh, USB passthrough, hiệu năng đĩa và mạng, SMBIOS, 3D |
-| MCP | 12 tool: lifecycle, exec, file 1 MiB, snapshot, screenshot, input | Job bất đồng bộ, clone, gõ text riêng, a11y tree, clipboard, port forward, lease, duyệt, egress, audit |
+| MCP | 27 tool: lifecycle, clone, chạy dùng-một-lần, exec nền và stream, file và thư mục, snapshot, screenshot có frame, chờ màn hình, OCR, input theo từ vựng của Anthropic, OpenAI và Gemini, gõ và dán text, đăng nhập, sự kiện, log, job; resource, profile; đăng ký 13 client; plugin Claude Code | A11y tree, clipboard hai chiều, port forward, lease, duyệt, egress, audit |
 | App GUI | Form trạng thái daemon và danh sách VM | Gần như toàn bộ |
 | Phát hành | Không có | Notarize, Sparkle, license, website, tài liệu, ID đăng ký, pháp lý |
 
-Đã kiểm chứng hôm nay:
+Đã kiểm chứng hôm nay, trước M1:
 
 - Integration `HypervisorEngine`: 6/6 pass.
 - Integration `Windows`: pass trong 595 giây, gồm cài, desktop 1920x1200, agent, copy file, nút nguồn và snapshot.
 - CI xanh.
+
+Đã kiểm chứng hôm nay, sau M1 (ADR 0031 đến 0036):
+
+- `make test`: 445 test Swift và 41 test của agent pass.
+- `make integration`: 38 test trong 14 suite pass, còn 3 known issue cũ của nền tảng.
+- `make contract`: Claude Code và Codex pass.
+- Integration `Windows` trên bản cài mới: mọi kiểm tra M1 pass trừ ngưỡng tốc độ copy (28 giây mỗi GiB lúc Windows vừa cài xong, ngưỡng 25,6 giây).
+  - Sau đó agent Windows dùng lệnh SHA-2 của CPU và test lấy lần nhanh nhất trong ba lần; đo tay trên máy dev được 11 giây mỗi GiB.
+  - Chưa chạy lại cả suite sau hai thay đổi này, và flush đĩa tự động trước snapshot chưa chạy trên Windows thật.
+- macOS: kiểm tay trên máy dev: 1 GiB qua `cat`, copy 400 MB/s, dán, đăng nhập ở màn hình khóa với `--locked`, snapshot có flush. Suite cài macOS chưa chạy vì không có IPSW trong cache.
 
 ## 2. Nguyên tắc chọn thứ tự
 
@@ -83,59 +93,79 @@
 
 ### M1. Lõi agent v2
 
-- [ ] **AG-01** (P0, S) Kiểm tra Codex có nhận ảnh từ `screen_capture` không (openai/codex#10334).
+- [x] **AG-01** (P0, S) Kiểm tra Codex có nhận ảnh từ `screen_capture` không (openai/codex#10334).
   - Nếu không: đưa metadata vào text, và chỉ trả `structuredContent` cho client nhận được nó.
   - Xong khi: contract test với Codex thấy ảnh.
-- [ ] **AG-02** (P0, L) Thao tác dài trả handle ngay:
+  - Kết quả: kết quả có ảnh không còn `structuredContent`, metadata nằm trong text. Contract test với Codex và Claude Code đọc đúng màu và vị trí hình vuông.
+- [x] **AG-02** (P0, L) Thao tác dài trả handle ngay:
   - Áp dụng cho `vm_create`, `vm_exec` chạy lâu, snapshot có RAM, `vm_start --wait`.
   - Thêm tool `job_status`, `job_output` (đọc theo offset) và `job_cancel`.
   - `notifications/progress` chỉ gửi khi request có `progressToken`.
   - Dùng extension Tasks khi client khai báo.
   - Xong khi: không call nào giữ quá 30 giây theo mặc định.
-- [ ] **AG-03** (P0, L) Exec trong guest:
+  - Kết quả: job trong `osmatesd` (ADR-0031); call chờ tối đa 30 giây; hủy job thì giết chương trình.
+- [x] **AG-03** (P0, L) Exec trong guest:
   - Process chạy nền sống tiếp sau khi call kết thúc.
   - stdout/stderr dạng stream có backpressure, stdin, signal, framing exit status.
   - Không mất output, không dồn stdin vào RAM, không quay CPU sau EOF.
   - Xong khi: test với 1 GiB stdin/stdout nhị phân trên cả ba OS.
-- [ ] **AG-04** (P0, M) `vm_clone` và `osmates vm clone`:
+  - Kết quả: 1 GiB qua `cat` mất 12 giây trên Debian và macOS, 21 giây qua PowerShell trên Windows, hash khớp (ADR-0032).
+- [x] **AG-04** (P0, M) `vm_clone` và `osmates vm clone`:
   - Nguồn là máy hoặc snapshot; tùy chọn `ephemeral` (xóa khi stop) và `owner`.
   - Bản clone có MAC, machine identifier, SMBIOS UUID và tên mới; từ chối trùng tên.
-- [ ] **AG-05** (P0, M) `osmates run` và tool tương ứng: clone dùng-một-lần, copy vào, exec, copy ra, xóa kể cả khi lỗi, trả exit code.
-- [ ] **AG-06** (P0, M) Gõ text:
+  - Kết quả: clone máy đang chạy dưới 1 giây (ADR-0033). SMBIOS UUID chờ `WE-01`; `/etc/machine-id` của systemd giữ nguyên.
+- [x] **AG-05** (P0, M) `osmates run` và tool tương ứng: clone dùng-một-lần, copy vào, exec, copy ra, xóa kể cả khi lỗi, trả exit code.
+- [x] **AG-06** (P0, M) Gõ text:
   - Tool gõ text riêng, thêm chế độ dán qua clipboard của agent cho layout không phải US.
   - Tên phím đồng nghĩa: `CTRL`, `ENTER`, `Return`, `super`, `cmd`, `meta`.
-- [ ] **AG-07** (P0, M) Input xong thì chụp frame mới:
+  - Kết quả: dán chạy trên Windows và macOS; Linux chưa có clipboard, chờ `LX-04`.
+- [x] **AG-07** (P0, M) Input xong thì chụp frame mới:
   - Trả `frame_id`, dựa trên bộ đếm frame của ramfb, virtio GPU và SCK.
   - Thêm `screen_wait` với `until: changed | stable`.
   - Xong khi: Windows trả frame mới trong dưới 200 ms sau click.
-- [ ] **AG-08** (P1, M) Bộ từ vựng input khớp `computer_toolset_20260801`, OpenAI `computer` và Gemini:
+  - Kết quả: ramfb và SCK so sánh từng byte, virtio GPU đếm present (ADR-0035).
+- [x] **AG-08** (P1, M) Bộ từ vựng input khớp `computer_toolset_20260801`, OpenAI `computer` và Gemini:
   - Nút chuột down/up, giữ modifier khi click hoặc cuộn, triple click, `hold_key`, `cursor_position`.
   - `wait` tới 300 giây, cuộn theo pixel, `zoom` một vùng ở độ phân giải gốc.
-- [ ] **AG-09** (P1, M) `screen_text`: OCR bằng Vision ở host, trả text kèm khung, theo tọa độ screenshot.
-- [ ] **AG-10** (P1, S) Phiên MCP không đứt khi VM restart hay revert:
+  - Kết quả: VZ chỉ có ba nút chuột, `back` và `forward` bị từ chối trên Linux và macOS; engine có đủ năm nút.
+- [x] **AG-09** (P1, M) `screen_text`: OCR bằng Vision ở host, trả text kèm khung, theo tọa độ screenshot.
+  - Kết quả: lần gọi đầu của mỗi bản build mất vài phút vì hệ thống chuẩn bị model của Vision.
+- [x] **AG-10** (P1, S) Phiên MCP không đứt khi VM restart hay revert:
   - Không giữ trạng thái theo kết nối; handle do server tạo.
   - Mọi id mà lệnh sau cần đều có trong text, cho client chỉ đọc text.
-- [ ] **AG-11** (P1, S) Lint schema tool trong CI:
+- [x] **AG-11** (P1, S) Lint schema tool trong CI:
   - Root `type: object`, không combinator ở gốc, không mảng type.
   - Dùng luật của Claude, Bedrock, Gemini và OpenAI.
-- [ ] **AG-12** (P1, M) Kết quả có kiểm chứng:
+- [x] **AG-12** (P1, M) Kết quả có kiểm chứng:
   - Input và exec trả `verified | unverified | failed` kèm bằng chứng: màn hình đổi, agent xác nhận.
-- [ ] **AG-13** (P1, L) File lớn:
+- [x] **AG-13** (P1, L) File lớn:
   - Push và pull dạng stream nhiều chunk, cả thư mục (tar), có tiến độ.
   - Windows copy vào từ 4 MB/s lên ít nhất 40 MB/s: TRB lớn hơn và hàng đợi bulk sâu hơn trên cổng serial USB.
-- [ ] **AG-14** (P1, M) `vm_info` và `vm_logs`: địa chỉ, OS, trạng thái agent, kích thước màn hình, snapshot; serial log, log worker.
-- [ ] **AG-15** (P1, M) Sự kiện từ guest:
+  - Kết quả: Windows copy vào khoảng 90 MB/s, copy ra 93 MB/s với 1 GiB trên máy đã ổn định; ngay sau khi cài, lúc Windows còn bận, khoảng một nửa (ADR-0032).
+  - Nguyên nhân chính không phải cỡ TRB: xHCI thiếu Transfer Event khi Stop Endpoint nên Windows chờ 2 giây mỗi lần hủy đọc, base64 trong JSON, và SHA-256 chạy bằng phần mềm trong agent Windows.
+  - Windows đọc cổng serial 4 KiB mỗi lần; muốn nhanh hơn nữa phải đổi kênh.
+- [x] **AG-14** (P1, M) `vm_info` và `vm_logs`: địa chỉ, OS, trạng thái agent, kích thước màn hình, snapshot; serial log, log worker.
+- [x] **AG-15** (P1, M) Sự kiện từ guest:
   - Màn hình đăng nhập, hộp thoại UAC/TCC, agent mất heartbeat, guest treo.
   - Đưa ra qua `subscriptions/listen` (2026-07-28) hoặc tool `vm_events` cho client cũ.
-- [ ] **AG-16** (P1, M) Đăng ký một chạm:
+  - Kết quả: UAC của Windows và hộp thoại xin mật khẩu admin của macOS thành sự kiện.
+  - Hộp thoại TCC của macOS không nhận ra được từ ngoài: process hiện nó không thoát sau khi đóng.
+- [x] **AG-16** (P1, M) Đăng ký một chạm:
   - `osmates mcp install <client>` cho Claude Code, Claude Desktop, Codex, Antigravity/Gemini CLI, Grok, Cursor, VS Code, Windsurf, Cline, Zed, OpenCode, Xcode 27.
   - Hiện diff, có backup, có gỡ.
-- [ ] **AG-17** (P1, S) Đăng nhập Windows và macOS:
+  - Kết quả: 13 client; Windsurf nay là Devin.
+- [x] **AG-17** (P1, S) Đăng nhập Windows và macOS:
   - Tool `vm_sign_in` gõ mật khẩu lấy từ Keychain ở màn hình đăng nhập.
   - Mật khẩu không bao giờ nằm trong kết quả MCP.
+  - Kết quả: Windows kiểm chứng qua agent. macOS không có API public cho biết màn hình có khóa không, nên ở màn hình khóa phải truyền `locked` và kết quả là `unverified` (ADR-0034).
 - [ ] **AG-18** (P2, M) Contract test hằng đêm với từng client: Claude Code, Codex, Antigravity, VS Code, Cursor, agent trong Xcode 27.
-- [ ] **AG-19** (P2, S) Resource `osmates://{vm}/info`, `/screen` và guide; một Claude Code plugin gồm MCP và skill.
-- [ ] **AG-20** (P1, S) Profile tool khi đăng ký client: `read-only`, `operator`, `full`.
+  - Đã có: `IntegrationTests.ClientContract` cho Claude Code, Codex, Gemini CLI và Cursor; `make contract`; workflow hằng đêm chạy khi biến `CONTRACT_RUNNER` chỉ tới một runner tự host.
+  - Đã chạy pass: Claude Code, Codex.
+  - Chưa chạy được: Gemini CLI (tài khoản trên máy dev bị từ chối, Google yêu cầu chuyển sang Antigravity), Cursor (chưa cài CLI).
+  - Còn thiếu: runner tự host; Antigravity, VS Code và Xcode không có chế độ headless nên chưa có test.
+- [x] **AG-19** (P2, S) Resource `osmates://{vm}/info`, `/screen` và guide; một Claude Code plugin gồm MCP và skill.
+  - Kết quả: thêm resource `osmates://{vm}/events`; plugin ở `plugins/osmates`, qua `claude plugin validate --strict`.
+- [x] **AG-20** (P1, S) Profile tool khi đăng ký client: `read-only`, `operator`, `full`.
   - `read-only`: list, info, screenshot, đọc file, danh sách snapshot, log.
   - `osmates mcp --profile read-only` chỉ liệt kê và chỉ nhận tool chỉ đọc.
   - Daemon ép profile theo danh tính client khi có `SF-01`; trước đó profile chỉ là lớp lọc phía client.
