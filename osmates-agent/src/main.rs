@@ -1,4 +1,6 @@
 mod clock;
+#[cfg(windows)]
+mod display;
 mod exec;
 mod files;
 mod info;
@@ -48,16 +50,17 @@ fn main() -> ExitCode {
     }
 }
 
-// `install` puts the agent in Program Files and starts it as a service, which runs it with `service`. Without an
-// argument it serves from the console.
+// `install` puts the agent in Program Files and starts it as a service, which runs it with `service`; `display`
+// makes the virtio GPU's display the only one. Without an argument it serves from the console.
 #[cfg(windows)]
 fn main() -> ExitCode {
     let outcome = match std::env::args().nth(1).as_deref() {
         Some("install") => service::install(),
+        Some("display") => display::show_only_gpu(),
         Some("service") => service::dispatch(),
         None => serial::run(),
         Some(other) => {
-            eprintln!("usage: osmates-agent [install | service], not {other}");
+            eprintln!("usage: osmates-agent [install | service | display], not {other}");
             return ExitCode::from(64);
         }
     };

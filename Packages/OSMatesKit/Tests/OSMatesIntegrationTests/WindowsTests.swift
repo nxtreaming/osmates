@@ -58,14 +58,14 @@ extension IntegrationTests {
                 try environment.run(environment.cli, "vm", "screenshot", name, "--output", screenshot.path)
                 return try ScreenText.recognize(in: screenshot)
             }
-            // The desktop has the Microsoft Edge icon; Vision misreads the Recycle Bin's label at this size. It is
-            // in the largest mode the firmware has, which the answer file had the boot manager take.
+            // The desktop, with the Microsoft Edge icon, is on the virtio GPU's display alone, at the size of the
+            // machine's display: the answer file installed the GPU's driver and chose its display.
             #expect(
                 try await environment.eventually(timeout: .seconds(600)) { try screen().contains("Edge") },
                 "the desktop did not appear")
 
             let header = try Data(contentsOf: screenshot).prefix(24)
-            #expect(Array(header[16..<24]) == [0, 0, 0x04, 0, 0, 0, 0x03, 0], "1024 x 768")
+            #expect(Array(header[16..<24]) == [0, 0, 0x07, 0x80, 0, 0, 0x04, 0xB0], "1920 x 1200")
 
             // The agent that the answer file installed runs commands, tells the guest's address, and moves files.
             let version = try environment.run(environment.cli, "vm", "exec", name, "--", "cmd.exe", "/c", "ver")

@@ -423,6 +423,10 @@
 			outputPaths = (
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/osmates-agent-linux-arm64",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/osmates-agent-windows-arm64.exe",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/WindowsDrivers/viogpudo/viogpudo.inf",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/WindowsDrivers/viogpudo/viogpudo.cat",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/WindowsDrivers/viogpudo/viogpudo.sys",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/WindowsDrivers/virtio-win-LICENSE.txt",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/MacGuestTools/OSMates Agent.pkg",
 			);
 			runOnlyForDeploymentPostprocessing = 0;

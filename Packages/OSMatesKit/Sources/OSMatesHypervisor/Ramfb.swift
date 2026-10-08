@@ -1,8 +1,6 @@
 import CoreGraphics
 import Foundation
-import ImageIO
 import Synchronization
-import UniformTypeIdentifiers
 
 // QEMU's ramfb (hw/display/ramfb.c): a framebuffer in guest RAM, which the firmware announces in etc/ramfb.
 final class Ramfb: Resettable, Sendable {
@@ -20,6 +18,8 @@ final class Ramfb: Resettable, Sendable {
 
     private let memory: GuestMemory
     private let current = Mutex<Mode?>(nil)
+    // Told when the guest sets a mode, which it does before it draws.
+    private let observer = Mutex<(@Sendable () -> Void)?>(nil)
 
     init(memory: GuestMemory) {
         self.memory = memory
@@ -32,6 +32,10 @@ final class Ramfb: Resettable, Sendable {
 
     var mode: Mode? {
         current.withLock { $0 }
+    }
+
+    func onConfigure(_ handler: @escaping @Sendable () -> Void) {
+        observer.withLock { $0 = handler }
     }
 
     var file: FirmwareConfiguration.File {
@@ -49,6 +53,17 @@ final class Ramfb: Resettable, Sendable {
             memory.host(mode.address, count: mode.stride * mode.height) != nil
         else { return }
         current.withLock { $0 = mode }
+        observer.withLock { $0 }?()
+    }
+
+    // A value that changes when the framebuffer's contents do, from a sample of its pixels.
+    func signature() -> UInt64? {
+        guard let mode, let pixels = memory.host(mode.address, count: mode.stride * mode.height) else { return nil }
+        var hash: UInt64 = 0xCBF2_9CE4_8422_2325
+        for offset in stride(from: 0, to: mode.stride * mode.height - 8, by: 1021) {
+            hash = (hash ^ pixels.loadUnaligned(fromByteOffset: offset, as: UInt64.self)) &* 0x0000_0100_0000_01B3
+        }
+        return hash
     }
 
     // A copy of what the framebuffer shows now.
@@ -62,16 +77,5 @@ final class Ramfb: Resettable, Sendable {
             bitmapInfo: CGBitmapInfo(
                 rawValue: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue),
             provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
-    }
-
-    func png() -> (data: Data, width: Int, height: Int)? {
-        guard let image = image() else { return nil }
-        let data = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else {
-            return nil
-        }
-        CGImageDestinationAddImage(destination, image, nil)
-        guard CGImageDestinationFinalize(destination) else { return nil }
-        return (data as Data, image.width, image.height)
     }
 }

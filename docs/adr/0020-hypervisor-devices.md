@@ -59,5 +59,5 @@ EDK2's ArmVirtQemu firmware and Windows already have drivers for QEMU's virt dev
 - Windows gets a display, a disk and input that need no drivers from OSMates. Its NVMe driver needs MSI-X: on the
   pin, it takes the admin queue's interrupt without serving it, and the interrupt never stops.
 - The guest drives every device through trapped MMIO on its vCPU threads, which is slower than paravirtual
-  devices; virtio comes later for speed.
+  devices; virtio comes later for speed. [ADR-0030](0030-virtio-gpu.md) adds a virtio GPU beside the ramfb.
 - Before a release, OSMates must register its own PCI vendor ID and USB IDs and switch the devices to them.

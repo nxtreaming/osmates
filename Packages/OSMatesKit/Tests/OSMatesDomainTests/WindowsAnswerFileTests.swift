@@ -37,17 +37,23 @@ import Testing
         #expect(try values("//*[local-name()='Password']/*[local-name()='Value']") == ["p<&>\"'word", "p<&>\"'word"])
         #expect(try values("//*[local-name()='AutoLogon']/*[local-name()='LogonCount']") == ["1"])
         // The boot manager's documented options for the firmware's highest display mode, and for starting Windows after
-        // a failed boot as Microsoft sets virtual machines up for Azure; the agent from the disc it is on; then the
-        // shutdown.
+        // a failed boot as Microsoft sets virtual machines up for Azure; the virtio GPU's driver and the agent from
+        // the disc the answer file is on; the GPU's display alone; then the shutdown.
         #expect(
             try values("//*[local-name()='SynchronousCommand']/*[local-name()='CommandLine']") == [
                 "bcdedit.exe /set {globalsettings} highestmode on",
                 "bcdedit.exe /set {default} bootstatuspolicy IgnoreAllFailures",
                 "bcdedit.exe /set {default} recoveryenabled Off",
-                "cmd.exe /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist "
-                    + "%d:\\osmates-agent.exe %d:\\osmates-agent.exe install",
+                Self.onItsDisc(
+                    "viogpudo\\viogpudo.inf", "pnputil.exe /add-driver %d:\\viogpudo\\viogpudo.inf /install"),
+                Self.onItsDisc("osmates-agent.exe", "%d:\\osmates-agent.exe install"),
+                Self.onItsDisc("osmates-agent.exe", "%d:\\osmates-agent.exe display"),
                 "shutdown.exe /s /t 0",
             ])
+    }
+
+    static func onItsDisc(_ file: String, _ command: String) -> String {
+        "cmd.exe /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\\\(file) \(command)"
     }
 
     @Test func passesOverNoHardwareRequirement() {

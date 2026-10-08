@@ -32,8 +32,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     // Disks' namespace UUIDs are named in it, so that a disk keeps its UUID from boot to boot.
     private static let diskNamespace = UUID(
         uuid: (0x0B, 0xCB, 0x16, 0xB9, 0x48, 0x6F, 0x45, 0xF0, 0x86, 0x53, 0xC9, 0x65, 0x23, 0x21, 0xA0, 0xCC))
-    // The display, when the spec has one.
+    // The display, when the spec has one: a ramfb for the firmware and a virtio GPU for the OS.
     let ramfb: Ramfb?
+    let display: MachineDisplay?
     let input = USBInput()
     // After `start`, `network` changes only under `state`'s lock.
     private var network: Network?
@@ -66,7 +67,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         memory.append((pointer, size))
         let ram = GuestMemory(base: MemoryMap.ram, size: spec.memorySize, pointer: pointer)
         self.ram = ram
-        ramfb = spec.display == nil ? nil : Ramfb(memory: ram)
+        let ramfb = spec.display == nil ? nil : Ramfb(memory: ram)
+        self.ramfb = ramfb
+        display = ramfb.map { MachineDisplay(ramfb: $0) }
     }
 
     deinit {
@@ -140,7 +143,18 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
                 interruptLine: { level in hv_gic_set_spi(firstSPI + PCIInterrupts.line(forSlot: slot), level) },
                 sendMessage: sendMessage)
         }
-        let pci = PCIHost(devices: [usb] + disks)
+        // The GPU is the last PCI device, after the USB controller and the disks.
+        var gpu: VirtioGPU?
+        if let display, let size = spec.display {
+            let slot = disks.count + 2
+            gpu = VirtioGPU(
+                memory: ram, width: size.width, height: size.height,
+                presented: { [weak display] in display?.gpuPresented() },
+                interruptLine: { level in hv_gic_set_spi(firstSPI + PCIInterrupts.line(forSlot: slot), level) },
+                sendMessage: sendMessage)
+            gpu.map(display.attach)
+        }
+        let pci = PCIHost(devices: [usb] + disks + [gpu].compactMap(\.self))
         bus = MMIOBus(
             devices: [
                 code, variables, uart, PL031(base: MemoryMap.rtc), configuration, pci, PCIMemoryWindow(host: pci),
@@ -341,8 +355,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     }
 
     public func screenshot() async throws -> Screenshot {
-        guard let ramfb else { throw HypervisorError.unsupported("screenshots of a machine without a display") }
-        guard let image = ramfb.png() else {
+        guard let display else { throw HypervisorError.unsupported("screenshots of a machine without a display") }
+        guard let image = display.png() else {
             throw HypervisorError.unsupported("screenshots before the firmware draws")
         }
         return Screenshot(png: image.data, width: image.width, height: image.height)
@@ -350,9 +364,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
 
     // Points are in the display's current mode, which the firmware or the guest chose.
     public func perform(_ actions: [InputAction]) async throws {
-        let mode = ramfb?.mode
-        let width = mode?.width ?? spec.display?.width ?? 0
-        let height = mode?.height ?? spec.display?.height ?? 0
+        let size = display?.size
+        let width = size?.width ?? spec.display?.width ?? 0
+        let height = size?.height ?? spec.display?.height ?? 0
         for action in actions {
             try input.perform(action, width: width, height: height)
         }

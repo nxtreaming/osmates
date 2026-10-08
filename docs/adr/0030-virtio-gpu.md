@@ -1,0 +1,79 @@
+# ADR-0030: Windows draws on a virtio GPU, with the display driver of virtio-win
+
+- Status: accepted
+- Date: 2026-10-08
+- Evidence: `VirtioGPUTests`, `MachineDisplayTests`, `WindowsDisplayDriverTests`, `FileMachineStoreTests`; Windows 11
+  on the development machine binding the driver, drawing its desktop at 1920x1200 and keeping that display over
+  restarts
+
+## Context
+
+The engine's display is QEMU's ramfb ([ADR-0020](0020-hypervisor-devices.md)). EDK2's driver for it offers
+640x480, 800x600 and 1024x768, and Windows without a display driver keeps the firmware's mode, so a Windows
+machine has a 1024x768 screen ([ADR-0024](0024-windows-machines.md)).
+
+A larger one needs either other firmware or a display device that Windows has a driver for:
+
+- More modes in the firmware means building EDK2 with a changed `QemuRamfbDxe`, and Windows still could not change
+  its mode afterwards.
+- A display driver of OSMates' own needs a kernel driver signed through Microsoft's hardware program.
+- The virtio GPU (VIRTIO 1.3, 5.7) is an OASIS standard. The virtio-win project's display-only driver for it,
+  `viogpudo`, is BSD-licensed, built for Arm64, and its catalog is signed by Microsoft Windows Hardware
+  Compatibility Publisher. QEMU gives Windows guests this pair.
+
+What the driver's source says about the device it wants:
+
+- It accepts only `VIRTIO_F_VERSION_1` of the features, reads the EDID when the device offers
+  `VIRTIO_GPU_F_EDID`, and builds its mode list from the EDID's timings and the size in `GET_DISPLAY_INFO`.
+- It takes over the firmware's framebuffer only on a device of PCI class VGA, whose BAR 0 it then expects to be
+  that framebuffer. On any other class it is a second display adapter.
+- Its INF asks for a software cursor and MSI-X.
+
+EDK2's `VirtioGpuDxe` binds the device too, and resets it when the loader leaves boot services. Windows Boot
+Manager draws through the ramfb's GOP.
+
+## Decision
+
+1. **Transport.** `VirtioPCIFunction` is a modern virtio device over PCI (4.1): vendor `0x1AF4`, device
+   `0x1040` plus the device type, revision 1, with the common, notification, ISR and device configuration
+   structures in BAR 0 behind vendor capabilities, MSI-X with a vector for the configuration and one a queue, and
+   the pin when the driver enables no MSI-X. `Virtqueue` is the split virtqueue (2.7), 256 descriptors at most.
+2. **Device.** `VirtioGPU` has device type 16 and PCI class display, other (`0x038000`); the features
+   `VIRTIO_F_VERSION_1` and `VIRTIO_GPU_F_EDID`; a control queue and a cursor queue; one scanout of the size in the
+   machine's spec. It serves the 2D commands: `GET_DISPLAY_INFO`, `GET_EDID`, `RESOURCE_CREATE_2D`,
+   `RESOURCE_UNREF`, `SET_SCANOUT`, `RESOURCE_FLUSH`, `TRANSFER_TO_HOST_2D`, `RESOURCE_ATTACH_BACKING`,
+   `RESOURCE_DETACH_BACKING`, `UPDATE_CURSOR` and `MOVE_CURSOR`. Resources are copies in the host, 256 MiB together
+   at most. It is the last PCI device, so the slots of the others stay.
+3. **EDID.** `EDID` writes an E-EDID 1.4 base block: the preferred mode is the spec's size at 60 Hz with the
+   timing of CVT reduced blanking, beside the established modes the ramfb has and the common standard ones up to
+   1920x1200.
+4. **What the window shows.** `MachineDisplay` has both framebuffers and shows the one the guest last set up or
+   presented to: the ramfb when a mode is set on it, the GPU when its driver sets a scanout or flushes. While it
+   shows the GPU it samples the ramfb twice a second, and goes back to it when its contents change after the GPU
+   has been quiet for a second, as when Windows stops with an error. Screenshots and pointer coordinates follow
+   it.
+5. **Driver.** `viogpudo.inf`, `.cat` and `.sys` of virtio-win 0.1.302 are in `ThirdParty/virtio-win`, unchanged,
+   with the license and their SHA-256 digests, which a test checks. The build copies them into the app's
+   resources, the store puts them on the answer disc, and a first logon command installs them with
+   `pnputil /add-driver /install`.
+6. **Topology.** Windows then has two monitors, the ramfb's under its basic display driver and the GPU's. The
+   guest agent's `display` command, the next first logon command, makes the GPU's the only active path with
+   `SetDisplayConfig` and saves it in Windows' display database
+   ([ADR-0028](0028-windows-guest-agent.md)). It runs in the user's session: the API refuses a service.
+7. **Size.** A Windows machine's display is 1920x1200 unless its request says otherwise.
+
+## Consequences
+
+- Windows has a 1920x1200 desktop, or the size the machine was created with, from the sign-in screen on and after
+  every restart. Windows can change to the other modes of the EDID.
+- The firmware, Windows Boot Manager, Setup and stop errors stay on the ramfb at 1024x768 at most, and the window
+  changes size when the driver starts.
+- The size is fixed for a machine's life. The driver follows a configuration change event to a new size; the
+  engine does not send one yet.
+- No 3D and no hardware cursor: the driver is display-only, and Windows draws the pointer into the frame.
+- A machine whose topology shows both monitors makes the window follow whichever was drawn on last.
+- The app ships a third-party binary. Its BSD 3-Clause notice is in the app beside it
+  (`WindowsDrivers/virtio-win-LICENSE.txt`) and must stay in a release.
+- `0x1AF4` is the vendor ID VIRTIO assigns to every virtio device, not one OSMates has to register. The EDID's
+  manufacturer ID `OSM` is unregistered, like the IDs of ADR-0020, and needs a PNP ID before a release.
+- The virtio transport is there for a block or network device later.

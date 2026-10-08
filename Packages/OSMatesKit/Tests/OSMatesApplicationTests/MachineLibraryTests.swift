@@ -143,7 +143,7 @@ import Testing
 
         #expect(machine.operatingSystem == .windows)
         #expect(machine.network != nil && install.network == nil, "Setup runs without the machine's network")
-        #expect(machine.display == DisplaySpec(width: 1280, height: 800))
+        #expect(machine.display == DisplaySpec(width: 1920, height: 1200))
         #expect(machine.source == ImageSource(image: "windows"))
         #expect(await store.staged[machine.id] == machine)
         #expect(await store.installationMedia[machine.id] == Self.media)

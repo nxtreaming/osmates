@@ -156,7 +156,11 @@ extension FileMachineStoreTests {
         let agent = root.appending(path: "osmates-agent-windows-arm64.exe")
         let executable = Data("MZ a recognisable executable".utf8)
         try executable.write(to: agent)
-        let store = FileMachineStore(library: library, windowsGuestAgent: agent)
+        let driver = root.appending(path: "viogpudo", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: driver, withIntermediateDirectories: true)
+        let setupFile = Data("[Version] a recognisable setup file".utf8)
+        try setupFile.write(to: driver.appending(path: "viogpudo.inf"))
+        let store = FileMachineStore(library: library, windowsGuestAgent: agent, windowsDisplayDriver: driver)
 
         let staging = try await store.stageWindows(
             machine, firmware: firmware, installationMedia: baseImage, answerFile: answers)
@@ -177,6 +181,7 @@ extension FileMachineStoreTests {
         let disc = try Data(contentsOf: staging.answerFile)
         #expect(disc.range(of: Data("<ComputerName>WIN</ComputerName>".utf8)) != nil)
         #expect(disc.range(of: executable) != nil, "the guest agent, which the answer file installs")
+        #expect(disc.range(of: setupFile) != nil, "the display driver, which it installs too")
 
         try Data("BdsDxe: starting Boot0001".utf8).write(to: staging.serialLog)
         #expect(store.console(of: machine.spec(in: staging)) == "BdsDxe: starting Boot0001")

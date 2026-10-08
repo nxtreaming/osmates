@@ -36,9 +36,14 @@ class PCIFunction: @unchecked Sendable {
     private var pendingMessages: UInt64 = 0
     private let sendMessage: @Sendable (UInt64, UInt32) -> Void
     private static let messageCapability = 0x40
+    // Where each of the function's own capabilities is in the configuration space, in the order it gave them.
+    private(set) var capabilityOffsets: [Int] = []
 
+    // `capabilities` are the function's own, each from its ID on with a next pointer of 0; they follow MSI-X's.
     init(
-        vendor: UInt16, device: UInt16, classCode: UInt32, bars: [Int: BAR] = [:], messageTable: MessageTable? = nil,
+        vendor: UInt16, device: UInt16, classCode: UInt32, revision: UInt8 = 0,
+        subsystem: (vendor: UInt16, device: UInt16)? = nil, bars: [Int: BAR] = [:],
+        messageTable: MessageTable? = nil, capabilities: [[UInt8]] = [],
         interruptLine: @escaping @Sendable (Bool) -> Void = { _ in },
         sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void = { _, _ in }
     ) {
@@ -50,7 +55,11 @@ class PCIFunction: @unchecked Sendable {
         set16(0x00, vendor)
         set16(0x02, device)
         // Revision, then the class code in its three bytes.
-        set32(0x08, classCode << 8)
+        set32(0x08, classCode << 8 | UInt32(revision))
+        if let subsystem {
+            set16(0x2C, subsystem.vendor)
+            set16(0x2E, subsystem.device)
+        }
         // Interrupt pin A.
         configuration[0x3D] = 1
         // The status register lists capabilities when a subclass adds them.
@@ -65,6 +74,12 @@ class PCIFunction: @unchecked Sendable {
                 [0x11, 0] + AML.bytes(UInt16(messageTable.vectors - 1))
                     + AML.bytes(UInt32(messageTable.table) | UInt32(messageTable.bar))
                     + AML.bytes(UInt32(messageTable.pending) | UInt32(messageTable.bar)))
+        }
+        var offset = Self.messageCapability + 12
+        for capability in capabilities {
+            addCapability(at: offset, capability)
+            capabilityOffsets.append(offset)
+            offset += (capability.count + 3) & ~3
         }
     }
 
@@ -95,6 +110,9 @@ class PCIFunction: @unchecked Sendable {
     private var messagesEnabled: Bool {
         messageTable != nil && configuration[Self.messageCapability + 3] & 0x80 != 0
     }
+
+    // With `lock` held.
+    var messageSignaledInterruptsEnabled: Bool { messagesEnabled }
 
     private var messagesMasked: Bool {
         configuration[Self.messageCapability + 3] & 0x40 != 0
@@ -182,8 +200,13 @@ class PCIFunction: @unchecked Sendable {
         }
     }
 
+    // Configuration registers a subclass serves itself: nil leaves the access to the header and capabilities.
+    func readDeviceConfiguration(at offset: Int, width: Int) -> UInt64? { nil }
+    func writeDeviceConfiguration(_ value: UInt64, at offset: Int, width: Int) -> Bool { false }
+
     func readConfiguration(at offset: Int, width: Int) -> UInt64 {
-        lock.withLock {
+        if let value = readDeviceConfiguration(at: offset, width: width) { return value }
+        return lock.withLock {
             var value: UInt64 = 0
             for index in 0..<width where offset + index < configuration.count {
                 value |= UInt64(configuration[offset + index]) << (8 * index)
@@ -193,6 +216,7 @@ class PCIFunction: @unchecked Sendable {
     }
 
     func writeConfiguration(_ value: UInt64, at offset: Int, width: Int) {
+        if writeDeviceConfiguration(value, at: offset, width: width) { return }
         lock.withLock {
             for index in 0..<width where offset + index < configuration.count {
                 let register = offset + index

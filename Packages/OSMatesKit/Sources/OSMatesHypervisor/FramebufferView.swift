@@ -1,13 +1,13 @@
 import AppKit
 
-// Shows a machine's ramfb framebuffer, refreshed 30 times a second.
+// Shows a machine's display, refreshed 30 times a second.
 @MainActor
 final class FramebufferView: NSView {
-    private let ramfb: Ramfb
+    private let display: MachineDisplay
     private var timer: Timer?
 
-    init(ramfb: Ramfb) {
-        self.ramfb = ramfb
+    init(display: MachineDisplay) {
+        self.display = display
         super.init(frame: .zero)
         wantsLayer = true
         layer?.contentsGravity = .resizeAspect
@@ -29,6 +29,6 @@ final class FramebufferView: NSView {
     }
 
     private func refresh() {
-        layer?.contents = ramfb.image()
+        layer?.contents = display.image()
     }
 }

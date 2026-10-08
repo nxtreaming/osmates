@@ -13,11 +13,17 @@ public struct FileMachineStore: MachineStore {
     public let library: URL
     public let guestAgent: URL?
     public let windowsGuestAgent: URL?
+    // The folder with the virtio GPU's display driver for Windows.
+    public let windowsDisplayDriver: URL?
 
-    public init(library: URL = Self.defaultLibrary, guestAgent: URL? = nil, windowsGuestAgent: URL? = nil) {
+    public init(
+        library: URL = Self.defaultLibrary, guestAgent: URL? = nil, windowsGuestAgent: URL? = nil,
+        windowsDisplayDriver: URL? = nil
+    ) {
         self.library = library
         self.guestAgent = guestAgent
         self.windowsGuestAgent = windowsGuestAgent
+        self.windowsDisplayDriver = windowsDisplayDriver
     }
 
     public func machines() async throws -> [MachineConfiguration] {
@@ -122,12 +128,16 @@ public struct FileMachineStore: MachineStore {
             try variables.image().write(to: staging.variableStore)
             try FileManager.default.createDirectory(at: staging.tpmState, withIntermediateDirectories: true)
             try DiskImageFile.copy(installationMedia, to: staging.installationMedia)
-            let agent = windowsGuestAgent
+            let (agent, driver) = (windowsGuestAgent, windowsDisplayDriver)
             try DiscImage.write(to: staging.answerFile, volumeName: WindowsAnswerFile.volumeName) { folder in
                 try Data(answerFile.text.utf8).write(to: folder.appending(path: WindowsAnswerFile.fileName))
                 if let agent {
                     try FileManager.default.copyItem(
                         at: agent, to: folder.appending(path: WindowsAnswerFile.agentFileName))
+                }
+                if let driver {
+                    try FileManager.default.copyItem(
+                        at: driver, to: folder.appending(path: WindowsDisplayDriver.folder))
                 }
             }
         } catch {

@@ -220,6 +220,6 @@ import Testing
 
         #expect(memory.read(0x4000_0000, count: 4) == Data(count: 4))
         #expect(ramfb.mode == Ramfb.Mode(address: 0x4000_1000, width: 64, height: 32, stride: 256))
-        #expect(ramfb.png()?.width == 64)
+        #expect(ramfb.image()?.width == 64)
     }
 }

@@ -37,7 +37,8 @@ would use; EDK2 boots the one that asks.
    Microsoft publishes for it, a local administrator with the name and password of the request, and no online
    account. It asks for one automatic logon of that account, whose first logon commands set the boot manager's
    `highestmode` option, so that Windows starts in the firmware's largest display mode, and its options for
-   booting after a failure ([ADR-0029](0029-hypervisor-snapshots.md)), install the guest agent
+   booting after a failure ([ADR-0029](0029-hypervisor-snapshots.md)), install the virtio GPU's display driver
+   and make its display the only one ([ADR-0030](0030-virtio-gpu.md)), install the guest agent
    ([ADR-0028](0028-windows-guest-agent.md)), and shut Windows down. It has no setting that makes Setup skip a
    check. The password is only on that disc, which is deleted with the media.
    Windows counts a logon when it completes, and the shutdown ends this one before that: the machine's first
@@ -58,8 +59,7 @@ would use; EDK2 boots the one that asks.
   with the account they named, which the first start logs in.
 - The key for the loader depends on the firmware's console text and on timing, which a firmware of OSMates' own
   could replace with a boot option for the loader that does not ask.
-- EDK2's ramfb driver offers 640x480, 800x600 and 1024x768, and Windows draws in the last, whatever size the
-  machine's display was asked to have. A larger one needs a display device with a Windows driver, or other
-  firmware.
+- EDK2's ramfb driver offers 640x480, 800x600 and 1024x768, so Setup and Windows before its display driver draw
+  in 1024x768. Windows then draws on the virtio GPU at 1920x1200 ([ADR-0030](0030-virtio-gpu.md)).
 - macOS asks the user before the daemon reads an image in Downloads, Documents or the Desktop.
 - Only US English and Windows 11 Pro for now; both are single values in `WindowsAnswerFile`.

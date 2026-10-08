@@ -19,20 +19,24 @@ guard let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() else
     exit(EXIT_FAILURE)
 }
 let workerApplication = executable.deletingLastPathComponent().appending(path: "OSMatesWorker.app")
-// A build without the agents still makes machines; they just have no agent (ADR-0016, ADR-0028).
+// A build without the agents or Windows' display driver still makes machines; they just lack them (ADR-0016,
+// ADR-0028, ADR-0030).
 let resources = executable.deletingLastPathComponent().deletingLastPathComponent().appending(path: "Resources")
-let guestAgents = ["osmates-agent-linux-arm64", "osmates-agent-windows-arm64.exe"].map { name -> URL? in
-    let agent = resources.appending(path: name)
-    guard FileManager.default.fileExists(atPath: agent.path) else {
-        logger.error("The guest agent is missing from \(agent.path, privacy: .public)")
+let guestTools = [
+    "osmates-agent-linux-arm64", "osmates-agent-windows-arm64.exe", "WindowsDrivers/\(WindowsDisplayDriver.folder)",
+].map { name -> URL? in
+    let tool = resources.appending(path: name)
+    guard FileManager.default.fileExists(atPath: tool.path) else {
+        logger.error("The guest's \(name, privacy: .public) is missing from \(tool.path, privacy: .public)")
         return nil
     }
-    return agent
+    return tool
 }
 
 let networks = VmnetNetworkProvider()
 let library = MachineLibrary(
-    store: FileMachineStore(guestAgent: guestAgents[0], windowsGuestAgent: guestAgents[1]),
+    store: FileMachineStore(
+        guestAgent: guestTools[0], windowsGuestAgent: guestTools[1], windowsDisplayDriver: guestTools[2]),
     images: ImageCache(),
     restoreImages: RestoreImages(),
     secrets: KeychainSecretStore(),

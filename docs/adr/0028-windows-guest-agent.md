@@ -46,7 +46,8 @@ Rust's platform notes name llvm-mingw as its toolchain. `windows-sys` is Microso
    its own system does not take as absolute. `vm copy` splits Windows paths at either slash.
 6. **Installation.** The app carries the agent as `Contents/Resources/osmates-agent-windows-arm64.exe`. The library
    puts it on a Windows machine's answer disc, and the answer file's first logon commands run its `install`, which
-   copies it to Program Files, creates or stops the service, and starts it. The same command updates an agent.
+   copies it to Program Files, creates or stops the service, and starts it. The same command updates an agent. Its
+   `display` command, the next one, sets Windows' displays ([ADR-0030](0030-virtio-gpu.md)).
 
 ## Consequences
 

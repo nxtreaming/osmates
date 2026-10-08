@@ -59,8 +59,8 @@ public struct HypervisorEngine: VirtualMachineEngine {
         }
         let machine = try HypervisorMachine(
             spec: spec, boot: boot, network: network, connectGuestAgent: connectGuestAgent)
-        if let ramfb = machine.ramfb {
-            await MainActor.run { presentDisplay(FramebufferView(ramfb: ramfb), spec) }
+        if let display = machine.display {
+            await MainActor.run { presentDisplay(FramebufferView(display: display), spec) }
         }
         return machine
     }

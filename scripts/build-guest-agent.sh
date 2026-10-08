@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Usage: build-guest-agent.sh <resources folder>
 # Writes osmates-agent-linux-arm64, osmates-agent-windows-arm64.exe and MacGuestTools/OSMates Agent.pkg there
-# (ADR-0016, ADR-0019, ADR-0028).
+# (ADR-0016, ADR-0019, ADR-0028), and WindowsDrivers with virtio-win's display driver and its license (ADR-0030).
 
 if [[ $# -ne 1 ]]; then
     echo "usage: $0 <resources folder>" >&2
@@ -32,6 +32,11 @@ cargo build --release --locked --target aarch64-pc-windows-gnullvm
 MACOSX_DEPLOYMENT_TARGET=27.0 cargo build --release --locked --target aarch64-apple-darwin
 install -m 0755 target/aarch64-unknown-linux-musl/release/osmates-agent "$OUTPUT/osmates-agent-linux-arm64"
 install -m 0755 target/aarch64-pc-windows-gnullvm/release/osmates-agent.exe "$OUTPUT/osmates-agent-windows-arm64.exe"
+
+DRIVERS="$CRATE/../ThirdParty/virtio-win"
+mkdir -p "$OUTPUT/WindowsDrivers/viogpudo"
+install -m 0644 "$DRIVERS"/viogpudo/* "$OUTPUT/WindowsDrivers/viogpudo/"
+install -m 0644 "$DRIVERS/LICENSE" "$OUTPUT/WindowsDrivers/virtio-win-LICENSE.txt"
 
 PACKAGE="$CRATE/target/macos-package"
 rm -rf "$PACKAGE"

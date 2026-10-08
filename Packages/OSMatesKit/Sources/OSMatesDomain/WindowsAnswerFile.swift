@@ -11,10 +11,24 @@ public enum WindowsInstallation {
     public static let maximumNameLength = 15
 }
 
+// The virtio GPU's display driver for Windows 11 on Arm, from the virtio-win project: Red Hat builds it and Microsoft
+// signs it. The app carries its three files (ThirdParty/virtio-win), and a Windows machine's answer disc gets them
+// in this folder (ADR-0030).
+public enum WindowsDisplayDriver {
+    public static let folder = "viogpudo"
+    public static let files = [
+        "viogpudo.inf": "849cfefa9364b4a3e80dd44ce898e3b4766af5c4a475ea0a95ddb4c9f1cb2e4b",
+        "viogpudo.cat": "15a9b4664470602ab20efe1d665dc98d5fe0337e32038bc51369ecc0ca4826d2",
+        "viogpudo.sys": "78bf0afc614a19c365a050e96e0d0274def2ac860e842cc0964795bf431a14b7",
+    ]
+    static let setupFile = "\(folder)\\viogpudo.inf"
+}
+
 // The answer file Windows Setup takes from a disc: settings of Microsoft's Unattended Windows Setup Reference only,
 // none of which passes over a hardware requirement. It installs to the first disk and creates one administrator. At
-// that account's first logon it sets the boot manager up, installs the guest agent from the disc it is on, and shuts
-// the machine down, which is how the host knows Setup is done.
+// that account's first logon it sets the boot manager up, installs the virtio GPU's driver and the guest agent from
+// the disc it is on, has Windows show the GPU's display alone, and shuts the machine down, which is how the host
+// knows Setup is done.
 public struct WindowsAnswerFile: Hashable, Sendable {
     public static let fileName = "autounattend.xml"
     public static let volumeName = "UNATTEND"
@@ -128,10 +142,18 @@ public struct WindowsAnswerFile: Hashable, Sendable {
             </SynchronousCommand>
             <SynchronousCommand wcm:action="add">
             <Order>4</Order>
-            <CommandLine>\(Self.installAgent)</CommandLine>
+            <CommandLine>\(Self.installDisplayDriver)</CommandLine>
             </SynchronousCommand>
             <SynchronousCommand wcm:action="add">
             <Order>5</Order>
+            <CommandLine>\(Self.installAgent)</CommandLine>
+            </SynchronousCommand>
+            <SynchronousCommand wcm:action="add">
+            <Order>6</Order>
+            <CommandLine>\(Self.showDisplay)</CommandLine>
+            </SynchronousCommand>
+            <SynchronousCommand wcm:action="add">
+            <Order>7</Order>
             <CommandLine>shutdown.exe /s /t 0</CommandLine>
             </SynchronousCommand>
             </FirstLogonCommands>
@@ -143,10 +165,16 @@ public struct WindowsAnswerFile: Hashable, Sendable {
             """
     }
 
-    // Setup gives the disc a drive letter of its own choosing, so the command looks for the agent on each.
-    static let installAgent =
-        "cmd.exe /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\\\(agentFileName) "
-        + "%d:\\\(agentFileName) install"
+    // Setup gives the disc a drive letter of its own choosing, so a command looks for its file on every one.
+    private static func onItsDisc(_ file: String, _ command: String) -> String {
+        "cmd.exe /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\\\(file) \(command)"
+    }
+
+    static let installDisplayDriver = onItsDisc(
+        WindowsDisplayDriver.setupFile, "pnputil.exe /add-driver %d:\\\(WindowsDisplayDriver.setupFile) /install")
+    static let installAgent = onItsDisc(agentFileName, "%d:\\\(agentFileName) install")
+    // The GPU's display beside the firmware's framebuffer, which Windows would otherwise keep as a monitor too.
+    static let showDisplay = onItsDisc(agentFileName, "%d:\\\(agentFileName) display")
 
     private static func component(_ name: String) -> String {
         "<component name=\"\(name)\" processorArchitecture=\"arm64\" publicKeyToken=\"31bf3856ad364e35\" "

@@ -236,9 +236,9 @@ public actor MachineLibrary {
         return machine
     }
 
-    // macOS gets the size Apple's sample code gives a guest's display. Windows draws in the mode its firmware set.
+    // The size Apple's sample code gives a macOS guest's display, which Windows' virtio GPU takes as well.
     static let defaultDisplay: [GuestOperatingSystem: DisplaySpec] = [
-        .macOS: DisplaySpec(width: 1920, height: 1200), .windows: DisplaySpec(width: 1280, height: 800),
+        .macOS: DisplaySpec(width: 1920, height: 1200), .windows: DisplaySpec(width: 1920, height: 1200),
     ]
 
     private func reserve(_ name: String) async throws {
