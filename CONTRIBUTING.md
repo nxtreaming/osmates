@@ -16,6 +16,10 @@ make check          # lint and unit tests; run before every push
 make integration    # end-to-end tests with real VMs
 ```
 
+Two integration suites install a system, and run only when a variable names its image: `OSMATES_MACOS_IPSW` for
+macOS, and `OSMATES_WINDOWS_ISO` for Windows 11 for Arm, which takes about 25 minutes. Keep those images outside
+Downloads, Documents and the Desktop: macOS asks before a process reads there, and a worker waits on the question.
+
 Signing uses the development team in `Configs/Shared.xcconfig`. To build without signing, run
 `make build XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO`, as CI does.
 

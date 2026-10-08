@@ -57,8 +57,9 @@ Spike S6 found that EDK2 releases after 2024.08 hang in `wfi` under QEMU's Hyper
   [ADR-0021](0021-hypervisor-acpi.md) ACPI tables, and [ADR-0022](0022-hypervisor-tpm.md) a TPM 2.0 and Secure
   Boot with Microsoft's 2011 keys. With them, Windows 11 on Arm, installed in spike S6 and moved over with its TPM
   state, boots to its desktop, takes the keyboard and the tablet, and finds its TPM ready.
-- The engine has no network or snapshots yet, and the guest cannot type on its serial console. Phase W1 adds them
-  in this order: installation media, Microsoft's 2023 keys, a network, then installing Windows. Windows already
-  restarts on its own.
+- [ADR-0023](0023-optical-discs.md) adds DVD-ROM drives for installation media,
+  [ADR-0025](0025-secure-boot-keys.md) Microsoft's 2023 keys and [ADR-0026](0026-hypervisor-network.md) a network;
+  with them [ADR-0024](0024-windows-machines.md) installs Windows machines into the library, which run on this
+  engine.
+- The engine has no snapshots yet, and the guest cannot type on its serial console.
 - `requestStop` stops the machine at once, because it has no power button yet.
-- Only spec files reach the engine for now: no library machine uses it until Windows can be installed.

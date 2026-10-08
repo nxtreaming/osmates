@@ -13,7 +13,8 @@ public enum WindowsInstallation {
 
 // The answer file Windows Setup takes from a disc: settings of Microsoft's Unattended Windows Setup Reference only,
 // none of which passes over a hardware requirement. It installs to the first disk, creates one administrator, and
-// shuts the machine down at that account's first logon, which is how the host knows Setup is done.
+// at that account's first logon has Windows start in the firmware's highest display mode from then on, and shuts
+// the machine down, which is how the host knows Setup is done.
 public struct WindowsAnswerFile: Hashable, Sendable {
     public static let fileName = "autounattend.xml"
     public static let volumeName = "UNATTEND"
@@ -114,6 +115,10 @@ public struct WindowsAnswerFile: Hashable, Sendable {
             <FirstLogonCommands>
             <SynchronousCommand wcm:action="add">
             <Order>1</Order>
+            <CommandLine>bcdedit.exe /set {globalsettings} highestmode on</CommandLine>
+            </SynchronousCommand>
+            <SynchronousCommand wcm:action="add">
+            <Order>2</Order>
             <CommandLine>shutdown.exe /s /t 0</CommandLine>
             </SynchronousCommand>
             </FirstLogonCommands>

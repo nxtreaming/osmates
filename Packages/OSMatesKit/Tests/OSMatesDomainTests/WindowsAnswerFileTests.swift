@@ -36,9 +36,10 @@ import Testing
         // The password comes back whole from its escaped form, for the account and for its one automatic logon.
         #expect(try values("//*[local-name()='Password']/*[local-name()='Value']") == ["p<&>\"'word", "p<&>\"'word"])
         #expect(try values("//*[local-name()='AutoLogon']/*[local-name()='LogonCount']") == ["1"])
+        // The boot manager's documented option for the firmware's highest display mode, then the shutdown.
         #expect(
             try values("//*[local-name()='SynchronousCommand']/*[local-name()='CommandLine']") == [
-                "shutdown.exe /s /t 0"
+                "bcdedit.exe /set {globalsettings} highestmode on", "shutdown.exe /s /t 0",
             ])
     }
 

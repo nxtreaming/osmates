@@ -58,16 +58,22 @@ extension IntegrationTests {
                 try environment.run(environment.cli, "vm", "screenshot", name, "--output", screenshot.path)
                 return try ScreenText.recognize(in: screenshot)
             }
-            // The desktop has the Microsoft Edge icon; Vision misreads the Recycle Bin's label at this size.
+            // The desktop has the Microsoft Edge icon; Vision misreads the Recycle Bin's label at this size. It is
+            // in the largest mode the firmware has, which the answer file had the boot manager take.
             #expect(
                 try await environment.eventually(timeout: .seconds(600)) { try screen().contains("Edge") },
                 "the desktop did not appear")
 
-            // Restart from the Win+X menu, through PSCI; from then on Windows asks for the password.
-            for key in ["esc", "cmd+x", "u", "r"] {
-                try environment.run(environment.cli, "vm", "key", name, key)
-                try await Task.sleep(for: .seconds(2))
-            }
+            let header = try Data(contentsOf: screenshot).prefix(24)
+            #expect(Array(header[16..<24]) == [0, 0, 0x04, 0, 0, 0, 0x03, 0], "1024 x 768")
+
+            // From the second start on, Windows asks for the password.
+            try environment.run(environment.cli, "vm", "stop", name)
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    try environment.status(of: spec)?.state == .stopped
+                })
+            try environment.run(environment.cli, "vm", "start", name)
             let asksForPassword = try await environment.eventually(timeout: .seconds(300)) {
                 if try screen().contains("Password") { return true }
                 // A click lifts the lock screen.
