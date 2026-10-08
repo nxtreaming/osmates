@@ -142,6 +142,9 @@ final class VirtualCPU: @unchecked Sendable {
     private func execute() throws {
         guard let exit else { return }
         while !machine.isStopping, machine.resets == generation {
+            // A pause waits for the guest's instructions and what they started in the devices to finish.
+            guard machine.enterGuest() else { return }
+            defer { machine.leaveGuest() }
             try updateTimer()
             try check(hv_vcpu_run(handle), "hv_vcpu_run")
             switch exit.pointee.reason {
@@ -376,6 +379,9 @@ final class VirtualCPU: @unchecked Sendable {
 protocol MachineContext: AnyObject, Sendable {
     var bus: MMIOBus { get }
     var isStopping: Bool { get }
+    // Brackets a vCPU's turn in the guest and the exit it handles; false when the machine is stopping.
+    func enterGuest() -> Bool
+    func leaveGuest()
     // How many times the machine has reset.
     var resets: Int { get }
     func cpu(withAffinity mpidr: UInt64) -> VirtualCPU?

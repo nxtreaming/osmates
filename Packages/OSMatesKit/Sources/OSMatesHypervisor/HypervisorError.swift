@@ -7,6 +7,7 @@ public enum HypervisorError: Error, Equatable, Sendable {
     case unhandledException(syndrome: UInt64, address: UInt64)
     case unsupported(String)
     case guestAgentUnreachable(String)
+    case snapshotFailed(String)
 }
 
 extension HypervisorError: CustomStringConvertible {
@@ -25,6 +26,8 @@ extension HypervisorError: CustomStringConvertible {
             "The Hypervisor engine does not support \(what) yet."
         case .guestAgentUnreachable(let reason):
             "The guest agent cannot be reached: \(reason)."
+        case .snapshotFailed(let reason):
+            "The snapshot failed: \(reason)"
         }
     }
 }

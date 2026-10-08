@@ -193,6 +193,10 @@ public struct FileMachineStore: MachineStore {
             ] where FileManager.default.fileExists(atPath: file.path) {
                 try DiskImageFile.copy(file, to: copy)
             }
+            // The TPM's state goes with the disk it measured and sealed secrets for.
+            if FileManager.default.fileExists(atPath: bundle.tpmState.path) {
+                try FileManager.default.copyItem(at: bundle.tpmState, to: staged.tpmState)
+            }
         } catch {
             await discardStagedSnapshot(snapshot, of: id)
             throw (error as? StorageError) ?? StorageError.writeFailed(staged.url.path, error.localizedDescription)
@@ -240,6 +244,14 @@ public struct FileMachineStore: MachineStore {
         }
         if FileManager.default.fileExists(atPath: files.auxiliaryStorage.path) {
             try DiskImageFile.replace(bundle.auxiliaryStorage, withCopyOf: files.auxiliaryStorage)
+        }
+        if FileManager.default.fileExists(atPath: files.tpmState.path) {
+            do {
+                try? FileManager.default.removeItem(at: bundle.tpmState)
+                try FileManager.default.copyItem(at: files.tpmState, to: bundle.tpmState)
+            } catch {
+                throw StorageError.writeFailed(bundle.tpmState.path, error.localizedDescription)
+            }
         }
     }
 }

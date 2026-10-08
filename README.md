@@ -74,7 +74,8 @@ Microsoft, with a local account of your name and that password, in about 20 minu
 a TPM 2.0, a NAT network ([ADR-0026](docs/adr/0026-hypervisor-network.md)) and a power button, which `vm stop`
 presses ([ADR-0027](docs/adr/0027-power-button.md)). Setup installs the guest agent as a service, which answers over
 a USB serial port and runs commands as LocalSystem ([ADR-0028](docs/adr/0028-windows-guest-agent.md)): `vm exec win
--- cmd.exe /c ver`, `vm copy notes.txt win:C:\Users\Public\`.
+-- cmd.exe /c ver`, `vm copy notes.txt win:C:\Users\Public\`. Its snapshots hold the disk, not the memory
+([ADR-0029](docs/adr/0029-hypervisor-snapshots.md)).
 
 `vm create` makes a Linux machine from a vendor cloud image (Debian 13, Ubuntu 26.04 or Fedora 44), configured by
 cloud-init: an account named after you, with sudo and the SSH keys you pass. The first machine from an image

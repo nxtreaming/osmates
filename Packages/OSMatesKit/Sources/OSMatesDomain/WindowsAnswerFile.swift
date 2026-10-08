@@ -13,8 +13,8 @@ public enum WindowsInstallation {
 
 // The answer file Windows Setup takes from a disc: settings of Microsoft's Unattended Windows Setup Reference only,
 // none of which passes over a hardware requirement. It installs to the first disk and creates one administrator. At
-// that account's first logon it has Windows start in the firmware's highest display mode from then on, installs the
-// guest agent from the disc it is on, and shuts the machine down, which is how the host knows Setup is done.
+// that account's first logon it sets the boot manager up, installs the guest agent from the disc it is on, and shuts
+// the machine down, which is how the host knows Setup is done.
 public struct WindowsAnswerFile: Hashable, Sendable {
     public static let fileName = "autounattend.xml"
     public static let volumeName = "UNATTEND"
@@ -120,10 +120,18 @@ public struct WindowsAnswerFile: Hashable, Sendable {
             </SynchronousCommand>
             <SynchronousCommand wcm:action="add">
             <Order>2</Order>
-            <CommandLine>\(Self.installAgent)</CommandLine>
+            <CommandLine>bcdedit.exe /set {default} bootstatuspolicy IgnoreAllFailures</CommandLine>
             </SynchronousCommand>
             <SynchronousCommand wcm:action="add">
             <Order>3</Order>
+            <CommandLine>bcdedit.exe /set {default} recoveryenabled Off</CommandLine>
+            </SynchronousCommand>
+            <SynchronousCommand wcm:action="add">
+            <Order>4</Order>
+            <CommandLine>\(Self.installAgent)</CommandLine>
+            </SynchronousCommand>
+            <SynchronousCommand wcm:action="add">
+            <Order>5</Order>
             <CommandLine>shutdown.exe /s /t 0</CommandLine>
             </SynchronousCommand>
             </FirstLogonCommands>

@@ -24,6 +24,10 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private var resettable: [any Resettable] = []
     private var deviceTree = Data()
     private var firstSPI: UInt32 = 0
+    // While paused no vCPU runs the guest; `inGuest` counts those that do.
+    private let gate = NSCondition()
+    private var paused = false
+    private var inGuest = 0
     let ram: GuestMemory
     // Disks' namespace UUIDs are named in it, so that a disk keeps its UUID from boot to boot.
     private static let diskNamespace = UUID(
@@ -251,8 +255,47 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         stopThreads()
     }
 
+    func enterGuest() -> Bool {
+        gate.withLock {
+            while paused, !isStopping {
+                gate.wait()
+            }
+            guard !isStopping else { return false }
+            inGuest += 1
+            return true
+        }
+    }
+
+    func leaveGuest() {
+        gate.withLock {
+            inGuest -= 1
+            gate.broadcast()
+        }
+    }
+
+    // Holds every vCPU out of the guest, and so the disks and the TPM, which only the guest's accesses change.
+    private func pause() {
+        gate.withLock { paused = true }
+        var handles = cpus.map(\.handle)
+        while gate.withLock({ inGuest > 0 }), !isStopping {
+            for cpu in cpus {
+                cpu.wake()
+            }
+            hv_vcpus_exit(&handles, UInt32(handles.count))
+            gate.withLock { _ = gate.wait(until: Date.now.addingTimeInterval(0.01)) }
+        }
+    }
+
+    private func resume() {
+        gate.withLock {
+            paused = false
+            gate.broadcast()
+        }
+    }
+
     private func stopThreads() {
         state.withLock { $0.stopping = true }
+        gate.withLock { gate.broadcast() }
         for cpu in cpus {
             cpu.wake()
         }
@@ -315,8 +358,40 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         }
     }
 
+    // The writable disks, the variable store and the TPM's state, as they are with every vCPU held out of the guest
+    // (ADR-0013); returning to it is a cold boot.
     public func snapshot(into directory: URL, includingMemory: Bool) async throws {
-        throw HypervisorError.unsupported("snapshots")
+        guard !includingMemory else { throw HypervisorError.unsupported("snapshots with memory") }
+        let files = spec.disks.filter { !$0.readOnly && $0.media == .disk }.map(\.image) + [boot.variables]
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        pause()
+        defer { resume() }
+        for file in files {
+            try Self.flush(file)
+            try Self.clone(file, into: directory)
+        }
+        if let tpmState = boot.tpmState {
+            try Self.clone(tpmState, into: directory)
+        }
+    }
+
+    private static func clone(_ item: URL, into directory: URL) throws {
+        let destination = directory.appending(path: item.lastPathComponent)
+        guard copyfile(item.path, destination.path, nil, copyfile_flags_t(COPYFILE_CLONE | COPYFILE_RECURSIVE)) == 0
+        else {
+            throw HypervisorError.snapshotFailed("cannot copy \(item.path): \(String(cString: strerror(errno)))")
+        }
+    }
+
+    // So that the copy holds every write the guest made.
+    private static func flush(_ file: URL) throws {
+        let descriptor = open(file.path, O_RDWR)
+        guard descriptor >= 0, fcntl(descriptor, F_FULLFSYNC) != -1 else {
+            let reason = String(cString: strerror(errno))
+            if descriptor >= 0 { close(descriptor) }
+            throw HypervisorError.snapshotFailed("cannot flush \(file.path): \(reason)")
+        }
+        close(descriptor)
     }
 
     public func connectGuestAgent() async throws -> any GuestAgent {

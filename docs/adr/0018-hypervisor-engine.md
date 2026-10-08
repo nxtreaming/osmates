@@ -61,5 +61,6 @@ Spike S6 found that EDK2 releases after 2024.08 hang in `wfi` under QEMU's Hyper
   [ADR-0025](0025-secure-boot-keys.md) Microsoft's 2023 keys and [ADR-0026](0026-hypervisor-network.md) a network;
   with them [ADR-0024](0024-windows-machines.md) installs Windows machines into the library, which run on this
   engine.
-- The engine has no snapshots yet, and the guest cannot type on its serial console.
+- [ADR-0029](0029-hypervisor-snapshots.md) adds snapshots of the disks without the memory. The guest cannot type on
+  its serial console.
 - `requestStop` presses the machine's power button ([ADR-0027](0027-power-button.md)).

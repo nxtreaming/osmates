@@ -36,8 +36,10 @@ would use; EDK2 boots the one that asks.
    an EFI system partition, a reserved partition and Windows, the edition Windows 11 Pro with the setup key
    Microsoft publishes for it, a local administrator with the name and password of the request, and no online
    account. It asks for one automatic logon of that account, whose first logon commands set the boot manager's
-   `highestmode` option, so that Windows starts in the firmware's largest display mode, and shut Windows down. It
-   has no setting that makes Setup skip a check. The password is only on that disc, which is deleted with the media.
+   `highestmode` option, so that Windows starts in the firmware's largest display mode, and its options for
+   booting after a failure ([ADR-0029](0029-hypervisor-snapshots.md)), install the guest agent
+   ([ADR-0028](0028-windows-guest-agent.md)), and shut Windows down. It has no setting that makes Setup skip a
+   check. The password is only on that disc, which is deleted with the media.
    Windows counts a logon when it completes, and the shutdown ends this one before that: the machine's first
    start logs the account in once more, and later ones ask for the password.
 4. **Installation at creation.** As for macOS ([ADR-0017](0017-macos-machines.md)), the machine is staged, a worker

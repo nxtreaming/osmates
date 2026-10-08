@@ -245,6 +245,25 @@ extension FileMachineStoreTests {
         #expect(try FileManager.default.attributesOfItem(atPath: bundle.rootDisk.path)[.size] as? UInt64 == 8 << 30)
     }
 
+    // The TPM's state goes back with the disk it sealed secrets for.
+    @Test func keepsTheTPMStateWithASnapshot() async throws {
+        let configuration = configuration()
+        let bundle = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
+        let permanent = bundle.tpmState.appending(path: "permanent")
+        try FileManager.default.createDirectory(at: bundle.tpmState, withIntermediateDirectories: true)
+        try Data("sealed before".utf8).write(to: permanent)
+        let record = SnapshotRecord(name: "sealed", includesMemory: false)
+
+        try await store.stageSnapshot(record.id, of: configuration.id)
+        try await store.commitSnapshot(record, of: configuration.id)
+        try Data("sealed after".utf8).write(to: permanent)
+        try Data("new".utf8).write(to: bundle.tpmState.appending(path: "volatile"))
+        try await store.revert(configuration.id, to: record.id)
+
+        #expect(try Data(contentsOf: permanent) == Data("sealed before".utf8))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: bundle.tpmState.path) == ["permanent"])
+    }
+
     @Test func deletesSnapshotsAndDiscardsStagedOnes() async throws {
         let configuration = configuration()
         let bundle = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)

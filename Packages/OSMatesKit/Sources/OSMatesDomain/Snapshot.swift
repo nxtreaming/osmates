@@ -51,6 +51,7 @@ public struct SnapshotFiles: Hashable, Sendable {
     public var variableStore: URL { url.appending(path: "nvram.bin") }
     public var savedState: URL { url.appending(path: "state.vzvmsave") }
     public var auxiliaryStorage: URL { url.appending(path: "auxiliary-storage.bin") }
+    public var tpmState: URL { url.appending(path: "tpm", directoryHint: .isDirectory) }
 }
 
 extension MachineBundle {

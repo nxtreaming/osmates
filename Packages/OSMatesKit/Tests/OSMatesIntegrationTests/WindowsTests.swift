@@ -104,6 +104,22 @@ extension IntegrationTests {
             #expect(
                 try await environment.eventually(timeout: .seconds(300)) { try screen().contains("Edge") },
                 "the password did not log in")
+
+            // A snapshot of the running machine's disk, once Windows has written its cache; returning to it boots the
+            // disk as it was, without the file written after it.
+            try environment.run(
+                environment.cli, "vm", "exec", name, "--", "powershell.exe", "-NoProfile", "-Command",
+                "Write-VolumeCache -DriveLetter C")
+            try environment.run(environment.cli, "snapshot", "create", name, "--name", "copied")
+            let marker = "C:\\Users\\Public\\after-snapshot.txt"
+            try environment.run(environment.cli, "vm", "exec", name, "--", "cmd.exe", "/c", "echo after>\(marker)")
+            try environment.run(environment.cli, "snapshot", "revert", name, "copied")
+            #expect(
+                try await environment.eventually(timeout: .seconds(300)) {
+                    let listing = try environment.run(
+                        environment.cli, "vm", "exec", name, "--", "cmd.exe", "/c", "dir /b C:\\Users\\Public")
+                    return listing.contains("\(name).bin") && !listing.contains("after-snapshot.txt")
+                }, "the reverted disk")
         }
     }
 }
