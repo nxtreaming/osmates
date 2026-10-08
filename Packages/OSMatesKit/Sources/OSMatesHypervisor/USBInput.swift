@@ -1,83 +1,181 @@
 import Foundation
 import OSMatesDomain
+import Synchronization
 
-// The machine's USB keyboard and tablet, and the reports that input actions become.
+// The machine's USB keyboard and tablet, and the reports that input actions become. Keys and buttons stay down until
+// an action lets them up, as on real hardware.
 final class USBInput: Sendable {
     let keyboard = USBHIDDevice(.keyboard)
     let tablet = USBHIDDevice(.tablet)
-    // Positions between the two ends of a drag, so that the guest sees the pointer move while the button is down.
+    // Positions between two points of a drag, so that the guest sees the pointer move while the button is down.
     static let dragSteps = 8
+    private let held = Mutex(Held())
+
+    private struct Held {
+        var modifiers: UInt8 = 0
+        var keys: [UInt8] = []
+        var buttons: UInt8 = 0
+        var pointer: DisplayPoint?
+    }
+
+    var pointer: DisplayPoint? {
+        held.withLock { $0.pointer }
+    }
+
+    // How long input waits for the guest to take the other device's reports, which a guest without a driver for it
+    // never does.
+    static let handoverTimeout = Duration.milliseconds(100)
 
     // `width` and `height` are the display's current size, which points are in.
-    func perform(_ action: InputAction, width: Int, height: Int) throws {
+    func perform(_ action: InputAction, width: Int, height: Int) async throws {
         for point in action.points {
             guard point.x >= 0, point.y >= 0, point.x < width, point.y < height else {
                 throw InputError.pointOutsideDisplay(point, width: width, height: height)
             }
         }
-        func at(_ point: DisplayPoint, buttons: UInt8 = 0, wheel: Int8 = 0, pan: Int8 = 0) {
-            tablet.send(
-                Self.tabletReport(point, width: width, height: height, buttons: buttons, wheel: wheel, pan: pan))
-        }
         switch action {
         case .press(let keystroke):
-            press(keystroke)
+            await press(keystroke)
+        case .keyDown(let key):
+            await down(key)
+        case .keyUp(let key):
+            await up(key)
         case .type(let text):
             for keystroke in try USKeyboardLayout.keystrokes(typing: text) {
-                press(keystroke)
+                await press(keystroke)
             }
+        case .paste:
+            throw HypervisorError.unsupported("pasting without the guest agent")
         case .move(let point):
-            at(point)
-        case .click(let point, let button, let count):
-            at(point)
-            for _ in 0..<count {
-                at(point, buttons: Self.bit(button))
-                at(point)
+            await report(at: point, width: width, height: height)
+        case .click(let point, let button, let count, let modifiers):
+            await holding(modifiers) {
+                await report(at: point, width: width, height: height)
+                for _ in 0..<count {
+                    await self.button(button, isDown: true, at: point, width: width, height: height)
+                    await self.button(button, isDown: false, at: point, width: width, height: height)
+                }
             }
-        case .drag(let start, let end, let button):
-            at(start)
-            at(start, buttons: Self.bit(button))
-            for step in 1...Self.dragSteps {
-                let fraction = Double(step) / Double(Self.dragSteps)
-                let point = DisplayPoint(
-                    x: start.x + Int((Double(end.x - start.x) * fraction).rounded()),
-                    y: start.y + Int((Double(end.y - start.y) * fraction).rounded()))
-                at(point, buttons: Self.bit(button))
+        case .buttonDown(let button, let point):
+            await self.button(button, isDown: true, at: point, width: width, height: height)
+        case .buttonUp(let button, let point):
+            await self.button(button, isDown: false, at: point, width: width, height: height)
+        case .drag(let path, let button, let modifiers):
+            await holding(modifiers) {
+                await report(at: path[0], width: width, height: height)
+                await self.button(button, isDown: true, at: path[0], width: width, height: height)
+                for (start, end) in zip(path, path.dropFirst()) {
+                    for step in 1...Self.dragSteps {
+                        let fraction = Double(step) / Double(Self.dragSteps)
+                        let point = DisplayPoint(
+                            x: start.x + Int((Double(end.x - start.x) * fraction).rounded()),
+                            y: start.y + Int((Double(end.y - start.y) * fraction).rounded()))
+                        await report(at: point, width: width, height: height)
+                    }
+                }
+                await self.button(button, isDown: false, at: path[path.count - 1], width: width, height: height)
             }
-            at(end)
-        case .scroll(let point, let deltaX, let deltaY):
-            at(point)
-            // A positive wheel value scrolls up, a positive pan value right; a report holds at most 127 notches.
-            var wheel = -deltaY
-            var pan = deltaX
-            while wheel != 0 || pan != 0 {
-                let notches = (Int8(clamping: wheel), Int8(clamping: pan))
-                at(point, wheel: notches.0, pan: notches.1)
-                wheel -= Int(notches.0)
-                pan -= Int(notches.1)
+        case .scroll(let point, let deltaX, let deltaY, let modifiers):
+            await holding(modifiers) {
+                await report(at: point, width: width, height: height)
+                // A positive wheel value scrolls up, a positive pan value right; a report holds at most 127 notches.
+                var wheel = -Self.notches(deltaY)
+                var pan = Self.notches(deltaX)
+                while wheel != 0 || pan != 0 {
+                    let notches = (Int8(clamping: wheel), Int8(clamping: pan))
+                    await report(at: point, width: width, height: height, wheel: notches.0, pan: notches.1)
+                    wheel -= Int(notches.0)
+                    pan -= Int(notches.1)
+                }
             }
         }
     }
 
-    private func press(_ keystroke: Keystroke) {
-        var modifiers: UInt8 = 0
-        for modifier in KeyModifier.allCases where keystroke.modifiers.contains(modifier) {
-            modifiers |= Self.bit(modifier)
-            keyboard.send(Self.keyboardReport(modifiers: modifiers))
+    // The wheel turns in whole notches; a part of one turns it by one.
+    private static func notches(_ delta: Double) -> Int {
+        delta == 0 ? 0 : Int(abs(delta).rounded(.up)) * (delta < 0 ? -1 : 1)
+    }
+
+    private func press(_ keystroke: Keystroke) async {
+        await holding(keystroke.modifiers) {
+            await down(keystroke.key)
+            await up(keystroke.key)
         }
-        keyboard.send(Self.keyboardReport(modifiers: modifiers, key: Self.usage(keystroke.key)))
-        keyboard.send(Self.keyboardReport(modifiers: modifiers))
-        for modifier in KeyModifier.allCases.reversed() where keystroke.modifiers.contains(modifier) {
-            modifiers &= ~Self.bit(modifier)
-            keyboard.send(Self.keyboardReport(modifiers: modifiers))
+    }
+
+    // Modifiers already held stay held afterwards.
+    private func holding(_ modifiers: Set<KeyModifier>, _ body: () async -> Void) async {
+        let held = held.withLock { $0.modifiers }
+        let added = KeyModifier.allCases.filter(modifiers.contains).map(\.key).filter { key in
+            Self.modifierBit(key).map { held & $0 == 0 } ?? true
         }
+        for key in added {
+            await down(key)
+        }
+        await body()
+        for key in added.reversed() {
+            await up(key)
+        }
+    }
+
+    private func down(_ key: Key) async {
+        let report = held.withLock { held -> Data in
+            if let bit = Self.modifierBit(key) {
+                held.modifiers |= bit
+            } else if !held.keys.contains(Self.usage(key)), held.keys.count < 6 {
+                held.keys.append(Self.usage(key))
+            }
+            return Self.keyboardReport(modifiers: held.modifiers, keys: held.keys)
+        }
+        await send(report, on: keyboard)
+    }
+
+    private func up(_ key: Key) async {
+        let report = held.withLock { held -> Data in
+            if let bit = Self.modifierBit(key) {
+                held.modifiers &= ~bit
+            } else {
+                held.keys.removeAll { $0 == Self.usage(key) }
+            }
+            return Self.keyboardReport(modifiers: held.modifiers, keys: held.keys)
+        }
+        await send(report, on: keyboard)
+    }
+
+    private func report(at point: DisplayPoint, width: Int, height: Int, wheel: Int8 = 0, pan: Int8 = 0) async {
+        let buttons = held.withLock { held in
+            held.pointer = point
+            return held.buttons
+        }
+        await send(
+            Self.tabletReport(point, width: width, height: height, buttons: buttons, wheel: wheel, pan: pan),
+            on: tablet)
+    }
+
+    private func button(_ button: MouseButton, isDown: Bool, at point: DisplayPoint, width: Int, height: Int) async {
+        held.withLock { held in
+            if isDown { held.buttons |= Self.bit(button) } else { held.buttons &= ~Self.bit(button) }
+        }
+        await report(at: point, width: width, height: height)
+    }
+
+    // The guest polls the keyboard and the tablet each on its own, so a report on one could overtake an earlier one on
+    // the other, and a shift-click arrive as shift, shift up, click. A report waits until the guest has taken the
+    // other device's.
+    private func send(_ report: Data, on device: USBHIDDevice) async {
+        let other = device === keyboard ? tablet : keyboard
+        let deadline = ContinuousClock.now + Self.handoverTimeout
+        while !other.isDrained, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(1))
+        }
+        device.send(report)
     }
 
     // MARK: - Reports
 
     // The boot keyboard report (HID 1.11, appendix B.1): modifiers, a reserved byte and up to six keys.
-    static func keyboardReport(modifiers: UInt8, key: UInt8? = nil) -> Data {
-        Data([modifiers, 0, key ?? 0, 0, 0, 0, 0, 0])
+    static func keyboardReport(modifiers: UInt8, keys: [UInt8] = []) -> Data {
+        Data([modifiers, 0] + keys.prefix(6) + [UInt8](repeating: 0, count: 6 - min(keys.count, 6)))
     }
 
     // Buttons, absolute X and Y from 0 to 32767 at the centre of the pixel, the wheel and the horizontal pan.
@@ -95,16 +193,24 @@ final class USBInput: Sendable {
         case .left: 1
         case .right: 2
         case .middle: 4
+        case .back: 8
+        case .forward: 16
         }
     }
 
-    // The left-hand modifier keys; Command is the GUI key, which Windows calls the Windows key.
-    private static func bit(_ modifier: KeyModifier) -> UInt8 {
-        switch modifier {
+    // The modifier keys are bits of the report's first byte; Command is the GUI key, which Windows calls the Windows
+    // key.
+    private static func modifierBit(_ key: Key) -> UInt8? {
+        switch key {
         case .control: 0x01
         case .shift: 0x02
         case .option: 0x04
         case .command: 0x08
+        case .rightControl: 0x10
+        case .rightShift: 0x20
+        case .rightOption: 0x40
+        case .rightCommand: 0x80
+        default: nil
         }
     }
 
@@ -184,6 +290,50 @@ final class USBInput: Sendable {
         case .left: 0x50
         case .down: 0x51
         case .up: 0x52
+        case .printScreen: 0x46
+        case .scrollLock: 0x47
+        case .pause: 0x48
+        case .insert: 0x49
+        case .capsLock: 0x39
+        case .numLock: 0x53
+        case .keypadDivide: 0x54
+        case .keypadMultiply: 0x55
+        case .keypadMinus: 0x56
+        case .keypadPlus: 0x57
+        case .keypadEnter: 0x58
+        case .keypad1: 0x59
+        case .keypad2: 0x5A
+        case .keypad3: 0x5B
+        case .keypad4: 0x5C
+        case .keypad5: 0x5D
+        case .keypad6: 0x5E
+        case .keypad7: 0x5F
+        case .keypad8: 0x60
+        case .keypad9: 0x61
+        case .keypad0: 0x62
+        case .keypadDecimal: 0x63
+        case .menu: 0x65
+        case .keypadEqual: 0x67
+        case .f13: 0x68
+        case .f14: 0x69
+        case .f15: 0x6A
+        case .f16: 0x6B
+        case .f17: 0x6C
+        case .f18: 0x6D
+        case .f19: 0x6E
+        case .f20: 0x6F
+        case .f21: 0x70
+        case .f22: 0x71
+        case .f23: 0x72
+        case .f24: 0x73
+        case .control: 0xE0
+        case .shift: 0xE1
+        case .option: 0xE2
+        case .command: 0xE3
+        case .rightControl: 0xE4
+        case .rightShift: 0xE5
+        case .rightOption: 0xE6
+        case .rightCommand: 0xE7
         }
     }
 }
@@ -206,13 +356,14 @@ extension USBHIDDevice.Profile {
         ],
         reportLength: 8)
 
-    // An absolute pointer: three buttons, X and Y from 0 to 32767, a wheel and a horizontal pan.
+    // An absolute pointer: five buttons (left, right, middle, back, forward), X and Y from 0 to 32767, a wheel and a
+    // horizontal pan.
     static let tablet = Self(
         product: 0x0002, name: "OSMates USB Tablet", serial: "2", subclass: 0, bootProtocol: 0,
         reportDescriptor: [
             0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x09, 0x01, 0xA1, 0x00,
-            0x05, 0x09, 0x19, 0x01, 0x29, 0x03, 0x15, 0x00, 0x25, 0x01, 0x95, 0x03, 0x75, 0x01, 0x81, 0x02,
-            0x95, 0x01, 0x75, 0x05, 0x81, 0x01,
+            0x05, 0x09, 0x19, 0x01, 0x29, 0x05, 0x15, 0x00, 0x25, 0x01, 0x95, 0x05, 0x75, 0x01, 0x81, 0x02,
+            0x95, 0x01, 0x75, 0x03, 0x81, 0x01,
             0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x15, 0x00, 0x26, 0xFF, 0x7F, 0x35, 0x00, 0x46, 0xFF, 0x7F,
             0x75, 0x10, 0x95, 0x02, 0x81, 0x02,
             0x05, 0x01, 0x09, 0x38, 0x15, 0x81, 0x25, 0x7F, 0x35, 0x00, 0x45, 0x00, 0x75, 0x08, 0x95, 0x01,
@@ -221,14 +372,4 @@ extension USBHIDDevice.Profile {
             0xC0, 0xC0,
         ],
         reportLength: 7)
-}
-
-extension InputAction {
-    fileprivate var points: [DisplayPoint] {
-        switch self {
-        case .press, .type: []
-        case .move(let point), .click(let point, _, _), .scroll(let point, _, _): [point]
-        case .drag(let start, let end, _): [start, end]
-        }
-    }
 }

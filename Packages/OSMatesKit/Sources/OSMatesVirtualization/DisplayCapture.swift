@@ -4,9 +4,9 @@ import OSMatesDomain
 import ScreenCaptureKit
 import UniformTypeIdentifiers
 
-/// Captures the part of a worker's own window that shows a machine's display, with ScreenCaptureKit (spike S1,
-/// ADR-0011). A process may capture its own windows without the Screen Recording permission, also while they are
-/// hidden, minimised or covered.
+// Captures the part of a worker's own window that shows a machine's display, with ScreenCaptureKit (spike S1,
+// ADR-0011). A process may capture its own windows without the Screen Recording permission, also while they are
+// hidden, minimised or covered.
 @MainActor
 enum DisplayCapture {
     static func capture(_ view: NSView, display: DisplaySpec) async throws -> Screenshot {
@@ -34,7 +34,7 @@ enum DisplayCapture {
         return Screenshot(png: try png(image), width: image.width, height: image.height)
     }
 
-    private static func png(_ image: CGImage) throws -> Data {
+    static func png(_ image: CGImage) throws -> Data {
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else {
             throw VirtualizationError.captureFailed("cannot encode PNG")

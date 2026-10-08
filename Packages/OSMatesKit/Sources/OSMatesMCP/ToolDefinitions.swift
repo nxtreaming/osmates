@@ -1,0 +1,470 @@
+import OSMatesDomain
+
+// Schemas keep to what every client takes (ADR-0036, `ToolSchemaRules`): an object at the root, one string type per
+// node, string enums only, no combinators. Bounds are documentation; the tools check them.
+extension VirtualMachineToolbox {
+    public static let allTools: [MCPTool] = machineTools + snapshotTools + guestTools + screenTools + jobTools
+
+    private static func object(_ properties: [String: JSONValue], required: [String] = []) -> JSONValue {
+        var schema: [String: JSONValue] = [
+            "type": "object", "properties": .object(properties), "additionalProperties": false,
+        ]
+        if !required.isEmpty {
+            schema["required"] = .array(required.map(JSONValue.string))
+        }
+        return .object(schema)
+    }
+
+    private static func annotations(readOnly: Bool, destructive: Bool = false, openWorld: Bool = false) -> JSONValue {
+        var hints: [String: JSONValue] = ["readOnlyHint": .bool(readOnly), "openWorldHint": .bool(openWorld)]
+        if readOnly {
+            hints["idempotentHint"] = true
+        } else {
+            hints["destructiveHint"] = .bool(destructive)
+        }
+        return .object(hints)
+    }
+
+    private static func string(_ description: String, _ values: [String]? = nil) -> JSONValue {
+        var schema: [String: JSONValue] = ["type": "string", "description": .string(description)]
+        schema["enum"] = values.map { .array($0.map(JSONValue.string)) }
+        return .object(schema)
+    }
+
+    private static func integer(_ description: String, _ range: ClosedRange<Int>) -> JSONValue {
+        [
+            "type": "integer", "description": .string(description),
+            "minimum": .number(Double(range.lowerBound)), "maximum": .number(Double(range.upperBound)),
+        ]
+    }
+
+    private static func boolean(_ description: String) -> JSONValue {
+        ["type": "boolean", "description": .string(description)]
+    }
+
+    private static func strings(_ description: String) -> JSONValue {
+        ["type": "array", "items": ["type": "string"], "description": .string(description)]
+    }
+
+    private static let vm = string("The machine's name or identifier, as vm_list shows it.")
+    private static let waitSeconds = integer(
+        "How long to wait for the operation before answering with a job to follow; default 20.", 0...30)
+    private static let coordinateSpace = string(
+        "display: display pixels (default). screenshot: pixels of a scaled screenshot screenshot_width wide. "
+            + "normalized_1000: 0 to 999 across each side.", ["display", "screenshot", "normalized_1000"])
+    private static let screenshotWidth = integer("The width of the screenshot the coordinates are in.", 1...8192)
+    private static let maxLongEdge = integer("Longest side of the image in pixels; default 1280.", 256...2576)
+    private static let format = string("Default jpeg.", ["jpeg", "png"])
+    private static let region: JSONValue = [
+        "type": "array", "items": ["type": "number"], "minItems": 4, "maxItems": 4,
+        "description": "[x0, y0, x1, y1], top-left and bottom-right corners in coordinate_space.",
+    ]
+    private static let environment = strings("Variables to add to the environment, as NAME=value.")
+    private static let copies: JSONValue = [
+        "type": "array",
+        "items": object(
+            [
+                "host_path": string("An absolute path on this Mac."),
+                "guest_path": string("An absolute path in the guest."),
+            ], required: ["host_path", "guest_path"]),
+    ]
+
+    private static let machineTools: [MCPTool] = [
+        MCPTool(
+            name: "vm_list", title: "List virtual machines",
+            description: """
+                Lists the running virtual machines, with their state and display size. Pass include_stopped to also \
+                list the machines that are not running.
+                """,
+            inputSchema: object(["include_stopped": boolean("Default false.")]),
+            annotations: annotations(readOnly: true)),
+        MCPTool(
+            name: "vm_info", title: "Describe a virtual machine",
+            description: """
+                Describes a machine: its state, system, resources, origin, display and frame, its guest agent with \
+                the guest's system and addresses, who is signed in at its screen and any prompt there, and its \
+                snapshots.
+                """,
+            inputSchema: object(["vm": vm], required: ["vm"]), annotations: annotations(readOnly: true)),
+        MCPTool(
+            name: "vm_create", title: "Create a virtual machine",
+            description: """
+                Creates a virtual machine from an image without starting it: a Linux image such as debian-13, macos \
+                for the newest macOS this Mac runs, or windows for Windows 11 from an ISO image. The first machine \
+                from an image downloads it; macos downloads about 17 GB and installs for several minutes; windows \
+                installs for about 20 minutes. It runs as a job: see wait_seconds.
+                """,
+            inputSchema: object(
+                [
+                    "name": string("Lowercase letters, digits and hyphens; also the guest's host name."),
+                    "image": string("Default debian-13."),
+                    "password": string(
+                        "macos and windows: the account's password, kept in the Keychain for vm_sign_in. Required for "
+                            + "windows; without it, macos runs Setup Assistant on the screen."),
+                    "installation_media": string("windows: the path of the ISO image of Windows 11 for Arm."),
+                    "remote_login": boolean("macos: turn on Remote Login (SSH)."),
+                    "cpus": integer("Default 4.", 1...32),
+                    "memory_gib": integer("Default 4, or 8 for macos and windows.", 1...256),
+                    "disk_gib": integer("Default 32, or 64 for macos and windows.", 4...2048),
+                    "display": object(
+                        ["width": integer("Pixels.", 320...8192), "height": integer("Pixels.", 320...8192)],
+                        required: ["width", "height"]),
+                    "wait_seconds": waitSeconds,
+                ], required: ["name"]),
+            annotations: annotations(readOnly: false, openWorld: true), supportsTasks: true),
+        MCPTool(
+            name: "vm_clone", title: "Clone a virtual machine",
+            description: """
+                Makes a new machine from another, as it is now (a running one keeps running) or as one of its \
+                snapshots was, in a moment and without copying its disk. The clone has a new name, identity and MAC \
+                address. ephemeral deletes it once it stops; bind_to_session stops it when this MCP session ends.
+                """,
+            inputSchema: object(
+                [
+                    "source": string("The machine to clone."),
+                    "snapshot": string("A snapshot of it to clone instead of its current state."),
+                    "name": string("The clone's name: lowercase letters, digits and hyphens."),
+                    "ephemeral": boolean("Delete the clone once it stops; default false."),
+                    "bind_to_session": boolean("Stop the clone when this MCP session ends; default false."),
+                ], required: ["source", "name"]),
+            annotations: annotations(readOnly: false)),
+        MCPTool(
+            name: "vm_delete", title: "Delete a virtual machine",
+            description: "Deletes a stopped machine with its disk and snapshots. This cannot be undone.",
+            inputSchema: object(["vm": vm], required: ["vm"]),
+            annotations: annotations(readOnly: false, destructive: true)),
+        MCPTool(
+            name: "vm_start", title: "Start a virtual machine",
+            description: """
+                Starts a machine by name, or from a spec file, as a job. wait_for agent also waits for the guest \
+                agent, which vm_exec uses, and returns the guest's addresses.
+                """,
+            inputSchema: object(
+                [
+                    "name": string("The name of a machine that vm_list shows."),
+                    "wait_for": string("Default running.", MachineReadiness.allCases.map(\.rawValue)),
+                    "wait_seconds": waitSeconds,
+                ], required: ["name"]),
+            annotations: annotations(readOnly: false), supportsTasks: true),
+        MCPTool(
+            name: "vm_stop", title: "Shut a virtual machine down",
+            description: "Asks a machine's guest to shut down; unsaved work in the guest may be lost.",
+            inputSchema: object(["vm": vm], required: ["vm"]),
+            annotations: annotations(readOnly: false, destructive: true)),
+        MCPTool(
+            name: "vm_sign_in", title: "Sign in to a virtual machine",
+            description: """
+                Types the account's password, which OSMates keeps in the Keychain, at a macOS or Windows machine's \
+                login or lock screen, and reports whether the guest agent then sees the account signed in. The \
+                password never appears in a result. Nothing is typed when the account is already signed in. macOS \
+                does not tell whether its screen is locked: look at the screen, and pass locked when it shows the \
+                lock screen.
+                """,
+            inputSchema: object(
+                [
+                    "vm": vm,
+                    "locked": boolean("The screen shows the lock screen, for a guest that cannot tell. Default false."),
+                ], required: ["vm"]), annotations: annotations(readOnly: false)),
+        MCPTool(
+            name: "vm_logs", title: "Read a virtual machine's logs",
+            description: """
+                Returns the end of a machine's log: console (what the guest wrote to its serial console), worker \
+                (what OSMates logged while running it) or events.
+                """,
+            inputSchema: object(
+                [
+                    "vm": vm, "source": string("Default console.", MachineLogSource.allCases.map(\.rawValue)),
+                    "max_bytes": integer("Default 16384.", 1...1_048_576),
+                ], required: ["vm"]),
+            annotations: annotations(readOnly: true)),
+        MCPTool(
+            name: "vm_events", title: "List virtual machine events",
+            description: """
+                Lists what happened to machines, oldest first, each with a number: state changes, the guest agent \
+                connecting or no longer answering, an unresponsive guest, the login screen, sign-ins, locking and \
+                system prompts such as User Account Control. Pass after to get only newer events, and wait_seconds \
+                to wait for one.
+                """,
+            inputSchema: object(
+                [
+                    "vm": string("Only this machine's events."),
+                    "after": integer("Only events numbered higher.", 0...Int(Int32.max)),
+                    "wait_seconds": integer("How long to wait for a new event; default 0.", 0...30),
+                ]),
+            annotations: annotations(readOnly: true)),
+    ]
+
+    private static let snapshotTools: [MCPTool] = [
+        MCPTool(
+            name: "vm_snapshot", title: "Snapshot a virtual machine",
+            description: """
+                Snapshots a machine's disk, and its memory with include_memory, so that vm_revert can return to it. \
+                Take one before changes you may want to undo. A running machine keeps running.
+                """,
+            inputSchema: object(
+                [
+                    "vm": vm, "name": string("Defaults to the time."),
+                    "include_memory": boolean("Save memory too, so that reverting resumes the machine; default false."),
+                    "wait_seconds": waitSeconds,
+                ], required: ["vm"]),
+            annotations: annotations(readOnly: false), supportsTasks: true),
+        MCPTool(
+            name: "vm_snapshots", title: "List a virtual machine's snapshots",
+            description: "Lists a machine's snapshots, oldest first.",
+            inputSchema: object(["vm": vm], required: ["vm"]), annotations: annotations(readOnly: true)),
+        MCPTool(
+            name: "vm_revert", title: "Revert a virtual machine to a snapshot",
+            description: """
+                Returns a machine to a snapshot, as a job. Everything the machine wrote since the snapshot is lost. \
+                A snapshot with memory resumes the machine where it was.
+                """,
+            inputSchema: object(
+                ["vm": vm, "snapshot": string("The snapshot's name or identifier."), "wait_seconds": waitSeconds],
+                required: ["vm", "snapshot"]),
+            annotations: annotations(readOnly: false, destructive: true), supportsTasks: true),
+    ]
+
+    private static let commandProperties: [String: JSONValue] = [
+        "argv": strings("The program and its arguments. No shell interprets them: pass [\"sh\", \"-c\", \"...\"]."),
+        "user": string("The guest account to run as; default root. Not in Windows."),
+        "cwd": string("Working directory; default the account's home, or C:\\."),
+        "env": environment,
+        "timeout_seconds": integer("Killed after this long; default 600, none in the background.", 1...3600),
+    ]
+
+    private static let guestTools: [MCPTool] = [
+        MCPTool(
+            name: "vm_exec", title: "Run a program in a virtual machine",
+            description: """
+                Runs a program in a running machine as a job and returns its exit status and output, up to 64 KiB of \
+                each stream; job_output reads the rest. It runs as root unless user names another account; in Windows \
+                as LocalSystem, in C:\\ unless cwd says otherwise. background returns at once, for servers and builds. \
+                stdin is text for its standard input.
+                """,
+            inputSchema: object(
+                commandProperties.merging([
+                    "vm": vm, "stdin": string("Text for standard input."),
+                    "background": boolean("Return the job at once; default false."), "wait_seconds": waitSeconds,
+                ]) { _, new in new }, required: ["vm", "argv"]),
+            annotations: annotations(readOnly: false, destructive: true, openWorld: true), supportsTasks: true),
+        MCPTool(
+            name: "vm_read_file", title: "Read a file in a virtual machine",
+            description: """
+                Reads a file in a running machine, up to max_bytes. Text comes back as text; other bytes as base64. \
+                vm_pull copies larger files and folders to the Mac.
+                """,
+            inputSchema: object(
+                [
+                    "vm": vm, "path": string("Absolute path in the guest, such as /etc/hosts or C:\\Windows\\win.ini."),
+                    "max_bytes": integer("Default 262144.", 1...maximumFileLimit),
+                ], required: ["vm", "path"]),
+            annotations: annotations(readOnly: true)),
+        MCPTool(
+            name: "vm_write_file", title: "Write a file in a virtual machine",
+            description: """
+                Creates or replaces a file in a running machine with content, at most 1 MiB, and verifies it by its \
+                SHA-256. In Linux and macOS the file belongs to root unless owner names another account. vm_push \
+                copies larger files and folders from the Mac.
+                """,
+            inputSchema: object(
+                [
+                    "vm": vm, "path": string("Absolute path in the guest."), "content": string("The file's content."),
+                    "encoding": string("How content is written; default utf-8.", ["utf-8", "base64"]),
+                    "mode": string("Octal permissions such as 0644 (the default)."),
+                    "owner": string("The guest account that owns the file."),
+                ], required: ["vm", "path", "content"]),
+            annotations: annotations(readOnly: false, destructive: true)),
+        MCPTool(
+            name: "vm_push", title: "Copy from the Mac into a virtual machine",
+            description: """
+                Copies a file or a folder from this Mac into a running machine, as a job with progress, and verifies \
+                a file by its SHA-256. A guest_path that ends with a separator, or is a folder, receives the item \
+                under its own name.
+                """,
+            inputSchema: object(
+                [
+                    "vm": vm, "host_path": string("An absolute path on this Mac."),
+                    "guest_path": string("An absolute path in the guest."),
+                    "owner": string("The guest account that owns what is copied; default root."),
+                    "wait_seconds": waitSeconds,
+                ], required: ["vm", "host_path", "guest_path"]),
+            annotations: annotations(readOnly: false, destructive: true), supportsTasks: true),
+        MCPTool(
+            name: "vm_pull", title: "Copy from a virtual machine to the Mac",
+            description: """
+                Copies a file or a folder from a running machine to this Mac, as a job with progress, and verifies a \
+                file by its SHA-256. A host_path that is a folder receives the item under its own name.
+                """,
+            inputSchema: object(
+                [
+                    "vm": vm, "guest_path": string("An absolute path in the guest."),
+                    "host_path": string("An absolute path on this Mac."), "wait_seconds": waitSeconds,
+                ], required: ["vm", "guest_path", "host_path"]),
+            annotations: annotations(readOnly: false, destructive: true), supportsTasks: true),
+        MCPTool(
+            name: "vm_run", title: "Run a program in a throwaway clone",
+            description: """
+                Clones a machine (or one of its snapshots), starts the clone, copies files in, runs the program, \
+                copies files out whether it succeeded or not, and deletes the clone whatever happens. Returns the exit \
+                status and output like vm_exec. The source machine is not changed.
+                """,
+            inputSchema: object(
+                commandProperties.merging([
+                    "source": string("The machine to clone."), "snapshot": string("A snapshot of it to clone instead."),
+                    "copy_in": copies, "copy_out": copies, "wait_seconds": waitSeconds,
+                ]) { _, new in new }, required: ["source", "argv"]),
+            annotations: annotations(readOnly: false, openWorld: true), supportsTasks: true),
+    ]
+
+    private static let screenTools: [MCPTool] = [
+        MCPTool(
+            name: "screen_capture", title: "Capture a virtual machine's screen",
+            description: """
+                Returns an image of the machine's display with its frame_id, scaled so that its long edge is at most \
+                max_long_edge, and the scale from image pixels to display pixels. region zooms into part of the \
+                display at full resolution.
+                """,
+            inputSchema: object(
+                [
+                    "vm": vm, "max_long_edge": maxLongEdge, "format": format, "region": region,
+                    "coordinate_space": coordinateSpace, "screenshot_width": screenshotWidth,
+                ], required: ["vm"]),
+            annotations: annotations(readOnly: true)),
+        MCPTool(
+            name: "screen_wait", title: "Wait for a virtual machine's screen",
+            description: """
+                Waits until the screen changes after since_frame (default: the frame when called), or until it has \
+                been still for quiet_ms, up to timeout_seconds, and returns a screenshot unless screenshot is false.
+                """,
+            inputSchema: object(
+                [
+                    "vm": vm, "until": string("Default changed.", ["changed", "stable"]),
+                    "since_frame": integer("A frame_id from an earlier result.", 0...Int(Int32.max)),
+                    "quiet_ms": integer("For stable: how long without a new frame; default 500.", 50...10_000),
+                    "timeout_seconds": integer("Default 10.", 0...30), "screenshot": boolean("Default true."),
+                    "max_long_edge": maxLongEdge, "format": format,
+                ], required: ["vm"]),
+            annotations: annotations(readOnly: true)),
+        MCPTool(
+            name: "screen_text", title: "Read the text on a virtual machine's screen",
+            description: """
+                Recognizes the text on the machine's screen on the Mac and returns each line with its box \
+                [x0, y0, x1, y1] in coordinate_space, which input_actions takes as is.
+                """,
+            inputSchema: object(
+                [
+                    "vm": vm, "region": region, "coordinate_space": coordinateSpace,
+                    "screenshot_width": screenshotWidth,
+                    "min_confidence": ["type": "number", "description": "From 0 to 1; default 0.3."],
+                ], required: ["vm"]),
+            annotations: annotations(readOnly: true)),
+        MCPTool(
+            name: "input_actions", title: "Use a virtual machine's keyboard and pointer",
+            description: """
+                Performs keyboard and pointer actions in order, stops at the first that fails, and says whether the \
+                screen changed. It takes the actions of Anthropic's computer toolset (key with repeat, type, \
+                mouse_move, left_click and the other clicks with modifier text, left_click_drag, left_mouse_down and \
+                up, scroll, hold_key, wait, cursor_position, screenshot, zoom), OpenAI's computer tool (click with \
+                button, double_click, drag with path, move, scroll with scroll_x and scroll_y, keypress with keys, \
+                type, wait) and Gemini's computer use (click, mouse_down and up, type with press_enter, \
+                drag_and_drop, press_key, key_down and up, hotkey, scroll with direction and magnitude_in_pixels, \
+                take_screenshot, and click_at, hover_at, type_text_at, key_combination, scroll_at, scroll_document, \
+                wait_5_seconds). Key names follow xdotool, browsers and those tools: Return, ENTER, ctrl, CMD, super, \
+                Page_Up, ARROWLEFT. Text is typed on a US layout; type_text pastes other text.
+                """,
+            inputSchema: object(
+                [
+                    "vm": vm,
+                    "actions": ["type": "array", "minItems": 1, "items": actionSchema],
+                    "coordinate_space": coordinateSpace, "screenshot_width": screenshotWidth,
+                    "screenshot_after": boolean("Return a screenshot taken after the actions."),
+                ], required: ["vm", "actions"]),
+            annotations: annotations(readOnly: false, destructive: true, openWorld: true)),
+        MCPTool(
+            name: "type_text", title: "Type text in a virtual machine",
+            description: """
+                Types text into the focused field. keys types it as keystrokes on a US layout; paste puts it on the \
+                guest's clipboard and presses the paste shortcut, which works with any keyboard layout and any \
+                characters but needs a signed-in user and the guest agent in macOS or Windows. auto (the default) \
+                types what a US layout can and pastes the rest. submit presses Return after it.
+                """,
+            inputSchema: object(
+                [
+                    "vm": vm, "text": string("The text."),
+                    "method": string("Default auto.", ["auto", "keys", "paste"]),
+                    "submit": boolean("Press Return after the text; default false."),
+                ], required: ["vm", "text"]),
+            annotations: annotations(readOnly: false, destructive: true, openWorld: true)),
+    ]
+
+    private static let jobTools: [MCPTool] = [
+        MCPTool(
+            name: "job_status", title: "Follow a job",
+            description: """
+                Reports a job's state and progress, waiting up to wait_seconds for it to end, and returns its result \
+                once it has. Jobs are kept for an hour after they end.
+                """,
+            inputSchema: object(
+                [
+                    "job": string("The job's id, such as job-1a2b3c4d5e6f."),
+                    "wait_seconds": integer("Default 0.", 0...30),
+                ],
+                required: ["job"]),
+            annotations: annotations(readOnly: true)),
+        MCPTool(
+            name: "job_output", title: "Read a job's output",
+            description: """
+                Reads a program's standard output or error from a job, from offset, while it runs or after it ended; \
+                any offset can be read again. wait_seconds waits for output that has not come yet.
+                """,
+            inputSchema: object(
+                [
+                    "job": string("The job's id."), "stream": string("Default stdout.", ["stdout", "stderr"]),
+                    "offset": integer("Default 0.", 0...Int(Int32.max)),
+                    "max_bytes": integer("Default 65536.", 1...524_288),
+                    "wait_seconds": integer("Default 0.", 0...30),
+                ], required: ["job"]),
+            annotations: annotations(readOnly: true)),
+        MCPTool(
+            name: "job_cancel", title: "Cancel a job",
+            description: "Stops a job; a program it runs is killed.",
+            inputSchema: object(["job": string("The job's id.")], required: ["job"]),
+            annotations: annotations(readOnly: false, destructive: true)),
+    ]
+
+    private static let point: JSONValue = [
+        "type": "array", "items": ["type": "number"], "minItems": 2, "maxItems": 2, "description": "[x, y]",
+    ]
+
+    private static let actionSchema: JSONValue = object(
+        [
+            "action": string("What to do.", InputVocabulary.actions),
+            "text": string("Text to type, keys to press (ctrl+c), or modifiers held during a click or scroll."),
+            "coordinate": point, "start_coordinate": point,
+            "x": ["type": "number"], "y": ["type": "number"],
+            "start_x": ["type": "number"], "start_y": ["type": "number"],
+            "end_x": ["type": "number"], "end_y": ["type": "number"],
+            "destination_x": ["type": "number"], "destination_y": ["type": "number"],
+            "path": [
+                "type": "array",
+                "items": object(["x": ["type": "number"], "y": ["type": "number"]], required: ["x", "y"]),
+            ],
+            "button": string(
+                "Default left. back and forward work on Windows machines only.",
+                ["left", "right", "wheel", "middle", "back", "forward"]),
+            "keys": strings("Keys pressed together, or modifiers held during a pointer action."),
+            "key": string("One key."),
+            "repeat": integer("Times to press the keys; default 1.", 1...100),
+            "scroll_direction": string("Scroll direction.", ["up", "down", "left", "right"]),
+            "direction": string("Scroll direction.", ["up", "down", "left", "right"]),
+            "scroll_amount": integer("Wheel notches.", 1...1000),
+            "scroll_x": ["type": "number", "description": "Pixels to scroll right."],
+            "scroll_y": ["type": "number", "description": "Pixels to scroll down."],
+            "magnitude_in_pixels": ["type": "number"], "magnitude": ["type": "number"],
+            "duration": ["type": "number", "description": "Seconds, at most 300."],
+            "seconds": ["type": "number"],
+            "press_enter": boolean("Press Return after typing."),
+            "clear_before_typing": boolean("Select and delete first."),
+            "region": region,
+        ], required: ["action"])
+}

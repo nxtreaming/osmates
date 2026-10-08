@@ -37,7 +37,8 @@ struct SnapshotCommand: AsyncParsableCommand {
                 return
             }
             print(
-                "Took snapshot \"\(snapshot.name)\" of \(machine)\(snapshot.includesMemory ? " with its memory" : "").")
+                "Took snapshot \"\(snapshot.name)\" of \(machine)\(snapshot.includesMemory ? " with its memory" : "")."
+                    + (snapshot.caveat.map { " \($0)" } ?? ""))
         }
     }
 
@@ -56,8 +57,9 @@ struct SnapshotCommand: AsyncParsableCommand {
                 return
             }
             for snapshot in snapshots {
-                let memory = snapshot.includesMemory ? "memory" : "disk  "
-                print("\(snapshot.id)  \(memory)  \(snapshot.createdAt.formatted(.iso8601))  \(snapshot.name)")
+                print(
+                    "\(snapshot.id)  \(snapshot.createdAt.formatted(.iso8601))  \(snapshot.name) (\(snapshot.contents))"
+                )
             }
         }
     }

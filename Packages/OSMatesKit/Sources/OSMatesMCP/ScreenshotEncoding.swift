@@ -4,8 +4,8 @@ import ImageIO
 import OSMatesDomain
 import UniformTypeIdentifiers
 
-/// Scales screenshots for models and encodes them. Models accept images up to a size, and smaller images cost fewer
-/// tokens; the tool result reports the scale so that the model can map its coordinates back.
+// Scales screenshots for models and encodes them. Models accept images up to a size, and smaller images cost fewer
+// tokens; the tool result reports the scale so that the model can map its coordinates back.
 enum ScreenshotEncoding {
     enum Format: String, Sendable {
         case png, jpeg
@@ -20,10 +20,20 @@ enum ScreenshotEncoding {
         var height: Int
     }
 
-    static func encode(_ screenshot: Screenshot, maxLongEdge: Int, format: Format) throws -> Encoded {
+    // `region`, in display pixels, crops the screenshot first, as a zoom does.
+    static func encode(_ screenshot: Screenshot, maxLongEdge: Int, format: Format, region: DisplayRegion? = nil)
+        throws -> Encoded
+    {
         guard let source = CGImageSourceCreateWithData(screenshot.png as CFData, nil),
-            let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+            var image = CGImageSourceCreateImageAtIndex(source, 0, nil)
         else { throw EncodingError.unreadable }
+        if let region {
+            guard
+                let cropped = image.cropping(
+                    to: CGRect(x: region.x, y: region.y, width: region.width, height: region.height))
+            else { throw EncodingError.unreadable }
+            image = cropped
+        }
         let scale = min(1, Double(maxLongEdge) / Double(max(image.width, image.height)))
         let width = max(1, Int((Double(image.width) * scale).rounded()))
         let height = max(1, Int((Double(image.height) * scale).rounded()))

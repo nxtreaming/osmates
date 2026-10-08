@@ -1,0 +1,373 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+import OSMatesApplication
+import OSMatesDomain
+import OSMatesMCP
+import OSMatesTesting
+import Testing
+
+@Suite struct VirtualMachineToolboxTests {
+    let control: FakeMachineControl
+    let harness: Harness
+
+    init() throws {
+        let guest = FakeGuestAgent { command in
+            GuestCommandResult(
+                exitCode: command.arguments.first == "false" ? 2 : 0,
+                standardOutput: Data(command.arguments.joined(separator: " ").utf8),
+                standardError: Data((command.user ?? "root").utf8))
+        }
+        control = FakeMachineControl(screenshot: try Self.png(width: 1024, height: 768), guest: guest)
+        harness = Harness(
+            control: control,
+            recognizer: FakeTextRecognizer([
+                ScreenText(text: "Save", confidence: 0.9, x: 100, y: 200, width: 80, height: 20)
+            ]))
+    }
+
+    func startMachine() async throws {
+        var spec = VirtualMachineSpec(
+            name: "alpine", cpuCount: 1, memorySize: 512 << 20,
+            boot: .linuxKernel(LinuxKernelBoot(kernel: URL(filePath: "/Image"), commandLine: "")),
+            display: DisplaySpec(width: 1024, height: 768))
+        spec.id = VirtualMachineID()
+        _ = try await harness.supervisor.start(spec)
+        _ = try await harness.supervisor.checkIn(spec.id, worker: 7, control: control)
+        try await harness.supervisor.report(.running, detail: nil, for: spec.id)
+    }
+
+    func text(_ result: JSONValue) -> String {
+        (result["content"]?.arrayValue ?? []).compactMap { $0["text"]?.stringValue }.joined(separator: "\n")
+    }
+
+    func act(_ actions: JSONValue, _ extra: [String: JSONValue] = [:]) async throws -> JSONValue {
+        var arguments = extra
+        arguments["vm"] = "alpine"
+        arguments["actions"] = actions
+        return try await harness.callTool("input_actions", .object(arguments))
+    }
+
+    @Test func listsMachinesWithTheirDisplays() async throws {
+        try await startMachine()
+
+        let result = try await harness.callTool("vm_list", [:])
+
+        #expect(result["structuredContent"]?["machines"]?.arrayValue?.first?["display"]?["width"] == 1024)
+    }
+
+    // MARK: - Input vocabulary (AG-08)
+
+    @Test func takesAnthropicsActions() async throws {
+        try await startMachine()
+
+        let result = try await act([
+            ["action": "left_click", "coordinate": [100, 200], "text": "shift"],
+            ["action": "key", "text": "ctrl+a Return", "repeat": 2],
+            ["action": "scroll", "coordinate": [10, 10], "scroll_direction": "down", "scroll_amount": 2],
+            ["action": "left_click_drag", "start_coordinate": [1, 1], "coordinate": [9, 9]],
+            ["action": "triple_click", "coordinate": [5, 5]],
+        ])
+
+        #expect(result["isError"] == nil, "\(text(result))")
+        #expect(
+            control.performed == [
+                .click(at: DisplayPoint(x: 100, y: 200), button: .left, count: 1, modifiers: [.shift]),
+                .press(Keystroke(.a, modifiers: [.control])), .press(Keystroke(.return)),
+                .press(Keystroke(.a, modifiers: [.control])), .press(Keystroke(.return)),
+                .scroll(at: DisplayPoint(x: 10, y: 10), deltaX: 0, deltaY: 2, modifiers: []),
+                .drag(path: [DisplayPoint(x: 1, y: 1), DisplayPoint(x: 9, y: 9)], button: .left, modifiers: []),
+                .click(at: DisplayPoint(x: 5, y: 5), button: .left, count: 3, modifiers: []),
+            ])
+        #expect(text(result).contains("Verified: The screen changed"), "\(text(result))")
+    }
+
+    @Test func takesOpenAIsActions() async throws {
+        try await startMachine()
+
+        _ = try await act([
+            ["action": "click", "x": 10, "y": 20, "button": "wheel", "keys": ["CTRL"]],
+            ["action": "keypress", "keys": ["CTRL", "C"]],
+            ["action": "scroll", "x": 3, "y": 4, "scroll_x": 0, "scroll_y": -250],
+            ["action": "drag", "path": [["x": 1, "y": 1], ["x": 2, "y": 2], ["x": 3, "y": 3]]],
+            ["action": "move", "x": 7, "y": 8],
+        ])
+
+        #expect(
+            control.performed == [
+                .click(at: DisplayPoint(x: 10, y: 20), button: .middle, count: 1, modifiers: [.control]),
+                .press(Keystroke(.c, modifiers: [.control])),
+                .scroll(at: DisplayPoint(x: 3, y: 4), deltaX: 0, deltaY: -2.5, modifiers: []),
+                .drag(
+                    path: [DisplayPoint(x: 1, y: 1), DisplayPoint(x: 2, y: 2), DisplayPoint(x: 3, y: 3)], button: .left,
+                    modifiers: []),
+                .move(to: DisplayPoint(x: 7, y: 8)),
+            ])
+    }
+
+    @Test func takesGeminisActionsOnItsGrid() async throws {
+        try await startMachine()
+
+        _ = try await act(
+            [
+                ["action": "click", "x": 500, "y": 500],
+                ["action": "drag_and_drop", "start_x": 0, "start_y": 0, "end_x": 100, "end_y": 100],
+                ["action": "hotkey", "keys": ["control", "s"]],
+                ["action": "key_down", "key": "Shift"], ["action": "key_up", "key": "Shift"],
+                ["action": "type", "text": "hi", "press_enter": true],
+                ["action": "scroll", "x": 500, "y": 500, "direction": "up", "magnitude_in_pixels": 300],
+                ["action": "mouse_down", "x": 10, "y": 10], ["action": "mouse_up", "x": 20, "y": 10],
+            ], ["coordinate_space": "normalized_1000"])
+
+        #expect(
+            control.performed == [
+                .click(at: DisplayPoint(x: 512, y: 384), button: .left, count: 1, modifiers: []),
+                .drag(path: [DisplayPoint(x: 0, y: 0), DisplayPoint(x: 102, y: 76)], button: .left, modifiers: []),
+                .press(Keystroke(.s, modifiers: [.control])), .keyDown(.shift), .keyUp(.shift), .type("hi"),
+                .press(Keystroke(.return)),
+                .scroll(at: DisplayPoint(x: 512, y: 384), deltaX: 0, deltaY: -3, modifiers: []),
+                .buttonDown(.left, at: DisplayPoint(x: 10, y: 7)), .buttonUp(.left, at: DisplayPoint(x: 20, y: 7)),
+            ])
+    }
+
+    @Test(arguments: [
+        (JSONValue.object(["coordinate_space": "screenshot", "screenshot_width": 512]), DisplayPoint(x: 200, y: 100)),
+        (JSONValue.object(["coordinate_space": "normalized_1000"]), DisplayPoint(x: 102, y: 38)),
+    ])
+    func mapsOtherCoordinateSpaces(space: JSONValue, expected: DisplayPoint) async throws {
+        try await startMachine()
+
+        _ = try await act([["action": "mouse_move", "coordinate": [100, 50]]], try #require(space.objectValue))
+
+        #expect(control.performed == [.move(to: expected)])
+    }
+
+    // Anthropic's batches: stop at the first failure, with its exact words for the rest.
+    @Test func stopsAtTheFirstFailingAction() async throws {
+        try await startMachine()
+
+        let result = try await act([
+            ["action": "type", "text": "ok"], ["action": "teleport"], ["action": "type", "text": "no"],
+        ])
+
+        #expect(result["isError"] == true)
+        #expect(text(result).contains("Not executed: an earlier computer action in this turn failed."))
+        #expect(control.performed == [.type("ok")])
+    }
+
+    @Test func clicksAndReportsWhereThePointerIs() async throws {
+        try await startMachine()
+
+        let result = try await act([["action": "cursor_position"], ["action": "wait", "duration": 0]])
+
+        #expect(text(result).contains("The pointer has not been placed yet."))
+        #expect(control.performed.isEmpty)
+        #expect(!text(result).contains("Verified"), "nothing was typed or clicked")
+    }
+
+    @Test func reportsInputOutsideTheDisplayAsAToolError() async throws {
+        try await startMachine()
+
+        let result = try await act([["action": "mouse_move", "coordinate": [5000, 10]]])
+
+        #expect(result["isError"] == true)
+    }
+
+    // MARK: - Screen (AG-07, AG-09)
+
+    // Codex shows the model only structured content when there is some, so images come with text alone.
+    @Test func scalesScreenshotsAndPutsEverythingInText() async throws {
+        try await startMachine()
+
+        let result = try await harness.callTool("screen_capture", ["vm": "alpine", "max_long_edge": 512])
+
+        #expect(result["structuredContent"] == nil)
+        #expect(result["content"]?.arrayValue?.first?["mimeType"] == "image/jpeg")
+        let description = text(result)
+        #expect(description.contains("frame_id 1") && description.contains("512 x 384"))
+        #expect(description.contains("screenshot_width 512"))
+    }
+
+    @Test func zoomsIntoARegion() async throws {
+        try await startMachine()
+
+        let result = try await harness.callTool(
+            "screen_capture", ["vm": "alpine", "region": [100, 100, 356, 228], "format": "png"])
+
+        #expect(text(result).contains("256 x 128 pixels"))
+        #expect(text(result).contains("zooms into display pixels (100, 100) to (356, 228)"))
+    }
+
+    @Test func waitsForTheScreen() async throws {
+        try await startMachine()
+
+        let result = try await harness.callTool(
+            "screen_wait", ["vm": "alpine", "until": "stable", "screenshot": false, "timeout_seconds": 1])
+
+        #expect(result["structuredContent"]?["satisfied"] == true)
+        #expect(text(result).contains("frame_id 1"))
+    }
+
+    @Test func readsTheScreensTextWithBoxesInTheCallsCoordinates() async throws {
+        try await startMachine()
+
+        let result = try await harness.callTool(
+            "screen_text", ["vm": "alpine", "coordinate_space": "screenshot", "screenshot_width": 512])
+
+        #expect(text(result).contains("Save  [50, 100, 90, 110]"))
+        #expect(result["structuredContent"]?["lines"]?.arrayValue?.first?["box"] == [50, 100, 90, 110])
+    }
+
+    @Test func typesOrPastesText() async throws {
+        try await startMachine()
+
+        let typed = try await harness.callTool("type_text", ["vm": "alpine", "text": "hello", "submit": true])
+        let pasted = try await harness.callTool("type_text", ["vm": "alpine", "text": "xin chào"])
+
+        #expect(typed["structuredContent"]?["method"] == "keys")
+        #expect(pasted["structuredContent"]?["method"] == "paste")
+        #expect(control.performed == [.type("hello"), .press(Keystroke(.return)), .paste("xin chào")])
+        #expect(text(pasted).contains("Verified"))
+    }
+
+    // MARK: - Guest (AG-02, AG-03, AG-12)
+
+    @Test func runsAProgramAsAJobAndAnswersWithinTheWait() async throws {
+        try await startMachine()
+
+        let result = try await harness.callTool(
+            "vm_exec", ["vm": "alpine", "argv": ["false", "x"], "user": "dat", "timeout_seconds": 5])
+
+        #expect(result["isError"] == nil)
+        #expect(result["structuredContent"]?["exit_code"] == 2)
+        #expect(result["structuredContent"]?["stdout"] == "false x")
+        #expect(result["structuredContent"]?["stderr"] == "dat")
+        #expect(result["structuredContent"]?["verification"]?["status"] == "verified")
+        #expect(text(result).hasPrefix("Run false x in alpine: it exited with status 2."))
+        #expect(control.guest.commands.first?.timeout == .seconds(5))
+    }
+
+    @Test func startsABackgroundJobAndReadsItsOutput() async throws {
+        try await startMachine()
+
+        let started = try await harness.callTool(
+            "vm_exec", ["vm": "alpine", "argv": ["echo", "hi"], "background": true])
+        let job = try #require(started["structuredContent"]?["job"]?.stringValue)
+        let status = try await harness.callTool("job_status", ["job": .string(job), "wait_seconds": 5])
+        let output = try await harness.callTool("job_output", ["job": .string(job), "offset": 5])
+
+        #expect(text(started).contains(job))
+        #expect(status["structuredContent"]?["stdout"] == "echo hi")
+        #expect(output["structuredContent"]?["data"] == "hi")
+        #expect(output["structuredContent"]?["end"] == true)
+    }
+
+    @Test func writesGuestFilesAndVerifiesThem() async throws {
+        try await startMachine()
+
+        let result = try await harness.callTool(
+            "vm_write_file", ["vm": "alpine", "path": "/etc/motd", "content": "hello", "mode": "0600"])
+
+        #expect(result["isError"] == nil)
+        #expect(result["structuredContent"]?["verification"]?["status"] == "verified")
+        #expect(control.guest[file: "/etc/motd"] == Data("hello".utf8))
+    }
+
+    @Test func readsTextAndBinaryFiles() async throws {
+        try await startMachine()
+        control.guest[file: "/etc/motd"] = Data("hello".utf8)
+        control.guest[file: "/bin/x"] = Data([0xFF, 0xFE, 0x00, 0x01])
+
+        let text = try await harness.callTool("vm_read_file", ["vm": "alpine", "path": "/etc/motd"])
+        let binary = try await harness.callTool("vm_read_file", ["vm": "alpine", "path": "/bin/x", "max_bytes": 3])
+
+        #expect(text["structuredContent"]?["content"] == "hello")
+        #expect(text["structuredContent"]?["complete"] == true)
+        #expect(binary["structuredContent"]?["encoding"] == "base64")
+        #expect(binary["structuredContent"]?["content"] == .string(Data([0xFF, 0xFE, 0x00]).base64EncodedString()))
+        #expect(binary["structuredContent"]?["complete"] == false)
+    }
+
+    @Test func refusesAModeThatIsNotOctal() async throws {
+        try await startMachine()
+
+        let result = try await harness.callTool(
+            "vm_write_file", ["vm": "alpine", "path": "/x", "content": "", "mode": "rwx"])
+
+        #expect(result["isError"] == true)
+        #expect(control.guest[file: "/x"] == nil)
+    }
+
+    @Test func namesTheRunningMachinesWhenOneIsMissing() async throws {
+        try await startMachine()
+
+        let result = try await harness.callTool("screen_capture", ["vm": "windows"])
+
+        #expect(result["isError"] == true)
+        #expect(text(result).contains("alpine"))
+    }
+
+    // MARK: - Machines (AG-04, AG-14, AG-15)
+
+    @Test func clonesAndBindsTheCloneToTheSession() async throws {
+        _ = try await harness.supervisor.createMachine(
+            MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+
+        let result = try await harness.callTool(
+            "vm_clone", ["source": "dev", "name": "scratch", "ephemeral": true, "bind_to_session": true])
+
+        #expect(result["structuredContent"]?["owner"]?["processIdentifier"] == 99)
+        #expect(result["structuredContent"]?["isEphemeral"] == true)
+        #expect(text(result).contains("this MCP session ends"))
+    }
+
+    @Test func describesAMachineAndItsEvents() async throws {
+        try await startMachine()
+
+        let info = try await harness.callTool("vm_info", ["vm": "alpine"])
+        let events = try await harness.callTool("vm_events", ["vm": "alpine"])
+
+        #expect(text(info).contains("Guest agent 0.2.0 answers: Fake Linux"))
+        #expect(text(info).contains("Display 1024 x 768"))
+        #expect(text(events).contains("#2") && text(events).contains("running"))
+        #expect(text(events).contains("after 2"))
+    }
+
+    // MARK: - Profiles (AG-20)
+
+    @Test func aReadOnlyProfileListsAndTakesOnlyReadOnlyTools() async throws {
+        let readOnly = Harness(control: control, profile: .readOnly)
+
+        let tools = try #require(try await readOnly.modern(1, "tools/list")["result"]?["tools"]?.arrayValue)
+        let call = try await readOnly.modern(2, "tools/call", ["name": "vm_stop", "arguments": ["vm": "alpine"]])
+
+        let names = Set(tools.compactMap { $0["name"]?.stringValue })
+        #expect(tools.allSatisfy { $0["annotations"]?["readOnlyHint"] == true })
+        #expect(names.contains("screen_capture") && !names.contains("vm_stop"))
+        #expect(call["error"]?["code"] == -32602, "a tool outside the profile is unknown")
+    }
+
+    @Test func profilesNest() {
+        for tool in VirtualMachineToolbox.allTools.map(\.name) {
+            if ToolProfile.readOnly.allows(tool) { #expect(ToolProfile.operator.allows(tool)) }
+            #expect(ToolProfile.full.allows(tool))
+        }
+        #expect(!ToolProfile.operator.allows("vm_create") && !ToolProfile.operator.allows("vm_run"))
+        #expect(ToolProfile.operator.allows("vm_exec") && !ToolProfile.readOnly.allows("vm_exec"))
+    }
+
+    static func png(width: Int, height: Int) throws -> Screenshot {
+        let context = try #require(
+            CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.setFillColor(CGColor(red: 0.2, green: 0.3, blue: 0.6, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let image = try #require(context.makeImage())
+        let data = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, nil)
+        #expect(CGImageDestinationFinalize(destination))
+        return Screenshot(png: data as Data, width: width, height: height, frame: 1)
+    }
+}

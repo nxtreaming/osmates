@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import OSMatesDomain
 import Synchronization
 import Testing
 
@@ -31,6 +32,9 @@ import Testing
         }
 
         var size: (width: Int, height: Int)? { enabled.withLock { $0 } ? (1920, 1200) : nil }
+
+        let frames = Mutex(0)
+        var frameCount: Int { frames.withLock { $0 } }
     }
 
     init() {
@@ -54,6 +58,7 @@ import Testing
 
     func present() {
         gpu.enabled.withLock { $0 = true }
+        gpu.frames.withLock { $0 += 1 }
         display.gpuPresented()
     }
 
@@ -96,5 +101,22 @@ import Testing
         #expect(display.size?.width == 64)
         present()
         #expect(display.size?.width == 1920)
+    }
+
+    // Frames count the GPU's presents and every change to the ramfb's pixels, and waits watch them.
+    @Test func countsFramesOfBothFramebuffers() async throws {
+        setRamfbMode()
+        let first = display.frame
+        #expect(display.frame == first, "nothing changed")
+        memory.write(Data(repeating: 0x77, count: 4096), at: 0x4000_1000)
+        clock.advance(by: .milliseconds(20))
+        #expect(display.frame == first + 1)
+        present()
+        #expect(display.frame == first + 2)
+
+        let unchanged = try await display.wait(for: .changed(since: display.frame), timeout: .milliseconds(50))
+        #expect(!unchanged.isSatisfied)
+        let stable = try await display.wait(for: .stable(quiet: .milliseconds(30)), timeout: .seconds(2))
+        #expect(stable.isSatisfied && stable.frame == first + 2)
     }
 }

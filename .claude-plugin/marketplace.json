@@ -1,0 +1,16 @@
+{
+  "name": "osmates",
+  "owner": {
+    "name": "Ngo Quoc Dat"
+  },
+  "metadata": {
+    "description": "OSMates' plugin for Claude Code: its MCP server and a skill for operating virtual machines."
+  },
+  "plugins": [
+    {
+      "name": "osmates",
+      "source": "./plugins/osmates",
+      "description": "Run and operate macOS, Linux and Windows virtual machines on this Mac with OSMates."
+    }
+  ]
+}

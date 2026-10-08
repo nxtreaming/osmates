@@ -1,0 +1,313 @@
+#[cfg(target_os = "macos")]
+use std::ffi::{CStr, c_char, c_void};
+#[cfg(any(target_os = "macos", windows))]
+use std::io;
+#[cfg(target_os = "linux")]
+use std::process::{Command, Stdio};
+#[cfg(any(target_os = "macos", windows))]
+use std::ptr;
+
+use serde::Serialize;
+
+use crate::protocol::RpcError;
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct State {
+    pub graphical: bool,
+    pub user: Option<String>,
+    pub login_screen: bool,
+    pub locked: Option<bool>,
+    pub dialogs: Vec<&'static str>,
+}
+
+#[cfg(target_os = "macos")]
+pub fn read() -> Result<State, RpcError> {
+    let user = console_user().map(|(name, _)| name);
+    // SecurityAgent asks for an administrator's password, and quits some seconds after the prompt closes. The
+    // system's other alerts, as when an app asks to use protected files, come from a process that stays.
+    let authorizing = running("SecurityAgent")
+        .map_err(|error| RpcError::system("cannot list the processes", &error))?;
+    Ok(State {
+        graphical: true,
+        login_screen: user.is_none(),
+        user,
+        // No public API tells a daemon whether the screen is locked.
+        locked: None,
+        dialogs: if authorizing {
+            vec!["authorization"]
+        } else {
+            Vec::new()
+        },
+    })
+}
+
+#[cfg(target_os = "macos")]
+#[link(name = "SystemConfiguration", kind = "framework")]
+unsafe extern "C" {
+    fn SCDynamicStoreCopyConsoleUser(
+        store: *const c_void,
+        uid: *mut libc::uid_t,
+        gid: *mut libc::gid_t,
+    ) -> *const c_void;
+}
+
+#[cfg(target_os = "macos")]
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    fn CFStringGetCString(
+        string: *const c_void,
+        buffer: *mut c_char,
+        size: isize,
+        encoding: u32,
+    ) -> u8;
+    fn CFRelease(object: *const c_void);
+}
+
+#[cfg(target_os = "macos")]
+const CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
+
+// The account signed in at the screen; the login window has an account of its own (Apple QA1133).
+#[cfg(target_os = "macos")]
+pub fn console_user() -> Option<(String, libc::uid_t)> {
+    let (mut uid, mut gid) = (0, 0);
+    // SAFETY: a null store opens a session for the call; the name is released below.
+    let name = unsafe { SCDynamicStoreCopyConsoleUser(ptr::null(), &mut uid, &mut gid) };
+    if name.is_null() {
+        return None;
+    }
+    let mut buffer = [0 as c_char; 256];
+    // SAFETY: `name` is a CFString, and `buffer` holds `buffer.len()` bytes.
+    let copied = unsafe {
+        CFStringGetCString(
+            name,
+            buffer.as_mut_ptr(),
+            buffer.len() as isize,
+            CF_STRING_ENCODING_UTF8,
+        )
+    } != 0;
+    // SAFETY: the name came from a Copy function and is released once.
+    unsafe { CFRelease(name) };
+    if !copied {
+        return None;
+    }
+    // SAFETY: CFStringGetCString wrote a NUL-terminated string.
+    let name = unsafe { CStr::from_ptr(buffer.as_ptr()) }
+        .to_string_lossy()
+        .into_owned();
+    (name != "loginwindow").then_some((name, uid))
+}
+
+#[cfg(target_os = "macos")]
+fn running(program: &str) -> io::Result<bool> {
+    // SAFETY: a null buffer asks for the number of processes.
+    let count = unsafe { libc::proc_listallpids(ptr::null_mut(), 0) };
+    if count < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // Room for processes that start between the two calls.
+    let mut pids = vec![0 as libc::pid_t; count as usize + 64];
+    let size = std::mem::size_of_val(pids.as_slice()) as libc::c_int;
+    // SAFETY: `pids` holds `size` bytes.
+    let count = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), size) };
+    if count < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    pids.truncate(count as usize);
+    Ok(pids.into_iter().any(|pid| {
+        let mut name = [0u8; 64];
+        // SAFETY: `name` holds `name.len()` bytes.
+        let length = unsafe { libc::proc_name(pid, name.as_mut_ptr().cast(), name.len() as u32) };
+        length > 0 && &name[..length as usize] == program.as_bytes()
+    }))
+}
+
+// logind's view of the first seat, where a graphical session runs on the machine's display.
+#[cfg(target_os = "linux")]
+pub fn read() -> Result<State, RpcError> {
+    let session = loginctl(&["show-seat", "seat0", "-p", "ActiveSession", "--value"])
+        .filter(|session| !session.is_empty());
+    let properties = match &session {
+        Some(session) => loginctl(&[
+            "show-session",
+            session,
+            "-p",
+            "Name",
+            "-p",
+            "Class",
+            "-p",
+            "Type",
+            "-p",
+            "LockedHint",
+        ])
+        .unwrap_or_default(),
+        None => String::new(),
+    };
+    let property = |name: &str| {
+        properties
+            .lines()
+            .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
+    };
+    let graphical = matches!(property("Type"), Some("x11" | "wayland" | "mir"));
+    let user = property("Name")
+        .filter(|_| graphical && property("Class") == Some("user"))
+        .map(str::to_string);
+    let locked = match property("LockedHint") {
+        Some("yes") if user.is_some() => Some(true),
+        Some("no") if user.is_some() => Some(false),
+        _ => None,
+    };
+    Ok(State {
+        graphical,
+        login_screen: graphical && user.is_none(),
+        user,
+        locked,
+        dialogs: Vec::new(),
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn loginctl(arguments: &[&str]) -> Option<String> {
+    let output = Command::new("loginctl")
+        .args(arguments)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+#[cfg(windows)]
+pub fn read() -> Result<State, RpcError> {
+    let Some(session) = console_session() else {
+        return Ok(State {
+            graphical: true,
+            user: None,
+            login_screen: true,
+            locked: None,
+            dialogs: Vec::new(),
+        });
+    };
+    let (user, locked) = session_user(session)
+        .map_err(|error| RpcError::system("cannot read the console session", &error))?;
+    let elevating = running_in("consent.exe", session)
+        .map_err(|error| RpcError::system("cannot list the processes", &error))?;
+    Ok(State {
+        graphical: true,
+        login_screen: user.is_none(),
+        locked: user.as_ref().and(locked),
+        user,
+        dialogs: if elevating {
+            vec!["elevation"]
+        } else {
+            Vec::new()
+        },
+    })
+}
+
+// None while no session is attached to the console, as when one user switches to another.
+#[cfg(windows)]
+pub fn console_session() -> Option<u32> {
+    // SAFETY: no memory requirements.
+    let session =
+        unsafe { windows_sys::Win32::System::RemoteDesktop::WTSGetActiveConsoleSessionId() };
+    (session != u32::MAX).then_some(session)
+}
+
+// The session's user, and whether it is locked; LogonUI also runs while it is, so only the session's flags tell.
+#[cfg(windows)]
+fn session_user(session: u32) -> io::Result<(Option<String>, Option<bool>)> {
+    use windows_sys::Win32::System::RemoteDesktop::{
+        WTS_CURRENT_SERVER_HANDLE, WTS_SESSIONSTATE_LOCK, WTS_SESSIONSTATE_UNLOCK, WTSFreeMemory,
+        WTSINFOEXW, WTSQuerySessionInformationW, WTSSessionInfoEx,
+    };
+    let mut buffer = ptr::null_mut();
+    let mut size = 0;
+    // SAFETY: the buffer is released with WTSFreeMemory below.
+    let queried = unsafe {
+        WTSQuerySessionInformationW(
+            WTS_CURRENT_SERVER_HANDLE,
+            session,
+            WTSSessionInfoEx,
+            &mut buffer,
+            &mut size,
+        )
+    } != 0;
+    if !queried {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: for WTSSessionInfoEx the buffer holds a WTSINFOEXW, whose only level is 1.
+    let info = unsafe { (*buffer.cast::<WTSINFOEXW>()).Data.WTSInfoExLevel1 };
+    // SAFETY: the buffer came from WTSQuerySessionInformationW and is released once.
+    unsafe { WTSFreeMemory(buffer.cast()) };
+    let name = wide_text(&info.UserName);
+    let locked = match info.SessionFlags as u32 {
+        WTS_SESSIONSTATE_LOCK => Some(true),
+        WTS_SESSIONSTATE_UNLOCK => Some(false),
+        _ => None,
+    };
+    Ok(((!name.is_empty()).then_some(name), locked))
+}
+
+#[cfg(windows)]
+fn running_in(program: &str, session: u32) -> io::Result<bool> {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+        TH32CS_SNAPPROCESS,
+    };
+    use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+    // SAFETY: no memory requirements; the snapshot is closed below.
+    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+    if snapshot == INVALID_HANDLE_VALUE {
+        return Err(io::Error::last_os_error());
+    }
+    let mut entry = PROCESSENTRY32W {
+        dwSize: size_of::<PROCESSENTRY32W>() as u32,
+        ..Default::default()
+    };
+    let mut found = false;
+    // SAFETY: the snapshot is open, and `entry` says its size.
+    let mut more = unsafe { Process32FirstW(snapshot, &mut entry) } != 0;
+    while more && !found {
+        let mut process_session = 0;
+        found = wide_text(&entry.szExeFile).eq_ignore_ascii_case(program)
+            // SAFETY: `process_session` is valid for the call.
+            && unsafe { ProcessIdToSessionId(entry.th32ProcessID, &mut process_session) } != 0
+            && process_session == session;
+        // SAFETY: as above.
+        more = unsafe { Process32NextW(snapshot, &mut entry) } != 0;
+    }
+    // SAFETY: the snapshot is open and owned here.
+    unsafe { CloseHandle(snapshot) };
+    Ok(found)
+}
+
+#[cfg(windows)]
+fn wide_text(text: &[u16]) -> String {
+    let length = text
+        .iter()
+        .position(|&unit| unit == 0)
+        .unwrap_or(text.len());
+    String::from_utf16_lossy(&text[..length])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn describes_the_screen() {
+        let state = read().unwrap();
+        assert_eq!(state.login_screen, state.graphical && state.user.is_none());
+        assert!(
+            state
+                .dialogs
+                .iter()
+                .all(|dialog| ["elevation", "authorization"].contains(dialog))
+        );
+    }
+}

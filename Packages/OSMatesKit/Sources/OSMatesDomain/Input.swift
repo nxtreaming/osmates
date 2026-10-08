@@ -1,36 +1,74 @@
-/// Something a person, or an agent, does with a virtual machine's keyboard or pointer.
-///
-/// Points are guest pixels on the machine's display, the same coordinates as in a `Screenshot`.
+// Something a person, or an agent, does with a virtual machine's keyboard or pointer.
+//
+// Points are guest pixels on the machine's display, the same coordinates as in a `Screenshot`. Keys and buttons
+// that go down stay down until they come up, and the pointer drags while a button is down.
 public enum InputAction: Codable, Hashable, Sendable {
-    /// Presses and releases a key while holding modifiers.
+    // Presses and releases a key while holding modifiers.
     case press(Keystroke)
-    /// Types text as keystrokes on a US keyboard layout.
+    case keyDown(Key)
+    case keyUp(Key)
+    // Types text as keystrokes on a US keyboard layout.
     case type(String)
+    // Puts text on the clipboard of the user signed in at the guest's screen and presses the paste shortcut, so that
+    // it arrives whatever the guest's keyboard layout.
+    case paste(String)
     case move(to: DisplayPoint)
-    /// Clicks `count` times in a row: 2 for a double click.
-    case click(at: DisplayPoint, button: MouseButton, count: Int)
-    /// Presses a button at one point, moves to another and releases it there.
-    case drag(from: DisplayPoint, to: DisplayPoint, button: MouseButton)
-    /// Turns the scroll wheel by whole notches at a point. Positive `deltaY` scrolls down, positive `deltaX` right.
-    case scroll(at: DisplayPoint, deltaX: Int, deltaY: Int)
+    // Clicks `count` times in a row (2 for a double click) while holding modifiers.
+    case click(at: DisplayPoint, button: MouseButton, count: Int, modifiers: Set<KeyModifier>)
+    case buttonDown(MouseButton, at: DisplayPoint)
+    case buttonUp(MouseButton, at: DisplayPoint)
+    // Presses a button at the first point, moves through the others and releases it at the last.
+    case drag(path: [DisplayPoint], button: MouseButton, modifiers: Set<KeyModifier>)
+    // Turns the scroll wheel at a point, in notches. Positive `deltaY` scrolls down, positive `deltaX` right.
+    case scroll(at: DisplayPoint, deltaX: Double, deltaY: Double, modifiers: Set<KeyModifier>)
 
     public static let clickCounts = 1...3
+    // A notch's travel in pixels, for vocabularies that scroll by pixels.
+    public static let pixelsPerNotch = 100.0
+    public static let maximumNotches = 1000.0
 
-    /// Checks that the action fits a display of the given size and can be typed.
+    // Checks that the action fits a display of the given size and can be typed.
     public func validate(on display: DisplaySpec) throws {
         switch self {
-        case .press:
+        case .press, .keyDown, .keyUp:
             break
         case .type(let text):
             _ = try USKeyboardLayout.keystrokes(typing: text)
-        case .move(let point), .scroll(let point, _, _):
+        case .paste(let text):
+            guard !text.isEmpty, !text.contains("\0") else { throw InputError.unpastableText }
+        case .move(let point), .buttonDown(_, let point), .buttonUp(_, let point):
             try Self.check(point, on: display)
-        case .click(let point, _, let count):
+        case .click(let point, _, let count, _):
             try Self.check(point, on: display)
             guard Self.clickCounts.contains(count) else { throw InputError.unsupportedClickCount(count) }
-        case .drag(let start, let end, _):
-            try Self.check(start, on: display)
-            try Self.check(end, on: display)
+        case .drag(let path, _, _):
+            guard path.count >= 2 else { throw InputError.shortDragPath }
+            for point in path {
+                try Self.check(point, on: display)
+            }
+        case .scroll(let point, let deltaX, let deltaY, _):
+            try Self.check(point, on: display)
+            guard deltaX.isFinite, deltaY.isFinite, abs(deltaX) <= Self.maximumNotches,
+                abs(deltaY) <= Self.maximumNotches
+            else { throw InputError.invalidScroll }
+        }
+    }
+
+    public var points: [DisplayPoint] {
+        switch self {
+        case .press, .keyDown, .keyUp, .type, .paste: []
+        case .move(let point), .click(let point, _, _, _), .buttonDown(_, let point), .buttonUp(_, let point),
+            .scroll(let point, _, _, _):
+            [point]
+        case .drag(let path, _, _): path
+        }
+    }
+
+    public var button: MouseButton? {
+        switch self {
+        case .click(_, let button, _, _), .buttonDown(let button, _), .buttonUp(let button, _), .drag(_, let button, _):
+            button
+        case .press, .keyDown, .keyUp, .type, .paste, .move, .scroll: nil
         }
     }
 
@@ -42,14 +80,24 @@ public enum InputAction: Codable, Hashable, Sendable {
 }
 
 public enum MouseButton: String, Codable, Hashable, Sendable, CaseIterable {
-    case left, right, middle
+    case left, right, middle, back, forward
 }
 
 public enum KeyModifier: String, Codable, Hashable, Sendable, CaseIterable {
     case shift, control, option, command
+
+    // The left-hand key, which a modifier means in a combination.
+    public var key: Key {
+        switch self {
+        case .shift: .shift
+        case .control: .control
+        case .option: .option
+        case .command: .command
+        }
+    }
 }
 
-/// A key press with the modifiers held during it, such as Shift-A or Command-Q.
+// A key press with the modifiers held during it, such as Shift-A or Command-Q.
 public struct Keystroke: Codable, Hashable, Sendable, CustomStringConvertible {
     public var key: Key
     public var modifiers: Set<KeyModifier>
@@ -59,30 +107,39 @@ public struct Keystroke: Codable, Hashable, Sendable, CustomStringConvertible {
         self.modifiers = modifiers
     }
 
-    /// Parses a key combination written as modifiers and a key joined by "+", such as "return", "shift+a" or
-    /// "control+alt+delete". Accepts the usual modifier spellings: ctrl, alt, opt, cmd, meta, super.
+    // Parses a key combination written as keys joined by "+", such as "return", "shift+a", "ctrl+alt+delete" or
+    // "CTRL+ENTER", in the spellings of xdotool, browsers and the computer-use tools of Anthropic, OpenAI and
+    // Google. Every key but the last is a modifier.
     public init?(_ text: String) {
-        let parts = text.lowercased().split(separator: "+", omittingEmptySubsequences: false).map(String.init)
+        let parts = text.split(separator: "+", omittingEmptySubsequences: false).map(String.init)
         guard let last = parts.last, let key = Key(name: last) else { return nil }
         var modifiers = Set<KeyModifier>()
         for name in parts.dropLast() {
-            guard let modifier = Self.modifierNames[name] else { return nil }
-            modifiers.insert(modifier)
+            guard let modifier = Key(name: name)?.modifier, modifiers.insert(modifier).inserted else { return nil }
         }
+        guard key.modifier.map({ !modifiers.contains($0) }) ?? true else { return nil }
         self.init(key, modifiers: modifiers)
+    }
+
+    // Keys pressed together, such as ["CTRL", "C"]: modifiers and at most one other key, or modifiers alone.
+    public init?(keys names: [String]) {
+        var keys = names.compactMap(Key.init(name:))
+        guard !keys.isEmpty, keys.count == names.count else { return nil }
+        let key = keys.remove(at: keys.lastIndex { $0.modifier == nil } ?? keys.count - 1)
+        let modifiers = keys.compactMap(\.modifier)
+        guard modifiers.count == keys.count, Set(modifiers).count == modifiers.count,
+            key.modifier.map({ !modifiers.contains($0) }) ?? true
+        else { return nil }
+        self.init(key, modifiers: Set(modifiers))
     }
 
     public var description: String {
         (KeyModifier.allCases.filter(modifiers.contains).map(\.rawValue) + [key.rawValue]).joined(separator: "+")
     }
-
-    private static let modifierNames: [String: KeyModifier] = [
-        "shift": .shift, "control": .control, "ctrl": .control, "option": .option, "alt": .option, "opt": .option,
-        "command": .command, "cmd": .command, "meta": .command, "super": .command,
-    ]
 }
 
-/// A key on a US keyboard, named by what is printed on it without Shift.
+// A key on a full-size PC keyboard, named by what is printed on a US one without Shift. The four modifiers are
+// the left-hand keys; Command is the key Windows calls the Windows key and Linux the Super key.
 public enum Key: String, Codable, Hashable, Sendable, CaseIterable {
     case a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u, v, w, x, y, z
     case digit0 = "0"
@@ -112,27 +169,109 @@ public enum Key: String, Codable, Hashable, Sendable, CaseIterable {
     case left, right, up, down, home, end
     case pageUp = "page-up"
     case pageDown = "page-down"
-    case f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12
+    case insert
+    case f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17, f18, f19, f20, f21, f22, f23, f24
+    case shift, control, option, command
+    case rightShift = "right-shift"
+    case rightControl = "right-control"
+    case rightOption = "right-option"
+    case rightCommand = "right-command"
+    case capsLock = "caps-lock"
+    case numLock = "num-lock"
+    case scrollLock = "scroll-lock"
+    case printScreen = "print-screen"
+    case pause
+    case menu
+    case keypad0 = "keypad-0"
+    case keypad1 = "keypad-1"
+    case keypad2 = "keypad-2"
+    case keypad3 = "keypad-3"
+    case keypad4 = "keypad-4"
+    case keypad5 = "keypad-5"
+    case keypad6 = "keypad-6"
+    case keypad7 = "keypad-7"
+    case keypad8 = "keypad-8"
+    case keypad9 = "keypad-9"
+    case keypadDecimal = "keypad-decimal"
+    case keypadDivide = "keypad-divide"
+    case keypadMultiply = "keypad-multiply"
+    case keypadMinus = "keypad-minus"
+    case keypadPlus = "keypad-plus"
+    case keypadEnter = "keypad-enter"
+    case keypadEqual = "keypad-equal"
 
-    /// Looks a key up by its name, accepting common alternatives such as "enter", "esc" and "backspace".
+    // Looks a key up by its name in any letter case, accepting the spellings of xdotool and X keysyms (Return,
+    // BackSpace, Page_Up, Super_L, KP_Enter), of browsers and OpenAI's computer tool (ENTER, ARROWLEFT, CTRL, META)
+    // and of other tools (cmd, win, opt, del, esc).
     public init?(name: String) {
-        let aliases: [String: Key] = [
-            "enter": .return, "esc": .escape, "backspace": .delete, "del": .forwardDelete,
-            "pageup": .pageUp, "pagedown": .pageDown,
-        ]
-        guard let key = Key(rawValue: name.lowercased()) ?? aliases[name.lowercased()] else { return nil }
+        let folded = name.lowercased()
+        guard let key = Key(rawValue: folded) ?? Self.aliases[folded.replacingOccurrences(of: "_", with: "")] else {
+            return nil
+        }
         self = key
     }
+
+    public var modifier: KeyModifier? {
+        switch self {
+        case .shift, .rightShift: .shift
+        case .control, .rightControl: .control
+        case .option, .rightOption: .option
+        case .command, .rightCommand: .command
+        default: nil
+        }
+    }
+
+    private static let aliases: [String: Key] = {
+        var aliases: [String: Key] = [
+            "enter": .return, "kpenter": .keypadEnter, "linefeed": .return, "esc": .escape, "backspace": .delete,
+            "back": .delete, "del": .forwardDelete, "forwarddelete": .forwardDelete, "ins": .insert,
+            "pageup": .pageUp, "pgup": .pageUp, "prior": .pageUp, "pagedown": .pageDown, "pgdn": .pageDown,
+            "next": .pageDown, "arrowleft": .left, "arrowright": .right, "arrowup": .up, "arrowdown": .down,
+            "leftarrow": .left, "rightarrow": .right, "uparrow": .up, "downarrow": .down,
+            "shiftl": .shift, "lshift": .shift, "leftshift": .shift, "shiftr": .rightShift, "rshift": .rightShift,
+            "ctrl": .control, "ctl": .control, "controll": .control, "ctrll": .control, "lctrl": .control,
+            "leftcontrol": .control, "controlr": .rightControl, "ctrlr": .rightControl, "rctrl": .rightControl,
+            "alt": .option, "opt": .option, "altl": .option, "lalt": .option, "leftalt": .option, "leftoption": .option,
+            "altr": .rightOption, "ralt": .rightOption, "altgr": .rightOption, "rightalt": .rightOption,
+            "cmd": .command, "meta": .command, "super": .command, "win": .command, "windows": .command,
+            "os": .command, "superl": .command, "metal": .command, "lcmd": .command, "leftcommand": .command,
+            "leftmeta": .command, "leftsuper": .command, "leftwindows": .command, "superr": .rightCommand,
+            "metar": .rightCommand, "rcmd": .rightCommand, "rightmeta": .rightCommand, "rightsuper": .rightCommand,
+            "rightwindows": .rightCommand, "capslock": .capsLock, "caps": .capsLock, "numlock": .numLock,
+            "scrolllock": .scrollLock, "print": .printScreen, "printscreen": .printScreen, "prtsc": .printScreen,
+            "sysreq": .printScreen, "break": .pause, "contextmenu": .menu, "apps": .menu, "application": .menu,
+            "spacebar": .space,
+            "kpdecimal": .keypadDecimal, "kpdivide": .keypadDivide, "kpmultiply": .keypadMultiply,
+            "kpsubtract": .keypadMinus, "kpadd": .keypadPlus, "kpequal": .keypadEqual,
+            "minus": .minus, "equal": .equal, "equals": .equal, "bracketleft": .leftBracket,
+            "bracketright": .rightBracket, "semicolon": .semicolon, "apostrophe": .quote, "quote": .quote,
+            "grave": .grave, "backquote": .grave, "comma": .comma, "period": .period, "slash": .slash,
+            "backslash": .backslash,
+        ]
+        for digit in 0...9 {
+            aliases["kp\(digit)"] = Key(rawValue: "keypad-\(digit)")
+            aliases["numpad\(digit)"] = Key(rawValue: "keypad-\(digit)")
+        }
+        // Names with their hyphens left out, such as "pageup" and "rightshift".
+        for key in Key.allCases where key.rawValue.contains("-") && key.rawValue.count > 1 {
+            aliases[key.rawValue.replacingOccurrences(of: "-", with: "")] = key
+        }
+        return aliases
+    }()
 }
 
-/// How text maps to keystrokes on a US keyboard layout. The guest must use the same layout for the text to
-/// arrive unchanged.
+// How text maps to keystrokes on a US keyboard layout. The guest must use the same layout for the text to
+// arrive unchanged; `InputAction.paste` does not need it.
 public enum USKeyboardLayout {
     public static func keystrokes(typing text: String) throws -> [Keystroke] {
         try text.map { character in
             guard let keystroke = keystrokes[character] else { throw InputError.unsupportedCharacter(character) }
             return keystroke
         }
+    }
+
+    public static func canType(_ text: String) -> Bool {
+        text.allSatisfy { keystrokes[$0] != nil }
     }
 
     private static let keystrokes: [Character: Keystroke] = {
@@ -160,17 +299,33 @@ public enum InputError: Error, Hashable, Sendable {
     case unsupportedCharacter(Character)
     case pointOutsideDisplay(DisplayPoint, width: Int, height: Int)
     case unsupportedClickCount(Int)
+    case shortDragPath
+    case invalidScroll
+    case unpastableText
+    // The machine's keyboard has no such key, as Apple's virtual keyboard lacks Print Screen.
+    case unsupportedKey(Key)
+    case unsupportedButton(MouseButton)
 }
 
 extension InputError: CustomStringConvertible {
     public var description: String {
         switch self {
         case .unsupportedCharacter(let character):
-            "\"\(character)\" cannot be typed on a US keyboard layout."
+            "\"\(character)\" cannot be typed on a US keyboard layout; paste it instead."
         case .pointOutsideDisplay(let point, let width, let height):
             "\(point) is outside the \(width) x \(height) display."
         case .unsupportedClickCount(let count):
             "A click count of \(count) is not supported; use \(InputAction.clickCounts)."
+        case .shortDragPath:
+            "A drag needs at least two points."
+        case .invalidScroll:
+            "A scroll moves at most \(Int(InputAction.maximumNotches)) notches each way."
+        case .unpastableText:
+            "Paste needs text without NUL characters."
+        case .unsupportedKey(let key):
+            "This machine's keyboard has no \(key.rawValue) key."
+        case .unsupportedButton(let button):
+            "This machine's pointing device has no \(button.rawValue) button."
         }
     }
 }

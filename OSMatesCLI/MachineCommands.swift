@@ -72,14 +72,9 @@ extension VirtualMachineCommand {
                 restoreImageFile: ipsw.map(file), installationMedia: iso.map(file),
                 password: password, enablesRemoteLogin: remoteLogin)
             let service = makeService()
-            if image == WindowsInstallation.catalogID, !output.json {
-                // Setup reports no progress to the host; the machine's window shows it. Written at once, as below.
-                FileHandle.standardOutput.write(Data("Installing Windows 11, which takes about 20 minutes.\n".utf8))
-            }
-            // Installing takes minutes; its progress shows in the machine's status meanwhile.
-            let progress = installs && !output.json ? Task { await printProgress(of: name, in: service) } : nil
-            defer { progress?.cancel() }
-            let machine = try await service.createMachine(request)
+            let job = try await service.startJob(.createMachine(request))
+            guard case .machine(let machine) = try result(of: try await follow(job, in: service, quiet: output.json))
+            else { return }
             if output.json {
                 try output.printJSON(machine)
                 return
@@ -87,6 +82,44 @@ extension VirtualMachineCommand {
             print(
                 "Created \(machine.name): \(machine.cpuCount) CPUs, \(ByteCount(machine.memorySize)) memory, "
                     + "\(ByteCount(machine.diskSize)) disk. Start it with `osmates vm start \(machine.name)`.")
+        }
+    }
+
+    struct Clone: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Make a new machine from another, or from one of its snapshots, without copying its disk.",
+            discussion: """
+                The clone gets a new name, identity and MAC address. A running machine is cloned as it is now and \
+                keeps running. --ephemeral deletes the clone once it stops; --owner-pid stops it once that process \
+                exits, so `--ephemeral --owner-pid $$` makes a machine for the life of a shell.
+                """)
+
+        @Argument(help: "The machine to clone.")
+        var source: String
+
+        @Argument(help: "The clone's name: lowercase letters, digits and hyphens.")
+        var name: String
+
+        @Option(help: "A snapshot of the source to clone instead of its current state.")
+        var snapshot: String?
+
+        @Flag(help: "Delete the clone once it stops.")
+        var ephemeral = false
+
+        @Option(name: .customLong("owner-pid"), help: "Stop the clone once this process exits.")
+        var owner: Int32?
+
+        @OptionGroup var output: OutputOptions
+
+        func run() async throws {
+            let clone = try await makeService().cloneMachine(
+                CloneRequest(
+                    source: source, snapshot: snapshot, name: name, isEphemeral: ephemeral, ownerProcess: owner))
+            if output.json {
+                try output.printJSON(clone)
+                return
+            }
+            print("Cloned \(source) as \(clone.name). Start it with `osmates vm start \(clone.name)`.")
         }
     }
 
@@ -161,19 +194,5 @@ struct DisplaySize: ExpressibleByArgument {
         let parts = argument.lowercased().split(separator: "x")
         guard parts.count == 2, let width = Int(parts[0]), let height = Int(parts[1]) else { return nil }
         spec = DisplaySpec(width: width, height: height)
-    }
-}
-
-// Prints each change of the machine's status detail, such as installation progress, until cancelled.
-private func printProgress(of name: String, in service: any VirtualMachineService) async {
-    var last: String?
-    while !Task.isCancelled {
-        let detail = try? await service.virtualMachines().first { $0.name == name }?.detail
-        if let detail, detail != last {
-            // Written at once: print buffers until exit when the output is not a terminal.
-            FileHandle.standardOutput.write(Data((detail + "\n").utf8))
-            last = detail
-        }
-        try? await Task.sleep(for: .seconds(2))
     }
 }

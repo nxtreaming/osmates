@@ -8,7 +8,8 @@
 #
 # With a display, it draws a test pattern: a dark blue screen with a 100 x 100 yellow square whose top-left
 # corner is at (200, 100). It reports every event from every input device with evtest, whose lines start with
-# "Event: time".
+# "Event: time", and paints a 400 x 1 strip at (400, 100) in the next of 16 shades on each event, so that input
+# changes what the display shows.
 #
 # With a virtio disk, it mounts the ext4 file system on it at /data.
 #
@@ -64,6 +65,29 @@ draw_test_pattern() {
     echo "OSMATES-TEST-GUEST display width=$width height=$height marker=200,100,100,100"
 }
 
+# Every reader of an input device gets every event, so this one does not take them from evtest. Each event paints the
+# strip in the next of 16 shades: a key press is six events, and must not leave the display as it found it.
+make_shades() {
+    [ -e /dev/fb0 ] || return
+    shade=0
+    while [ "$shade" -lt 16 ]; do
+        printf "\\$(printf '%03o' $((shade * 16)))\\000\\$(printf '%03o' $((255 - shade * 16)))\\377" > /tmp/shade
+        repeat_bytes /tmp/shade 1600 "/tmp/shade-$shade"
+        shade=$((shade + 1))
+    done
+}
+
+paint_on_input() {
+    [ -e /dev/fb0 ] || return
+    stride=$(cat /sys/class/graphics/fb0/stride)
+    events=0
+    while dd if="$1" of=/dev/null bs=24 count=1 2> /dev/null; do
+        events=$((events + 1))
+        dd if="/tmp/shade-$((events % 16))" of=/dev/fb0 bs=4 seek=$((100 * stride / 4 + 400)) count=400 conv=notrunc \
+            2> /dev/null
+    done
+}
+
 # Starts evtest for every input device as it appears. evtest writes straight to the console, a terminal, so
 # that each event line is written at once.
 report_input() {
@@ -76,6 +100,7 @@ report_input() {
             event=${device#/dev/input/}
             echo "OSMATES-TEST-GUEST input-device $event $(cat "/sys/class/input/$event/device/name")"
             evtest "$device" > /dev/console 2>&1 &
+            paint_on_input "$device" &
         done
     done
 }
@@ -120,6 +145,7 @@ write_load() {
 }
 
 draw_test_pattern
+make_shades
 report_input &
 
 if [ -b /dev/vda ]; then

@@ -12,7 +12,7 @@ use std::time::Duration;
 use windows_sys::Win32::Devices::Communication::{
     CLRDTR, COMMTIMEOUTS, DCB, EscapeCommFunction, GetCommModemStatus, MS_RLSD_ON, NOPARITY,
     ONESTOPBIT, PURGE_RXABORT, PURGE_RXCLEAR, PURGE_TXABORT, PURGE_TXCLEAR, PurgeComm, SETDTR,
-    SetCommState, SetCommTimeouts,
+    SetCommState, SetCommTimeouts, SetupComm,
 };
 use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
     CM_GET_DEVICE_INTERFACE_LIST_PRESENT, CM_Get_Device_Interface_List_SizeW,
@@ -36,6 +36,9 @@ const DEVICE: &str = "vid_1209&pid_0005";
 
 // How long a read waits for a byte before the agent looks at DCD again.
 const POLL: u32 = 200;
+
+// The driver's queues, which hold a whole message.
+const QUEUE: u32 = 1 << 20;
 
 pub fn run() -> ! {
     loop {
@@ -178,6 +181,7 @@ impl Port {
         // SAFETY: both structures are valid for the calls.
         if unsafe { SetCommState(port.0, &state) } == 0
             || unsafe { SetCommTimeouts(port.0, &timeouts) } == 0
+            || unsafe { SetupComm(port.0, QUEUE, QUEUE) } == 0
         {
             return Err(io::Error::last_os_error());
         }

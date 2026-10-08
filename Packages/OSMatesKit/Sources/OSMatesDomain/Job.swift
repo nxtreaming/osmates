@@ -1,0 +1,274 @@
+import Foundation
+
+// Long operations run as jobs in osmatesd, so that no request waits on them and any client can follow them by id.
+public struct JobID: Hashable, Sendable, Codable, LosslessStringConvertible {
+    public let rawValue: String
+
+    public init() {
+        rawValue = "job-" + UUID().uuidString.lowercased().filter(\.isHexDigit).prefix(12)
+    }
+
+    public init?(_ description: String) {
+        guard description.hasPrefix("job-"), description.count == 16,
+            description.dropFirst(4).allSatisfy({ $0.isHexDigit && !$0.isUppercase })
+        else { return nil }
+        rawValue = description
+    }
+
+    public var description: String { rawValue }
+
+    public init(from decoder: any Decoder) throws {
+        let text = try decoder.singleValueContainer().decode(String.self)
+        guard let id = JobID(text) else {
+            throw DecodingError.dataCorrupted(
+                DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "\(text) is not a job id."))
+        }
+        self = id
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+public enum JobRequest: Codable, Hashable, Sendable {
+    case createMachine(MachineRequest)
+    case cloneMachine(CloneRequest)
+    case startMachine(name: String, readiness: MachineReadiness)
+    case snapshot(machine: String, name: String?, includingMemory: Bool)
+    case revert(machine: String, snapshot: String)
+    // The whole output stays readable while the job is kept.
+    case execute(machine: String, process: GuestProcessRequest, input: Data?)
+    case run(RunRequest)
+    case transfer(FileTransfer)
+
+    public var kind: JobKind {
+        switch self {
+        case .createMachine: .createMachine
+        case .cloneMachine: .cloneMachine
+        case .startMachine: .startMachine
+        case .snapshot: .snapshot
+        case .revert: .revert
+        case .execute: .execute
+        case .run: .run
+        case .transfer: .transfer
+        }
+    }
+
+    // What the job does, without anything secret in the request.
+    public var summary: String {
+        switch self {
+        case .createMachine(let request): "Create \(request.name) from \(request.image)"
+        case .cloneMachine(let request): "Clone \(request.source) as \(request.name)"
+        case .startMachine(let name, let readiness): "Start \(name) and wait until \(readiness.rawValue)"
+        case .snapshot(let machine, let name, let memory):
+            "Snapshot \(machine)\(name.map { " as \($0)" } ?? "")\(memory ? " with memory" : "")"
+        case .revert(let machine, let snapshot): "Revert \(machine) to \(snapshot)"
+        case .execute(let machine, let process, _): "Run \(process.arguments.joined(separator: " ")) in \(machine)"
+        case .run(let request):
+            "Run \(request.process.arguments.joined(separator: " ")) in a clone of \(request.source)"
+        case .transfer(let transfer):
+            transfer.direction == .push
+                ? "Copy \(transfer.paths.host) to \(transfer.machine):\(transfer.paths.guest)"
+                : "Copy \(transfer.machine):\(transfer.paths.guest) to \(transfer.paths.host)"
+        }
+    }
+
+    public var machine: String {
+        switch self {
+        case .createMachine(let request): request.name
+        case .cloneMachine(let request): request.name
+        case .startMachine(let name, _), .snapshot(let name, _, _), .revert(let name, _), .execute(let name, _, _):
+            name
+        case .run(let request): request.source
+        case .transfer(let transfer): transfer.machine
+        }
+    }
+}
+
+public enum JobKind: String, Codable, Hashable, Sendable {
+    case createMachine = "create"
+    case cloneMachine = "clone"
+    case startMachine = "start"
+    case snapshot
+    case revert
+    case execute = "exec"
+    case run
+    case transfer
+}
+
+public enum MachineReadiness: String, Codable, Hashable, Sendable, CaseIterable {
+    // The worker runs the machine.
+    case running
+    // Its guest agent answers, with an address.
+    case agent
+}
+
+public enum JobState: String, Codable, Hashable, Sendable {
+    case running, succeeded, failed, cancelled
+
+    public var isFinal: Bool { self != .running }
+}
+
+public struct JobProgress: Codable, Hashable, Sendable {
+    // From 0 to 1, when the job knows how far it is.
+    public var fraction: Double?
+    public var message: String
+
+    public init(fraction: Double? = nil, message: String) {
+        self.fraction = fraction
+        self.message = message
+    }
+}
+
+public enum JobResult: Codable, Hashable, Sendable {
+    case machine(MachineConfiguration)
+    case started(VirtualMachineStatus, guest: GuestInfo?)
+    case snapshot(SnapshotRecord)
+    case reverted(VirtualMachineStatus)
+    case process(GuestProcessState)
+    case run(RunResult)
+    case transfer(TransferResult)
+}
+
+// What clients see of a job. It never holds the request itself, which can carry a password.
+public struct JobStatus: Codable, Hashable, Sendable, Identifiable {
+    public var id: JobID
+    public var kind: JobKind
+    public var summary: String
+    public var machine: String
+    public var state: JobState
+    public var progress: JobProgress?
+    public var result: JobResult?
+    public var failure: ServiceFailure?
+    // Bytes the job has written to each of its streams.
+    public var output: [GuestOutputStream: UInt64]
+    public var createdAt: Date
+    public var updatedAt: Date
+
+    public init(
+        id: JobID, kind: JobKind, summary: String, machine: String, state: JobState = .running,
+        progress: JobProgress? = nil, result: JobResult? = nil, failure: ServiceFailure? = nil,
+        output: [GuestOutputStream: UInt64] = [:], createdAt: Date = .now, updatedAt: Date = .now
+    ) {
+        self.id = id
+        self.kind = kind
+        self.summary = summary
+        self.machine = machine
+        self.state = state
+        self.progress = progress
+        self.result = result
+        self.failure = failure
+        self.output = output
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+}
+
+// A failed job's error, as text: the error itself belongs to the application layer.
+public struct ServiceFailure: Codable, Hashable, Sendable, CustomStringConvertible {
+    public var description: String
+
+    public init(_ description: String) {
+        self.description = description
+    }
+}
+
+// Clones a machine for one command: copies files in, runs it, copies files out, and deletes the clone whatever
+// happens.
+public struct RunRequest: Codable, Hashable, Sendable {
+    public var source: String
+    public var snapshot: String?
+    public var process: GuestProcessRequest
+    public var copiesIn: [FileCopy]
+    public var copiesOut: [FileCopy]
+
+    public init(
+        source: String, snapshot: String? = nil, process: GuestProcessRequest, copiesIn: [FileCopy] = [],
+        copiesOut: [FileCopy] = []
+    ) {
+        self.source = source
+        self.snapshot = snapshot
+        self.process = process
+        self.copiesIn = copiesIn
+        self.copiesOut = copiesOut
+    }
+}
+
+// A host path and a guest path; which is which follows from the direction.
+public struct FileCopy: Codable, Hashable, Sendable {
+    public var host: String
+    public var guest: String
+
+    public init(host: String, guest: String) {
+        self.host = host
+        self.guest = guest
+    }
+}
+
+public struct RunResult: Codable, Hashable, Sendable {
+    public var clone: String
+    public var exit: GuestProcessState
+    public var copiedOut: [TransferResult]
+
+    public init(clone: String, exit: GuestProcessState, copiedOut: [TransferResult]) {
+        self.clone = clone
+        self.exit = exit
+        self.copiedOut = copiedOut
+    }
+}
+
+// Copies a file or a folder between the host and a running machine.
+public struct FileTransfer: Codable, Hashable, Sendable {
+    public enum Direction: String, Codable, Hashable, Sendable {
+        case push, pull
+    }
+
+    public var machine: String
+    public var direction: Direction
+    public var paths: FileCopy
+    // The guest account that owns what a push creates in Linux and macOS.
+    public var owner: String?
+
+    public init(machine: String, direction: Direction, paths: FileCopy, owner: String? = nil) {
+        self.machine = machine
+        self.direction = direction
+        self.paths = paths
+        self.owner = owner
+    }
+}
+
+public struct TransferResult: Codable, Hashable, Sendable {
+    // Where the copy is, on the side it went to.
+    public var destination: String
+    public var bytes: UInt64
+    public var files: Int
+    public var verification: Verification
+
+    public init(destination: String, bytes: UInt64, files: Int, verification: Verification) {
+        self.destination = destination
+        self.bytes = bytes
+        self.files = files
+        self.verification = verification
+    }
+}
+
+// Whether an operation is known to have had its effect, and how.
+public struct Verification: Codable, Hashable, Sendable, CustomStringConvertible {
+    public enum Status: String, Codable, Hashable, Sendable {
+        case verified, unverified, failed
+    }
+
+    public var status: Status
+    public var evidence: String
+
+    public init(_ status: Status, _ evidence: String) {
+        self.status = status
+        self.evidence = evidence
+    }
+
+    public var description: String {
+        "\(status.rawValue.capitalized): \(evidence)"
+    }
+}

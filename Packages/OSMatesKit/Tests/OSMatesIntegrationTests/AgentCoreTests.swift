@@ -1,0 +1,286 @@
+import Foundation
+import OSMatesDomain
+import Testing
+
+// M1, the agent core: streamed programs, jobs, transfers, clones, throwaway runs, events and an MCP session that
+// outlives what happens to its machines (ADR-0031 to ADR-0036), on a Debian machine from the library.
+extension IntegrationTests {
+    @Suite(.serialized) struct AgentCore {
+        let environment = IntegrationEnvironment.current
+
+        func machine(_ prefix: String, in environment: IntegrationEnvironment) throws -> String {
+            let name = "\(prefix)-\(UUID().uuidString.prefix(6).lowercased())"
+            try environment.run(
+                environment.cli, "vm", "create", name, "--memory", "2G", "--disk", "8G", "--user", "osmates")
+            try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
+            return name
+        }
+
+        // Stops the machine and deletes it once it has stopped.
+        func remove(_ name: String, in environment: IntegrationEnvironment) {
+            _ = try? environment.run(environment.cli, "vm", "stop", name)
+            for _ in 0..<60 {
+                guard let machines = try? environment.virtualMachines(),
+                    let machine = machines.first(where: { $0.name == name })
+                else { return }
+                if machine.state.isFinal, (try? environment.run(environment.cli, "vm", "delete", name)) != nil {
+                    return
+                }
+                Thread.sleep(forTimeInterval: 1)
+            }
+        }
+
+        func scratch(_ name: String, in environment: IntegrationEnvironment) throws -> URL {
+            let url = environment.workDirectory.appending(path: name)
+            try? FileManager.default.removeItem(at: url)
+            return url
+        }
+
+        // A shell pipeline, so that 1 GiB never passes through the test's own memory.
+        func shell(_ script: String) throws -> String {
+            try IntegrationEnvironment.run(URL(filePath: "/bin/sh"), ["-c", script])
+        }
+
+        // AG-03: a program's input and output stream both ways at once, with backpressure, and nothing is lost.
+        @Test(.timeLimit(.minutes(10))) func streamsAGibibyteThroughAProgram() async throws {
+            let environment = try #require(environment)
+            let name = try machine("m1-stream", in: environment)
+            defer { remove(name, in: environment) }
+            let data = try environment.makeGibibyte(named: "m1-stream.bin")
+            defer { try? FileManager.default.removeItem(at: data.url) }
+
+            let started = ContinuousClock.now
+            let returned = try environment.sha256(of: data.url, echoedBy: ["cat"], in: name)
+
+            #expect(returned == data.sha256)
+            #expect(ContinuousClock.now - started < .seconds(120))
+        }
+
+        // AG-02: a background job keeps running after the call, its output stays readable, and cancelling kills it.
+        @Test(.timeLimit(.minutes(10))) func runsAndCancelsBackgroundJobs() async throws {
+            let environment = try #require(environment)
+            let name = try machine("m1-jobs", in: environment)
+            defer { remove(name, in: environment) }
+
+            let started = try environment.run(
+                environment.cli, "vm", "exec", "--detach", name, "--", "sh", "-c", "echo first; sleep 300")
+            let job = try #require(
+                started.split(separator: " ").first { $0.hasPrefix("job-") }.map { String($0.dropLast()) })
+            #expect(
+                try await environment.eventually(timeout: .seconds(20)) {
+                    try environment.run(environment.cli, "job", "output", job).contains("first")
+                })
+            #expect(try environment.guestOutput(name, "pgrep", "-f", "sleep 300").isEmpty == false)
+
+            try environment.run(environment.cli, "job", "cancel", job)
+            #expect(
+                try await environment.eventually(timeout: .seconds(20)) {
+                    try environment.run(environment.cli, "job", "status", job).contains("cancelled")
+                })
+            #expect(try environment.exec(name, ["pgrep", "-f", "sleep 300"]).exitCode == 1, "the program was killed")
+        }
+
+        // AG-13: files and folders move both ways, checked at the other end.
+        @Test(.timeLimit(.minutes(10))) func copiesFilesAndFolders() async throws {
+            let environment = try #require(environment)
+            let name = try machine("m1-copy", in: environment)
+            defer { remove(name, in: environment) }
+            let folder = try scratch("m1-tree", in: environment)
+            let pulled = try scratch("m1-pulled", in: environment)
+            let big = try scratch("m1-big.bin", in: environment)
+            let back = try scratch("m1-big.back", in: environment)
+            defer {
+                for url in [folder, pulled, big, back] { try? FileManager.default.removeItem(at: url) }
+            }
+            try FileManager.default.createDirectory(
+                at: folder.appending(path: "sub"), withIntermediateDirectories: true)
+            try Data("a".utf8).write(to: folder.appending(path: "a.txt"))
+            try Data("b".utf8).write(to: folder.appending(path: "sub/b.txt"))
+            _ = try shell("head -c 268435456 /dev/urandom > '\(big.path)'")
+
+            let pushed = try environment.run(
+                environment.cli, "vm", "copy", folder.path, "\(name):/home/osmates/", "--owner", "osmates")
+            #expect(pushed.contains("Verified"))
+            #expect(
+                try environment.guestOutput(name, "stat", "-c", "%U", "/home/osmates/m1-tree/sub/b.txt") == "osmates")
+            try environment.run(environment.cli, "vm", "copy", "\(name):/home/osmates/m1-tree", pulled.path)
+            #expect(try Data(contentsOf: pulled.appending(path: "sub/b.txt")) == Data("b".utf8))
+
+            let started = ContinuousClock.now
+            #expect(
+                try environment.run(environment.cli, "vm", "copy", big.path, "\(name):/var/tmp/big.bin").contains(
+                    "Verified"))
+            #expect(
+                try environment.run(environment.cli, "vm", "copy", "\(name):/var/tmp/big.bin", back.path).contains(
+                    "Verified"))
+            #expect(try Data(contentsOf: big) == Data(contentsOf: back))
+            #expect(ContinuousClock.now - started < .seconds(60))
+        }
+
+        // AG-04: a clone of a running machine starts beside it with its own name and address; an ephemeral one
+        // goes when it stops, and one owned by a process stops when the process exits.
+        @Test(.timeLimit(.minutes(10))) func clonesRunningMachines() async throws {
+            let environment = try #require(environment)
+            let source = try machine("m1-source", in: environment)
+            defer { remove(source, in: environment) }
+            let clone = "\(source)-clone"
+            defer { remove(clone, in: environment) }
+
+            try environment.run(environment.cli, "vm", "clone", source, clone)
+            try environment.run(environment.cli, "vm", "start", clone, "--wait", "agent")
+            #expect(try environment.guestOutput(clone, "hostname") == clone)
+            let sourceAddress = try environment.guestOutput(source, "hostname", "-I")
+            let cloneAddress = try environment.guestOutput(clone, "hostname", "-I")
+            #expect(sourceAddress != cloneAddress && !cloneAddress.isEmpty)
+
+            let owner = Process()
+            owner.executableURL = URL(filePath: "/bin/sleep")
+            owner.arguments = ["300"]
+            try owner.run()
+            let owned = "\(source)-owned"
+            defer { remove(owned, in: environment) }
+            try environment.run(
+                environment.cli, "vm", "clone", source, owned, "--ephemeral", "--owner-pid",
+                String(owner.processIdentifier))
+            try environment.run(environment.cli, "vm", "start", owned)
+            owner.terminate()
+            #expect(
+                try await environment.eventually(timeout: .seconds(90)) {
+                    try !environment.run(environment.cli, "vm", "list").contains(owned)
+                }, "the ephemeral clone stopped with its owner and was deleted")
+        }
+
+        // AG-05: one command in a throwaway clone, with files in and out, its exit status, and no clone left.
+        @Test(.timeLimit(.minutes(10))) func runsInAThrowawayClone() async throws {
+            let environment = try #require(environment)
+            let source = try machine("m1-run", in: environment)
+            defer { remove(source, in: environment) }
+            let input = try scratch("m1-input.txt", in: environment)
+            let output = try scratch("m1-output.txt", in: environment)
+            defer { for url in [input, output] { try? FileManager.default.removeItem(at: url) } }
+            try Data("from the Mac".utf8).write(to: input)
+
+            let run = Process()
+            run.executableURL = environment.cli
+            run.arguments = [
+                "run", source, "--copy-in", "\(input.path):/root/in.txt", "--copy-out", "/root/out.txt:\(output.path)",
+                "--", "sh", "-c", "tr a-z A-Z < /root/in.txt > /root/out.txt; exit 7",
+            ]
+            try run.run()
+            run.waitUntilExit()
+
+            #expect(run.terminationStatus == 7)
+            #expect(try String(contentsOf: output, encoding: .utf8) == "FROM THE MAC")
+            #expect(
+                try await environment.eventually(timeout: .seconds(90)) {
+                    try !environment.run(environment.cli, "vm", "list").contains("\(source)-run-")
+                })
+            #expect(
+                try environment.exec(source, ["test", "-e", "/root/out.txt"]).exitCode == 1, "the source is unchanged")
+        }
+
+        // AG-14, AG-15: what osmatesd and the agent know, and what happened.
+        @Test(.timeLimit(.minutes(10))) func describesMachinesAndTheirEvents() async throws {
+            let environment = try #require(environment)
+            let name = try machine("m1-info", in: environment)
+            defer { remove(name, in: environment) }
+
+            let info = try environment.run(environment.cli, "vm", "info", name)
+            #expect(info.contains("Guest agent 0.2.0 answers: Debian"))
+            let events = try environment.run(environment.cli, "vm", "events", name)
+            #expect(events.contains("running") && events.contains("guest agent 0.2.0 connected"))
+            #expect(!(try environment.run(environment.cli, "vm", "logs", name, "--source", "console")).isEmpty)
+            #expect(!(try environment.run(environment.cli, "vm", "logs", name, "--source", "worker")).isEmpty)
+        }
+
+        // AG-10: one MCP session keeps working while its machine is reverted, and while osmatesd restarts.
+        @Test(.timeLimit(.minutes(10))) func anMCPSessionOutlivesRevertsAndDaemonRestarts() async throws {
+            let environment = try #require(environment)
+            let name = try machine("m1-session", in: environment)
+            defer { remove(name, in: environment) }
+            let session = try MCPSession(cli: environment.cli)
+            defer { session.close() }
+
+            func call(_ tool: String, _ arguments: [String: Any], wait: Bool = true) throws -> [String: Any] {
+                let result = try session.call(tool, arguments)
+                guard wait, let job = (result["structuredContent"] as? [String: Any])?["job"] as? String,
+                    (result["structuredContent"] as? [String: Any])?["state"] as? String == "running"
+                else { return result }
+                return try session.call("job_status", ["job": job, "wait_seconds": 30])
+            }
+            func text(_ result: [String: Any]) -> String {
+                ((result["content"] as? [[String: Any]]) ?? []).compactMap { $0["text"] as? String }.joined()
+            }
+
+            #expect(text(try call("vm_snapshot", ["vm": name, "name": "clean"])).contains("Took snapshot"))
+            #expect(text(try call("vm_exec", ["vm": name, "argv": ["touch", "/root/later"]])).contains("status 0"))
+            #expect(text(try call("vm_revert", ["vm": name, "snapshot": "clean"])).contains("Reverted"))
+            // The reverted machine starts again, and a call waits for its agent.
+            let after = try call("vm_exec", ["vm": name, "argv": ["test", "-e", "/root/later"]])
+            #expect(text(after).contains("status 1"), "\(text(after))")
+
+            try environment.killDaemon()
+            let list = try call("vm_list", [:])
+            #expect(text(list).contains(name), "\(text(list))")
+            // The machine's worker rejoins the daemon that launchd starts.
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    text(try call("vm_exec", ["vm": name, "argv": ["true"]])).contains("status 0")
+                })
+        }
+    }
+}
+
+// An `osmates mcp` process that a test talks to one request at a time, in the 2026-07-28 era.
+final class MCPSession: @unchecked Sendable {
+    // Used from one test at a time.
+    private let process = Process()
+    private let input = Pipe()
+    private let output = Pipe()
+    private var buffer = Data()
+    private var nextID = 1
+
+    init(cli: URL) throws {
+        process.executableURL = cli
+        process.arguments = ["mcp"]
+        process.standardInput = input
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+    }
+
+    func call(_ tool: String, _ arguments: [String: Any]) throws -> [String: Any] {
+        nextID += 1
+        let request: [String: Any] = [
+            "jsonrpc": "2.0", "id": nextID, "method": "tools/call",
+            "params": [
+                "name": tool, "arguments": arguments,
+                "_meta": [
+                    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                    "io.modelcontextprotocol/clientCapabilities": [String: Any](),
+                ],
+            ],
+        ]
+        input.fileHandleForWriting.write(try JSONSerialization.data(withJSONObject: request) + Data("\n".utf8))
+        while true {
+            if let newline = buffer.firstIndex(of: UInt8(ascii: "\n")) {
+                let line = buffer[..<newline]
+                buffer = Data(buffer[(newline + 1)...])
+                let message = try JSONSerialization.jsonObject(with: line) as? [String: Any]
+                if message?["id"] as? Int == nextID {
+                    return try #require(
+                        message?["result"] as? [String: Any], "\(String(decoding: line, as: UTF8.self))")
+                }
+                continue
+            }
+            let data = output.fileHandleForReading.availableData
+            guard !data.isEmpty else { throw CommandFailure(command: "osmates mcp", output: "closed its output") }
+            buffer.append(data)
+        }
+    }
+
+    func close() {
+        try? input.fileHandleForWriting.close()
+        process.waitUntilExit()
+    }
+}

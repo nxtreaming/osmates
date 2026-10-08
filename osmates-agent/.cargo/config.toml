@@ -5,6 +5,8 @@ linker = "rust-lld"
 # llvm-mingw, which scripts/fetch-llvm-mingw.sh puts in the repository's .build folder, links the agent for
 # Windows on Arm. A static C runtime keeps libunwind in the executable; the UCRT comes with Windows. With it rustc
 # passes -no-pie, which clang ignores for this target and would warn about.
+# Rust cannot ask Windows on Arm which instructions the CPU has, so SHA-256 would run in software there. Every Mac
+# with Apple silicon has the SHA-2 instructions and gives them to its guests.
 [target.aarch64-pc-windows-gnullvm]
 linker = "../.build/llvm-mingw/bin/aarch64-w64-mingw32-clang"
-rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=-Wno-unused-command-line-argument"]
+rustflags = ["-C", "target-feature=+crt-static,+sha2", "-C", "link-arg=-Wno-unused-command-line-argument"]

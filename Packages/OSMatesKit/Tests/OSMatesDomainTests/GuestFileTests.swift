@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 @testable import OSMatesDomain
@@ -21,5 +22,71 @@ import Testing
         #expect(GuestFile.isFolder("C:\\Users\\Public\\"))
         #expect(GuestFile.isFolder("/home/dat/"))
         #expect(!GuestFile.isFolder("/home/dat\\"))
+    }
+}
+
+@Suite struct GuestPathTests {
+    @Test(arguments: [
+        ("/var/log/syslog", "/var/log"), ("/var/log/", "/var"), ("/etc", "/"),
+        ("C:\\Users\\Public\\x", "C:\\Users\\Public"),
+        ("C:\\x", "C:\\"), ("C:/Users/x", "C:/Users"), ("\\\\server\\share\\x", "\\\\server\\share"),
+    ])
+    func findsTheParent(path: String, parent: String) {
+        #expect(GuestFile.parent(of: path) == parent)
+    }
+
+    @Test func appendsWithTheSystemsSeparator() {
+        #expect(GuestFile.appending("a.txt", to: "/home/dat") == "/home/dat/a.txt")
+        #expect(GuestFile.appending("a.txt", to: "/home/dat/") == "/home/dat/a.txt")
+        #expect(GuestFile.appending("a.txt", to: "C:\\Users\\Public") == "C:\\Users\\Public\\a.txt")
+    }
+}
+
+@Suite struct GuestRequestTests {
+    @Test func checksProcessIdsWaitsAndChunks() {
+        #expect(throws: GuestRequestError.invalidProcess("../x")) {
+            try GuestRequest.waitForProcess(process: "../x", wait: .seconds(1)).validate()
+        }
+        #expect(throws: GuestRequestError.invalidWait(.seconds(11))) {
+            try GuestRequest.waitForProcess(process: "9f86d081884c7d65", wait: .seconds(11)).validate()
+        }
+        #expect(throws: GuestRequestError.chunkTooLarge(GuestProcessLimits.maximumChunk + 1)) {
+            try GuestRequest.writeInput(
+                process: "9f86d081884c7d65", data: Data(count: GuestProcessLimits.maximumChunk + 1), closing: false,
+                wait: .zero
+            ).validate()
+        }
+        #expect(throws: GuestRequestError.noProgram) {
+            try GuestRequest.startProcess(GuestProcessRequest([])).validate()
+        }
+    }
+
+    @Test func writesProcessIdsWithTheirMachine() throws {
+        let machine = VirtualMachineID()
+        let id = GuestProcessID(machine: machine, process: "9f86d081884c7d65")
+
+        #expect(GuestProcessID(id.description) == id)
+        #expect(GuestProcessID("not-a-machine/9f86") == nil)
+    }
+}
+
+@Suite struct JobIDTests {
+    @Test func roundTripsAndRefusesOtherText() throws {
+        let id = JobID()
+
+        #expect(JobID(id.description) == id)
+        #expect(try JSONDecoder().decode(JobID.self, from: JSONEncoder().encode(id)) == id)
+        #expect(JobID("job-XYZ") == nil)
+        #expect(JobID("task-1a2b3c4d5e6f") == nil)
+    }
+
+    @Test func summariesLeaveOutPasswords() {
+        let request = JobRequest.createMachine(
+            MachineRequest(
+                name: "win", image: "windows", cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
+                password: "hunter2"))
+
+        #expect(!request.summary.contains("hunter2"))
+        #expect(request.summary == "Create win from windows")
     }
 }

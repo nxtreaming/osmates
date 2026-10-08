@@ -1,15 +1,18 @@
+mod clipboard;
 mod clock;
+mod disks;
 #[cfg(windows)]
 mod display;
-mod exec;
 mod files;
 mod info;
+mod process;
 mod protocol;
 #[cfg(windows)]
 mod serial;
 mod server;
 #[cfg(windows)]
 mod service;
+mod session;
 #[cfg(unix)]
 mod users;
 #[cfg(unix)]
@@ -51,16 +54,20 @@ fn main() -> ExitCode {
 }
 
 // `install` puts the agent in Program Files and starts it as a service, which runs it with `service`; `display`
-// makes the virtio GPU's display the only one. Without an argument it serves from the console.
+// makes the virtio GPU's display the only one; the service runs `clipboard` in the user's session to set its
+// clipboard. Without an argument it serves from the console.
 #[cfg(windows)]
 fn main() -> ExitCode {
     let outcome = match std::env::args().nth(1).as_deref() {
         Some("install") => service::install(),
         Some("display") => display::show_only_gpu(),
         Some("service") => service::dispatch(),
+        Some("clipboard") => clipboard::helper(),
         None => serial::run(),
         Some(other) => {
-            eprintln!("usage: osmates-agent [install | service | display], not {other}");
+            eprintln!(
+                "usage: osmates-agent [install | service | display | clipboard], not {other}"
+            );
             return ExitCode::from(64);
         }
     };

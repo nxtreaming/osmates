@@ -2,8 +2,8 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-/// Spike S3b: machines survive `osmatesd` exiting, and a restarted daemon learns them again. Report:
-/// docs/spikes/2026-10-07-s3b-daemon-restart.md. Decision: ADR-0008.
+// Spike S3b: machines survive `osmatesd` exiting, and a restarted daemon learns them again. Report:
+// docs/spikes/2026-10-07-s3b-daemon-restart.md. Decision: ADR-0008.
 extension IntegrationTests {
     @Suite struct DaemonRestart {
         let environment = IntegrationEnvironment.current
@@ -36,7 +36,13 @@ extension IntegrationTests {
             )
             defer { environment.stop(machine.spec) }
             try environment.start(machine)
-            let worker = try #require(try environment.status(of: machine.spec)?.workerProcessIdentifier)
+            // The worker's process identifier is known once it checks in.
+            var checkedIn: Int32?
+            _ = try await environment.eventually {
+                checkedIn = try environment.status(of: machine.spec)?.workerProcessIdentifier
+                return checkedIn != nil
+            }
+            let worker = try #require(checkedIn)
             let daemon = try environment.daemonProcessIdentifier()
 
             try environment.killDaemon()
@@ -83,9 +89,9 @@ extension IntegrationTests {
             #expect(Set(addresses.map(subnet)).count == 1, "The machines are on different networks: \(addresses)")
         }
 
-        /// Canary: a vmnet network ends with the process that created it, so machines on a shared network lose it
-        /// while `osmatesd` is gone (ADR-0008, point 2). The daemon is unregistered to keep it gone, then registered
-        /// again, after which the machine reconnects.
+        // Canary: a vmnet network ends with the process that created it, so machines on a shared network lose it
+        // while `osmatesd` is gone (ADR-0008, point 2). The daemon is unregistered to keep it gone, then registered
+        // again, after which the machine reconnects.
         @Test func aSharedNetworkEndsWithTheDaemon() async throws {
             let environment = try #require(environment)
             let machine = try sharedNetworkMachine(named: "s3b-outage", on: "integration-outage", in: environment)

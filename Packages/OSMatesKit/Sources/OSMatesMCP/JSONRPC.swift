@@ -1,10 +1,10 @@
 import Foundation
 
-/// A JSON-RPC 2.0 message as MCP uses it: one object per message, never a batch.
+// A JSON-RPC 2.0 message as MCP uses it: one object per message, never a batch.
 struct JSONRPCMessage: Sendable {
-    /// Present on requests and responses; absent on notifications.
+    // Present on requests and responses; absent on notifications.
     var id: JSONValue?
-    /// Present on requests and notifications.
+    // Present on requests and notifications.
     var method: String?
     var params: JSONValue?
 
@@ -39,14 +39,16 @@ struct JSONRPCMessage: Sendable {
     }
 }
 
-/// A JSON-RPC error response, with the codes JSON-RPC and MCP define.
+// A JSON-RPC error response, with the codes JSON-RPC and MCP define.
 struct JSONRPCError: Error, Sendable {
     static let parseError = -32700
     static let invalidRequest = -32600
     static let methodNotFound = -32601
     static let invalidParams = -32602
     static let internalError = -32603
-    /// MCP 2026-07-28: the request's protocol version is not supported.
+    // MCP 2026-07-28: the request needs a capability the client did not declare, such as the tasks extension.
+    static let missingCapability = -32021
+    // MCP 2026-07-28: the request's protocol version is not supported.
     static let unsupportedProtocolVersion = -32022
 
     var code: Int

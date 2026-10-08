@@ -1,16 +1,16 @@
 import OSMatesDomain
 
-/// The conversation between a worker and the supervisor that launched it.
-///
-/// `VirtualMachineSupervisor` implements it inside `osmatesd`; workers use an XPC adapter.
+// The conversation between a worker and the supervisor that launched it.
+//
+// `VirtualMachineSupervisor` implements it inside `osmatesd`; workers use an XPC adapter.
 public protocol WorkerCoordinator: Sendable {
-    /// Called once by a newly launched worker, which hands over `control` for the supervisor to reach the
-    /// machine. Returns the machine to run and, for a machine on a shared network, the lease on that network.
+    // Called once by a newly launched worker, which hands over `control` for the supervisor to reach the
+    // machine. Returns the machine to run and, for a machine on a shared network, the lease on that network.
     func checkIn(_ id: VirtualMachineID, worker: Int32, control: any MachineControl) async throws -> MachineAssignment
-    /// Called by a worker whose connection to the supervisor was interrupted, for example because `osmatesd`
-    /// restarted. A supervisor that no longer knows the machine adopts it. Returns the machine's assignment; its
-    /// `sharedNetwork` differs from `assignment.sharedNetwork` when the supervisor had to create the network
-    /// again, and the worker then moves the machine to the new network.
+    // Called by a worker whose connection to the supervisor was interrupted, for example because `osmatesd`
+    // restarted. A supervisor that no longer knows the machine adopts it. Returns the machine's assignment; its
+    // `sharedNetwork` differs from `assignment.sharedNetwork` when the supervisor had to create the network
+    // again, and the worker then moves the machine to the new network.
     func rejoin(
         _ assignment: MachineAssignment,
         state: VirtualMachineState,
@@ -18,12 +18,13 @@ public protocol WorkerCoordinator: Sendable {
         control: any MachineControl
     ) async throws -> MachineAssignment
     func report(_ state: VirtualMachineState, detail: String?, for id: VirtualMachineID) async throws
+    // What the worker saw of the guest: its agent coming and going, the login screen, prompts.
+    func record(_ event: VirtualMachineEvent.Kind, for id: VirtualMachineID) async throws
 }
 
-/// What a worker is asked to run.
 public struct MachineAssignment: Codable, Hashable, Sendable {
     public var spec: VirtualMachineSpec
-    /// Set when the machine joins a network that the supervisor owns (`NetworkOwnership.daemon`).
+    // Set when the machine joins a network that the supervisor owns (`NetworkOwnership.daemon`).
     public var sharedNetwork: NetworkLease?
 
     public init(spec: VirtualMachineSpec, sharedNetwork: NetworkLease? = nil) {

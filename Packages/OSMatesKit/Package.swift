@@ -14,11 +14,13 @@ let package = Package(
         .library(name: "OSMatesVirtualization", targets: ["OSMatesVirtualization"]),
         .library(name: "OSMatesPlatform", targets: ["OSMatesPlatform"]),
         .library(name: "OSMatesMCP", targets: ["OSMatesMCP"]),
+        .library(name: "OSMatesClients", targets: ["OSMatesClients"]),
         .library(name: "OSMatesStorage", targets: ["OSMatesStorage"]),
         .library(name: "OSMatesImages", targets: ["OSMatesImages"]),
         .library(name: "OSMatesGuestAgent", targets: ["OSMatesGuestAgent"]),
         .library(name: "OSMatesHypervisor", targets: ["OSMatesHypervisor"]),
         .library(name: "OSMatesTPM", targets: ["OSMatesTPM"]),
+        .library(name: "OSMatesVision", targets: ["OSMatesVision"]),
     ],
     targets: [
         .target(name: "OSMatesDomain"),
@@ -29,11 +31,13 @@ let package = Package(
         .target(name: "OSMatesVirtualization", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesPlatform", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesMCP", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
+        .target(name: "OSMatesClients"),
         .target(name: "OSMatesStorage", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesImages", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesGuestAgent", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesHypervisor", dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesTPM"]),
         .target(name: "OSMatesTPM", dependencies: ["CLibTPMS"]),
+        .target(name: "OSMatesVision", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         // libtpms and OpenSSL's libcrypto, which scripts/build-libtpms.sh builds (ADR-0022).
         .binaryTarget(name: "CLibTPMS", path: "Frameworks/CLibTPMS.xcframework"),
         .target(name: "OSMatesTesting", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
@@ -43,12 +47,14 @@ let package = Package(
         .testTarget(name: "OSMatesXPCTests", dependencies: ["OSMatesXPC", "OSMatesContracts"]),
         .testTarget(
             name: "OSMatesMCPTests", dependencies: ["OSMatesMCP", "OSMatesApplication", "OSMatesTesting"]),
+        .testTarget(name: "OSMatesClientsTests", dependencies: ["OSMatesClients"]),
         .testTarget(name: "OSMatesStorageTests", dependencies: ["OSMatesStorage", "OSMatesDomain"]),
         .testTarget(
             name: "OSMatesImagesTests", dependencies: ["OSMatesImages", "OSMatesDomain"],
             resources: [.copy("Fixtures")]),
         .testTarget(name: "OSMatesHypervisorTests", dependencies: ["OSMatesHypervisor"]),
         .testTarget(name: "OSMatesTPMTests", dependencies: ["OSMatesTPM"]),
+        .testTarget(name: "OSMatesVisionTests", dependencies: ["OSMatesVision", "OSMatesDomain"]),
         .testTarget(
             name: "OSMatesGuestAgentTests", dependencies: ["OSMatesGuestAgent", "OSMatesApplication", "OSMatesDomain"]),
         // Skipped unless OSMATES_APP points at a signed build; `make integration` sets it.

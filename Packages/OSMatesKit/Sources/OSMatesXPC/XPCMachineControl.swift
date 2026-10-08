@@ -9,52 +9,46 @@ struct XPCMachineControl: MachineControl {
     let session: XPCSession
 
     func screenshot() async throws -> Screenshot {
-        guard case .screenshot(let screenshot) = try await send(.screenshot) else {
-            throw ServiceError.controlFailed("The worker sent an unexpected reply to a screenshot request.")
+        try await send(.screenshot) { if case .screenshot(let image) = $0 { image } else { nil } }
+    }
+
+    func displayState() async throws -> DisplayState {
+        try await send(.displayState) { if case .displayState(let state) = $0 { state } else { nil } }
+    }
+
+    func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait {
+        try await send(.waitForDisplay(condition, timeout: timeout)) {
+            if case .displayWait(let wait) = $0 { wait } else { nil }
         }
-        return screenshot
     }
 
     func perform(_ actions: [InputAction]) async throws {
-        guard case .done = try await send(.perform(actions)) else {
-            throw ServiceError.controlFailed("The worker sent an unexpected reply to an input request.")
+        try await send(.perform(actions)) { if case .done = $0 { () } else { nil } }
+    }
+
+    func snapshot(into directory: URL, includingMemory: Bool) async throws -> Bool {
+        try await send(.snapshot(into: directory, includingMemory: includingMemory)) {
+            if case .snapshot(let isWhole) = $0 { isWhole } else { nil }
         }
     }
 
-    func snapshot(into directory: URL, includingMemory: Bool) async throws {
-        guard case .done = try await send(.snapshot(into: directory, includingMemory: includingMemory)) else {
-            throw ServiceError.controlFailed("The worker sent an unexpected reply to a snapshot request.")
+    func guest(_ request: GuestRequest) async throws -> GuestReply {
+        try await send(.guest(request)) { if case .guest(let reply) = $0 { reply } else { nil } }
+    }
+
+    func agentStatus() async -> GuestAgentStatus {
+        do {
+            return try await send(.agentStatus) { if case .agentStatus(let status) = $0 { status } else { nil } }
+        } catch {
+            return GuestAgentStatus(problem: String(describing: error))
         }
     }
 
-    func run(_ command: GuestCommand) async throws -> GuestCommandResult {
-        guard case .commandResult(let result) = try await send(.run(command)) else {
-            throw ServiceError.controlFailed("The worker sent an unexpected reply to a command.")
-        }
-        return result
+    func workerLog() async throws -> String {
+        try await send(.workerLog) { if case .log(let text) = $0 { text } else { nil } }
     }
 
-    func readFile(_ path: String, offset: UInt64, length: Int) async throws -> GuestFileChunk {
-        guard case .fileChunk(let chunk) = try await send(.readFile(path: path, offset: offset, length: length)) else {
-            throw ServiceError.controlFailed("The worker sent an unexpected reply to a file read.")
-        }
-        return chunk
-    }
-
-    func writeFile(_ chunk: GuestFileWrite) async throws {
-        guard case .done = try await send(.writeFile(chunk)) else {
-            throw ServiceError.controlFailed("The worker sent an unexpected reply to a file write.")
-        }
-    }
-
-    func guestInfo() async throws -> GuestInfo {
-        guard case .guestInfo(let info) = try await send(.guestInfo) else {
-            throw ServiceError.controlFailed("The worker sent an unexpected reply to a guest information request.")
-        }
-        return info
-    }
-
-    private func send(_ request: WorkerRequest) async throws -> WorkerReply {
+    private func send<Value>(_ request: WorkerRequest, _ extract: (WorkerReply) -> Value?) async throws -> Value {
         let reply: WorkerReply
         do {
             reply = try await session.request(request, replyType: WorkerReply.self).reply
@@ -67,7 +61,10 @@ struct XPCMachineControl: MachineControl {
         case .rejected(let reason):
             throw ServiceError.controlFailed(reason)
         default:
-            return reply
+            guard let value = extract(reply) else {
+                throw ServiceError.controlFailed("The worker sent an unexpected reply to \(request).")
+            }
+            return value
         }
     }
 }

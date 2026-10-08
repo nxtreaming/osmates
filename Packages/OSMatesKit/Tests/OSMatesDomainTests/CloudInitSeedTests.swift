@@ -65,6 +65,7 @@ import Testing
                     match:
                       macaddress: "02:05:a7:de:00:01"
                     dhcp4: true
+                    dhcp-identifier: "mac"
                     nameservers:
                       addresses: ["192.168.50.1"]
 

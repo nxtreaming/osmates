@@ -7,9 +7,13 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
     public var includesMemory: Bool
     // Restoring memory saved on another macOS build can fail; the disk can always be reverted.
     public var hostBuild: String?
+    // Taken of a running machine, without its memory, whose guest agent did not write the guest's cached data to its
+    // disks first: it holds what was on the disks, as after a power cut.
+    public var isCrashConsistent: Bool
 
     public init(
-        id: UUID = UUID(), name: String, createdAt: Date = .now, includesMemory: Bool, hostBuild: String? = nil
+        id: UUID = UUID(), name: String, createdAt: Date = .now, includesMemory: Bool, hostBuild: String? = nil,
+        isCrashConsistent: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -17,6 +21,20 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
         self.createdAt = Date(timeIntervalSince1970: createdAt.timeIntervalSince1970.rounded(.down))
         self.includesMemory = includesMemory
         self.hostBuild = hostBuild
+        self.isCrashConsistent = isCrashConsistent
+    }
+
+    // What it holds, in a few words.
+    public var contents: String {
+        includesMemory ? "memory and disk" : isCrashConsistent ? "disk, as after a power cut" : "disk"
+    }
+
+    // What to know before relying on it, if anything.
+    public var caveat: String? {
+        isCrashConsistent
+            ? "The guest agent did not write the guest's cached data out first, so it holds only what was on the "
+                + "disks, as after a power cut."
+            : nil
     }
 
     public func validate() throws {

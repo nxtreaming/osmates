@@ -44,27 +44,34 @@ public final class XPCWorkerCoordinator: WorkerCoordinator {
         networkObjects.withLock { $0[lease.id] }
     }
 
+    public func record(_ event: VirtualMachineEvent.Kind, for id: VirtualMachineID) async throws {
+        guard case .done = try await connection.send(.record(event, machine: id)).reply else {
+            throw XPCTransportError.unexpectedReply("record")
+        }
+    }
+
     private static func serving(_ control: any MachineControl) -> DaemonConnection.RequestHandler {
         { request in
             do {
                 switch request {
                 case .screenshot:
                     return .screenshot(try await control.screenshot())
+                case .displayState:
+                    return .displayState(try await control.displayState())
+                case .waitForDisplay(let condition, let timeout):
+                    return .displayWait(try await control.waitForDisplay(condition, timeout: timeout))
                 case .perform(let actions):
                     try await control.perform(actions)
                     return .done
                 case .snapshot(let directory, let includingMemory):
-                    try await control.snapshot(into: directory, includingMemory: includingMemory)
-                    return .done
-                case .run(let command):
-                    return .commandResult(try await control.run(command))
-                case .readFile(let path, let offset, let length):
-                    return .fileChunk(try await control.readFile(path, offset: offset, length: length))
-                case .writeFile(let chunk):
-                    try await control.writeFile(chunk)
-                    return .done
-                case .guestInfo:
-                    return .guestInfo(try await control.guestInfo())
+                    return .snapshot(
+                        isWhole: try await control.snapshot(into: directory, includingMemory: includingMemory))
+                case .guest(let request):
+                    return .guest(try await control.guest(request))
+                case .agentStatus:
+                    return .agentStatus(await control.agentStatus())
+                case .workerLog:
+                    return .log(try await control.workerLog())
                 }
             } catch let error as ServiceError {
                 return .failure(error)

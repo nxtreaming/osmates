@@ -12,12 +12,37 @@ import Testing
         ("esc", Keystroke(.escape)),
         ("page-down", Keystroke(.pageDown)),
         ("f12", Keystroke(.f12)),
+        ("f13", Keystroke(.f13)),
     ])
     func parsesKeyCombinations(text: String, expected: Keystroke) {
         #expect(Keystroke(text) == expected)
     }
 
-    @Test(arguments: ["", "shift+", "hyper+a", "shift+shift", "a+b", "f13"])
+    // The spellings of xdotool and the computer-use tools of Anthropic, OpenAI and Google.
+    @Test(arguments: [
+        ("Return", Keystroke(.return)), ("ENTER", Keystroke(.return)), ("BackSpace", Keystroke(.delete)),
+        ("Page_Up", Keystroke(.pageUp)), ("PAGEDOWN", Keystroke(.pageDown)), ("ARROWLEFT", Keystroke(.left)),
+        ("CTRL+ENTER", Keystroke(.return, modifiers: [.control])), ("super+l", Keystroke(.l, modifiers: [.command])),
+        ("META+c", Keystroke(.c, modifiers: [.command])), ("alt+Tab", Keystroke(.tab, modifiers: [.option])),
+        ("ctrl+shift+Escape", Keystroke(.escape, modifiers: [.control, .shift])), ("KP_Enter", Keystroke(.keypadEnter)),
+        ("Super_L", Keystroke(.command)), ("Control_R", Keystroke(.rightControl)), ("win", Keystroke(.command)),
+        ("Print", Keystroke(.printScreen)), ("Insert", Keystroke(.insert)),
+        ("control+c", Keystroke(.c, modifiers: [.control])),
+    ])
+    func acceptsTheSpellingsOfComputerUseTools(text: String, expected: Keystroke) {
+        #expect(Keystroke(text) == expected)
+    }
+
+    @Test func takesKeysPressedTogether() {
+        #expect(Keystroke(keys: ["CTRL", "C"]) == Keystroke(.c, modifiers: [.control]))
+        #expect(Keystroke(keys: ["c", "shift", "cmd"]) == Keystroke(.c, modifiers: [.shift, .command]))
+        #expect(Keystroke(keys: ["shift"]) == Keystroke(.shift))
+        #expect(Keystroke(keys: ["a", "b"]) == nil)
+        #expect(Keystroke(keys: ["ctrl", "ctrl"]) == nil)
+        #expect(Keystroke(keys: []) == nil)
+    }
+
+    @Test(arguments: ["", "shift+", "hyper+a", "shift+shift", "a+b", "f25"])
     func rejectsUnknownCombinations(text: String) {
         #expect(Keystroke(text) == nil)
     }
@@ -42,10 +67,12 @@ import Testing
         let printable = (32...126).map { String(UnicodeScalar(UInt8($0))) }.joined()
 
         #expect(try USKeyboardLayout.keystrokes(typing: printable).count == printable.count)
+        #expect(USKeyboardLayout.canType(printable))
     }
 
     @Test func rejectsCharactersWithoutAKey() {
         #expect(throws: InputError.unsupportedCharacter("é")) { try USKeyboardLayout.keystrokes(typing: "café") }
+        #expect(!USKeyboardLayout.canType("café"))
     }
 }
 
@@ -53,8 +80,13 @@ import Testing
     let display = DisplaySpec(width: 1024, height: 768)
 
     @Test func acceptsPointsOnTheDisplay() throws {
-        try InputAction.click(at: DisplayPoint(x: 1023, y: 767), button: .right, count: 2).validate(on: display)
-        try InputAction.drag(from: DisplayPoint(x: 0, y: 0), to: DisplayPoint(x: 10, y: 10), button: .left)
+        try InputAction.click(at: DisplayPoint(x: 1023, y: 767), button: .right, count: 2, modifiers: [.shift])
+            .validate(on: display)
+        try InputAction.drag(
+            path: [DisplayPoint(x: 0, y: 0), DisplayPoint(x: 10, y: 10), DisplayPoint(x: 5, y: 700)], button: .left,
+            modifiers: []
+        ).validate(on: display)
+        try InputAction.scroll(at: DisplayPoint(x: 5, y: 5), deltaX: 0.5, deltaY: -2.25, modifiers: [.control])
             .validate(on: display)
     }
 
@@ -63,16 +95,30 @@ import Testing
         #expect(throws: InputError.pointOutsideDisplay(point, width: 1024, height: 768)) {
             try InputAction.move(to: point).validate(on: display)
         }
-    }
-
-    @Test func rejectsUnsupportedClickCounts() {
-        #expect(throws: InputError.unsupportedClickCount(4)) {
-            try InputAction.click(at: DisplayPoint(x: 1, y: 1), button: .left, count: 4).validate(on: display)
+        #expect(throws: InputError.self) {
+            try InputAction.drag(path: [DisplayPoint(x: 0, y: 0), point], button: .left, modifiers: [])
+                .validate(on: display)
         }
     }
 
-    @Test func rejectsTextThatCannotBeTyped() {
+    @Test func rejectsUnsupportedClickCountsShortDragsAndHugeScrolls() {
+        #expect(throws: InputError.unsupportedClickCount(4)) {
+            try InputAction.click(at: DisplayPoint(x: 1, y: 1), button: .left, count: 4, modifiers: [])
+                .validate(on: display)
+        }
+        #expect(throws: InputError.shortDragPath) {
+            try InputAction.drag(path: [DisplayPoint(x: 1, y: 1)], button: .left, modifiers: []).validate(on: display)
+        }
+        #expect(throws: InputError.invalidScroll) {
+            try InputAction.scroll(at: DisplayPoint(x: 1, y: 1), deltaX: 0, deltaY: .infinity, modifiers: [])
+                .validate(on: display)
+        }
+    }
+
+    @Test func rejectsTextThatCannotBeTypedButPastesIt() throws {
         #expect(throws: InputError.self) { try InputAction.type("naïve").validate(on: display) }
+        try InputAction.paste("naïve").validate(on: display)
+        #expect(throws: InputError.unpastableText) { try InputAction.paste("").validate(on: display) }
     }
 }
 

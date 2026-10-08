@@ -20,7 +20,9 @@ public protocol RunningMachine: Sendable {
     // The guest sees its link drop and come back, and renews its address.
     func reconnectNetwork(to sharedNetwork: NetworkLease?) async throws
     func screenshot() async throws -> Screenshot
-    // Actions arrive already validated against the display.
+    func displayState() async throws -> DisplayState
+    func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait
+    // Actions arrive already validated against the display; pasting is the runner's.
     func perform(_ actions: [InputAction]) async throws
     // Pauses, saves memory if asked, flushes and clones the disks, then resumes (ADR-0013).
     func snapshot(into directory: URL, includingMemory: Bool) async throws

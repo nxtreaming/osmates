@@ -356,19 +356,37 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
 
     public func screenshot() async throws -> Screenshot {
         guard let display else { throw HypervisorError.unsupported("screenshots of a machine without a display") }
+        let frame = display.frame
         guard let image = display.png() else {
             throw HypervisorError.unsupported("screenshots before the firmware draws")
         }
-        return Screenshot(png: image.data, width: image.width, height: image.height)
+        return Screenshot(png: image.data, width: image.width, height: image.height, frame: frame)
     }
 
-    // Points are in the display's current mode, which the firmware or the guest chose.
+    public func displayState() async throws -> DisplayState {
+        guard let display else { throw HypervisorError.unsupported("a machine without a display") }
+        let size = currentSize
+        return DisplayState(frame: display.frame, width: size.width, height: size.height, pointer: input.pointer)
+    }
+
+    public func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait {
+        guard let display else { throw HypervisorError.unsupported("a machine without a display") }
+        let (frame, isSatisfied) = try await display.wait(for: condition, timeout: timeout)
+        let size = currentSize
+        return DisplayWait(
+            state: DisplayState(frame: frame, width: size.width, height: size.height, pointer: input.pointer),
+            isSatisfied: isSatisfied)
+    }
+
+    // The display's current mode, which the firmware or the guest chose.
+    private var currentSize: (width: Int, height: Int) {
+        display?.size ?? (spec.display?.width ?? 0, spec.display?.height ?? 0)
+    }
+
     public func perform(_ actions: [InputAction]) async throws {
-        let size = display?.size
-        let width = size?.width ?? spec.display?.width ?? 0
-        let height = size?.height ?? spec.display?.height ?? 0
+        let size = currentSize
         for action in actions {
-            try input.perform(action, width: width, height: height)
+            try await input.perform(action, width: size.width, height: size.height)
         }
     }
 

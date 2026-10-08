@@ -13,7 +13,6 @@ public struct GuestCommand: Codable, Hashable, Sendable {
     public static let defaultTimeout = Duration.seconds(60)
     public static let maximumTimeout = Duration.seconds(60 * 60)
     public static let defaultOutputLimit = 64 * 1024
-    // Both streams at this limit still fit in one 1 MiB agent message.
     public static let maximumOutputLimit = 256 * 1024
     public static let maximumInput = 512 * 1024
 
@@ -35,17 +34,14 @@ public struct GuestCommand: Codable, Hashable, Sendable {
         self.outputLimit = outputLimit
     }
 
+    public var process: GuestProcessRequest {
+        GuestProcessRequest(
+            arguments, environment: environment, workingDirectory: workingDirectory, user: user,
+            takesInput: standardInput != nil, timeout: timeout)
+    }
+
     public func validate() throws {
-        guard let program = arguments.first, !program.isEmpty else { throw GuestRequestError.noProgram }
-        for text in arguments + [workingDirectory, user].compactMap(\.self) where text.contains("\0") {
-            throw GuestRequestError.nulCharacter(text)
-        }
-        for (name, value) in environment {
-            guard !name.isEmpty, !name.contains("="), !name.contains("\0"), !value.contains("\0") else {
-                throw GuestRequestError.invalidVariable(name)
-            }
-        }
-        guard timeout > .zero, timeout <= Self.maximumTimeout else { throw GuestRequestError.invalidTimeout(timeout) }
+        try process.validate()
         guard (0...Self.maximumOutputLimit).contains(outputLimit) else {
             throw GuestRequestError.invalidOutputLimit(outputLimit)
         }
@@ -85,6 +81,8 @@ public struct GuestCommandResult: Codable, Hashable, Sendable {
 
 public enum GuestFile {
     public static let maximumChunk = 512 * 1024
+    // Chunks in flight at once, which hides each request's round trip through the daemon and the worker.
+    public static let transferDepth = 4
 
     // The agent's working directory is not the user's, so paths must be absolute: POSIX ones, or Windows ones on a
     // drive or a share. The agent refuses one its own system does not take as absolute.
@@ -94,7 +92,7 @@ public enum GuestFile {
     }
 
     // C:\ or C:/, or \\server\share.
-    static func isWindowsPath(_ path: String) -> Bool {
+    public static func isWindowsPath(_ path: String) -> Bool {
         let characters = Array(path.prefix(3))
         if characters.count == 3, characters[0].isASCII, characters[0].isLetter, characters[1] == ":" {
             return characters[2] == "\\" || characters[2] == "/"
@@ -109,6 +107,25 @@ public enum GuestFile {
 
     public static func lastComponent(of path: String) -> String {
         String(path.split(whereSeparator: separators(of: path).contains).last ?? "")
+    }
+
+    // The folder that holds the path's last component.
+    public static func parent(of path: String) -> String {
+        let separators = separators(of: path)
+        var trimmed = Substring(path)
+        while trimmed.count > 1, let last = trimmed.last, separators.contains(last) {
+            trimmed = trimmed.dropLast()
+        }
+        guard let index = trimmed.lastIndex(where: separators.contains) else { return path }
+        let parent = trimmed[...index]
+        // The root keeps its separator: / or C:\.
+        let isRoot = parent.count == 1 || parent.hasSuffix(":\\") || parent.hasSuffix(":/")
+        return String(isRoot ? parent : parent.dropLast())
+    }
+
+    public static func appending(_ name: String, to folder: String) -> String {
+        guard let last = folder.last, !separators(of: folder).contains(last) else { return folder + name }
+        return folder + (isWindowsPath(folder) ? "\\" : "/") + name
     }
 
     public static func isFolder(_ path: String) -> Bool {
@@ -170,6 +187,8 @@ public enum GuestRequestError: Error, Equatable, Sendable {
     case chunkTooLarge(Int)
     case invalidReadLength(Int)
     case invalidMode(UInt16)
+    case invalidProcess(String)
+    case invalidWait(Duration)
 }
 
 extension GuestRequestError: CustomStringConvertible {
@@ -195,6 +214,10 @@ extension GuestRequestError: CustomStringConvertible {
             "A read must ask for 1 to \(GuestFile.maximumChunk) bytes, not \(length)."
         case .invalidMode(let mode):
             "\(String(mode, radix: 8)) is not a valid file mode."
+        case .invalidProcess(let process):
+            "\"\(process)\" is not a guest process."
+        case .invalidWait(let wait):
+            "A wait must be between zero and \(GuestProcessLimits.maximumWait), not \(wait)."
         }
     }
 }

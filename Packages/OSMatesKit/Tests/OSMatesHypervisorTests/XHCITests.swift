@@ -263,7 +263,7 @@ import Testing
         #expect(register(0x440) & (1 << 17 | 1 << 21) == 0)
     }
 
-    @Test func enumeratesTheKeyboardAndDeliversItsReports() throws {
+    @Test func enumeratesTheKeyboardAndDeliversItsReports() async throws {
         start()
         let slot = try addressKeyboard()
         #expect(memory.load(UInt32.self, at: Self.output + 12).map { $0 >> 27 } == 2, "addressed")
@@ -285,7 +285,7 @@ import Testing
         set(0x2000 + 4, 3)
         #expect(nextEvent() == nil, "nothing to report yet")
 
-        try input.perform(.press(Keystroke(.a, modifiers: [.shift])), width: 800, height: 600)
+        try await input.perform(.press(Keystroke(.a, modifiers: [.shift])), width: 800, height: 600)
         let report = try #require(nextEvent())
         #expect(report.status == 1 << 24)
         #expect(report.parameter == Self.interrupt)
@@ -298,7 +298,7 @@ import Testing
     }
 
     // Windows cancels a transfer by stopping its endpoint, and waits two seconds for the TD's Stopped event.
-    @Test func reportsATDLeftOnTheRingWhenItsEndpointStops() throws {
+    @Test func reportsATDLeftOnTheRingWhenItsEndpointStops() async throws {
         start()
         let slot = try addressKeyboard()
         try configureKeyboard(slot)
@@ -334,7 +334,7 @@ import Testing
 
         // Rung again, the endpoint goes on with the TD.
         set(0x2000 + UInt64(slot) * 4, 3)
-        try input.perform(.press(Keystroke(.a)), width: 800, height: 600)
+        try await input.perform(.keyDown(.a), width: 800, height: 600)
         #expect(nextEvent()?.status == 1 << 24)
     }
 
@@ -473,12 +473,12 @@ import Testing
         #expect(register(0x58) & 1 << 3 == 0)
     }
 
-    @Test func turnsActionsIntoReports() throws {
+    @Test func turnsActionsIntoReports() async throws {
         #expect(
             USBInput.tabletReport(DisplayPoint(x: 399, y: 0), width: 800, height: 600, buttons: 1)
                 == Data([1, 0xEB, 0x3F, 0x1B, 0x00, 0, 0]))
-        #expect(throws: InputError.self) {
-            try input.perform(.move(to: DisplayPoint(x: 800, y: 0)), width: 800, height: 600)
+        await #expect(throws: InputError.self) {
+            try await input.perform(.move(to: DisplayPoint(x: 800, y: 0)), width: 800, height: 600)
         }
     }
 }

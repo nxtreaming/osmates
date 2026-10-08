@@ -7,37 +7,102 @@ public actor VirtualMachineSupervisor {
         var status: VirtualMachineStatus
         var sharedNetwork: NetworkLease?
         var control: (any MachineControl)?
+        // Its owner exited before its worker checked in.
+        var isOrphaned = false
+    }
+
+    public struct Timing: Sendable {
+        // How long the firmware has to start installation media, and how far apart the keys for it are pressed.
+        public var mediaBootTimeout: Duration
+        public var mediaKeyInterval: Duration
+        // How long the login screen gets to take a key before the password, and the guest to sign in after it.
+        public var signInSettle: Duration
+        public var signInVerification: Duration
+        // How long a restarted daemon waits for workers to rejoin before it deletes ephemeral machines without one.
+        public var rejoinGrace: Duration
+
+        public init(
+            mediaBootTimeout: Duration = .seconds(60), mediaKeyInterval: Duration = .seconds(1),
+            signInSettle: Duration = .seconds(1), signInVerification: Duration = .seconds(20),
+            rejoinGrace: Duration = .seconds(60)
+        ) {
+            self.mediaBootTimeout = mediaBootTimeout
+            self.mediaKeyInterval = mediaKeyInterval
+            self.signInSettle = signInSettle
+            self.signInVerification = signInVerification
+            self.rejoinGrace = rejoinGrace
+        }
     }
 
     private let networks: any NetworkProvider
     private let launcher: any WorkerLauncher
     private let library: MachineLibrary
+    private let processes: any ProcessMonitor
     private let identity: (processIdentifier: Int32, version: String, startedAt: Date)
-    // How long the firmware has to start installation media, and how far apart the keys for it are pressed.
-    private let mediaBoot: (timeout: Duration, keyInterval: Duration)
+    private let timing: Timing
     private var records: [VirtualMachineID: Record] = [:]
+    private var events: [VirtualMachineEvent] = []
+    private var lastSequence: UInt64 = 0
+
+    static let retainedEvents = 2000
 
     public init(
         networks: any NetworkProvider,
         launcher: any WorkerLauncher,
         library: MachineLibrary,
+        processes: any ProcessMonitor,
         processIdentifier: Int32,
         version: String,
         startedAt: Date = .now,
-        mediaBoot: (timeout: Duration, keyInterval: Duration) = (.seconds(60), .seconds(1))
+        timing: Timing = Timing()
     ) {
         self.networks = networks
         self.launcher = launcher
         self.library = library
-        self.mediaBoot = mediaBoot
+        self.processes = processes
+        self.timing = timing
         identity = (processIdentifier, version, startedAt)
+    }
+
+    // Picks up what a previous daemon left: owners to watch, and ephemeral machines whose worker did not rejoin.
+    public func resume() async {
+        guard let machines = try? await library.machines() else { return }
+        for machine in machines {
+            if let owner = machine.owner {
+                watch(owner, of: machine.id)
+            }
+        }
+        let ephemeral = machines.filter(\.isEphemeral).map(\.id)
+        guard !ephemeral.isEmpty else { return }
+        Task {
+            try? await Task.sleep(for: timing.rejoinGrace)
+            for id in ephemeral {
+                await removeIfEphemeral(id)
+            }
+        }
     }
 
     private func update(_ id: VirtualMachineID, _ change: (inout VirtualMachineStatus) -> Void) {
         guard var record = records[id] else { return }
+        let before = record.status
         change(&record.status)
         record.status.updatedAt = .now
         records[id] = record
+        let after = record.status
+        if after.state != before.state || after.detail != before.detail {
+            append(.state(after.state, detail: after.detail), for: id, name: after.name)
+        }
+        if after.state.isFinal, !before.state.isFinal {
+            Task { await removeIfEphemeral(id) }
+        }
+    }
+
+    private func append(_ kind: VirtualMachineEvent.Kind, for id: VirtualMachineID, name: String) {
+        lastSequence += 1
+        events.append(VirtualMachineEvent(sequence: lastSequence, machine: id, name: name, kind: kind))
+        if events.count > Self.retainedEvents {
+            events.removeFirst(events.count - Self.retainedEvents)
+        }
     }
 
     private func runningMachine(_ id: VirtualMachineID) throws -> any MachineControl {
@@ -61,8 +126,8 @@ public actor VirtualMachineSupervisor {
 
     static let startTimeout = Duration.seconds(30)
 
-    private func controllableMachine(_ id: VirtualMachineID) throws -> (DisplaySpec, any MachineControl) {
-        let control = try runningMachine(id)
+    private func controllableMachine(_ id: VirtualMachineID) async throws -> (DisplaySpec, any MachineControl) {
+        let control = try await startedMachine(id)
         guard let display = records[id]?.spec.display else { throw ServiceError.displayUnavailable(id) }
         return (display, control)
     }
@@ -75,6 +140,38 @@ public actor VirtualMachineSupervisor {
                 status.detail = "The worker exited without reporting a final state."
             }
         }
+    }
+
+    private func isActive(_ id: VirtualMachineID) -> Bool {
+        reapExitedWorkers()
+        return records[id].map { !$0.status.state.isFinal } ?? false
+    }
+
+    // MARK: - Owners and ephemeral machines (ADR-0033)
+
+    private func watch(_ owner: MachineOwner, of id: VirtualMachineID) {
+        processes.watch(owner) { [weak self] in
+            Task { await self?.ownerExited(id) }
+        }
+    }
+
+    private func ownerExited(_ id: VirtualMachineID) async {
+        guard isActive(id) else { return await removeIfEphemeral(id) }
+        guard let worker = records[id]?.status.workerProcessIdentifier else {
+            // A machine still starting has no worker to stop yet; it is stopped when its worker checks in.
+            records[id]?.isOrphaned = true
+            return
+        }
+        update(id) { $0.state = .stopping }
+        await launcher.terminate(worker)
+    }
+
+    private func removeIfEphemeral(_ id: VirtualMachineID) async {
+        guard !isActive(id), let machine = try? await library.machines().first(where: { $0.id == id }),
+            machine.isEphemeral
+        else { return }
+        try? await library.delete(machine)
+        records[id] = nil
     }
 }
 
@@ -94,12 +191,12 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         } catch {
             throw ServiceError.invalidSpecification(String(describing: error))
         }
-        reapExitedWorkers()
-        if let existing = records[spec.id], !existing.status.state.isFinal {
+        if isActive(spec.id) {
             throw ServiceError.alreadyRunning(spec.id)
         }
         let status = VirtualMachineStatus(id: spec.id, name: spec.name, state: .starting, display: spec.display)
         records[spec.id] = Record(spec: spec, status: status)
+        append(.state(.starting, detail: nil), for: spec.id, name: spec.name)
         do {
             try await launcher.launch(spec.id)
         } catch {
@@ -130,13 +227,55 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return statuses.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    public func screenshot(of id: VirtualMachineID) async throws -> Screenshot {
-        let (_, control) = try controllableMachine(id)
-        return try await control.screenshot()
+    public func info(of name: String) async throws -> MachineInfo {
+        reapExitedWorkers()
+        let configuration = try await library.machines().first {
+            $0.name == name || $0.id.description.caseInsensitiveCompare(name) == .orderedSame
+        }
+        let record =
+            configuration.flatMap { records[$0.id] }
+            ?? records.values.first {
+                !$0.status.state.isFinal
+                    && ($0.status.name == name || $0.status.id.description.caseInsensitiveCompare(name) == .orderedSame)
+            }
+        let stopped = configuration.map {
+            VirtualMachineStatus(id: $0.id, name: $0.name, state: .stopped, display: $0.display)
+        }
+        guard let status = record?.status ?? stopped else { throw ServiceError.noSuchMachine(name) }
+        var info = MachineInfo(status: status, configuration: configuration)
+        if let configuration {
+            info.snapshots = try await library.snapshots(of: configuration)
+        }
+        if let record, record.status.state == .running, let control = record.control {
+            if record.spec.display != nil {
+                info.display = try? await control.displayState()
+            }
+            info.agent = await control.agentStatus()
+        }
+        return info
     }
 
+    public func screenshot(of id: VirtualMachineID) async throws -> Screenshot {
+        try await controllableMachine(id).1.screenshot()
+    }
+
+    public func displayState(of id: VirtualMachineID) async throws -> DisplayState {
+        try await controllableMachine(id).1.displayState()
+    }
+
+    public func waitForDisplay(of id: VirtualMachineID, until condition: DisplayCondition, timeout: Duration)
+        async throws -> DisplayWait
+    {
+        guard timeout >= .zero, timeout <= Self.maximumDisplayWait else {
+            throw ServiceError.invalidInput("A wait for the display lasts at most \(Self.maximumDisplayWait).")
+        }
+        return try await controllableMachine(id).1.waitForDisplay(condition, timeout: timeout)
+    }
+
+    static let maximumDisplayWait = Duration.seconds(300)
+
     public func perform(_ actions: [InputAction], on id: VirtualMachineID) async throws {
-        let (display, control) = try controllableMachine(id)
+        let (display, control) = try await controllableMachine(id)
         do {
             for action in actions {
                 try action.validate(on: display)
@@ -147,33 +286,80 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         try await control.perform(actions)
     }
 
-    public func run(_ command: GuestCommand, in id: VirtualMachineID) async throws -> GuestCommandResult {
-        try validateGuestRequest { try command.validate() }
-        return try await startedMachine(id).run(command)
-    }
-
-    public func readFile(_ path: String, offset: UInt64, length: Int, in id: VirtualMachineID) async throws
-        -> GuestFileChunk
-    {
-        try validateGuestRequest { try GuestFile.validateRead(path: path, length: length) }
-        return try await startedMachine(id).readFile(path, offset: offset, length: length)
-    }
-
-    public func writeFile(_ chunk: GuestFileWrite, in id: VirtualMachineID) async throws {
-        try validateGuestRequest { try chunk.validate() }
-        try await startedMachine(id).writeFile(chunk)
-    }
-
-    public func guestInfo(of id: VirtualMachineID) async throws -> GuestInfo {
-        try await startedMachine(id).guestInfo()
-    }
-
-    private func validateGuestRequest(_ validation: () throws -> Void) throws {
+    public func guest(_ request: GuestRequest, in id: VirtualMachineID) async throws -> GuestReply {
         do {
-            try validation()
+            try request.validate()
         } catch {
             throw ServiceError.invalidGuestRequest(String(describing: error))
         }
+        return try await startedMachine(id).guest(request)
+    }
+
+    // MARK: - Signing in (ADR-0034)
+
+    public func signIn(_ name: String, assumingLocked: Bool) async throws -> Verification {
+        let machine = try await library.machine(named: name)
+        guard machine.operatingSystem != .linux else {
+            throw ServiceError.invalidInput("Linux machines from the library have no password to sign in with.")
+        }
+        guard let password = try await library.password(of: machine) else {
+            throw ServiceError.invalidInput(
+                "OSMates has no password for \(machine.name); set it with `osmates vm password \(machine.name)`.")
+        }
+        guard USKeyboardLayout.canType(password) else {
+            throw ServiceError.invalidInput("The password has characters a US keyboard layout cannot type.")
+        }
+        let (_, control) = try await controllableMachine(machine.id)
+        let before = try? await session(of: control)
+        // A password typed at an unlocked screen goes to whatever has the keyboard, so nothing is typed on a guess.
+        switch before?.isSignedIn {
+        case true?:
+            return Verification(.verified, "\(before?.user ?? machine.account.user) is already signed in.")
+        case nil where before != nil && !assumingLocked:
+            return Verification(
+                .unverified,
+                "Nothing was typed: \(before?.user ?? machine.account.user) is signed in, and the guest cannot tell "
+                    + "whether its screen is locked. If it shows the lock screen, say that it is locked.")
+        default:
+            break
+        }
+        // A key lifts the lock screen's curtain and wakes a sleeping display; Control types nothing.
+        try await control.perform([.press(Keystroke(.control))])
+        try await Task.sleep(for: timing.signInSettle)
+        try await control.perform([.type(password), .press(Keystroke(.return))])
+        guard let before else {
+            return Verification(.unverified, "The password was typed; the guest agent cannot tell who is signed in.")
+        }
+        let deadline = ContinuousClock.now + timing.signInVerification
+        while ContinuousClock.now < deadline {
+            if let state = try? await session(of: control), state.user != nil, !state.showsLoginScreen {
+                let user = state.user ?? machine.account.user
+                switch state.isLocked {
+                case false?:
+                    return Verification(.verified, "The guest agent reports \(user) signed in.")
+                case nil where before.isSignedIn == false:
+                    return Verification(.verified, "The guest agent reports \(user) signed in at the login screen.")
+                case nil:
+                    return Verification(
+                        .unverified, "The password was typed; the guest cannot tell whether its screen unlocked.")
+                case true?:
+                    break
+                }
+            }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        return Verification(.failed, "The guest agent still reports no one signed in; the password may be wrong.")
+    }
+
+    private func session(of control: any MachineControl) async throws -> GuestSessionState {
+        guard case .session(let state) = try await control.guest(.sessionState) else {
+            throw ServiceError.controlFailed("The worker sent an unexpected reply to a session request.")
+        }
+        return state
+    }
+
+    public func setPassword(_ password: String, of name: String) async throws {
+        try await library.setPassword(password, of: library.machine(named: name))
     }
 
     public func images() async throws -> [GuestImage] {
@@ -231,7 +417,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // Microsoft's media boots only when a key is pressed in the five seconds after the firmware starts it. The
     // firmware says on its console when it starts the disc in the DVD-ROM drive.
     private func bootInstallationMedia(of spec: VirtualMachineSpec) async throws {
-        let deadline = ContinuousClock.now + mediaBoot.timeout
+        let deadline = ContinuousClock.now + timing.mediaBootTimeout
         let startsDisc = { (line: Substring) in line.contains("BdsDxe: starting") && line.contains("DVD-ROM Drive") }
         while !library.console(of: spec).split(whereSeparator: \.isNewline).contains(where: startsDisc) {
             reapExitedWorkers()
@@ -242,11 +428,54 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         for _ in 0..<Self.mediaKeyPresses {
             try? await perform([.press(Keystroke(.return))], on: spec.id)
-            try await Task.sleep(for: mediaBoot.keyInterval)
+            try await Task.sleep(for: timing.mediaKeyInterval)
         }
     }
 
     static let mediaKeyPresses = 5
+
+    public func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {
+        let source = try await library.machine(named: request.source)
+        var owner: MachineOwner?
+        if let process = request.ownerProcess {
+            guard let found = processes.owner(process) else {
+                throw ServiceError.invalidSpecification("Process \(process), the clone's owner, is not running.")
+            }
+            owner = found
+        }
+        let clone: MachineConfiguration
+        if let name = request.snapshot {
+            let snapshot = try await library.snapshot(named: name, of: source)
+            clone = try await library.clone(
+                source, files: library.snapshotFiles(snapshot, of: source), snapshot: snapshot.name, as: request.name,
+                isEphemeral: request.isEphemeral, owner: owner)
+        } else if isActive(source.id) {
+            // A running machine's disks are cloned as for a snapshot: once its agent, if it answers, has written the
+            // guest's cached data to them, and while its vCPUs are paused.
+            guard records[source.id]?.status.state == .running, let control = records[source.id]?.control else {
+                throw ServiceError.workerNotReady(source.id)
+            }
+            let staged = UUID()
+            let files = library.stagedClone(of: source, staged)
+            do {
+                _ = try await control.snapshot(into: files.url, includingMemory: false)
+                clone = try await library.clone(
+                    source, files: files, snapshot: nil, as: request.name, isEphemeral: request.isEphemeral,
+                    owner: owner)
+            } catch {
+                await library.discardStagedClone(of: source, staged)
+                throw error
+            }
+            await library.discardStagedClone(of: source, staged)
+        } else {
+            clone = try await library.clone(
+                source, files: nil, snapshot: nil, as: request.name, isEphemeral: request.isEphemeral, owner: owner)
+        }
+        if let owner {
+            watch(owner, of: clone.id)
+        }
+        return clone
+    }
 
     public func startMachine(named name: String) async throws -> VirtualMachineStatus {
         let machine = try await library.machine(named: name)
@@ -255,8 +484,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     private func refreshSeed(of machine: MachineConfiguration) async throws {
-        reapExitedWorkers()
-        if let record = records[machine.id], !record.status.state.isFinal {
+        if isActive(machine.id) {
             throw ServiceError.alreadyRunning(machine.id)
         }
         try await library.refreshSeed(of: machine)
@@ -264,8 +492,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     public func deleteMachine(named name: String) async throws {
         let machine = try await library.machine(named: name)
-        reapExitedWorkers()
-        if let record = records[machine.id], !record.status.state.isFinal {
+        if isActive(machine.id) {
             throw ServiceError.machineRunning(machine.name)
         }
         try await library.delete(machine)
@@ -276,14 +503,13 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         -> SnapshotRecord
     {
         let machine = try await library.machine(named: name)
-        let snapshot = try await library.newSnapshot(named: snapshotName, includingMemory: includingMemory)
-        reapExitedWorkers()
-        if let record = records[machine.id], !record.status.state.isFinal {
-            guard record.status.state == .running, let control = record.control else {
+        var snapshot = try await library.newSnapshot(named: snapshotName, includingMemory: includingMemory)
+        if isActive(machine.id) {
+            guard records[machine.id]?.status.state == .running, let control = records[machine.id]?.control else {
                 throw ServiceError.workerNotReady(machine.id)
             }
             do {
-                try await control.snapshot(
+                snapshot.isCrashConsistent = try await !control.snapshot(
                     into: library.stagedSnapshot(snapshot, of: machine), includingMemory: includingMemory)
             } catch {
                 await library.discardStagedSnapshot(snapshot, of: machine)
@@ -306,8 +532,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     public func revert(_ name: String, to snapshotName: String) async throws -> VirtualMachineStatus {
         let machine = try await library.machine(named: name)
         let snapshot = try await library.snapshot(named: snapshotName, of: machine)
-        reapExitedWorkers()
-        let wasRunning = records[machine.id].map { !$0.status.state.isFinal } ?? false
+        let wasRunning = isActive(machine.id)
         if wasRunning {
             try await stop(machine.id)
             guard await waitUntilFinal(machine.id, timeout: Self.stopTimeout) else {
@@ -344,6 +569,59 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         return false
     }
+
+    // MARK: - Logs and events (ADR-0035)
+
+    public func log(_ source: MachineLogSource, of name: String, limit: Int) async throws -> String {
+        guard (1...Self.maximumLog).contains(limit) else {
+            throw ServiceError.invalidInput("A log is read in 1 to \(Self.maximumLog) bytes.")
+        }
+        let configuration = try? await library.machine(named: name)
+        let record =
+            configuration.flatMap { records[$0.id] }
+            ?? records.values.first { $0.status.name == name && !$0.status.state.isFinal }
+        guard let id = configuration?.id ?? record?.status.id else { throw ServiceError.noSuchMachine(name) }
+        let text: String
+        switch source {
+        case .console:
+            guard let spec = record?.spec ?? configuration.map(library.spec(for:)) else {
+                throw ServiceError.noSuchMachine(name)
+            }
+            text = library.console(of: spec)
+        case .worker:
+            guard isActive(id), let control = record?.control else {
+                throw ServiceError.invalidInput("A worker's log can be read while its machine runs.")
+            }
+            text = try await control.workerLog()
+        case .events:
+            text = events.filter { $0.machine == id }
+                .map { "\($0.date.formatted(.iso8601))  \($0.kind)" }.joined(separator: "\n")
+        }
+        let tail = text.utf8.suffix(limit)
+        return String(decoding: tail, as: UTF8.self)
+    }
+
+    static let maximumLog = 1 << 20
+
+    public func events(after sequence: UInt64?, of machine: VirtualMachineID?, waiting wait: Duration) async throws
+        -> [VirtualMachineEvent]
+    {
+        guard wait >= .zero, wait <= Self.maximumEventWait else {
+            throw ServiceError.invalidInput("A wait for events lasts at most \(Self.maximumEventWait).")
+        }
+        let deadline = ContinuousClock.now + wait
+        while true {
+            let found = events.filter { event in
+                event.sequence > (sequence ?? 0) && (machine == nil || event.machine == machine)
+            }
+            if !found.isEmpty || ContinuousClock.now >= deadline {
+                return found
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    static let maximumEventWait = Duration.seconds(30)
 }
 
 extension VirtualMachineSupervisor: WorkerCoordinator {
@@ -353,6 +631,9 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         guard let record = records[id] else { throw ServiceError.unknownMachine(id) }
         update(id) { $0.workerProcessIdentifier = worker }
         records[id]?.control = control
+        if record.isOrphaned {
+            Task { await ownerExited(id) }
+        }
 
         var sharedNetwork: NetworkLease?
         if case .vmnet(let network, .daemon, _) = record.spec.network {
@@ -391,6 +672,7 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         var status = VirtualMachineStatus(id: spec.id, name: spec.name, state: state, display: spec.display)
         status.workerProcessIdentifier = worker
         records[spec.id] = Record(spec: spec, status: status, control: control)
+        append(.state(state, detail: nil), for: spec.id, name: spec.name)
 
         // A network ends with the process that created it (ADR-0008), so a restarted supervisor makes a new one.
         if case .vmnet(let network, .daemon, _) = spec.network {
@@ -414,7 +696,12 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         }
         if state == .running, record.spec.provisioning != nil {
             records[id]?.spec.provisioning = nil
-            await library.forgetProvisioning(of: id)
+            await library.markProvisioned(id)
         }
+    }
+
+    public func record(_ event: VirtualMachineEvent.Kind, for id: VirtualMachineID) async throws {
+        guard let record = records[id] else { throw ServiceError.unknownMachine(id) }
+        append(event, for: id, name: record.status.name)
     }
 }

@@ -52,18 +52,18 @@ extension IntegrationTests {
             try environment.run(environment.cli, "vm", "start", name)
 
             // Setup's one automatic logon was cut short by the shutdown that ended it, so the first start logs in.
-            let screenshot = environment.workDirectory.appending(path: "\(name).png")
-            defer { try? FileManager.default.removeItem(at: screenshot) }
             func screen() throws -> String {
-                try environment.run(environment.cli, "vm", "screenshot", name, "--output", screenshot.path)
-                return try ScreenText.recognize(in: screenshot)
+                try environment.screenText(of: name)
             }
-            // The desktop, with the Microsoft Edge icon, is on the virtio GPU's display alone, at the size of the
-            // machine's display: the answer file installed the GPU's driver and chose its display.
+            // The desktop, with the Recycle Bin, is on the virtio GPU's display alone, at the size of the machine's
+            // display: the answer file installed the GPU's driver and chose its display.
             #expect(
-                try await environment.eventually(timeout: .seconds(600)) { try screen().contains("Edge") },
+                try await environment.eventually(timeout: .seconds(600)) { try screen().contains("Recycle Bin") },
                 "the desktop did not appear")
 
+            let screenshot = environment.workDirectory.appending(path: "\(name).png")
+            defer { try? FileManager.default.removeItem(at: screenshot) }
+            try environment.run(environment.cli, "vm", "screenshot", name, "--output", screenshot.path)
             let header = try Data(contentsOf: screenshot).prefix(24)
             #expect(Array(header[16..<24]) == [0, 0, 0x07, 0x80, 0, 0, 0x04, 0xB0], "1920 x 1200")
 
@@ -93,24 +93,63 @@ extension IntegrationTests {
                     try environment.status(of: spec)?.state == .stopped
                 })
             try environment.run(environment.cli, "vm", "start", name)
-            let asksForPassword = try await environment.eventually(timeout: .seconds(300)) {
-                if try screen().contains("Password") { return true }
-                // A click lifts the lock screen.
-                _ = try? environment.run(environment.cli, "vm", "click", name, "400", "300")
-                return false
-            }
-            #expect(asksForPassword, "the sign-in screen did not appear")
-            try environment.run(environment.cli, "vm", "type", name, Self.password + "\n")
+            // AG-15, AG-17: the agent sees the login screen, and signing in types the password from the Keychain.
             #expect(
-                try await environment.eventually(timeout: .seconds(300)) { try screen().contains("Edge") },
+                try await environment.eventually(timeout: .seconds(300)) {
+                    try environment.run(environment.cli, "vm", "events", name).contains("the login screen shows")
+                }, "the login screen")
+            let signedIn = try environment.run(environment.cli, "vm", "sign-in", name)
+            #expect(signedIn.hasPrefix("Verified"), "\(signedIn)")
+            #expect(
+                try await environment.eventually(timeout: .seconds(300)) { try screen().contains("Recycle Bin") },
                 "the password did not log in")
+            #expect(try environment.run(environment.cli, "vm", "events", name).contains("is signed in"))
 
-            // A snapshot of the running machine's disk, once Windows has written its cache; returning to it boots the
-            // disk as it was, without the file written after it.
-            try environment.run(
-                environment.cli, "vm", "exec", name, "--", "powershell.exe", "-NoProfile", "-Command",
-                "Write-VolumeCache -DriveLetter C")
-            try environment.run(environment.cli, "snapshot", "create", name, "--name", "copied")
+            // AG-06: text in any layout arrives through the signed-in user's clipboard.
+            try environment.run(environment.cli, "vm", "key", name, "cmd")
+            try await Task.sleep(for: .seconds(2))
+            try environment.run(environment.cli, "vm", "type", name, "notepad\n")
+            try await Task.sleep(for: .seconds(5))
+            try environment.run(environment.cli, "vm", "type", name, "--method", "paste", "Xin chào Việt Nam")
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) { try screen().contains("Xin chào") },
+                "the pasted text")
+
+            // AG-07: a click shows in a new frame within 200 ms.
+            let session = try MCPSession(cli: environment.cli)
+            defer { session.close() }
+            _ = try session.call("screen_wait", ["vm": name, "until": "stable", "screenshot": false])
+            let clicked = ContinuousClock.now
+            let click = try session.call(
+                "input_actions", ["vm": name, "actions": [["action": "left_click", "coordinate": [960, 600]]]])
+            let latency = ContinuousClock.now - clicked
+            let report = ((click["content"] as? [[String: Any]]) ?? []).compactMap { $0["text"] as? String }.joined()
+            #expect(report.contains("Verified"), "\(report)")
+            #expect(latency < .milliseconds(200), "a new frame after \(latency)")
+
+            // AG-03, AG-13: a program streams 1 GiB both ways, and files go in at 40 MB/s or more.
+            let gibibyte = try environment.makeGibibyte(named: "\(name).gib")
+            defer { try? FileManager.default.removeItem(at: gibibyte.url) }
+            let copy = "$i=[Console]::OpenStandardInput();$o=[Console]::OpenStandardOutput();$i.CopyTo($o,1048576)"
+            let echoed = try environment.sha256(
+                of: gibibyte.url, echoedBy: ["powershell.exe", "-NoProfile", "-Command", copy], in: name)
+            #expect(echoed == gibibyte.sha256)
+            // A just-installed Windows is busy for a while, so the fastest of three copies tells what the channel
+            // carries.
+            let limit = Duration.milliseconds(1024 * 1000 / 40)
+            var fastest = Duration.seconds(3600)
+            for _ in 1...3 where fastest >= limit {
+                let started = ContinuousClock.now
+                try environment.run(
+                    environment.cli, "vm", "copy", gibibyte.url.path, "\(name):C:\\Users\\Public\\big.bin")
+                fastest = min(fastest, ContinuousClock.now - started)
+            }
+            #expect(fastest < limit, "1 GiB in \(fastest)")
+
+            // A snapshot of the running machine's disk, which the agent flushes Windows' cache for first; returning
+            // to it boots the disk as it was, without the file written after it.
+            let snapshot = try environment.run(environment.cli, "snapshot", "create", name, "--name", "copied")
+            #expect(!snapshot.contains("power cut"), "\(snapshot)")
             let marker = "C:\\Users\\Public\\after-snapshot.txt"
             try environment.run(environment.cli, "vm", "exec", name, "--", "cmd.exe", "/c", "echo after>\(marker)")
             try environment.run(environment.cli, "snapshot", "revert", name, "copied")

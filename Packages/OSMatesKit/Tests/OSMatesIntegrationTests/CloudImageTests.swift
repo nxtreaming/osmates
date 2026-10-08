@@ -39,8 +39,11 @@ extension IntegrationTests {
 
             for boot in 1...2 {
                 try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
-                let info = try JSONDecoder().decode(
-                    GuestInfo.self, from: Data(environment.run(environment.cli, "vm", "info", name, "--json").utf8))
+                let info = try #require(
+                    try decoder.decode(
+                        MachineInfo.self,
+                        from: Data(environment.run(environment.cli, "vm", "info", name, "--json").utf8)
+                    ).agent?.guest)
                 let address = info.addresses.map(\.address).first { $0.hasPrefix("192.168.") }
                 #expect(address != nil, "boot \(boot) has no address: \(info)")
                 #expect(try environment.guestOutput(name, "systemctl", "is-active", "osmates-agent") == "active")

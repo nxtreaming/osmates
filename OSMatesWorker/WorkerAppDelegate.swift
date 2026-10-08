@@ -41,7 +41,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
                 presentDisplay: presentDisplay, bindNetwork: NetworkBinder(coordinator: coordinator).link,
                 connectGuestAgent: { connection in try await GuestAgentClient.connect(over: connection) }),
         ])
-        let runner = VirtualMachineRunner(id: id, worker: getpid(), coordinator: coordinator, engine: engine)
+        let runner = VirtualMachineRunner(
+            id: id, worker: getpid(), coordinator: coordinator, engine: engine, workerLog: { try ProcessLog.entries() })
         self.runner = runner
 
         // When osmatesd exits, the machine keeps running and rejoins the supervisor that launchd starts next.

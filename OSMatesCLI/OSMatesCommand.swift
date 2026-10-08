@@ -1,18 +1,111 @@
 import ArgumentParser
+import Darwin
+import Dispatch
+import Foundation
 import OSMatesApplication
+import OSMatesDomain
 import OSMatesXPC
 
-/// Entry point of `osmates`, the command-line client of `osmatesd`.
+// Entry point of `osmates`, the command-line client of `osmatesd`.
 @main
 struct OSMatesCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "osmates",
         abstract: "Run and manage OSMates virtual machines.",
-        subcommands: [StatusCommand.self, VirtualMachineCommand.self, SnapshotCommand.self, MCPCommand.self]
+        subcommands: [
+            StatusCommand.self, VirtualMachineCommand.self, SnapshotCommand.self, JobCommand.self, RunCommand.self,
+            MCPCommand.self,
+        ]
     )
 }
 
-/// The composition root of every command: the service, reached over XPC.
-func makeService() -> any VirtualMachineService {
+// The composition root of every command: the service, reached over XPC.
+func makeService() -> XPCVirtualMachineService {
     XPCVirtualMachineService(connection: DaemonConnection())
+}
+
+// Runs `action` once on the first Control-C, instead of ending the command at once.
+@discardableResult
+func onInterrupt(_ action: @escaping @Sendable () -> Void) -> any DispatchSourceSignal {
+    signal(SIGINT, SIG_IGN)
+    let source = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
+    source.setEventHandler {
+        source.cancel()
+        signal(SIGINT, SIG_DFL)
+        action()
+    }
+    source.activate()
+    return source
+}
+
+// Written at once: print buffers until exit when the output is not a terminal.
+func printNow(_ message: String, to handle: FileHandle = .standardOutput) {
+    handle.write(Data((message + "\n").utf8))
+}
+
+func printError(_ message: String) {
+    printNow(message, to: .standardError)
+}
+
+// Follows a job to its end, printing each change of its progress to standard error, and cancels it on Control-C.
+func follow(_ job: JobStatus, in service: XPCVirtualMachineService, quiet: Bool = false) async throws -> JobStatus {
+    let id = job.id
+    let interrupt = onInterrupt {
+        Task { try? await service.cancelJob(id) }
+    }
+    defer { interrupt.cancel() }
+    var status = job
+    var shown: String?
+    while !status.state.isFinal {
+        status = try await service.job(id, waiting: .seconds(30))
+        if !quiet, let progress = status.progress {
+            let line = progress.message + (progress.fraction.map { String(format: " (%.0f%%)", $0 * 100) } ?? "")
+            if line != shown {
+                printError(line)
+                shown = line
+            }
+        }
+    }
+    return status
+}
+
+// A job that did not succeed ends the command with its reason.
+func result(of status: JobStatus) throws -> JobResult {
+    switch status.state {
+    case .succeeded:
+        guard let result = status.result else { throw ValidationError("Job \(status.id) has no result.") }
+        return result
+    case .cancelled:
+        throw CleanExit.message("Job \(status.id) was cancelled.")
+    case .failed, .running:
+        printError("osmates: \(status.failure?.description ?? "job \(status.id) did not finish")")
+        throw ExitCode.failure
+    }
+}
+
+// Writes a job's output streams to this command's as they come, until both end.
+func stream(_ job: JobID, from service: XPCVirtualMachineService) async throws {
+    async let errors: Void = copy(.standardError, of: job, from: service, to: .standardError)
+    try await copy(.standardOutput, of: job, from: service, to: .standardOutput)
+    try await errors
+}
+
+private func copy(
+    _ stream: GuestOutputStream, of job: JobID, from service: XPCVirtualMachineService, to handle: FileHandle
+) async throws {
+    var offset: UInt64 = 0
+    while true {
+        let chunk = try await service.jobOutput(
+            job, stream: stream, at: offset, length: GuestProcessLimits.maximumChunk, waiting: .seconds(30))
+        handle.write(chunk.data)
+        offset += UInt64(chunk.data.count)
+        if chunk.isEnd { return }
+    }
+}
+
+// 128 plus the signal that ended a program, 124 for one that ran out of time, as timeout(1) has it.
+func processExitCode(_ exit: GuestProcessState) -> Int32 {
+    if exit.timedOut { return 124 }
+    if let signal = exit.signal { return 128 + signal }
+    return exit.exitCode ?? 1
 }

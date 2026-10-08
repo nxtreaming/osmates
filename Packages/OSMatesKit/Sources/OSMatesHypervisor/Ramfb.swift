@@ -56,14 +56,10 @@ final class Ramfb: Resettable, Sendable {
         observer.withLock { $0 }?()
     }
 
-    // A value that changes when the framebuffer's contents do, from a sample of its pixels.
-    func signature() -> UInt64? {
+    // The framebuffer's pixels as they are in guest memory now, while `body` runs.
+    func withPixels<Value>(_ body: (UnsafeRawBufferPointer) -> Value) -> Value? {
         guard let mode, let pixels = memory.host(mode.address, count: mode.stride * mode.height) else { return nil }
-        var hash: UInt64 = 0xCBF2_9CE4_8422_2325
-        for offset in stride(from: 0, to: mode.stride * mode.height - 8, by: 1021) {
-            hash = (hash ^ pixels.loadUnaligned(fromByteOffset: offset, as: UInt64.self)) &* 0x0000_0100_0000_01B3
-        }
-        return hash
+        return body(UnsafeRawBufferPointer(start: pixels, count: mode.stride * mode.height))
     }
 
     // A copy of what the framebuffer shows now.
