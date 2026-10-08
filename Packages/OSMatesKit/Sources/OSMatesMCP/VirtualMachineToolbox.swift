@@ -183,9 +183,10 @@ public struct VirtualMachineToolbox: MCPToolbox {
                 name: "vm_exec",
                 title: "Run a program in a virtual machine",
                 description: """
-                    Runs a program in a running Linux or macOS machine and returns its exit status and output. argv is the \
-                    program and its arguments; no shell interprets them, so pass ["sh", "-c", "..."] for pipes and \
-                    variables. It runs as root unless user names another account, and is killed after \
+                    Runs a program in a running machine and returns its exit status and output. argv is the program \
+                    and its arguments; no shell interprets them, so pass ["sh", "-c", "..."] for pipes and variables, \
+                    or ["cmd.exe", "/c", "..."] in Windows. It runs as root unless user names another account; in \
+                    Windows it runs as LocalSystem, in C:\\ unless cwd says otherwise. It is killed after \
                     timeout_seconds. Each output stream is cut at 64 KiB. A machine that is still booting is \
                     waited for, up to a minute.
                     """,
@@ -194,8 +195,13 @@ public struct VirtualMachineToolbox: MCPToolbox {
                     "properties": [
                         "vm": Self.vmProperty,
                         "argv": ["type": "array", "items": ["type": "string"], "minItems": 1],
-                        "user": ["type": "string", "description": "The guest account to run as; default root."],
-                        "cwd": ["type": "string", "description": "Working directory; default the account's home."],
+                        "user": [
+                            "type": "string",
+                            "description": "The guest account to run as; default root. Not in Windows.",
+                        ],
+                        "cwd": [
+                            "type": "string", "description": "Working directory; default the account's home, or C:\\.",
+                        ],
                         "env": [
                             "type": "object", "additionalProperties": ["type": "string"],
                             "description": "Variables to add to the environment.",
@@ -214,14 +220,16 @@ public struct VirtualMachineToolbox: MCPToolbox {
                 name: "vm_read_file",
                 title: "Read a file in a virtual machine",
                 description: """
-                    Reads a file in a running Linux or macOS machine, up to max_bytes. Text comes back as text; other bytes \
-                    as base64.
+                    Reads a file in a running machine, up to max_bytes. Text comes back as text; other bytes as base64.
                     """,
                 inputSchema: [
                     "type": "object",
                     "properties": [
                         "vm": Self.vmProperty,
-                        "path": ["type": "string", "description": "Absolute path in the guest."],
+                        "path": [
+                            "type": "string",
+                            "description": "Absolute path in the guest, such as /etc/hosts or C:\\Windows\\win.ini.",
+                        ],
                         "max_bytes": [
                             "type": "integer", "minimum": 1, "maximum": .number(Double(Self.maximumFileLimit)),
                             "description": "Default 262144.",
@@ -235,14 +243,17 @@ public struct VirtualMachineToolbox: MCPToolbox {
                 name: "vm_write_file",
                 title: "Write a file in a virtual machine",
                 description: """
-                    Creates or replaces a file in a running Linux or macOS machine with content, at most 1 MiB. The file \
-                    belongs to root unless owner names another account.
+                    Creates or replaces a file in a running machine with content, at most 1 MiB. In Linux and macOS the \
+                    file belongs to root unless owner names another account.
                     """,
                 inputSchema: [
                     "type": "object",
                     "properties": [
                         "vm": Self.vmProperty,
-                        "path": ["type": "string", "description": "Absolute path in the guest."],
+                        "path": [
+                            "type": "string",
+                            "description": "Absolute path in the guest, such as /etc/hosts or C:\\Windows\\win.ini.",
+                        ],
                         "content": ["type": "string"],
                         "encoding": [
                             "type": "string", "enum": ["utf-8", "base64"],

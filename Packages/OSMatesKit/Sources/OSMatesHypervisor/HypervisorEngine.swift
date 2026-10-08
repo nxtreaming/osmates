@@ -28,13 +28,20 @@ public struct HypervisorEngine: VirtualMachineEngine {
 
     // Supplied by the composition root: the network comes from vmnet, or from the daemon.
     public typealias NetworkBinder = @Sendable (NetworkAttachment, NetworkLease?) async throws -> NetworkLink
+    // Speaks the agent's protocol over a connection to the guest's serial port, which another adapter owns.
+    public typealias GuestAgentConnector = @Sendable (FileHandle) async throws -> any GuestAgent
 
     private let presentDisplay: DisplayPresenter
     private let bindNetwork: NetworkBinder
+    private let connectGuestAgent: GuestAgentConnector
 
-    public init(presentDisplay: @escaping DisplayPresenter, bindNetwork: @escaping NetworkBinder) {
+    public init(
+        presentDisplay: @escaping DisplayPresenter, bindNetwork: @escaping NetworkBinder,
+        connectGuestAgent: @escaping GuestAgentConnector
+    ) {
         self.presentDisplay = presentDisplay
         self.bindNetwork = bindNetwork
+        self.connectGuestAgent = connectGuestAgent
     }
 
     public func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?) async throws
@@ -50,7 +57,8 @@ public struct HypervisorEngine: VirtualMachineEngine {
                 link: try await bindNetwork(attachment, sharedNetwork),
                 rebind: { lease in try await bindNetwork(attachment, lease) })
         }
-        let machine = try HypervisorMachine(spec: spec, boot: boot, network: network)
+        let machine = try HypervisorMachine(
+            spec: spec, boot: boot, network: network, connectGuestAgent: connectGuestAgent)
         if let ramfb = machine.ramfb {
             await MainActor.run { presentDisplay(FramebufferView(ramfb: ramfb), spec) }
         }

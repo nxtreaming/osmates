@@ -19,16 +19,20 @@ guard let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() else
     exit(EXIT_FAILURE)
 }
 let workerApplication = executable.deletingLastPathComponent().appending(path: "OSMatesWorker.app")
-// A build without the agent still makes machines; they just have no agent (ADR-0016).
-let guestAgent = executable.deletingLastPathComponent().deletingLastPathComponent()
-    .appending(path: "Resources/osmates-agent-linux-arm64")
-if !FileManager.default.fileExists(atPath: guestAgent.path) {
-    logger.error("The guest agent is missing from \(guestAgent.path, privacy: .public)")
+// A build without the agents still makes machines; they just have no agent (ADR-0016, ADR-0028).
+let resources = executable.deletingLastPathComponent().deletingLastPathComponent().appending(path: "Resources")
+let guestAgents = ["osmates-agent-linux-arm64", "osmates-agent-windows-arm64.exe"].map { name -> URL? in
+    let agent = resources.appending(path: name)
+    guard FileManager.default.fileExists(atPath: agent.path) else {
+        logger.error("The guest agent is missing from \(agent.path, privacy: .public)")
+        return nil
+    }
+    return agent
 }
 
 let networks = VmnetNetworkProvider()
 let library = MachineLibrary(
-    store: FileMachineStore(guestAgent: FileManager.default.fileExists(atPath: guestAgent.path) ? guestAgent : nil),
+    store: FileMachineStore(guestAgent: guestAgents[0], windowsGuestAgent: guestAgents[1]),
     images: ImageCache(),
     restoreImages: RestoreImages(),
     secrets: KeychainSecretStore(),

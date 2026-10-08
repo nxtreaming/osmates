@@ -72,14 +72,16 @@ and its first boot creates your account and logs in ([ADR-0017](docs/adr/0017-ma
 Microsoft, with a local account of your name and that password, in about 20 minutes
 ([ADR-0024](docs/adr/0024-windows-machines.md)). Its first start logs the account in. The machine has Secure Boot,
 a TPM 2.0, a NAT network ([ADR-0026](docs/adr/0026-hypervisor-network.md)) and a power button, which `vm stop`
-presses ([ADR-0027](docs/adr/0027-power-button.md)), and no guest agent yet: use its
-window, or `vm screenshot`, `vm type`, `vm key` and `vm click`.
+presses ([ADR-0027](docs/adr/0027-power-button.md)). Setup installs the guest agent as a service, which answers over
+a USB serial port and runs commands as LocalSystem ([ADR-0028](docs/adr/0028-windows-guest-agent.md)): `vm exec win
+-- cmd.exe /c ver`, `vm copy notes.txt win:C:\Users\Public\`.
 
 `vm create` makes a Linux machine from a vendor cloud image (Debian 13, Ubuntu 26.04 or Fedora 44), configured by
 cloud-init: an account named after you, with sudo and the SSH keys you pass. The first machine from an image
 downloads it. Machines live in `~/Library/Application Support/OSMates/Machines`, and images in
 `~/Library/Caches/OSMates/Images`. The guest agent, which `vm exec` and `vm copy` use, needs no network or SSH
-key: it answers the host over vsock ([ADR-0016](docs/adr/0016-guest-agent.md)). `vm start --wait agent` returns
+key: it answers the host over vsock ([ADR-0016](docs/adr/0016-guest-agent.md)), or a serial port in Windows.
+`vm start --wait agent` returns
 once it answers, with the guest's addresses, and `vm info` shows them later.
 
 Agents use the same operations over MCP. Register `osmates mcp` with the agent:

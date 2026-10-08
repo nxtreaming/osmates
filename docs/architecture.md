@@ -30,7 +30,8 @@ Decisions and their reasons are recorded as ADRs in [`docs/adr`](adr/).
                        │
                        ▼ com.apple.Virtualization.VirtualMachine (one per VM, ends with the worker)
                 guest operating system
-                osmates-agent: root, vsock port 1023, answers the worker only (ADR-0016)
+                osmates-agent: root, vsock port 1023, answers the worker only (ADR-0016);
+                               in Windows a LocalSystem service on a USB serial port (ADR-0028)
 ```
 
 | Process | Bundle identifier | Lifetime | Owns |
@@ -66,8 +67,9 @@ Starting a machine:
    the actions against the machine's display and forwards them to the worker over the session the worker opened
    ([ADR-0011](adr/0011-display-capture-and-input.md)).
 7. To run a program or move a file in the guest, a client asks `osmatesd`, which validates the request and
-   forwards it to the worker. The worker connects to the guest agent over vsock and asks it
-   ([ADR-0016](adr/0016-guest-agent.md)).
+   forwards it to the worker. The worker connects to the guest agent over vsock, or the serial port of the
+   Hypervisor.framework engine, and asks it ([ADR-0016](adr/0016-guest-agent.md),
+   [ADR-0028](adr/0028-windows-guest-agent.md)).
 8. If `osmatesd` exits, every worker's XPC session ends. Each worker rejoins the daemon that launchd starts
    next, which adopts the machine. A machine on a shared network moves to the network the new daemon creates
    ([ADR-0010](adr/0010-workers-rejoin-a-restarted-daemon.md)).
@@ -83,6 +85,7 @@ OSMates.app/Contents/
   Helpers/OSMatesWorker.app
   Library/LaunchAgents/com.osmates.OSMates.Daemon.plist
   Resources/osmates-agent-linux-arm64    the guest agent, which new Linux machines get on their seed volume
+  Resources/osmates-agent-windows-arm64.exe   the agent new Windows machines get on their answer disc
   Resources/MacGuestTools/               OSMates Agent.pkg, which macOS machines see in /Volumes/My Shared Files
 ```
 
@@ -116,7 +119,7 @@ Source dependencies point inward only.
 | `OSMatesPlatform` | adapter | Application, Domain, AppKit, ServiceManagement, SystemConfiguration, Security | `WorkspaceWorkerLauncher`, `LaunchAgentRegistration`, `SystemResolvers`, `KeychainSecretStore` |
 | `OSMatesStorage` | adapter | Application, Domain, Security | `FileMachineStore`: machine bundles, root disks cloned with APFS, the cloud-init seed written with `hdiutil` ([ADR-0014](adr/0014-machine-bundles.md)); a Windows machine's installation media, answer file disc ([ADR-0024](adr/0024-windows-machines.md)) and Secure Boot variables with its `PlatformKey` ([ADR-0025](adr/0025-secure-boot-keys.md)) |
 | `OSMatesImages` | adapter | Application, Domain, CryptoKit, Compression, Security, Virtualization | `ImageCache`: downloading vendor images, verifying their checksums and the vendors' OpenPGP signatures, and unpacking tar.xz and qcow2 into sparse RAW disks ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md)); downloading macOS restore images, which `RestoreImages` looks up ([ADR-0017](adr/0017-macos-machines.md)); fetching EDK2 from Debian's signed archive ([ADR-0018](adr/0018-hypervisor-engine.md)) |
-| `OSMatesHypervisor` | adapter | Application, Domain, TPM, Hypervisor | `HypervisorEngine`, `HypervisorMachine`: OSMates' own engine for machines that boot UEFI firmware, with the vCPUs, GICv3, PSCI, PL011, PL031, CFI flash and device tree of QEMU's virt layout ([ADR-0018](adr/0018-hypervisor-engine.md)); fw_cfg, ramfb, PCIe, NVMe, and xHCI with a USB keyboard and tablet ([ADR-0020](adr/0020-hypervisor-devices.md)); USB DVD-ROM drives for optical discs ([ADR-0023](adr/0023-optical-discs.md)); a USB NCM network adapter ([ADR-0026](adr/0026-hypervisor-network.md)); ACPI tables and their AML ([ADR-0021](adr/0021-hypervisor-acpi.md)); the TPM's FIFO interface ([ADR-0022](adr/0022-hypervisor-tpm.md)) |
+| `OSMatesHypervisor` | adapter | Application, Domain, TPM, Hypervisor | `HypervisorEngine`, `HypervisorMachine`: OSMates' own engine for machines that boot UEFI firmware, with the vCPUs, GICv3, PSCI, PL011, PL031, CFI flash and device tree of QEMU's virt layout ([ADR-0018](adr/0018-hypervisor-engine.md)); fw_cfg, ramfb, PCIe, NVMe, and xHCI with a USB keyboard and tablet ([ADR-0020](adr/0020-hypervisor-devices.md)); USB DVD-ROM drives for optical discs ([ADR-0023](adr/0023-optical-discs.md)); a USB NCM network adapter ([ADR-0026](adr/0026-hypervisor-network.md)); a USB serial port for the guest agent ([ADR-0028](adr/0028-windows-guest-agent.md)); an ACPI power button ([ADR-0027](adr/0027-power-button.md)); ACPI tables and their AML ([ADR-0021](adr/0021-hypervisor-acpi.md)); the TPM's FIFO interface ([ADR-0022](adr/0022-hypervisor-tpm.md)) |
 | `OSMatesTPM` | adapter | libtpms and libcrypto (`CLibTPMS`, built by `scripts/build-libtpms.sh`) | `TPM`: a TPM 2.0 from libtpms whose state persists in a directory ([ADR-0022](adr/0022-hypervisor-tpm.md)) |
 | `OSMatesGuestAgent` | adapter | Application, Domain | `GuestAgentClient`: the agent's protocol over a stream connection, with the guest untrusted ([ADR-0016](adr/0016-guest-agent.md)) |
 | `OSMatesMCP` | adapter | Application, Domain, ImageIO | `MCPServer` (both MCP eras), `VirtualMachineToolbox`, `StdioTransport` ([ADR-0012](adr/0012-mcp-server.md)) |
@@ -173,8 +176,8 @@ request maps to `VirtualMachineService` operations.
 
 | Target | Wires |
 |---|---|
-| `OSMatesDaemon/main.swift` | `FileMachineStore` (with the guest agent from the app's resources), `ImageCache`, `RestoreImages`, `KeychainSecretStore` and `SystemResolvers` into `MachineLibrary`; the library, `VmnetNetworkProvider` and `WorkspaceWorkerLauncher` into `VirtualMachineSupervisor`, exposed through `DaemonListener` |
-| `OSMatesWorker/WorkerAppDelegate.swift` | `XPCWorkerCoordinator` and an `EngineRouter` over `VirtualizationEngine` (with `NetworkBinder`, `MachineWindow` to show the display, and `GuestAgentClient` for the guest agent's port) and `HypervisorEngine` (whose framebuffer shows in the same `MachineWindow`) into `VirtualMachineRunner`; the connection's interruptions into `rejoin()` |
+| `OSMatesDaemon/main.swift` | `FileMachineStore` (with the guest agents from the app's resources), `ImageCache`, `RestoreImages`, `KeychainSecretStore` and `SystemResolvers` into `MachineLibrary`; the library, `VmnetNetworkProvider` and `WorkspaceWorkerLauncher` into `VirtualMachineSupervisor`, exposed through `DaemonListener` |
+| `OSMatesWorker/WorkerAppDelegate.swift` | `XPCWorkerCoordinator` and an `EngineRouter` over `VirtualizationEngine` (with `NetworkBinder`, `MachineWindow` to show the display, and `GuestAgentClient` for the guest agent's port) and `HypervisorEngine` (whose framebuffer shows in the same `MachineWindow`, with `GuestAgentClient` for its serial port) into `VirtualMachineRunner`; the connection's interruptions into `rejoin()` |
 | `OSMates/OSMatesApp.swift` | `LaunchAgentRegistration` and `XPCVirtualMachineService` into the `@Observable` `ServiceModel` |
 | `OSMatesCLI/OSMatesCommand.swift` | `XPCVirtualMachineService` for every command; `osmates mcp` puts it behind `VirtualMachineToolbox` and `MCPServer` on stdio |
 
@@ -189,7 +192,7 @@ OSMatesWorker/           worker app target (AppKit); one instance per VM
 OSMatesDaemon/           osmatesd target and its LaunchAgent property list
 OSMatesCLI/              osmates command-line tool target
 Packages/OSMatesKit/     local Swift package: Sources/<Module>, Tests/<Module>Tests
-osmates-agent/           the guest agent, a Rust crate built for arm64 Linux (ADR-0016)
+osmates-agent/           the guest agent, a Rust crate built for arm64 Linux, macOS and Windows (ADR-0016, 0019, 0028)
 Configs/Shared.xcconfig  settings shared by every target
 scripts/                 longer procedures, such as building the Linux test guest and the guest agent
 docs/                    architecture, ADRs, spike reports

@@ -34,6 +34,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     // After `start`, `network` changes only under `state`'s lock.
     private var network: Network?
     private var adapter: USBNetworkAdapter?
+    // The guest agent's channel (ADR-0028).
+    private let serialPort: USBSerialPort
+    private let guestAgent: HypervisorEngine.GuestAgentConnector?
 
     // The link the machine's network adapter is on, and how to get another to the same network.
     struct Network {
@@ -41,10 +44,15 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         var rebind: @Sendable (NetworkLease?) async throws -> HypervisorEngine.NetworkLink
     }
 
-    init(spec: VirtualMachineSpec, boot: FirmwareBoot, network: Network? = nil) throws {
+    init(
+        spec: VirtualMachineSpec, boot: FirmwareBoot, network: Network? = nil,
+        connectGuestAgent: HypervisorEngine.GuestAgentConnector? = nil
+    ) throws {
         self.spec = spec
         self.boot = boot
         self.network = network
+        guestAgent = connectGuestAgent
+        serialPort = USBSerialPort(serial: Self.serial(of: "\(spec.id)/serial/0"))
         console = try Console(log: spec.serialConsoleLog)
         (events, continuation) = AsyncStream.makeStream(of: MachineEvent.self)
         let size = Int(spec.memorySize)
@@ -105,7 +113,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         let sendMessage: @Sendable (UInt64, UInt32) -> Void = { address, data in
             hv_gic_send_msi(address, data)
         }
-        // The keyboard, the tablet and the network adapter keep their ports; discs take the ones after.
+        // The keyboard, the tablet, the network adapter and the serial port keep their ports; discs take the ones
+        // after.
         var devices: [any USBDevice] = [input.keyboard, input.tablet]
         if let attachment = spec.network, let link = network?.link {
             let adapter = USBNetworkAdapter(macAddress: attachment.macAddress, transmit: link.send)
@@ -113,6 +122,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             self.adapter = adapter
             devices.append(adapter)
         }
+        devices.append(serialPort)
         devices += try opticalDrives(ports: XHCIController.portCount - devices.count)
         let usb = XHCIController(
             memory: ram, devices: devices,
@@ -151,11 +161,14 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         let discs = spec.disks.filter { $0.media == .opticalDisc }
         guard discs.count <= ports else { throw HypervisorError.unsupported("more than \(ports) optical discs") }
         return try discs.enumerated().map { index, disc in
-            // A drive keeps its serial number from boot to boot, as a guest tells its devices apart by it.
-            let identifier = UUID(name: "\(spec.id)/optical/\(index)", namespace: Self.diskNamespace)
-            let serial = String(identifier.uuidString.filter(\.isHexDigit).prefix(12))
+            let serial = Self.serial(of: "\(spec.id)/optical/\(index)")
             return USBMassStorage(drive: try OpticalDrive(image: disc.image, serial: serial), serial: serial)
         }
+    }
+
+    // A device keeps its serial number from boot to boot, as a guest tells its devices apart by it.
+    private static func serial(of name: String) -> String {
+        String(UUID(name: name, namespace: diskNamespace).uuidString.filter(\.isHexDigit).prefix(12))
     }
 
     // Every vCPU exists before any runs, because the interrupt controller's topology is fixed once one does.
@@ -307,7 +320,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     }
 
     public func connectGuestAgent() async throws -> any GuestAgent {
-        throw HypervisorError.unsupported("guest agents")
+        guard let guestAgent, await isRunning else { throw HypervisorError.guestAgentUnreachable("the machine is off") }
+        return try await guestAgent(serialPort.open())
     }
 
     // MARK: - Memory

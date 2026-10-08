@@ -38,7 +38,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
         let engine = EngineRouter([
             .virtualization: virtualization,
             .hypervisor: HypervisorEngine(
-                presentDisplay: presentDisplay, bindNetwork: NetworkBinder(coordinator: coordinator).link),
+                presentDisplay: presentDisplay, bindNetwork: NetworkBinder(coordinator: coordinator).link,
+                connectGuestAgent: { connection in try await GuestAgentClient.connect(over: connection) }),
         ])
         let runner = VirtualMachineRunner(id: id, worker: getpid(), coordinator: coordinator, engine: engine)
         self.runner = runner

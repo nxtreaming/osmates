@@ -1,3 +1,10 @@
 # Rust's own LLD and the target's bundled musl link a static binary without a cross toolchain.
 [target.aarch64-unknown-linux-musl]
 linker = "rust-lld"
+
+# llvm-mingw, which scripts/fetch-llvm-mingw.sh puts in the repository's .build folder, links the agent for
+# Windows on Arm. A static C runtime keeps libunwind in the executable; the UCRT comes with Windows. With it rustc
+# passes -no-pie, which clang ignores for this target and would warn about.
+[target.aarch64-pc-windows-gnullvm]
+linker = "../.build/llvm-mingw/bin/aarch64-w64-mingw32-clang"
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=-Wno-unused-command-line-argument"]

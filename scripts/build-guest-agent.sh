@@ -2,7 +2,8 @@
 set -euo pipefail
 
 # Usage: build-guest-agent.sh <resources folder>
-# Writes osmates-agent-linux-arm64 and MacGuestTools/OSMates Agent.pkg there (ADR-0016, ADR-0019).
+# Writes osmates-agent-linux-arm64, osmates-agent-windows-arm64.exe and MacGuestTools/OSMates Agent.pkg there
+# (ADR-0016, ADR-0019, ADR-0028).
 
 if [[ $# -ne 1 ]]; then
     echo "usage: $0 <resources folder>" >&2
@@ -21,11 +22,16 @@ if ! command -v cargo >/dev/null; then
     exit 1
 fi
 
+# The crate's Cargo configuration links the Windows build with it.
+"$CRATE/../scripts/fetch-llvm-mingw.sh" "$CRATE/../.build/llvm-mingw"
+
 # Cargo reads .cargo/config.toml from the working directory, not from the manifest path.
 cd "$CRATE"
 cargo build --release --locked --target aarch64-unknown-linux-musl
+cargo build --release --locked --target aarch64-pc-windows-gnullvm
 MACOSX_DEPLOYMENT_TARGET=27.0 cargo build --release --locked --target aarch64-apple-darwin
 install -m 0755 target/aarch64-unknown-linux-musl/release/osmates-agent "$OUTPUT/osmates-agent-linux-arm64"
+install -m 0755 target/aarch64-pc-windows-gnullvm/release/osmates-agent.exe "$OUTPUT/osmates-agent-windows-arm64.exe"
 
 PACKAGE="$CRATE/target/macos-package"
 rm -rf "$PACKAGE"

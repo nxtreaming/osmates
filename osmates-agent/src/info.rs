@@ -1,3 +1,4 @@
+#[cfg(unix)]
 use std::ffi::CStr;
 use std::io;
 use std::net::{Ipv4Addr, Ipv6Addr};
@@ -22,38 +23,45 @@ pub struct Address {
 }
 
 pub fn read() -> Result<Info, RpcError> {
-    let mut name = [0 as libc::c_char; 256];
-    // SAFETY: the buffer holds `name.len()` bytes, and the last one stays NUL.
-    if unsafe { libc::gethostname(name.as_mut_ptr(), name.len() - 1) } != 0 {
-        return Err(RpcError::system(
-            "cannot read the host name",
-            &io::Error::last_os_error(),
-        ));
-    }
-    // SAFETY: `utsname` is plain data, which `uname` fills in.
-    let mut system: libc::utsname = unsafe { std::mem::zeroed() };
-    // SAFETY: `system` is a valid utsname.
-    if unsafe { libc::uname(&mut system) } != 0 {
-        return Err(RpcError::system(
-            "cannot read the kernel version",
-            &io::Error::last_os_error(),
-        ));
-    }
     Ok(Info {
-        // SAFETY: both strings are NUL-terminated within their buffers.
-        hostname: unsafe { CStr::from_ptr(name.as_ptr()) }
-            .to_string_lossy()
-            .into_owned(),
+        hostname: hostname()
+            .map_err(|error| RpcError::system("cannot read the host name", &error))?,
         operating_system: operating_system(),
-        kernel: unsafe { CStr::from_ptr(system.release.as_ptr()) }
-            .to_string_lossy()
-            .into_owned(),
+        kernel: kernel()
+            .map_err(|error| RpcError::system("cannot read the kernel version", &error))?,
         addresses: addresses()
             .map_err(|error| RpcError::system("cannot list the network interfaces", &error))?,
     })
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(unix)]
+fn hostname() -> io::Result<String> {
+    let mut name = [0 as libc::c_char; 256];
+    // SAFETY: the buffer holds `name.len()` bytes, and the last one stays NUL.
+    if unsafe { libc::gethostname(name.as_mut_ptr(), name.len() - 1) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the name is NUL-terminated within its buffer.
+    Ok(unsafe { CStr::from_ptr(name.as_ptr()) }
+        .to_string_lossy()
+        .into_owned())
+}
+
+#[cfg(unix)]
+fn kernel() -> io::Result<String> {
+    // SAFETY: `utsname` is plain data, which `uname` fills in.
+    let mut system: libc::utsname = unsafe { std::mem::zeroed() };
+    // SAFETY: `system` is a valid utsname.
+    if unsafe { libc::uname(&mut system) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the release is NUL-terminated within its buffer.
+    Ok(unsafe { CStr::from_ptr(system.release.as_ptr()) }
+        .to_string_lossy()
+        .into_owned())
+}
+
+#[cfg(target_os = "linux")]
 fn operating_system() -> String {
     let release = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
     release
@@ -86,6 +94,7 @@ fn operating_system() -> String {
 }
 
 // Global addresses only: no loopback, and no IPv6 link-local address, which needs an interface to be used.
+#[cfg(unix)]
 fn addresses() -> io::Result<Vec<Address>> {
     let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
     // SAFETY: `getifaddrs` fills `list`, which `freeifaddrs` releases below.
@@ -135,6 +144,205 @@ fn addresses() -> io::Result<Vec<Address>> {
     // SAFETY: `list` came from `getifaddrs` and is released once.
     unsafe { libc::freeifaddrs(list) };
     Ok(addresses)
+}
+
+#[cfg(windows)]
+fn hostname() -> io::Result<String> {
+    use windows_sys::Win32::System::SystemInformation::{
+        ComputerNameDnsHostname, GetComputerNameExW,
+    };
+    let mut name = [0u16; 256];
+    let mut length = name.len() as u32;
+    // SAFETY: `name` holds `length` characters.
+    if unsafe { GetComputerNameExW(ComputerNameDnsHostname, name.as_mut_ptr(), &mut length) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(String::from_utf16_lossy(&name[..length as usize]))
+}
+
+// The version Windows keeps in the registry, as Microsoft's own tools show it: 10.0.26100.4349.
+#[cfg(windows)]
+fn kernel() -> io::Result<String> {
+    let number = |name| version_value(name).and_then(|value| value.number());
+    Ok(format!(
+        "{}.{}.{}.{}",
+        number("CurrentMajorVersionNumber")?,
+        number("CurrentMinorVersionNumber")?,
+        version_value("CurrentBuildNumber")?.text()?,
+        number("UBR")?
+    ))
+}
+
+// Windows 11 still names itself Windows 10 in ProductName; its builds start at 22000.
+#[cfg(windows)]
+fn operating_system() -> String {
+    let text = |name| version_value(name).and_then(|value| value.text()).ok();
+    let Some(product) = text("ProductName") else {
+        return "Windows".to_string();
+    };
+    let build: u32 = text("CurrentBuildNumber")
+        .and_then(|build| build.parse().ok())
+        .unwrap_or(0);
+    let product = if build >= 22000 {
+        product.replacen("Windows 10", "Windows 11", 1)
+    } else {
+        product
+    };
+    match text("DisplayVersion") {
+        Some(version) => format!("{product} {version}"),
+        None => product,
+    }
+}
+
+#[cfg(windows)]
+enum RegistryValue {
+    Text(String),
+    Number(u32),
+}
+
+#[cfg(windows)]
+impl RegistryValue {
+    fn text(self) -> io::Result<String> {
+        match self {
+            RegistryValue::Text(text) => Ok(text),
+            RegistryValue::Number(number) => Ok(number.to_string()),
+        }
+    }
+
+    fn number(self) -> io::Result<u32> {
+        match self {
+            RegistryValue::Number(number) => Ok(number),
+            RegistryValue::Text(_) => Err(io::ErrorKind::InvalidData.into()),
+        }
+    }
+}
+
+#[cfg(windows)]
+fn version_value(name: &str) -> io::Result<RegistryValue> {
+    use windows_sys::Win32::System::Registry::{
+        HKEY_LOCAL_MACHINE, REG_DWORD, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
+    };
+    let key = crate::service::wide(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+    let name = crate::service::wide(name);
+    let mut kind = 0;
+    let mut buffer = [0u16; 256];
+    let mut size = std::mem::size_of_val(&buffer) as u32;
+    // SAFETY: `buffer` holds `size` bytes, and the strings are NUL-terminated.
+    let result = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            key.as_ptr(),
+            name.as_ptr(),
+            RRF_RT_REG_SZ | RRF_RT_REG_DWORD,
+            &mut kind,
+            buffer.as_mut_ptr().cast(),
+            &mut size,
+        )
+    };
+    if result != 0 {
+        return Err(io::Error::from_raw_os_error(result as i32));
+    }
+    if kind == REG_DWORD {
+        return Ok(RegistryValue::Number(
+            u32::from(buffer[0]) | u32::from(buffer[1]) << 16,
+        ));
+    }
+    let characters = (size as usize / 2).saturating_sub(1);
+    Ok(RegistryValue::Text(String::from_utf16_lossy(
+        &buffer[..characters],
+    )))
+}
+
+// Unicast addresses of every adapter but loopback, without IPv6 link-local ones, named as Windows shows them.
+#[cfg(windows)]
+fn addresses() -> io::Result<Vec<Address>> {
+    use windows_sys::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, NO_ERROR};
+    use windows_sys::Win32::NetworkManagement::IpHelper::{
+        GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST,
+        GetAdaptersAddresses, IF_TYPE_SOFTWARE_LOOPBACK, IP_ADAPTER_ADDRESSES_LH,
+    };
+    use windows_sys::Win32::Networking::WinSock::{
+        AF_INET, AF_INET6, AF_UNSPEC, SOCKADDR_IN, SOCKADDR_IN6,
+    };
+
+    let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+    let mut size: u32 = 16 * 1024;
+    let mut buffer: Vec<u64>;
+    loop {
+        // u64 elements keep the list aligned for its structures.
+        buffer = vec![0u64; (size as usize).div_ceil(8)];
+        // SAFETY: `buffer` holds at least `size` bytes.
+        let result = unsafe {
+            GetAdaptersAddresses(
+                u32::from(AF_UNSPEC),
+                flags,
+                std::ptr::null(),
+                buffer.as_mut_ptr().cast(),
+                &mut size,
+            )
+        };
+        match result {
+            NO_ERROR => break,
+            ERROR_BUFFER_OVERFLOW => continue,
+            error => return Err(io::Error::from_raw_os_error(error as i32)),
+        }
+    }
+    let mut addresses = Vec::new();
+    let mut adapter = buffer.as_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
+    while !adapter.is_null() {
+        // SAFETY: every adapter and address in the list stays valid while `buffer` lives.
+        let current = unsafe { &*adapter };
+        adapter = current.Next;
+        if current.IfType == IF_TYPE_SOFTWARE_LOOPBACK {
+            continue;
+        }
+        // SAFETY: the friendly name is a NUL-terminated string.
+        let name = unsafe { wide_string(current.FriendlyName) };
+        let mut unicast = current.FirstUnicastAddress;
+        while !unicast.is_null() {
+            // SAFETY: as above; the socket address's family says which structure it is.
+            let (entry, address) = unsafe {
+                let entry = &*unicast;
+                let socket = entry.Address.lpSockaddr;
+                let address = match (*socket).sa_family {
+                    AF_INET => {
+                        let ipv4 = &*socket.cast::<SOCKADDR_IN>();
+                        Some(Ipv4Addr::from(u32::from_be(ipv4.sin_addr.S_un.S_addr)).to_string())
+                    }
+                    AF_INET6 => {
+                        let ipv6 =
+                            Ipv6Addr::from((*socket.cast::<SOCKADDR_IN6>()).sin6_addr.u.Byte);
+                        (!ipv6.is_unicast_link_local()).then(|| ipv6.to_string())
+                    }
+                    _ => None,
+                };
+                (entry, address)
+            };
+            unicast = entry.Next;
+            if let Some(address) = address {
+                addresses.push(Address {
+                    interface: name.clone(),
+                    address,
+                });
+            }
+        }
+    }
+    Ok(addresses)
+}
+
+// SAFETY: `text` is null or a NUL-terminated UTF-16 string.
+#[cfg(windows)]
+unsafe fn wide_string(text: *const u16) -> String {
+    if text.is_null() {
+        return String::new();
+    }
+    let mut length = 0;
+    // SAFETY: the string ends with a NUL, which stops the count.
+    while unsafe { *text.add(length) } != 0 {
+        length += 1;
+    }
+    // SAFETY: `length` characters precede the NUL.
+    String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, length) })
 }
 
 #[cfg(test)]

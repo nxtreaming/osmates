@@ -67,6 +67,24 @@ extension IntegrationTests {
             let header = try Data(contentsOf: screenshot).prefix(24)
             #expect(Array(header[16..<24]) == [0, 0, 0x04, 0, 0, 0, 0x03, 0], "1024 x 768")
 
+            // The agent that the answer file installed runs commands, tells the guest's address, and moves files.
+            let version = try environment.run(environment.cli, "vm", "exec", name, "--", "cmd.exe", "/c", "ver")
+            #expect(version.contains("Microsoft Windows"), "\(version)")
+            let info = try environment.run(environment.cli, "vm", "info", name)
+            #expect(info.contains(/Windows 11 Pro/) && info.contains(/192\.168\.\d+\.\d+/), "\(info)")
+            let file = environment.workDirectory.appending(path: "\(name).bin")
+            let returned = environment.workDirectory.appending(path: "\(name)-returned.bin")
+            defer {
+                try? FileManager.default.removeItem(at: file)
+                try? FileManager.default.removeItem(at: returned)
+            }
+            let contents = Data((0..<3_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+            try contents.write(to: file)
+            try environment.run(environment.cli, "vm", "copy", file.path, "\(name):C:\\Users\\Public\\")
+            try environment.run(
+                environment.cli, "vm", "copy", "\(name):C:\\Users\\Public\\\(name).bin", returned.path)
+            #expect(try Data(contentsOf: returned) == contents)
+
             // Windows shuts down when its power button is pressed, before the worker would stop the machine. From
             // the second start on, it asks for the password.
             try environment.run(environment.cli, "vm", "stop", name)

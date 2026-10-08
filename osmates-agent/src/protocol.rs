@@ -4,6 +4,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 // Only root can bind vsock ports below 1024, so a connection here reaches a root process.
+#[cfg(unix)]
 pub const PORT: u32 = 1023;
 
 pub const VERSIONS: [u32; 1] = [1];

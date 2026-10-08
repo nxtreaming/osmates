@@ -47,8 +47,8 @@ would use; EDK2 boots the one that asks.
    twice through PSCI, and the shutdown at the first logon stops the worker. A machine that is not off after two
    hours is discarded.
 5. **Clients.** `vm create` takes `--iso` and `--password-stdin`; `vm_create` takes `installation_media` and
-   `password`. The machine is used through its screen, keyboard and pointer, and over its network: there is no
-   guest agent for Windows yet.
+   `password`. The machine is used through its screen, keyboard and pointer, over its network, and through the
+   guest agent that the answer file installs ([ADR-0028](0028-windows-guest-agent.md)).
 
 ## Consequences
 

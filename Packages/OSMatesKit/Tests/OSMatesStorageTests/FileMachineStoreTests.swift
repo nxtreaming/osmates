@@ -153,6 +153,10 @@ extension FileMachineStoreTests {
         machine.operatingSystem = .windows
         let answers = WindowsAnswerFile(computerName: "WIN", user: "dat", password: "secret")
         let exists = { (file: URL) in FileManager.default.fileExists(atPath: file.path) }
+        let agent = root.appending(path: "osmates-agent-windows-arm64.exe")
+        let executable = Data("MZ a recognisable executable".utf8)
+        try executable.write(to: agent)
+        let store = FileMachineStore(library: library, windowsGuestAgent: agent)
 
         let staging = try await store.stageWindows(
             machine, firmware: firmware, installationMedia: baseImage, answerFile: answers)
@@ -172,6 +176,7 @@ extension FileMachineStoreTests {
         #expect(size == 8 << 30)
         let disc = try Data(contentsOf: staging.answerFile)
         #expect(disc.range(of: Data("<ComputerName>WIN</ComputerName>".utf8)) != nil)
+        #expect(disc.range(of: executable) != nil, "the guest agent, which the answer file installs")
 
         try Data("BdsDxe: starting Boot0001".utf8).write(to: staging.serialLog)
         #expect(store.console(of: machine.spec(in: staging)) == "BdsDxe: starting Boot0001")

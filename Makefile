@@ -51,6 +51,7 @@ lint:
 	cd $(AGENT) && cargo fmt --check
 	cd $(AGENT) && cargo clippy --locked --all-targets -- -D warnings
 	cd $(AGENT) && cargo clippy --locked --release --target aarch64-unknown-linux-musl -- -D warnings
+	cd $(AGENT) && cargo clippy --locked --release --target aarch64-pc-windows-gnullvm -- -D warnings
 
 check: lint test
 

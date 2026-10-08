@@ -12,10 +12,12 @@ public struct FileMachineStore: MachineStore {
 
     public let library: URL
     public let guestAgent: URL?
+    public let windowsGuestAgent: URL?
 
-    public init(library: URL = Self.defaultLibrary, guestAgent: URL? = nil) {
+    public init(library: URL = Self.defaultLibrary, guestAgent: URL? = nil, windowsGuestAgent: URL? = nil) {
         self.library = library
         self.guestAgent = guestAgent
+        self.windowsGuestAgent = windowsGuestAgent
     }
 
     public func machines() async throws -> [MachineConfiguration] {
@@ -120,8 +122,13 @@ public struct FileMachineStore: MachineStore {
             try variables.image().write(to: staging.variableStore)
             try FileManager.default.createDirectory(at: staging.tpmState, withIntermediateDirectories: true)
             try DiskImageFile.copy(installationMedia, to: staging.installationMedia)
+            let agent = windowsGuestAgent
             try DiscImage.write(to: staging.answerFile, volumeName: WindowsAnswerFile.volumeName) { folder in
                 try Data(answerFile.text.utf8).write(to: folder.appending(path: WindowsAnswerFile.fileName))
+                if let agent {
+                    try FileManager.default.copyItem(
+                        at: agent, to: folder.appending(path: WindowsAnswerFile.agentFileName))
+                }
             }
         } catch {
             try? FileManager.default.removeItem(at: staging.url)

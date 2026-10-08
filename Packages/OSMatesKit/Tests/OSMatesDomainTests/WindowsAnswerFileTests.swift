@@ -36,10 +36,14 @@ import Testing
         // The password comes back whole from its escaped form, for the account and for its one automatic logon.
         #expect(try values("//*[local-name()='Password']/*[local-name()='Value']") == ["p<&>\"'word", "p<&>\"'word"])
         #expect(try values("//*[local-name()='AutoLogon']/*[local-name()='LogonCount']") == ["1"])
-        // The boot manager's documented option for the firmware's highest display mode, then the shutdown.
+        // The boot manager's documented option for the firmware's highest display mode, the agent from the disc it
+        // is on, then the shutdown.
         #expect(
             try values("//*[local-name()='SynchronousCommand']/*[local-name()='CommandLine']") == [
-                "bcdedit.exe /set {globalsettings} highestmode on", "shutdown.exe /s /t 0",
+                "bcdedit.exe /set {globalsettings} highestmode on",
+                "cmd.exe /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist "
+                    + "%d:\\osmates-agent.exe %d:\\osmates-agent.exe install",
+                "shutdown.exe /s /t 0",
             ])
     }
 

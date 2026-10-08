@@ -6,7 +6,7 @@ behind the rules are in [`docs/architecture.md`](docs/architecture.md) and [`doc
 ## Setup
 
 You need macOS 27 on an Apple silicon Mac, Xcode 27.1 or later, and [rustup](https://rustup.rs) for the guest
-agent. Formatting uses `swift format` from the Xcode toolchain and `cargo fmt`. Package dependencies are resolved
+agent. The first build downloads llvm-mingw, about 130 MB, into `.build/` to link the agent for Windows. Formatting uses `swift format` from the Xcode toolchain and `cargo fmt`. Package dependencies are resolved
 by Xcode and SwiftPM, and the agent's by Cargo from `osmates-agent/Cargo.lock`; rustup installs the Rust toolchain
 that `osmates-agent/rust-toolchain.toml` pins on first use.
 

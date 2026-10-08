@@ -422,6 +422,7 @@
 			);
 			outputPaths = (
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/osmates-agent-linux-arm64",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/osmates-agent-windows-arm64.exe",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/MacGuestTools/OSMates Agent.pkg",
 			);
 			runOnlyForDeploymentPostprocessing = 0;

@@ -1,19 +1,21 @@
-// On other systems the agent only builds for its tests.
-#![cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
-
 mod clock;
 mod exec;
 mod files;
 mod info;
 mod protocol;
+#[cfg(windows)]
+mod serial;
 mod server;
+#[cfg(windows)]
+mod service;
+#[cfg(unix)]
 mod users;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(unix)]
 mod vsock;
 
 use std::process::ExitCode;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(unix)]
 fn main() -> ExitCode {
     let listener = match vsock::Listener::bind(protocol::PORT) {
         Ok(listener) => listener,
@@ -46,8 +48,24 @@ fn main() -> ExitCode {
     }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+// `install` puts the agent in Program Files and starts it as a service, which runs it with `service`. Without an
+// argument it serves from the console.
+#[cfg(windows)]
 fn main() -> ExitCode {
-    eprintln!("osmates-agent runs in Linux and macOS guests");
-    ExitCode::FAILURE
+    let outcome = match std::env::args().nth(1).as_deref() {
+        Some("install") => service::install(),
+        Some("service") => service::dispatch(),
+        None => serial::run(),
+        Some(other) => {
+            eprintln!("usage: osmates-agent [install | service], not {other}");
+            return ExitCode::from(64);
+        }
+    };
+    match outcome {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
 }

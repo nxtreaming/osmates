@@ -47,6 +47,13 @@ jobs:
             make libtpms
           fi
 
+      # llvm-mingw links the guest agent for Windows; the build fetches it unless the cache has it.
+      - name: Cache llvm-mingw
+        uses: actions/cache@v6
+        with:
+          path: .build/llvm-mingw
+          key: llvm-mingw-${{ hashFiles('scripts/fetch-llvm-mingw.sh') }}
+
       - name: Show toolchain
         run: |
           sw_vers

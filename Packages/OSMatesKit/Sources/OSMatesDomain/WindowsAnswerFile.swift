@@ -12,12 +12,13 @@ public enum WindowsInstallation {
 }
 
 // The answer file Windows Setup takes from a disc: settings of Microsoft's Unattended Windows Setup Reference only,
-// none of which passes over a hardware requirement. It installs to the first disk, creates one administrator, and
-// at that account's first logon has Windows start in the firmware's highest display mode from then on, and shuts
-// the machine down, which is how the host knows Setup is done.
+// none of which passes over a hardware requirement. It installs to the first disk and creates one administrator. At
+// that account's first logon it has Windows start in the firmware's highest display mode from then on, installs the
+// guest agent from the disc it is on, and shuts the machine down, which is how the host knows Setup is done.
 public struct WindowsAnswerFile: Hashable, Sendable {
     public static let fileName = "autounattend.xml"
     public static let volumeName = "UNATTEND"
+    public static let agentFileName = "osmates-agent.exe"
     // The edition, and the key Microsoft publishes for installing it without activating it.
     static let edition = "Windows 11 Pro"
     static let setupKey = "W269N-WFGWX-YVC9B-4J6C9-T83GX"
@@ -119,6 +120,10 @@ public struct WindowsAnswerFile: Hashable, Sendable {
             </SynchronousCommand>
             <SynchronousCommand wcm:action="add">
             <Order>2</Order>
+            <CommandLine>\(Self.installAgent)</CommandLine>
+            </SynchronousCommand>
+            <SynchronousCommand wcm:action="add">
+            <Order>3</Order>
             <CommandLine>shutdown.exe /s /t 0</CommandLine>
             </SynchronousCommand>
             </FirstLogonCommands>
@@ -129,6 +134,11 @@ public struct WindowsAnswerFile: Hashable, Sendable {
 
             """
     }
+
+    // Setup gives the disc a drive letter of its own choosing, so the command looks for the agent on each.
+    static let installAgent =
+        "cmd.exe /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\\\(agentFileName) "
+        + "%d:\\\(agentFileName) install"
 
     private static func component(_ name: String) -> String {
         "<component name=\"\(name)\" processorArchitecture=\"arm64\" publicKeyToken=\"31bf3856ad364e35\" "

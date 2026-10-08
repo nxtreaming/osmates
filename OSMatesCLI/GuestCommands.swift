@@ -19,10 +19,12 @@ extension VirtualMachineCommand {
         @Argument(help: "The machine's identifier or name.")
         var machine: String
 
-        @Option(help: "The guest account to run as; root by default.")
+        @Option(help: "The guest account to run as; root by default. Windows runs programs as LocalSystem.")
         var user: String?
 
-        @Option(name: .customLong("workdir"), help: "The working directory; the account's home by default.")
+        @Option(
+            name: .customLong("workdir"),
+            help: "The working directory; the account's home, or C:\\ in Windows, by default.")
         var workingDirectory: String?
 
         @Option(
@@ -111,9 +113,10 @@ extension VirtualMachineCommand {
             abstract: "Copy a file into or out of a machine's guest.",
             discussion: """
                 Name the guest side as <machine>:<absolute path>, as scp does: osmates vm copy notes.txt \
-                dev:/home/dat/ or osmates vm copy dev:/var/log/syslog . A guest path that ends with / is a folder, \
-                and the file keeps its name. A file copied into the guest keeps its permissions and belongs to \
-                root unless --owner names another account.
+                dev:/home/dat/ or osmates vm copy dev:/var/log/syslog . In Windows the path starts with its drive: \
+                win:C:\\Users\\Public\\ . A guest path that ends with a slash is a folder, and the file keeps its \
+                name. A file copied into a Linux or macOS guest keeps its permissions and belongs to root unless \
+                --owner names another account.
                 """
         )
 
@@ -148,7 +151,7 @@ extension VirtualMachineCommand {
                 throw ValidationError("\(local.path) is not a file.")
             }
             let mode = (attributes[.posixPermissions] as? NSNumber).map { UInt16(truncating: $0) & 0o7777 }
-            let path = guest.path.hasSuffix("/") ? guest.path + local.lastPathComponent : guest.path
+            let path = GuestFile.isFolder(guest.path) ? guest.path + local.lastPathComponent : guest.path
             let machine = try await runningMachine(guest.machine, in: service)
             let file = try FileHandle(forReadingFrom: local)
             defer { try? file.close() }
@@ -167,7 +170,7 @@ extension VirtualMachineCommand {
             var isFolder: ObjCBool = false
             let exists = FileManager.default.fileExists(atPath: local.path, isDirectory: &isFolder)
             let target =
-                exists && isFolder.boolValue ? local.appending(path: (guest.path as NSString).lastPathComponent) : local
+                exists && isFolder.boolValue ? local.appending(path: GuestFile.lastComponent(of: guest.path)) : local
             let machine = try await runningMachine(guest.machine, in: service)
             // The file appears under its own name only once it is complete.
             let partial = target.deletingLastPathComponent().appending(path: ".\(target.lastPathComponent).partial")

@@ -1,8 +1,12 @@
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
+#[cfg(unix)]
 use std::os::unix::process::{CommandExt, ExitStatusExt};
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+#[cfg(unix)]
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -13,6 +17,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::{Deserialize, Serialize};
 
 use crate::protocol::RpcError;
+#[cfg(unix)]
 use crate::users::Account;
 
 pub const MAX_TIMEOUT: Duration = Duration::from_secs(60 * 60);
@@ -20,6 +25,7 @@ pub const MAX_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 // Both streams at this size, base64 encoded, still fit in one message.
 pub const MAX_OUTPUT: usize = 256 * 1024;
 
+#[cfg(unix)]
 const DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
 const KILL_GRACE: Duration = Duration::from_secs(1);
@@ -73,60 +79,31 @@ pub fn run(params: Params) -> Result<Outcome, RpcError> {
         ),
         None => None,
     };
-    let current = Account::current()
-        .map_err(|error| RpcError::system("cannot read the agent's account", &error))?;
-    let account = match &params.user {
-        Some(name) => Account::named(name)
-            .map_err(|error| RpcError::system("cannot read the account database", &error))?
-            .ok_or_else(|| RpcError::invalid_params(format!("there is no user \"{name}\"")))?,
-        None => current.clone(),
-    };
 
     let mut command = Command::new(program);
     command
         .args(&params.argv[1..])
-        .env_clear()
-        .env("PATH", DEFAULT_PATH)
-        .env("HOME", &account.home)
-        .env("USER", &account.name)
-        .env("LOGNAME", &account.name)
-        .env("SHELL", &account.shell)
-        .env("LANG", "C.UTF-8")
-        .envs(&params.env)
-        .current_dir(working_directory(&params, &account))
         .stdin(if input.is_some() {
             Stdio::piped()
         } else {
             Stdio::null()
         })
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        // Own process group, so a timeout kills everything the command started.
-        .process_group(0);
-    if account.uid != current.uid {
-        let groups = account
-            .groups()
-            .map_err(|error| RpcError::system("cannot read the account's groups", &error))?;
-        let (uid, gid) = (account.uid, account.gid);
-        // SAFETY: runs between fork and exec and makes only async-signal-safe system calls.
-        unsafe {
-            command.pre_exec(move || {
-                if libc::setgroups(groups.len() as _, groups.as_ptr()) != 0
-                    || libc::setgid(gid) != 0
-                    || libc::setuid(uid) != 0
-                {
-                    return Err(io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
-    }
+        .stderr(Stdio::piped());
+    prepare(&mut command, &params)?;
 
     let deadline = Instant::now() + timeout;
     let mut child = command
         .spawn()
         .map_err(|error| RpcError::system(&format!("cannot run {program}"), &error))?;
-    let group = child.id() as libc::pid_t;
+    let group = match Group::of(&child) {
+        Ok(group) => group,
+        Err(error) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(RpcError::system(&format!("cannot watch {program}"), &error));
+        }
+    };
     if let (Some(mut pipe), Some(input)) = (child.stdin.take(), input) {
         // A command that never reads stdin closes the pipe, which ends this write.
         thread::spawn(move || {
@@ -151,7 +128,7 @@ pub fn run(params: Params) -> Result<Outcome, RpcError> {
         Ok(status) => status,
         Err(RecvTimeoutError::Timeout) => {
             timed_out = true;
-            kill(group);
+            group.kill();
             exit.recv().expect("the waiting thread always sends")
         }
         Err(RecvTimeoutError::Disconnected) => unreachable!("the waiting thread always sends"),
@@ -161,7 +138,7 @@ pub fn run(params: Params) -> Result<Outcome, RpcError> {
     // Output can stay open after the command exits, held by a process it started in the background.
     if !(stdout.wait_until(deadline) && stderr.wait_until(deadline)) {
         timed_out = true;
-        kill(group);
+        group.kill();
         let grace = Instant::now() + KILL_GRACE;
         stdout.wait_until(grace);
         stderr.wait_until(grace);
@@ -170,7 +147,7 @@ pub fn run(params: Params) -> Result<Outcome, RpcError> {
     let (stderr, stderr_truncated) = stderr.take();
     Ok(Outcome {
         exit_code: status.code(),
-        signal: status.signal(),
+        signal: signal(&status),
         stdout: BASE64.encode(stdout),
         stderr: BASE64.encode(stderr),
         stdout_truncated,
@@ -179,18 +156,134 @@ pub fn run(params: Params) -> Result<Outcome, RpcError> {
     })
 }
 
-fn working_directory<'a>(params: &'a Params, account: &'a Account) -> &'a str {
-    match &params.cwd {
-        Some(directory) => directory,
+// A clean environment for the account the command runs as, in its home unless the request names a directory.
+#[cfg(unix)]
+fn prepare(command: &mut Command, params: &Params) -> Result<(), RpcError> {
+    let current = Account::current()
+        .map_err(|error| RpcError::system("cannot read the agent's account", &error))?;
+    let account = match &params.user {
+        Some(name) => Account::named(name)
+            .map_err(|error| RpcError::system("cannot read the account database", &error))?
+            .ok_or_else(|| RpcError::invalid_params(format!("there is no user \"{name}\"")))?,
+        None => current.clone(),
+    };
+    let directory = match &params.cwd {
+        Some(directory) => directory.as_str(),
         None if Path::new(&account.home).is_dir() => &account.home,
         None => "/",
+    };
+    command
+        .env_clear()
+        .env("PATH", DEFAULT_PATH)
+        .env("HOME", &account.home)
+        .env("USER", &account.name)
+        .env("LOGNAME", &account.name)
+        .env("SHELL", &account.shell)
+        .env("LANG", "C.UTF-8")
+        .envs(&params.env)
+        .current_dir(directory)
+        // Own process group, so a timeout kills everything the command started.
+        .process_group(0);
+    if account.uid != current.uid {
+        let groups = account
+            .groups()
+            .map_err(|error| RpcError::system("cannot read the account's groups", &error))?;
+        let (uid, gid) = (account.uid, account.gid);
+        // SAFETY: runs between fork and exec and makes only async-signal-safe system calls.
+        unsafe {
+            command.pre_exec(move || {
+                if libc::setgroups(groups.len() as _, groups.as_ptr()) != 0
+                    || libc::setgid(gid) != 0
+                    || libc::setuid(uid) != 0
+                {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+    }
+    Ok(())
+}
+
+// The service's own environment, which Windows programs need much of, in the system drive's root unless the
+// request names a directory. Another account would need its password.
+#[cfg(windows)]
+fn prepare(command: &mut Command, params: &Params) -> Result<(), RpcError> {
+    if params.user.is_some() {
+        return Err(RpcError::invalid_params(
+            "commands in Windows guests run as LocalSystem; another account needs its password",
+        ));
+    }
+    let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".to_string());
+    let directory = params.cwd.clone().unwrap_or(format!("{drive}\\"));
+    command
+        .envs(&params.env)
+        .current_dir(directory)
+        .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    Ok(())
+}
+
+#[cfg(unix)]
+fn signal(status: &ExitStatus) -> Option<i32> {
+    status.signal()
+}
+
+#[cfg(windows)]
+fn signal(_: &ExitStatus) -> Option<i32> {
+    None
+}
+
+// What a timeout kills: the command's process group.
+#[cfg(unix)]
+struct Group(libc::pid_t);
+
+#[cfg(unix)]
+impl Group {
+    fn of(child: &Child) -> io::Result<Group> {
+        Ok(Group(child.id() as libc::pid_t))
+    }
+
+    fn kill(&self) {
+        // SAFETY: no memory requirements; a group that already ended fails with ESRCH.
+        unsafe {
+            libc::kill(-self.0, libc::SIGKILL);
+        }
     }
 }
 
-fn kill(group: libc::pid_t) {
-    // SAFETY: no memory requirements; a group that already ended fails with ESRCH.
-    unsafe {
-        libc::kill(-group, libc::SIGKILL);
+// What a timeout kills: a job object with the command and the processes it starts.
+#[cfg(windows)]
+struct Group(windows_sys::Win32::Foundation::HANDLE);
+
+#[cfg(windows)]
+impl Group {
+    fn of(child: &Child) -> io::Result<Group> {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW};
+        // SAFETY: an unnamed job with default security.
+        let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        if job.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let group = Group(job);
+        // SAFETY: both handles are open.
+        if unsafe { AssignProcessToJobObject(group.0, child.as_raw_handle()) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(group)
+    }
+
+    fn kill(&self) {
+        // SAFETY: the job is open; a job whose processes ended has nothing to end.
+        unsafe { windows_sys::Win32::System::JobObjects::TerminateJobObject(self.0, 1) };
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Group {
+    fn drop(&mut self) {
+        // SAFETY: the job is open and owned here; closing it leaves its processes running.
+        unsafe { windows_sys::Win32::Foundation::CloseHandle(self.0) };
     }
 }
 

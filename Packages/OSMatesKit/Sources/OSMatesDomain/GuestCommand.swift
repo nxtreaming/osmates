@@ -86,10 +86,33 @@ public struct GuestCommandResult: Codable, Hashable, Sendable {
 public enum GuestFile {
     public static let maximumChunk = 512 * 1024
 
-    // The agent's working directory is not the user's, so paths must be absolute.
+    // The agent's working directory is not the user's, so paths must be absolute: POSIX ones, or Windows ones on a
+    // drive or a share. The agent refuses one its own system does not take as absolute.
     public static func validate(path: String) throws {
-        guard path.hasPrefix("/") else { throw GuestRequestError.relativePath(path) }
+        guard path.hasPrefix("/") || isWindowsPath(path) else { throw GuestRequestError.relativePath(path) }
         guard !path.contains("\0") else { throw GuestRequestError.nulCharacter(path) }
+    }
+
+    // C:\ or C:/, or \\server\share.
+    static func isWindowsPath(_ path: String) -> Bool {
+        let characters = Array(path.prefix(3))
+        if characters.count == 3, characters[0].isASCII, characters[0].isLetter, characters[1] == ":" {
+            return characters[2] == "\\" || characters[2] == "/"
+        }
+        return path.hasPrefix("\\\\")
+    }
+
+    // A Windows path's components are separated by either slash.
+    public static func separators(of path: String) -> Set<Character> {
+        isWindowsPath(path) ? ["/", "\\"] : ["/"]
+    }
+
+    public static func lastComponent(of path: String) -> String {
+        String(path.split(whereSeparator: separators(of: path).contains).last ?? "")
+    }
+
+    public static func isFolder(_ path: String) -> Bool {
+        path.last.map(separators(of: path).contains) ?? false
     }
 
     public static func validateRead(path: String, length: Int) throws {
