@@ -107,7 +107,8 @@ extension IntegrationTests {
             #expect(try Data(contentsOf: disk).firstRange(of: Data("usb-typed".utf8)) != nil)
         }
 
-        // The firmware reads a file from a UDF disc in the USB DVD-ROM drive.
+        // The firmware reads a file from a UDF disc in the USB DVD-ROM drive, which is on the fourth root hub port:
+        // after the keyboard, the tablet and the serial port.
         @Test(.timeLimit(.minutes(10)))
         func readsAnOpticalDiscFromItsUSBDrive() async throws {
             let environment = try #require(environment)
@@ -131,7 +132,7 @@ extension IntegrationTests {
             #expect(
                 try await environment.eventually(timeout: .seconds(60)) {
                     let text = Self.text(of: environment.console(of: spec))
-                    return text.contains("/USB(0x2,0x0)/VenMedia(") && text.hasSuffix("Shell> ")
+                    return text.contains("/USB(0x3,0x0)/VenMedia(") && text.hasSuffix("Shell> ")
                 }, "\(Self.text(of: environment.console(of: spec)).suffix(2000))")
             try environment.run(environment.cli, "vm", "type", spec.name, "type fs0:\\hello.txt\n")
             #expect(
