@@ -113,7 +113,7 @@ a keyboard and a pointer. Coordinates are guest pixels from the top-left corner,
 | `ThirdParty/` | files from other projects that the app carries, with their licenses |
 | `Configs/` | build settings shared by every target |
 | `scripts/` | building the test guest and the guest agent |
-| `docs/` | architecture, decisions, spike reports |
+| `docs/` | roadmap, architecture, decisions, spike reports |
 | `.github/workflows/` | CI: lint, unit tests and an unsigned build |
 
 ## Contributing

@@ -196,7 +196,7 @@ osmates-agent/           the guest agent, a Rust crate built for arm64 Linux, ma
 ThirdParty/              files from other projects that the app carries, unchanged, with their licenses (ADR-0030)
 Configs/Shared.xcconfig  settings shared by every target
 scripts/                 longer procedures, such as building the Linux test guest and the guest agent
-docs/                    architecture, ADRs, spike reports
+docs/                    roadmap, architecture, ADRs, spike reports
 .github/workflows/       CI: lint, unit tests, unsigned build
 Makefile                 build, test, integration, format, lint, check
 ```

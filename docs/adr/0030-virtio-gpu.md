@@ -75,5 +75,6 @@ Manager draws through the ramfb's GOP.
 - The app ships a third-party binary. Its BSD 3-Clause notice is in the app beside it
   (`WindowsDrivers/virtio-win-LICENSE.txt`) and must stay in a release.
 - `0x1AF4` is the vendor ID VIRTIO assigns to every virtio device, not one OSMates has to register. The EDID's
-  manufacturer ID `OSM` is unregistered, like the IDs of ADR-0020, and needs a PNP ID before a release.
+  manufacturer ID `OSM` is not registered: the UEFI Forum stopped issuing three-letter PNP IDs at the end of 2024,
+  and no company holds `OSM`.
 - The virtio transport is there for a block or network device later.
