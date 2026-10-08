@@ -47,6 +47,20 @@ import Testing
 
     // MARK: - Tests
 
+    @Test func takesQueuedBytesInOrderAcrossWhatWasAppended() {
+        var queue = USBSerialPort.ByteQueue()
+        queue.append(Data([1, 2, 3]))
+        queue.append(Data())
+        queue.append(Data([4, 5, 6, 7]))
+
+        #expect(queue.count == 7)
+        #expect(queue.take(upTo: 2) == Data([1, 2]))
+        #expect(queue.take(upTo: 3) == Data([3, 4, 5]))
+        #expect(queue.count == 2 && !queue.isEmpty)
+        #expect(queue.take(upTo: 100) == Data([6, 7]))
+        #expect(queue.isEmpty && queue.take(upTo: 1).isEmpty)
+    }
+
     @Test func describesOneACMFunctionOfTwoInterfaces() throws {
         let device = try #require(request(0x80, 0x06, value: 0x0100, length: 18))
         #expect(Array(device[2..<8]) == [0x00, 0x02, 0xEF, 0x02, 0x01, 64], "interfaces associated by a descriptor")

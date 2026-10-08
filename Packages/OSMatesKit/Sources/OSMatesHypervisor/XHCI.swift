@@ -63,6 +63,8 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
         var ring: Ring
         // Bytes of the TD at the dequeue pointer that have moved, when its device stopped part way.
         var progress = 0
+        // The TD at the dequeue pointer went to its device, which had nothing for it yet.
+        var isWaiting = false
     }
 
     private struct Slot {
@@ -154,6 +156,8 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
         case parameterError = 17
         case contextStateError = 19
         case commandRingStopped = 24
+        case stopped = 26
+        case stoppedLengthInvalid = 27
     }
 
     // HCRST (4.2): every register returns to its default and every port reports what is plugged into it.
@@ -655,10 +659,32 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
     }
 
     // Stop Endpoint (4.6.9): a transfer completes when it starts, so none is left half done.
+    // Stop Endpoint (4.6.9). Before the command completes, a Transfer Event tells where the endpoint stood: Stopped
+    // with what its TRB had left for a TD its device had, Stopped - Length Invalid at the dequeue pointer for a TD
+    // that had not started or a ring with none (a Force Stopped Event). Windows waits two seconds for that event
+    // each time it cancels a transfer.
     private func stopEndpoint(_ id: Int, _ endpoint: Int) -> Completion {
         guard let slot = state.slots[id], var current = slot.endpoints[endpoint] else { return .endpointNotEnabled }
         guard current.state == .running else { return .contextStateError }
         current.state = .stopped
+        var event = TRB.event(.transferEvent, parameter: current.ring.dequeue, code: .stoppedLengthInvalid)
+        if let td = fetchTD(current.ring, control: endpoint == 1), let first = td.trbs.first {
+            var stopped = first
+            var before = 0
+            for (address, trb) in td.trbs where trb.kind == .normal {
+                stopped = (address, trb)
+                if current.progress < before + Int(trb.length) { break }
+                before += Int(trb.length)
+            }
+            event.parameter = stopped.0
+            if current.isWaiting || current.progress > 0 {
+                let left = max(0, Int(stopped.1.length) - max(0, current.progress - before))
+                event = TRB.event(.transferEvent, parameter: stopped.0, code: .stopped, length: UInt32(left))
+            }
+        }
+        event.control |= UInt32(endpoint) << 16 | UInt32(id) << 24
+        post(event)
+        current.isWaiting = false
         save(current, id, endpoint)
         return .success
     }
@@ -668,6 +694,7 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
         guard current.state == .stopped || current.state == .error else { return .contextStateError }
         current.ring = Ring(dequeue: pointer & ~0xF, cycle: pointer & 1 != 0)
         current.progress = 0
+        current.isWaiting = false
         save(current, id, endpoint)
         return .success
     }
@@ -736,16 +763,19 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
                 ? control(td.trbs, device) : data(td.trbs, device, endpoint: number, progress: &endpoint.progress)
             switch outcome {
             case .pending:
+                endpoint.isWaiting = true
                 break tds
             case .completed(let code, let actual):
                 endpoint.ring = td.next
                 endpoint.progress = 0
+                endpoint.isWaiting = false
                 progressed = true
                 report(td.trbs, slot: id, endpoint: number, code: code, actual: actual)
             case .stalled:
                 // The endpoint halts on the TD, which software moves past with Set TR Dequeue Pointer (4.10.2.1).
                 endpoint.state = .halted
                 endpoint.progress = 0
+                endpoint.isWaiting = false
                 progressed = true
                 report(td.trbs, slot: id, endpoint: number, code: .stall, actual: 0)
                 break tds
