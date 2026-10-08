@@ -23,7 +23,8 @@ import Testing
             version: "1.0",
             timing: VirtualMachineSupervisor.Timing(
                 mediaBootTimeout: mediaBootTimeout, mediaKeyInterval: .milliseconds(1),
-                signInSettle: .milliseconds(1), signInVerification: .seconds(1), rejoinGrace: .milliseconds(50)))
+                signInSettle: .milliseconds(100), signInQuiet: .milliseconds(1), signInVerification: .seconds(1),
+                rejoinGrace: .milliseconds(50)))
     }
 
     @Test func startLaunchesAWorkerAndReportsStarting() async throws {
@@ -808,6 +809,9 @@ extension VirtualMachineSupervisorTests {
             control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
         }
 
+        let waits = control.displayWaits.count
+        let frame = try await control.displayState().frame
+
         let verification = try await supervisor.signIn("win", assumingLocked: false)
 
         #expect(verification.status == .verified)
@@ -815,6 +819,14 @@ extension VirtualMachineSupervisorTests {
             Array(control.performed.dropFirst(before))
                 == [.press(Keystroke(.control)), .type("secret"), .press(Keystroke(.return))])
         #expect(!verification.evidence.contains("secret"))
+        // The screen stands still before Control, and changes and stands still again before the password.
+        let still = DisplayCondition.stable(quiet: .milliseconds(1))
+        let expected: [FakeMachineControl.DisplayWaitRecord] = [
+            .init(condition: still, afterActions: before),
+            .init(condition: .changed(since: frame), afterActions: before + 1),
+            .init(condition: still, afterActions: before + 1),
+        ]
+        #expect(Array(control.displayWaits.dropFirst(waits)) == expected)
     }
 
     @Test func reportsAFailedSignIn() async throws {

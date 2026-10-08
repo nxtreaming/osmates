@@ -1,6 +1,6 @@
 # ADR-0034: OSMates types the account's password, and never on a guess
 
-- Status: accepted
+- Status: accepted. Point 2 is amended by [ADR-0037](0037-sign-in-waits-for-the-screen.md).
 - Date: 2026-10-08
 - Evidence: `VirtualMachineSupervisorTests`, `MachineLibraryTests`, `IntegrationTests.Windows`,
   `IntegrationTests.MacOS`

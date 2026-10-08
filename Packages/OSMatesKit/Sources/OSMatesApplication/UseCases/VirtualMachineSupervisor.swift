@@ -15,20 +15,23 @@ public actor VirtualMachineSupervisor {
         // How long the firmware has to start installation media, and how far apart the keys for it are pressed.
         public var mediaBootTimeout: Duration
         public var mediaKeyInterval: Duration
-        // How long the login screen gets to take a key before the password, and the guest to sign in after it.
+        // How long the login screen gets to settle before each key, how still it has to stand, and how long the guest
+        // gets to sign in after the password.
         public var signInSettle: Duration
+        public var signInQuiet: Duration
         public var signInVerification: Duration
         // How long a restarted daemon waits for workers to rejoin before it deletes ephemeral machines without one.
         public var rejoinGrace: Duration
 
         public init(
             mediaBootTimeout: Duration = .seconds(60), mediaKeyInterval: Duration = .seconds(1),
-            signInSettle: Duration = .seconds(1), signInVerification: Duration = .seconds(20),
-            rejoinGrace: Duration = .seconds(60)
+            signInSettle: Duration = .seconds(10), signInQuiet: Duration = .milliseconds(300),
+            signInVerification: Duration = .seconds(20), rejoinGrace: Duration = .seconds(60)
         ) {
             self.mediaBootTimeout = mediaBootTimeout
             self.mediaKeyInterval = mediaKeyInterval
             self.signInSettle = signInSettle
+            self.signInQuiet = signInQuiet
             self.signInVerification = signInVerification
             self.rejoinGrace = rejoinGrace
         }
@@ -323,9 +326,15 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         default:
             break
         }
-        // A key lifts the lock screen's curtain and wakes a sleeping display; Control types nothing.
+        // A key lifts the lock screen's curtain and wakes a sleeping display; Control types nothing. Keys that come
+        // while the login screen still draws itself, or while the curtain lifts, are lost, which a Windows that has
+        // just started shows for seconds. The screen's frames tell when it stands still. A still interval is shorter
+        // than a caret's blink.
+        _ = try await control.waitForDisplay(.stable(quiet: timing.signInQuiet), timeout: timing.signInSettle)
+        let lifting = try await control.displayState().frame
         try await control.perform([.press(Keystroke(.control))])
-        try await Task.sleep(for: timing.signInSettle)
+        _ = try await control.waitForDisplay(.changed(since: lifting), timeout: timing.signInSettle)
+        _ = try await control.waitForDisplay(.stable(quiet: timing.signInQuiet), timeout: timing.signInSettle)
         try await control.perform([.type(password), .press(Keystroke(.return))])
         guard let before else {
             return Verification(.unverified, "The password was typed; the guest agent cannot tell who is signed in.")

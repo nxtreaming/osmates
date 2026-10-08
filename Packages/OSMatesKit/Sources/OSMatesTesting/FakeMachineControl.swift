@@ -6,8 +6,9 @@ import Synchronization
 public final class FakeMachineControl: MachineControl {
     private let display: DisplaySpec
     private let image: Screenshot?
-    private let state = Mutex<(performed: [InputAction], screenshots: Int, snapshots: [URL], frame: UInt64)>(
-        ([], 0, [], 1))
+    private let state = Mutex<
+        (performed: [InputAction], screenshots: Int, snapshots: [URL], frame: UInt64, waits: [DisplayWaitRecord])
+    >(([], 0, [], 1, []))
     public let guest: FakeGuestAgent
 
     public init(
@@ -40,8 +41,24 @@ public final class FakeMachineControl: MachineControl {
         DisplayState(frame: state.withLock { $0.frame }, width: display.width, height: display.height)
     }
 
+    // A wait, and how many actions had been performed when it began.
+    public struct DisplayWaitRecord: Equatable, Sendable {
+        public var condition: DisplayCondition
+        public var afterActions: Int
+
+        public init(condition: DisplayCondition, afterActions: Int) {
+            self.condition = condition
+            self.afterActions = afterActions
+        }
+    }
+
+    public var displayWaits: [DisplayWaitRecord] {
+        state.withLock { $0.waits }
+    }
+
     // Every input changes the screen.
     public func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait {
+        state.withLock { $0.waits.append(DisplayWaitRecord(condition: condition, afterActions: $0.performed.count)) }
         let current = try await displayState()
         switch condition {
         case .changed(let frame): return DisplayWait(state: current, isSatisfied: current.frame > frame)
