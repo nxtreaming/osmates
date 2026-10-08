@@ -94,9 +94,10 @@ extension IntegrationTests {
                 })
             try environment.run(environment.cli, "vm", "start", name)
             // AG-15, AG-17: the agent sees the login screen, and signing in types the password from the Keychain.
+            // The first boot's events have shown it already, so it is the screen now that tells.
             #expect(
                 try await environment.eventually(timeout: .seconds(300)) {
-                    try environment.run(environment.cli, "vm", "events", name).contains("the login screen shows")
+                    try environment.run(environment.cli, "vm", "info", name).contains("Screen: the login screen shows")
                 }, "the login screen")
             let signedIn = try environment.run(environment.cli, "vm", "sign-in", name)
             #expect(signedIn.hasPrefix("Verified"), "\(signedIn)")

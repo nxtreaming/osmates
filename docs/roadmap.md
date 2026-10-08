@@ -54,9 +54,8 @@
 - `make test`: 445 test Swift và 41 test của agent pass.
 - `make integration`: 38 test trong 14 suite pass, còn 3 known issue cũ của nền tảng.
 - `make contract`: Claude Code và Codex pass.
-- Integration `Windows` trên bản cài mới: mọi kiểm tra M1 pass trừ ngưỡng tốc độ copy (28 giây mỗi GiB lúc Windows vừa cài xong, ngưỡng 25,6 giây).
-  - Sau đó agent Windows dùng lệnh SHA-2 của CPU và test lấy lần nhanh nhất trong ba lần; đo tay trên máy dev được 11 giây mỗi GiB.
-  - Chưa chạy lại cả suite sau hai thay đổi này, và flush đĩa tự động trước snapshot chưa chạy trên Windows thật.
+- Integration `Windows` với Windows 11 build 26300: pass trong 980 giây, gồm mọi kiểm tra M1: màn hình đăng nhập, đăng nhập có kiểm chứng, dán, frame mới sau click, 1 GiB qua chương trình, copy từ 40 MB/s, snapshot có flush và revert.
+  - Lần chạy trước đó với build 26300 lộ lỗi đăng nhập lúc vừa khởi động; đã sửa (ADR-0037).
 - macOS: kiểm tay trên máy dev: 1 GiB qua `cat`, copy 400 MB/s, dán, đăng nhập ở màn hình khóa với `--locked`, snapshot có flush. Suite cài macOS chưa chạy vì không có IPSW trong cache.
 
 ## 2. Nguyên tắc chọn thứ tự
@@ -158,6 +157,7 @@
   - Tool `vm_sign_in` gõ mật khẩu lấy từ Keychain ở màn hình đăng nhập.
   - Mật khẩu không bao giờ nằm trong kết quả MCP.
   - Kết quả: Windows kiểm chứng qua agent. macOS không có API public cho biết màn hình có khóa không, nên ở màn hình khóa phải truyền `locked` và kết quả là `unverified` (ADR-0034).
+  - Đăng nhập chờ màn hình đứng yên trước mỗi phím: ngay sau khi Windows khởi động, mật khẩu gõ trong lúc màn chắn còn kéo lên thì mất (ADR-0037).
 - [ ] **AG-18** (P2, M) Contract test hằng đêm với từng client: Claude Code, Codex, Antigravity, VS Code, Cursor, agent trong Xcode 27.
   - Đã có: `IntegrationTests.ClientContract` cho Claude Code, Codex, Gemini CLI và Cursor; `make contract`; workflow hằng đêm chạy khi biến `CONTRACT_RUNNER` chỉ tới một runner tự host.
   - Đã chạy pass: Claude Code, Codex.

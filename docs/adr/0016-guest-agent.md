@@ -1,6 +1,6 @@
 # ADR-0016: A Rust guest agent serves JSON-RPC over vsock to the host alone
 
-- Status: accepted
+- Status: accepted. The protocol of point 3 is superseded by [ADR-0032](0032-agent-protocol-2.md).
 - Date: 2026-10-07
 - Evidence: `IntegrationTests.GuestAgent`, `IntegrationTests.Snapshots`, `IntegrationTests.CloudImages`,
   `OSMatesGuestAgentTests`, the agent's own tests (`cd osmates-agent && cargo test`)
