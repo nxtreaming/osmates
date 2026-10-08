@@ -71,7 +71,8 @@ and its first boot creates your account and logs in ([ADR-0017](docs/adr/0017-ma
 `vm create --image windows` installs Windows 11 Pro from the ISO image of Windows 11 for Arm that you download from
 Microsoft, with a local account of your name and that password, in about 20 minutes
 ([ADR-0024](docs/adr/0024-windows-machines.md)). Its first start logs the account in. The machine has Secure Boot,
-a TPM 2.0 and a NAT network ([ADR-0026](docs/adr/0026-hypervisor-network.md)), and no guest agent yet: use its
+a TPM 2.0, a NAT network ([ADR-0026](docs/adr/0026-hypervisor-network.md)) and a power button, which `vm stop`
+presses ([ADR-0027](docs/adr/0027-power-button.md)), and no guest agent yet: use its
 window, or `vm screenshot`, `vm type`, `vm key` and `vm click`.
 
 `vm create` makes a Linux machine from a vendor cloud image (Debian 13, Ubuntu 26.04 or Fedora 44), configured by

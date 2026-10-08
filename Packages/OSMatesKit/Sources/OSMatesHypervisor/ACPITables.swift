@@ -208,8 +208,25 @@ struct ACPITables {
                     AML.resources(ResourceDescriptor.memory32Fixed(base: MemoryMap.tpm, length: MemoryMap.tpmSize))))
             : []
         let body = AML.scope(
-            "\\_SB", processors.flatMap { $0 } + console + links.flatMap { $0 } + pciRoot() + tpm)
+            "\\_SB", processors.flatMap { $0 } + console + links.flatMap { $0 } + pciRoot() + tpm + powerButton())
         return Data(body)
+    }
+
+    // A control method power button (9.5), pressed through a generic event device's interrupt (5.6.9), as on
+    // QEMU's virt machine.
+    private func powerButton() -> [UInt8] {
+        let gsi = Self.gsi(spi: MemoryMap.powerButtonInterrupt)
+        let button = AML.device(
+            "PWRB", AML.declare("_HID", AML.eisaID("PNP0C0C")), AML.declare("_UID", AML.integer(0)))
+        let events = AML.device(
+            "GED", AML.declare("_HID", AML.string("ACPI0013")), AML.declare("_UID", AML.integer(0)),
+            AML.declare("_CRS", AML.resources(ResourceDescriptor.interrupt(gsi, edgeTriggered: true))),
+            AML.method(
+                "_EVT", arguments: 1,
+                AML.if(
+                    AML.equal(AML.argument(0), AML.integer(UInt64(gsi))),
+                    AML.notify(AML.name("\\_SB.PWRB"), AML.integer(0x80)))))
+        return button + events
     }
 
     private static func link(_ index: Int) -> String {

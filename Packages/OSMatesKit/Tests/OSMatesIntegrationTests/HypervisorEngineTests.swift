@@ -23,9 +23,10 @@ extension IntegrationTests {
                     environment.console(of: spec).contains("Shell>")
                 }, "\(environment.console(of: spec).suffix(2000))")
             #expect(environment.console(of: spec).contains("UEFI firmware (version \(firmware.version)"))
+            // The firmware ignores the power button, so the worker stops the machine after its 30 seconds.
             try environment.run(environment.cli, "vm", "stop", spec.id.description)
             #expect(
-                try await environment.eventually(timeout: .seconds(30)) {
+                try await environment.eventually(timeout: .seconds(60)) {
                     try environment.status(of: spec)?.state == .stopped
                 })
         }
@@ -100,7 +101,7 @@ extension IntegrationTests {
 
             try environment.run(environment.cli, "vm", "stop", spec.name)
             #expect(
-                try await environment.eventually(timeout: .seconds(30)) {
+                try await environment.eventually(timeout: .seconds(60)) {
                     try environment.status(of: spec)?.state == .stopped
                 })
             #expect(try Data(contentsOf: disk).firstRange(of: Data("usb-typed".utf8)) != nil)
@@ -218,6 +219,14 @@ extension IntegrationTests {
             }
             // The firmware started the TPM, so Linux need not.
             #expect(!console.contains("starting up the TPM manually"))
+
+            // Debian shuts down when its power button is pressed, before the worker would stop the machine.
+            try environment.run(environment.cli, "vm", "stop", spec.name)
+            #expect(
+                try await environment.eventually(timeout: .seconds(25)) {
+                    try environment.status(of: spec)?.state == .stopped
+                })
+            #expect(Self.text(of: environment.console(of: spec)).contains("reboot: Power down"))
         }
 
         private func makeMachine(

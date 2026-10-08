@@ -27,4 +27,6 @@ enum MemoryMap {
     // Shared peripheral interrupts, numbered from the first SPI as the device tree counts them.
     static let uartInterrupt: UInt32 = 1
     static let rtcInterrupt: UInt32 = 2
+    // Where QEMU's virt machine has its generic event device's.
+    static let powerButtonInterrupt: UInt32 = 9
 }

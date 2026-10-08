@@ -89,6 +89,19 @@ import Testing
         #expect(signatures == ["FACP", "APIC", "GTDT", "MCFG", "SPCR", "TPM2"])
     }
 
+    // The generic event device's edge-triggered GSI 41 makes it tell the power button that it was pressed.
+    @Test func describesAPowerButton() throws {
+        let files = ACPITables(
+            cpuCount: 1, redistributorSize: 0x20000, messageFrameSize: 0x10000, messageInterrupts: 96..<160,
+            hasTPM: false
+        ).files()
+        let tables = try #require(files.first { $0.name == ACPITables.tablesFile }).data
+        #expect(tables.firstRange(of: Data(AML.eisaID("PNP0C0C"))) != nil)
+        #expect(tables.firstRange(of: Data(AML.string("ACPI0013"))) != nil)
+        #expect(tables.firstRange(of: Data([0x89, 6, 0, 0x03, 1, 41, 0, 0, 0])) != nil)
+        #expect(tables.firstRange(of: Data([0x86, 0x5C, 0x2E] + Array("_SB_PWRB".utf8) + [0x0A, 0x80])) != nil)
+    }
+
     @Test func encodesAMLAsTheSpecificationDoes() {
         #expect(AML.packageLength(10) == [11])
         #expect(AML.packageLength(62) == [63])

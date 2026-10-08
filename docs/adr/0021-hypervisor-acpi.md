@@ -32,7 +32,7 @@ device tree from the OS (`PlatformHasAcpiDtDxe`); the firmware itself still read
    - `_OSC` granting the OS the PCI Express features it asks for, as QEMU's does;
    - the enhanced configuration space reserved by a `PNP0C02` device;
 
-   and the TPM (`MSFT0101`) when there is one.
+   the TPM (`MSFT0101`) when there is one, and the power button of [ADR-0027](0027-power-button.md).
 3. **Delivery.** A small AML encoder in the engine writes the DSDT. The tables reach the firmware as the fw_cfg
    files `etc/acpi/tables` and `etc/acpi/rsdp`, with ALLOCATE, ADD_POINTER and ADD_CHECKSUM commands in
    `etc/table-loader` (QEMU `hw/acpi/bios-linker-loader.c`).
@@ -42,4 +42,4 @@ device tree from the OS (`PlatformHasAcpiDtDxe`); the firmware itself still read
 - Debian 13's cloud kernel boots through ACPI: its console from SPCR, its CPUs, the root bridge with `_OSC`, and its
   root file system on the NVMe disk with the interrupt from `_PRT`.
 - PCI devices interrupt through MSI-X, or through legacy INTx and `_PRT` when the OS does not enable it.
-- No PPTT, IORT, DBG2 or power button yet.
+- No PPTT, IORT or DBG2 yet.

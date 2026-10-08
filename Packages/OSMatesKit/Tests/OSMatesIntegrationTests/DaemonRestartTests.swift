@@ -49,7 +49,8 @@ extension IntegrationTests {
             #expect(try environment.daemonProcessIdentifier() != daemon)
 
             try environment.run(environment.cli, "vm", "stop", machine.spec.id.description)
-            let stopped = try await environment.eventually { kill(worker, 0) != 0 }
+            // The test guest ignores the power button; the worker stops it after 30 seconds.
+            let stopped = try await environment.eventually(timeout: .seconds(60)) { kill(worker, 0) != 0 }
             #expect(stopped, "The worker did not quit after `osmates vm stop`")
         }
 

@@ -67,10 +67,11 @@ extension IntegrationTests {
             let header = try Data(contentsOf: screenshot).prefix(24)
             #expect(Array(header[16..<24]) == [0, 0, 0x04, 0, 0, 0, 0x03, 0], "1024 x 768")
 
-            // From the second start on, Windows asks for the password.
+            // Windows shuts down when its power button is pressed, before the worker would stop the machine. From
+            // the second start on, it asks for the password.
             try environment.run(environment.cli, "vm", "stop", name)
             #expect(
-                try await environment.eventually(timeout: .seconds(60)) {
+                try await environment.eventually(timeout: .seconds(28)) {
                     try environment.status(of: spec)?.state == .stopped
                 })
             try environment.run(environment.cli, "vm", "start", name)

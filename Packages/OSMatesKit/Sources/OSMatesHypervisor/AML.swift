@@ -94,6 +94,7 @@ enum AML {
     }
 
     static func `return`(_ value: [UInt8]) -> [UInt8] { [0xA4] + value }
+    static func notify(_ object: [UInt8], _ value: [UInt8]) -> [UInt8] { [0x86] + object + value }
     static func store(_ source: [UInt8], into target: [UInt8]) -> [UInt8] { [0x70] + source + target }
     static func and(_ left: [UInt8], _ right: [UInt8], into target: [UInt8]) -> [UInt8] {
         [0x7B] + left + right + target
@@ -142,9 +143,9 @@ enum ResourceDescriptor {
         [0x86, 0x09, 0x00, 0x01] + AML.bytes(UInt32(base)) + AML.bytes(UInt32(length))
     }
 
-    // A level-triggered, active-high, exclusive interrupt the device consumes.
-    static func interrupt(_ gsi: UInt32) -> [UInt8] {
-        [0x89] + AML.bytes(UInt16(6)) + [0x01, 0x01] + AML.bytes(gsi)
+    // An active-high, exclusive interrupt the device consumes, level-triggered unless asked otherwise.
+    static func interrupt(_ gsi: UInt32, edgeTriggered: Bool = false) -> [UInt8] {
+        [0x89] + AML.bytes(UInt16(6)) + [edgeTriggered ? 0x03 : 0x01, 0x01] + AML.bytes(gsi)
     }
 
     // The address space descriptors below are produced by a bridge, with fixed minimum and maximum.

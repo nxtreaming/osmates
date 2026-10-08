@@ -96,7 +96,7 @@ public actor VirtualMachineRunner {
         }
     }
 
-    public func shutDown(timeout: Duration = .seconds(10)) async {
+    public func shutDown(timeout: Duration = .seconds(30)) async {
         guard let machine, await machine.isRunning else { return }
         await report(.stopping)
         try? await machine.requestStop()

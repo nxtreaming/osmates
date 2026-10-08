@@ -333,7 +333,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     // The worker's own stop timeout plus a margin.
-    static let stopTimeout = Duration.seconds(30)
+    static let stopTimeout = Duration.seconds(45)
 
     private func waitUntilFinal(_ id: VirtualMachineID, timeout: Duration) async -> Bool {
         let deadline = ContinuousClock.now + timeout

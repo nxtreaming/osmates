@@ -23,6 +23,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     // What a reset starts over: the devices with state, and the device tree the firmware reads.
     private var resettable: [any Resettable] = []
     private var deviceTree = Data()
+    private var firstSPI: UInt32 = 0
     let ram: GuestMemory
     // Disks' namespace UUIDs are named in it, so that a disk keeps its UUID from boot to boot.
     private static let diskNamespace = UUID(
@@ -99,6 +100,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             base: MemoryMap.firmwareConfiguration, memory: ram,
             files: [ramfb?.file].compactMap(\.self) + tables.files())
         let firstSPI = interruptController.firstSPI
+        self.firstSPI = firstSPI
         // The USB controller is in slot 1, the disks follow it.
         let sendMessage: @Sendable (UInt64, UInt32) -> Void = { address, data in
             hv_gic_send_msi(address, data)
@@ -253,9 +255,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         continuation.finish()
     }
 
+    // A press of the power button, which the OS answers by shutting down; the firmware ignores it.
     public func requestStop() async throws {
-        // The machine has no power button yet.
-        stopThreads()
+        guard state.withLock({ $0.running && !$0.stopping }) else { return }
+        let line = firstSPI + MemoryMap.powerButtonInterrupt
+        hv_gic_set_spi(line, true)
+        hv_gic_set_spi(line, false)
     }
 
     public func stop() async throws {
