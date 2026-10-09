@@ -192,7 +192,9 @@ Engine:
   - Xong khi: fio đọc tuần tự ít nhất 1.5 GB/s và 4K QD32 ít nhất 100k IOPS.
 - [ ] **WE-05** (P0, L) Hiệu năng mạng:
   - Spike: kiểm `netkvm` ARM64 trong virtio-win có chữ ký Microsoft không.
+  - Kết quả spike S8: có, Microsoft ký attestation (không phải WHQL), cùng lần nộp với `viogpudo` đang dùng. vmnet với checksum offload và TSO gộp TCP từ host thành frame tới 58 KiB ([báo cáo](spikes/2026-10-09-s8-virtio-win-arm64.md)).
   - Có thì làm virtio-net trên transport virtio sẵn có (ADR-0030); không thì tối ưu NCM (gộp frame NTB).
+  - Thiết kế chờ chủ dự án quyết: dùng driver ký attestation cho mạng, bỏ hay giữ adapter NCM.
   - Xong khi: iperf3 host tới guest ít nhất 3 Gbps.
 - [ ] **WE-06** (P1, S) TRIM:
   - NVMe Dataset Management deallocate chuyển thành `F_PUNCHHOLE`.
@@ -236,6 +238,8 @@ Windows guest:
   - Kéo thả host vào guest và ngược lại qua agent.
   - Shared folder chuẩn như QEMU: thiết bị virtio-fs trong engine, driver `viofs` của virtio-win và WinFsp (ngoại lệ FLOSS áp dụng cho MIT).
   - Spike trước: `viofs` ARM64 có chữ ký Microsoft trong virtio-win không.
+  - Kết quả spike S8: có, ký attestation như `netkvm`. `virtiofs.exe` cần WinFsp; driver ARM64 của WinFsp 2.1 cũng ký attestation ([báo cáo](spikes/2026-10-09-s8-virtio-win-arm64.md)).
+  - Thiết kế chờ chủ dự án quyết: dùng driver ký attestation cho share, cách đưa WinFsp vào guest, share trên máy Virtualization.framework.
   - Không dùng WebDAV: giới hạn cỡ file và lỗi khóa.
 - [ ] **WG-03** (P0, M) Chạy trong phiên người dùng:
   - Exec chạy trong desktop của người đang đăng nhập (`WTSQueryUserToken`, `CreateProcessAsUser`), bên cạnh LocalSystem.
