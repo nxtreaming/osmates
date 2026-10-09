@@ -1,0 +1,94 @@
+{
+  "configurations" : [
+    {
+      "id" : "7F11B918-5E2A-4CBF-B437-EB26E4589DEC",
+      "name" : "Configuration 1",
+      "options" : {
+
+      }
+    }
+  ],
+  "defaultOptions" : {
+    "codeCoverage" : false
+  },
+  "testTargets" : [
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "OSMatesApplicationTests",
+        "name" : "OSMatesApplicationTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "OSMatesClientsTests",
+        "name" : "OSMatesClientsTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "OSMatesDomainTests",
+        "name" : "OSMatesDomainTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "OSMatesGuestAgentTests",
+        "name" : "OSMatesGuestAgentTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "OSMatesHypervisorTests",
+        "name" : "OSMatesHypervisorTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "OSMatesImagesTests",
+        "name" : "OSMatesImagesTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "OSMatesMCPTests",
+        "name" : "OSMatesMCPTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "OSMatesStorageTests",
+        "name" : "OSMatesStorageTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "OSMatesTPMTests",
+        "name" : "OSMatesTPMTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "OSMatesVisionTests",
+        "name" : "OSMatesVisionTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "OSMatesXPCTests",
+        "name" : "OSMatesXPCTests"
+      }
+    }
+  ],
+  "version" : 1
+}

@@ -6,7 +6,7 @@ Packages/*/.build/
 Packages/OSMatesKit/Frameworks/
 DerivedData/
 
-# Per-user Xcode state; the project, its shared scheme and Package.resolved are committed.
+# Per-user Xcode state; the project and its shared data (scheme, workspace settings, Package.resolved) are committed.
 xcuserdata/
 
 # Downloaded and generated test-guest images (scripts/make-test-guest.sh)

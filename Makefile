@@ -15,7 +15,7 @@ XCODEBUILD_FLAGS ?= -allowProvisioningUpdates
 # The MCP clients `make contract` drives; each calls its model, and needs its command-line tool signed in.
 CLIENTS       ?= claude,codex,gemini,cursor
 
-.PHONY: all build agent libtpms test integration contract format lint check clean
+.PHONY: all build build-tests agent libtpms test integration contract format lint check clean
 
 all: build
 
@@ -23,6 +23,12 @@ build: $(LIBTPMS)
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration $(CONFIGURATION) \
 		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" \
 		$(XCODEBUILD_FLAGS) -quiet build
+
+## The unit tests as Xcode and its test tools build them, through the scheme's test plan (ADR-0038).
+build-tests: $(LIBTPMS)
+	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration $(CONFIGURATION) \
+		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" \
+		$(XCODEBUILD_FLAGS) -quiet build-for-testing
 
 agent:
 	scripts/build-guest-agent.sh .build/agent

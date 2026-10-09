@@ -71,3 +71,7 @@ jobs:
       # run locally with `make integration`.
       - name: Build
         run: make build XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO
+
+      # Xcode and its MCP test tools reach the unit tests only through the OSMates scheme's test plan (ADR-0038).
+      - name: Build tests for Xcode
+        run: make build-tests XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO
