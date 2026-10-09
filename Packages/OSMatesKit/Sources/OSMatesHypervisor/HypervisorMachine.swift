@@ -1,4 +1,3 @@
-import CryptoKit
 import Darwin
 import Foundation
 import Hypervisor
@@ -9,7 +8,7 @@ import Synchronization
 
 // A machine on Hypervisor.framework (ADR-0018). A process has at most one, so it lives in its own worker.
 public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked Sendable {
-    // The stored properties are set before `start` and read-only after it; `state` guards the rest.
+    // The stored properties are set before vCPU 0 first powers on and read-only after it; `state` guards the rest.
     public let events: AsyncStream<MachineEvent>
     private let continuation: AsyncStream<MachineEvent>.Continuation
     private let spec: VirtualMachineSpec
@@ -29,9 +28,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private var paused = false
     private var inGuest = 0
     let ram: GuestMemory
-    // Disks' namespace UUIDs are named in it, so that a disk keeps its UUID from boot to boot.
-    private static let diskNamespace = UUID(
-        uuid: (0x0B, 0xCB, 0x16, 0xB9, 0x48, 0x6F, 0x45, 0xF0, 0x86, 0x53, 0xC9, 0x65, 0x23, 0x21, 0xA0, 0xCC))
+    private let identity: MachineIdentity
     // The display, when the spec has one: a ramfb for the firmware and a virtio GPU for the OS.
     let ramfb: Ramfb?
     let display: MachineDisplay?
@@ -55,9 +52,10 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     ) throws {
         self.spec = spec
         self.boot = boot
+        identity = MachineIdentity(machine: spec.id)
         self.network = network
         guestAgent = connectGuestAgent
-        serialPort = USBSerialPort(serial: Self.serial(of: "\(spec.id)/serial/0"))
+        serialPort = USBSerialPort(serial: identity.serial(of: "serial/0"))
         console = try Console(log: spec.serialConsoleLog)
         (events, continuation) = AsyncStream.makeStream(of: MachineEvent.self)
         let size = Int(spec.memorySize)
@@ -111,9 +109,6 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         self.uart = uart
         let tpm = try boot.tpmState.map { try TPMInterface(tpm: TPM(state: $0)) }
         let tables = ACPITables(cpuCount: spec.cpuCount, interruptController: interruptController, hasTPM: tpm != nil)
-        let configuration = FirmwareConfiguration(
-            base: MemoryMap.firmwareConfiguration, memory: ram,
-            files: [ramfb?.file].compactMap(\.self) + tables.files())
         let firstSPI = interruptController.firstSPI
         self.firstSPI = firstSPI
         // The USB controller is in slot 1, the disks follow it.
@@ -139,7 +134,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             let slot = index + 2
             return try NVMeController(
                 memory: ram, disk: disk.image, readOnly: disk.readOnly, serial: "OSMATES\(index + 1)",
-                namespaceUUID: UUID(name: "\(spec.id)/disk/\(index)", namespace: Self.diskNamespace),
+                namespaceUUID: identity.uuid(of: "disk/\(index)"),
                 interruptLine: { level in hv_gic_set_spi(firstSPI + PCIInterrupts.line(forSlot: slot), level) },
                 sendMessage: sendMessage)
         }
@@ -155,12 +150,6 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             gpu.map(display.attach)
         }
         let pci = PCIHost(devices: [usb] + disks + [gpu].compactMap(\.self))
-        bus = MMIOBus(
-            devices: [
-                code, variables, uart, PL031(base: MemoryMap.rtc), configuration, pci, PCIMemoryWindow(host: pci),
-            ] + [tpm].compactMap(\.self))
-        let optional: [(any Resettable)?] = [ramfb, tpm]
-        resettable = [code, variables, uart, configuration, pci] + optional.compactMap(\.self)
 
         deviceTree = MachineDescription(
             cpuCount: spec.cpuCount, memorySize: spec.memorySize, interruptController: interruptController,
@@ -171,6 +160,18 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         cpus = (0..<spec.cpuCount).map { VirtualCPU(index: $0, machine: self) }
         state.withLock { $0.running = true }
         try await startThreads()
+        // SMBIOS needs vCPU 0's MIDR_EL1, which only a created vCPU has. Nothing below throws: the vCPUs wait for
+        // vCPU 0 to power on.
+        let configuration = FirmwareConfiguration(
+            base: MemoryMap.firmwareConfiguration, memory: ram,
+            files: [ramfb?.file].compactMap(\.self) + tables.files()
+                + SMBIOSTables(spec: spec, processorID: cpus[0].midr).files())
+        bus = MMIOBus(
+            devices: [
+                code, variables, uart, PL031(base: MemoryMap.rtc), configuration, pci, PCIMemoryWindow(host: pci),
+            ] + [tpm].compactMap(\.self))
+        let optional: [(any Resettable)?] = [ramfb, tpm]
+        resettable = [code, variables, uart, configuration, pci] + optional.compactMap(\.self)
         _ = cpus[0].powerOn(entry: MemoryMap.codeFlash, context: MemoryMap.ram, generation: 0)
     }
 
@@ -179,14 +180,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         let discs = spec.disks.filter { $0.media == .opticalDisc }
         guard discs.count <= ports else { throw HypervisorError.unsupported("more than \(ports) optical discs") }
         return try discs.enumerated().map { index, disc in
-            let serial = Self.serial(of: "\(spec.id)/optical/\(index)")
+            let serial = identity.serial(of: "optical/\(index)")
             return USBMassStorage(drive: try OpticalDrive(image: disc.image, serial: serial), serial: serial)
         }
-    }
-
-    // A device keeps its serial number from boot to boot, as a guest tells its devices apart by it.
-    private static func serial(of name: String) -> String {
-        String(UUID(name: name, namespace: diskNamespace).uuidString.filter(\.isHexDigit).prefix(12))
     }
 
     // Every vCPU exists before any runs, because the interrupt controller's topology is fixed once one does.
@@ -468,18 +464,5 @@ final class Console: Sendable {
 
     func write(_ byte: UInt8) {
         handle?.write(Data([byte]))
-    }
-}
-
-extension UUID {
-    // A name-based UUID, version 5 (RFC 9562, 5.5).
-    init(name: String, namespace: UUID) {
-        var hash = Insecure.SHA1()
-        hash.update(data: withUnsafeBytes(of: namespace.uuid, Array.init))
-        hash.update(data: Data(name.utf8))
-        var bytes = Array(hash.finalize().prefix(16))
-        bytes[6] = bytes[6] & 0x0F | 0x50
-        bytes[8] = bytes[8] & 0x3F | 0x80
-        self = bytes.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
     }
 }

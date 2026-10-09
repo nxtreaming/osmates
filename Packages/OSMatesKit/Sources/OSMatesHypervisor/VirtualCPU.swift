@@ -5,10 +5,12 @@ import os
 
 // One vCPU on a thread of its own: Hypervisor.framework runs a vCPU only on the thread that created it.
 final class VirtualCPU: @unchecked Sendable {
-    // `handle` and `exit` belong to the vCPU's thread; the other state is guarded by `condition`.
+    // `create` sets `handle`, `exit` and `midr` on the vCPU's thread, which the machine waits for; the other state is
+    // guarded by `condition`.
     let index: Int
     private(set) var handle: hv_vcpu_t = 0
     private var exit: UnsafeMutablePointer<hv_vcpu_exit_t>?
+    private(set) var midr: UInt64 = 0
     private let machine: MachineContext
     private let condition = NSCondition()
     private var start: (entry: UInt64, context: UInt64, generation: Int)?
@@ -57,6 +59,7 @@ final class VirtualCPU: @unchecked Sendable {
     func create() throws {
         try check(hv_vcpu_create(&handle, &exit, nil), "hv_vcpu_create")
         try check(hv_vcpu_set_sys_reg(handle, HV_SYS_REG_MPIDR_EL1, mpidr), "hv_vcpu_set_sys_reg")
+        try check(hv_vcpu_get_sys_reg(handle, HV_SYS_REG_MIDR_EL1, &midr), "hv_vcpu_get_sys_reg")
         // A PMUv3, which Windows's boot manager reads; Hypervisor.framework emulates it once the vCPU reports one.
         var debugFeatures: UInt64 = 0
         try check(hv_vcpu_get_sys_reg(handle, HV_SYS_REG_ID_AA64DFR0_EL1, &debugFeatures), "hv_vcpu_get_sys_reg")

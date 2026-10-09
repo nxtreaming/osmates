@@ -120,11 +120,10 @@ enum AML {
         return integer(UInt64(value.byteSwapped))
     }
 
-    // ToUUID's byte order: the first three fields little-endian, the rest as written (19.6.142).
+    // ToUUID (19.6.142).
     static func uuid(_ text: String) -> [UInt8] {
         guard let uuid = UUID(uuidString: text) else { preconditionFailure("\(text) is not a UUID") }
-        let bytes = withUnsafeBytes(of: uuid.uuid, Array.init)
-        return buffer([bytes[3], bytes[2], bytes[1], bytes[0], bytes[5], bytes[4], bytes[7], bytes[6]] + bytes[8...])
+        return buffer(uuid.mixedEndianBytes)
     }
 
     // A ResourceTemplate: the descriptors and an end tag without a checksum (6.4.2.9).

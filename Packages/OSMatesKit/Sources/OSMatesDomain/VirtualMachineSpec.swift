@@ -53,7 +53,13 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         switch boot {
         case .uefi, .macOS:
             guard disks.contains(where: { $0.media == .disk }) else { throw VirtualMachineSpecError.noBootDisk }
-        case .linuxKernel, .firmware:
+        case .firmware:
+            // The identifier is the machine's SMBIOS UUID, where all zeros and all ones mean none (ADR-0039).
+            let bytes = withUnsafeBytes(of: id.rawValue.uuid, Array.init)
+            guard bytes.contains(where: { $0 != 0 }), bytes.contains(where: { $0 != 0xFF }) else {
+                throw VirtualMachineSpecError.invalidIdentifier(id)
+            }
+        case .linuxKernel:
             break
         }
         if case .macOS = boot, display == nil {
@@ -280,6 +286,7 @@ public enum VirtualMachineSpecError: Error, Equatable, Sendable {
     case writableOpticalDisc
     case noDisplay
     case invalidProvisioning(String)
+    case invalidIdentifier(VirtualMachineID)
 }
 
 extension VirtualMachineSpecError: CustomStringConvertible {
@@ -303,6 +310,8 @@ extension VirtualMachineSpecError: CustomStringConvertible {
             "A macOS machine needs a display."
         case .invalidProvisioning(let reason):
             "The guest account cannot be provisioned: \(reason)."
+        case .invalidIdentifier(let id):
+            "\(id) cannot be the machine's SMBIOS UUID: SMBIOS reads all zeros and all ones as none."
         }
     }
 }
