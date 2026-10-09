@@ -172,6 +172,22 @@ extension IntegrationEnvironment {
         _ = try? run(URL(filePath: "/usr/bin/pkill"), "-f", "OSMatesWorker --machine \(spec.id)")
     }
 
+    // Stops a library machine and deletes it once it has stopped. A worker still running after a minute is killed.
+    func remove(_ name: String) {
+        _ = try? run(cli, "vm", "stop", name)
+        for second in 0..<90 {
+            guard let machines = try? virtualMachines(), let machine = machines.first(where: { $0.name == name })
+            else { return }
+            if machine.state.isFinal, (try? run(cli, "vm", "delete", name)) != nil {
+                return
+            }
+            if second == 60 {
+                _ = try? run(URL(filePath: "/usr/bin/pkill"), "-f", "OSMatesWorker --machine \(machine.id)")
+            }
+            Thread.sleep(forTimeInterval: 1)
+        }
+    }
+
     // Asking starts the daemon if it is not running.
     func daemonProcessIdentifier() throws -> Int32 {
         struct Status: Decodable { var processIdentifier: Int32 }

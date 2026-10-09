@@ -38,7 +38,7 @@
 | Kiến trúc | App, `osmatesd`, một worker mỗi VM, CLI, MCP stdio hai thế hệ; XPC có xác thực; daemon khởi động lại không mất VM; job trong daemon; agent protocol 2 | API ổn định có tài liệu |
 | Linux (VZ) | Debian 13, Ubuntu 26.04, Fedora 44 từ cloud image có kiểm chữ ký; cloud-init; agent vsock; snapshot đĩa và RAM | Image tùy ý, cài từ ISO, desktop image, Rosetta, share, clipboard, port forward, GPU, Secure Boot |
 | macOS (VZ) | Cài từ IPSW, provisioning lần boot đầu, agent qua `.pkg`, snapshot | Danh mục phiên bản, cài agent tự động, clipboard, kéo thả, resize đĩa, USB |
-| Windows (engine riêng) | Bàn phím và tablet USB, NVMe, DVD, mạng NCM, cổng serial cho agent, TPM 2.0, Secure Boot 2011 và 2023, ACPI, nút nguồn, snapshot đĩa, virtio GPU 2D 1920x1200 | Snapshot RAM và suspend, đổi độ phân giải, clipboard, share, âm thanh, USB passthrough, hiệu năng đĩa và mạng, SMBIOS, 3D |
+| Windows (engine riêng) | Bàn phím và tablet USB, NVMe, DVD, mạng NCM, cổng serial cho agent, TPM 2.0, Secure Boot 2011 và 2023, ACPI, SMBIOS, nút nguồn, snapshot đĩa, virtio GPU 2D 1920x1200 | Snapshot RAM và suspend, đổi độ phân giải, clipboard, share, âm thanh, USB passthrough, hiệu năng đĩa và mạng, 3D |
 | MCP | 27 tool: lifecycle, clone, chạy dùng-một-lần, exec nền và stream, file và thư mục, snapshot, screenshot có frame, chờ màn hình, OCR, input theo từ vựng của Anthropic, OpenAI và Gemini, gõ và dán text, đăng nhập, sự kiện, log, job; resource, profile; đăng ký 13 client; plugin Claude Code | A11y tree, clipboard hai chiều, port forward, lease, duyệt, egress, audit |
 | App GUI | Form trạng thái daemon và danh sách VM | Gần như toàn bộ |
 | Phát hành | Không có | Notarize, Sparkle, license, website, tài liệu, ID đăng ký, pháp lý |
@@ -112,7 +112,7 @@
 - [x] **AG-04** (P0, M) `vm_clone` và `osmates vm clone`:
   - Nguồn là máy hoặc snapshot; tùy chọn `ephemeral` (xóa khi stop) và `owner`.
   - Bản clone có MAC, machine identifier, SMBIOS UUID và tên mới; từ chối trùng tên.
-  - Kết quả: clone máy đang chạy dưới 1 giây (ADR-0033). SMBIOS UUID chờ `WE-01`; `/etc/machine-id` của systemd giữ nguyên.
+  - Kết quả: clone máy đang chạy dưới 1 giây (ADR-0033). Bản clone có SMBIOS UUID mới ở cả hai engine (ADR-0039); `/etc/machine-id` của systemd giữ nguyên.
 - [x] **AG-05** (P0, M) `osmates run` và tool tương ứng: clone dùng-một-lần, copy vào, exec, copy ra, xóa kể cả khi lỗi, trả exit code.
 - [x] **AG-06** (P0, M) Gõ text:
   - Tool gõ text riêng, thêm chế độ dán qua clipboard của agent cho layout không phải US.
@@ -174,10 +174,10 @@
 
 Engine:
 
-- [ ] **WE-01** (P0, M) Bảng SMBIOS qua fw_cfg (`etc/smbios/smbios-tables`):
+- [x] **WE-01** (P0, M) Bảng SMBIOS qua fw_cfg (`etc/smbios/smbios-tables`):
   - Type 0, 1, 2, 3, 4, 17; UUID và serial cố định theo máy, giữ khi di chuyển, đổi khi clone.
-  - Hiện engine chưa có bảng nào.
-  - Xong khi: `Get-CimInstance Win32_ComputerSystemProduct` có UUID của máy, và activation giữ qua snapshot và di chuyển bundle.
+  - Xong khi: `Win32_ComputerSystemProduct` có UUID của máy và `Win32_BIOS` có serial của máy, cả hai giữ nguyên qua stop và start, snapshot và revert, di chuyển bundle, và khác ở bản clone.
+  - Kết quả: engine cho type 1, 2, 3, 4, 16, 17, 19, 32; type 0 là của EDK2. UUID là identifier của máy, serial suy từ nó (ADR-0039). Integration `Windows` với build 26300 giữ cả hai qua restart và revert; build 26100 giữ cả hai qua stop và start, revert và di chuyển bundle; bản clone có cái riêng ở cả hai.
 - [ ] **WE-02** (P0, M) Đổi độ phân giải:
   - Sự kiện đổi cấu hình của virtio GPU kèm EDID mới khi cửa sổ đổi cỡ hoặc qua `vm resize`; có debounce.
   - Scale Retina đặt qua agent (DPI).
@@ -186,6 +186,7 @@ Engine:
   - Lưu thanh ghi vCPU, trạng thái GIC (`hv_gic_state_*`), timer và trạng thái từng thiết bị: xHCI, NVMe, virtio GPU, TPM, USB.
   - RAM ghi ra file rồi `clonefile`.
   - Suspend khi thoát app.
+  - VM Generation ID của ACPI đổi khi revert snapshot: đó là cách Windows biết máy được khôi phục.
   - Xong khi: snapshot có RAM và revert máy 8 GiB trong dưới 10 giây, chạy 50 lần liên tiếp không lỗi.
 - [ ] **WE-04** (P0, L) Hiệu năng đĩa:
   - I/O bất đồng bộ ngoài luồng vCPU, NVMe nhiều hàng đợi, gộp interrupt.
@@ -260,6 +261,7 @@ Windows guest:
 - [ ] **WG-10** (P1, S) Kiểm D3D9, D3D11 và D3D12 trên WARP với viogpudo (dxdiag, WebView2 trong WPF, Edge) và ghi kết quả.
 - [ ] **WG-11** (P2, M) Import Windows từ máy ảo có sẵn: reader VMDK và `.hds`, giữ SMBIOS UUID để không mất activation.
 - [ ] **WG-12** (P2, S) Ghi rõ về activation: OSMates không kích hoạt hộ; clone và di chuyển ảnh hưởng ra sao.
+  - Xong khi: Windows đã kích hoạt vẫn kích hoạt sau khi revert snapshot và di chuyển bundle.
 
 ### M3. App GUI MVP
 

@@ -26,10 +26,7 @@ extension IntegrationTests {
                     .utf8))
             let bundle = MachineBundle(library: Self.library, id: machine.id)
             let spec = machine.spec(in: bundle)
-            defer {
-                environment.stop(spec)
-                _ = try? environment.run(environment.cli, "vm", "delete", name)
-            }
+            defer { environment.remove(name) }
 
             #expect(machine.name == name && machine.source?.image == image)
             for file in [bundle.configuration, bundle.rootDisk, bundle.seed] {

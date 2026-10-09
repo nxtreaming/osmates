@@ -105,6 +105,24 @@ import Testing
         #expect(throws: VirtualMachineSpecError.noBootDisk) { try machine.validate() }
     }
 
+    // A machine on the Hypervisor.framework engine gives its identifier to the guest as its SMBIOS UUID.
+    @Test(arguments: ["00000000-0000-0000-0000-000000000000", "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF"])
+    func refusesAFirmwareMachineWithoutAUsableIdentifier(_ text: String) throws {
+        let id = try #require(VirtualMachineID(text))
+        var machine = spec()
+        machine.boot = .firmware(
+            FirmwareBoot(code: URL(filePath: "/vm/firmware.fd"), variables: URL(filePath: "/vm/nvram.bin")))
+        machine.id = id
+        #expect(throws: VirtualMachineSpecError.invalidIdentifier(id)) { try machine.validate() }
+        machine.id = VirtualMachineID()
+        try machine.validate()
+
+        machine.boot = .uefi(UEFIBoot(variableStore: URL(filePath: "/vm/nvram.bin")))
+        machine.disks = [DiskSpec(image: URL(filePath: "/vm/disk.img"))]
+        machine.id = id
+        try machine.validate()
+    }
+
     @Test func keepsOpticalDiscsReadOnly() {
         var machine = spec()
         machine.disks = [DiskSpec(image: URL(filePath: "/vm/installer.iso"), media: .opticalDisc)]
