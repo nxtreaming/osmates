@@ -1,6 +1,6 @@
 # ADR-0033: Clones get a new identity, may be ephemeral and owned, and serve throwaway runs
 
-- Status: accepted
+- Status: accepted. Its third consequence is amended by [ADR-0039](0039-hypervisor-smbios.md).
 - Date: 2026-10-08
 - Evidence: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`,
   `IntegrationTests.AgentCore` (`clonesRunningMachines`, `runsInAThrowawayClone`)
