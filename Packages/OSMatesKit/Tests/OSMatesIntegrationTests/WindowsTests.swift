@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesImages
 import Testing
 
 // Installs Windows 11 from Microsoft's ISO image, which takes about 20 minutes: set OSMATES_WINDOWS_ISO to run it.
@@ -9,6 +10,40 @@ extension IntegrationTests {
     struct Windows {
         let environment = IntegrationEnvironment.current
         static let password = "osmates-integration"
+
+        // What WMI reads from the machine's SMBIOS tables (ADR-0039).
+        struct Hardware: Decodable, Equatable {
+            var uuid: String
+            var identifyingNumber: String
+            var biosSerialNumber: String
+            var boardSerialNumber: String
+            var chassisTypes: [Int]
+            var biosVersion: String
+            var smbiosVersion: String
+            var manufacturer: String
+            var model: String
+            var family: String
+            var processor: String
+            var enabledCores: Int
+            var memory: UInt64
+        }
+
+        func hardware(of machine: String, in environment: IntegrationEnvironment) throws -> Hardware {
+            let script = """
+                $p=Get-CimInstance Win32_ComputerSystemProduct;$b=Get-CimInstance Win32_BIOS;\
+                $s=Get-CimInstance Win32_ComputerSystem;$c=@(Get-CimInstance Win32_Processor)[0];\
+                [pscustomobject]@{uuid=$p.UUID;identifyingNumber=$p.IdentifyingNumber;\
+                biosSerialNumber=$b.SerialNumber;boardSerialNumber=(Get-CimInstance Win32_BaseBoard).SerialNumber;\
+                chassisTypes=@((Get-CimInstance Win32_SystemEnclosure).ChassisTypes);biosVersion=$b.SMBIOSBIOSVersion;\
+                smbiosVersion=[string]$b.SMBIOSMajorVersion+'.'+$b.SMBIOSMinorVersion;\
+                manufacturer=$s.Manufacturer;model=$s.Model;family=$s.SystemFamily;\
+                processor=$c.Name;enabledCores=$c.NumberOfEnabledCore;\
+                memory=[uint64](Get-CimInstance Win32_PhysicalMemory|Measure-Object Capacity -Sum).Sum}|\
+                ConvertTo-Json -Compress
+                """
+            let output = try environment.guestOutput(machine, "powershell.exe", "-NoProfile", "-Command", script)
+            return try JSONDecoder().decode(Hardware.self, from: Data(output.utf8))
+        }
 
         @Test(.timeLimit(.minutes(90)))
         func installsWindowsAndLogsIn() async throws {
@@ -30,10 +65,7 @@ extension IntegrationTests {
                     ).utf8))
             let bundle = MachineBundle(library: IntegrationTests.CloudImages.library, id: machine.id)
             let spec = machine.spec(in: bundle)
-            defer {
-                environment.stop(spec)
-                _ = try? environment.run(environment.cli, "vm", "delete", name)
-            }
+            defer { environment.remove(name) }
             #expect(machine.operatingSystem == .windows)
             for file in [bundle.configuration, bundle.rootDisk, bundle.firmwareCode, bundle.variableStore] {
                 #expect(FileManager.default.fileExists(atPath: file.path), "missing \(file.lastPathComponent)")
@@ -72,6 +104,18 @@ extension IntegrationTests {
             #expect(version.contains("Microsoft Windows"), "\(version)")
             let info = try environment.run(environment.cli, "vm", "info", name)
             #expect(info.contains(/Windows 11 Pro/) && info.contains(/192\.168\.\d+\.\d+/), "\(info)")
+
+            // WE-01: Windows sees the machine's identifier as its UUID, and the serial number made from it.
+            let installed = try hardware(of: name, in: environment)
+            #expect(installed.uuid == machine.id.description, "\(installed)")
+            #expect(installed.biosSerialNumber == machine.id.smbiosSerialNumber, "\(installed)")
+            #expect(installed.chassisTypes == [1] && installed.smbiosVersion == "3.1")
+            #expect(installed.biosVersion == (try await ImageCache().firmware(.edk2SecureBoot).version))
+            #expect(
+                [installed.manufacturer, installed.model, installed.family]
+                    == ["OSMates", "Virtual Machine Arm64", "Virtual Machine"])
+            #expect(installed.processor == "OSMates Virtual CPU" && installed.enabledCores == machine.cpuCount)
+            #expect(installed.memory == machine.memorySize, "\(installed)")
             let file = environment.workDirectory.appending(path: "\(name).bin")
             let returned = environment.workDirectory.appending(path: "\(name)-returned.bin")
             defer {
@@ -105,6 +149,7 @@ extension IntegrationTests {
                 try await environment.eventually(timeout: .seconds(300)) { try screen().contains("Recycle Bin") },
                 "the password did not log in")
             #expect(try environment.run(environment.cli, "vm", "events", name).contains("is signed in"))
+            #expect(try hardware(of: name, in: environment) == installed, "after a restart")
 
             // AG-06: text in any layout arrives through the signed-in user's clipboard.
             try environment.run(environment.cli, "vm", "key", name, "cmd")
@@ -160,6 +205,22 @@ extension IntegrationTests {
                         environment.cli, "vm", "exec", name, "--", "cmd.exe", "/c", "dir /b C:\\Users\\Public")
                     return listing.contains("\(name).bin") && !listing.contains("after-snapshot.txt")
                 }, "the reverted disk")
+            #expect(try hardware(of: name, in: environment) == installed, "after a revert")
+
+            // A clone is another machine to Windows.
+            let clone = try decoder.decode(
+                MachineConfiguration.self,
+                from: Data(try environment.run(environment.cli, "vm", "clone", name, "\(name)-clone", "--json").utf8))
+            defer { environment.remove(clone.name) }
+            try environment.run(environment.cli, "vm", "start", clone.name, "--wait", "agent")
+            // Windows may restart the agent while it takes in the clone's new devices.
+            var cloned: Hardware?
+            _ = try await environment.eventually(timeout: .seconds(120)) {
+                cloned = try? hardware(of: clone.name, in: environment)
+                return cloned != nil
+            }
+            #expect(cloned?.uuid == clone.id.description && cloned?.biosSerialNumber == clone.id.smbiosSerialNumber)
+            #expect(cloned?.uuid != installed.uuid && cloned?.biosSerialNumber != installed.biosSerialNumber)
         }
     }
 }

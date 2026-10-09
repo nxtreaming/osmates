@@ -29,10 +29,7 @@ extension IntegrationTests {
                     ).utf8))
             let bundle = MachineBundle(library: IntegrationTests.CloudImages.library, id: machine.id)
             let spec = machine.spec(in: bundle)
-            defer {
-                environment.stop(spec)
-                _ = try? environment.run(environment.cli, "vm", "delete", name)
-            }
+            defer { environment.remove(name) }
             #expect(machine.operatingSystem == .macOS)
             for file in [
                 bundle.configuration, bundle.rootDisk, bundle.hardwareModel, bundle.auxiliaryStorage,

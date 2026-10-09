@@ -16,20 +16,6 @@ extension IntegrationTests {
             return name
         }
 
-        // Stops the machine and deletes it once it has stopped.
-        func remove(_ name: String, in environment: IntegrationEnvironment) {
-            _ = try? environment.run(environment.cli, "vm", "stop", name)
-            for _ in 0..<60 {
-                guard let machines = try? environment.virtualMachines(),
-                    let machine = machines.first(where: { $0.name == name })
-                else { return }
-                if machine.state.isFinal, (try? environment.run(environment.cli, "vm", "delete", name)) != nil {
-                    return
-                }
-                Thread.sleep(forTimeInterval: 1)
-            }
-        }
-
         func scratch(_ name: String, in environment: IntegrationEnvironment) throws -> URL {
             let url = environment.workDirectory.appending(path: name)
             try? FileManager.default.removeItem(at: url)
@@ -45,7 +31,7 @@ extension IntegrationTests {
         @Test(.timeLimit(.minutes(10))) func streamsAGibibyteThroughAProgram() async throws {
             let environment = try #require(environment)
             let name = try machine("m1-stream", in: environment)
-            defer { remove(name, in: environment) }
+            defer { environment.remove(name) }
             let data = try environment.makeGibibyte(named: "m1-stream.bin")
             defer { try? FileManager.default.removeItem(at: data.url) }
 
@@ -60,7 +46,7 @@ extension IntegrationTests {
         @Test(.timeLimit(.minutes(10))) func runsAndCancelsBackgroundJobs() async throws {
             let environment = try #require(environment)
             let name = try machine("m1-jobs", in: environment)
-            defer { remove(name, in: environment) }
+            defer { environment.remove(name) }
 
             let started = try environment.run(
                 environment.cli, "vm", "exec", "--detach", name, "--", "sh", "-c", "echo first; sleep 300")
@@ -84,7 +70,7 @@ extension IntegrationTests {
         @Test(.timeLimit(.minutes(10))) func copiesFilesAndFolders() async throws {
             let environment = try #require(environment)
             let name = try machine("m1-copy", in: environment)
-            defer { remove(name, in: environment) }
+            defer { environment.remove(name) }
             let folder = try scratch("m1-tree", in: environment)
             let pulled = try scratch("m1-pulled", in: environment)
             let big = try scratch("m1-big.bin", in: environment)
@@ -117,14 +103,14 @@ extension IntegrationTests {
             #expect(ContinuousClock.now - started < .seconds(60))
         }
 
-        // AG-04: a clone of a running machine starts beside it with its own name and address; an ephemeral one
-        // goes when it stops, and one owned by a process stops when the process exits.
+        // AG-04: a clone of a running machine starts beside it with its own name, address and SMBIOS UUID; an
+        // ephemeral one goes when it stops, and one owned by a process stops when the process exits.
         @Test(.timeLimit(.minutes(10))) func clonesRunningMachines() async throws {
             let environment = try #require(environment)
             let source = try machine("m1-source", in: environment)
-            defer { remove(source, in: environment) }
+            defer { environment.remove(source) }
             let clone = "\(source)-clone"
-            defer { remove(clone, in: environment) }
+            defer { environment.remove(clone) }
 
             try environment.run(environment.cli, "vm", "clone", source, clone)
             try environment.run(environment.cli, "vm", "start", clone, "--wait", "agent")
@@ -132,13 +118,17 @@ extension IntegrationTests {
             let sourceAddress = try environment.guestOutput(source, "hostname", "-I")
             let cloneAddress = try environment.guestOutput(clone, "hostname", "-I")
             #expect(sourceAddress != cloneAddress && !cloneAddress.isEmpty)
+            // Virtualization gives the new machine identifier a UUID of its own.
+            let product = "/sys/class/dmi/id/product_uuid"
+            #expect(
+                try environment.guestOutput(clone, "cat", product) != environment.guestOutput(source, "cat", product))
 
             let owner = Process()
             owner.executableURL = URL(filePath: "/bin/sleep")
             owner.arguments = ["300"]
             try owner.run()
             let owned = "\(source)-owned"
-            defer { remove(owned, in: environment) }
+            defer { environment.remove(owned) }
             try environment.run(
                 environment.cli, "vm", "clone", source, owned, "--ephemeral", "--owner-pid",
                 String(owner.processIdentifier))
@@ -154,7 +144,7 @@ extension IntegrationTests {
         @Test(.timeLimit(.minutes(10))) func runsInAThrowawayClone() async throws {
             let environment = try #require(environment)
             let source = try machine("m1-run", in: environment)
-            defer { remove(source, in: environment) }
+            defer { environment.remove(source) }
             let input = try scratch("m1-input.txt", in: environment)
             let output = try scratch("m1-output.txt", in: environment)
             defer { for url in [input, output] { try? FileManager.default.removeItem(at: url) } }
@@ -183,7 +173,7 @@ extension IntegrationTests {
         @Test(.timeLimit(.minutes(10))) func describesMachinesAndTheirEvents() async throws {
             let environment = try #require(environment)
             let name = try machine("m1-info", in: environment)
-            defer { remove(name, in: environment) }
+            defer { environment.remove(name) }
 
             let info = try environment.run(environment.cli, "vm", "info", name)
             #expect(info.contains("Guest agent 0.2.0 answers: Debian"))
@@ -197,7 +187,7 @@ extension IntegrationTests {
         @Test(.timeLimit(.minutes(10))) func anMCPSessionOutlivesRevertsAndDaemonRestarts() async throws {
             let environment = try #require(environment)
             let name = try machine("m1-session", in: environment)
-            defer { remove(name, in: environment) }
+            defer { environment.remove(name) }
             let session = try MCPSession(cli: environment.cli)
             defer { session.close() }
 

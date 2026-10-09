@@ -139,6 +139,56 @@ extension IntegrationTests {
                 }, "\(Self.text(of: environment.console(of: spec)).suffix(500))")
         }
 
+        // EDK2 installs every SMBIOS structure of the engine, and its own BIOS Information (ADR-0039). Its release build
+        // drops a structure it rejects without a word, so the shell's listing is what tells.
+        @Test(.timeLimit(.minutes(10)))
+        func describesTheMachineWithSMBIOS() async throws {
+            let environment = try #require(environment)
+            let firmware = try await ImageCache().firmware(.edk2)
+            let (spec, work) = try await makeMachine(
+                named: "uefi-smbios", in: environment, display: DisplaySpec(width: 1280, height: 800))
+            defer { try? FileManager.default.removeItem(at: work) }
+            defer { environment.stop(spec) }
+
+            try environment.run(environment.cli, "vm", "start", work.appending(path: "spec.json").path)
+            func shows(_ marker: String) async throws -> Bool {
+                try await environment.eventually(timeout: .seconds(60)) {
+                    let text = Self.text(of: environment.console(of: spec))
+                    return text.contains(marker) && text.hasSuffix("Shell> ")
+                }
+            }
+            #expect(try await shows("Shell> "), "\(Self.text(of: environment.console(of: spec)).suffix(1000))")
+            // One command at a time: the firmware's keyboard buffer is short while a command prints.
+            for (command, marker) in [
+                ("smbiosview -s", "Type=127"), ("smbiosview -t 1", "Family: "), ("smbiosview -t 0", "BIOS Version: "),
+                ("smbiosview -t 4", "OSMates Virtual CPU"),
+            ] {
+                try environment.run(environment.cli, "vm", "type", spec.name, command + "\n")
+                #expect(try await shows(marker), "\(Self.text(of: environment.console(of: spec)).suffix(2000))")
+            }
+            let text = Self.text(of: environment.console(of: spec))
+
+            let listed = text.matches(of: /Type=(\d{3}) +Handle=0x([0-9A-Fa-f]{4})/).map {
+                "\($0.output.1) \($0.output.2.uppercased())"
+            }
+            #expect(listed.count == 10, "\(listed)")
+            #expect(
+                Set(listed.filter { !$0.hasPrefix("127") }) == [
+                    "000 0000", "001 0100", "002 0200", "003 0300", "004 0400", "016 1000", "017 1100", "019 1300",
+                    "032 2000",
+                ], "\(listed)")
+            for line in [
+                "Manufacturer: OSMates", "ProductName: Virtual Machine Arm64", "Family: Virtual Machine",
+                "SerialNumber: \(spec.id.smbiosSerialNumber)", "00000000: \(spec.id.smbiosWireDump)",
+                "BIOS Version: \(firmware.version)",
+            ] {
+                #expect(text.contains(line), "\(line)")
+            }
+            // The processor's ID is vCPU 0's MIDR_EL1, whose implementer is Apple, 61h.
+            #expect(
+                text.contains(/00000000: [0-9A-F]{2} [0-9A-F]{2} [0-9A-F]{2} 61 00 00 00 00-/), "\(text.suffix(2000))")
+        }
+
         // Ubuntu, whose kernel has the NCM driver, takes an address from vmnet through the USB network adapter and
         // reaches its gateway; a cloud-init seed has it say so on the serial console.
         @Test(.timeLimit(.minutes(15)))
@@ -188,10 +238,12 @@ extension IntegrationTests {
             #expect(report.contains("1 received"), "\(report)")
         }
 
-        // Debian boots through shim with Microsoft's keys, measured into the TPM, and finds its devices through ACPI.
+        // Debian boots through shim with Microsoft's keys, measured into the TPM, finds its devices through ACPI, and
+        // reads the machine's SMBIOS.
         @Test(.timeLimit(.minutes(10)))
         func bootsLinuxWithSecureBootAndATPM() async throws {
             let environment = try #require(environment)
+            let firmware = try await ImageCache().firmware(.edk2SecureBoot)
             let image = try #require(GuestImage.catalog.first { $0.id == "debian-13" })
             let base = try await ImageCache().baseImage(of: image)
             let disk = environment.workDirectory.appending(path: "acpi-debian-\(UUID().uuidString.prefix(8)).img")
@@ -213,6 +265,9 @@ extension IntegrationTests {
             for line in [
                 "secureboot: Secure boot enabled", "TPMEventLog=", "ACPI: SPCR: console: pl011",
                 "ACPI: PCI Root Bridge [PCI0]", "OS now controls", "nvme0n1: p1", "tpm_tis MSFT0101:00: 2.0 TPM",
+                "SMBIOS 3.1.0 present.",
+                "DMI: OSMates Virtual Machine Arm64/Virtual Machine Arm64, BIOS \(firmware.version) ",
+                "DMI: Memory slots populated: 1/1",
             ] {
                 #expect(console.contains(line), "\(line)")
             }
