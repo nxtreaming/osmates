@@ -91,6 +91,8 @@
 
 /* Begin PBXFileReference section */
 		0A0000000000000000000005 /* Shared.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Shared.xcconfig; sourceTree = "<group>"; };
+		0A000000000000000000000B /* OSMatesKit */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = OSMatesKit; sourceTree = "<group>"; };
+		0A000000000000000000000C /* UnitTests.xctestplan */ = {isa = PBXFileReference; lastKnownFileType = text; path = UnitTests.xctestplan; sourceTree = "<group>"; };
 		0C0000000000000000000031 /* OSMates.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OSMates.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0D0000000000000000000031 /* OSMatesWorker.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OSMatesWorker.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0E0000000000000000000031 /* osmatesd */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = osmatesd; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -199,7 +201,9 @@
 				0B0000000000000000000002 /* OSMatesWorker */,
 				0B0000000000000000000003 /* OSMatesDaemon */,
 				0B0000000000000000000004 /* OSMatesCLI */,
+				0A000000000000000000000D /* Packages */,
 				0A0000000000000000000004 /* Configs */,
+				0A000000000000000000000C /* UnitTests.xctestplan */,
 				0A0000000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -221,6 +225,14 @@
 				0A0000000000000000000005 /* Shared.xcconfig */,
 			);
 			path = Configs;
+			sourceTree = "<group>";
+		};
+		0A000000000000000000000D /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				0A000000000000000000000B /* OSMatesKit */,
+			);
+			path = Packages;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -379,7 +391,6 @@
 			mainGroup = 0A0000000000000000000002;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				0A0000000000000000000009 /* XCLocalSwiftPackageReference "Packages/OSMatesKit" */,
 				0A000000000000000000000A /* XCRemoteSwiftPackageReference "swift-argument-parser" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -770,13 +781,6 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
-
-/* Begin XCLocalSwiftPackageReference section */
-		0A0000000000000000000009 /* XCLocalSwiftPackageReference "Packages/OSMatesKit" */ = {
-			isa = XCLocalSwiftPackageReference;
-			relativePath = Packages/OSMatesKit;
-		};
-/* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
 		0A000000000000000000000A /* XCRemoteSwiftPackageReference "swift-argument-parser" */ = {

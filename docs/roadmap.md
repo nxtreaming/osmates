@@ -453,6 +453,9 @@ Chung:
 - [ ] **FX-06** (P2, S) Guest trên engine chưa gõ được vào serial console (ADR-0018).
 - [ ] **FX-07** (P1, S) `FramebufferView` vẽ lại 30 lần mỗi giây kể cả khi không có gì đổi.
   - Chỉ vẽ khi bộ đếm frame tăng; dừng khi cửa sổ ẩn và không client nào chụp.
+- [x] **FX-08** (P1, S) Xcode và tool test của Xcode MCP không thấy test nào: scheme `OSMates` không có test plan, và Xcode không nạp test target của package nối vào project qua `XCLocalSwiftPackageReference`.
+  - Xong khi: `GetTestList` trên scheme `OSMates` liệt kê test của package, `RunAllTests` pass với số test bằng `make test`.
+  - Kết quả: package thành folder trong group `Packages` của project, `UnitTests.xctestplan` là plan của `OSMates`, scheme duy nhất. `GetTestList` thấy 445 test trong 11 target; `RunAllTests` pass 442 và bỏ qua 3, như `make test`. CI chạy `make build-tests` (ADR-0038).
 
 ## 5. Chân trời
 

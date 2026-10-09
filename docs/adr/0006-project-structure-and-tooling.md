@@ -1,6 +1,6 @@
 # ADR-0006: Committed Xcode project, one local package, swift-format and a Makefile
 
-- Status: accepted
+- Status: accepted. Project file, automation, tests and CI are amended by [ADR-0038](0038-xcode-test-plan.md).
 - Date: 2026-10-06
 - Evidence: a survey of the project structure and tooling of open-source macOS apps (2026-10-06)
 

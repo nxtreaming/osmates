@@ -29,6 +29,10 @@ so its unit test runs only on a real one, not in CI.
 Signing uses the development team in `Configs/Shared.xcconfig`. To build without signing, run
 `make build XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO`, as CI does.
 
+In Xcode, `OSMates` is the only scheme. Product > Test, and the test tools of Xcode's MCP server, run the package's
+unit tests through the scheme's test plan, `UnitTests.xctestplan`. Run `make libtpms` before the first test on a
+fresh clone, and again after `scripts/build-libtpms.sh` changes.
+
 Every copy of OSMates.app has the same bundle identifier, and `osmatesd` runs from whichever copy macOS chose for
 the LaunchAgent. Running the app from Xcode puts a second copy in DerivedData, so the daemon can end up running that
 copy's older code. `make integration` checks which copy the daemon runs from and switches to the one under test.
@@ -73,6 +77,7 @@ Rules:
 - **Tests.**
   - Use Swift Testing.
   - Test new use cases and domain rules with fakes in `Packages/OSMatesKit/Tests`.
+  - Add a new unit test target to `UnitTests.xctestplan` in Xcode.
   - Cover behaviour that needs a signed build or a VM in `OSMatesIntegrationTests`.
   - Record a platform bug as a `withKnownIssue` canary, not as a skipped test.
 - **Decisions.** A change to the process model, module boundaries, platform requirements or project
@@ -86,7 +91,7 @@ Rules:
 - Write the subject line in the imperative mood.
 - A pull request says what changed and why, and how it was tested. Name the integration tests you ran if the
   change touches workers, networking or the daemon.
-- CI runs `make lint`, `make test` and an unsigned `make build` on every pull request.
+- CI runs `make lint`, `make test`, an unsigned `make build` and `make build-tests` on every pull request.
 
 ## License
 

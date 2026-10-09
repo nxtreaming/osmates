@@ -21,10 +21,11 @@ Signing uses the development team in `Configs/Shared.xcconfig`.
 ```sh
 make build          # builds and signs .build/xcode/Build/Products/Debug/OSMates.app
 make test           # unit tests of the shared modules and the guest agent
+make build-tests    # builds the unit tests as Xcode does, through the OSMates scheme's test plan
 make integration    # end-to-end tests with real VMs (builds the app and the Linux test guest first)
 make contract       # real MCP clients against a machine; they call models (CLIENTS=claude,codex,gemini,cursor)
 make agent          # builds only the guest agents, into .build/agent
-make libtpms        # builds libtpms and OpenSSL's libcrypto for the TPM; build and test do it first
+make libtpms        # builds libtpms and OpenSSL's libcrypto for the TPM; build, build-tests and test do it first
 make format         # formats the Swift sources with swift-format and the Rust sources with cargo fmt
 make lint           # checks formatting, and the guest agent with clippy
 make check          # lint and unit tests
@@ -32,6 +33,10 @@ make check          # lint and unit tests
 
 `make integration` registers the `osmatesd` LaunchAgent for the duration of the run and unregisters it
 afterwards. The first run downloads Alpine Linux into `.cache/` to build the test guest.
+
+In Xcode, Product > Test on the `OSMates` scheme runs the Swift unit tests through `UnitTests.xctestplan`, and so do
+the test tools of Xcode's MCP server. Run `make libtpms` once first, and again after `scripts/build-libtpms.sh`
+changes.
 
 To use a build by hand:
 
@@ -134,7 +139,7 @@ a keyboard and a pointer. Coordinates are guest pixels from the top-left corner,
 | `Configs/` | build settings shared by every target |
 | `scripts/` | building the test guest and the guest agent |
 | `docs/` | roadmap, architecture, decisions, spike reports |
-| `.github/workflows/` | CI: lint, unit tests and an unsigned build; nightly client contract tests |
+| `.github/workflows/` | CI: lint, unit tests, unsigned build, test build for Xcode; nightly client contract tests |
 
 ## Contributing
 

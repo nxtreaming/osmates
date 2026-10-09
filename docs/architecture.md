@@ -203,20 +203,21 @@ Dependencies are passed through initialisers (Pure DI); there is no container.
 ## Repository layout
 
 ```
-OSMates.xcodeproj/       committed project; one synchronized folder per target; shared scheme
+OSMates.xcodeproj/       committed project; one synchronized folder per target; the package in a Packages group; one scheme
+UnitTests.xctestplan     the scheme's test plan: the package's unit test targets (ADR-0038)
 OSMates/                 app target (SwiftUI)
 OSMatesWorker/           worker app target (AppKit); one instance per VM
 OSMatesDaemon/           osmatesd target and its LaunchAgent property list
 OSMatesCLI/              osmates command-line tool target
-Packages/OSMatesKit/     local Swift package: Sources/<Module>, Tests/<Module>Tests
+Packages/OSMatesKit/     local Swift package, a folder of the project: Sources/<Module>, Tests/<Module>Tests
 osmates-agent/           the guest agent, a Rust crate built for arm64 Linux, macOS and Windows (ADR-0016, 0019, 0028, 0032)
 plugins/osmates/         the Claude Code plugin: the MCP server and a skill; .claude-plugin/ is its marketplace
 ThirdParty/              files from other projects that the app carries, unchanged, with their licenses (ADR-0030)
 Configs/Shared.xcconfig  settings shared by every target
 scripts/                 longer procedures, such as building the Linux test guest and the guest agent
 docs/                    roadmap, architecture, ADRs, spike reports
-.github/workflows/       CI: lint, unit tests, unsigned build; the nightly client contract tests
-Makefile                 build, test, integration, contract, format, lint, check
+.github/workflows/       CI: lint, unit tests, unsigned build, test build for Xcode; the nightly client contract tests
+Makefile                 build, build-tests, test, integration, contract, format, lint, check
 ```
 
 Each target folder is named after its target. Entitlements sit in the target's folder as
@@ -239,13 +240,15 @@ that a module never shadows an Apple framework of the same name.
 - **Formatting:** `swift format` with `.swift-format` at the root, `cargo fmt` and `cargo clippy` for the guest
   agent; `.editorconfig` for editors. `make format` formats and `make lint` checks.
 - **Tests:** Swift Testing. `make test` runs the unit tests in `Packages/OSMatesKit/Tests` and the guest agent's
-  `cargo test`.
+  `cargo test`. In Xcode, the `OSMates` scheme runs the same Swift tests through `UnitTests.xctestplan`, which
+  `make build-tests` builds ([ADR-0038](adr/0038-xcode-test-plan.md)).
   `make integration` builds and signs the app, builds the Linux test guest and runs
   `OSMatesIntegrationTests` against real VMs. A platform limitation is kept as a `withKnownIssue` canary, which
   fails once Apple fixes it. `make contract` runs real MCP clients against a machine; they call models, so it runs
   on request and nightly ([ADR-0036](adr/0036-mcp-surface.md)).
-- **Project file:** edit it in Xcode. Source files need no project change, because folders are synchronized
-  ([ADR-0006](adr/0006-project-structure-and-tooling.md)).
+- **Project file:** edit it in Xcode. Source files need no project change, because folders are synchronized and
+  the package is a folder of the project ([ADR-0006](adr/0006-project-structure-and-tooling.md),
+  [ADR-0038](adr/0038-xcode-test-plan.md)).
 - **Decisions:** anything that changes these rules or the process model gets an ADR.
 
 ## Known platform constraints (macOS 27.0)
