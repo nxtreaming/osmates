@@ -3,7 +3,7 @@ use serde::Deserialize;
 use crate::protocol::RpcError;
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Params {
     pub seconds: i64,
     pub nanoseconds: u32,

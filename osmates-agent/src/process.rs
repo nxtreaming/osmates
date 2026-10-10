@@ -1,11 +1,21 @@
 mod record;
 mod spawn;
+#[cfg(unix)]
+mod unix;
+#[cfg(windows)]
+pub mod windows;
+// The pure parts of the Windows path, unit-tested on macOS CI.
+#[cfg(any(windows, test))]
+#[path = "process/windows/command_line.rs"]
+mod command_line;
+#[cfg(any(windows, test))]
+#[path = "process/windows/environment.rs"]
+mod environment;
 
 use std::collections::BTreeMap;
 use std::hash::{BuildHasher, Hasher, RandomState};
-use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -24,11 +34,22 @@ const MAX_CHUNK: usize = 512 * 1024;
 
 pub static PROCESSES: Table = Table::new();
 
-// The processes the agent started, oldest first. They outlive the connection that started them.
-pub struct Table(Mutex<Vec<Arc<Record>>>);
+// The processes the agent started, oldest first, and the slots of those it is starting. They outlive the connection
+// that started them.
+pub struct Table(Mutex<Slots>);
+
+struct Slots {
+    records: Vec<Arc<Record>>,
+    reserved: usize,
+}
+
+// A slot in the table while a program starts, which it frees unless the program's record takes it.
+struct Reservation<'a> {
+    table: &'a Table,
+}
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StartParams {
     pub argv: Vec<String>,
     #[serde(default)]
@@ -38,6 +59,17 @@ pub struct StartParams {
     #[serde(default)]
     pub stdin: bool,
     pub timeout_ms: Option<u64>,
+    // As the user signed in at the screen, in that user's session; `user` then names the account expected there.
+    #[serde(default)]
+    pub desktop: bool,
+    pub architecture: Option<Architecture>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Architecture {
+    Arm64,
+    X64,
 }
 
 #[derive(Debug, Serialize)]
@@ -46,7 +78,7 @@ pub struct Started {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct InputParams {
     pub process: String,
     #[serde(default)]
@@ -61,7 +93,7 @@ pub struct Accepted {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OutputParams {
     pub process: String,
     pub stream: Stream,
@@ -78,7 +110,7 @@ pub struct Output {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WaitParams {
     pub process: String,
     #[serde(default)]
@@ -95,6 +127,7 @@ pub struct Status {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SignalParams {
     pub process: String,
     pub signal: Signal,
@@ -109,25 +142,30 @@ pub enum Signal {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ReleaseParams {
     pub process: String,
 }
 
 impl Table {
     pub const fn new() -> Table {
-        Table(Mutex::new(Vec::new()))
+        Table(Mutex::new(Slots {
+            records: Vec::new(),
+            reserved: 0,
+        }))
     }
 
-    fn lock(&self) -> MutexGuard<'_, Vec<Arc<Record>>> {
+    fn lock(&self) -> MutexGuard<'_, Slots> {
         self.0
             .lock()
             .expect("the process table lock is never poisoned")
     }
 
+    // The program starts without the table's lock, so that a slow start holds up no one.
     pub fn start(&'static self, params: StartParams) -> Result<Started, RpcError> {
-        let Some(program) = params.argv.first() else {
+        if params.argv.is_empty() {
             return Err(RpcError::invalid_params("argv is empty"));
-        };
+        }
         let timeout = params.timeout_ms.map(Duration::from_millis);
         if timeout.is_some_and(|timeout| timeout.is_zero() || timeout > MAX_TIMEOUT) {
             return Err(RpcError::invalid_params(format!(
@@ -135,37 +173,37 @@ impl Table {
                 MAX_TIMEOUT.as_millis()
             )));
         }
-        let mut command = Command::new(program);
-        command
-            .args(&params.argv[1..])
-            .stdin(if params.stdin {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        spawn::prepare(&mut command, &params)?;
-
-        let mut records = self.lock();
-        if records.len() >= MAX_RECORDS {
-            let Some(index) = records.iter().position(|record| record.ended()) else {
-                return Err(RpcError::new(
-                    RpcError::BUSY,
-                    format!("{MAX_RECORDS} processes are already running"),
-                ));
-            };
-            records.remove(index).release();
-        }
+        let reservation = self.reserve()?;
+        let deadline = timeout.map(|timeout| Instant::now() + timeout);
+        let spawned = spawn::spawn(&params)?;
+        let mut slots = self.lock();
         let id = loop {
             // RandomState's keys come from the system's random source.
             let id = format!("{:016x}", RandomState::new().build_hasher().finish());
-            if !records.iter().any(|record| record.id == id) {
+            if !slots.records.iter().any(|record| record.id == id) {
                 break id;
             }
         };
-        records.push(Record::spawn(self, id.clone(), command, timeout)?);
+        slots
+            .records
+            .push(Record::spawn(self, id.clone(), spawned, deadline));
+        reservation.taken(&mut slots);
         Ok(Started { process: id })
+    }
+
+    fn reserve(&self) -> Result<Reservation<'_>, RpcError> {
+        let mut slots = self.lock();
+        if slots.records.len() + slots.reserved >= MAX_RECORDS {
+            let Some(index) = slots.records.iter().position(|record| record.ended()) else {
+                return Err(RpcError::new(
+                    RpcError::BUSY,
+                    format!("{MAX_RECORDS} processes are already running or starting"),
+                ));
+            };
+            slots.records.remove(index).release();
+        }
+        slots.reserved += 1;
+        Ok(Reservation { table: self })
     }
 
     pub fn input(&self, params: InputParams, data: &[u8]) -> Result<Accepted, RpcError> {
@@ -209,31 +247,46 @@ impl Table {
     }
 
     pub fn release(&self, params: ReleaseParams) -> Result<(), RpcError> {
-        let mut records = self.lock();
-        let index = records
+        let mut slots = self.lock();
+        let index = slots
+            .records
             .iter()
             .position(|record| record.id == params.process)
             .ok_or_else(|| no_such_process(&params.process))?;
-        records.remove(index).release();
+        slots.records.remove(index).release();
         Ok(())
     }
 
     fn expire(&self, record: &Arc<Record>) {
-        let mut records = self.lock();
+        let mut slots = self.lock();
         if record.idle() {
-            records.retain(|other| !Arc::ptr_eq(other, record));
+            slots.records.retain(|other| !Arc::ptr_eq(other, record));
             record.release();
         }
     }
 
     fn find(&self, id: &str) -> Result<Arc<Record>, RpcError> {
-        let records = self.lock();
-        let record = records
+        let slots = self.lock();
+        let record = slots
+            .records
             .iter()
             .find(|record| record.id == id)
             .ok_or_else(|| no_such_process(id))?;
         record.touch();
         Ok(Arc::clone(record))
+    }
+}
+
+impl Reservation<'_> {
+    fn taken(self, slots: &mut Slots) {
+        slots.reserved -= 1;
+        std::mem::forget(self);
+    }
+}
+
+impl Drop for Reservation<'_> {
+    fn drop(&mut self) {
+        self.table.lock().reserved -= 1;
     }
 }
 
@@ -258,7 +311,7 @@ fn no_such_process(id: &str) -> RpcError {
 #[cfg(all(test, unix))]
 mod tests {
     use super::record::{MAX_HELD, MAX_QUEUED};
-    use super::spawn::DEFAULT_PATH;
+    use super::unix::DEFAULT_PATH;
     use super::*;
     use sha2::{Digest, Sha256};
     use std::path::Path;
@@ -273,6 +326,8 @@ mod tests {
             user: None,
             stdin: false,
             timeout_ms: None,
+            desktop: false,
+            architecture: None,
         }
     }
 
@@ -695,6 +750,52 @@ mod tests {
         let error = TABLE.start(params(&["true"])).unwrap_err();
         assert_eq!(error.code, RpcError::BUSY);
         for id in running {
+            TABLE.release(ReleaseParams { process: id }).unwrap();
+        }
+    }
+
+    #[test]
+    fn refuses_malformed_start_fields() {
+        for params in [
+            serde_json::json!({ "argv": ["true"], "architecture": "x86" }),
+            serde_json::json!({ "argv": ["true"], "desktop": "yes" }),
+        ] {
+            let error = RpcError::from(serde_json::from_value::<StartParams>(params).unwrap_err());
+            assert_eq!(error.code, RpcError::INVALID_PARAMS);
+        }
+        let params: StartParams = serde_json::from_value(
+            serde_json::json!({ "argv": ["true"], "desktop": true, "architecture": "x64" }),
+        )
+        .unwrap();
+        assert!(params.desktop);
+        assert_eq!(params.architecture, Some(Architecture::X64));
+    }
+
+    #[test]
+    fn a_start_holds_a_slot_not_the_lock() {
+        static TABLE: Table = Table::new();
+        let reservations: Vec<_> = (0..MAX_RECORDS / 2)
+            .map(|_| TABLE.reserve().unwrap())
+            .collect();
+        let running: Vec<String> = (reservations.len()..MAX_RECORDS)
+            .map(|_| TABLE.start(params(&["sleep", "30"])).unwrap().process)
+            .collect();
+        assert_eq!(
+            TABLE.start(params(&["true"])).unwrap_err().code,
+            RpcError::BUSY
+        );
+        assert_eq!(TABLE.reserve().err().unwrap().code, RpcError::BUSY);
+        assert!(TABLE.find(&running[0]).is_ok());
+
+        drop(reservations);
+        let started = TABLE.start(params(&["true"])).unwrap().process;
+        assert_eq!(TABLE.lock().reserved, 0);
+        let error = TABLE
+            .start(params(&["osmates-no-such-program"]))
+            .unwrap_err();
+        assert_eq!(error.code, RpcError::SYSTEM_ERROR);
+        assert_eq!(TABLE.lock().reserved, 0);
+        for id in running.into_iter().chain([started]) {
             TABLE.release(ReleaseParams { process: id }).unwrap();
         }
     }

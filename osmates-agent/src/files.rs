@@ -20,7 +20,7 @@ use crate::users::Account;
 pub const MAX_CHUNK: usize = 512 * 1024;
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ReadParams {
     pub path: String,
     pub offset: u64,
@@ -34,7 +34,7 @@ pub struct Chunk {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WriteParams {
     pub path: String,
     pub offset: u64,
@@ -45,6 +45,7 @@ pub struct WriteParams {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PathParams {
     pub path: String,
 }

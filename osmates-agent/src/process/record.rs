@@ -1,13 +1,12 @@
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
-use std::process::{Child, ChildStdin, Command};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
-use super::spawn::{self, Exit, Group};
+use super::spawn::{Exit, Group, Process, Spawned};
 use super::{Signal, Status, Table, no_such_process};
 use crate::protocol::RpcError;
 
@@ -79,25 +78,16 @@ impl Record {
     pub fn spawn(
         table: &'static Table,
         id: String,
-        mut command: Command,
-        timeout: Option<Duration>,
-    ) -> Result<Arc<Record>, RpcError> {
-        let program = command.get_program().to_string_lossy().into_owned();
-        let deadline = timeout.map(|timeout| Instant::now() + timeout);
-        let mut child = command
-            .spawn()
-            .map_err(|error| RpcError::system(&format!("cannot run {program}"), &error))?;
-        let group = match Group::of(&child) {
-            Ok(group) => group,
-            Err(error) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(RpcError::system(&format!("cannot watch {program}"), &error));
-            }
-        };
-        let stdin = child.stdin.take();
-        let stdout = child.stdout.take().expect("stdout is piped");
-        let stderr = child.stderr.take().expect("stderr is piped");
+        spawned: Spawned,
+        deadline: Option<Instant>,
+    ) -> Arc<Record> {
+        let Spawned {
+            process,
+            group,
+            stdin,
+            stdout,
+            stderr,
+        } = spawned;
         let record = Arc::new(Record {
             id,
             group,
@@ -120,8 +110,8 @@ impl Record {
         if let Some(deadline) = deadline {
             record.detach(move |record| record.limit(deadline));
         }
-        record.detach(move |record| record.watch(table, child));
-        Ok(record)
+        record.detach(move |record| record.watch(table, process));
+        record
     }
 
     fn detach(self: &Arc<Self>, work: impl FnOnce(Arc<Record>) + Send + 'static) {
@@ -319,7 +309,7 @@ impl Record {
         self.changed.notify_all();
     }
 
-    fn feed(&self, mut pipe: ChildStdin) {
+    fn feed(&self, mut pipe: impl Write) {
         let mut chunk = Vec::with_capacity(CHUNK);
         loop {
             {
@@ -372,8 +362,8 @@ impl Record {
     }
 
     // Reaps the process once the record is released, by the host or after it has been idle for long enough.
-    fn watch(self: Arc<Self>, table: &Table, mut child: Child) {
-        let exit = spawn::wait(&mut child).unwrap_or_else(|error| {
+    fn watch(self: Arc<Self>, table: &Table, mut process: Process) {
+        let exit = process.wait().unwrap_or_else(|error| {
             eprintln!("Cannot wait for process {}: {error}", self.id);
             Exit::default()
         });
@@ -392,7 +382,7 @@ impl Record {
             }
         }
         drop(state);
-        let _ = child.wait();
+        process.reap();
     }
 
     #[cfg(all(test, unix))]

@@ -107,7 +107,10 @@ impl RpcError {
     pub const NO_SUCH_PROCESS: i64 = -32004;
     pub const DISCARDED: i64 = -32005;
     pub const INPUT_CLOSED: i64 = -32006;
+    #[cfg_attr(windows, expect(dead_code))]
     pub const UNAVAILABLE: i64 = -32007;
+    #[cfg_attr(target_os = "linux", expect(dead_code))]
+    pub const NOT_SIGNED_IN: i64 = -32008;
 
     pub fn new(code: i64, message: impl Into<String>) -> Self {
         RpcError {
@@ -121,8 +124,22 @@ impl RpcError {
         RpcError::new(Self::INVALID_PARAMS, message)
     }
 
+    #[cfg_attr(windows, expect(dead_code))]
     pub fn unavailable(message: impl Into<String>) -> Self {
         RpcError::new(Self::UNAVAILABLE, message)
+    }
+
+    // Nobody is signed in at the screen, or `at_screen` is and not the account the request names.
+    #[cfg_attr(target_os = "linux", expect(dead_code))]
+    pub fn not_signed_in(at_screen: Option<&str>) -> Self {
+        match at_screen {
+            None => RpcError::new(Self::NOT_SIGNED_IN, "no one is signed in at the screen"),
+            Some(user) => RpcError {
+                code: Self::NOT_SIGNED_IN,
+                message: format!("{user} is signed in at the screen"),
+                data: Some(json!({ "user": user })),
+            },
+        }
     }
 
     pub fn system(context: &str, error: &io::Error) -> Self {
@@ -215,5 +232,12 @@ mod tests {
         assert_eq!(message["id"], 7);
         assert_eq!(message["error"]["code"], RpcError::SYSTEM_ERROR);
         assert_eq!(message["error"]["data"]["errno"], 2);
+
+        let error = RpcError::not_signed_in(Some("dat"));
+        let message: Value = serde_json::from_slice(&response(&json!(8), &Err(error))).unwrap();
+        assert_eq!(message["error"]["code"], RpcError::NOT_SIGNED_IN);
+        assert_eq!(message["error"]["data"], json!({ "user": "dat" }));
+        let error = RpcError::not_signed_in(None);
+        assert_eq!((error.code, error.data), (RpcError::NOT_SIGNED_IN, None));
     }
 }
