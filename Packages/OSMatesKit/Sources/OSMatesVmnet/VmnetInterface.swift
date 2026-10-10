@@ -108,7 +108,7 @@ public final class VmnetInterface: @unchecked Sendable {
         guard !wasStopped else { return }
         vmnet_interface_set_event_callback(reference, .VMNET_INTERFACE_PACKETS_AVAILABLE, nil, nil)
         let done = DispatchSemaphore(value: 0)
-        if vmnet_stop_interface(reference, DispatchQueue.global(), { _ in done.signal() }) == .VMNET_SUCCESS {
+        if vmnet_stop_interface(reference, queue, { _ in done.signal() }) == .VMNET_SUCCESS {
             done.wait()
         }
     }

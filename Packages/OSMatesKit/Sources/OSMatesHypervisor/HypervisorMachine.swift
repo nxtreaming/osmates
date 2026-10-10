@@ -15,6 +15,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private let boot: FirmwareBoot
     private let console: Console
     private let state = Mutex<(running: Bool, stopping: Bool, resets: Int)>((false, false, 0))
+    // Not .global(), which starts nothing while every cooperative thread is busy.
+    private let queue = DispatchQueue(label: "com.osmates.hypervisor.machine")
     private var cpus: [VirtualCPU] = []
     private var memory: [(pointer: UnsafeMutableRawPointer, size: Int)] = []
     private var uart: PL011?
@@ -207,12 +209,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             thread.name = "vCPU \(cpu.index)"
             thread.start()
         }
-        await withCheckedContinuation { continuation in created.notify(queue: .global()) { continuation.resume() } }
+        await withCheckedContinuation { continuation in created.notify(queue: queue) { continuation.resume() } }
         if let error = failure.withLock({ $0 }) {
             stopThreads()
             throw error
         }
-        finished.notify(queue: .global()) { [self] in finish() }
+        finished.notify(queue: queue) { [self] in finish() }
     }
 
     func cpu(withAffinity mpidr: UInt64) -> VirtualCPU? {
