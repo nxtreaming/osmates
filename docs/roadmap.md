@@ -465,6 +465,15 @@ Chung:
 - [x] **FX-08** (P1, S) Xcode và tool test của Xcode MCP không thấy test nào: scheme `OSMates` không có test plan, và Xcode không nạp test target của package nối vào project qua `XCLocalSwiftPackageReference`.
   - Xong khi: `GetTestList` trên scheme `OSMates` liệt kê test của package, `RunAllTests` pass với số test bằng `make test`.
   - Kết quả: package thành folder trong group `Packages` của project, `UnitTests.xctestplan` là plan của `OSMates`, scheme duy nhất. `GetTestList` thấy 445 test trong 11 target; `RunAllTests` pass 442 và bỏ qua 3, như `make test`. CI chạy `make build-tests` (ADR-0038).
+- [ ] **FX-09** (P0, S) Ổ host đầy thì guest trên engine treo im lặng: lúc cài Windows, `disk.img` ngừng ghi, frame đứng, CPU vẫn chạy.
+  - Xong khi: hết chỗ thì máy tạm dừng với sự kiện nói rõ ổ host đầy, và chạy tiếp khi có chỗ.
+- [ ] **FX-10** (P1, S) Windows Setup thỉnh thoảng treo ở "Start boot option" của UEFI ở lần khởi động thứ ba, khi ổ host còn trống.
+- [ ] **FX-11** (P1, S) `vm create` coi `vm stop` của người dùng là Setup đã xong: không phân biệt guest tự tắt với một lần dừng.
+- [ ] **FX-12** (P1, S) `vm text` không có hạn chờ Vision; một lần treo trong `RecognizeTextRequest.perform`.
+- [ ] **FX-13** (P1, S) Dán trên macOS đôi khi hết 10 giây vì `pbcopy` chưa xong; ba lần trong một lượt kiểm, lúc host đang swap.
+- [ ] **FX-14** (P1, S) Đăng nhập Windows ngay khi màn hình đăng nhập hiện sau lần khởi động nguội chậm mất mật khẩu, 1 trong 6 lần (ADR-0037).
+- [ ] **FX-15** (P1, S) Mật khẩu tài khoản local do answer file tạo có thể hết hạn sau 42 ngày; kiểm `net user` và đặt không hết hạn nếu đúng.
+- [ ] **FX-16** (P2, S) Hai lần `make integration` chạy cùng lúc dọn máy của nhau; cần lock cho cả lần chạy.
 
 ## 5. Chân trời
 
