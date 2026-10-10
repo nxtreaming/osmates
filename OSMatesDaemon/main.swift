@@ -19,8 +19,8 @@ guard let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() else
     exit(EXIT_FAILURE)
 }
 let workerApplication = executable.deletingLastPathComponent().appending(path: "OSMatesWorker.app")
-// A build without the agents or Windows' display driver still makes machines; they just lack them (ADR-0016,
-// ADR-0028, ADR-0030). GuestAgents.json names the agents (ADR-0040).
+// A build without the agents or Windows' drivers still makes machines; they just lack them (ADR-0016, ADR-0028,
+// ADR-0030, ADR-0042). GuestAgents.json names the agents (ADR-0040).
 let resources = executable.deletingLastPathComponent().deletingLastPathComponent().appending(path: "Resources")
 var guestAgents: [GuestOperatingSystem: URL] = [:]
 do {
@@ -35,20 +35,18 @@ do {
 } catch {
     logger.error("The guest agents are missing: \(String(describing: error), privacy: .public)")
 }
-let displayDriver: URL? = {
-    let driver = resources.appending(path: "WindowsDrivers/\(WindowsDisplayDriver.folder)")
-    guard FileManager.default.fileExists(atPath: driver.path) else {
-        logger.error("Windows' display driver is missing from \(driver.path, privacy: .public)")
-        return nil
+let windowsDrivers = resources.appending(path: "WindowsDrivers", directoryHint: .isDirectory)
+for driver in WindowsDriver.all {
+    let folder = windowsDrivers.appending(path: driver.folder)
+    if !FileManager.default.fileExists(atPath: folder.path) {
+        logger.error("The Windows driver \(folder.path, privacy: .public) is missing")
     }
-    return driver
-}()
+}
 
 let networks = VmnetNetworkProvider()
 let library = MachineLibrary(
     store: FileMachineStore(
-        guestAgent: guestAgents[.linux], windowsGuestAgent: guestAgents[.windows],
-        windowsDisplayDriver: displayDriver),
+        guestAgent: guestAgents[.linux], windowsGuestAgent: guestAgents[.windows], windowsDrivers: windowsDrivers),
     images: ImageCache(),
     restoreImages: RestoreImages(),
     secrets: KeychainSecretStore(),

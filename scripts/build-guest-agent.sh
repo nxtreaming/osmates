@@ -4,7 +4,7 @@ set -euo pipefail
 # Usage: build-guest-agent.sh <resources folder>
 # Writes osmates-agent-linux-arm64, osmates-agent-windows-arm64.exe and MacGuestTools/OSMates Agent.pkg there
 # (ADR-0016, ADR-0019, ADR-0028), GuestAgents.json, which lists them with their SHA-256 (ADR-0040), and
-# WindowsDrivers with virtio-win's display driver and its license (ADR-0030).
+# WindowsDrivers with virtio-win's display and network drivers and their license (ADR-0030, ADR-0042).
 
 if [[ $# -ne 1 ]]; then
     echo "usage: $0 <resources folder>" >&2
@@ -45,8 +45,10 @@ install -m 0755 target/aarch64-unknown-linux-musl/release/osmates-agent "$OUTPUT
 install -m 0755 target/aarch64-pc-windows-gnullvm/release/osmates-agent.exe "$OUTPUT/osmates-agent-windows-arm64.exe"
 
 DRIVERS="$CRATE/../ThirdParty/virtio-win"
-mkdir -p "$OUTPUT/WindowsDrivers/viogpudo"
-install -m 0644 "$DRIVERS"/viogpudo/* "$OUTPUT/WindowsDrivers/viogpudo/"
+for driver in viogpudo netkvm; do
+    mkdir -p "$OUTPUT/WindowsDrivers/$driver"
+    install -m 0644 "$DRIVERS/$driver"/* "$OUTPUT/WindowsDrivers/$driver/"
+done
 install -m 0644 "$DRIVERS/LICENSE" "$OUTPUT/WindowsDrivers/virtio-win-LICENSE.txt"
 
 PACKAGE="$CRATE/target/macos-package"

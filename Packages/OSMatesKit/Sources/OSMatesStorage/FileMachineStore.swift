@@ -13,17 +13,17 @@ public struct FileMachineStore: MachineStore {
     public let library: URL
     public let guestAgent: URL?
     public let windowsGuestAgent: URL?
-    // The folder with the virtio GPU's display driver for Windows.
-    public let windowsDisplayDriver: URL?
+    // The folder with a folder for each of `WindowsDriver.all`.
+    public let windowsDrivers: URL?
 
     public init(
         library: URL = Self.defaultLibrary, guestAgent: URL? = nil, windowsGuestAgent: URL? = nil,
-        windowsDisplayDriver: URL? = nil
+        windowsDrivers: URL? = nil
     ) {
         self.library = library
         self.guestAgent = guestAgent
         self.windowsGuestAgent = windowsGuestAgent
-        self.windowsDisplayDriver = windowsDisplayDriver
+        self.windowsDrivers = windowsDrivers
     }
 
     public func machines() async throws -> [MachineConfiguration] {
@@ -178,16 +178,18 @@ public struct FileMachineStore: MachineStore {
             try variables.image().write(to: staging.variableStore)
             try FileManager.default.createDirectory(at: staging.tpmState, withIntermediateDirectories: true)
             try DiskImageFile.copy(installationMedia, to: staging.installationMedia)
-            let (agent, driver) = (windowsGuestAgent, windowsDisplayDriver)
+            let (agent, drivers) = (windowsGuestAgent, windowsDrivers)
             try DiscImage.write(to: staging.answerFile, volumeName: WindowsAnswerFile.volumeName) { folder in
                 try Data(answerFile.text.utf8).write(to: folder.appending(path: WindowsAnswerFile.fileName))
                 if let agent {
                     try FileManager.default.copyItem(
                         at: agent, to: folder.appending(path: WindowsAnswerFile.agentFileName))
                 }
-                if let driver {
-                    try FileManager.default.copyItem(
-                        at: driver, to: folder.appending(path: WindowsDisplayDriver.folder))
+                for driver in WindowsDriver.all {
+                    guard let source = drivers?.appending(path: driver.folder, directoryHint: .isDirectory),
+                        FileManager.default.fileExists(atPath: source.path)
+                    else { continue }
+                    try FileManager.default.copyItem(at: source, to: folder.appending(path: driver.folder))
                 }
             }
         } catch {

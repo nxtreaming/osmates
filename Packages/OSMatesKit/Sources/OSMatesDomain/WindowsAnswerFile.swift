@@ -11,24 +11,48 @@ public enum WindowsInstallation {
     public static let maximumNameLength = 15
 }
 
-// The virtio GPU's display driver for Windows 11 on Arm, from the virtio-win project: Red Hat builds it and Microsoft
-// signs it. The app carries its three files (ThirdParty/virtio-win), and a Windows machine's answer disc gets them
-// in this folder (ADR-0030).
-public enum WindowsDisplayDriver {
-    public static let folder = "viogpudo"
-    public static let files = [
-        "viogpudo.inf": "849cfefa9364b4a3e80dd44ce898e3b4766af5c4a475ea0a95ddb4c9f1cb2e4b",
-        "viogpudo.cat": "15a9b4664470602ab20efe1d665dc98d5fe0337e32038bc51369ecc0ca4826d2",
-        "viogpudo.sys": "78bf0afc614a19c365a050e96e0d0274def2ac860e842cc0964795bf431a14b7",
-    ]
-    static let setupFile = "\(folder)\\viogpudo.inf"
+// A driver for one of the engine's virtio devices in Windows 11 on Arm, from the virtio-win project: Red Hat builds
+// it and Microsoft signs it. The app carries its files (ThirdParty/virtio-win, in `WindowsDrivers` of its
+// resources), and a Windows machine's answer disc gets them in a folder of the driver's name.
+public struct WindowsDriver: Hashable, Sendable {
+    public var folder: String
+    // The setup information file, which `pnputil` installs.
+    public var setupFile: String
+    // Each file's name and SHA-256.
+    public var files: [String: String]
+
+    // The virtio GPU's display driver (ADR-0030).
+    public static let display = WindowsDriver(
+        folder: "viogpudo", setupFile: "viogpudo.inf",
+        files: [
+            "viogpudo.inf": "849cfefa9364b4a3e80dd44ce898e3b4766af5c4a475ea0a95ddb4c9f1cb2e4b",
+            "viogpudo.cat": "15a9b4664470602ab20efe1d665dc98d5fe0337e32038bc51369ecc0ca4826d2",
+            "viogpudo.sys": "78bf0afc614a19c365a050e96e0d0274def2ac860e842cc0964795bf431a14b7",
+        ])
+    // NetKVM, the virtio network device's driver, with `netkvmp.exe`, which its setup file copies (ADR-0042).
+    public static let network = WindowsDriver(
+        folder: "netkvm", setupFile: "netkvm.inf",
+        files: [
+            "netkvm.inf": "4b56c2e399c5b1943a1e8bae5b4907ca06ebc76053df5cfdc628bcf68fa371fd",
+            "netkvm.cat": "c5fa8b6790e9c0dac8fd8848c617292230ecaba29a03cf1ad25bdf243970a722",
+            "netkvm.sys": "118e6c7cad6f09b406f2b58dc9592ccbe1e803e751e5577b66ac180dbeacaabb",
+            "netkvmp.exe": "6abd66a785e0edd00ce91c09b207d3e67f5567d32cadd44c7d3363a9b1381a37",
+        ])
+    public static let all = [display, network]
+
+    // The command that adds it to the driver store, and installs it on its device if the machine has one.
+    var installation: String {
+        let path = "\(folder)\\\(setupFile)"
+        return WindowsAnswerFile.onItsDisc(path, "pnputil.exe /add-driver %d:\\\(path) /install")
+    }
 }
 
 // The answer file Windows Setup takes from a disc: settings of Microsoft's Unattended Windows Setup Reference only,
 // none of which passes over a hardware requirement. It installs to the first disk and creates one administrator. At
-// that account's first logon it sets the boot manager up, installs the virtio GPU's driver and the guest agent from
-// the disc it is on, has Windows show the GPU's display alone, and shuts the machine down, which is how the host
-// knows Setup is done.
+// that account's first logon it sets the boot manager up, installs the drivers of the virtio GPU and network device
+// and the guest agent from the disc it is on, has Windows show the GPU's display alone, and shuts the machine down,
+// which is how the host knows Setup is done. Setup runs without a network, so Windows binds the network driver at
+// the next start.
 public struct WindowsAnswerFile: Hashable, Sendable {
     public static let fileName = "autounattend.xml"
     public static let volumeName = "UNATTEND"
@@ -128,34 +152,7 @@ public struct WindowsAnswerFile: Hashable, Sendable {
             <LogonCount>1</LogonCount>
             </AutoLogon>
             <FirstLogonCommands>
-            <SynchronousCommand wcm:action="add">
-            <Order>1</Order>
-            <CommandLine>bcdedit.exe /set {globalsettings} highestmode on</CommandLine>
-            </SynchronousCommand>
-            <SynchronousCommand wcm:action="add">
-            <Order>2</Order>
-            <CommandLine>bcdedit.exe /set {default} bootstatuspolicy IgnoreAllFailures</CommandLine>
-            </SynchronousCommand>
-            <SynchronousCommand wcm:action="add">
-            <Order>3</Order>
-            <CommandLine>bcdedit.exe /set {default} recoveryenabled Off</CommandLine>
-            </SynchronousCommand>
-            <SynchronousCommand wcm:action="add">
-            <Order>4</Order>
-            <CommandLine>\(Self.installDisplayDriver)</CommandLine>
-            </SynchronousCommand>
-            <SynchronousCommand wcm:action="add">
-            <Order>5</Order>
-            <CommandLine>\(Self.installAgent)</CommandLine>
-            </SynchronousCommand>
-            <SynchronousCommand wcm:action="add">
-            <Order>6</Order>
-            <CommandLine>\(Self.showDisplay)</CommandLine>
-            </SynchronousCommand>
-            <SynchronousCommand wcm:action="add">
-            <Order>7</Order>
-            <CommandLine>shutdown.exe /s /t 0</CommandLine>
-            </SynchronousCommand>
+            \(Self.firstLogonCommands)
             </FirstLogonCommands>
             <TimeZone>UTC</TimeZone>
             </component>
@@ -166,15 +163,30 @@ public struct WindowsAnswerFile: Hashable, Sendable {
     }
 
     // Setup gives the disc a drive letter of its own choosing, so a command looks for its file on every one.
-    private static func onItsDisc(_ file: String, _ command: String) -> String {
+    static func onItsDisc(_ file: String, _ command: String) -> String {
         "cmd.exe /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\\\(file) \(command)"
     }
 
-    static let installDisplayDriver = onItsDisc(
-        WindowsDisplayDriver.setupFile, "pnputil.exe /add-driver %d:\\\(WindowsDisplayDriver.setupFile) /install")
     static let installAgent = onItsDisc(agentFileName, "%d:\\\(agentFileName) install")
     // The GPU's display beside the firmware's framebuffer, which Windows would otherwise keep as a monitor too.
     static let showDisplay = onItsDisc(agentFileName, "%d:\\\(agentFileName) display")
+
+    static let firstLogonCommands: String = {
+        let commands =
+            [
+                "bcdedit.exe /set {globalsettings} highestmode on",
+                "bcdedit.exe /set {default} bootstatuspolicy IgnoreAllFailures",
+                "bcdedit.exe /set {default} recoveryenabled Off",
+            ] + WindowsDriver.all.map(\.installation) + [installAgent, showDisplay, "shutdown.exe /s /t 0"]
+        return commands.enumerated().map { index, command in
+            """
+            <SynchronousCommand wcm:action="add">
+            <Order>\(index + 1)</Order>
+            <CommandLine>\(escaped(command))</CommandLine>
+            </SynchronousCommand>
+            """
+        }.joined(separator: "\n")
+    }()
 
     private static func component(_ name: String) -> String {
         "<component name=\"\(name)\" processorArchitecture=\"arm64\" publicKeyToken=\"31bf3856ad364e35\" "
