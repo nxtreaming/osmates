@@ -395,7 +395,7 @@ impl Record {
         let _ = child.wait();
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub fn held_bytes(&self, stream: Stream) -> usize {
         self.lock().held(stream).bytes.len()
     }
