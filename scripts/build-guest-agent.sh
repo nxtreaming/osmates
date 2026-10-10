@@ -3,7 +3,8 @@ set -euo pipefail
 
 # Usage: build-guest-agent.sh <resources folder>
 # Writes osmates-agent-linux-arm64, osmates-agent-windows-arm64.exe and MacGuestTools/OSMates Agent.pkg there
-# (ADR-0016, ADR-0019, ADR-0028), and WindowsDrivers with virtio-win's display driver and its license (ADR-0030).
+# (ADR-0016, ADR-0019, ADR-0028), GuestAgents.json, which lists them with their SHA-256 (ADR-0040), and
+# WindowsDrivers with virtio-win's display driver and its license (ADR-0030).
 
 if [[ $# -ne 1 ]]; then
     echo "usage: $0 <resources folder>" >&2
@@ -27,9 +28,19 @@ fi
 
 # Cargo reads .cargo/config.toml from the working directory, not from the manifest path.
 cd "$CRATE"
-cargo build --release --locked --target aarch64-unknown-linux-musl
-cargo build --release --locked --target aarch64-pc-windows-gnullvm
-MACOSX_DEPLOYMENT_TARGET=27.0 cargo build --release --locked --target aarch64-apple-darwin
+# Panic messages name the dependencies' and the standard library's sources, in the builder's Cargo and rustup
+# folders, or under /rustc/<commit> without rust-src. Fixed names make a commit's build the same on any Mac
+# (ADR-0040). RUSTFLAGS would replace the crate's own flags for the target; --config adds to them.
+SOURCES="$(rustc --print sysroot)/lib/rustlib/src/rust"
+COMMIT="$(rustc -vV | sed -n 's/^commit-hash: //p')"
+build() {
+    local remap="[\"--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo\", "
+    remap+="\"--remap-path-prefix=$SOURCES=/rustc/$COMMIT\"]"
+    cargo build --release --locked --target "$1" --config "target.$1.rustflags=$remap"
+}
+build aarch64-unknown-linux-musl
+build aarch64-pc-windows-gnullvm
+MACOSX_DEPLOYMENT_TARGET=27.0 build aarch64-apple-darwin
 install -m 0755 target/aarch64-unknown-linux-musl/release/osmates-agent "$OUTPUT/osmates-agent-linux-arm64"
 install -m 0755 target/aarch64-pc-windows-gnullvm/release/osmates-agent.exe "$OUTPUT/osmates-agent-windows-arm64.exe"
 
@@ -42,10 +53,42 @@ PACKAGE="$CRATE/target/macos-package"
 rm -rf "$PACKAGE"
 mkdir -p "$PACKAGE/root/Library/Application Support/OSMates" "$PACKAGE/root/Library/LaunchDaemons" "$PACKAGE/scripts"
 AGENT="$PACKAGE/root/Library/Application Support/OSMates/osmates-agent"
-install -m 0755 target/aarch64-apple-darwin/release/osmates-agent "$AGENT"
-codesign --force --sign "$IDENTITY" --options runtime --identifier com.osmates.agent "$AGENT"
+# A signature made with an identity carries the time it was made, and the agent's build is the SHA-256 of its
+# executable. Each signing keeps its own copy, signed again only when the binary changes, so a build stays while
+# target/macos-signed is kept, also across ad hoc and signed builds. An ad hoc signature has no time.
+UNSIGNED="target/aarch64-apple-darwin/release/osmates-agent"
+SIGNING=(--force --sign "$IDENTITY" --options runtime --identifier com.osmates.agent)
+SIGNED="$CRATE/target/macos-signed/$(printf '%s' "${SIGNING[*]}" | shasum -a 256 | cut -c 1-16)"
+BINARY="$(shasum -a 256 "$UNSIGNED" | cut -d ' ' -f 1)"
+if [[ ! -f "$SIGNED/osmates-agent" || "$(cat "$SIGNED/unsigned" 2>/dev/null)" != "$BINARY" ]]; then
+    mkdir -p "$SIGNED"
+    install -m 0755 "$UNSIGNED" "$SIGNED/osmates-agent.unsigned"
+    codesign "${SIGNING[@]}" "$SIGNED/osmates-agent.unsigned"
+    mv "$SIGNED/osmates-agent.unsigned" "$SIGNED/osmates-agent"
+    printf '%s' "$BINARY" > "$SIGNED/unsigned"
+fi
+install -m 0755 "$SIGNED/osmates-agent" "$AGENT"
 install -m 0644 macos/com.osmates.agent.plist "$PACKAGE/root/Library/LaunchDaemons/"
 install -m 0755 macos/postinstall "$PACKAGE/scripts/"
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
 pkgbuild --quiet --root "$PACKAGE/root" --scripts "$PACKAGE/scripts" --identifier com.osmates.agent \
     --version "$VERSION" --install-location / "$OUTPUT/MacGuestTools/OSMates Agent.pkg"
+
+# After any signing, the Authenticode of RL-08 included: the hashes are of the files as they ship.
+sha256() {
+    shasum -a 256 "$1" | cut -d ' ' -f 1
+}
+entry() {
+    printf '    {"system": "%s", "architecture": "aarch64", "version": "%s", "file": "%s", "sha256": "%s", ' \
+        "$1" "$VERSION" "$2" "$(sha256 "$OUTPUT/$2")"
+    printf '"agentSHA256": "%s"}' "$(sha256 "$3")"
+}
+{
+    printf '{\n  "agents": [\n'
+    entry linux osmates-agent-linux-arm64 "$OUTPUT/osmates-agent-linux-arm64"
+    printf ',\n'
+    entry windows osmates-agent-windows-arm64.exe "$OUTPUT/osmates-agent-windows-arm64.exe"
+    printf ',\n'
+    entry macOS "MacGuestTools/OSMates Agent.pkg" "$AGENT"
+    printf '\n  ]\n}\n'
+} > "$OUTPUT/GuestAgents.json"
