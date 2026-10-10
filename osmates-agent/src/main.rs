@@ -4,7 +4,10 @@ mod disks;
 #[cfg(windows)]
 mod display;
 mod files;
+mod identity;
 mod info;
+#[cfg(any(windows, test))]
+mod install;
 mod process;
 mod protocol;
 #[cfg(windows)]
@@ -13,6 +16,7 @@ mod server;
 #[cfg(windows)]
 mod service;
 mod session;
+mod update;
 #[cfg(unix)]
 mod users;
 #[cfg(unix)]
@@ -22,6 +26,7 @@ use std::process::ExitCode;
 
 #[cfg(unix)]
 fn main() -> ExitCode {
+    let updates = update::this_agent();
     let listener = match vsock::Listener::bind(protocol::PORT) {
         Ok(listener) => listener,
         Err(error) => {
@@ -29,9 +34,11 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let identity = updates.identity();
     eprintln!(
-        "osmates-agent {} is listening on vsock port {}",
-        env!("CARGO_PKG_VERSION"),
+        "osmates-agent {} ({}) is listening on vsock port {}",
+        identity.version,
+        &identity.build[..8],
         protocol::PORT
     );
     loop {
@@ -42,14 +49,14 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         };
-        let writer = match connection.try_clone() {
-            Ok(writer) => writer,
-            Err(error) => {
+        let (writer, hang_up) = match (connection.try_clone(), vsock::hang_up(&connection)) {
+            (Ok(writer), Ok(hang_up)) => (writer, hang_up),
+            (Err(error), _) | (_, Err(error)) => {
                 eprintln!("Cannot use a connection: {error}");
                 continue;
             }
         };
-        std::thread::spawn(move || server::serve(connection, writer));
+        std::thread::spawn(move || server::serve(updates, connection, writer, Box::new(hang_up)));
     }
 }
 
@@ -63,7 +70,7 @@ fn main() -> ExitCode {
         Some("display") => display::show_only_gpu(),
         Some("service") => service::dispatch(),
         Some("clipboard") => clipboard::helper(),
-        None => serial::run(),
+        None => serial::run(update::this_agent()),
         Some(other) => {
             eprintln!(
                 "usage: osmates-agent [install | service | display | clipboard], not {other}"

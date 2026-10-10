@@ -50,6 +50,15 @@ impl Listener {
     }
 }
 
+// Ends a connection from another thread: its reads return the end, and its writes fail.
+pub fn hang_up(connection: &File) -> io::Result<impl Fn() + Send + 'static> {
+    let socket = connection.try_clone()?;
+    Ok(move || {
+        // SAFETY: no memory requirements; the descriptor stays open while the closure lives.
+        unsafe { libc::shutdown(socket.as_raw_fd(), libc::SHUT_RDWR) };
+    })
+}
+
 // Owns a new descriptor and keeps it from programs the agent runs.
 fn owned(descriptor: RawFd) -> io::Result<OwnedFd> {
     if descriptor < 0 {

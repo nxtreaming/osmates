@@ -255,7 +255,7 @@ fn no_such_process(id: &str) -> RpcError {
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::record::{MAX_HELD, MAX_QUEUED};
     use super::spawn::DEFAULT_PATH;

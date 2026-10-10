@@ -15,6 +15,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     public var savedState: URL?
     // Applies to the first boot of a macOS guest after its installation only.
     public var provisioning: GuestProvisioning?
+    // Which of the app's guest agents the guest gets (ADR-0040). A spec file may leave it out; the agent then says.
+    public var guestSystem: GuestOperatingSystem?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -28,7 +30,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         display: DisplaySpec? = nil,
         serialConsoleLog: URL? = nil,
         savedState: URL? = nil,
-        provisioning: GuestProvisioning? = nil
+        provisioning: GuestProvisioning? = nil,
+        guestSystem: GuestOperatingSystem? = nil
     ) {
         self.id = id
         self.name = name
@@ -42,6 +45,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.serialConsoleLog = serialConsoleLog
         self.savedState = savedState
         self.provisioning = provisioning
+        self.guestSystem = guestSystem
     }
 
     public func validate() throws {

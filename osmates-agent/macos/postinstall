@@ -1,5 +1,11 @@
 #!/bin/sh
 set -eu
-# Starts the agent now, replacing a running one, and on every boot after.
+# Starts the agent now, replacing a running one, and on every boot after. launchd can still be removing the old job
+# when bootout returns, so bootstrap is tried again for up to 10 seconds.
 launchctl bootout system/com.osmates.agent 2>/dev/null || true
-launchctl bootstrap system /Library/LaunchDaemons/com.osmates.agent.plist
+tries=1
+until launchctl bootstrap system /Library/LaunchDaemons/com.osmates.agent.plist; do
+    [ "$tries" -lt 20 ] || exit 1
+    tries=$((tries + 1))
+    sleep 0.5
+done

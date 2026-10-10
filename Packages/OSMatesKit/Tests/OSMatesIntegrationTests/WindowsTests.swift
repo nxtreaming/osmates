@@ -129,6 +129,39 @@ extension IntegrationTests {
                 environment.cli, "vm", "copy", "\(name):C:\\Users\\Public\\\(name).bin", returned.path)
             #expect(try Data(contentsOf: returned) == contents)
 
+            // ADR-0040: an agent of another protocol, installed as Setup installs one, is replaced with the app's. Its
+            // `install` keeps it once it has answered the host's hello, which it refuses for the host's protocol.
+            if let variants = IntegrationEnvironment.agentVariants {
+                let variant = variants.appending(path: "osmates-agent-windows-arm64.exe")
+                let old = try environment.variant(variant, for: .windows)
+                let new = try environment.appAgent(for: .windows)
+                try environment.run(
+                    environment.cli, "vm", "copy", variant.path, "\(name):C:\\Users\\Public\\agent-variant.exe")
+                let install = """
+                    (Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments \
+                    @{CommandLine='C:\\Users\\Public\\agent-variant.exe install'}).ReturnValue
+                    """
+                _ = try? environment.exec(name, ["powershell.exe", "-NoProfile", "-Command", install])
+                let installed = ContinuousClock.now
+                #expect(
+                    try await environment.eventually(timeout: .seconds(600)) {
+                        try environment.showsUpdate(of: name, from: old, to: new)
+                    }, "\((try? environment.events(of: name)) ?? [])")
+                print("A Windows agent was replaced and updated in \(ContinuousClock.now - installed).")
+                let folder = "C:\\Program Files\\OSMates"
+                let state = try environment.guestOutput(
+                    name, "powershell.exe", "-NoProfile", "-Command",
+                    "(Get-FileHash '\(folder)\\osmates-agent.exe').Hash.ToLower();"
+                        + "Test-Path '\(folder)\\osmates-agent-previous.exe','\(folder)\\osmates-agent-next.exe';"
+                        + "@(Get-MpThreatDetection).Count")
+                #expect(
+                    state.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+                        == [try environment.guestAgent(for: .windows).agentSHA256.hex, "False", "False", "0"],
+                    "\(state)")
+                try environment.run(environment.cli, "vm", "copy", file.path, "\(name):C:\\Users\\Public\\after.bin")
+                #expect(try environment.guestOutput(name, "cmd.exe", "/c", "ver").contains("Microsoft Windows"))
+            }
+
             // Windows shuts down when its power button is pressed, before the worker would stop the machine. From
             // the second start on, it asks for the password.
             try environment.run(environment.cli, "vm", "stop", name)

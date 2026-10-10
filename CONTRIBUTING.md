@@ -52,7 +52,7 @@ launchctl kickstart -k gui/$(id -u)/com.osmates.OSMates.Daemon
 | Something a use case needs from the outside world | a port in `OSMatesApplication/Ports`, implemented by an adapter and faked in `OSMatesTesting` |
 | A message between processes | `OSMatesContracts` (increment `DaemonContract.version` if its meaning changes) |
 | Code that calls an Apple framework | the adapter module for that framework |
-| Code that runs in a guest | `osmates-agent/` (Rust); its protocol changes with `OSMatesGuestAgent` and ADR-0032 |
+| Code that runs in a guest | `osmates-agent/` (Rust); its protocol changes with `OSMatesGuestAgent` and ADR-0032, except the bootstrap of ADR-0040 and `osmates-agent/tests/fixtures/bootstrap.json`, which stay as they are from the first release on |
 | An MCP tool | its definition in `OSMatesMCP/ToolDefinitions.swift`, which `ToolSchemaTests` checks, its profile in `ToolProfile`, and the skill in `plugins/osmates` if it changes how tools are used |
 | Wiring, argument parsing, process lifetime | the executable target |
 | UI | the `OSMates` app target; views read an `@Observable` model |

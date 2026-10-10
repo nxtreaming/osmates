@@ -6,123 +6,7 @@ import Testing
 
 @testable import OSMatesGuestAgent
 
-private final class ScriptedAgent: Sendable {
-    typealias Message = GuestAgentClient.Message
-
-    enum Answer: Sendable {
-        case send([Message])
-        // Answers after the host has stopped waiting.
-        case late(Message, after: Duration)
-        // Bytes as they are, for what no message is.
-        case raw(Data)
-        case silence
-        case hangUp
-    }
-
-    // `data` is the bytes that came with the request.
-    typealias Responder = @Sendable (_ id: Int, _ method: String, _ params: [String: Any], _ data: Data) -> Answer
-
-    let host: FileHandle
-
-    init(version: Int = 2, _ respond: @escaping Responder) throws {
-        var descriptors: [Int32] = [0, 0]
-        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &descriptors) == 0 else { throw POSIXError(.EIO) }
-        host = FileHandle(fileDescriptor: descriptors[0], closeOnDealloc: true)
-        let guest = descriptors[1]
-        var on: Int32 = 1
-        setsockopt(guest, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
-        Thread {
-            defer { close(guest) }
-            while let message = Self.readMessage(from: guest),
-                let request = try? JSONSerialization.jsonObject(with: message.json) as? [String: Any],
-                let id = request["id"] as? Int, let method = request["method"] as? String
-            {
-                let params = request["params"] as? [String: Any] ?? [:]
-                let answer =
-                    method == "hello"
-                    ? .send([Self.result(id, ["version": version])]) : respond(id, method, params, message.data)
-                switch answer {
-                case .send(let messages):
-                    for message in messages {
-                        Self.write(Self.frame(message), to: guest)
-                    }
-                case .late(let message, let delay):
-                    Thread.sleep(
-                        forTimeInterval: Double(delay.components.seconds) + Double(delay.components.attoseconds) / 1e18)
-                    Self.write(Self.frame(message), to: guest)
-                case .raw(let bytes):
-                    Self.write(bytes, to: guest)
-                case .silence:
-                    continue
-                case .hangUp:
-                    return
-                }
-            }
-        }.start()
-    }
-
-    func connect(replyTimeout: Duration = .seconds(5)) async throws -> GuestAgentClient {
-        try await GuestAgentClient.connect(over: host, replyTimeout: replyTimeout)
-    }
-
-    static func result(_ id: Int, _ result: Any, data: Data = Data()) -> Message {
-        Message(
-            json: try! JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": id, "result": result]),
-            data: data)
-    }
-
-    static func error(_ id: Int, code: Int, message: String, details: [String: Any]? = nil) -> Message {
-        var error: [String: Any] = ["code": code, "message": message]
-        error["data"] = details
-        return Message(json: try! JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": id, "error": error]))
-    }
-
-    static func header(json: Int, data: Int) -> Data {
-        var header = Data()
-        for length in [json, data] {
-            withUnsafeBytes(of: UInt32(length).bigEndian) { header.append(contentsOf: $0) }
-        }
-        return header
-    }
-
-    static func frame(_ message: Message) -> Data {
-        header(json: message.json.count, data: message.data.count) + message.json + message.data
-    }
-
-    static func write(_ data: Data, to descriptor: Int32) {
-        data.withUnsafeBytes { buffer in
-            var offset = 0
-            while offset < buffer.count {
-                let count = Darwin.write(descriptor, buffer.baseAddress! + offset, buffer.count - offset)
-                guard count > 0 else { return }
-                offset += count
-            }
-        }
-    }
-
-    private static func readMessage(from descriptor: Int32) -> Message? {
-        guard let header = read(8, from: descriptor) else { return nil }
-        let json = header.prefix(4).reduce(0) { $0 << 8 | Int($1) }
-        let data = header.suffix(4).reduce(0) { $0 << 8 | Int($1) }
-        guard let body = read(json + data, from: descriptor) else { return nil }
-        return Message(json: Data(body.prefix(json)), data: Data(body.dropFirst(json)))
-    }
-
-    private static func read(_ count: Int, from descriptor: Int32) -> Data? {
-        var data = Data(count: count)
-        var offset = 0
-        while offset < count {
-            let received = data.withUnsafeMutableBytes {
-                Darwin.read(descriptor, $0.baseAddress! + offset, count - offset)
-            }
-            guard received > 0 else { return nil }
-            offset += received
-        }
-        return data
-    }
-}
-
-@Suite struct GuestAgentClientTests {
+@Suite(.timeLimit(.minutes(1))) struct GuestAgentClientTests {
     @Test func drivesAProcessThroughTheAgent() async throws {
         let agent = try ScriptedAgent { id, method, params, data in
             switch method {
@@ -273,8 +157,9 @@ private final class ScriptedAgent: Sendable {
     }
 
     @Test(arguments: [
-        (-32004, ServiceError.noSuchGuestProcess("gone")), (-32006, ServiceError.guestInputClosed),
-        (-32007, ServiceError.guestFeatureUnavailable("gone")), (-32000, ServiceError.guestRequestFailed("gone")),
+        (-32003, ServiceError.guestAgentBusy("gone")), (-32004, ServiceError.noSuchGuestProcess("gone")),
+        (-32006, ServiceError.guestInputClosed), (-32007, ServiceError.guestFeatureUnavailable("gone")),
+        (-32000, ServiceError.guestRequestFailed("gone")),
     ])
     func reportsWhatTheAgentRefused(code: Int, error: ServiceError) async throws {
         let agent = try ScriptedAgent { id, _, _, _ in .send([ScriptedAgent.error(id, code: code, message: "gone")]) }
@@ -295,8 +180,10 @@ private final class ScriptedAgent: Sendable {
         }
     }
 
-    @Test func refusesAnAgentOfAnotherProtocolVersion() async throws {
-        let agent = try ScriptedAgent(version: 1) { _, _, _, _ in .hangUp }
+    @Test func refusesAnAgentThatAnswersWithAnotherVersion() async throws {
+        let agent = try ScriptedAgent(
+            hello: ScriptedAgent.greeting(result: ["version": 1, "identity": ScriptedAgent.identity])
+        ) { _, _, _, _ in .hangUp }
 
         await #expect(throws: ServiceError.guestAgentUnavailable("The agent answered with protocol version 1.")) {
             try await agent.connect()
@@ -314,7 +201,7 @@ private final class ScriptedAgent: Sendable {
             case "a reply to no request":
                 .send([ScriptedAgent.result(id + 100, [String: Any]())])
             case "a message too large":
-                .raw(ScriptedAgent.header(json: 2, data: GuestAgentClient.maximumMessage + 1))
+                .raw(ScriptedAgent.header(json: 2, data: GuestAgentChannel.maximumMessage + 1))
             case "more output than asked for":
                 .send([ScriptedAgent.result(id, ["offset": 0, "end": true], data: Data("too much".utf8))])
             case "a process id that is not one":
@@ -413,13 +300,13 @@ private final class ScriptedAgent: Sendable {
         let second = ScriptedAgent.frame(two)
         var buffer = ScriptedAgent.frame(one) + second.prefix(11)
 
-        #expect(try GuestAgentClient.takeMessages(from: &buffer) == [one])
+        #expect(try GuestAgentChannel.takeMessages(from: &buffer) == [one])
         #expect(buffer == second.prefix(11))
         buffer += second.dropFirst(11)
-        #expect(try GuestAgentClient.takeMessages(from: &buffer) == [two])
+        #expect(try GuestAgentChannel.takeMessages(from: &buffer) == [two])
         #expect(buffer.isEmpty)
 
         var empty = ScriptedAgent.header(json: 0, data: 0)
-        #expect(throws: GuestAgentProtocolError.self) { try GuestAgentClient.takeMessages(from: &empty) }
+        #expect(throws: GuestAgentProtocolError.self) { try GuestAgentChannel.takeMessages(from: &empty) }
     }
 }

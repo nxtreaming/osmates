@@ -9,11 +9,12 @@ use serde_json::{Value, json};
 
 use crate::process::PROCESSES;
 use crate::protocol::{self, Request, RpcError};
+use crate::update::{HangUp, Updates};
 use crate::{clipboard, clock, disks, files, info, session};
 
 pub const MAX_IN_FLIGHT: usize = 64;
 
-const METHODS: [&str; 15] = [
+const METHODS: [&str; 17] = [
     "process/start",
     "process/input",
     "process/output",
@@ -29,6 +30,8 @@ const METHODS: [&str; 15] = [
     "guest/info",
     "session/state",
     "clipboard/set",
+    "update/write",
+    "update/apply",
 ];
 
 #[derive(Debug, Deserialize)]
@@ -36,10 +39,37 @@ struct HelloParams {
     version: u32,
 }
 
-pub fn serve(mut reader: impl Read, writer: impl Write + Send + 'static) {
+// A hello of any version opens the update methods, which every build of the agent takes (ADR-0040); the others need
+// a version the agent serves.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+enum Greeting {
+    None,
+    Bootstrap,
+    Full,
+}
+
+pub fn serve(
+    updates: &'static Updates,
+    reader: impl Read,
+    writer: impl Write + Send + 'static,
+    hang_up: HangUp,
+) {
+    let Some(connection) = updates.open(hang_up) else {
+        return;
+    };
+    serve_connection(updates, connection, reader, writer);
+    updates.close(connection);
+}
+
+fn serve_connection(
+    updates: &'static Updates,
+    connection: u64,
+    mut reader: impl Read,
+    writer: impl Write + Send + 'static,
+) {
     let writer = Arc::new(Mutex::new(writer));
     let in_flight = Arc::new(AtomicUsize::new(0));
-    let mut greeted = false;
+    let mut greeting = Greeting::None;
     loop {
         let message = match protocol::read_message(&mut reader) {
             Ok(Some(message)) => message,
@@ -79,16 +109,66 @@ pub fn serve(mut reader: impl Read, writer: impl Write + Send + 'static) {
             continue;
         }
         if request.method == "hello" {
-            let outcome = hello(request.params).map(|result| (result, Vec::new()));
-            greeted = greeted || outcome.is_ok();
-            send(&writer, &id, &outcome);
+            let outcome = hello(updates, request.params);
+            let answered = match &outcome {
+                Ok(_) => Greeting::Full,
+                Err(error) if error.code == RpcError::UNSUPPORTED_VERSION => Greeting::Bootstrap,
+                Err(_) => Greeting::None,
+            };
+            if answered > greeting {
+                greeting = answered;
+            }
+            if greeting > Greeting::None {
+                updates.greeted();
+            }
+            send(&writer, &id, &outcome.map(|result| (result, Vec::new())));
             continue;
         }
-        if !greeted {
+        if greeting == Greeting::None {
             send(
                 &writer,
                 &id,
                 &Err(RpcError::new(RpcError::HELLO_REQUIRED, "send hello first")),
+            );
+            continue;
+        }
+        // Inline, so that the chunks of an update arrive in order.
+        match request.method.as_str() {
+            "update/write" => {
+                let outcome = serde_json::from_value(request.params)
+                    .map_err(RpcError::from)
+                    .and_then(|params| updates.write(connection, params, &message.data));
+                send(&writer, &id, &done(outcome));
+                continue;
+            }
+            "update/apply" => {
+                let outcome = if message.data.is_empty() {
+                    serde_json::from_value(request.params)
+                        .map_err(RpcError::from)
+                        .and_then(|params| updates.apply(connection, params))
+                } else {
+                    Err(RpcError::invalid_params("\"update/apply\" takes no bytes"))
+                };
+                match outcome {
+                    Ok(handover) => {
+                        send(&writer, &id, &Ok((json!({}), Vec::new())));
+                        handover.start();
+                        return;
+                    }
+                    Err(error) => send(&writer, &id, &Err(error)),
+                }
+                continue;
+            }
+            _ => {}
+        }
+        if greeting != Greeting::Full {
+            send(
+                &writer,
+                &id,
+                &Err(RpcError::new(
+                    RpcError::HELLO_REQUIRED,
+                    "send hello with a version the agent serves",
+                )),
             );
             continue;
         }
@@ -111,19 +191,20 @@ pub fn serve(mut reader: impl Read, writer: impl Write + Send + 'static) {
     }
 }
 
-fn hello(params: Value) -> Result<Value, RpcError> {
+// The identity comes with every answer, so that a host of another build can tell this one apart (ADR-0040).
+fn hello(updates: &Updates, params: Value) -> Result<Value, RpcError> {
     let params: HelloParams = serde_json::from_value(params)?;
+    let identity = updates.identity();
     if !protocol::VERSIONS.contains(&params.version) {
         return Err(RpcError {
             code: RpcError::UNSUPPORTED_VERSION,
             message: format!("protocol version {} is not supported", params.version),
-            data: Some(json!({ "versions": protocol::VERSIONS })),
+            data: Some(json!({ "versions": protocol::VERSIONS, "identity": identity })),
         });
     }
     Ok(json!({
         "version": params.version,
-        "agent": env!("CARGO_PKG_VERSION"),
-        "os": std::env::consts::OS,
+        "identity": identity,
         "methods": METHODS,
     }))
 }
@@ -184,9 +265,12 @@ fn send(writer: &Mutex<impl Write>, id: &Value, outcome: &Answer) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use crate::identity::Identity;
+    use crate::update::tests::{FakeReplace, directory, updates};
+    use std::net::Shutdown;
     use std::os::unix::net::UnixStream;
 
     struct Host {
@@ -194,11 +278,31 @@ mod tests {
         next_id: u64,
     }
 
+    fn agent() -> &'static Updates {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let name = format!("server-{}", NEXT.fetch_add(1, Ordering::SeqCst));
+        updates(&name, Arc::default())
+    }
+
     impl Host {
         fn connect() -> Host {
+            Host::connect_to(agent())
+        }
+
+        fn connect_to(updates: &'static Updates) -> Host {
             let (host, agent) = UnixStream::pair().unwrap();
             let writer = agent.try_clone().unwrap();
-            thread::spawn(move || serve(agent, writer));
+            let hang_up = agent.try_clone().unwrap();
+            thread::spawn(move || {
+                serve(
+                    updates,
+                    agent,
+                    writer,
+                    Box::new(move || {
+                        let _ = hang_up.shutdown(Shutdown::Both);
+                    }),
+                )
+            });
             Host {
                 stream: host,
                 next_id: 1,
@@ -246,14 +350,11 @@ mod tests {
         let mut host = Host::connect();
         let response = host.call("guest/info", json!({}));
         assert_eq!(response["error"]["code"], RpcError::HELLO_REQUIRED);
-
-        let response = host.call("hello", json!({ "version": 1 }));
-        assert_eq!(response["error"]["code"], RpcError::UNSUPPORTED_VERSION);
-        assert_eq!(response["error"]["data"]["versions"], json!([2]));
+        let response = host.call("update/write", json!({ "offset": 0 }));
+        assert_eq!(response["error"]["code"], RpcError::HELLO_REQUIRED);
 
         let response = host.call("hello", json!({ "version": 2 }));
         assert_eq!(response["result"]["version"], 2);
-        assert_eq!(response["result"]["agent"], env!("CARGO_PKG_VERSION"));
         assert_eq!(response["result"]["methods"], json!(METHODS));
         for method in METHODS {
             let response = host.call(method, json!({ "process": "0123456789abcdef" }));
@@ -263,12 +364,161 @@ mod tests {
                 "{method}"
             );
         }
+    }
 
-        let response = host.call("guest/info", json!({}));
+    #[test]
+    fn hello_identifies_the_agent() {
+        let updates = Box::leak(Box::new(Updates::new(
+            Identity::current(),
+            directory("identity"),
+            Box::new(Arc::new(FakeReplace::default())),
+        )));
+        let mut host = Host::connect_to(updates);
+
+        let identity = &host.call("hello", json!({ "version": 2 }))["result"]["identity"];
+
+        let executable = std::fs::read(std::env::current_exe().unwrap()).unwrap();
+        let build = crate::identity::hex(&<sha2::Sha256 as sha2::Digest>::digest(&executable));
         assert_eq!(
-            response["result"]["agentVersion"],
-            env!("CARGO_PKG_VERSION")
+            *identity,
+            json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "build": build,
+                "os": std::env::consts::OS,
+                "arch": std::env::consts::ARCH,
+            })
         );
+    }
+
+    #[test]
+    fn an_unsupported_hello_still_identifies_and_opens_update() {
+        let mut host = Host::connect();
+
+        let response = host.call("hello", json!({ "version": 99 }));
+        assert_eq!(response["error"]["code"], RpcError::UNSUPPORTED_VERSION);
+        assert_eq!(response["error"]["data"]["versions"], json!([2]));
+        assert_eq!(response["error"]["data"]["identity"]["version"], "0.2.0");
+
+        let response = host.call("process/start", json!({ "argv": ["true"] }));
+        assert_eq!(response["error"]["code"], RpcError::HELLO_REQUIRED);
+        let (response, _) = host.call_with("update/write", json!({ "offset": 0 }), b"x");
+        assert_eq!(response["result"], json!({}));
+    }
+
+    // The host's hello answered, even with -32002, is what keeps a new Windows agent in place.
+    #[test]
+    fn an_answered_hello_commits_the_update() {
+        let replace = Arc::new(FakeReplace::default());
+        let agent = updates("server-commit", Arc::clone(&replace));
+
+        Host::connect_to(agent).call("hello", json!({ "version": 99 }));
+        assert_eq!(replace.committed.load(Ordering::SeqCst), 1);
+        Host::connect_to(agent).call("hello", json!({ "version": 2 }));
+        assert_eq!(replace.committed.load(Ordering::SeqCst), 1);
+
+        let unanswered = Arc::new(FakeReplace::default());
+        let mut host = Host::connect_to(updates("server-no-commit", Arc::clone(&unanswered)));
+        let response = host.call("hello", json!({ "version": "two" }));
+        assert_eq!(response["error"]["code"], RpcError::INVALID_PARAMS);
+        assert_eq!(unanswered.committed.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn applying_an_update_ends_the_connection() {
+        let replace = Arc::new(FakeReplace::default());
+        let updates = updates("server-apply", Arc::clone(&replace));
+        let mut host = Host::connect_to(updates);
+        let mut other = Host::connect_to(updates);
+        host.call("hello", json!({ "version": 2 }));
+        other.call("hello", json!({ "version": 2 }));
+
+        host.call_with("update/write", json!({ "offset": 0 }), b"agent");
+        let response = host.call(
+            "update/apply",
+            json!({
+                "size": 5,
+                "sha256": "d4f0bc5a29de06b510f9aa428f1eedba926012b591fef7a518e776a7c9bd1824",
+                "build": "b".repeat(64),
+            }),
+        );
+
+        assert_eq!(response["result"], json!({}));
+        assert!(protocol::read_message(&mut host.stream).unwrap().is_none());
+        assert!(protocol::read_message(&mut other.stream).unwrap().is_none());
+        updates.wait_until_serving();
+        assert_eq!(replace.replaced.load(Ordering::SeqCst), 1);
+    }
+
+    // The messages of osmates-agent/tests/fixtures/bootstrap.json stay as they are from the first release on, and the
+    // host's GuestAgentChannelTests read the same file (ADR-0040).
+    #[test]
+    fn keeps_the_bootstrap() {
+        let fixture: Value =
+            serde_json::from_str(include_str!("../tests/fixtures/bootstrap.json")).unwrap();
+        let identity = Identity {
+            failed_update: None,
+            ..serde_json::from_value(fixture["identity"].clone()).unwrap()
+        };
+        for conversation in fixture["conversations"].as_array().unwrap() {
+            let directory = directory(&format!("bootstrap-{}", conversation["name"]));
+            std::fs::write(
+                directory.join(crate::update::FAILURE_RECORD),
+                serde_json::to_vec(&fixture["failureRecord"]).unwrap(),
+            )
+            .unwrap();
+            let updates: &'static Updates = Box::leak(Box::new(Updates::new(
+                identity.clone(),
+                directory,
+                Box::new(Arc::new(FakeReplace::default())),
+            )));
+            let mut hosts = std::collections::BTreeMap::new();
+            for frame in conversation["frames"].as_array().unwrap() {
+                let json = frame["json"].as_str().unwrap().as_bytes();
+                let data = from_hex(frame["data"].as_str().unwrap());
+                let mut header = Vec::new();
+                protocol::write_message(&mut header, json, &data).unwrap();
+                assert_eq!(
+                    crate::identity::hex(&header[..8]),
+                    frame["header"],
+                    "{frame}"
+                );
+
+                let connection = frame["connection"].as_u64().unwrap_or(1);
+                let host = hosts
+                    .entry(connection)
+                    .or_insert_with(|| Host::connect_to(updates));
+                if frame["from"] == "host" {
+                    protocol::write_message(&mut host.stream, json, &data).unwrap();
+                } else {
+                    let (actual, actual_data) = host.receive();
+                    let expected: Value = serde_json::from_slice(json).unwrap();
+                    assert_contains(&actual, &expected);
+                    assert_eq!(actual_data, data);
+                }
+            }
+        }
+    }
+
+    // A message may gain fields, such as hello's methods, which the other side ignores.
+    fn assert_contains(actual: &Value, expected: &Value) {
+        match (actual, expected) {
+            (Value::Object(actual), Value::Object(expected)) => {
+                for (key, value) in expected {
+                    let found = actual
+                        .get(key)
+                        .unwrap_or_else(|| panic!("{key} is missing"));
+                    assert_contains(found, value);
+                }
+            }
+            _ => assert_eq!(actual, expected),
+        }
+    }
+
+    fn from_hex(text: &str) -> Vec<u8> {
+        (0..text.len())
+            .step_by(2)
+            .map(|index| u8::from_str_radix(&text[index..index + 2], 16).unwrap())
+            .collect()
     }
 
     #[test]

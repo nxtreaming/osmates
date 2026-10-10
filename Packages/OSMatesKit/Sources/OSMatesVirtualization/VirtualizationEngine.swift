@@ -25,9 +25,9 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     // Supplied by the composition root, because the agent's protocol belongs to another adapter (ADR-0016).
     public struct GuestAgentEndpoint: Sendable {
         public var port: UInt32
-        public var connect: @Sendable (FileHandle) async throws -> any GuestAgent
+        public var connect: @Sendable (FileHandle) async throws -> GuestAgentConnection
 
-        public init(port: UInt32, connect: @escaping @Sendable (FileHandle) async throws -> any GuestAgent) {
+        public init(port: UInt32, connect: @escaping @Sendable (FileHandle) async throws -> GuestAgentConnection) {
             self.port = port
             self.connect = connect
         }

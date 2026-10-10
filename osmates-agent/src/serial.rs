@@ -1,6 +1,7 @@
 // The host's end of the agent's channel in a Windows guest: the serial port OSMates' USB device gives the machine
 // (ADR-0028). V.24's signals say who is there: the agent raises DTR while it waits for the host, and the port
-// raises DCD while the host is connected. Each connection gets the agent's protocol from its start.
+// raises DCD while the host is connected. Each connection gets the agent's protocol from its start. While an update
+// replaces the agent, DTR stays low (ADR-0040).
 
 use std::io::{self, Read, Write};
 use std::ptr;
@@ -30,6 +31,7 @@ use windows_sys::Win32::System::Ioctl::GUID_DEVINTERFACE_COMPORT;
 use windows_sys::Win32::System::Threading::CreateEventW;
 
 use crate::server;
+use crate::update::Updates;
 
 // The port's USB vendor and product, as Windows writes them in the device's interface path.
 const DEVICE: &str = "vid_1209&pid_0005";
@@ -40,12 +42,12 @@ const POLL: u32 = 200;
 // The driver's queues, which hold a whole message.
 const QUEUE: u32 = 1 << 20;
 
-pub fn run() -> ! {
+pub fn run(updates: &'static Updates) -> ! {
     loop {
         match Port::open() {
             Ok(port) => {
                 let port = Arc::new(port);
-                if let Err(error) = serve(&port) {
+                if let Err(error) = serve(updates, &port) {
                     eprintln!("The serial port failed: {error}");
                 }
             }
@@ -55,9 +57,10 @@ pub fn run() -> ! {
     }
 }
 
-fn serve(port: &Arc<Port>) -> io::Result<()> {
+fn serve(updates: &'static Updates, port: &Arc<Port>) -> io::Result<()> {
     loop {
         port.purge()?;
+        updates.wait_until_serving();
         port.escape(SETDTR)?;
         while !port.carrier()? {
             thread::sleep(Duration::from_millis(u64::from(POLL)));
@@ -67,9 +70,12 @@ fn serve(port: &Arc<Port>) -> io::Result<()> {
             open: AtomicBool::new(true),
             writing: Mutex::new(()),
         });
+        let hang_up = Arc::clone(&session);
         server::serve(
+            updates,
             SessionReader(Arc::clone(&session)),
             SessionWriter(Arc::clone(&session)),
+            Box::new(move || hang_up.open.store(false, Ordering::SeqCst)),
         );
         // Requests still running answer nobody; once none is writing, letting go of DTR ends the connection.
         session.open.store(false, Ordering::SeqCst);

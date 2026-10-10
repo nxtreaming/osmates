@@ -22,6 +22,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case invalidGuestRequest(String)
     case guestAgentUnavailable(String)
     case guestRequestFailed(String)
+    // The agent works on all it can at once, or another connection is writing an update.
+    case guestAgentBusy(String)
     case noSuchGuestProcess(String)
     // The program no longer reads its input, or never had any.
     case guestInputClosed
@@ -75,6 +77,8 @@ extension ServiceError: CustomStringConvertible {
             "The guest agent is unavailable: \(reason)"
         case .guestRequestFailed(let reason):
             "The guest agent could not carry out the request: \(reason)"
+        case .guestAgentBusy(let reason):
+            "The guest agent is busy: \(reason)"
         case .noSuchGuestProcess(let process):
             "The guest has no process \(process); it ended and was released, or the guest restarted."
         case .guestInputClosed:

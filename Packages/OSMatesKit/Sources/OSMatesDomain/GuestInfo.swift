@@ -5,16 +5,12 @@ public struct GuestInfo: Codable, Hashable, Sendable {
     public var operatingSystem: String
     public var kernel: String
     public var addresses: [GuestAddress]
-    public var agentVersion: String
 
-    public init(
-        hostname: String, operatingSystem: String, kernel: String, addresses: [GuestAddress], agentVersion: String
-    ) {
+    public init(hostname: String, operatingSystem: String, kernel: String, addresses: [GuestAddress]) {
         self.hostname = hostname
         self.operatingSystem = operatingSystem
         self.kernel = kernel
         self.addresses = addresses
-        self.agentVersion = agentVersion
     }
 }
 

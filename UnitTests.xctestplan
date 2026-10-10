@@ -64,6 +64,13 @@
     {
       "target" : {
         "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "OSMatesPlatformTests",
+        "name" : "OSMatesPlatformTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
         "identifier" : "OSMatesStorageTests",
         "name" : "OSMatesStorageTests"
       }

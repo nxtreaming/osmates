@@ -7,7 +7,11 @@ use serde_json::{Value, json};
 #[cfg(unix)]
 pub const PORT: u32 = 1023;
 
+#[cfg(not(feature = "other-protocol"))]
 pub const VERSIONS: [u32; 1] = [2];
+// For `make integration` only: an agent the host has to replace without a protocol in common (ADR-0040).
+#[cfg(feature = "other-protocol")]
+pub const VERSIONS: [u32; 1] = [1];
 
 // A message's JSON and the bytes it carries, each at most this long.
 pub const MAX_MESSAGE: usize = 1 << 20;
@@ -206,13 +210,10 @@ mod tests {
 
     #[test]
     fn errors_carry_their_data() {
-        let error = RpcError::system(
-            "cannot open /x",
-            &io::Error::from_raw_os_error(libc::ENOENT),
-        );
+        let error = RpcError::system("cannot open /x", &io::Error::from_raw_os_error(2));
         let message: Value = serde_json::from_slice(&response(&json!(7), &Err(error))).unwrap();
         assert_eq!(message["id"], 7);
         assert_eq!(message["error"]["code"], RpcError::SYSTEM_ERROR);
-        assert_eq!(message["error"]["data"]["errno"], libc::ENOENT);
+        assert_eq!(message["error"]["data"]["errno"], 2);
     }
 }

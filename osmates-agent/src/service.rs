@@ -1,9 +1,12 @@
-// The agent as the Windows service OSMatesAgent, which runs as LocalSystem from Program Files (ADR-0028).
+// The agent as the Windows service OSMatesAgent, which runs as LocalSystem from Program Files (ADR-0028), and the
+// service control manager and files that `install` puts a new agent in its place with (install.rs, ADR-0040).
 
 use std::ffi::{OsStr, c_void};
-use std::io;
+use std::fs::File;
+use std::io::{self, Write};
 use std::os::windows::ffi::OsStrExt;
-use std::path::PathBuf;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::atomic::{AtomicPtr, Ordering};
 use std::sync::{Condvar, Mutex};
@@ -11,22 +14,32 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{
-    ERROR_CALL_NOT_IMPLEMENTED, ERROR_SERVICE_DOES_NOT_EXIST, ERROR_SERVICE_NOT_ACTIVE,
-    GetLastError, NO_ERROR,
+    ERROR_CALL_NOT_IMPLEMENTED, ERROR_INSUFFICIENT_BUFFER, ERROR_SERVICE_ALREADY_RUNNING,
+    ERROR_SERVICE_CANNOT_ACCEPT_CTRL, ERROR_SERVICE_DOES_NOT_EXIST, ERROR_SERVICE_NOT_ACTIVE,
+    GetLastError, NO_ERROR, WAIT_OBJECT_0,
+};
+use windows_sys::Win32::Storage::FileSystem::{
+    MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
 };
 use windows_sys::Win32::System::Services::{
-    ChangeServiceConfig2W, CloseServiceHandle, ControlService, CreateServiceW, OpenSCManagerW,
-    OpenServiceW, QueryServiceStatus, RegisterServiceCtrlHandlerExW, SC_ACTION, SC_ACTION_RESTART,
-    SC_HANDLE, SC_MANAGER_ALL_ACCESS, SERVICE_ACCEPT_SHUTDOWN, SERVICE_ACCEPT_STOP,
-    SERVICE_ALL_ACCESS, SERVICE_AUTO_START, SERVICE_CONFIG_DESCRIPTION,
-    SERVICE_CONFIG_FAILURE_ACTIONS, SERVICE_CONTROL_INTERROGATE, SERVICE_CONTROL_SHUTDOWN,
-    SERVICE_CONTROL_STOP, SERVICE_DESCRIPTIONW, SERVICE_ERROR_NORMAL, SERVICE_FAILURE_ACTIONSW,
-    SERVICE_RUNNING, SERVICE_STATUS, SERVICE_STATUS_HANDLE, SERVICE_STOP_PENDING, SERVICE_STOPPED,
-    SERVICE_TABLE_ENTRYW, SERVICE_WIN32_OWN_PROCESS, SetServiceStatus, StartServiceCtrlDispatcherW,
-    StartServiceW,
+    ChangeServiceConfig2W, ChangeServiceConfigW, CloseServiceHandle, ControlService,
+    CreateServiceW, OpenSCManagerW, OpenServiceW, QUERY_SERVICE_CONFIGW, QueryServiceConfig2W,
+    QueryServiceConfigW, QueryServiceStatus, QueryServiceStatusEx, RegisterServiceCtrlHandlerExW,
+    SC_ACTION, SC_ACTION_RESTART, SC_HANDLE, SC_MANAGER_ALL_ACCESS, SC_STATUS_PROCESS_INFO,
+    SERVICE_ACCEPT_SHUTDOWN, SERVICE_ACCEPT_STOP, SERVICE_ALL_ACCESS, SERVICE_AUTO_START,
+    SERVICE_CONFIG_DESCRIPTION, SERVICE_CONFIG_FAILURE_ACTIONS, SERVICE_CONTINUE_PENDING,
+    SERVICE_CONTROL_INTERROGATE, SERVICE_CONTROL_SHUTDOWN, SERVICE_CONTROL_STOP,
+    SERVICE_DESCRIPTIONW, SERVICE_ERROR_NORMAL, SERVICE_FAILURE_ACTIONSW, SERVICE_NO_CHANGE,
+    SERVICE_PAUSE_PENDING, SERVICE_PAUSED, SERVICE_RUNNING, SERVICE_STATUS, SERVICE_STATUS_HANDLE,
+    SERVICE_STATUS_PROCESS, SERVICE_STOP_PENDING, SERVICE_STOPPED, SERVICE_TABLE_ENTRYW,
+    SERVICE_WIN32_OWN_PROCESS, SetServiceStatus, StartServiceCtrlDispatcherW, StartServiceW,
+};
+use windows_sys::Win32::System::Threading::{
+    OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
 };
 
-use crate::serial;
+use crate::install::{self, Installation, SystemClock};
+use crate::{identity, serial, update};
 
 const NAME: &str = "OSMatesAgent";
 const DISPLAY_NAME: &str = "OSMates Agent";
@@ -62,7 +75,7 @@ unsafe extern "system" fn main(_: u32, _: *mut windows_sys::core::PWSTR) {
     }
     STATUS.store(status, Ordering::SeqCst);
     report(SERVICE_RUNNING);
-    thread::spawn(|| serial::run());
+    thread::spawn(|| serial::run(update::this_agent()));
     let (stopping, stop) = &STOPPING;
     let mut stopping = stopping.lock().expect("the stop lock is never poisoned");
     while !*stopping {
@@ -105,39 +118,321 @@ fn report(state: u32) {
     unsafe { SetServiceStatus(handle, &status) };
 }
 
-// Copies this executable into Program Files and starts it as the service, replacing a running one.
+// Puts this executable in Program Files as the service, over a running one (install.rs).
 pub fn install() -> io::Result<()> {
     let program_files = std::env::var_os("ProgramFiles")
         .ok_or_else(|| io::Error::other("ProgramFiles is not set"))?;
     let directory = PathBuf::from(program_files).join("OSMates");
-    let target = directory.join("osmates-agent.exe");
-    let manager = Handle::open_manager()?;
-    let existing = manager.open_service().ok();
-    if let Some(service) = &existing {
-        service.stop()?;
+    let program = std::env::current_exe()?;
+    if program
+        .as_os_str()
+        .eq_ignore_ascii_case(directory.join(install::TARGET).as_os_str())
+    {
+        return Err(io::Error::other(
+            "install runs from another copy of the agent, such as the answer disc's",
+        ));
     }
-    std::fs::create_dir_all(&directory)?;
-    copy(&std::env::current_exe()?, &target)?;
-    let service = match existing {
-        Some(service) => service,
-        None => manager.create_service(&target)?,
-    };
-    // SAFETY: no arguments.
-    if unsafe { StartServiceW(service.0, 0, ptr::null()) } == 0 {
-        return Err(io::Error::last_os_error());
+    Installation {
+        service: &Manager(Handle::open_manager()?),
+        files: &WindowsFiles,
+        clock: &SystemClock,
+        directory: &directory,
+        program: &program,
+        build: identity::build(),
     }
-    Ok(())
+    .run()
+    .map_err(io::Error::other)
 }
 
-// A service that has just reported itself stopped may still hold its executable for a moment.
-fn copy(source: &std::path::Path, target: &std::path::Path) -> io::Result<()> {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        match std::fs::copy(source, target) {
-            Ok(_) => return Ok(()),
-            Err(error) if Instant::now() >= deadline => return Err(error),
-            Err(_) => thread::sleep(Duration::from_millis(250)),
+struct Manager(Handle);
+
+impl install::ServiceManager for Manager {
+    type Config = Config;
+    type Process = OwnedHandle;
+
+    fn exists(&self) -> io::Result<bool> {
+        match self.0.open_service() {
+            Ok(_) => Ok(true),
+            Err(error) if error.raw_os_error() == Some(ERROR_SERVICE_DOES_NOT_EXIST as i32) => {
+                Ok(false)
+            }
+            Err(error) => Err(error),
         }
+    }
+
+    fn config(&self) -> io::Result<Config> {
+        Config::read(&self.0.open_service()?)
+    }
+
+    // Windows gives the process id only while the service runs.
+    fn process(&self) -> io::Result<Option<OwnedHandle>> {
+        let service = self.0.open_service()?;
+        let mut status = SERVICE_STATUS_PROCESS::default();
+        let mut needed = 0;
+        // SAFETY: `status` is a SERVICE_STATUS_PROCESS of the size passed.
+        if unsafe {
+            QueryServiceStatusEx(
+                service.0,
+                SC_STATUS_PROCESS_INFO,
+                (&raw mut status).cast(),
+                size_of::<SERVICE_STATUS_PROCESS>() as u32,
+                &mut needed,
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        let running = matches!(
+            status.dwCurrentState,
+            SERVICE_RUNNING | SERVICE_PAUSED | SERVICE_PAUSE_PENDING | SERVICE_CONTINUE_PENDING
+        );
+        if !running || status.dwProcessId == 0 {
+            return Ok(None);
+        }
+        // SAFETY: no memory requirements.
+        let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, status.dwProcessId) };
+        if process.is_null() {
+            return Ok(None);
+        }
+        // SAFETY: OpenProcess opened the handle, which nothing else owns.
+        Ok(Some(unsafe { OwnedHandle::from_raw_handle(process) }))
+    }
+
+    fn stop(&self, timeout: Duration) -> io::Result<()> {
+        self.0.open_service()?.stop(timeout)
+    }
+
+    fn wait(&self, process: &OwnedHandle, timeout: Duration) -> bool {
+        let milliseconds = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
+        // SAFETY: the handle is open.
+        unsafe { WaitForSingleObject(process.as_raw_handle(), milliseconds) == WAIT_OBJECT_0 }
+    }
+
+    fn create(&self, program: &Path) -> io::Result<()> {
+        self.0.create_service(program).map(drop)
+    }
+
+    fn configure(&self, program: &Path) -> io::Result<()> {
+        Config::of_this_build(program).apply(&self.0.open_service()?)
+    }
+
+    fn restore(&self, config: &Config) -> io::Result<()> {
+        config.apply(&self.0.open_service()?)
+    }
+
+    fn start(&self) -> io::Result<()> {
+        let service = self.0.open_service()?;
+        // SAFETY: no arguments.
+        if unsafe { StartServiceW(service.0, 0, ptr::null()) } == 0 {
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() != Some(ERROR_SERVICE_ALREADY_RUNNING as i32) {
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+}
+
+// The settings a build gives the service, kept to put back with the old agent. Strings end with a NUL.
+struct Config {
+    command: Vec<u16>,
+    start_type: u32,
+    error_control: u32,
+    display_name: Vec<u16>,
+    description: Vec<u16>,
+    reset_period: u32,
+    actions: Vec<SC_ACTION>,
+}
+
+impl Config {
+    // An automatic service of its own process, restarted 5 seconds after it fails.
+    fn of_this_build(program: &Path) -> Config {
+        Config {
+            command: wide(&format!("\"{}\" service", program.display())),
+            start_type: SERVICE_AUTO_START,
+            error_control: SERVICE_ERROR_NORMAL,
+            display_name: wide(DISPLAY_NAME),
+            description: wide(DESCRIPTION),
+            reset_period: 24 * 60 * 60,
+            actions: vec![
+                SC_ACTION {
+                    Type: SC_ACTION_RESTART,
+                    Delay: 5000,
+                };
+                3
+            ],
+        }
+    }
+
+    fn read(service: &Handle) -> io::Result<Config> {
+        // SAFETY: `query` passes a buffer of the size it says.
+        let config = query(|buffer, size, needed| unsafe {
+            QueryServiceConfigW(service.0, buffer.cast(), size, needed)
+        })?;
+        let description = query(|buffer, size, needed| unsafe {
+            QueryServiceConfig2W(service.0, SERVICE_CONFIG_DESCRIPTION, buffer, size, needed)
+        })?;
+        let failures = query(|buffer, size, needed| unsafe {
+            QueryServiceConfig2W(
+                service.0,
+                SERVICE_CONFIG_FAILURE_ACTIONS,
+                buffer,
+                size,
+                needed,
+            )
+        })?;
+        // SAFETY: each buffer holds the structure its query returns, whose pointers point into the same buffer.
+        unsafe {
+            let config = &*config.as_ptr().cast::<QUERY_SERVICE_CONFIGW>();
+            let description = &*description.as_ptr().cast::<SERVICE_DESCRIPTIONW>();
+            let failures = &*failures.as_ptr().cast::<SERVICE_FAILURE_ACTIONSW>();
+            Ok(Config {
+                command: copy(config.lpBinaryPathName),
+                start_type: config.dwStartType,
+                error_control: config.dwErrorControl,
+                display_name: copy(config.lpDisplayName),
+                description: copy(description.lpDescription),
+                reset_period: failures.dwResetPeriod,
+                actions: if failures.lpsaActions.is_null() {
+                    Vec::new()
+                } else {
+                    std::slice::from_raw_parts(failures.lpsaActions, failures.cActions as usize)
+                        .to_vec()
+                },
+            })
+        }
+    }
+
+    fn apply(&self, service: &Handle) -> io::Result<()> {
+        // SAFETY: the strings end with a NUL; null pointers leave the rest as it is.
+        if unsafe {
+            ChangeServiceConfigW(
+                service.0,
+                SERVICE_NO_CHANGE,
+                self.start_type,
+                self.error_control,
+                self.command.as_ptr(),
+                ptr::null(),
+                ptr::null_mut(),
+                ptr::null(),
+                ptr::null(),
+                ptr::null(),
+                self.display_name.as_ptr(),
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        let mut text = self.description.clone();
+        let description = SERVICE_DESCRIPTIONW {
+            lpDescription: text.as_mut_ptr(),
+        };
+        // An empty list, unlike a null one, removes the actions.
+        let mut actions = self.actions.clone();
+        let failures = SERVICE_FAILURE_ACTIONSW {
+            dwResetPeriod: self.reset_period,
+            cActions: actions.len() as u32,
+            lpsaActions: actions.as_mut_ptr(),
+            ..Default::default()
+        };
+        // SAFETY: both structures and what they point to are valid for the calls.
+        if unsafe {
+            ChangeServiceConfig2W(
+                service.0,
+                SERVICE_CONFIG_DESCRIPTION,
+                (&raw const description).cast(),
+            )
+        } == 0
+            || unsafe {
+                ChangeServiceConfig2W(
+                    service.0,
+                    SERVICE_CONFIG_FAILURE_ACTIONS,
+                    (&raw const failures).cast(),
+                )
+            } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+}
+
+// Calls a query once for the size it needs and again with a buffer of that size.
+fn query(call: impl Fn(*mut u8, u32, &mut u32) -> i32) -> io::Result<Vec<u64>> {
+    let mut needed = 0;
+    if call(ptr::null_mut(), 0, &mut needed) == 0 {
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() != Some(ERROR_INSUFFICIENT_BUFFER as i32) {
+            return Err(error);
+        }
+    }
+    // u64 elements keep the structure aligned.
+    let mut buffer = vec![0u64; (needed as usize).div_ceil(8).max(1)];
+    let size = (buffer.len() * 8) as u32;
+    if call(buffer.as_mut_ptr().cast(), size, &mut needed) == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(buffer)
+}
+
+// SAFETY: `text` is null or a NUL-terminated UTF-16 string.
+unsafe fn copy(text: *const u16) -> Vec<u16> {
+    if text.is_null() {
+        return vec![0];
+    }
+    let mut length = 0;
+    // SAFETY: the string ends with a NUL, which stops the count.
+    while unsafe { *text.add(length) } != 0 {
+        length += 1;
+    }
+    // SAFETY: `length` characters and the NUL.
+    unsafe { std::slice::from_raw_parts(text, length + 1) }.to_vec()
+}
+
+struct WindowsFiles;
+
+impl install::Files for WindowsFiles {
+    fn create_dir_all(&self, path: &Path) -> io::Result<()> {
+        std::fs::create_dir_all(path)
+    }
+
+    // Not CopyFile, which keeps the read-only attribute of a file on the answer disc; such a copy could not be
+    // flushed, nor replaced by the next update.
+    fn copy(&self, from: &Path, to: &Path) -> io::Result<()> {
+        let mut source = File::open(from)?;
+        let mut copy = File::create(to)?;
+        io::copy(&mut source, &mut copy)?;
+        copy.sync_all()
+    }
+
+    fn replace(&self, from: &Path, to: &Path) -> io::Result<()> {
+        let (from, to) = (wide_path(from), wide_path(to));
+        // SAFETY: both paths end with a NUL.
+        if unsafe {
+            MoveFileExW(
+                from.as_ptr(),
+                to.as_ptr(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        path.exists()
+    }
+
+    fn remove(&self, path: &Path) -> io::Result<()> {
+        std::fs::remove_file(path)
+    }
+
+    fn write(&self, path: &Path, contents: &[u8]) -> io::Result<()> {
+        let mut file = File::create(path)?;
+        file.write_all(contents)?;
+        file.sync_all()
     }
 }
 
@@ -170,8 +465,7 @@ impl Handle {
         Handle::checked(unsafe { OpenServiceW(self.0, name.as_ptr(), SERVICE_ALL_ACCESS) })
     }
 
-    // An automatic service of its own process as LocalSystem, restarted when it fails.
-    fn create_service(&self, program: &std::path::Path) -> io::Result<Handle> {
+    fn create_service(&self, program: &Path) -> io::Result<Handle> {
         let name = wide(NAME);
         let display_name = wide(DISPLAY_NAME);
         let command = wide(&format!("\"{}\" service", program.display()));
@@ -193,62 +487,44 @@ impl Handle {
                 ptr::null(),
             )
         })?;
-        let mut description = wide(DESCRIPTION);
-        let description = SERVICE_DESCRIPTIONW {
-            lpDescription: description.as_mut_ptr(),
-        };
-        let mut restarts = [SC_ACTION {
-            Type: SC_ACTION_RESTART,
-            Delay: 5000,
-        }; 3];
-        let failures = SERVICE_FAILURE_ACTIONSW {
-            dwResetPeriod: 24 * 60 * 60,
-            cActions: restarts.len() as u32,
-            lpsaActions: restarts.as_mut_ptr(),
-            ..Default::default()
-        };
-        // SAFETY: both structures and what they point to are valid for the calls.
-        if unsafe {
-            ChangeServiceConfig2W(
-                service.0,
-                SERVICE_CONFIG_DESCRIPTION,
-                (&raw const description).cast(),
-            )
-        } == 0
-            || unsafe {
-                ChangeServiceConfig2W(
-                    service.0,
-                    SERVICE_CONFIG_FAILURE_ACTIONS,
-                    (&raw const failures).cast(),
-                )
-            } == 0
-        {
-            return Err(io::Error::last_os_error());
-        }
+        Config::of_this_build(program).apply(&service)?;
         Ok(service)
     }
 
-    fn stop(&self) -> io::Result<()> {
+    fn stop(&self, timeout: Duration) -> io::Result<()> {
         let mut status = SERVICE_STATUS::default();
         // SAFETY: `status` is valid for the call.
         if unsafe { ControlService(self.0, SERVICE_CONTROL_STOP, &mut status) } == 0 {
             // SAFETY: no memory requirements.
-            let error = unsafe { GetLastError() };
-            if error == ERROR_SERVICE_NOT_ACTIVE || error == ERROR_SERVICE_DOES_NOT_EXIST {
-                return Ok(());
+            match unsafe { GetLastError() } {
+                ERROR_SERVICE_NOT_ACTIVE => return Ok(()),
+                // Already stopping, or still starting.
+                ERROR_SERVICE_CANNOT_ACCEPT_CTRL => {}
+                error => return Err(io::Error::from_raw_os_error(error as i32)),
             }
-            return Err(io::Error::from_raw_os_error(error as i32));
         }
-        let deadline = Instant::now() + Duration::from_secs(30);
-        while status.dwCurrentState != SERVICE_STOPPED && Instant::now() < deadline {
-            thread::sleep(Duration::from_millis(200));
+        let deadline = Instant::now() + timeout;
+        loop {
             // SAFETY: `status` is valid for the call.
             if unsafe { QueryServiceStatus(self.0, &mut status) } == 0 {
                 return Err(io::Error::last_os_error());
             }
+            if status.dwCurrentState == SERVICE_STOPPED {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    format!("it did not stop within {} seconds", timeout.as_secs()),
+                ));
+            }
+            thread::sleep(Duration::from_millis(200));
         }
-        Ok(())
     }
+}
+
+fn wide_path(path: &Path) -> Vec<u16> {
+    path.as_os_str().encode_wide().chain([0]).collect()
 }
 
 pub fn wide(text: &str) -> Vec<u16> {

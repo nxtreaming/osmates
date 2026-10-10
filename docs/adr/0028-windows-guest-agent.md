@@ -1,6 +1,7 @@
 # ADR-0028: Windows guests run the agent as a service over a USB serial port
 
-- Status: accepted
+- Status: accepted. Point 6 and the consequence that a machine keeps its agent are amended by
+  [ADR-0040](0040-guest-agent-updates-itself.md).
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.Windows` (opt-in), `USBSerialPortTests`, `GuestFileTests`, `FileMachineStoreTests`,
   `WindowsAnswerFileTests`, the agent's own tests; Windows 11 running commands, copying 50 MB each way and updating

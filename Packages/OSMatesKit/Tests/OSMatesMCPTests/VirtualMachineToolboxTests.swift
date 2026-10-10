@@ -7,7 +7,7 @@ import OSMatesMCP
 import OSMatesTesting
 import Testing
 
-@Suite struct VirtualMachineToolboxTests {
+@Suite(.timeLimit(.minutes(1))) struct VirtualMachineToolboxTests {
     let control: FakeMachineControl
     let harness: Harness
 
@@ -327,10 +327,30 @@ import Testing
         let info = try await harness.callTool("vm_info", ["vm": "alpine"])
         let events = try await harness.callTool("vm_events", ["vm": "alpine"])
 
-        #expect(text(info).contains("Guest agent 0.2.0 answers: Fake Linux"))
+        #expect(text(info).contains("Guest agent 0.2.0 (aaaaaaaa) answers: Fake Linux"))
         #expect(text(info).contains("Display 1024 x 768"))
         #expect(text(events).contains("#2") && text(events).contains("running"))
         #expect(text(events).contains("after 2"))
+    }
+
+    // The worker puts the app's build of the agent in place first, and says why it uses none (ADR-0040).
+    @Test func describesTheAgent() async throws {
+        try await startMachine()
+        let old = FakeGuestAgent.identity(FakeGuestAgent.build(0x01))
+
+        control.reportedAgentStatus = GuestAgentStatus(
+            identity: old, update: .updating(to: "0.2.0 (aaaaaaaa)"),
+            problem: "The guest agent is being updated from 0.2.0 (01010101) to 0.2.0 (aaaaaaaa).")
+        let updating = text(try await harness.callTool("vm_info", ["vm": "alpine"]))
+        control.reportedAgentStatus = GuestAgentStatus(
+            identity: old, update: .failed(reason: "Defender blocked it"),
+            problem: "The guest agent 0.2.0 (01010101) could not be updated to the app's 0.2.0 (aaaaaaaa), so it "
+                + "serves no requests: Defender blocked it. Starting the machine again tries again.")
+        let refused = text(try await harness.callTool("vm_info", ["vm": "alpine"]))
+
+        #expect(updating.contains("Guest agent: updating from 0.2.0 (01010101) to the app's 0.2.0 (aaaaaaaa)."))
+        #expect(refused.contains("Guest agent: The guest agent 0.2.0 (01010101) could not be updated"))
+        #expect(refused.contains("Defender blocked it"))
     }
 
     // MARK: - Profiles (AG-20)

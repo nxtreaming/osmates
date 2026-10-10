@@ -190,7 +190,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         }
     }
 
-    func connectGuestAgent() async throws -> any GuestAgent {
+    func connectGuestAgent() async throws -> GuestAgentConnection {
         guard let guestAgent, let device = virtualMachine.socketDevices.first as? VZVirtioSocketDevice else {
             throw VirtualizationError.guestAgentUnreachable("the machine has no socket device")
         }

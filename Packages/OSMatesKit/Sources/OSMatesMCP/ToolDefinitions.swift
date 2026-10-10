@@ -181,9 +181,9 @@ extension VirtualMachineToolbox {
             name: "vm_events", title: "List virtual machine events",
             description: """
                 Lists what happened to machines, oldest first, each with a number: state changes, the guest agent \
-                connecting or no longer answering, an unresponsive guest, the login screen, sign-ins, locking and \
-                system prompts such as User Account Control. Pass after to get only newer events, and wait_seconds \
-                to wait for one.
+                connecting, being updated to the app's build, failing to update or no longer answering, an \
+                unresponsive guest, the login screen, sign-ins, locking and system prompts such as User Account \
+                Control. Pass after to get only newer events, and wait_seconds to wait for one.
                 """,
             inputSchema: object(
                 [

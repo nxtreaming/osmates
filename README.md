@@ -22,7 +22,7 @@ Signing uses the development team in `Configs/Shared.xcconfig`.
 make build          # builds and signs .build/xcode/Build/Products/Debug/OSMates.app
 make test           # unit tests of the shared modules and the guest agent
 make build-tests    # builds the unit tests as Xcode does, through the OSMates scheme's test plan
-make integration    # end-to-end tests with real VMs (builds the app and the Linux test guest first)
+make integration    # end-to-end tests with real VMs (builds the app, an agent variant and the Linux test guest)
 make contract       # real MCP clients against a machine; they call models (CLIENTS=claude,codex,gemini,cursor)
 make agent          # builds only the guest agents, into .build/agent
 make libtpms        # builds libtpms and OpenSSL's libcrypto for the TPM; build, build-tests and test do it first
@@ -103,7 +103,9 @@ downloads it. Machines live in `~/Library/Application Support/OSMates/Machines`,
 `~/Library/Caches/OSMates/Images`. The guest agent, which `vm exec` and `vm copy` use, needs no network or SSH
 key: it answers the host over vsock ([ADR-0016](docs/adr/0016-guest-agent.md)), or a serial port in Windows.
 `vm start --wait agent` returns
-once it answers, with the guest's addresses, and `vm info` shows them later.
+once it answers, with the guest's addresses, and `vm info` shows them later. An agent of any other build of OSMates,
+in any of the three systems, is replaced with the app's before it serves; `vm events` shows the update
+([ADR-0040](docs/adr/0040-guest-agent-updates-itself.md)).
 
 Agents use the same operations over MCP. Register `osmates mcp` with an agent:
 

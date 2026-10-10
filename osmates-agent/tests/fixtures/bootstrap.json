@@ -1,0 +1,180 @@
+{
+  "identity": {
+    "arch": "aarch64",
+    "build": "ac5878045946f809b0fd28ae2857eefc381a8f8903909dae616ccc424a6b1688",
+    "failedUpdate": {
+      "build": "44575cf5b28512d75644bf54a517dcef304ff809fd511747621b4d64f19aac66",
+      "reason": "the new agent did not answer within 60 seconds"
+    },
+    "os": "linux",
+    "version": "0.2.0"
+  },
+  "failureRecord": {
+    "build": "44575cf5b28512d75644bf54a517dcef304ff809fd511747621b4d64f19aac66",
+    "reason": "the new agent did not answer within 60 seconds"
+  },
+  "conversations": [
+    {
+      "name": "an agent of the host's protocol",
+      "frames": [
+        {
+          "from": "host",
+          "header": "0000004000000000",
+          "json": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"hello\",\"params\":{\"version\":2}}",
+          "data": ""
+        },
+        {
+          "from": "agent",
+          "header": "0000014d00000000",
+          "json": "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"identity\":{\"arch\":\"aarch64\",\"build\":\"ac5878045946f809b0fd28ae2857eefc381a8f8903909dae616ccc424a6b1688\",\"failedUpdate\":{\"build\":\"44575cf5b28512d75644bf54a517dcef304ff809fd511747621b4d64f19aac66\",\"reason\":\"the new agent did not answer within 60 seconds\"},\"os\":\"linux\",\"version\":\"0.2.0\"},\"version\":2}}",
+          "data": ""
+        },
+        {
+          "from": "host",
+          "header": "0000004600000005",
+          "json": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"update/write\",\"params\":{\"offset\":0}}",
+          "data": "6167656e74"
+        },
+        {
+          "from": "agent",
+          "header": "0000002400000000",
+          "json": "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{}}",
+          "data": ""
+        },
+        {
+          "from": "host",
+          "header": "000000db00000000",
+          "json": "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"update/apply\",\"params\":{\"size\":5,\"sha256\":\"d4f0bc5a29de06b510f9aa428f1eedba926012b591fef7a518e776a7c9bd1824\",\"build\":\"44575cf5b28512d75644bf54a517dcef304ff809fd511747621b4d64f19aac66\"}}",
+          "data": ""
+        },
+        {
+          "from": "agent",
+          "header": "0000002400000000",
+          "json": "{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":{}}",
+          "data": ""
+        }
+      ]
+    },
+    {
+      "name": "an agent of another protocol",
+      "frames": [
+        {
+          "from": "host",
+          "header": "0000004000000000",
+          "json": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"hello\",\"params\":{\"version\":1}}",
+          "data": ""
+        },
+        {
+          "from": "agent",
+          "header": "0000019600000000",
+          "json": "{\"error\":{\"code\":-32002,\"data\":{\"identity\":{\"arch\":\"aarch64\",\"build\":\"ac5878045946f809b0fd28ae2857eefc381a8f8903909dae616ccc424a6b1688\",\"failedUpdate\":{\"build\":\"44575cf5b28512d75644bf54a517dcef304ff809fd511747621b4d64f19aac66\",\"reason\":\"the new agent did not answer within 60 seconds\"},\"os\":\"linux\",\"version\":\"0.2.0\"},\"versions\":[2]},\"message\":\"protocol version 1 is not supported\"},\"id\":1,\"jsonrpc\":\"2.0\"}",
+          "data": ""
+        },
+        {
+          "from": "host",
+          "header": "0000004600000005",
+          "json": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"update/write\",\"params\":{\"offset\":0}}",
+          "data": "6167656e74"
+        },
+        {
+          "from": "agent",
+          "header": "0000002400000000",
+          "json": "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{}}",
+          "data": ""
+        },
+        {
+          "from": "host",
+          "header": "000000db00000000",
+          "json": "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"update/apply\",\"params\":{\"size\":5,\"sha256\":\"d4f0bc5a29de06b510f9aa428f1eedba926012b591fef7a518e776a7c9bd1824\",\"build\":\"44575cf5b28512d75644bf54a517dcef304ff809fd511747621b4d64f19aac66\"}}",
+          "data": ""
+        },
+        {
+          "from": "agent",
+          "header": "0000002400000000",
+          "json": "{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":{}}",
+          "data": ""
+        }
+      ]
+    },
+    {
+      "name": "an update before hello",
+      "agentOnly": true,
+      "frames": [
+        {
+          "from": "host",
+          "header": "0000004600000005",
+          "json": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"update/write\",\"params\":{\"offset\":0}}",
+          "data": "6167656e74"
+        },
+        {
+          "from": "agent",
+          "header": "0000004d00000000",
+          "json": "{\"error\":{\"code\":-32001,\"message\":\"send hello first\"},\"id\":1,\"jsonrpc\":\"2.0\"}",
+          "data": ""
+        }
+      ]
+    },
+    {
+      "name": "two connections",
+      "agentOnly": true,
+      "frames": [
+        {
+          "from": "host",
+          "header": "0000004000000000",
+          "json": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"hello\",\"params\":{\"version\":2}}",
+          "data": "",
+          "connection": 1
+        },
+        {
+          "from": "agent",
+          "header": "0000014d00000000",
+          "json": "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"identity\":{\"arch\":\"aarch64\",\"build\":\"ac5878045946f809b0fd28ae2857eefc381a8f8903909dae616ccc424a6b1688\",\"failedUpdate\":{\"build\":\"44575cf5b28512d75644bf54a517dcef304ff809fd511747621b4d64f19aac66\",\"reason\":\"the new agent did not answer within 60 seconds\"},\"os\":\"linux\",\"version\":\"0.2.0\"},\"version\":2}}",
+          "data": "",
+          "connection": 1
+        },
+        {
+          "from": "host",
+          "header": "0000004000000000",
+          "json": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"hello\",\"params\":{\"version\":2}}",
+          "data": "",
+          "connection": 2
+        },
+        {
+          "from": "agent",
+          "header": "0000014d00000000",
+          "json": "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"identity\":{\"arch\":\"aarch64\",\"build\":\"ac5878045946f809b0fd28ae2857eefc381a8f8903909dae616ccc424a6b1688\",\"failedUpdate\":{\"build\":\"44575cf5b28512d75644bf54a517dcef304ff809fd511747621b4d64f19aac66\",\"reason\":\"the new agent did not answer within 60 seconds\"},\"os\":\"linux\",\"version\":\"0.2.0\"},\"version\":2}}",
+          "data": "",
+          "connection": 2
+        },
+        {
+          "from": "host",
+          "header": "0000004600000005",
+          "json": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"update/write\",\"params\":{\"offset\":0}}",
+          "data": "6167656e74",
+          "connection": 1
+        },
+        {
+          "from": "agent",
+          "header": "0000002400000000",
+          "json": "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{}}",
+          "data": "",
+          "connection": 1
+        },
+        {
+          "from": "host",
+          "header": "0000004600000005",
+          "json": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"update/write\",\"params\":{\"offset\":0}}",
+          "data": "6167656e74",
+          "connection": 2
+        },
+        {
+          "from": "agent",
+          "header": "0000006400000000",
+          "json": "{\"error\":{\"code\":-32003,\"message\":\"another connection is writing an update\"},\"id\":2,\"jsonrpc\":\"2.0\"}",
+          "data": "",
+          "connection": 2
+        }
+      ]
+    }
+  ]
+}

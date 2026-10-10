@@ -175,10 +175,11 @@ extension IntegrationTests {
             let name = try machine("m1-info", in: environment)
             defer { environment.remove(name) }
 
+            let agent = try environment.appAgent(for: .linux)
             let info = try environment.run(environment.cli, "vm", "info", name)
-            #expect(info.contains("Guest agent 0.2.0 answers: Debian"))
+            #expect(info.contains("Guest agent \(agent) answers: Debian"), "\(info)")
             let events = try environment.run(environment.cli, "vm", "events", name)
-            #expect(events.contains("running") && events.contains("guest agent 0.2.0 connected"))
+            #expect(events.contains("running") && events.contains("guest agent \(agent) connected"), "\(events)")
             #expect(!(try environment.run(environment.cli, "vm", "logs", name, "--source", "console")).isEmpty)
             #expect(!(try environment.run(environment.cli, "vm", "logs", name, "--source", "worker")).isEmpty)
         }

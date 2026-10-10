@@ -255,7 +255,8 @@ Windows guest:
 - [ ] **WG-06** (P1, S) ISO do người dùng tự tải:
   - App mở trang tải chính thức của Microsoft và nhận file kéo vào.
   - Kiểm build từ 26100 trở lên, Arm64, edition có trong ISO.
-- [ ] **WG-07** (P1, M) Agent tự cập nhật: host kiểm phiên bản khi start và đẩy bản mới qua chính agent (ADR-0028).
+- [x] **WG-07** (P1, M) Agent tự cập nhật: worker chỉ dùng agent đúng build của app, bản khác thì đẩy bản của app qua chính agent rồi mới phục vụ (ADR-0040).
+  - Kết quả: integration `AgentUpdate`, `MacOS` và `Windows` thay agent của protocol khác bằng bản của app; windev và macdev lên build mới rồi hạ về build cũ. Trên Windows, agent mới không trả lời trong 60 giây thì bản cũ được đặt lại và báo lý do. Từ sự kiện `updating` đến khi agent mới trả lời: khoảng 3 giây trên Linux, 9 đến 23 giây trên macOS, 1 đến 13 giây trên Windows.
 - [ ] **WG-08** (P1, L) A11y tree qua UIA từ helper trong phiên: phần tử có ref, khung theo tọa độ screenshot, giới hạn độ sâu và số node; `set_value`, `invoke`.
 - [ ] **WG-09** (P1, S) Snapshot tự động trước khi đổi driver trong guest; ramfb làm đường lui khi viogpudo hỏng.
 - [ ] **WG-10** (P1, S) Kiểm D3D9, D3D11 và D3D12 trên WARP với viogpudo (dxdiag, WebView2 trong WPF, Edge) và ghi kết quả.
@@ -416,8 +417,10 @@ Chung:
   - PCI: vendor ID riêng thay cho `1B36` của QEMU.
   - EDID: giữ `OSM` (ADR-0030).
   - SCSI vendor của ổ DVD: đăng ký T10 vendor ID.
+  - ID của cổng serial nằm trong bootstrap cố định của agent (ADR-0040), nên phải xong trước bản phát hành đầu.
 - [ ] **RL-14** (P0, M) Public repo lúc beta: `SECURITY.md`, mẫu issue, quy tắc đóng góp kèm DCO, rà lịch sử không chứa secret.
 - [ ] **RL-08** (P0, M) Ký Authenticode cho `osmates-agent.exe` để Defender và SmartScreen không chặn; cần pháp nhân và chứng chỉ OV (S7).
+  - windev (Windows 11 24H2) sau các lần agent tự cập nhật (ADR-0040): Defender không phát hiện gì, Smart App Control ở chế độ đánh giá. Khi Windows bật hẳn Smart App Control, bản agent chưa ký kế tiếp bị chặn, update chỉ được báo lỗi kèm lý do.
 - [ ] **RL-09** (P1, S) Crash report và telemetry đều opt-in: MetricKit, CrashReportExtension.
 - [ ] **RL-10** (P1, S) Cài CLI vào `PATH` từ app; Homebrew cask.
 - [ ] **RL-11** (P1, M) Pháp lý: license của macOS (giới hạn 2 VM), phân loại xuất khẩu vì có OpenSSL, nhãn hiệu OSMates.
