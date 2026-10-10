@@ -1,6 +1,6 @@
 # ADR-0019: macOS guests get the agent as an installer package on a shared folder
 
-- Status: accepted
+- Status: accepted. Points 2 and 4 are amended by [ADR-0040](0040-guest-agent-updates-itself.md).
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.MacOS` (opt-in), the agent's tests on macOS
 
