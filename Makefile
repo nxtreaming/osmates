@@ -9,13 +9,15 @@ TEST_GUEST    := .cache/guest-images/test-guest
 LIBTPMS       := $(PACKAGE)/Frameworks/CLibTPMS.xcframework
 SWIFT_SOURCES := OSMates OSMatesWorker OSMatesDaemon OSMatesCLI $(PACKAGE)/Package.swift $(PACKAGE)/Sources $(PACKAGE)/Tests
 AGENT         := osmates-agent
+AGENT_VARIANT := .build/agent-variant
+AGENT_TARGETS := aarch64-unknown-linux-musl aarch64-pc-windows-gnullvm aarch64-apple-darwin
 # CI has no signing identity and passes CODE_SIGNING_ALLOWED=NO instead.
 XCODEBUILD_FLAGS ?= -allowProvisioningUpdates
 
 # The MCP clients `make contract` drives; each calls its model, and needs its command-line tool signed in.
 CLIENTS       ?= claude,codex,gemini,cursor
 
-.PHONY: all build build-tests agent libtpms test integration contract format lint check clean
+.PHONY: all build build-tests agent agent-variant libtpms test integration contract format lint check clean
 
 all: build
 
@@ -33,6 +35,20 @@ build-tests: $(LIBTPMS)
 agent:
 	scripts/build-guest-agent.sh .build/agent
 
+## The agent with another protocol, which the integration tests install for the app to replace (ADR-0040).
+agent-variant:
+	scripts/fetch-llvm-mingw.sh .build/llvm-mingw
+	cd $(AGENT) && for target in $(AGENT_TARGETS); do \
+		MACOSX_DEPLOYMENT_TARGET=27.0 cargo build --release --locked --features other-protocol --target $$target \
+			--target-dir ../$(AGENT_VARIANT)/target || exit 1; \
+	done
+	install -m 0755 $(AGENT_VARIANT)/target/aarch64-unknown-linux-musl/release/osmates-agent \
+		$(AGENT_VARIANT)/osmates-agent-linux-arm64
+	install -m 0755 $(AGENT_VARIANT)/target/aarch64-pc-windows-gnullvm/release/osmates-agent.exe \
+		$(AGENT_VARIANT)/osmates-agent-windows-arm64.exe
+	install -m 0755 $(AGENT_VARIANT)/target/aarch64-apple-darwin/release/osmates-agent \
+		$(AGENT_VARIANT)/osmates-agent-macos-arm64
+
 ## libtpms and OpenSSL's libcrypto, which the TPM of the Hypervisor.framework engine links (ADR-0022).
 libtpms: $(LIBTPMS)
 
@@ -44,8 +60,9 @@ test: $(LIBTPMS)
 	cd $(AGENT) && cargo test --locked
 
 ## Registers the LaunchAgent for the run and unregisters it afterwards.
-integration: build $(TEST_GUEST)/Image
+integration: build agent-variant $(TEST_GUEST)/Image
 	OSMATES_APP="$(abspath $(APP))" OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
+		OSMATES_AGENT_VARIANT="$(abspath $(AGENT_VARIANT))" \
 		swift test --package-path $(PACKAGE) --filter OSMatesIntegrationTests
 
 contract: build $(TEST_GUEST)/Image
@@ -65,7 +82,7 @@ lint:
 	cd $(AGENT) && cargo fmt --check
 	cd $(AGENT) && cargo clippy --locked --all-targets -- -D warnings
 	cd $(AGENT) && cargo clippy --locked --release --target aarch64-unknown-linux-musl -- -D warnings
-	cd $(AGENT) && cargo clippy --locked --release --target aarch64-pc-windows-gnullvm -- -D warnings
+	cd $(AGENT) && cargo clippy --locked --release --all-targets --target aarch64-pc-windows-gnullvm -- -D warnings
 
 check: lint test
 

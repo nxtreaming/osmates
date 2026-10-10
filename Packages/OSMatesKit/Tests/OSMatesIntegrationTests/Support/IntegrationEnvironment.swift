@@ -21,6 +21,41 @@ struct IntegrationEnvironment: Sendable {
     }
 
     static let daemonLabel = "com.osmates.OSMates.Daemon"
+
+    // The agents of another protocol that `make agent-variant` builds, which the app has to replace (ADR-0040).
+    static let agentVariants = ProcessInfo.processInfo.environment["OSMATES_AGENT_VARIANT"].map { URL(filePath: $0) }
+}
+
+extension IntegrationEnvironment {
+    func guestAgent(for system: GuestOperatingSystem) throws -> GuestAgentManifest.Entry {
+        let url = app.appending(path: "Contents/Resources/\(GuestAgentManifest.fileName)")
+        let manifest = try JSONDecoder().decode(GuestAgentManifest.self, from: Data(contentsOf: url))
+        return try #require(manifest.agents.first { $0.system == system })
+    }
+
+    // How events and `vm info` name an agent: its version and the start of its build.
+    func appAgent(for system: GuestOperatingSystem) throws -> String {
+        let agent = try guestAgent(for: system)
+        return "\(agent.version) (\(agent.agentSHA256.short))"
+    }
+
+    // The variant's version is the app's; its build is its SHA-256.
+    func variant(_ file: URL, for system: GuestOperatingSystem) throws -> String {
+        let digest = try run(URL(filePath: "/usr/bin/shasum"), "-a", "256", file.path)
+        return "\(try guestAgent(for: system).version) (\(digest.prefix(8)))"
+    }
+
+    func events(of machine: String) throws -> [String] {
+        try run(cli, "vm", "events", machine).components(separatedBy: .newlines)
+    }
+
+    // The machine's events show an update from `from` to `to`, and then `to` connected.
+    func showsUpdate(of machine: String, from: String, to: String) throws -> Bool {
+        let events = try events(of: machine)
+        guard let updating = events.lastIndex(where: { $0.contains("updating the guest agent from \(from) to \(to)") })
+        else { return false }
+        return events[updating...].contains { $0.contains("guest agent \(to) connected") }
+    }
 }
 
 extension IntegrationEnvironment {

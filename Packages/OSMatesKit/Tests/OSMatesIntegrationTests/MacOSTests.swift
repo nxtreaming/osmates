@@ -78,6 +78,34 @@ extension IntegrationTests {
             #expect(info.operatingSystem.hasPrefix("macOS "))
             #expect(info.addresses.contains { IPv4Address($0.address) != nil })
 
+            // ADR-0040: an agent of another protocol is replaced with the app's, which OSMates Agent.pkg installs.
+            if let variants = IntegrationEnvironment.agentVariants {
+                let variant = variants.appending(path: "osmates-agent-macos-arm64")
+                let old = try environment.variant(variant, for: .macOS)
+                let new = try environment.appAgent(for: .macOS)
+                let agent = "/Library/Application Support/OSMates/osmates-agent"
+                let installs =
+                    "grep -c 'Executing script \"postinstall\" in .*com.osmates.agent' /var/log/install.log || true"
+                let before = try environment.guestOutput(name, "/bin/sh", "-c", installs)
+                try environment.run(environment.cli, "vm", "copy", variant.path, "\(name):/private/tmp/agent-variant")
+                let script = """
+                    install -m 0755 /private/tmp/agent-variant '\(agent).tmp' && mv '\(agent).tmp' '\(agent)' \
+                    && launchctl kickstart -k system/com.osmates.agent
+                    """
+                _ = try? environment.exec(name, ["/bin/sh", "-c", script])
+                let installed = ContinuousClock.now
+                #expect(
+                    try await environment.eventually(timeout: .seconds(300)) {
+                        try environment.showsUpdate(of: name, from: old, to: new)
+                    }, "\((try? environment.events(of: name)) ?? [])")
+                print("A macOS agent was updated in \(ContinuousClock.now - installed).")
+                let digest = try environment.guestOutput(name, "shasum", "-a", "256", agent)
+                #expect(digest.hasPrefix(try environment.guestAgent(for: .macOS).agentSHA256.hex))
+                let after = try environment.guestOutput(name, "/bin/sh", "-c", installs)
+                #expect((Int(after) ?? 0) > (Int(before) ?? 0), "postinstall ran \(before), then \(after) times")
+                #expect(try !environment.screenText(of: name).contains("Background Items Added"))
+            }
+
             // AG-03: a program streams 1 GiB both ways.
             let gibibyte = try environment.makeGibibyte(named: "\(name).gib")
             defer { try? FileManager.default.removeItem(at: gibibyte.url) }
