@@ -24,6 +24,9 @@ struct IntegrationEnvironment: Sendable {
 
     // The agents of another protocol that `make agent-variant` builds, which the app has to replace (ADR-0040).
     static let agentVariants = ProcessInfo.processInfo.environment["OSMATES_AGENT_VARIANT"].map { URL(filePath: $0) }
+
+    // The Windows architecture probes `make .cache/arch-probes/arch-probe-arm64x.exe` builds (ADR-0041).
+    static let archProbes = ProcessInfo.processInfo.environment["OSMATES_ARCH_PROBES"].map { URL(filePath: $0) }
 }
 
 extension IntegrationEnvironment {
@@ -47,6 +50,21 @@ extension IntegrationEnvironment {
 
     func events(of machine: String) throws -> [String] {
         try run(cli, "vm", "events", machine).components(separatedBy: .newlines)
+    }
+
+    // The sequence number of the machine's last event, which `vm events` prints first, as `#12`.
+    func lastEvent(of machine: String) throws -> UInt64 {
+        try events(of: machine).compactMap(Self.sequence).max() ?? 0
+    }
+
+    // The sequence number of the first event after `sequence` that contains `text`.
+    func event(_ text: String, of machine: String, after sequence: UInt64) throws -> UInt64? {
+        try events(of: machine).first { (Self.sequence(of: $0) ?? 0) > sequence && $0.contains(text) }
+            .flatMap(Self.sequence)
+    }
+
+    private static func sequence(of event: String) -> UInt64? {
+        UInt64(event.dropFirst().prefix(while: \.isNumber))
     }
 
     // The machine's events show an update from `from` to `to`, and then `to` connected.
@@ -159,8 +177,31 @@ extension IntegrationEnvironment {
         return try JSONDecoder().decode(GuestCommandResult.self, from: Data(output.utf8))
     }
 
-    func guestOutput(_ machine: String, _ arguments: String...) throws -> String {
-        let result = try exec(machine, arguments)
+    // nil when the command succeeds.
+    func failure(_ arguments: [String]) -> String? {
+        do {
+            try Self.run(cli, arguments)
+            return nil
+        } catch let failure as CommandFailure {
+            return failure.output
+        } catch {
+            return String(describing: error)
+        }
+    }
+
+    // WG-03: a guest that cannot run a program on the desktop of the user at the screen or choose its architecture
+    // says so.
+    func expectsNoDesktopOrArchitecture(in machine: String, sourceLocation: SourceLocation = #_sourceLocation) {
+        for options in [["--desktop"], ["--arch", "x64"]] {
+            let failure = failure(["vm", "exec", machine] + options + ["--", "true"])
+            #expect(
+                failure?.contains("The guest cannot do that") == true, "\(options): \(failure ?? "it ran")",
+                sourceLocation: sourceLocation)
+        }
+    }
+
+    func guestOutput(_ machine: String, options: [String] = [], _ arguments: String...) throws -> String {
+        let result = try exec(machine, arguments, options: options)
         guard result.exitCode == 0 else {
             throw CommandFailure(
                 command: arguments.joined(separator: " "),
@@ -286,14 +327,20 @@ extension IntegrationEnvironment {
     }
 
     @discardableResult
-    func run(_ executable: URL, _ arguments: String...) throws -> String {
-        try IntegrationEnvironment.run(executable, arguments)
+    func run(_ executable: URL, _ arguments: String..., timeout: Duration = commandTimeout) throws -> String {
+        try IntegrationEnvironment.run(executable, arguments, timeout: timeout)
     }
 
+    // A time limit cannot end a test that waits on a process, so a command that hangs, as `vm text` once did inside
+    // Vision, would hold up every suite after it.
+    static let commandTimeout = Duration.seconds(600)
+
     @discardableResult
-    static func run(_ executable: URL, _ arguments: [String], input: String? = nil, in directory: URL? = nil) throws
-        -> String
-    {
+    static func run(
+        _ executable: URL, _ arguments: [String], input: String? = nil, in directory: URL? = nil,
+        timeout: Duration = commandTimeout
+    ) throws -> String {
+        let command = ([executable.lastPathComponent] + arguments).joined(separator: " ")
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments
@@ -306,7 +353,11 @@ extension IntegrationEnvironment {
         if input != nil {
             process.standardInput = standardInput
         }
+        let started = ContinuousClock.now
         try process.run()
+        let deadline = DispatchWorkItem { process.terminate() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + Double(timeout.components.seconds), execute: deadline)
+        defer { deadline.cancel() }
         if let input {
             standardInput.fileHandleForWriting.write(Data(input.utf8))
             try standardInput.fileHandleForWriting.close()
@@ -314,10 +365,11 @@ extension IntegrationEnvironment {
         let data = output.fileHandleForReading.readDataToEndOfFile()
         let errorData = errors.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
+        if process.terminationReason == .uncaughtSignal, ContinuousClock.now - started >= timeout {
+            throw CommandFailure(command: command, output: "did not end in \(timeout)")
+        }
         guard process.terminationStatus == 0 else {
-            let message = String(bytes: errorData + data, encoding: .utf8) ?? ""
-            throw CommandFailure(
-                command: ([executable.lastPathComponent] + arguments).joined(separator: " "), output: message)
+            throw CommandFailure(command: command, output: String(bytes: errorData + data, encoding: .utf8) ?? "")
         }
         return String(bytes: data, encoding: .utf8) ?? ""
     }

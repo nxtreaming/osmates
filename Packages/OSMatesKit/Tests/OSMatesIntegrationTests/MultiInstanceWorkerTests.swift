@@ -39,15 +39,19 @@ extension IntegrationTests {
                 ?? ""
         }
 
-        @Test func eachMachineRunsInItsOwnLabelledWorker() async throws {
+        @Test(.timeLimit(.minutes(2))) func eachMachineRunsInItsOwnLabelledWorker() async throws {
             let environment = try #require(environment)
             let specs = try startMachines(["s2-alpha", "s2-beta", "s2-gamma"], in: environment)
             defer { specs.forEach(environment.stop) }
 
             let workers = try specs.compactMap { try environment.status(of: $0)?.workerProcessIdentifier }
             #expect(Set(workers).count == specs.count)
+            // `vm start` of a spec returns once the worker is launched, before the worker starts the machine's service.
             for spec in specs {
-                #expect(try serviceName(of: spec, in: environment) != nil, "No Virtualization service for \(spec.name)")
+                #expect(
+                    try await environment.eventually(timeout: .seconds(30)) {
+                        try serviceName(of: spec, in: environment) != nil
+                    }, "No Virtualization service for \(spec.name)")
             }
 
             // Canary for ADR-0009: the Dock shows one name for every instance of the worker app.

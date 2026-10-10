@@ -25,7 +25,7 @@ extension IntegrationTests {
                             "vm", "create", name, "--image", "macos", "--ipsw", ipsw, "--user", user,
                             "--password-stdin", "--json",
                         ],
-                        input: Self.password + "\n"
+                        input: Self.password + "\n", timeout: .seconds(2700)
                     ).utf8))
             let bundle = MachineBundle(library: IntegrationTests.CloudImages.library, id: machine.id)
             let spec = machine.spec(in: bundle)
@@ -71,6 +71,7 @@ extension IntegrationTests {
 
             #expect(try environment.guestOutput(name, "sw_vers", "-productName") == "macOS")
             #expect(try environment.exec(name, ["id", "-un"], options: ["--user", Self.user]).exitCode == 0)
+            environment.expectsNoDesktopOrArchitecture(in: name)
             let info = try #require(
                 try decoder.decode(
                     MachineInfo.self, from: Data(environment.run(environment.cli, "vm", "info", name, "--json").utf8)
