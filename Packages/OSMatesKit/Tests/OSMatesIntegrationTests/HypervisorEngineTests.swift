@@ -189,53 +189,155 @@ extension IntegrationTests {
                 text.contains(/00000000: [0-9A-F]{2} [0-9A-F]{2} [0-9A-F]{2} 61 00 00 00 00-/), "\(text.suffix(2000))")
         }
 
-        // Ubuntu, whose kernel has the NCM driver, takes an address from vmnet through the USB network adapter and
-        // reaches its gateway; a cloud-init seed has it say so on the serial console.
+        // Ubuntu takes an address from vmnet through the virtio-net device with its own driver, reaches its gateway,
+        // and downloads from a server in the test process at the gateway's address. Frames larger than the MTU
+        // arrive: vmnet coalesces the host's TCP, and the device passes such frames to a driver that takes TSO
+        // (ADR-0042). What it downloads and uploads arrives unchanged. A cloud-init seed has it say all that on the
+        // serial console.
         @Test(.timeLimit(.minutes(15)))
-        func joinsItsNetworkThroughTheUSBAdapter() async throws {
+        func joinsItsNetworkThroughVirtioNet() async throws {
             let environment = try #require(environment)
-            let image = try #require(GuestImage.catalog.first { $0.id == "ubuntu-26.04" })
-            let base = try await ImageCache().baseImage(of: image)
-            let name = "uefi-network-\(UUID().uuidString.prefix(8))"
-            let disk = environment.workDirectory.appending(path: "\(name).img")
-            let seed = environment.workDirectory.appending(path: "\(name)-seed", directoryHint: .isDirectory)
-            let disc = seed.appendingPathExtension("iso")
-            defer {
-                for file in [disk, seed, disc] {
-                    try? FileManager.default.removeItem(at: file)
-                }
-            }
-            try FileManager.default.copyItem(at: base.url, to: disk)
-            try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: disk.path)
-            try FileManager.default.createDirectory(at: seed, withIntermediateDirectories: true)
-            let probe =
-                "{ echo NETPROBE-BEGIN; ip -br addr; "
-                + "ping -c 1 -W 5 $(ip route | awk '/^default/ { print $3 }'); echo NETPROBE-END; } > /dev/ttyAMA0 2>&1"
-            try Data("#cloud-config\nruncmd:\n  - [ sh, -c, \"\(probe)\" ]\n".utf8)
-                .write(to: seed.appending(path: "user-data"))
-            try Data("instance-id: \(name)\nlocal-hostname: network\n".utf8).write(
-                to: seed.appending(path: "meta-data"))
-            try environment.run(
-                URL(filePath: "/usr/bin/hdiutil"), "makehybrid", "-quiet", "-ov", "-iso", "-joliet",
-                "-default-volume-name", "cidata", "-o", disc.path, seed.path)
+            let server = try ByteServer(size: 512 << 20)
+            defer { server.stop() }
             let address = try #require(MACAddress("02:05:a7:de:00:ee"))
-            let (spec, work) = try await makeMachine(
-                named: "uefi-network", in: environment,
-                disks: [DiskSpec(image: disk), DiskSpec(image: disc, readOnly: true)],
-                network: .nat(macAddress: address))
-            defer { try? FileManager.default.removeItem(at: work) }
+            // agetty hangs up the serial port when it starts, which voids what the probe has open there, so each line
+            // opens it again.
+            let probe = """
+                {
+                gateway=$(ip route | awk '/^default/ { print $3 }')
+                interface=$(ip route | awk '/^default/ { print $5 }')
+                echo NETPROBE-BEGIN
+                ip -br link
+                ip -br addr
+                echo driver=$(basename $(readlink /sys/class/net/$interface/device/driver))
+                ping -c 1 -W 5 $gateway
+                echo download=$(curl -s -o /dev/null -w '%{size_download} %{speed_download}' http://$gateway:\(server.port)/)
+                echo frames=$(cat /sys/class/net/$interface/statistics/rx_bytes) \
+                $(cat /sys/class/net/$interface/statistics/rx_packets)
+                echo received=$(curl -s http://$gateway:\(server.port)/ | sha256sum | cut -d ' ' -f 1)
+                head -c 268435456 /dev/urandom > /tmp/upload
+                echo sent=$(sha256sum /tmp/upload | cut -d ' ' -f 1)
+                curl -s -T /tmp/upload http://$gateway:\(server.port)/
+                echo NETPROBE-END
+                } 2>&1 | while IFS= read -r line; do printf '%s\\n' "$line" > /dev/ttyAMA0; done
+                """
+            let (spec, files) = try await startUbuntu(
+                named: "uefi-network", running: probe, network: .nat(macAddress: address))
+            defer { remove(files) }
             defer { environment.stop(spec) }
 
-            try environment.run(environment.cli, "vm", "start", work.appending(path: "spec.json").path)
             #expect(
                 try await environment.eventually(timeout: .seconds(300)) {
                     environment.console(of: spec).contains("NETPROBE-END")
                 }, "\(Self.text(of: environment.console(of: spec)).suffix(2000))")
             let console = Self.text(of: environment.console(of: spec))
             let report = console.split(separator: "NETPROBE-BEGIN").last.map(String.init) ?? ""
-            // The interface is named after the address of the machine's spec, and has one of vmnet's.
-            #expect(report.contains(/enx0205a7de00ee +UP +192\.168\.\d+\.\d+\/24/), "\(report)")
+            #expect(report.contains(/en\w+ +UP +02:05:a7:de:00:ee/), "the spec's address: \(report)")
+            #expect(report.contains(/en\w+ +UP +192\.168\.\d+\.\d+\/24/), "one of vmnet's: \(report)")
+            #expect(report.contains("driver=virtio_net"), "\(report)")
             #expect(report.contains("1 received"), "\(report)")
+            let download = try #require(report.firstMatch(of: /download=(\d+) (\d+)/), "\(report)")
+            #expect(Int(download.1) == server.size)
+            print("Ubuntu downloaded at \(Int(download.2) ?? 0) bytes a second.")
+            let frames = try #require(report.firstMatch(of: /frames=(\d+) (\d+)/), "\(report)")
+            let (bytes, count) = (Int(frames.1) ?? 0, max(Int(frames.2) ?? 1, 1))
+            #expect(bytes / count > 1514, "\(bytes) bytes in \(count) frames")
+            let received = try #require(report.firstMatch(of: /received=([0-9a-f]{64})/), "\(report)")
+            #expect(String(received.1) == ByteServer.sha256(ofFirst: server.size))
+            let sent = try #require(report.firstMatch(of: /sent=([0-9a-f]{64})/), "\(report)")
+            #expect(server.uploads.withLock { $0 } == [ByteServer.Upload(length: 256 << 20, sha256: String(sent.1))])
+        }
+
+        // A daemon restart moves a machine on a shared network to the network the new daemon makes: the device's link
+        // goes down and up, and Ubuntu takes an address there and reaches its new gateway (ADR-0010, ADR-0042).
+        @Test(.timeLimit(.minutes(15)))
+        func movesToTheNewNetworkAfterTheDaemonRestarts() async throws {
+            let environment = try #require(environment)
+            let probe = """
+                while true; do
+                  interface=$(ip route | awk '/^default/ { print $5 }')
+                  gateway=$(ip route | awk '/^default/ { print $3 }')
+                  address=$(ip -4 -br addr show dev "$interface" 2> /dev/null | awk '{ print $3 }')
+                  if ping -c 1 -W 1 "$gateway" > /dev/null 2>&1; then state=reachable; else state=unreachable; fi
+                  echo "NETSTATE ${address:-none} $state" > /dev/ttyAMA0
+                  sleep 2
+                done
+                """
+            let (spec, files) = try await startUbuntu(
+                named: "uefi-moving", running: probe,
+                network: .vmnet(
+                    network: NetworkSpec(name: "integration-engine-restart"), ownership: .daemon,
+                    macAddress: .randomLocallyAdministered()))
+            defer { remove(files) }
+            defer { environment.stop(spec) }
+            func states() -> [(address: String, reachable: Bool)] {
+                Self.text(of: environment.console(of: spec)).matches(of: /NETSTATE (\S+) (\w+)/).map {
+                    (String($0.1), $0.2 == "reachable")
+                }
+            }
+            #expect(
+                try await environment.eventually(timeout: .seconds(300)) { states().last?.reachable == true },
+                "\(Self.text(of: environment.console(of: spec)).suffix(2000))")
+            let before = states().count
+
+            try environment.killDaemon()
+
+            // Unreachable while the network is gone and the link down, then reachable on the new one.
+            #expect(
+                try await environment.eventually(timeout: .seconds(120)) {
+                    let after = states().dropFirst(before)
+                    guard let lost = after.firstIndex(where: { !$0.reachable }) else { return false }
+                    return after[lost...].contains { $0.reachable && $0.address != "none" }
+                }, "\(states().suffix(20))")
+            #expect(
+                try environment.status(of: spec)?.detail == "Joined a new shared network after osmatesd restarted.")
+        }
+
+        // Starts an Ubuntu machine on the engine whose cloud-init seed runs `script` as a service at its first boot;
+        // returns the files to remove afterwards.
+        private func startUbuntu(named name: String, running script: String, network: NetworkAttachment) async throws
+            -> (VirtualMachineSpec, [URL])
+        {
+            let environment = try #require(environment)
+            let image = try #require(GuestImage.catalog.first { $0.id == "ubuntu-26.04" })
+            let base = try await ImageCache().baseImage(of: image)
+            let unique = "\(name)-\(UUID().uuidString.prefix(8))"
+            let disk = environment.workDirectory.appending(path: "\(unique).img")
+            let seed = environment.workDirectory.appending(path: "\(unique)-seed", directoryHint: .isDirectory)
+            let disc = seed.appendingPathExtension("iso")
+            try FileManager.default.copyItem(at: base.url, to: disk)
+            try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: disk.path)
+            try FileManager.default.createDirectory(at: seed, withIntermediateDirectories: true)
+            let content = ("#!/bin/sh\n" + script).split(separator: "\n", omittingEmptySubsequences: false)
+                .map { "      " + $0 }.joined(separator: "\n")
+            let userData = """
+                #cloud-config
+                write_files:
+                  - path: /usr/local/bin/osmates-probe
+                    permissions: '0755'
+                    content: |
+                \(content)
+                runcmd:
+                  - [ systemd-run, --unit, osmates-probe, /usr/local/bin/osmates-probe ]
+
+                """
+            try Data(userData.utf8).write(to: seed.appending(path: "user-data"))
+            try Data("instance-id: \(unique)\nlocal-hostname: network\n".utf8).write(
+                to: seed.appending(path: "meta-data"))
+            try environment.run(
+                URL(filePath: "/usr/bin/hdiutil"), "makehybrid", "-quiet", "-ov", "-iso", "-joliet",
+                "-default-volume-name", "cidata", "-o", disc.path, seed.path)
+            let (spec, work) = try await makeMachine(
+                named: name, in: environment, disks: [DiskSpec(image: disk), DiskSpec(image: disc, readOnly: true)],
+                network: network)
+            try environment.run(environment.cli, "vm", "start", work.appending(path: "spec.json").path)
+            return (spec, [disk, seed, disc, work])
+        }
+
+        private func remove(_ files: [URL]) {
+            for file in files {
+                try? FileManager.default.removeItem(at: file)
+            }
         }
 
         // Debian boots through shim with Microsoft's keys, measured into the TPM, finds its devices through ACPI, and
