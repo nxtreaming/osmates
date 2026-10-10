@@ -2,9 +2,14 @@ import Foundation
 
 // A virtio device over PCI (VIRTIO 1.3, 4.1, whose section numbers these are), without the legacy interface. Its
 // structures are in one 64-bit memory BAR, with the MSI-X table after them. A subclass handles its queues and its
-// device-specific configuration with `lock` held.
+// device-specific configuration with `deviceLock` held. Work it does off the vCPU threads writes guest memory only
+// with `deviceLock` held, and through `unlessReset` when it read the queues before it took the lock, so that nothing
+// reaches memory the driver took back with a reset. After `stop` it writes none.
 class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
     static let noVector: UInt16 = 0xFFFF
+    // The transport's features (6): VIRTIO_F_INDIRECT_DESC, VIRTIO_F_EVENT_IDX and VIRTIO_F_VERSION_1.
+    static let indirectDescriptors: UInt64 = 1 << 28
+    static let eventIndex: UInt64 = 1 << 29
     static let version1: UInt64 = 1 << 32
 
     // Device status bits (2.1).
@@ -36,19 +41,26 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
     private var configurationVector = VirtioPCIFunction.noVector
     private var configurationGeneration: UInt8 = 0
     private var queueSelect: UInt16 = 0
+    private let queueSizes: [UInt16]
     var queues: [Virtqueue]
+    // Work that began before the latest reset is void.
+    private(set) var resets = 0
+    private var isStopped = false
     private var interruptStatus: UInt8 = 0
     // The BAR access the VIRTIO_PCI_CAP_PCI_CFG capability describes.
     private var access: (bar: UInt8, offset: UInt32, length: UInt32) = (0, 0, 0)
 
-    // `deviceType` is the Virtio Device ID (5); `features` are the device's own, below bit 24.
+    // `deviceType` is the Virtio Device ID (5); `features` are the device's own; `queueSizes` the largest size of
+    // each queue.
     init(
-        memory: GuestMemory, deviceType: UInt16, classCode: UInt32, features: UInt64, queueCount: Int,
+        memory: GuestMemory, deviceType: UInt16, classCode: UInt32, features: UInt64, queueSizes: [UInt16],
         interruptLine: @escaping @Sendable (Bool) -> Void, sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void
     ) {
         self.memory = memory
-        offeredFeatures = features | Self.version1
-        queues = [Virtqueue](repeating: Virtqueue(), count: queueCount)
+        offeredFeatures = features | Self.indirectDescriptors | Self.eventIndex | Self.version1
+        self.queueSizes = queueSizes
+        queues = queueSizes.map(Virtqueue.init(maximumSize:))
+        let queueCount = queueSizes.count
         func capability(_ type: UInt8, offset: UInt64, length: UInt64, extra: [UInt8] = []) -> [UInt8] {
             [0x09, 0, UInt8(16 + extra.count), type, 0, 0, 0, 0] + AML.bytes(UInt32(offset))
                 + AML.bytes(UInt32(length)) + extra
@@ -76,15 +88,39 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
     // The device-specific configuration, read and written with `deviceLock` held.
     func readDeviceSpecific(at offset: UInt64, width: Int) -> UInt64 { 0 }
     func writeDeviceSpecific(_ value: UInt64, at offset: UInt64, width: Int) {}
-    // The driver made buffers available on the queue, with `deviceLock` held.
+    // The driver made buffers available on the queue, with `deviceLock` held, on the vCPU thread that told.
     func process(queue index: Int) {}
+    // The driver set DRIVER_OK, with `deviceLock` held: the device may use the buffers it made available before.
+    func driverReady() {}
     // The device starts over, with `deviceLock` held.
     func resetDeviceSpecific() {}
 
-    // Returns a chain to the driver and interrupts it unless it asked not to be (4.1.5.3), with `deviceLock` held.
+    // Whether work may use the queues: the driver set DRIVER_OK, and the machine is not torn down.
+    var isDriverReady: Bool { status & Self.driverOK != 0 && !isStopped }
+
+    // Returns a chain to the driver and notifies it unless it asked not to be (2.7.7.2, 4.1.5.3), with `deviceLock`
+    // held.
     func complete(_ chain: Virtqueue.Chain, written: Int, on index: Int) {
-        guard queues[index].putUsed(chain, written: written, in: memory) else { return }
+        complete([(chain, written)], on: index)
+    }
+
+    // Returns chains together, with one notification at most.
+    func complete(_ chains: [(chain: Virtqueue.Chain, written: Int)], on index: Int) {
+        guard !chains.isEmpty else { return }
+        queues[index].putUsed(chains, in: memory)
+        guard queues[index].needsNotification(in: memory) else { return }
         notify(vector: queues[index].vector, status: 1)
+    }
+
+    // Runs `body` with `deviceLock` held unless the device was reset since `resets` read so, or stopped; nil then.
+    func unlessReset<Result>(since resets: Int, _ body: () throws -> Result) rethrows -> Result? {
+        try deviceLock.withLock { self.resets == resets && !isStopped ? try body() : nil }
+    }
+
+    // The machine is torn down: once this returns the device writes no guest memory and raises no interrupt. A
+    // subclass that works off the vCPU threads waits here for that work.
+    func stop() {
+        deviceLock.withLock { isStopped = true }
     }
 
     private func notify(vector: UInt16, status bit: UInt8) {
@@ -113,7 +149,8 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
         status = 0
         configurationVector = Self.noVector
         queueSelect = 0
-        queues = [Virtqueue](repeating: Virtqueue(), count: queues.count)
+        queues = queueSizes.map(Virtqueue.init(maximumSize:))
+        resets += 1
         interruptStatus = 0
         raiseInterrupt(false)
         resetDeviceSpecific()
@@ -206,9 +243,6 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
             return
         }
         let selected = queues.indices.contains(Int(queueSelect)) ? Int(queueSelect) : nil
-        func setHalf(_ field: inout UInt64, high: Bool) {
-            field = high ? field & 0xFFFF_FFFF | value << 32 : field & ~0xFFFF_FFFF | value & 0xFFFF_FFFF
-        }
         switch offset {
         case 0x00: deviceFeatureSelect = UInt32(truncatingIfNeeded: value)
         case 0x08: driverFeatureSelect = UInt32(truncatingIfNeeded: value)
@@ -218,19 +252,37 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
         case 0x10: configurationVector = mapped(UInt16(truncatingIfNeeded: value))
         case 0x14: writeStatus(UInt8(truncatingIfNeeded: value))
         case 0x16: queueSelect = UInt16(truncatingIfNeeded: value)
-        case 0x18 where selected != nil:
-            // A power of 2, no larger than the device's (4.1.4.3.2).
-            let size = UInt16(truncatingIfNeeded: value)
-            if size > 0, size <= Virtqueue.maximumSize, size & (size - 1) == 0, let selected {
-                queues[selected].size = size
-            }
         case 0x1A: if let selected { queues[selected].vector = mapped(UInt16(truncatingIfNeeded: value)) }
-        case 0x1C: if let selected, value & 1 != 0 { queues[selected].enabled = true }
-        case 0x20, 0x24: if let selected { setHalf(&queues[selected].descriptors, high: offset == 0x24) }
-        case 0x28, 0x2C: if let selected { setHalf(&queues[selected].driverArea, high: offset == 0x2C) }
-        case 0x30, 0x34: if let selected { setHalf(&queues[selected].deviceArea, high: offset == 0x34) }
+        case 0x1C: if let selected, value & 1 != 0 { enable(selected) }
+        case 0x18, 0x20, 0x24, 0x28, 0x2C, 0x30, 0x34:
+            // The driver sets a queue's size and rings before it enables the queue, and not after (4.1.4.3.2).
+            if let selected, !queues[selected].enabled { Self.configure(&queues[selected], value, at: offset) }
         default: break
         }
+    }
+
+    private static func configure(_ queue: inout Virtqueue, _ value: UInt64, at offset: UInt64) {
+        func setHalf(_ field: inout UInt64, high: Bool) {
+            field = high ? field & 0xFFFF_FFFF | value << 32 : field & ~0xFFFF_FFFF | value & 0xFFFF_FFFF
+        }
+        switch offset {
+        case 0x18:
+            // A power of 2, no larger than the device's (4.1.4.3.2).
+            let size = UInt16(truncatingIfNeeded: value)
+            if size > 0, size <= queue.maximumSize, size & (size - 1) == 0 { queue.size = size }
+        case 0x20, 0x24: setHalf(&queue.descriptors, high: offset == 0x24)
+        case 0x28, 0x2C: setHalf(&queue.driverArea, high: offset == 0x2C)
+        default: setHalf(&queue.deviceArea, high: offset == 0x34)
+        }
+    }
+
+    // A queue whose rings are not in memory stays disabled, and the device needs a reset.
+    private func enable(_ index: Int) {
+        guard queues[index].isInside(memory) else {
+            needsReset()
+            return
+        }
+        queues[index].enabled = true
     }
 
     // A vector outside the table maps to nothing, which the driver reads back (4.1.5.1.2).
@@ -247,9 +299,18 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
         var next = value
         if next & Self.featuresOK != 0, status & Self.featuresOK == 0 {
             let acceptable = negotiatedFeatures & ~offeredFeatures == 0 && negotiatedFeatures & Self.version1 != 0
-            if !acceptable { next &= ~Self.featuresOK }
+            if acceptable {
+                for index in queues.indices {
+                    queues[index].allowsIndirect = negotiatedFeatures & Self.indirectDescriptors != 0
+                    queues[index].usesEventIndex = negotiatedFeatures & Self.eventIndex != 0
+                }
+            } else {
+                next &= ~Self.featuresOK
+            }
         }
+        let becomesReady = next & Self.driverOK != 0 && status & Self.driverOK == 0
         status = next
+        if becomesReady { driverReady() }
     }
 
     // MARK: - VIRTIO_PCI_CAP_PCI_CFG (4.1.4.9)
@@ -316,7 +377,7 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
     // The device-specific configuration changed: a new generation, and an interrupt (4.1.5.4).
     func announceConfigurationChange() {
         configurationGeneration &+= 1
-        guard status & Self.driverOK != 0 else { return }
+        guard isDriverReady else { return }
         notify(vector: configurationVector, status: 2)
     }
 }
