@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import Synchronization
 import Testing
 
 @testable import OSMatesHypervisor
@@ -13,26 +14,31 @@ import Testing
         }
     }
 
-    // The guest takes the keyboard's reports before the tablet's each time it looks, as a guest may.
+    // The guest polls from its own thread, as vCPUs do, the keyboard before the tablet each time it looks.
     @Test func aShiftClickReachesTheGuestInOrder() async throws {
-        let click = Task {
-            try await input.perform(
-                .click(at: DisplayPoint(x: 10, y: 10), button: .left, count: 1, modifiers: [.shift]), width: 800,
-                height: 600)
-        }
-        var taken: [String] = []
-        while taken.count < 5 {
-            if case .completed(let report) = input.keyboard.transferIn(endpoint: 1, length: 8) {
-                taken.append(report[0] == 0 ? "shift up" : "shift down")
+        let input = input
+        let taken = Mutex<[String]>([])
+        let deadline = ContinuousClock.now + .seconds(10)
+        Thread {
+            while taken.withLock({ $0.count }) < 5, ContinuousClock.now < deadline {
+                if case .completed(let report) = input.keyboard.transferIn(endpoint: 1, length: 8) {
+                    taken.withLock { $0.append(report[0] == 0 ? "shift up" : "shift down") }
+                }
+                if case .completed(let report) = input.tablet.transferIn(endpoint: 1, length: 7) {
+                    taken.withLock { $0.append(report[0] == 0 ? "pointer" : "button down") }
+                }
+                usleep(1000)
             }
-            if case .completed(let report) = input.tablet.transferIn(endpoint: 1, length: 7) {
-                taken.append(report[0] == 0 ? "pointer" : "button down")
-            }
+        }.start()
+
+        try await input.perform(
+            .click(at: DisplayPoint(x: 10, y: 10), button: .left, count: 1, modifiers: [.shift]), width: 800,
+            height: 600)
+        while taken.withLock({ $0.count }) < 5, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(1))
         }
-        try await click.value
 
-        #expect(taken == ["shift down", "pointer", "button down", "pointer", "shift up"])
+        #expect(taken.withLock { $0 } == ["shift down", "pointer", "button down", "pointer", "shift up"])
     }
 
     // The keyboard's reports for an action that uses no other device.

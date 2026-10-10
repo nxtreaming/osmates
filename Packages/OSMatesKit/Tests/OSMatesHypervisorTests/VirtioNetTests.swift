@@ -503,10 +503,11 @@ import Testing
         #expect(network.entered.wait(timeout: .now() + 10) == .success)
         let device = device
         let stopped = DispatchSemaphore(value: 0)
-        DispatchQueue.global().async {
+        // Not DispatchQueue.global(): it starts nothing while synchronous tests hold a cooperative thread per CPU.
+        Thread {
             device.stop()
             stopped.signal()
-        }
+        }.start()
         // `stop` marks the device before it waits for the pass.
         let deadline = ContinuousClock.now + .seconds(5)
         while device.deviceLock.withLock({ device.isDriverReady }), ContinuousClock.now < deadline {

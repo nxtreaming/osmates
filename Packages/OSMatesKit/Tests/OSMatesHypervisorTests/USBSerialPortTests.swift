@@ -42,6 +42,11 @@ import Testing
         return received
     }
 
+    // Not DispatchQueue.global(): it starts nothing while synchronous tests hold a cooperative thread per CPU.
+    func hostWrites(_ data: Data, to host: FileHandle) {
+        Thread { try? host.write(contentsOf: data) }.start()
+    }
+
     static let connected: [UInt8] = [0xA1, 0x20, 0, 0, 0, 0, 2, 0, 0b11, 0]
     static let disconnected: [UInt8] = [0xA1, 0x20, 0, 0, 0, 0, 2, 0, 0, 0]
 
@@ -115,7 +120,7 @@ import Testing
         let host = try port.open()
         defer { try? host.close() }
         let message = Data((0..<300_000).map { UInt8(truncatingIfNeeded: $0 * 7) })
-        DispatchQueue.global().async { try? host.write(contentsOf: message) }
+        hostWrites(message, to: host)
         #expect(guestReads(message.count) == [UInt8](message))
 
         let reply = Data((0..<70_000).map { UInt8(truncatingIfNeeded: $0 * 13) })
@@ -149,7 +154,7 @@ import Testing
         #expect(request(0x21, 0x22, value: 1) != nil)
         let next = try port.open()
         defer { try? next.close() }
-        DispatchQueue.global().async { try? next.write(contentsOf: Data([9])) }
+        hostWrites(Data([9]), to: next)
         #expect(guestReads(1) == [9], "only what the new host sent")
     }
 
