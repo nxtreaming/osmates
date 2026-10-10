@@ -4,7 +4,11 @@ import Foundation
 public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
     public enum Kind: Codable, Hashable, Sendable {
         case state(VirtualMachineState, detail: String?)
-        case agentConnected(version: String)
+        // The agent's version and short build, as GuestAgentIdentity describes it.
+        case agentConnected(agent: String)
+        // The worker puts the app's build of the agent in place of the guest's (ADR-0040).
+        case agentUpdating(from: String, to: String)
+        case agentUpdateFailed(reason: String)
         // The guest agent stopped answering while the machine runs.
         case agentLost
         // The agent has not answered for a while and the screen has not changed either.
@@ -38,7 +42,9 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible {
     public var description: String {
         switch self {
         case .state(let state, let detail): detail.map { "\(state.rawValue): \($0)" } ?? state.rawValue
-        case .agentConnected(let version): "guest agent \(version) connected"
+        case .agentConnected(let agent): "guest agent \(agent) connected"
+        case .agentUpdating(let from, let to): "updating the guest agent from \(from) to \(to)"
+        case .agentUpdateFailed(let reason): "the guest agent could not be updated: \(reason)"
         case .agentLost: "the guest agent stopped answering"
         case .guestUnresponsive: "the guest is not responding"
         case .loginScreen: "the login screen shows"
@@ -73,16 +79,28 @@ public struct MachineInfo: Codable, Hashable, Sendable {
 }
 
 public struct GuestAgentStatus: Codable, Hashable, Sendable {
+    public var identity: GuestAgentIdentity?
     public var guest: GuestInfo?
     public var session: GuestSessionState?
-    // Why the agent did not answer.
+    public var update: GuestAgentUpdate?
+    // Why the agent did not answer, or is not used.
     public var problem: String?
 
-    public init(guest: GuestInfo? = nil, session: GuestSessionState? = nil, problem: String? = nil) {
+    public init(
+        identity: GuestAgentIdentity? = nil, guest: GuestInfo? = nil, session: GuestSessionState? = nil,
+        update: GuestAgentUpdate? = nil, problem: String? = nil
+    ) {
+        self.identity = identity
         self.guest = guest
         self.session = session
+        self.update = update
         self.problem = problem
     }
+}
+
+public enum GuestAgentUpdate: Codable, Hashable, Sendable {
+    case updating(to: String)
+    case failed(reason: String)
 }
 
 public enum MachineLogSource: String, Codable, Hashable, Sendable, CaseIterable {

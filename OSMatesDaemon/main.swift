@@ -20,23 +20,35 @@ guard let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() else
 }
 let workerApplication = executable.deletingLastPathComponent().appending(path: "OSMatesWorker.app")
 // A build without the agents or Windows' display driver still makes machines; they just lack them (ADR-0016,
-// ADR-0028, ADR-0030).
+// ADR-0028, ADR-0030). GuestAgents.json names the agents (ADR-0040).
 let resources = executable.deletingLastPathComponent().deletingLastPathComponent().appending(path: "Resources")
-let guestTools = [
-    "osmates-agent-linux-arm64", "osmates-agent-windows-arm64.exe", "WindowsDrivers/\(WindowsDisplayDriver.folder)",
-].map { name -> URL? in
-    let tool = resources.appending(path: name)
-    guard FileManager.default.fileExists(atPath: tool.path) else {
-        logger.error("The guest's \(name, privacy: .public) is missing from \(tool.path, privacy: .public)")
+var guestAgents: [GuestOperatingSystem: URL] = [:]
+do {
+    for entry in try GuestAgentPackages.manifest(in: resources).agents {
+        let file = GuestAgentPackages.file(of: entry, in: resources)
+        guard FileManager.default.fileExists(atPath: file.path) else {
+            logger.error("The guest agent \(file.path, privacy: .public) is missing")
+            continue
+        }
+        guestAgents[entry.system] = file
+    }
+} catch {
+    logger.error("The guest agents are missing: \(String(describing: error), privacy: .public)")
+}
+let displayDriver: URL? = {
+    let driver = resources.appending(path: "WindowsDrivers/\(WindowsDisplayDriver.folder)")
+    guard FileManager.default.fileExists(atPath: driver.path) else {
+        logger.error("Windows' display driver is missing from \(driver.path, privacy: .public)")
         return nil
     }
-    return tool
-}
+    return driver
+}()
 
 let networks = VmnetNetworkProvider()
 let library = MachineLibrary(
     store: FileMachineStore(
-        guestAgent: guestTools[0], windowsGuestAgent: guestTools[1], windowsDisplayDriver: guestTools[2]),
+        guestAgent: guestAgents[.linux], windowsGuestAgent: guestAgents[.windows],
+        windowsDisplayDriver: displayDriver),
     images: ImageCache(),
     restoreImages: RestoreImages(),
     secrets: KeychainSecretStore(),

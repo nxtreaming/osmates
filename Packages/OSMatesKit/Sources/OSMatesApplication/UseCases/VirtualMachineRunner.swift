@@ -12,17 +12,25 @@ public actor VirtualMachineRunner {
         // unresponsive.
         public var agentLostAfter: Duration
         public var unresponsiveAfter: Duration
+        // How long an update may take before an agent of the app's build answers: a Windows guest that puts its old
+        // agent back takes about two and a half minutes (ADR-0040).
+        public var agentUpdateWait: Duration
+        // How long a paste waits for the agent, without waiting for an update.
+        public var pasteWait: Duration
 
         public init(
             guestAgentWait: Duration = .seconds(60), heartbeatInterval: Duration = .seconds(2),
             heartbeatTimeout: Duration = .seconds(5), agentLostAfter: Duration = .seconds(10),
-            unresponsiveAfter: Duration = .seconds(30)
+            unresponsiveAfter: Duration = .seconds(30), agentUpdateWait: Duration = .seconds(180),
+            pasteWait: Duration = .seconds(10)
         ) {
             self.guestAgentWait = guestAgentWait
             self.heartbeatInterval = heartbeatInterval
             self.heartbeatTimeout = heartbeatTimeout
             self.agentLostAfter = agentLostAfter
             self.unresponsiveAfter = unresponsiveAfter
+            self.agentUpdateWait = agentUpdateWait
+            self.pasteWait = pasteWait
         }
     }
 
@@ -33,12 +41,22 @@ public actor VirtualMachineRunner {
     private let retryDelays: [Duration]
     private let timing: Timing
     private let readWorkerLog: @Sendable () async throws -> String
+    // The agents of the app's build, read when the worker starts, or why there are none.
+    private let guestAgents: Result<[GuestAgentPackage], ServiceError>
 
     private var isPerformingInput = false
     private var inputWaiters: [CheckedContinuation<Void, Never>] = []
     private var machine: (any RunningMachine)?
-    private var guestAgent: Task<any GuestAgent, any Error>?
-    private var agentProblem: String?
+    private var agent = AgentState.unavailable(problem: nil)
+    private var connectStep: Task<Void, Never>?
+    private var finishedConnectSteps = 0
+    private var agentWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    private var failedUpdates: [UpdatePair: FailedUpdate] = [:]
+    // The agent the events last said connected. An update clears it, so the agent after it is announced even when
+    // it is the build that served before.
+    private var announcedAgent: GuestAgentBuild?
+    // A machine restored from memory has a clock that stood still while it was saved.
+    private var needsClock = false
     private var monitor: Task<Void, Never>?
     private var assignment: MachineAssignment?
     // Reported again to a restarted supervisor on rejoin().
@@ -53,6 +71,7 @@ public actor VirtualMachineRunner {
         engine: any VirtualMachineEngine,
         retryDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(5), .seconds(10)],
         timing: Timing = Timing(),
+        guestAgents: Result<[GuestAgentPackage], ServiceError>,
         workerLog: @escaping @Sendable () async throws -> String = { "" }
     ) {
         self.id = id
@@ -61,6 +80,7 @@ public actor VirtualMachineRunner {
         self.engine = engine
         self.retryDelays = retryDelays
         self.timing = timing
+        self.guestAgents = guestAgents
         readWorkerLog = workerLog
     }
 
@@ -79,10 +99,8 @@ public actor VirtualMachineRunner {
             self.machine = machine
             if let savedState = assignment.spec.savedState {
                 try await machine.restore(from: savedState)
-                // The guest clock stood still while the machine was saved.
-                Task {
-                    try? await withGuestAgent(waiting: Self.clockWait) { try await $0.setClock(to: .now) }
-                }
+                needsClock = true
+                startConnectStep()
             } else {
                 try await machine.start()
             }
@@ -99,6 +117,7 @@ public actor VirtualMachineRunner {
                 }
             }
             monitor?.cancel()
+            connectStep?.cancel()
         } catch {
             await report(.failed, detail: String(describing: error))
         }
@@ -177,53 +196,326 @@ public actor VirtualMachineRunner {
         retryDelays.isEmpty ? .zero : retryDelays[min(attempts, retryDelays.count - 1)]
     }
 
-    // MARK: - Guest agent
+    // MARK: - Guest agent (ADR-0040)
 
-    // A restored agent is already running, so setting the clock needs only a short wait.
-    static let clockWait = Duration.seconds(10)
-    static let guestAgentRetryInterval = Duration.milliseconds(500)
-
-    private func withGuestAgent<Result: Sendable>(
-        waiting wait: Duration? = nil,
-        _ body: (any GuestAgent) async throws -> Result
-    ) async throws -> Result {
-        guard let machine, await machine.isRunning else { throw ServiceError.workerNotReady(id) }
-        if let guestAgent, let agent = try? await guestAgent.value, agent.isConnected {
-            return try await body(agent)
-        }
-        let attempt = Task { [timing] in
-            try await Self.connect(to: machine, waiting: wait ?? timing.guestAgentWait)
-        }
-        guestAgent = attempt
-        let agent: any GuestAgent
-        do {
-            agent = try await attempt.value
-            agentProblem = nil
-        } catch {
-            if guestAgent == attempt {
-                guestAgent = nil
-            }
-            agentProblem = String(describing: error)
-            throw error
-        }
-        return try await body(agent)
+    private enum AgentState {
+        case unavailable(problem: String?)
+        case updating(from: GuestAgentIdentity, to: GuestAgentPackage, until: ContinuousClock.Instant)
+        case ready(any GuestAgent, GuestAgentIdentity)
+        case refused(Refusal)
     }
 
-    private static func connect(to machine: any RunningMachine, waiting wait: Duration) async throws -> any GuestAgent {
+    // An agent that serves no requests: another build the update could not replace, or one that breaks the rules.
+    private struct Refusal {
+        var identity: GuestAgentIdentity?
+        var problem: String
+        var failedUpdate: String?
+        // Kept open and idle while that agent runs, so that it is looked at again only once it has gone, not on every
+        // heartbeat.
+        var connection: (any GuestAgentUpdater)?
+    }
+
+    private struct UpdatePair: Hashable {
+        var from: GuestAgentBuild
+        var to: GuestAgentBuild
+    }
+
+    private struct AgentFault: Error {
+        var problem: String
+
+        init(_ problem: String) {
+            self.problem = problem
+        }
+    }
+
+    private struct FailedUpdate {
+        var reason: String
+        // False when the agent did not say why, so that a reason it gives later is still reported.
+        var isTheAgents: Bool
+    }
+
+    static let guestAgentRetryInterval = Duration.milliseconds(500)
+
+    static func spoken(_ duration: Duration) -> String {
+        duration.formatted(Duration.UnitsFormatStyle(allowedUnits: [.minutes, .seconds, .milliseconds], width: .wide))
+    }
+
+    // Waits for an agent of the app's build. A guest request also waits for an update in progress.
+    private func withGuestAgent<Result: Sendable>(
+        waiting wait: Duration? = nil, throughUpdates: Bool = false,
+        _ body: (any GuestAgent) async throws -> Result
+    ) async throws -> Result {
+        guard let machine else { throw ServiceError.workerNotReady(id) }
+        let wait = wait ?? timing.guestAgentWait
         let deadline = ContinuousClock.now + wait
+        let steps = finishedConnectSteps
         while true {
+            guard await machine.isRunning else { throw ServiceError.workerNotReady(id) }
+            var limit = deadline
+            let problem: String
+            switch agent {
+            case .ready(let agent, _) where agent.isConnected:
+                return try await body(agent)
+            case .refused(let refusal):
+                if refusal.connection?.isConnected == true || finishedConnectSteps > steps {
+                    throw ServiceError.guestAgentUnavailable(refusal.problem)
+                }
+                startConnectStep()
+                problem = refusal.problem
+            case .updating(let from, let to, let until):
+                if throughUpdates {
+                    limit = max(deadline, until)
+                }
+                problem = "The guest agent is being updated from \(from) to \(to); try again in a moment."
+            case .unavailable(let reason):
+                startConnectStep()
+                problem =
+                    "Nothing answered in the guest within \(Self.spoken(wait)). Linux and Windows machines from the "
+                    + "library run the agent once they have booted; a macOS guest needs OSMates Agent.pkg from "
+                    + "/Volumes/My Shared Files installed once." + (reason.map { " (\($0))" } ?? "")
+            case .ready:
+                startConnectStep()
+                problem = "The connection to the guest agent closed, and it has not answered again."
+            }
+            guard ContinuousClock.now < limit else { throw ServiceError.guestAgentUnavailable(problem) }
+            await waitForAgentChange(until: limit)
+            try Task.checkCancellation()
+        }
+    }
+
+    // One step at a time connects, updates an agent of another build and hands out the connection (ADR-0040).
+    private func startConnectStep() {
+        guard connectStep == nil, let machine else { return }
+        connectStep = Task { await runConnectStep(on: machine) }
+    }
+
+    private func runConnectStep(on machine: any RunningMachine) async {
+        defer {
+            connectStep = nil
+            finishedConnectSteps += 1
+            agentChanged()
+        }
+        while !Task.isCancelled, await machine.isRunning {
+            guard let connection = await connect(to: machine) else { return }
+            if await adopt(connection, on: machine) { return }
+        }
+    }
+
+    // Nil once the machine has stopped or the step was cancelled; until then it tries again.
+    private func connect(
+        to machine: any RunningMachine, until deadline: ContinuousClock.Instant? = nil
+    ) async -> GuestAgentConnection? {
+        while !Task.isCancelled, await machine.isRunning {
             do {
                 return try await machine.connectGuestAgent()
             } catch {
-                guard ContinuousClock.now + guestAgentRetryInterval < deadline, await machine.isRunning else {
-                    throw ServiceError.guestAgentUnavailable(
-                        "Nothing answered in the guest within \(wait.formatted()). Linux and Windows machines from "
-                            + "the library run the agent once they have booted; a macOS guest needs OSMates Agent.pkg "
-                            + "from /Volumes/My Shared Files installed once. (\(error))")
+                if case .unavailable = agent {
+                    setAgent(.unavailable(problem: String(describing: error)))
                 }
-                try await Task.sleep(for: guestAgentRetryInterval)
             }
+            if let deadline, ContinuousClock.now + Self.guestAgentRetryInterval >= deadline { return nil }
+            try? await Task.sleep(for: Self.guestAgentRetryInterval)
         }
+        return nil
+    }
+
+    // Hands out an agent of the app's build, updates one of another, or refuses it. False to connect again.
+    private func adopt(_ connection: GuestAgentConnection, on machine: any RunningMachine) async -> Bool {
+        guard let identity = connection.identity else {
+            let problem =
+                "The guest agent does not say which build it is; agents from before ADR-0040 have to be installed "
+                + "again by hand."
+            setAgent(.refused(Refusal(identity: nil, problem: problem, connection: connection.updater)))
+            return true
+        }
+        let package: GuestAgentPackage
+        switch packageToInstall(for: identity) {
+        case .success(let found):
+            package = found
+        case .failure(let fault):
+            setAgent(.refused(Refusal(identity: identity, problem: fault.problem, connection: connection.updater)))
+            return true
+        }
+        if identity.build == package.agentBuild {
+            return await handOut(connection, identity)
+        }
+        let pair = UpdatePair(from: identity.build, to: package.agentBuild)
+        if let failure = failedUpdates[pair] {
+            if !failure.isTheAgents, let late = identity.failedUpdate, late.build == package.agentBuild {
+                failedUpdates[pair] = FailedUpdate(reason: late.reason, isTheAgents: true)
+                await record(.agentUpdateFailed(reason: late.reason))
+            }
+            setAgent(.refused(refusal(of: identity, updatingTo: package, connection: connection.updater)))
+            return true
+        }
+        return await update(connection, identity, to: package, on: machine)
+    }
+
+    // The package that replaces this agent, or why the agent cannot be used at all.
+    private func packageToInstall(for identity: GuestAgentIdentity) -> Result<GuestAgentPackage, AgentFault> {
+        let system = assignment?.spec.guestSystem ?? identity.system
+        guard identity.system == system else {
+            return .failure(
+                AgentFault(
+                    "The guest agent says it runs in \(identity.system.rawValue), but the machine runs "
+                        + "\(system.rawValue)."))
+        }
+        let packages: [GuestAgentPackage]
+        switch guestAgents {
+        case .success(let all): packages = all
+        case .failure(.guestAgentUnavailable(let reason)): return .failure(AgentFault(reason))
+        case .failure(let error): return .failure(AgentFault(String(describing: error)))
+        }
+        guard let package = packages.first(where: { $0.system == system }) else {
+            return .failure(AgentFault("The app has no guest agent for \(system.rawValue)."))
+        }
+        guard identity.architecture == package.architecture else {
+            return .failure(
+                AgentFault(
+                    "The guest agent runs on \(identity.architecture), but the app's runs on \(package.architecture)."))
+        }
+        return .success(package)
+    }
+
+    // The agent of the app's build that does not speak its protocol is broken, not old.
+    private func handOut(_ connection: GuestAgentConnection, _ identity: GuestAgentIdentity) async -> Bool {
+        guard let agent = connection.agent else {
+            setAgent(
+                .refused(
+                    Refusal(
+                        identity: identity,
+                        problem: "The guest agent \(identity) is the app's build, but does not speak its protocol.",
+                        connection: connection.updater)))
+            return true
+        }
+        if needsClock {
+            needsClock = false
+            try? await agent.setClock(to: .now)
+        }
+        guard agent.isConnected else { return false }
+        // Before the agent is ready, so that whoever waits for it finds the event.
+        if announcedAgent != identity.build {
+            announcedAgent = identity.build
+            await record(.agentConnected(agent: identity.description))
+        }
+        setAgent(.ready(agent, identity))
+        return true
+    }
+
+    // Sends the package and waits for an agent of the app's build. A connection lost before update/apply is sent
+    // again, which also clears a failure the agent recorded before; after it, the pair counts as tried. False to
+    // connect again.
+    private func update(
+        _ connection: GuestAgentConnection, _ from: GuestAgentIdentity, to package: GuestAgentPackage,
+        on machine: any RunningMachine
+    ) async -> Bool {
+        let pair = UpdatePair(from: from.build, to: package.agentBuild)
+        let deadline = ContinuousClock.now + timing.agentUpdateWait
+        setAgent(.updating(from: from, to: package, until: deadline))
+        announcedAgent = nil
+        await record(.agentUpdating(from: from.description, to: package.description))
+        var current = (connection: connection, identity: from)
+        var applied = false
+        while true {
+            let updater = current.connection.updater
+            guard ContinuousClock.now < deadline else {
+                let reason = "the update did not finish within \(Self.spoken(timing.agentUpdateWait))"
+                await fail(pair, current.identity, updater, package, reason, isTheAgents: false)
+                return true
+            }
+            do {
+                try await updater.send(package)
+                if updater.isConnected {
+                    applied = true
+                    try await updater.apply(package)
+                }
+            } catch ServiceError.guestRequestFailed(let reason) {
+                await fail(pair, current.identity, updater, package, reason, isTheAgents: true)
+                return true
+            } catch ServiceError.guestAgentBusy {
+                // The agent has yet to close a connection the worker gave up on, which owns the update until then.
+                try? await Task.sleep(for: Self.guestAgentRetryInterval)
+                continue
+            } catch {}
+            updater.close()
+            guard let next = await connect(to: machine, until: deadline) else {
+                // A machine that stopped meanwhile says nothing about the update.
+                if !Task.isCancelled, await machine.isRunning {
+                    let reason = "no agent answered within \(Self.spoken(timing.agentUpdateWait)) of the update"
+                    await fail(pair, from, nil, package, reason, isTheAgents: false)
+                }
+                return true
+            }
+            guard let identity = next.identity, identity.build == from.build else {
+                return await adopt(next, on: machine)
+            }
+            if applied {
+                let failed = identity.failedUpdate.flatMap { $0.build == package.agentBuild ? $0.reason : nil }
+                let reason = failed ?? "the agent is still \(identity) and did not say why"
+                await fail(pair, identity, next.updater, package, reason, isTheAgents: failed != nil)
+                return true
+            }
+            current = (next, identity)
+        }
+    }
+
+    private func fail(
+        _ pair: UpdatePair, _ identity: GuestAgentIdentity, _ connection: (any GuestAgentUpdater)?,
+        _ package: GuestAgentPackage, _ reason: String, isTheAgents: Bool
+    ) async {
+        let reason = GuestAgentFailedUpdate.printable(reason)
+        failedUpdates[pair] = FailedUpdate(reason: reason, isTheAgents: isTheAgents)
+        await record(.agentUpdateFailed(reason: reason))
+        setAgent(.refused(refusal(of: identity, updatingTo: package, connection: connection)))
+    }
+
+    private func refusal(
+        of identity: GuestAgentIdentity, updatingTo package: GuestAgentPackage, connection: (any GuestAgentUpdater)?
+    ) -> Refusal {
+        let reason = failedUpdates[UpdatePair(from: identity.build, to: package.agentBuild)]?.reason ?? "unknown"
+        return Refusal(
+            identity: identity,
+            problem: "The guest agent \(identity) could not be updated to the app's \(package), so it serves no "
+                + "requests: \(reason). Starting the machine again tries again.",
+            failedUpdate: reason, connection: connection)
+    }
+
+    private func setAgent(_ state: AgentState) {
+        agent = state
+        agentChanged()
+    }
+
+    private func agentChanged() {
+        let waiters = agentWaiters.values
+        agentWaiters = [:]
+        for waiter in waiters {
+            waiter.resume()
+        }
+    }
+
+    // Returns when the agent's state changes, at `deadline`, or when the task is cancelled.
+    private func waitForAgentChange(until deadline: ContinuousClock.Instant) async {
+        let waiter = UUID()
+        let timer = Task { [weak self] in
+            try? await Task.sleep(until: deadline)
+            await self?.resumeAgentWaiter(waiter)
+        }
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume()
+                } else {
+                    agentWaiters[waiter] = continuation
+                }
+            }
+        } onCancel: {
+            Task { await self.resumeAgentWaiter(waiter) }
+        }
+        timer.cancel()
+    }
+
+    private func resumeAgentWaiter(_ waiter: UUID) {
+        agentWaiters.removeValue(forKey: waiter)?.resume()
     }
 
     // MARK: - Guest monitor (ADR-0035)
@@ -237,39 +529,38 @@ public actor VirtualMachineRunner {
         var reportedUnresponsive = false
     }
 
+    // An update, or an agent refused while it runs, is not silence.
     private func monitorGuest() async {
         var observation = Observation()
         while !Task.isCancelled, let machine, await machine.isRunning {
-            do {
-                let returning = !observation.connected || observation.reportedLost
-                let (session, version) = try await heartbeat(askingVersion: returning)
-                if returning {
-                    observation.connected = true
-                    if let version {
-                        await record(.agentConnected(version: version))
+            switch agent {
+            case .ready(let agent, let identity) where agent.isConnected:
+                let timeout = timing.heartbeatTimeout
+                do {
+                    let session = try await Self.withTimeout(timeout) { try await agent.sessionState() }
+                    if observation.reportedLost {
+                        await record(.agentConnected(agent: identity.description))
                     }
+                    observation.connected = true
+                    observation.silentSince = nil
+                    observation.reportedLost = false
+                    observation.reportedUnresponsive = false
+                    for event in Self.changes(from: observation.session, to: session) {
+                        await record(event)
+                    }
+                    observation.session = session
+                } catch {
+                    await noticeSilence(of: machine, in: &observation)
                 }
+            case .updating:
                 observation.silentSince = nil
-                observation.reportedLost = false
-                observation.reportedUnresponsive = false
-                for event in Self.changes(from: observation.session, to: session) {
-                    await record(event)
-                }
-                observation.session = session
-            } catch {
+            case .refused(let refusal) where refusal.connection?.isConnected == true:
+                observation.silentSince = nil
+            case .ready, .refused, .unavailable:
+                startConnectStep()
                 await noticeSilence(of: machine, in: &observation)
             }
             try? await Task.sleep(for: timing.heartbeatInterval)
-        }
-    }
-
-    // The agent's version comes with the first answer after it connects, or comes back.
-    private func heartbeat(askingVersion: Bool) async throws -> (GuestSessionState, String?) {
-        let timeout = timing.heartbeatTimeout
-        return try await withGuestAgent(waiting: .zero) { agent in
-            try await Self.withTimeout(timeout) {
-                (try await agent.sessionState(), askingVersion ? try await agent.info().agentVersion : nil)
-            }
         }
     }
 
@@ -326,7 +617,7 @@ public actor VirtualMachineRunner {
             group.addTask { try await body() }
             group.addTask {
                 try await Task.sleep(for: timeout)
-                throw ServiceError.guestAgentUnavailable("The agent did not answer within \(timeout.formatted()).")
+                throw ServiceError.guestAgentUnavailable("The agent did not answer within \(spoken(timeout)).")
             }
             defer { group.cancelAll() }
             guard let result = try await group.next() else { throw CancellationError() }
@@ -381,7 +672,7 @@ extension VirtualMachineRunner: MachineControl {
                 try await withRunningMachine { try await $0.perform(batch) }
                 pending = []
             }
-            try await withGuestAgent(waiting: Self.clockWait) { try await $0.setClipboard(text) }
+            try await withGuestAgent(waiting: timing.pasteWait) { try await $0.setClipboard(text) }
             let shortcut = InputAction.press(Keystroke(.v, modifiers: [pasteModifier]))
             try await withRunningMachine { try await $0.perform([shortcut]) }
         }
@@ -402,9 +693,11 @@ extension VirtualMachineRunner: MachineControl {
         return isWhole
     }
 
+    // At once: a guest whose agent is not connected, or is being updated, gets a crash-consistent snapshot.
     private func flushGuestDisks() async -> Bool {
+        guard case .ready(let agent, _) = agent, agent.isConnected else { return false }
         do {
-            try await withGuestAgent(waiting: .zero) { try await $0.flushDisks() }
+            try await agent.flushDisks()
             return true
         } catch {
             return false
@@ -412,7 +705,7 @@ extension VirtualMachineRunner: MachineControl {
     }
 
     public func guest(_ request: GuestRequest) async throws -> GuestReply {
-        try await withGuestAgent { agent in
+        try await withGuestAgent(throughUpdates: true) { agent in
             switch request {
             case .run(let command):
                 return .commandResult(try await agent.run(command))
@@ -448,15 +741,31 @@ extension VirtualMachineRunner: MachineControl {
 
     public func agentStatus() async -> GuestAgentStatus {
         guard let machine, await machine.isRunning else { return GuestAgentStatus(problem: "The machine is off.") }
-        let timeout = timing.heartbeatTimeout
-        do {
-            return try await withGuestAgent(waiting: .zero) { agent in
-                try await Self.withTimeout(timeout) {
-                    GuestAgentStatus(guest: try await agent.info(), session: try await agent.sessionState())
+        switch agent {
+        case .ready(let agent, let identity) where agent.isConnected:
+            let timeout = timing.heartbeatTimeout
+            do {
+                return try await Self.withTimeout(timeout) {
+                    GuestAgentStatus(
+                        identity: identity, guest: try await agent.info(), session: try await agent.sessionState())
                 }
+            } catch {
+                return GuestAgentStatus(identity: identity, problem: String(describing: error))
             }
-        } catch {
-            return GuestAgentStatus(problem: agentProblem ?? String(describing: error))
+        case .updating(let from, let to, _):
+            return GuestAgentStatus(
+                identity: from, update: .updating(to: to.description),
+                problem: "The guest agent is being updated from \(from) to \(to).")
+        case .refused(let refusal):
+            return GuestAgentStatus(
+                identity: refusal.identity, update: refusal.failedUpdate.map { .failed(reason: $0) },
+                problem: refusal.problem)
+        case .unavailable(let problem):
+            startConnectStep()
+            return GuestAgentStatus(problem: problem ?? "The guest agent has not answered yet.")
+        case .ready(_, let identity):
+            startConnectStep()
+            return GuestAgentStatus(identity: identity, problem: "The connection to the guest agent closed.")
         }
     }
 

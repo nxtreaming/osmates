@@ -1,0 +1,449 @@
+import Darwin
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import Synchronization
+
+// What every build of the agent keeps from the first release on (ADR-0040): the frame and the JSON-RPC envelope of
+// ADR-0032, hello with the agent's identity, and update/write and update/apply. osmates-agent/tests/fixtures/
+// bootstrap.json holds these messages, which GuestAgentChannelTests and the agent's own tests read.
+// The guest is untrusted: a bad reply closes the connection, and every request has a deadline.
+public final class GuestAgentChannel: GuestAgentUpdater {
+    // Only root can listen on a vsock port below 1024 in a Linux guest.
+    public static let port: UInt32 = 1023
+    // A message's JSON and the bytes it carries, each at most this long.
+    public static let maximumMessage = 1 << 20
+    // A chunk of an update at most this long; agents of every build refuse more.
+    static let maximumChunk = 512 * 1024
+    // The agent cuts the reason of a failed update at 1 KiB; one much longer is not the agent's.
+    static let maximumReason = 4096
+
+    // A JSON-RPC object and the bytes of a file or a stream that go with it, which stay out of the JSON.
+    struct Message: Equatable {
+        var json: Data
+        var data = Data()
+    }
+
+    private struct State {
+        var nextID = 0
+        var pending: [Int: CheckedContinuation<Message, any Error>] = [:]
+        // Requests given up on, by a deadline or a cancelled task, whose replies may still come.
+        var abandoned: Set<Int> = []
+        var buffer = Data()
+        var closure: ServiceError?
+    }
+
+    private let connection: FileHandle
+    private let replyTimeout: Duration
+    private let state = Mutex(State())
+    private let writes = DispatchQueue(label: "com.osmates.OSMates.guest-agent.writes")
+
+    private init(connection: FileHandle, replyTimeout: Duration) {
+        self.connection = connection
+        self.replyTimeout = replyTimeout
+    }
+
+    static func open(over connection: FileHandle, replyTimeout: Duration) throws -> GuestAgentChannel {
+        // Without this, a write after the guest hangs up raises SIGPIPE and ends the worker and its machine.
+        var on: Int32 = 1
+        guard
+            setsockopt(
+                connection.fileDescriptor, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size)) == 0
+        else {
+            let reason = String(cString: strerror(errno))
+            try? connection.close()
+            throw ServiceError.guestAgentUnavailable("The connection cannot be configured: \(reason)")
+        }
+        let channel = GuestAgentChannel(connection: connection, replyTimeout: replyTimeout)
+        connection.readabilityHandler = { [weak channel] handle in
+            channel?.receive(handle.availableData)
+        }
+        return channel
+    }
+
+    deinit {
+        close(because: .guestAgentUnavailable("The connection was closed."))
+    }
+
+    public var isConnected: Bool {
+        state.withLock { $0.closure == nil }
+    }
+
+    public func close() {
+        close(because: .guestAgentUnavailable("The connection was closed."))
+    }
+
+    // MARK: - Hello
+
+    // Whether the agent serves `version`, and who it is either way. An agent from before ADR-0040 does not say.
+    func hello(version: Int) async throws -> (identity: GuestAgentIdentity?, servesVersion: Bool) {
+        let reply = try await request("hello", HelloParams(version: version))
+        guard reply.data.isEmpty else { throw violation("The agent sent bytes with its hello.") }
+        let hello: HelloReply
+        do {
+            hello = try JSONDecoder().decode(HelloReply.self, from: reply.json)
+        } catch {
+            throw violation("The agent's hello does not fit the protocol: \(error)")
+        }
+        if let result = hello.result {
+            guard result.version == version else {
+                throw violation("The agent answered with protocol version \(result.version).")
+            }
+            return (try result.identity.map(validated), true)
+        }
+        guard let error = hello.error else { throw violation("The agent sent a hello with no result.") }
+        guard error.code == RPCError.unsupportedVersion else {
+            close(because: .guestAgentUnavailable(error.message))
+            throw ServiceError.guestAgentUnavailable(error.message)
+        }
+        return (try error.data?.identity.map(validated), false)
+    }
+
+    private func validated(_ message: IdentityMessage) throws -> GuestAgentIdentity {
+        let system: GuestOperatingSystem
+        switch message.os {
+        case "linux": system = .linux
+        case "macos": system = .macOS
+        case "windows": system = .windows
+        default: throw violation("The agent runs in a system the host does not know.")
+        }
+        do {
+            var failedUpdate: GuestAgentFailedUpdate?
+            if let failed = message.failedUpdate {
+                guard failed.reason.utf8.count <= Self.maximumReason else {
+                    throw violation("The agent sent a reason longer than \(Self.maximumReason) bytes.")
+                }
+                failedUpdate = GuestAgentFailedUpdate(build: try GuestAgentBuild(failed.build), reason: failed.reason)
+            }
+            let identity = GuestAgentIdentity(
+                version: message.version, build: try GuestAgentBuild(message.build), system: system,
+                architecture: message.arch, failedUpdate: failedUpdate)
+            try identity.validate()
+            return identity
+        } catch let error as GuestAgentIdentityError {
+            throw violation(error.description)
+        }
+    }
+
+    // MARK: - Updates
+
+    // A chunk at a time, each after the agent has taken the one before.
+    public func send(_ package: GuestAgentPackage) async throws {
+        let payload = package.payload
+        guard payload.count <= GuestAgentPackage.maximumPayload else {
+            throw ServiceError.invalidGuestRequest("An update is at most \(GuestAgentPackage.maximumPayload) bytes.")
+        }
+        var offset = 0
+        repeat {
+            let end = min(offset + Self.maximumChunk, payload.count)
+            let _: Empty = try await call(
+                "update/write", WriteParams(offset: offset), data: Data(payload[offset..<end]))
+            offset = end
+        } while offset < payload.count
+    }
+
+    // The agent flushes and checks what it took, which may take a while in a busy guest.
+    public func apply(_ package: GuestAgentPackage) async throws {
+        let params = ApplyParams(
+            size: package.payload.count, sha256: package.payloadSHA256, build: package.agentBuild.hex)
+        let _: Empty = try await call("update/apply", params, timeout: .seconds(60))
+    }
+
+    // MARK: - Requests
+
+    // A request whose answer carries no bytes.
+    func call<Params: Encodable, Value: Decodable>(
+        _ method: String, _ params: Params, data: Data = Data(), timeout: Duration? = nil
+    ) async throws -> Value {
+        let (value, bytes): (Value, Data) = try await exchange(method, params, data: data, timeout: timeout)
+        guard bytes.isEmpty else { throw violation("The agent sent bytes that \(method) does not answer with.") }
+        return value
+    }
+
+    func exchange<Params: Encodable, Value: Decodable>(
+        _ method: String, _ params: Params, data: Data = Data(), timeout: Duration? = nil
+    ) async throws -> (Value, Data) {
+        let reply = try await request(method, params, data: data, timeout: timeout)
+        return (try decodeResult(of: reply.json), reply.data)
+    }
+
+    private func request<Params: Encodable>(
+        _ method: String, _ params: Params, data: Data = Data(), timeout: Duration? = nil
+    ) async throws -> Message {
+        let id = state.withLock { state in
+            state.nextID += 1
+            return state.nextID
+        }
+        let json: Data
+        do {
+            json = try JSONEncoder().encode(Request(id: id, method: method, params: params))
+        } catch {
+            throw ServiceError.invalidGuestRequest(String(describing: error))
+        }
+        guard json.count <= Self.maximumMessage, data.count <= Self.maximumMessage else {
+            throw ServiceError.invalidGuestRequest("The request is larger than \(Self.maximumMessage) bytes.")
+        }
+        let limit = timeout ?? replyTimeout
+        let deadline = Task { [weak self] in
+            try await Task.sleep(for: limit)
+            self?.abandon(
+                id, with: ServiceError.guestAgentUnavailable("The agent did not answer \(method) within \(limit)."))
+        }
+        defer { deadline.cancel() }
+
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                // A task cancelled before this point finds nothing to abandon, so it is asked here as well.
+                let failure: (any Error)? = state.withLock { state in
+                    if let closure = state.closure { return closure }
+                    if Task.isCancelled { return CancellationError() }
+                    state.pending[id] = continuation
+                    return nil
+                }
+                if let failure {
+                    continuation.resume(throwing: failure)
+                    return
+                }
+                send(Message(json: json, data: data))
+            }
+        } onCancel: {
+            abandon(id, with: CancellationError())
+        }
+    }
+
+    // On the wire: the JSON's length and the bytes' length as big-endian 32-bit numbers, the JSON, the bytes.
+    static func frame(_ message: Message) -> Data {
+        var frame = Data(capacity: 8 + message.json.count + message.data.count)
+        for length in [message.json.count, message.data.count] {
+            withUnsafeBytes(of: UInt32(length).bigEndian) { frame.append(contentsOf: $0) }
+        }
+        frame.append(message.json)
+        frame.append(message.data)
+        return frame
+    }
+
+    private func send(_ message: Message) {
+        let frame = Self.frame(message)
+        writes.async { [connection, frame] in
+            do {
+                try connection.write(contentsOf: frame)
+            } catch {
+                self.close(because: .guestAgentUnavailable("The request could not be sent: \(error)"))
+            }
+        }
+    }
+
+    private func decodeResult<Value: Decodable>(of reply: Data) throws -> Value {
+        let decoded: Reply<Value>
+        do {
+            decoded = try JSONDecoder().decode(Reply<Value>.self, from: reply)
+        } catch {
+            throw violation("The agent sent a reply that does not fit its request: \(error)")
+        }
+        if let error = decoded.error {
+            switch error.code {
+            case RPCError.helloRequired, RPCError.unsupportedVersion:
+                throw ServiceError.guestAgentUnavailable(error.message)
+            case RPCError.busy:
+                throw ServiceError.guestAgentBusy(error.message)
+            case RPCError.noSuchProcess:
+                throw ServiceError.noSuchGuestProcess(error.message)
+            case RPCError.outputDiscarded:
+                throw ServiceError.guestOutputDiscarded(available: error.data?.available ?? 0)
+            case RPCError.inputClosed:
+                throw ServiceError.guestInputClosed
+            case RPCError.unavailable:
+                throw ServiceError.guestFeatureUnavailable(error.message)
+            default:
+                throw ServiceError.guestRequestFailed(error.message)
+            }
+        }
+        guard let result = decoded.result else { throw violation("The agent sent a reply with no result.") }
+        return result
+    }
+
+    // MARK: - Replies
+
+    private func receive(_ data: Data) {
+        guard !data.isEmpty else {
+            return close(because: .guestAgentUnavailable("The guest closed the connection."))
+        }
+        let messages: [Message]
+        do {
+            messages = try state.withLock { state in
+                state.buffer.append(data)
+                return try Self.takeMessages(from: &state.buffer)
+            }
+        } catch {
+            return close(because: .guestAgentUnavailable(String(describing: error)))
+        }
+        for message in messages {
+            guard let id = try? JSONDecoder().decode(ReplyID.self, from: message.json).id else {
+                return close(because: .guestAgentUnavailable("The agent sent a message that is no reply."))
+            }
+            let (continuation, wasAbandoned) = state.withLock { state in
+                (state.pending.removeValue(forKey: id), state.abandoned.remove(id) != nil)
+            }
+            if let continuation {
+                continuation.resume(returning: message)
+            } else if !wasAbandoned {
+                return close(because: .guestAgentUnavailable("The agent sent a message that answers no request."))
+            }
+        }
+    }
+
+    static func takeMessages(from buffer: inout Data) throws -> [Message] {
+        var messages: [Message] = []
+        var start = buffer.startIndex
+        while buffer.endIndex - start >= 8 {
+            let json = buffer[start..<start + 4].reduce(0) { $0 << 8 | Int($1) }
+            let data = buffer[start + 4..<start + 8].reduce(0) { $0 << 8 | Int($1) }
+            guard (1...maximumMessage).contains(json), data <= maximumMessage else {
+                throw GuestAgentProtocolError("The agent sent a message of \(json) and \(data) bytes.")
+            }
+            guard buffer.endIndex - start - 8 >= json + data else { break }
+            let body = start + 8
+            messages.append(
+                Message(json: Data(buffer[body..<body + json]), data: Data(buffer[body + json..<body + json + data])))
+            start = body + json + data
+        }
+        buffer = Data(buffer[start...])
+        return messages
+    }
+
+    // Gives up on a request. Its reply, if it still comes, is dropped rather than taken for one nobody asked for.
+    // An agent that leaves more requests unanswered than it works on at once has stopped answering.
+    private func abandon(_ id: Int, with error: any Error) {
+        let (continuation, unanswered) = state.withLock { state -> (CheckedContinuation<Message, any Error>?, Int) in
+            guard let continuation = state.pending.removeValue(forKey: id) else { return (nil, 0) }
+            state.abandoned.insert(id)
+            return (continuation, state.abandoned.count)
+        }
+        continuation?.resume(throwing: error)
+        if unanswered > Self.maximumUnanswered {
+            close(because: .guestAgentUnavailable("The agent left \(unanswered) requests unanswered."))
+        }
+    }
+
+    // The agent works on at most this many requests of a connection at once.
+    static let maximumUnanswered = 64
+
+    func violation(_ reason: String) -> ServiceError {
+        let error = ServiceError.guestAgentUnavailable(reason)
+        close(because: error)
+        return error
+    }
+
+    func close(because reason: ServiceError) {
+        let pending: [CheckedContinuation<Message, any Error>]? = state.withLock { state in
+            guard state.closure == nil else { return nil }
+            state.closure = reason
+            state.abandoned = []
+            defer { state.pending = [:] }
+            return Array(state.pending.values)
+        }
+        guard let pending else { return }
+        connection.readabilityHandler = nil
+        // Shutting the socket down ends a write that a guest blocks by not reading; the queue then closes it.
+        Darwin.shutdown(connection.fileDescriptor, SHUT_RDWR)
+        writes.async { [connection] in
+            try? connection.close()
+        }
+        for continuation in pending {
+            continuation.resume(throwing: reason)
+        }
+    }
+}
+
+struct GuestAgentProtocolError: Error, CustomStringConvertible {
+    let description: String
+
+    init(_ description: String) {
+        self.description = description
+    }
+}
+
+// MARK: - Messages
+
+private struct Request<Params: Encodable>: Encodable {
+    let jsonrpc = "2.0"
+    let id: Int
+    let method: String
+    let params: Params
+}
+
+private struct ReplyID: Decodable {
+    let id: Int
+}
+
+private struct Reply<Value: Decodable>: Decodable {
+    let result: Value?
+    let error: RPCError?
+}
+
+private struct RPCError: Decodable {
+    static let helloRequired = -32001
+    static let unsupportedVersion = -32002
+    static let busy = -32003
+    static let noSuchProcess = -32004
+    static let outputDiscarded = -32005
+    static let inputClosed = -32006
+    static let unavailable = -32007
+
+    struct Details: Decodable {
+        let available: UInt64?
+    }
+
+    let code: Int
+    let message: String
+    let data: Details?
+}
+
+struct Empty: Codable {}
+
+private struct HelloParams: Encodable {
+    let version: Int
+}
+
+private struct HelloReply: Decodable {
+    struct Result: Decodable {
+        let version: Int
+        let identity: IdentityMessage?
+    }
+
+    struct Error: Decodable {
+        struct Details: Decodable {
+            let identity: IdentityMessage?
+        }
+
+        let code: Int
+        let message: String
+        let data: Details?
+    }
+
+    let result: Result?
+    let error: Error?
+}
+
+private struct IdentityMessage: Decodable {
+    struct FailedUpdate: Decodable {
+        let build: String
+        let reason: String
+    }
+
+    let version: String
+    let build: String
+    let os: String
+    let arch: String
+    let failedUpdate: FailedUpdate?
+}
+
+private struct WriteParams: Encodable {
+    let offset: Int
+}
+
+private struct ApplyParams: Encodable {
+    let size: Int
+    let sha256: String
+    let build: String
+}

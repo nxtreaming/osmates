@@ -25,15 +25,16 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
             window.show()
             self?.machineWindow = window
         }
+        // The worker runs from OSMates.app/Contents/Helpers.
+        let resources = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Resources", directoryHint: .isDirectory)
         let virtualization = VirtualizationEngine(
             bindNetwork: NetworkBinder(coordinator: coordinator).bind,
             presentDisplay: presentDisplay,
-            guestAgent: VirtualizationEngine.GuestAgentEndpoint(port: GuestAgentClient.port) { connection in
+            guestAgent: VirtualizationEngine.GuestAgentEndpoint(port: GuestAgentChannel.port) { connection in
                 try await GuestAgentClient.connect(over: connection)
             },
-            // The worker runs from OSMates.app/Contents/Helpers.
-            macGuestTools: Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
-                .appending(path: "Resources/MacGuestTools", directoryHint: .isDirectory)
+            macGuestTools: resources.appending(path: "MacGuestTools", directoryHint: .isDirectory)
         )
         let engine = EngineRouter([
             .virtualization: virtualization,
@@ -41,8 +42,15 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
                 presentDisplay: presentDisplay, bindNetwork: NetworkBinder(coordinator: coordinator).link,
                 connectGuestAgent: { connection in try await GuestAgentClient.connect(over: connection) }),
         ])
+        let guestAgents = Result { try GuestAgentPackages.load(from: resources) }.mapError { error in
+            ServiceError.guestAgentUnavailable("The app's guest agents cannot be read: \(error)")
+        }
+        if case .failure(let error) = guestAgents {
+            logger.error("\(String(describing: error), privacy: .public)")
+        }
         let runner = VirtualMachineRunner(
-            id: id, worker: getpid(), coordinator: coordinator, engine: engine, workerLog: { try ProcessLog.entries() })
+            id: id, worker: getpid(), coordinator: coordinator, engine: engine, guestAgents: guestAgents,
+            workerLog: { try ProcessLog.entries() })
         self.runner = runner
 
         // When osmatesd exits, the machine keeps running and rejoins the supervisor that launchd starts next.

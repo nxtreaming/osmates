@@ -422,7 +422,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         close(descriptor)
     }
 
-    public func connectGuestAgent() async throws -> any GuestAgent {
+    public func connectGuestAgent() async throws -> GuestAgentConnection {
         guard let guestAgent, await isRunning else { throw HypervisorError.guestAgentUnreachable("the machine is off") }
         return try await guestAgent(serialPort.open())
     }

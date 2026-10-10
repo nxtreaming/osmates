@@ -27,7 +27,7 @@ public protocol RunningMachine: Sendable {
     // Pauses, saves memory if asked, flushes and clones the disks, then resumes (ADR-0013).
     func snapshot(into directory: URL, includingMemory: Bool) async throws
     // Throws while nothing in the guest answers yet, for example during boot.
-    func connectGuestAgent() async throws -> any GuestAgent
+    func connectGuestAgent() async throws -> GuestAgentConnection
 }
 
 public enum MachineEvent: Sendable, Equatable {

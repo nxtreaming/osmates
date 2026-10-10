@@ -30,3 +30,31 @@ public protocol GuestAgent: Sendable {
     // On the clipboard of the user signed in at the guest's screen.
     func setClipboard(_ text: String) async throws
 }
+
+// A connection to the guest's agent, of whatever build. Only an agent of the app's build serves requests; any other is
+// replaced first (ADR-0040).
+public struct GuestAgentConnection: Sendable {
+    // Nil for an agent from before ADR-0040, which does not say who it is and cannot be updated.
+    public var identity: GuestAgentIdentity?
+    // Set when the agent speaks the host's protocol.
+    public var agent: (any GuestAgent)?
+    public var updater: any GuestAgentUpdater
+
+    public init(identity: GuestAgentIdentity?, agent: (any GuestAgent)?, updater: any GuestAgentUpdater) {
+        self.identity = identity
+        self.agent = agent
+        self.updater = updater
+    }
+}
+
+// What every build of the agent keeps of its protocol: being replaced by another build.
+public protocol GuestAgentUpdater: Sendable {
+    var isConnected: Bool { get }
+    // Writes the package's payload beside the agent. An error the agent answered with is a ServiceError of
+    // .guestRequestFailed, or .guestAgentBusy while another connection's update has not ended; any other means the
+    // connection was lost.
+    func send(_ package: GuestAgentPackage) async throws
+    // Has the agent check what `send` wrote and put it in its own place, after which it ends the connection.
+    func apply(_ package: GuestAgentPackage) async throws
+    func close()
+}

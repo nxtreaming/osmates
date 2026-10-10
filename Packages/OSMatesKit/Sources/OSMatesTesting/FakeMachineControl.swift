@@ -9,6 +9,7 @@ public final class FakeMachineControl: MachineControl {
     private let state = Mutex<
         (performed: [InputAction], screenshots: Int, snapshots: [URL], frame: UInt64, waits: [DisplayWaitRecord])
     >(([], 0, [], 1, []))
+    private let reported = Mutex<GuestAgentStatus?>(nil)
     public let guest: FakeGuestAgent
 
     public init(
@@ -106,8 +107,18 @@ public final class FakeMachineControl: MachineControl {
         return .done
     }
 
+    // What a worker reports while it updates the agent or refuses it; otherwise the guest answers.
+    public var reportedAgentStatus: GuestAgentStatus? {
+        get { reported.withLock { $0 } }
+        set { reported.withLock { $0 = newValue } }
+    }
+
     public func agentStatus() async -> GuestAgentStatus {
-        GuestAgentStatus(guest: try? await guest.info(), session: try? await guest.sessionState())
+        if let reported = reportedAgentStatus {
+            return reported
+        }
+        return GuestAgentStatus(
+            identity: guest.identity, guest: try? await guest.info(), session: try? await guest.sessionState())
     }
 
     public func workerLog() async throws -> String {

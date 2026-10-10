@@ -67,7 +67,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
                 disks: [DiskSpec(image: bundle.rootDisk), DiskSpec(image: bundle.seed, readOnly: true)],
                 network: network,
                 display: display,
-                serialConsoleLog: bundle.serialLog
+                serialConsoleLog: bundle.serialLog,
+                guestSystem: operatingSystem
             )
         case .macOS:
             VirtualMachineSpec(
@@ -80,7 +81,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
                 machineIdentifierFile: bundle.machineIdentifier,
                 disks: [DiskSpec(image: bundle.rootDisk)],
                 network: network,
-                display: display
+                display: display,
+                guestSystem: operatingSystem
             )
         case .windows:
             VirtualMachineSpec(
@@ -94,7 +96,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
                 disks: [DiskSpec(image: bundle.rootDisk)],
                 network: network,
                 display: display,
-                serialConsoleLog: bundle.serialLog
+                serialConsoleLog: bundle.serialLog,
+                guestSystem: operatingSystem
             )
         }
     }

@@ -5,20 +5,22 @@ import Testing
 
 @testable import OSMatesApplication
 
-@Suite struct VirtualMachineRunnerTests {
+@Suite(.timeLimit(.minutes(1))) struct VirtualMachineRunnerTests {
     let spec = Fixtures.spec()
     let engine = FakeEngine()
 
-    func makeRunner(_ coordinator: FakeWorkerCoordinator, guestAgentWait: Duration = .seconds(10))
-        -> VirtualMachineRunner
-    {
+    func makeRunner(
+        _ coordinator: FakeWorkerCoordinator, guestAgentWait: Duration = .seconds(10),
+        agentUpdateWait: Duration = .seconds(10), pasteWait: Duration = .seconds(10),
+        guestAgents: Result<[GuestAgentPackage], ServiceError> = .success(FakeGuestAgent.packages)
+    ) -> VirtualMachineRunner {
         VirtualMachineRunner(
             id: spec.id, worker: 77, coordinator: coordinator, engine: engine, retryDelays: [.milliseconds(1)],
             timing: VirtualMachineRunner.Timing(
                 guestAgentWait: guestAgentWait, heartbeatInterval: .milliseconds(20),
                 heartbeatTimeout: .milliseconds(200), agentLostAfter: .milliseconds(100),
-                unresponsiveAfter: .milliseconds(200)),
-            workerLog: { "worker log" })
+                unresponsiveAfter: .milliseconds(200), agentUpdateWait: agentUpdateWait, pasteWait: pasteWait),
+            guestAgents: guestAgents, workerLog: { "worker log" })
     }
 
     func eventually(_ condition: () async -> Bool) async throws {
@@ -236,15 +238,23 @@ import Testing
 
     // MARK: - Guest agent
 
-    func runningMachine(_ spec: VirtualMachineSpec? = nil, guestAgentWait: Duration = .seconds(10)) async throws
-        -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator)
-    {
+    func runningMachine(
+        _ spec: VirtualMachineSpec? = nil, guestAgentWait: Duration = .seconds(10),
+        agentUpdateWait: Duration = .seconds(10), pasteWait: Duration = .seconds(10),
+        guestAgents: Result<[GuestAgentPackage], ServiceError> = .success(FakeGuestAgent.packages),
+        before start: @escaping @Sendable (FakeGuestAgent) -> Void = { _ in }
+    ) async throws -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator) {
         let spec = spec ?? self.spec
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
-        let runner = makeRunner(coordinator, guestAgentWait: guestAgentWait)
+        let runner = makeRunner(
+            coordinator, guestAgentWait: guestAgentWait, agentUpdateWait: agentUpdateWait, pasteWait: pasteWait,
+            guestAgents: guestAgents)
+        engine.prepareGuest = start
+        let made = engine.machines.count
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }
         try await eventually { coordinator.reportedStates == [.running] }
-        let machine = try #require(engine.machines.first)
+        // A test may run a second machine on the same engine.
+        let machine = try #require(engine.machines.dropFirst(made).first)
         return (runner, machine, run, coordinator)
     }
 
@@ -309,6 +319,7 @@ import Testing
     @Test func flushesTheGuestsDisksBeforeASnapshotWithoutMemory() async throws {
         let (runner, machine, run, _) = try await runningMachine(guestAgentWait: .milliseconds(100))
         let directory = URL(filePath: "/tmp/snapshot")
+        try await eventually { await runner.agentStatus().guest != nil }
 
         #expect(try await runner.snapshot(into: directory, includingMemory: false))
         #expect(machine.guest.diskFlushes == 1)
@@ -379,7 +390,7 @@ import Testing
         let (_, machine, run, coordinator) = try await runningMachine()
 
         try await eventually { coordinator.events.contains(.signedIn(user: "dat")) }
-        #expect(coordinator.events.first == .agentConnected(version: "0.2.0"))
+        #expect(coordinator.events.first == .agentConnected(agent: "0.2.0 (aaaaaaaa)"))
         machine.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: true, dialogs: [.elevation])
         try await eventually { coordinator.events.contains(.dialogShown(.elevation)) }
         #expect(coordinator.events.contains(.locked))
@@ -392,7 +403,9 @@ import Testing
         try await eventually { coordinator.events.contains(.agentLost) }
         try await eventually { coordinator.events.contains(.guestUnresponsive) }
         machine.refuseGuestAgentConnections(0)
-        try await eventually { coordinator.events.filter { $0 == .agentConnected(version: "0.2.0") }.count == 2 }
+        try await eventually {
+            coordinator.events.filter { $0 == .agentConnected(agent: "0.2.0 (aaaaaaaa)") }.count == 2
+        }
         machine.finish(with: .stopped)
         await run.value
     }
@@ -423,7 +436,7 @@ import Testing
         let (_, machine, run, _) = try await runningMachine(spec)
 
         try await eventually { machine.guest.clockSettings.count == 1 }
-        #expect(try #require(machine.guest.clockSettings.first) >= before)
+        #expect(try #require(machine.guest.clockSettings.first).date >= before)
         machine.finish(with: .stopped)
         await run.value
     }

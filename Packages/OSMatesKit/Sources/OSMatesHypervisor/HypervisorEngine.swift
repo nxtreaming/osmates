@@ -29,7 +29,7 @@ public struct HypervisorEngine: VirtualMachineEngine {
     // Supplied by the composition root: the network comes from vmnet, or from the daemon.
     public typealias NetworkBinder = @Sendable (NetworkAttachment, NetworkLease?) async throws -> NetworkLink
     // Speaks the agent's protocol over a connection to the guest's serial port, which another adapter owns.
-    public typealias GuestAgentConnector = @Sendable (FileHandle) async throws -> any GuestAgent
+    public typealias GuestAgentConnector = @Sendable (FileHandle) async throws -> GuestAgentConnection
 
     private let presentDisplay: DisplayPresenter
     private let bindNetwork: NetworkBinder

@@ -45,12 +45,16 @@ extension VirtualMachineToolbox {
         }
         if let agent = info.agent {
             if let guest = agent.guest {
+                let named = agent.identity.map { "Guest agent \($0)" } ?? "Guest agent"
                 let addresses = guest.addresses.map(\.address).joined(separator: ", ")
                 lines.append(
-                    "Guest agent \(guest.agentVersion) answers: \(guest.operatingSystem), host name \(guest.hostname), "
+                    "\(named) answers: \(guest.operatingSystem), host name \(guest.hostname), "
                         + (addresses.isEmpty ? "no addresses." : "addresses \(addresses)."))
+            } else if case .updating(let to) = agent.update {
+                let from = agent.identity.map { " from \($0)" } ?? ""
+                lines.append("Guest agent: updating\(from) to the app's \(to).")
             } else {
-                lines.append("Guest agent: \(agent.problem ?? "not answering").")
+                lines.append("Guest agent: \(agent.problem ?? "not answering.")")
             }
             if let session = agent.session, session.isGraphical {
                 let state =

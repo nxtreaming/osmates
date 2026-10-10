@@ -37,6 +37,7 @@ import Testing
                         tpmState: bundle.url.appending(path: "tpm", directoryHint: .isDirectory))))
         #expect(spec.disks == [DiskSpec(image: bundle.rootDisk)])
         #expect(spec.serialConsoleLog == bundle.serialLog)
+        #expect(spec.guestSystem == .windows)
         try spec.validate()
     }
 
@@ -56,6 +57,7 @@ import Testing
                         auxiliaryStorage: bundle.url.appending(path: "auxiliary-storage.bin"))))
         #expect(spec.disks == [DiskSpec(image: bundle.rootDisk)])
         #expect(spec.serialConsoleLog == nil)
+        #expect(spec.guestSystem == .macOS)
         try spec.validate()
         machine.display = nil
         #expect(throws: VirtualMachineSpecError.noDisplay) { try machine.spec(in: bundle).validate() }
@@ -110,6 +112,7 @@ import Testing
             ])
         #expect(spec.serialConsoleLog == bundle.url.appending(path: "serial.log"))
         #expect(spec.network == .nat(macAddress: mac))
+        #expect(spec.guestSystem == .linux)
         try spec.validate()
     }
 

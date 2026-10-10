@@ -7,7 +7,15 @@ public final class FakeEngine: VirtualMachineEngine {
     private let state = Mutex<(machines: [FakeMachine], installations: [VirtualMachineSpec], failure: (any Error)?)>(
         ([], [], nil))
 
+    private let preparation = Mutex<@Sendable (FakeGuestAgent) -> Void>({ _ in })
+
     public init() {}
+
+    // Runs on each new machine's agent before the machine starts.
+    public var prepareGuest: @Sendable (FakeGuestAgent) -> Void {
+        get { preparation.withLock { $0 } }
+        set { preparation.withLock { $0 = newValue } }
+    }
 
     public var machines: [FakeMachine] {
         state.withLock { $0.machines }
@@ -34,12 +42,14 @@ public final class FakeEngine: VirtualMachineEngine {
     public func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?) async throws
         -> any RunningMachine
     {
-        try state.withLock { state in
+        let machine = try state.withLock { state in
             if let failure = state.failure { throw failure }
             let machine = FakeMachine(spec: spec, sharedNetwork: sharedNetwork)
             state.machines.append(machine)
             return machine
         }
+        prepareGuest(machine.guest)
+        return machine
     }
 }
 
@@ -59,6 +69,8 @@ public final class FakeMachine: RunningMachine {
         var snapshots: [(directory: URL, includingMemory: Bool)] = []
         var guestAgentConnections = 0
         var refusedGuestAgentConnections = 0
+        var connecting = 0
+        var mostConnectingAtOnce = 0
         var frame: UInt64 = 1
     }
 
@@ -146,16 +158,27 @@ public final class FakeMachine: RunningMachine {
         state.withLock { $0.refusedGuestAgentConnections = count }
     }
 
-    public func connectGuestAgent() async throws -> any GuestAgent {
+    public var mostGuestAgentConnectionsAtOnce: Int {
+        state.withLock { $0.mostConnectingAtOnce }
+    }
+
+    // Takes a moment, as a connection and its hello do.
+    public func connectGuestAgent() async throws -> GuestAgentConnection {
         try state.withLock { state in
             if state.refusedGuestAgentConnections > 0 {
                 state.refusedGuestAgentConnections -= 1
                 throw FakeMachineError.connectionRefused
             }
+            guard guest.isReachable else { throw FakeMachineError.connectionRefused }
             state.guestAgentConnections += 1
+            state.connecting += 1
+            state.mostConnectingAtOnce = max(state.mostConnectingAtOnce, state.connecting)
         }
+        try? await Task.sleep(for: .milliseconds(1))
+        state.withLock { $0.connecting -= 1 }
         guest.reconnect()
-        return guest
+        return GuestAgentConnection(
+            identity: guest.identity, agent: guest.speaksProtocol ? guest : nil, updater: guest)
     }
 
     public func reconnectNetwork(to sharedNetwork: NetworkLease?) async throws {
