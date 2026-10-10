@@ -67,7 +67,11 @@ public final class FakeMachineControl: MachineControl {
         }
     }
 
+    // Pasting goes through the guest's clipboard, as the real control does, so a signed-out guest refuses it.
     public func perform(_ actions: [InputAction]) async throws {
+        for case .paste(let text) in actions {
+            try await guest.setClipboard(text)
+        }
         state.withLock { state in
             state.performed.append(contentsOf: actions)
             state.frame += 1

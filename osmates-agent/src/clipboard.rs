@@ -1,11 +1,9 @@
-#[cfg(windows)]
-use std::fs::File;
 #[cfg(any(target_os = "macos", windows))]
-use std::io::{self, Read, Write};
+use std::io;
+#[cfg(target_os = "macos")]
+use std::io::{Read, Write};
 #[cfg(target_os = "macos")]
 use std::os::unix::process::CommandExt;
-#[cfg(windows)]
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 #[cfg(target_os = "macos")]
 use std::process::{Command, Stdio};
 #[cfg(windows)]
@@ -18,13 +16,14 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 
 use crate::protocol::RpcError;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(target_os = "macos")]
 use crate::session;
 
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(target_os = "macos")]
 const LIMIT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Params {
     #[cfg_attr(target_os = "linux", expect(dead_code))]
     pub text: String,
@@ -37,15 +36,10 @@ pub fn set(_: Params) -> Result<(), RpcError> {
     ))
 }
 
-#[cfg(any(target_os = "macos", windows))]
-fn signed_out() -> RpcError {
-    RpcError::unavailable("no one is signed in at the screen")
-}
-
 // The pasteboard belongs to the user's login session, which launchctl runs pbcopy in.
 #[cfg(target_os = "macos")]
 pub fn set(params: Params) -> Result<(), RpcError> {
-    let (user, uid) = session::console_user().ok_or_else(signed_out)?;
+    let (user, uid) = session::console_user().ok_or_else(|| RpcError::not_signed_in(None))?;
     let uid = uid.to_string();
     let mut child = Command::new("/bin/launchctl")
         .args([
@@ -97,204 +91,17 @@ pub fn set(params: Params) -> Result<(), RpcError> {
     Ok(())
 }
 
-// The agent runs in session 0, and the clipboard belongs to the user's session: it starts itself there as
-// `clipboard`, with the text on its standard input.
+// The clipboard belongs to the user's session, where the session helper runs set_here_text (helper.rs). Nobody
+// signed in at the screen is -32008.
 #[cfg(windows)]
 pub fn set(params: Params) -> Result<(), RpcError> {
-    let session = session::console_session().ok_or_else(signed_out)?;
-    let token = user_token(session)?;
-    let (input, mut writer) =
-        pipe().map_err(|error| RpcError::system("cannot make a pipe", &error))?;
-    let helper = start_helper(&token, &input)
-        .map_err(|error| RpcError::system("cannot start the clipboard helper", &error))?;
-    drop(input);
-    // A helper that stops reading closes the pipe, which ends this write.
-    thread::spawn(move || {
-        let _ = writer.write_all(params.text.as_bytes());
-    });
-    finish_helper(&helper).map_err(|error| RpcError::system("cannot set the clipboard", &error))
+    let (token, _screen) = crate::session::screen(None)?;
+    crate::helper::Helper::start(&token)?.clipboard(&params.text)
 }
 
 #[cfg(windows)]
-fn user_token(session: u32) -> Result<OwnedHandle, RpcError> {
-    use windows_sys::Win32::Foundation::ERROR_NO_TOKEN;
-    use windows_sys::Win32::System::RemoteDesktop::WTSQueryUserToken;
-    let mut token = ptr::null_mut();
-    // SAFETY: `token` receives a handle, which is owned below.
-    if unsafe { WTSQueryUserToken(session, &mut token) } == 0 {
-        let error = io::Error::last_os_error();
-        if error.raw_os_error() == Some(ERROR_NO_TOKEN as i32) {
-            return Err(signed_out());
-        }
-        return Err(RpcError::system("cannot read the user's token", &error));
-    }
-    // SAFETY: WTSQueryUserToken opened the handle.
-    Ok(unsafe { OwnedHandle::from_raw_handle(token) })
-}
-
-// Only the helper's end can be inherited.
-#[cfg(windows)]
-fn pipe() -> io::Result<(OwnedHandle, File)> {
-    use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
-    use windows_sys::Win32::System::Pipes::CreatePipe;
-    let (mut read, mut write) = (ptr::null_mut(), ptr::null_mut());
-    // SAFETY: both handles are owned below.
-    if unsafe { CreatePipe(&mut read, &mut write, ptr::null(), 0) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: CreatePipe opened both handles.
-    let (read, write) = unsafe {
-        (
-            OwnedHandle::from_raw_handle(read),
-            OwnedHandle::from_raw_handle(write),
-        )
-    };
-    // SAFETY: the handle is open.
-    if unsafe {
-        SetHandleInformation(
-            read.as_raw_handle(),
-            HANDLE_FLAG_INHERIT,
-            HANDLE_FLAG_INHERIT,
-        )
-    } == 0
-    {
-        return Err(io::Error::last_os_error());
-    }
-    Ok((read, File::from(write)))
-}
-
-// This program as `clipboard` in the token's session, on the user's desktop, reading `input`.
-#[cfg(windows)]
-fn start_helper(token: &OwnedHandle, input: &OwnedHandle) -> io::Result<OwnedHandle> {
-    use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::System::Environment::{
-        CreateEnvironmentBlock, DestroyEnvironmentBlock,
-    };
-    use windows_sys::Win32::System::Threading::{
-        CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, CreateProcessAsUserW,
-        DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT,
-        InitializeProcThreadAttributeList, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_INFORMATION,
-        STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW, UpdateProcThreadAttribute,
-    };
-    let program = std::env::current_exe()?;
-    let mut command_line = crate::service::wide(&format!("\"{}\" clipboard", program.display()));
-    let mut desktop = crate::service::wide("winsta0\\default");
-    let mut size = 0;
-    // SAFETY: a null list asks for the size of one with a single attribute.
-    unsafe { InitializeProcThreadAttributeList(ptr::null_mut(), 1, 0, &mut size) };
-    // u64 elements keep the list aligned.
-    let mut list = vec![0u64; size.div_ceil(8)];
-    let attributes = list.as_mut_ptr().cast();
-    let handles = [input.as_raw_handle()];
-    let info = STARTUPINFOEXW {
-        StartupInfo: STARTUPINFOW {
-            cb: size_of::<STARTUPINFOEXW>() as u32,
-            lpDesktop: desktop.as_mut_ptr(),
-            dwFlags: STARTF_USESTDHANDLES,
-            hStdInput: input.as_raw_handle(),
-            ..Default::default()
-        },
-        lpAttributeList: attributes,
-    };
-    let mut environment = ptr::null_mut();
-    let mut process = PROCESS_INFORMATION::default();
-    // SAFETY: the block is destroyed below.
-    if unsafe { CreateEnvironmentBlock(&mut environment, token.as_raw_handle(), 0) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: `list` holds `size` bytes.
-    let initialized =
-        unsafe { InitializeProcThreadAttributeList(attributes, 1, 0, &mut size) } != 0;
-    // The helper gets the pipe alone, not the handles another thread may be passing to a program it starts.
-    // SAFETY: `handles`, the strings and the environment outlive the calls, and `info` says its size.
-    let created = initialized
-        && unsafe {
-            UpdateProcThreadAttribute(
-                attributes,
-                0,
-                PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize,
-                handles.as_ptr().cast(),
-                size_of_val(&handles),
-                ptr::null_mut(),
-                ptr::null(),
-            ) != 0
-                && CreateProcessAsUserW(
-                    token.as_raw_handle(),
-                    ptr::null(),
-                    command_line.as_mut_ptr(),
-                    ptr::null(),
-                    ptr::null(),
-                    1,
-                    CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT,
-                    environment,
-                    ptr::null(),
-                    &info.StartupInfo,
-                    &mut process,
-                ) != 0
-        };
-    let error = io::Error::last_os_error();
-    if initialized {
-        // SAFETY: the list was initialized and is deleted once.
-        unsafe { DeleteProcThreadAttributeList(attributes) };
-    }
-    // SAFETY: the block came from CreateEnvironmentBlock and is destroyed once.
-    unsafe { DestroyEnvironmentBlock(environment) };
-    if !created {
-        return Err(error);
-    }
-    // SAFETY: CreateProcessAsUserW opened both handles; the thread's is not needed.
-    unsafe {
-        CloseHandle(process.hThread);
-        Ok(OwnedHandle::from_raw_handle(process.hProcess))
-    }
-}
-
-// The helper exits with the system's error code when it cannot set the clipboard.
-#[cfg(windows)]
-fn finish_helper(helper: &OwnedHandle) -> io::Result<()> {
-    use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
-    use windows_sys::Win32::System::Threading::{
-        GetExitCodeProcess, TerminateProcess, WaitForSingleObject,
-    };
-    // SAFETY: the process handle is open.
-    match unsafe { WaitForSingleObject(helper.as_raw_handle(), LIMIT.as_millis() as u32) } {
-        WAIT_OBJECT_0 => {}
-        WAIT_TIMEOUT => {
-            // SAFETY: the process handle is open.
-            unsafe { TerminateProcess(helper.as_raw_handle(), 1) };
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "the clipboard helper did not finish",
-            ));
-        }
-        _ => return Err(io::Error::last_os_error()),
-    }
-    let mut code = 0;
-    // SAFETY: the process handle is open, and `code` is valid for the call.
-    if unsafe { GetExitCodeProcess(helper.as_raw_handle(), &mut code) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    match code {
-        0 => Ok(()),
-        code => Err(io::Error::from_raw_os_error(code as i32)),
-    }
-}
-
-// `clipboard`: sets this session's clipboard to the UTF-8 text on standard input.
-#[cfg(windows)]
-pub fn helper() -> ! {
-    let code = match set_here() {
-        Ok(()) => 0,
-        Err(error) => error.raw_os_error().unwrap_or(1),
-    };
-    std::process::exit(code)
-}
-
-#[cfg(windows)]
-fn set_here() -> io::Result<()> {
+pub fn set_here_text(text: &str) -> io::Result<()> {
     use windows_sys::Win32::System::DataExchange::CloseClipboard;
-    let mut text = String::new();
-    io::stdin().read_to_string(&mut text)?;
     let units: Vec<u16> = text.encode_utf16().chain([0]).collect();
     open_clipboard()?;
     let outcome = replace_clipboard(&units);

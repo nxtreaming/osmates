@@ -233,6 +233,11 @@ public final class GuestAgentChannel: GuestAgentUpdater {
         }
     }
 
+    static func isAccountName(_ name: String) -> Bool {
+        (1...256).contains(name.utf8.count)
+            && !name.unicodeScalars.contains { $0.properties.generalCategory == .control }
+    }
+
     private func decodeResult<Value: Decodable>(of reply: Data) throws -> Value {
         let decoded: Reply<Value>
         do {
@@ -254,6 +259,12 @@ public final class GuestAgentChannel: GuestAgentUpdater {
                 throw ServiceError.guestInputClosed
             case RPCError.unavailable:
                 throw ServiceError.guestFeatureUnavailable(error.message)
+            case RPCError.notSignedIn:
+                let user = error.data?.user
+                guard user.map(Self.isAccountName) != false else {
+                    throw violation("The agent named a user at the screen that is not 1 to 256 printable characters.")
+                }
+                throw ServiceError.guestNotSignedIn(atScreen: user)
             default:
                 throw ServiceError.guestRequestFailed(error.message)
             }
@@ -389,9 +400,11 @@ private struct RPCError: Decodable {
     static let outputDiscarded = -32005
     static let inputClosed = -32006
     static let unavailable = -32007
+    static let notSignedIn = -32008
 
     struct Details: Decodable {
         let available: UInt64?
+        let user: String?
     }
 
     let code: Int

@@ -183,21 +183,22 @@ fn loginctl(arguments: &[&str]) -> Option<String> {
 #[cfg(windows)]
 pub fn read() -> Result<State, RpcError> {
     let Some(session) = console_session() else {
-        return Ok(State {
-            graphical: true,
-            user: None,
-            login_screen: true,
-            locked: None,
-            dialogs: Vec::new(),
-        });
+        return Ok(on_screen(None, None, false, false));
     };
     let (user, locked) = session_user(session)
         .map_err(|error| RpcError::system("cannot read the console session", &error))?;
-    let elevating = running_in("consent.exe", session)
+    let [logon_ui, elevating] = running_in(["LogonUI.exe", "consent.exe"], session)
         .map_err(|error| RpcError::system("cannot list the processes", &error))?;
-    Ok(State {
+    Ok(on_screen(user, locked, logon_ui, elevating))
+}
+
+// LogonUI draws the login and lock screens. Before it runs, as while Windows sets up a clone's new devices and
+// restarts, nobody is signed in and no login screen shows either, so nothing typed would reach one.
+#[cfg(any(windows, test))]
+fn on_screen(user: Option<String>, locked: Option<bool>, logon_ui: bool, elevating: bool) -> State {
+    State {
         graphical: true,
-        login_screen: user.is_none(),
+        login_screen: user.is_none() && logon_ui,
         locked: user.as_ref().and(locked),
         user,
         dialogs: if elevating {
@@ -205,7 +206,7 @@ pub fn read() -> Result<State, RpcError> {
         } else {
             Vec::new()
         },
-    })
+    }
 }
 
 // None while no session is attached to the console, as when one user switches to another.
@@ -253,7 +254,7 @@ fn session_user(session: u32) -> io::Result<(Option<String>, Option<bool>)> {
 }
 
 #[cfg(windows)]
-fn running_in(program: &str, session: u32) -> io::Result<bool> {
+fn running_in<const N: usize>(programs: [&str; N], session: u32) -> io::Result<[bool; N]> {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
@@ -269,15 +270,21 @@ fn running_in(program: &str, session: u32) -> io::Result<bool> {
         dwSize: size_of::<PROCESSENTRY32W>() as u32,
         ..Default::default()
     };
-    let mut found = false;
+    let mut found = [false; N];
     // SAFETY: the snapshot is open, and `entry` says its size.
     let mut more = unsafe { Process32FirstW(snapshot, &mut entry) } != 0;
-    while more && !found {
-        let mut process_session = 0;
-        found = wide_text(&entry.szExeFile).eq_ignore_ascii_case(program)
+    while more && !found.iter().all(|&found| found) {
+        let name = wide_text(&entry.szExeFile);
+        if let Some(index) = programs
+            .iter()
+            .position(|program| name.eq_ignore_ascii_case(program))
+        {
+            let mut process_session = 0;
             // SAFETY: `process_session` is valid for the call.
-            && unsafe { ProcessIdToSessionId(entry.th32ProcessID, &mut process_session) } != 0
-            && process_session == session;
+            found[index] |=
+                unsafe { ProcessIdToSessionId(entry.th32ProcessID, &mut process_session) } != 0
+                    && process_session == session;
+        }
         // SAFETY: as above.
         more = unsafe { Process32NextW(snapshot, &mut entry) } != 0;
     }
@@ -295,9 +302,236 @@ fn wide_text(text: &[u16]) -> String {
     String::from_utf16_lossy(&text[..length])
 }
 
+// Who a desktop program may run as, decided apart from the system calls so it is tested on macOS. The identity comes
+// from one token, so a sign-out between two reads cannot mismatch the name and the SID.
+#[cfg(any(windows, test))]
+pub struct Screen {
+    pub sid: Vec<u8>,
+    pub name: String,
+}
+
+#[cfg(any(windows, test))]
+pub fn decide(at_screen: Option<&Screen>, requested: Option<&[u8]>) -> Result<(), RpcError> {
+    let Some(screen) = at_screen else {
+        return Err(RpcError::not_signed_in(None));
+    };
+    match requested {
+        Some(sid) if sid != screen.sid.as_slice() => {
+            Err(RpcError::not_signed_in(Some(&screen.name)))
+        }
+        _ => Ok(()),
+    }
+}
+
+// An account Windows does not know is -32602; nobody or another user at the screen is -32008.
+#[cfg(windows)]
+pub fn screen(
+    expected: Option<&str>,
+) -> Result<(std::os::windows::io::OwnedHandle, Screen), RpcError> {
+    let requested = expected.map(resolve_account).transpose()?;
+    let Some((token, at_screen)) = console_identity()? else {
+        decide(None, requested.as_deref())?;
+        unreachable!("decide with no screen is an error");
+    };
+    decide(Some(&at_screen), requested.as_deref())?;
+    Ok((token, at_screen))
+}
+
+#[cfg(windows)]
+fn console_identity() -> Result<Option<(std::os::windows::io::OwnedHandle, Screen)>, RpcError> {
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Foundation::{ERROR_CTX_WINSTATION_NOT_FOUND, ERROR_NO_TOKEN};
+    use windows_sys::Win32::System::RemoteDesktop::WTSQueryUserToken;
+    let Some(session) = console_session() else {
+        return Ok(None);
+    };
+    let mut token = ptr::null_mut();
+    // SAFETY: `token` receives a handle, owned below.
+    if unsafe { WTSQueryUserToken(session, &mut token) } == 0 {
+        let error = io::Error::last_os_error();
+        return match error.raw_os_error().map(|code| code as u32) {
+            Some(ERROR_NO_TOKEN | ERROR_CTX_WINSTATION_NOT_FOUND) => Ok(None),
+            _ => Err(RpcError::system("cannot read the user's token", &error)),
+        };
+    }
+    // SAFETY: WTSQueryUserToken opened the handle.
+    let token = unsafe { OwnedHandle::from_raw_handle(token) };
+    let (sid, name) =
+        token_user(&token).map_err(|error| RpcError::system("cannot read the user", &error))?;
+    Ok(Some((token, Screen { sid, name })))
+}
+
+#[cfg(windows)]
+pub fn token_user(token: &std::os::windows::io::OwnedHandle) -> io::Result<(Vec<u8>, String)> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Security::{GetTokenInformation, TOKEN_USER, TokenUser};
+    let mut size = 0;
+    // SAFETY: a null buffer asks for the size.
+    unsafe {
+        GetTokenInformation(
+            token.as_raw_handle(),
+            TokenUser,
+            ptr::null_mut(),
+            0,
+            &mut size,
+        )
+    };
+    if size == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let mut buffer = vec![0u8; size as usize];
+    // SAFETY: `buffer` holds `size` bytes.
+    if unsafe {
+        GetTokenInformation(
+            token.as_raw_handle(),
+            TokenUser,
+            buffer.as_mut_ptr().cast(),
+            size,
+            &mut size,
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the buffer holds a TOKEN_USER whose SID pointer is into it.
+    let sid_ptr = unsafe { (*buffer.as_ptr().cast::<TOKEN_USER>()).User.Sid };
+    Ok((copy_sid(sid_ptr), account_name(sid_ptr)?))
+}
+
+#[cfg(windows)]
+fn copy_sid(sid: windows_sys::Win32::Security::PSID) -> Vec<u8> {
+    use windows_sys::Win32::Security::GetLengthSid;
+    // SAFETY: `sid` is a valid SID.
+    let length = unsafe { GetLengthSid(sid) } as usize;
+    // SAFETY: the SID is `length` bytes.
+    unsafe { std::slice::from_raw_parts(sid.cast::<u8>(), length) }.to_vec()
+}
+
+#[cfg(windows)]
+fn account_name(sid: windows_sys::Win32::Security::PSID) -> io::Result<String> {
+    use windows_sys::Win32::Security::{LookupAccountSidW, SID_NAME_USE};
+    let (mut name_len, mut domain_len): (u32, u32) = (0, 0);
+    let mut use_type: SID_NAME_USE = 0;
+    // SAFETY: null buffers ask for the lengths.
+    unsafe {
+        LookupAccountSidW(
+            ptr::null(),
+            sid,
+            ptr::null_mut(),
+            &mut name_len,
+            ptr::null_mut(),
+            &mut domain_len,
+            &mut use_type,
+        )
+    };
+    let mut name = vec![0u16; name_len.max(1) as usize];
+    let mut domain = vec![0u16; domain_len.max(1) as usize];
+    // SAFETY: both buffers hold their reported lengths.
+    if unsafe {
+        LookupAccountSidW(
+            ptr::null(),
+            sid,
+            name.as_mut_ptr(),
+            &mut name_len,
+            domain.as_mut_ptr(),
+            &mut domain_len,
+            &mut use_type,
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(wide_text(&name))
+}
+
+// The SID of an account named `name`, `COMPUTER\name` or `DOMAIN\name`. An unknown account is -32602.
+#[cfg(windows)]
+fn resolve_account(name: &str) -> Result<Vec<u8>, RpcError> {
+    use windows_sys::Win32::Foundation::ERROR_NONE_MAPPED;
+    use windows_sys::Win32::Security::{LookupAccountNameW, SID_NAME_USE};
+    let wide = crate::service::wide(name);
+    let (mut sid_len, mut domain_len): (u32, u32) = (0, 0);
+    let mut use_type: SID_NAME_USE = 0;
+    // SAFETY: null buffers ask for the lengths.
+    unsafe {
+        LookupAccountNameW(
+            ptr::null(),
+            wide.as_ptr(),
+            ptr::null_mut(),
+            &mut sid_len,
+            ptr::null_mut(),
+            &mut domain_len,
+            &mut use_type,
+        )
+    };
+    if sid_len == 0 {
+        let error = io::Error::last_os_error();
+        return match error.raw_os_error().map(|code| code as u32) {
+            Some(ERROR_NONE_MAPPED) => Err(RpcError::invalid_params(format!(
+                "Windows has no account \"{name}\""
+            ))),
+            _ => Err(RpcError::system("cannot look up the account", &error)),
+        };
+    }
+    let mut sid = vec![0u8; sid_len as usize];
+    let mut domain = vec![0u16; domain_len.max(1) as usize];
+    // SAFETY: both buffers hold their reported lengths.
+    let found = unsafe {
+        LookupAccountNameW(
+            ptr::null(),
+            wide.as_ptr(),
+            sid.as_mut_ptr().cast(),
+            &mut sid_len,
+            domain.as_mut_ptr(),
+            &mut domain_len,
+            &mut use_type,
+        )
+    } != 0;
+    if !found {
+        let error = io::Error::last_os_error();
+        return match error.raw_os_error().map(|code| code as u32) {
+            Some(ERROR_NONE_MAPPED) => Err(RpcError::invalid_params(format!(
+                "Windows has no account \"{name}\""
+            ))),
+            _ => Err(RpcError::system("cannot look up the account", &error)),
+        };
+    }
+    Ok(sid)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checks_the_user_at_the_screen() {
+        let screen = Screen {
+            sid: vec![1, 5, 0, 0],
+            name: "WIN\\dat".into(),
+        };
+        let nobody = decide(None, Some(&[1, 5, 0, 0])).unwrap_err();
+        assert_eq!((nobody.code, nobody.data), (RpcError::NOT_SIGNED_IN, None));
+
+        let other = decide(Some(&screen), Some(&[9, 9])).unwrap_err();
+        assert_eq!(other.code, RpcError::NOT_SIGNED_IN);
+        assert_eq!(other.data.unwrap()["user"], "WIN\\dat");
+
+        assert!(decide(Some(&screen), Some(&[1, 5, 0, 0])).is_ok());
+        assert!(decide(Some(&screen), None).is_ok());
+    }
+
+    #[test]
+    fn a_windows_login_screen_is_logonui_without_a_user() {
+        assert!(!on_screen(None, None, false, false).login_screen);
+        assert!(on_screen(None, None, true, false).login_screen);
+        assert_eq!(on_screen(None, Some(true), true, false).locked, None);
+        let locked = on_screen(Some("dat".into()), Some(true), true, true);
+        assert!(!locked.login_screen);
+        assert_eq!(
+            (locked.locked, locked.dialogs),
+            (Some(true), vec!["elevation"])
+        );
+    }
 
     #[test]
     fn describes_the_screen() {

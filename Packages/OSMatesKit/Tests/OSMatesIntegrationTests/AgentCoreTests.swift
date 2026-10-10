@@ -64,6 +64,7 @@ extension IntegrationTests {
                     try environment.run(environment.cli, "job", "status", job).contains("cancelled")
                 })
             #expect(try environment.exec(name, ["pgrep", "-f", "sleep 300"]).exitCode == 1, "the program was killed")
+            environment.expectsNoDesktopOrArchitecture(in: name)
         }
 
         // AG-13: files and folders move both ways, checked at the other end.

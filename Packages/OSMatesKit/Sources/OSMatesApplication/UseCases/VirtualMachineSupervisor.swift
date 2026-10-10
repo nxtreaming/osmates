@@ -306,8 +306,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.invalidInput("Linux machines from the library have no password to sign in with.")
         }
         guard let password = try await library.password(of: machine) else {
-            throw ServiceError.invalidInput(
-                "OSMates has no password for \(machine.name); set it with `osmates vm password \(machine.name)`.")
+            throw ServiceError.noPassword(machine: machine.name)
         }
         guard USKeyboardLayout.canType(password) else {
             throw ServiceError.invalidInput("The password has characters a US keyboard layout cannot type.")
@@ -325,6 +324,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     + "whether its screen is locked. If it shows the lock screen, say that it is locked.")
         default:
             break
+        }
+        if let before, before.isGraphical, before.user == nil, !before.showsLoginScreen {
+            return Verification(.unverified, "Nothing was typed: the guest shows no login screen yet; try again soon.")
         }
         // A key lifts the lock screen's curtain and wakes a sleeping display; Control types nothing. Keys that come
         // while the login screen still draws itself, or while the curtain lifts, are lost, which a Windows that has

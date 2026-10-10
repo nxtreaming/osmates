@@ -246,6 +246,8 @@ Windows guest:
   - Exec chạy trong desktop của người đang đăng nhập (`WTSQueryUserToken`, `CreateProcessAsUser`), bên cạnh LocalSystem.
   - Chọn kiến trúc arm64/x64.
   - Đây là điều kiện cho a11y và clipboard.
+  - Đã làm ([ADR-0041](adr/0041-programs-on-the-users-desktop.md)): agent Windows tạo chương trình trong phiên người dùng qua một session helper (`WTSQueryUserToken`, `CreateProcessAsUserW`, named pipe có ACL + nhãn, không kế thừa handle qua phiên), chọn kiến trúc arm64/x64 khi tạo, clipboard đi qua cùng helper; `process/start` nhận `desktop`/`architecture`, `-32008` khi không ai đăng nhập, phía host, MCP và CLI; agent từ chối field lạ và từ chối `.bat`/`.cmd`. Linux và macOS còn trả `-32007` cho hai field (LX-03, MG-03).
+  - Đã kiểm bằng tay trên windev (Windows 11 24H2) mọi bước `IntegrationTests.Windows` làm cho desktop, kiến trúc, vòng đời, elevation, khóa màn hình, ngắt phiên, đăng xuất và `osmates run --desktop`; trên macdev `--desktop`/`--arch` trả không hỗ trợ. Còn lại: `IntegrationTests.Windows` từ ISO và `IntegrationTests.MacOS`.
 - [ ] **WG-04** (P1, M) Hồ sơ bàn phím:
   - Kiểu Mac (map Cmd sang Ctrl) hoặc kiểu PC; menu Keys (Ctrl+Alt+Del, Win, PrintScreen).
   - Bắt Cmd+Space, Cmd+Tab khi đã bắt bàn phím; layout ISO và JIS đúng.
@@ -353,6 +355,7 @@ Linux:
   - Ubuntu Desktop, Fedora Workstation, Kali, Pop!_OS, CentOS Stream, Debian, Arch, openSUSE.
   - Chế độ "ISO bất kỳ" cài tay.
 - [ ] **LX-03** (P1, M) Desktop image cho computer use: Xfce/X11 có bật a11y bus; GNOME và KDE Wayland nằm trong test resize và clipboard.
+  - `process/start` `desktop` thay câu trả lời `-32007` bằng chạy trong phiên người dùng ([ADR-0041](adr/0041-programs-on-the-users-desktop.md)).
 - [ ] **LX-04** (P1, M) Clipboard qua agent cho X11 và Wayland (`ext-data-control`), không cần SPICE.
 - [ ] **LX-05** (P1, S) A11y tree qua AT-SPI.
 - [ ] **LX-06** (P1, S) Rosetta tùy chọn theo VM, dò `availability` lúc start; không xây tính năng phụ thuộc x86_64 Linux.
@@ -369,6 +372,7 @@ macOS:
 - [ ] **MG-02** (P1, M) Danh mục phiên bản: IPSW N, N-1, N-2 và beta; tải tiếp được, có kiểm; một cache dùng chung, đặt được vị trí.
 - [ ] **MG-03** (P1, M) Clipboard và kéo thả qua helper app trong phiên người dùng.
   - Gỡ quarantine khỏi gói.
+  - `process/start` `desktop` (và `architecture` nếu muốn) thay câu trả lời `-32007` ([ADR-0041](adr/0041-programs-on-the-users-desktop.md)).
   - Mỗi VM một kênh.
 - [ ] **MG-04** (P1, M) A11y tree qua AX: helper được cấp Accessibility một lần trong template.
 - [ ] **MG-05** (P1, S) Giới hạn 2 macOS VM: nhả đối tượng VZ ngay khi dừng; xếp hàng cho agent; giải thích trong UI.

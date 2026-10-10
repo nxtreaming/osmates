@@ -230,6 +230,17 @@ import Testing
         #expect(text(pasted).contains("Verified"))
     }
 
+    @Test func aPasteWhileSignedOutSaysSo() async throws {
+        try await startMachine()
+        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+
+        let result = try await harness.callTool("type_text", ["vm": "alpine", "text": "xin chào"])
+
+        #expect(result["isError"] == true)
+        #expect(text(result).contains("vm_sign_in"), "\(text(result))")
+        #expect(control.guest.clipboard.isEmpty && control.performed.isEmpty)
+    }
+
     // MARK: - Guest (AG-02, AG-03, AG-12)
 
     @Test func runsAProgramAsAJobAndAnswersWithinTheWait() async throws {
@@ -245,6 +256,34 @@ import Testing
         #expect(result["structuredContent"]?["verification"]?["status"] == "verified")
         #expect(text(result).hasPrefix("Run false x in alpine: it exited with status 2."))
         #expect(control.guest.commands.first?.timeout == .seconds(5))
+    }
+
+    @Test func runsAProgramOnTheDesktopAsTheArchitectureAsked() async throws {
+        try await startMachine()
+
+        let result = try await harness.callTool(
+            "vm_exec", ["vm": "alpine", "argv": ["winver.exe"], "desktop": true, "architecture": "x64"])
+        let unknown = try await harness.callTool(
+            "vm_exec", ["vm": "alpine", "argv": ["winver.exe"], "architecture": "x86"])
+
+        #expect(result["isError"] == nil, "\(text(result))")
+        #expect(control.guest.commands.first?.runsOnDesktop == true)
+        #expect(control.guest.commands.first?.architecture == .x64)
+        #expect(unknown["isError"] == true)
+        #expect(text(unknown).contains("architecture must be arm64 or x64"))
+        #expect(control.guest.commands.count == 1)
+    }
+
+    @Test func aProgramOnTheDesktopNeedsSomeoneSignedIn() async throws {
+        try await startMachine()
+        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+
+        let result = try await harness.callTool(
+            "vm_exec", ["vm": "alpine", "argv": ["winver.exe"], "desktop": true])
+
+        #expect(result["isError"] == true)
+        #expect(text(result).contains("vm_sign_in"), "\(text(result))")
+        #expect(control.guest.commands.isEmpty)
     }
 
     @Test func startsABackgroundJobAndReadsItsOutput() async throws {

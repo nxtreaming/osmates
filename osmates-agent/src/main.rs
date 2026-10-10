@@ -4,6 +4,8 @@ mod disks;
 #[cfg(windows)]
 mod display;
 mod files;
+#[cfg(any(windows, test))]
+mod helper;
 mod identity;
 mod info;
 #[cfg(any(windows, test))]
@@ -61,19 +63,29 @@ fn main() -> ExitCode {
 }
 
 // `install` puts the agent in Program Files and starts it as a service, which runs it with `service`; `display`
-// makes the virtio GPU's display the only one; the service runs `clipboard` in the user's session to set its
-// clipboard. Without an argument it serves from the console.
+// makes the virtio GPU's display the only one; the service runs `session <pipe>` in the user's session to create
+// desktop programs and set the clipboard there. Without an argument it serves from the console.
 #[cfg(windows)]
 fn main() -> ExitCode {
     let outcome = match std::env::args().nth(1).as_deref() {
         Some("install") => service::install(),
         Some("display") => display::show_only_gpu(),
         Some("service") => service::dispatch(),
-        Some("clipboard") => clipboard::helper(),
+        Some("session") => match std::env::args().nth(2) {
+            // The agent reads why the helper stopped from its exit code.
+            Some(pipe) => match helper::serve(&pipe) {
+                Ok(()) => return ExitCode::SUCCESS,
+                Err(error) => std::process::exit(error.raw_os_error().unwrap_or(1)),
+            },
+            None => {
+                eprintln!("usage: osmates-agent session <pipe>");
+                return ExitCode::from(64);
+            }
+        },
         None => serial::run(update::this_agent()),
         Some(other) => {
             eprintln!(
-                "usage: osmates-agent [install | service | display | clipboard], not {other}"
+                "usage: osmates-agent [install | service | display | session <pipe>], not {other}"
             );
             return ExitCode::from(64);
         }

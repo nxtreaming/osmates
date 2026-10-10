@@ -34,10 +34,15 @@ const METHODS: [&str; 17] = [
     "update/apply",
 ];
 
+// Part of the bootstrap, so it ignores fields it does not know, as update/write and update/apply do (ADR-0040).
 #[derive(Debug, Deserialize)]
 struct HelloParams {
     version: u32,
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoParams {}
 
 // A hello of any version opens the update methods, which every build of the agent takes (ADR-0040); the others need
 // a version the agent serves.
@@ -229,16 +234,24 @@ fn dispatch(method: &str, params: Value, data: &[u8]) -> Answer {
         "file/write" => done(files::write(serde_json::from_value(params)?, data)),
         "file/stat" => answer(files::stat(serde_json::from_value(params)?)),
         "file/digest" => answer(files::digest(serde_json::from_value(params)?)),
-        "disk/flush" => done(disks::flush()),
+        "disk/flush" => no_params(params).and_then(|()| done(disks::flush())),
         "clock/set" => done(clock::set(serde_json::from_value(params)?)),
-        "guest/info" => answer(info::read()),
-        "session/state" => answer(session::read()),
+        "guest/info" => no_params(params).and_then(|()| answer(info::read())),
+        "session/state" => no_params(params).and_then(|()| answer(session::read())),
         "clipboard/set" => done(clipboard::set(serde_json::from_value(params)?)),
         _ => Err(RpcError::new(
             RpcError::METHOD_NOT_FOUND,
             format!("there is no method \"{method}\""),
         )),
     }
+}
+
+// Absent, null or empty: a field the method does not define is refused, as for every other method (ADR-0041).
+fn no_params(params: Value) -> Result<(), RpcError> {
+    if !params.is_null() {
+        let NoParams {} = serde_json::from_value(params)?;
+    }
+    Ok(())
 }
 
 fn answer(outcome: Result<impl Serialize, RpcError>) -> Answer {
@@ -364,6 +377,77 @@ mod tests {
                 "{method}"
             );
         }
+    }
+
+    // The extra field sorts first, and each call is otherwise refused for another reason, so that nothing runs if
+    // the field were taken.
+    #[test]
+    fn every_method_refuses_unknown_fields() {
+        let mut host = Host::connect();
+        host.call("hello", json!({ "version": 2, "a": 1 }));
+        let process = "0123456789abcdef";
+        let calls = [
+            ("process/start", json!({ "argv": "true" })),
+            ("process/input", json!({ "process": 1 })),
+            ("process/output", json!({ "process": 1 })),
+            ("process/wait", json!({ "process": 1 })),
+            (
+                "process/signal",
+                json!({ "process": process, "signal": "none" }),
+            ),
+            ("process/release", json!({ "process": 1 })),
+            ("file/read", json!({ "path": 1 })),
+            ("file/write", json!({ "path": 1 })),
+            ("file/stat", json!({ "path": 1 })),
+            ("file/digest", json!({ "path": 1 })),
+            ("disk/flush", json!({})),
+            ("clock/set", json!({ "seconds": "now" })),
+            ("guest/info", json!({})),
+            ("session/state", json!({})),
+            ("clipboard/set", json!({ "text": 1 })),
+        ];
+        assert_eq!(calls.len(), METHODS.len() - 2);
+        for (method, mut params) in calls {
+            params["a"] = json!(1);
+            let response = host.call(method, params);
+            assert_eq!(
+                response["error"]["code"],
+                RpcError::INVALID_PARAMS,
+                "{method}"
+            );
+            let message = response["error"]["message"].as_str().unwrap();
+            assert!(
+                message.starts_with("unknown field `a`"),
+                "{method}: {message}"
+            );
+        }
+        for method in ["disk/flush", "guest/info", "session/state"] {
+            assert!(
+                host.call(method, Value::Null)["result"].is_object(),
+                "{method}"
+            );
+            assert!(
+                host.call(method, json!({}))["result"].is_object(),
+                "{method}"
+            );
+            let response = host.call(method, json!(1));
+            assert_eq!(
+                response["error"]["code"],
+                RpcError::INVALID_PARAMS,
+                "{method}"
+            );
+        }
+    }
+
+    // A message of the bootstrap may gain optional fields, which an agent ignores (ADR-0040).
+    #[test]
+    fn the_bootstrap_ignores_unknown_fields() {
+        let mut host = Host::connect();
+        let response = host.call("hello", json!({ "version": 2, "later": true }));
+        assert_eq!(response["result"]["version"], 2);
+        let (response, _) =
+            host.call_with("update/write", json!({ "offset": 0, "later": true }), b"x");
+        assert_eq!(response["result"], json!({}));
     }
 
     #[test]

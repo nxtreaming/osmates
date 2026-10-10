@@ -15,10 +15,18 @@ extension VirtualMachineToolbox {
             throw ToolError("timeout_seconds must be between 1 and 3600.")
         }
         let timeout = seconds ?? (background ? nil : Self.defaultCommandTimeout)
+        var architecture: GuestArchitecture?
+        if let name = arguments["architecture"]?.stringValue {
+            guard let named = GuestArchitecture(rawValue: name) else {
+                throw ToolError("architecture must be arm64 or x64.")
+            }
+            architecture = named
+        }
         return GuestProcessRequest(
             argv, environment: try Self.environment(arguments), workingDirectory: arguments["cwd"]?.stringValue,
             user: arguments["user"]?.stringValue, takesInput: arguments["stdin"] != nil,
-            timeout: timeout.map { .seconds($0) })
+            timeout: timeout.map { .seconds($0) }, runsOnDesktop: arguments["desktop"]?.boolValue ?? false,
+            architecture: architecture)
     }
 
     func execute(_ arguments: [String: JSONValue], _ context: MCPCallContext) async throws -> MCPToolOutcome {

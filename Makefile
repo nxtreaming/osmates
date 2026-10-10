@@ -11,6 +11,7 @@ SWIFT_SOURCES := OSMates OSMatesWorker OSMatesDaemon OSMatesCLI $(PACKAGE)/Packa
 AGENT         := osmates-agent
 AGENT_VARIANT := .build/agent-variant
 AGENT_TARGETS := aarch64-unknown-linux-musl aarch64-pc-windows-gnullvm aarch64-apple-darwin
+ARCH_PROBES   := .cache/arch-probes
 # CI has no signing identity and passes CODE_SIGNING_ALLOWED=NO instead.
 XCODEBUILD_FLAGS ?= -allowProvisioningUpdates
 
@@ -59,10 +60,16 @@ test: $(LIBTPMS)
 	swift test --package-path $(PACKAGE) --skip OSMatesIntegrationTests
 	cd $(AGENT) && cargo test --locked
 
+## The Windows architecture probes the integration tests copy into the guest (ADR-0041).
+$(ARCH_PROBES)/arch-probe-arm64x.exe: scripts/make-arch-probes.sh scripts/arch-probe/arch-probe.c \
+		scripts/arch-probe/admin.manifest scripts/arch-probe/admin.rc
+	scripts/make-arch-probes.sh $(ARCH_PROBES)
+
 ## Registers the LaunchAgent for the run and unregisters it afterwards.
-integration: build agent-variant $(TEST_GUEST)/Image
+integration: build agent-variant $(TEST_GUEST)/Image $(ARCH_PROBES)/arch-probe-arm64x.exe
 	OSMATES_APP="$(abspath $(APP))" OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
 		OSMATES_AGENT_VARIANT="$(abspath $(AGENT_VARIANT))" \
+		OSMATES_ARCH_PROBES="$(abspath $(ARCH_PROBES))" \
 		swift test --package-path $(PACKAGE) --filter OSMatesIntegrationTests
 
 contract: build $(TEST_GUEST)/Image

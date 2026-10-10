@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesDomain
 import OSMatesImages
+import Synchronization
 import Testing
 
 // Installs Windows 11 from Microsoft's ISO image, which takes about 20 minutes: set OSMATES_WINDOWS_ISO to run it.
@@ -26,6 +27,251 @@ extension IntegrationTests {
             var processor: String
             var enabledCores: Int
             var memory: UInt64
+        }
+
+        // WG-03: a program the agent names fails before anyone is signed in at the screen.
+        func expectsNotSignedIn(_ name: String, in environment: IntegrationEnvironment) {
+            let failure = environment.failure(["vm", "exec", name, "--desktop", "--", "whoami.exe"])
+            #expect(failure?.contains("Nobody is signed in") == true, "\(failure ?? "it ran")")
+            #expect(failure?.contains("vm sign-in") == true, "\(failure ?? "it ran")")
+        }
+
+        func detach(_ name: String, _ options: [String], _ argv: [String], in environment: IntegrationEnvironment)
+            throws -> String
+        {
+            let started = try IntegrationEnvironment.run(
+                environment.cli, ["vm", "exec", "--detach", name] + options + ["--"] + argv)
+            return try #require(started.firstMatch(of: /job-[0-9a-f]+/).map { String($0.output) }, "\(started)")
+        }
+
+        // Windows raises consent prompts of its own, as at the first sign-in, so a step answers only one that shows
+        // after event `start`. Returns that prompt's event, nil when none showed.
+        func answerConsent(
+            shownAfter start: UInt64, with key: String, in name: String, _ environment: IntegrationEnvironment
+        ) async throws -> UInt64? {
+            var shown: UInt64?
+            _ = try await environment.eventually(timeout: .seconds(30)) {
+                shown = try environment.event("a system prompt shows: elevation", of: name, after: start)
+                return shown != nil
+            }
+            guard shown != nil else { return nil }
+            // The event comes once consent.exe runs, which draws the prompt after that.
+            _ = try? environment.run(environment.cli, "vm", "wait", name, "--until", "stable", "--timeout", "10")
+            try environment.run(environment.cli, "vm", "key", name, key)
+            return shown
+        }
+
+        func isRunning(_ image: String, in name: String, _ environment: IntegrationEnvironment) throws -> Bool {
+            try environment.guestOutput(name, "tasklist.exe", "/fi", "imagename eq \(image)").lowercased()
+                .contains(image.lowercased())
+        }
+
+        // WG-03: a desktop program runs as the user at the screen, with their profile, groups, folder and PATH; the
+        // same program without desktop runs as LocalSystem. `user` names who is expected, and needs desktop.
+        func checksTheDesktop(_ name: String, in environment: IntegrationEnvironment) throws {
+            let desktopUser = try environment.guestOutput(name, options: ["--desktop"], "whoami.exe")
+            #expect(desktopUser.lowercased().hasSuffix("\\osmates"), "\(desktopUser)")
+            #expect(try environment.guestOutput(name, "whoami.exe").lowercased() == "nt authority\\system")
+
+            let groups = try environment.guestOutput(name, options: ["--desktop"], "whoami.exe", "/groups")
+            #expect(groups.contains("Medium Mandatory Level"), "\(groups)")
+            let folder = try environment.guestOutput(name, options: ["--desktop"], "cmd.exe", "/c", "cd")
+            #expect(folder == "C:\\Users\\osmates", "\(folder)")
+            // LocalSystem's PATH has its own profile's WindowsApps, not the user's.
+            let userApps = "C:\\Users\\osmates\\AppData\\Local\\Microsoft\\WindowsApps"
+            let path = try environment.guestOutput(name, options: ["--desktop"], "cmd.exe", "/c", "echo %PATH%")
+            #expect(path.contains(userApps), "\(path)")
+            let systemPath = try environment.guestOutput(name, "cmd.exe", "/c", "echo %PATH%")
+            #expect(!systemPath.contains("\\Users\\osmates"), "\(systemPath)")
+
+            let other = environment.failure([
+                "vm", "exec", name, "--desktop", "--user", "Administrator", "--", "whoami.exe",
+            ])
+            #expect(other?.lowercased().contains("osmates is signed in") == true, "\(other ?? "it ran")")
+            let unknown = environment.failure([
+                "vm", "exec", name, "--desktop", "--user", "nosuchuser", "--", "whoami.exe",
+            ])
+            #expect(unknown?.contains("Windows has no account \"nosuchuser\"") == true, "\(unknown ?? "it ran")")
+            let needsDesktop = environment.failure(["vm", "exec", name, "--user", "osmates", "--", "whoami.exe"])
+            #expect(needsDesktop?.contains("desktop") == true, "\(needsDesktop ?? "it ran")")
+        }
+
+        // WG-03: the machine type picks which code of a multi-architecture program runs. An Arm64X image is Arm64 by
+        // default and Arm64EC under x64; an x64 image is x64; an image without the asked code fails with 216,
+        // ERROR_EXE_MACHINE_TYPE_MISMATCH.
+        func checksTheArchitecture(_ name: String, in environment: IntegrationEnvironment) throws {
+            guard let probes = IntegrationEnvironment.archProbes else { return }
+            let publicDir = "C:\\Users\\Public"
+            for probe in ["arch-probe-arm64x.exe", "arch-probe-x64.exe", "arch-probe-admin.exe"] {
+                try environment.run(
+                    environment.cli, "vm", "copy", probes.appending(path: probe).path, "\(name):\(publicDir)\\")
+            }
+            let arm64x = "\(publicDir)\\arch-probe-arm64x.exe"
+            let x64 = "\(publicDir)\\arch-probe-x64.exe"
+            for options in [[], ["--arch", "arm64"], ["--desktop"], ["--desktop", "--arch", "arm64"]] {
+                let output = try environment.guestOutput(name, options: options, arm64x)
+                #expect(output.hasPrefix("arm64 in-job=1"), "\(options): \(output)")
+            }
+            for options in [["--arch", "x64"], ["--desktop", "--arch", "x64"]] {
+                let output = try environment.guestOutput(name, options: options, arm64x)
+                #expect(output.hasPrefix("arm64ec in-job=1"), "\(options): \(output)")
+            }
+            #expect(try environment.guestOutput(name, x64).hasPrefix("x64 in-job=1"))
+            for (architecture, program) in [("arm64", x64), ("x64", "whoami.exe")] {
+                let failure = environment.failure(["vm", "exec", name, "--arch", architecture, "--", program])
+                #expect(failure?.contains("os error 216") == true, "\(program): \(failure ?? "it ran")")
+            }
+        }
+
+        // WG-03: a signal, a timeout and job cancel end the whole job in the user's session from session 0; what a
+        // launcher starts goes with it, and a packaged app the system starts for it does not; starts do not inherit
+        // each other's pipes; an elevation-manifest program fails with 740 and raises consent through cmd.
+        func checksTheLifetime(_ name: String, in environment: IntegrationEnvironment) async throws {
+            let winver = try detach(name, ["--desktop"], ["winver.exe"], in: environment)
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    try environment.screenText(of: name).contains("About Windows")
+                }, "the desktop window did not show")
+            try environment.run(environment.cli, "job", "cancel", winver)
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    !(try isRunning("winver.exe", in: name, environment))
+                }, "job cancel did not end the session-1 job from session 0")
+
+            // `start` in cmd passes cmd's output on, which would keep the job's output open; Start-Process does not.
+            let launched = try environment.guestOutput(
+                name, options: ["--desktop"], "powershell.exe", "-NoProfile", "-Command",
+                "Start-Process winver.exe; Start-Sleep 3; (Get-Process winver).Count")
+            #expect(launched == "1", "\(launched)")
+            #expect(!(try isRunning("winver.exe", in: name, environment)), "a launcher's child outlived its job")
+            // A packaged app is started by the system, outside the job.
+            try environment.run(
+                environment.cli, "vm", "exec", name, "--desktop", "--", "cmd.exe", "/c", "start", "ms-settings:")
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    try isRunning("SystemSettings.exe", in: name, environment)
+                }, "Settings ended with the job that asked for it")
+            _ = try? environment.exec(name, ["taskkill.exe", "/f", "/im", "SystemSettings.exe"])
+
+            let started = ContinuousClock.now
+            let timedOut = environment.failure(
+                ["vm", "exec", name, "--desktop", "--timeout", "5", "--", "ping.exe", "-n", "60", "127.0.0.1"])
+            #expect(timedOut?.contains("killed after 5 seconds") == true, "\(timedOut ?? "it ran")")
+            #expect(ContinuousClock.now - started < .seconds(15))
+            #expect(!(try isRunning("PING.EXE", in: name, environment)), "the timed-out program was left running")
+
+            // A long-lived program holds only its own pipes, so short ones beside it end at once.
+            let pings = [
+                try detach(name, ["--desktop"], ["ping.exe", "-n", "120", "127.0.0.1"], in: environment),
+                try detach(name, [], ["ping.exe", "-n", "120", "127.0.0.1"], in: environment),
+            ]
+            let echoes = Mutex([String?](repeating: nil, count: 8))
+            let concurrent = ContinuousClock.now
+            DispatchQueue.concurrentPerform(iterations: 8) { index in
+                let output = try? environment.guestOutput(
+                    name, options: index < 4 ? ["--desktop"] : [], "cmd.exe", "/c", "echo \(index)")
+                echoes.withLock { $0[index] = output }
+            }
+            #expect(echoes.withLock { $0 } == (0..<8).map { String($0) })
+            #expect(ContinuousClock.now - concurrent < .seconds(10))
+            for ping in pings {
+                try environment.run(environment.cli, "job", "cancel", ping)
+            }
+
+            guard IntegrationEnvironment.archProbes != nil else { return }
+            let admin = "C:\\Users\\Public\\arch-probe-admin.exe"
+            let elevation = environment.failure(["vm", "exec", name, "--desktop", "--", admin])
+            #expect(elevation?.contains("740") == true, "\(elevation ?? "it ran")")
+            let declining = try environment.lastEvent(of: name)
+            let consent = try detach(name, ["--desktop"], ["cmd.exe", "/c", "start", "", admin], in: environment)
+            let declined = try await answerConsent(shownAfter: declining, with: "escape", in: name, environment)
+            #expect(declined != nil, "the consent prompt did not raise an elevation event")
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    try environment.run(environment.cli, "job", "status", consent).contains("succeeded")
+                }, "cmd did not end once consent was declined")
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    try environment.event(
+                        "the system prompt closed: elevation", of: name, after: declined ?? declining) != nil
+                }, "the declined prompt did not close")
+
+            // A program the consent prompt lets run is created by the system, yet in the asking program's job.
+            let approving = try environment.lastEvent(of: name)
+            let asking = try detach(
+                name, ["--desktop"],
+                ["powershell.exe", "-NoProfile", "-Command", "Start-Process winver.exe -Verb RunAs; Start-Sleep 120"],
+                in: environment)
+            #expect(
+                try await answerConsent(shownAfter: approving, with: "alt+y", in: name, environment) != nil,
+                "RunAs raised no consent prompt")
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    try isRunning("winver.exe", in: name, environment)
+                }, "the elevated program did not start")
+            try environment.run(environment.cli, "job", "cancel", asking)
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    !(try isRunning("winver.exe", in: name, environment))
+                }, "the elevated program outlived the job that asked for it")
+        }
+
+        // WG-03, ADR-0041: a throwaway clone boots to its login screen and is signed in with the password it kept. The
+        // run stops the clone, which is deleted once its worker stops (ADR-0033).
+        func checksADesktopRun(_ name: String, in environment: IntegrationEnvironment) async throws {
+            let user = try environment.run(environment.cli, "run", name, "--desktop", "--", "whoami.exe")
+            #expect(user.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasSuffix("\\osmates"), "\(user)")
+            #expect(
+                try await environment.eventually(timeout: .seconds(90)) {
+                    try environment.virtualMachines().allSatisfy { !$0.name.hasPrefix("\(name)-run-") }
+                }, "the throwaway clone was not deleted")
+        }
+
+        // WG-03: a locked screen does not stop a desktop program, a disconnected session is not signed in, and signing
+        // out ends the session's programs. A window opened while the screen is locked is on the user's desktop once it
+        // is unlocked, behind the window that was active before the lock (ADR-0041).
+        func checksLockAndSignOut(_ name: String, in environment: IntegrationEnvironment) async throws {
+            try environment.run(
+                environment.cli, "vm", "exec", name, "--desktop", "--", "rundll32.exe", "user32.dll,LockWorkStation")
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    try environment.run(environment.cli, "vm", "info", name).contains("screen is locked")
+                }, "the screen did not lock")
+            #expect(
+                environment.failure(["vm", "exec", name, "--desktop", "--", "whoami.exe"]) == nil,
+                "a locked screen stopped a desktop program")
+            let winver = try detach(name, ["--desktop"], ["winver.exe"], in: environment)
+            let unlocked = try environment.run(environment.cli, "vm", "sign-in", name)
+            #expect(unlocked.hasPrefix("Verified"), "\(unlocked)")
+            // A desktop program sees only its own desktop's windows, and a main window is a visible one.
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    try environment.guestOutput(
+                        name, options: ["--desktop"], "powershell.exe", "-NoProfile", "-Command",
+                        "(Get-Process winver).MainWindowTitle") == "About Windows"
+                }, "the window started while locked is not on the desktop")
+            try environment.run(environment.cli, "job", "cancel", winver)
+
+            try environment.run(environment.cli, "vm", "exec", name, "--desktop", "--", "tsdiscon.exe")
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    try environment.run(environment.cli, "vm", "info", name).contains("Screen: the login screen shows")
+                }, "disconnecting did not reach the login screen")
+            expectsNotSignedIn(name, in: environment)
+            #expect(try environment.run(environment.cli, "vm", "sign-in", name).hasPrefix("Verified"))
+            #expect(environment.failure(["vm", "exec", name, "--desktop", "--", "whoami.exe"]) == nil)
+
+            try environment.run(environment.cli, "vm", "exec", name, "--desktop", "--", "shutdown.exe", "/l")
+            #expect(
+                try await environment.eventually(timeout: .seconds(120)) {
+                    try environment.run(environment.cli, "vm", "info", name).contains("Screen: the login screen shows")
+                }, "sign-out did not reach the login screen")
+            expectsNotSignedIn(name, in: environment)
+            #expect(try environment.run(environment.cli, "vm", "sign-in", name).hasPrefix("Verified"))
+            #expect(
+                try await environment.eventually(timeout: .seconds(120)) {
+                    try environment.screenText(of: name).contains("Recycle Bin")
+                }, "the screen did not return after signing in")
         }
 
         func hardware(of machine: String, in environment: IntegrationEnvironment) throws -> Hardware {
@@ -61,7 +307,7 @@ extension IntegrationTests {
                             "vm", "create", name, "--image", "windows", "--iso", iso, "--user", "osmates",
                             "--password-stdin", "--json",
                         ],
-                        input: Self.password + "\n"
+                        input: Self.password + "\n", timeout: .seconds(3600)
                     ).utf8))
             let bundle = MachineBundle(library: IntegrationTests.CloudImages.library, id: machine.id)
             let spec = machine.spec(in: bundle)
@@ -176,6 +422,8 @@ extension IntegrationTests {
                 try await environment.eventually(timeout: .seconds(300)) {
                     try environment.run(environment.cli, "vm", "info", name).contains("Screen: the login screen shows")
                 }, "the login screen")
+            // WG-03: a desktop program is refused while nobody is signed in.
+            expectsNotSignedIn(name, in: environment)
             let signedIn = try environment.run(environment.cli, "vm", "sign-in", name)
             #expect(signedIn.hasPrefix("Verified"), "\(signedIn)")
             #expect(
@@ -183,6 +431,12 @@ extension IntegrationTests {
                 "the password did not log in")
             #expect(try environment.run(environment.cli, "vm", "events", name).contains("is signed in"))
             #expect(try hardware(of: name, in: environment) == installed, "after a restart")
+
+            // WG-03: programs on the user's desktop, the architecture choice, and the job's lifetime.
+            try checksTheDesktop(name, in: environment)
+            try checksTheArchitecture(name, in: environment)
+            try await checksTheLifetime(name, in: environment)
+            try await checksADesktopRun(name, in: environment)
 
             // AG-06: text in any layout arrives through the signed-in user's clipboard.
             try environment.run(environment.cli, "vm", "key", name, "cmd")
@@ -224,6 +478,9 @@ extension IntegrationTests {
                 fastest = min(fastest, ContinuousClock.now - started)
             }
             #expect(fastest < limit, "1 GiB in \(fastest)")
+
+            // WG-03: the lock screen and signing out, last because signing out ends the session.
+            try await checksLockAndSignOut(name, in: environment)
 
             // A snapshot of the running machine's disk, which the agent flushes Windows' cache for first; returning
             // to it boots the disk as it was, without the file written after it.

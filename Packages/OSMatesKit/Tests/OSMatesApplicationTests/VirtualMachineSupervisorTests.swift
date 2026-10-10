@@ -4,7 +4,7 @@ import OSMatesDomain
 import OSMatesTesting
 import Testing
 
-@Suite struct VirtualMachineSupervisorTests {
+@Suite(.timeLimit(.minutes(1))) struct VirtualMachineSupervisorTests {
     let networks = FakeNetworkProvider()
     let launcher = FakeWorkerLauncher()
     let control = FakeMachineControl()
@@ -319,6 +319,9 @@ import Testing
 
         await #expect(throws: ServiceError.invalidGuestRequest(GuestRequestError.noProgram.description)) {
             try await supervisor.run(GuestCommand([]), in: spec.id)
+        }
+        await #expect(throws: ServiceError.invalidGuestRequest(GuestRequestError.emptyUser.description)) {
+            try await supervisor.startProcess(GuestProcessRequest(["id"], user: ""), in: spec.id)
         }
         await #expect(throws: ServiceError.invalidGuestRequest(GuestRequestError.relativePath("a").description)) {
             try await supervisor.readFile("a", offset: 0, length: 1, in: spec.id)
@@ -859,6 +862,20 @@ extension VirtualMachineSupervisorTests {
         control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
         #expect(try await supervisor.signIn("win", assumingLocked: true).evidence == "dat is already signed in.")
         #expect(control.performed.count == before + 3)
+    }
+
+    // Windows draws no login screen while it sets up new devices, so keys typed then reach nothing.
+    @Test func typesNothingBeforeTheLoginScreenShows() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 11)
+        control.guest.session = GuestSessionState(isGraphical: true)
+        let before = control.performed.count
+
+        let verification = try await supervisor.signIn("win", assumingLocked: true)
+
+        #expect(verification.status == .unverified && verification.evidence.hasPrefix("Nothing was typed"))
+        #expect(control.performed.count == before)
     }
 
     @Test func aLoginScreenThatGivesWayToAUserIsVerifiedWithoutTheLockState() async throws {

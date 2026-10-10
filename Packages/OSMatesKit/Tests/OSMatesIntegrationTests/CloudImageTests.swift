@@ -21,7 +21,8 @@ extension IntegrationTests {
                 from: Data(
                     environment.run(
                         environment.cli, "vm", "create", name, "--image", image, "--memory", "2G", "--disk", "8G",
-                        "--user", "osmates", "--ssh-key", key.appendingPathExtension("pub").path, "--json"
+                        "--user", "osmates", "--ssh-key", key.appendingPathExtension("pub").path, "--json",
+                        timeout: .seconds(2700)
                     )
                     .utf8))
             let bundle = MachineBundle(library: Self.library, id: machine.id)

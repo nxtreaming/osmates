@@ -226,10 +226,14 @@ extension VirtualMachineToolbox {
 
     private static let commandProperties: [String: JSONValue] = [
         "argv": strings("The program and its arguments. No shell interprets them: pass [\"sh\", \"-c\", \"...\"]."),
-        "user": string("The guest account to run as; default root. Not in Windows."),
-        "cwd": string("Working directory; default the account's home, or C:\\."),
+        "user": string("The guest account to run as; default root; in Windows only with desktop."),
+        "cwd": string("Working directory; default the account's home, C:\\, or the user's profile with desktop."),
         "env": environment,
         "timeout_seconds": integer("Killed after this long; default 600, none in the background.", 1...3600),
+        "desktop": boolean(
+            "Run as the user signed in at the screen, on their desktop; user then names the account expected there. "
+                + "Default false."),
+        "architecture": string("Which code of a program built for several architectures runs.", ["arm64", "x64"]),
     ]
 
     private static let guestTools: [MCPTool] = [
@@ -237,9 +241,12 @@ extension VirtualMachineToolbox {
             name: "vm_exec", title: "Run a program in a virtual machine",
             description: """
                 Runs a program in a running machine as a job and returns its exit status and output, up to 64 KiB of \
-                each stream; job_output reads the rest. It runs as root unless user names another account; in Windows \
-                as LocalSystem, in C:\\ unless cwd says otherwise. background returns at once, for servers and builds. \
-                stdin is text for its standard input.
+                each stream; job_output reads the rest. It runs as root unless user names another account, and with \
+                desktop as the user at the screen; otherwise in Windows as LocalSystem, in C:\\ unless cwd says \
+                otherwise. background returns at once, for servers and builds. stdin is text for its standard input. \
+                With desktop and background it opens an app on the user's desktop that stays until job_cancel ends it \
+                and what it started, without asking it to close; apps the system starts for it, such as packaged apps, \
+                are not ended.
                 """,
             inputSchema: object(
                 commandProperties.merging([
@@ -306,7 +313,8 @@ extension VirtualMachineToolbox {
             description: """
                 Clones a machine (or one of its snapshots), starts the clone, copies files in, runs the program, \
                 copies files out whether it succeeded or not, and deletes the clone whatever happens. Returns the exit \
-                status and output like vm_exec. The source machine is not changed.
+                status and output like vm_exec. With desktop, a clone at its login screen is signed in first with the \
+                source's password. The source machine is not changed.
                 """,
             inputSchema: object(
                 commandProperties.merging([

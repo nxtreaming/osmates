@@ -65,9 +65,11 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .snapshot(let machine, let name, let memory):
             "Snapshot \(machine)\(name.map { " as \($0)" } ?? "")\(memory ? " with memory" : "")"
         case .revert(let machine, let snapshot): "Revert \(machine) to \(snapshot)"
-        case .execute(let machine, let process, _): "Run \(process.arguments.joined(separator: " ")) in \(machine)"
+        case .execute(let machine, let process, _):
+            "Run \(process.arguments.joined(separator: " ")) in \(machine)\(process.placement)"
         case .run(let request):
             "Run \(request.process.arguments.joined(separator: " ")) in a clone of \(request.source)"
+                + request.process.placement
         case .transfer(let transfer):
             transfer.direction == .push
                 ? "Copy \(transfer.paths.host) to \(transfer.machine):\(transfer.paths.guest)"
@@ -84,6 +86,12 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .run(let request): request.source
         case .transfer(let transfer): transfer.machine
         }
+    }
+}
+
+extension GuestProcessRequest {
+    fileprivate var placement: String {
+        (runsOnDesktop ? " on the desktop" : "") + (architecture.map { " as \($0.rawValue)" } ?? "")
     }
 }
 

@@ -61,6 +61,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var processes: [String: Process] = [:]
         var released: [String] = []
         var files: [String: Data] = [:]
+        var owners: [String: String] = [:]
         var clockSettings: [ClockSetting] = []
         var diskFlushes = 0
         var clipboard: [String] = []
@@ -269,13 +270,27 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         set { state.withLock { $0.session = newValue } }
     }
 
+    public func owner(of path: String) -> String? {
+        state.withLock { $0.owners[path] }
+    }
+
     public subscript(file path: String) -> Data? {
         get { state.withLock { $0.files[path] } }
         set { state.withLock { $0.files[path] = newValue } }
     }
 
+    // A program on the desktop needs the account it names, or anyone, signed in at the screen.
     public func startProcess(_ request: GuestProcessRequest) async throws -> String {
         try checkConnected()
+        if request.runsOnDesktop {
+            let session = session
+            guard let user = session.user, !session.showsLoginScreen else {
+                throw ServiceError.guestNotSignedIn(atScreen: nil)
+            }
+            if let expected = request.user, expected != user {
+                throw ServiceError.guestNotSignedIn(atScreen: user)
+            }
+        }
         let id = state.withLock { state in
             state.nextProcess += 1
             let id = String(format: "%016x", state.nextProcess)
@@ -368,7 +383,8 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
                 return GuestCommand(
                     request.arguments, environment: request.environment, workingDirectory: request.workingDirectory,
                     user: request.user, standardInput: request.takesInput ? record.input : nil,
-                    timeout: request.timeout ?? GuestCommand.defaultTimeout)
+                    timeout: request.timeout ?? GuestCommand.defaultTimeout, runsOnDesktop: request.runsOnDesktop,
+                    architecture: request.architecture)
             })
         else { return }
         let result = respond(command)
@@ -408,6 +424,9 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
             }
             contents.replaceSubrange(Int(chunk.offset)..<end, with: chunk.data)
             state.files[chunk.path] = contents
+            if chunk.truncates {
+                state.owners[chunk.path] = chunk.owner
+            }
         }
     }
 
@@ -446,7 +465,10 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
 
     public func setClipboard(_ text: String) async throws {
         try checkConnected()
-        state.withLock { $0.clipboard.append(text) }
+        try state.withLock { state in
+            guard state.session.user != nil else { throw ServiceError.guestNotSignedIn(atScreen: nil) }
+            state.clipboard.append(text)
+        }
     }
 
     public func flushDisks() async throws {

@@ -1,7 +1,8 @@
 # ADR-0032: Agent protocol 2: processes that outlive requests, bytes beside the JSON, checked transfers
 
 - Status: accepted. `hello` and the consequence that a guest keeps its agent until it is updated by hand are amended
-  by [ADR-0040](0040-guest-agent-updates-itself.md).
+  by [ADR-0040](0040-guest-agent-updates-itself.md), points 3 and 7 by
+  [ADR-0041](0041-programs-on-the-users-desktop.md).
 - Date: 2026-10-08
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`), `GuestAgentClientTests`, `XHCITests`,
   `USBSerialPortTests`, `IntegrationTests.AgentCore`, `IntegrationTests.Windows`, `IntegrationTests.MacOS`

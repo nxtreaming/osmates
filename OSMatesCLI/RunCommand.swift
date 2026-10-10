@@ -10,8 +10,9 @@ struct RunCommand: AsyncParsableCommand {
         discussion: """
             Clones the machine, or the snapshot that --snapshot names, starts the clone, copies --copy-in files in, \
             runs the program, copies --copy-out files out whether it succeeded or not, and deletes the clone whatever \
-            happens. The source machine does not change. The program's output streams here as it comes, and this \
-            command exits with its exit status. Control-C stops it and deletes the clone.
+            happens. With --desktop, a clone at its login screen is signed in first with the source's password. The \
+            source machine does not change. The program's output streams here as it comes, and this command exits \
+            with its exit status. Control-C stops it and deletes the clone.
             """
     )
 
@@ -31,35 +32,15 @@ struct RunCommand: AsyncParsableCommand {
         help: ArgumentHelp("Copy a file or folder out of the clone afterwards.", valueName: "guest:local"))
     var copiesOut: [String] = []
 
-    @Option(help: "The guest account to run as; root by default.")
-    var user: String?
-
-    @Option(name: .customLong("workdir"), help: "The working directory.")
-    var workingDirectory: String?
-
-    @Option(name: .customLong("env"), help: ArgumentHelp("Add a variable.", valueName: "name=value"))
-    var environment: [String] = []
-
-    @Option(help: "Seconds the program may run before it is killed.")
-    var timeout: Int?
+    @OptionGroup var program: ProgramOptions
 
     @Argument(help: "The program and its arguments, after --.")
     var arguments: [String] = []
 
     func run() async throws {
         guard !arguments.isEmpty else { throw ValidationError("Name the program to run after --.") }
-        var variables: [String: String] = [:]
-        for entry in environment {
-            guard let separator = entry.firstIndex(of: "=") else {
-                throw ValidationError("\"\(entry)\" is not name=value.")
-            }
-            variables[String(entry[..<separator])] = String(entry[entry.index(after: separator)...])
-        }
         let request = RunRequest(
-            source: machine, snapshot: snapshot,
-            process: GuestProcessRequest(
-                arguments, environment: variables, workingDirectory: workingDirectory, user: user,
-                timeout: timeout.map { .seconds($0) }),
+            source: machine, snapshot: snapshot, process: try program.request(arguments),
             copiesIn: try copiesIn.map { try Self.copy($0, guestFirst: false) },
             copiesOut: try copiesOut.map { try Self.copy($0, guestFirst: true) })
         let service = makeService()
