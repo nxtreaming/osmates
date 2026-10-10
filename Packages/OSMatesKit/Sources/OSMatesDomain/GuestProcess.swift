@@ -10,6 +10,10 @@ public struct GuestProcessRequest: Codable, Hashable, Sendable {
     public var takesInput: Bool
     // The agent kills the program and whatever holds its output open when it passes.
     public var timeout: Duration?
+    // As the user signed in at the screen, on that user's desktop; `user` then names the account expected there.
+    public var runsOnDesktop: Bool
+    // Which code of a program built for more than one architecture runs. Nil leaves it to the guest.
+    public var architecture: GuestArchitecture?
 
     public init(
         _ arguments: [String],
@@ -17,7 +21,9 @@ public struct GuestProcessRequest: Codable, Hashable, Sendable {
         workingDirectory: String? = nil,
         user: String? = nil,
         takesInput: Bool = false,
-        timeout: Duration? = nil
+        timeout: Duration? = nil,
+        runsOnDesktop: Bool = false,
+        architecture: GuestArchitecture? = nil
     ) {
         self.arguments = arguments
         self.environment = environment
@@ -25,10 +31,13 @@ public struct GuestProcessRequest: Codable, Hashable, Sendable {
         self.user = user
         self.takesInput = takesInput
         self.timeout = timeout
+        self.runsOnDesktop = runsOnDesktop
+        self.architecture = architecture
     }
 
     public func validate() throws {
         guard let program = arguments.first, !program.isEmpty else { throw GuestRequestError.noProgram }
+        if user?.isEmpty == true { throw GuestRequestError.emptyUser }
         for text in arguments + [workingDirectory, user].compactMap(\.self) where text.contains("\0") {
             throw GuestRequestError.nulCharacter(text)
         }
@@ -41,6 +50,13 @@ public struct GuestProcessRequest: Codable, Hashable, Sendable {
             throw GuestRequestError.invalidTimeout(timeout)
         }
     }
+}
+
+// The guest's agent answers that it cannot choose where the system does not offer it.
+public enum GuestArchitecture: String, Codable, Hashable, Sendable, CaseIterable {
+    case arm64
+    // x64 code, and Arm64EC code, which runs in an x64 process.
+    case x64
 }
 
 // The machine and the agent's id for the process, written as "<machine>/<process>".

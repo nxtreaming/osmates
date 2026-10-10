@@ -385,6 +385,18 @@ import Testing
         await run.value
     }
 
+    @Test func aPasteWhileSignedOutSaysSo() async throws {
+        let (runner, machine, run, _) = try await runningMachine()
+        machine.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+
+        await #expect(throws: ServiceError.guestNotSignedIn(atScreen: nil)) {
+            try await runner.perform([.paste("ä")])
+        }
+        #expect(machine.guest.clipboard.isEmpty && machine.performed.isEmpty)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
     // The monitor turns the agent's heartbeat and what the screen shows into events.
     @Test func reportsWhatTheGuestShows() async throws {
         let (_, machine, run, coordinator) = try await runningMachine()

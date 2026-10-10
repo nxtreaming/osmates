@@ -136,6 +136,9 @@ extension VirtualMachineToolbox {
         `wait_seconds` (at most 30) and then returns a job id. Call `job_status` with `wait_seconds` 30 until the job \
         ends; `job_output` reads a program's output from any offset, and `job_cancel` stops it.
         - `vm_exec` with `background` starts a server or a build and returns at once.
+        - `vm_exec` with `desktop` runs on the signed-in user's desktop in Windows; with `background` it opens an app \
+        there that `job_cancel` ends. A program waits for any child that keeps its output, as one cmd's `start` \
+        opens; PowerShell's `Start-Process` does not keep it.
 
         ## Seeing and using the screen
         - `screen_capture` returns an image and its `frame_id`. Pass `region` to zoom into part of the display at full \

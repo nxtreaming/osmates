@@ -4,7 +4,7 @@ import OSMatesDomain
 import OSMatesTesting
 import Testing
 
-@Suite struct JobQueueTests {
+@Suite(.timeLimit(.minutes(1))) struct JobQueueTests {
     let launcher = FakeWorkerLauncher()
     let store = FakeMachineStore()
     let output = FakeJobOutputStore()
@@ -33,7 +33,9 @@ import Testing
         supervisor = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: launcher, library: .fake(store: store),
             processes: FakeProcessMonitor(), processIdentifier: 1, version: "1",
-            timing: VirtualMachineSupervisor.Timing(rejoinGrace: .milliseconds(10)))
+            timing: VirtualMachineSupervisor.Timing(
+                signInSettle: .milliseconds(100), signInQuiet: .milliseconds(1),
+                signInVerification: .milliseconds(500), rejoinGrace: .milliseconds(10)))
         jobs = JobQueue(service: supervisor, output: output, host: host, startTimeout: .seconds(5))
     }
 
@@ -222,7 +224,10 @@ import Testing
             if clone != nil { break }
             try await Task.sleep(for: .milliseconds(10))
         }
-        let id = try #require(clone)
+        guard let id = clone else {
+            Issue.record("no clone started: \(try await jobs.job(job.id, waiting: .zero))")
+            throw TestFailure()
+        }
         _ = try await supervisor.checkIn(id, worker: 21, control: control)
         try await supervisor.report(.running, detail: nil, for: id)
         let status = try await finished(job)
@@ -242,5 +247,176 @@ import Testing
         }
         #expect(await store.configurations[id] == nil)
         #expect(await store.configurations[source.id] != nil)
+    }
+
+    func source(_ system: GuestOperatingSystem, password: String? = "secret") async throws -> MachineConfiguration {
+        var source = try await supervisor.createMachine(
+            MachineRequest(name: "base", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+        source.operatingSystem = system
+        source.display = DisplaySpec(width: 1024, height: 768)
+        try await store.update(source)
+        if system != .linux, let password {
+            try await supervisor.setPassword(password, of: "base")
+        }
+        return source
+    }
+
+    func run(_ request: RunRequest, from source: MachineConfiguration) async throws -> JobStatus {
+        let job = try await jobs.startJob(.run(request))
+        var clone: VirtualMachineID?
+        for _ in 0..<500 {
+            clone = launcher.launched.first { $0 != source.id }
+            if clone != nil { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard let id = clone else {
+            Issue.record("no clone started: \(try await jobs.job(job.id, waiting: .zero))")
+            throw TestFailure()
+        }
+        _ = try await supervisor.checkIn(id, worker: 21, control: control)
+        try await supervisor.report(.running, detail: nil, for: id)
+        let status = try await finished(job)
+        try await supervisor.report(.stopped, detail: nil, for: id)
+        for _ in 0..<100 where await store.configurations[id] != nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(await store.configurations[id] == nil, "the clone is deleted")
+        return status
+    }
+
+    // The guest signs in once the password is typed, as the login screen does.
+    func signsIn(with password: String) -> Task<Void, Never> {
+        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+        return Task {
+            for _ in 0..<500 where !control.performed.contains(.type(password)) {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            if control.performed.contains(.type(password)) {
+                control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
+            }
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func runsOnTheDesktopOfAThrowawayClone() async throws {
+        let source = try await source(.macOS)
+        host[file: "/Users/dat/input.txt"] = Data("in".utf8)
+        let signingIn = signsIn(with: "secret")
+        defer { signingIn.cancel() }
+        let request = RunRequest(
+            source: "base", process: GuestProcessRequest(["open", "-a", "TextEdit"], runsOnDesktop: true),
+            copiesIn: [FileCopy(host: "/Users/dat/input.txt", guest: "/tmp/input.txt")])
+
+        let status = try await run(request, from: source)
+
+        #expect(status.state == .succeeded, "\(String(describing: status.failure))")
+        #expect(control.performed.contains(.type("secret")))
+        #expect(control.guest.commands.last?.runsOnDesktop == true)
+        #expect(control.guest.owner(of: "/tmp/input.txt") == "dat")
+    }
+
+    // A clone that sets up its new devices shows no login screen at first, and its agent may go away as it restarts.
+    @Test(.timeLimit(.minutes(1)))
+    func waitsForTheLoginScreenOfAThrowawayClone() async throws {
+        let source = try await source(.windows)
+        control.guest.session = GuestSessionState(isGraphical: true)
+        let showing = Task {
+            try? await Task.sleep(for: .milliseconds(700))
+            #expect(!control.performed.contains(.type("secret")), "typed before the login screen showed")
+            control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+            for _ in 0..<500 where !control.performed.contains(.type("secret")) {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
+        }
+        defer { showing.cancel() }
+
+        let status = try await run(
+            RunRequest(source: "base", process: GuestProcessRequest(["winver.exe"], runsOnDesktop: true)),
+            from: source)
+
+        #expect(status.state == .succeeded, "\(String(describing: status.failure))")
+        #expect(control.performed.contains(.type("secret")))
+        #expect(control.guest.commands.last?.runsOnDesktop == true)
+    }
+
+    func typed(_ text: String) -> Int {
+        control.performed.filter { $0 == .type(text) }.count
+    }
+
+    // A login screen that has just shown loses keys. Windows then says the password is incorrect, which the next
+    // sign-in's Return only dismisses, and the third signs in.
+    @Test(.timeLimit(.minutes(1)))
+    func signsInAgainWhenTheLoginScreenLosesThePassword() async throws {
+        let source = try await source(.windows)
+        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+        let signingIn = Task {
+            for _ in 0..<1000 where typed("secret") < 3 {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            if typed("secret") == 3 {
+                control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
+            }
+        }
+        defer { signingIn.cancel() }
+
+        let status = try await run(
+            RunRequest(source: "base", process: GuestProcessRequest(["winver.exe"], runsOnDesktop: true)),
+            from: source)
+
+        #expect(status.state == .succeeded, "\(String(describing: status.failure))")
+        #expect(typed("secret") == 3)
+        #expect(control.guest.commands.last?.runsOnDesktop == true)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func failsADesktopRunThatCannotSignIn() async throws {
+        let source = try await source(.windows)
+        let signingIn = signsIn(with: "another password")
+        defer { signingIn.cancel() }
+
+        let status = try await run(
+            RunRequest(source: "base", process: GuestProcessRequest(["winver.exe"], runsOnDesktop: true)),
+            from: source)
+
+        #expect(status.state == .failed)
+        let failure = String(describing: status.failure)
+        #expect(failure.contains("could not be signed in") && failure.contains("password may be wrong"), "\(failure)")
+        #expect(typed("secret") == 3)
+        #expect(control.guest.commands.isEmpty)
+    }
+
+    // A source without a stored password fails the run naming the source, not the clone it points at.
+    @Test(.timeLimit(.minutes(1)))
+    func failsADesktopRunWithoutAPassword() async throws {
+        let source = try await source(.windows, password: nil)
+        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+
+        let status = try await run(
+            RunRequest(source: "base", process: GuestProcessRequest(["winver.exe"], runsOnDesktop: true)),
+            from: source)
+
+        #expect(status.state == .failed)
+        let failure = String(describing: status.failure)
+        #expect(failure.contains("base cannot run a program on the desktop"), "\(failure)")
+        #expect(failure.contains("`osmates vm password base`") && !failure.contains("-run-"), "\(failure)")
+        #expect(control.guest.commands.isEmpty)
+    }
+
+    // Windows takes no owner for a file; a run without the desktop types nothing.
+    @Test(.timeLimit(.minutes(1)), arguments: [GuestOperatingSystem.windows, .linux])
+    func copiesInAsTheAccountTheProgramRunsAs(system: GuestOperatingSystem) async throws {
+        let source = try await source(system)
+        host[file: "/Users/dat/input.txt"] = Data("in".utf8)
+        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+        let request = RunRequest(
+            source: "base", process: GuestProcessRequest(["id"], user: "dat"),
+            copiesIn: [FileCopy(host: "/Users/dat/input.txt", guest: "/tmp/input.txt")])
+
+        let status = try await run(request, from: source)
+
+        #expect(status.state == .succeeded, "\(String(describing: status.failure))")
+        #expect(control.guest.owner(of: "/tmp/input.txt") == (system == .windows ? nil : "dat"))
+        #expect(control.performed.isEmpty)
     }
 }

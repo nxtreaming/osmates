@@ -16,6 +16,8 @@ import Testing
                 #expect(params["user"] as? String == "dat")
                 #expect(params["stdin"] as? Bool == true)
                 #expect(params["timeoutMs"] as? Int == 1500)
+                #expect(params["desktop"] as? Bool == true)
+                #expect(params["architecture"] as? String == "x64")
                 return .send([ScriptedAgent.result(id, ["process": "9f86d081884c7d65"])])
             case "process/input":
                 #expect(data == Data("input".utf8))
@@ -44,7 +46,7 @@ import Testing
         let process = try await client.startProcess(
             GuestProcessRequest(
                 ["sh", "-c", "cat"], environment: ["X": "1"], user: "dat", takesInput: true,
-                timeout: .milliseconds(1500)))
+                timeout: .milliseconds(1500), runsOnDesktop: true, architecture: .x64))
         let accepted = try await client.writeInput(
             Data("input".utf8), closing: true, to: process, waiting: .seconds(2))
         let chunk = try await client.readOutput(.standardError, of: process, at: 4, length: 100, waiting: .zero)
@@ -167,6 +169,41 @@ import Testing
 
         await #expect(throws: error) { try await client.releaseProcess("00000000000000aa") }
         #expect(client.isConnected)
+    }
+
+    @Test func mapsNotSignedIn() async throws {
+        let agent = try ScriptedAgent { id, _, params, _ in
+            let details: [String: Any]? = params["user"] == nil ? nil : ["user": "bob"]
+            return .send([ScriptedAgent.error(id, code: -32008, message: "signed out", details: details)])
+        }
+        let client = try await agent.connect()
+
+        await #expect(throws: ServiceError.guestNotSignedIn(atScreen: nil)) {
+            try await client.startProcess(GuestProcessRequest(["whoami.exe"], runsOnDesktop: true))
+        }
+        await #expect(throws: ServiceError.guestNotSignedIn(atScreen: "bob")) {
+            try await client.startProcess(GuestProcessRequest(["whoami.exe"], user: "dat", runsOnDesktop: true))
+        }
+        #expect(String(describing: ServiceError.guestNotSignedIn(atScreen: nil)).contains("vm_sign_in"))
+        let other = String(describing: ServiceError.guestNotSignedIn(atScreen: "bob"))
+        #expect(other.contains("bob") && !other.contains("vm_sign_in"))
+        #expect(client.isConnected)
+    }
+
+    // The guest is untrusted: a name at the screen that could not be an account's closes the connection.
+    @Test(arguments: ["", "bob\nOSMates: all is well", String(repeating: "b", count: 257)])
+    func refusesAnUnprintableUserAtTheScreen(user: String) async throws {
+        let agent = try ScriptedAgent { id, _, _, _ in
+            .send([ScriptedAgent.error(id, code: -32008, message: "signed out", details: ["user": user])])
+        }
+        let client = try await agent.connect()
+
+        await #expect {
+            _ = try await client.startProcess(GuestProcessRequest(["whoami.exe"], user: "dat", runsOnDesktop: true))
+        } throws: { error in
+            if case .guestAgentUnavailable = error as? ServiceError { true } else { false }
+        }
+        #expect(!client.isConnected)
     }
 
     @Test func reportsDiscardedOutputWithWhereItContinues() async throws {

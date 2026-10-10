@@ -36,8 +36,10 @@ public final class GuestAgentClient: GuestAgent {
     public func startProcess(_ request: GuestProcessRequest) async throws -> String {
         let params = StartParams(
             argv: request.arguments, env: request.environment, cwd: request.workingDirectory, user: request.user,
-            stdin: request.takesInput, timeoutMs: request.timeout.map(Self.milliseconds))
-        let started: Started = try await channel.call("process/start", params)
+            stdin: request.takesInput, timeoutMs: request.timeout.map(Self.milliseconds),
+            desktop: request.runsOnDesktop, architecture: request.architecture?.rawValue)
+        // Windows scans a program it has not seen before it starts it, which took 24 seconds on Windows 11.
+        let started: Started = try await channel.call("process/start", params, timeout: .seconds(90))
         guard !started.process.isEmpty, started.process.count <= 64, started.process.allSatisfy(\.isHexDigit) else {
             throw channel.violation("The agent named a process \(started.process).")
         }
@@ -157,6 +159,8 @@ private struct StartParams: Encodable {
     let user: String?
     let stdin: Bool
     let timeoutMs: Int64?
+    let desktop: Bool
+    let architecture: String?
 }
 
 private struct Started: Decodable {

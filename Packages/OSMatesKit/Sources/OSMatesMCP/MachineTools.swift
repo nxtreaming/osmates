@@ -60,10 +60,13 @@ extension VirtualMachineToolbox {
                 let state =
                     session.showsLoginScreen
                     ? "the login screen shows"
-                    : session.isLocked == true
-                        ? "\(session.user ?? "someone")'s screen is locked"
-                        : "\(session.user ?? "someone") is signed in"
-                            + (session.isLocked == nil ? " (the guest cannot tell whether the screen is locked)" : "")
+                    : session.user == nil
+                        ? "nobody is signed in, and no login screen shows yet"
+                        : session.isLocked == true
+                            ? "\(session.user ?? "someone")'s screen is locked"
+                            : "\(session.user ?? "someone") is signed in"
+                                + (session.isLocked == nil
+                                    ? " (the guest cannot tell whether the screen is locked)" : "")
                 let prompts =
                     session.dialogs.isEmpty
                     ? "" : "; prompts: " + session.dialogs.map(\.rawValue).joined(separator: ", ")

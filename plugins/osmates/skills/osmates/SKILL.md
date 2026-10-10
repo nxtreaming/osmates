@@ -31,6 +31,7 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
 - A call waits up to `wait_seconds` (at most 30). After that it returns a job id: call `job_status` with
   `wait_seconds` 30 until it ends, read output with `job_output`, stop it with `job_cancel`.
 - `vm_exec` with `background` starts a server or a long build and returns at once.
+- `vm_exec` with `desktop` (and `background` for an app) runs in the signed-in user's session in Windows.
 - `vm_read_file` and `vm_write_file` for small files; `vm_push` and `vm_pull` for big files and folders.
 
 ## Use the screen

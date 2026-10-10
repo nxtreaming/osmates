@@ -9,6 +9,8 @@ public struct GuestCommand: Codable, Hashable, Sendable {
     public var standardInput: Data?
     public var timeout: Duration
     public var outputLimit: Int
+    public var runsOnDesktop: Bool
+    public var architecture: GuestArchitecture?
 
     public static let defaultTimeout = Duration.seconds(60)
     public static let maximumTimeout = Duration.seconds(60 * 60)
@@ -23,7 +25,9 @@ public struct GuestCommand: Codable, Hashable, Sendable {
         user: String? = nil,
         standardInput: Data? = nil,
         timeout: Duration = Self.defaultTimeout,
-        outputLimit: Int = Self.defaultOutputLimit
+        outputLimit: Int = Self.defaultOutputLimit,
+        runsOnDesktop: Bool = false,
+        architecture: GuestArchitecture? = nil
     ) {
         self.arguments = arguments
         self.environment = environment
@@ -32,12 +36,15 @@ public struct GuestCommand: Codable, Hashable, Sendable {
         self.standardInput = standardInput
         self.timeout = timeout
         self.outputLimit = outputLimit
+        self.runsOnDesktop = runsOnDesktop
+        self.architecture = architecture
     }
 
     public var process: GuestProcessRequest {
         GuestProcessRequest(
             arguments, environment: environment, workingDirectory: workingDirectory, user: user,
-            takesInput: standardInput != nil, timeout: timeout)
+            takesInput: standardInput != nil, timeout: timeout, runsOnDesktop: runsOnDesktop,
+            architecture: architecture)
     }
 
     public func validate() throws {
@@ -178,6 +185,7 @@ public struct GuestFileWrite: Codable, Hashable, Sendable {
 
 public enum GuestRequestError: Error, Equatable, Sendable {
     case noProgram
+    case emptyUser
     case nulCharacter(String)
     case invalidVariable(String)
     case invalidTimeout(Duration)
@@ -196,6 +204,8 @@ extension GuestRequestError: CustomStringConvertible {
         switch self {
         case .noProgram:
             "The command has no program to run."
+        case .emptyUser:
+            "The account to run as has no name."
         case .nulCharacter(let text):
             "\"\(text.replacingOccurrences(of: "\0", with: "\\0"))\" contains a NUL character."
         case .invalidVariable(let name):

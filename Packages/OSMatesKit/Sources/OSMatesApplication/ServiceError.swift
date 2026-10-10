@@ -29,9 +29,13 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case guestInputClosed
     // Output before `available` was read and given up already.
     case guestOutputDiscarded(available: UInt64)
-    // The guest has no graphical session, nobody is signed in, or its system lacks the feature.
+    // The guest has no graphical session, or its system lacks the feature.
     case guestFeatureUnavailable(String)
+    // Nobody is signed in at the guest's screen, or `atScreen` is and not the account the request named.
+    case guestNotSignedIn(atScreen: String?)
     case noSuchJob(String)
+    // The Keychain has no password for the machine's account.
+    case noPassword(machine: String)
 }
 
 extension ServiceError: CustomStringConvertible {
@@ -87,8 +91,14 @@ extension ServiceError: CustomStringConvertible {
             "That output was already read and discarded; it is available from offset \(available)."
         case .guestFeatureUnavailable(let reason):
             "The guest cannot do that: \(reason)"
+        case .guestNotSignedIn(nil):
+            "Nobody is signed in at the guest's screen. Sign in with `osmates vm sign-in <vm>` or vm_sign_in."
+        case .guestNotSignedIn(let user?):
+            "\(user) is signed in at the guest's screen, not the account the program names."
         case .noSuchJob(let job):
             "There is no job \(job); jobs are kept for an hour after they end, and until osmatesd restarts."
+        case .noPassword(let machine):
+            "OSMates has no password for \(machine); set it with `osmates vm password \(machine)`."
         }
     }
 }

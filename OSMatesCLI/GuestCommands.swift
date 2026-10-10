@@ -21,21 +21,7 @@ extension VirtualMachineCommand {
         @Argument(help: "The machine's identifier or name.")
         var machine: String
 
-        @Option(help: "The guest account to run as; root by default. Windows runs programs as LocalSystem.")
-        var user: String?
-
-        @Option(
-            name: .customLong("workdir"),
-            help: "The working directory; the account's home, or C:\\ in Windows, by default.")
-        var workingDirectory: String?
-
-        @Option(
-            name: .customLong("env"),
-            help: ArgumentHelp("Add a variable to the program's environment.", valueName: "name=value"))
-        var environment: [String] = []
-
-        @Option(help: "Seconds the program may run before it is killed; no limit by default.")
-        var timeout: Int?
+        @OptionGroup var program: ProgramOptions
 
         @Flag(
             name: [.customShort("i"), .customLong("stdin")], help: "Pass this command's standard input to the program.")
@@ -51,16 +37,7 @@ extension VirtualMachineCommand {
 
         func run() async throws {
             guard !arguments.isEmpty else { throw ValidationError("Name the program to run after --.") }
-            var variables: [String: String] = [:]
-            for entry in environment {
-                guard let separator = entry.firstIndex(of: "=") else {
-                    throw ValidationError("\"\(entry)\" is not name=value.")
-                }
-                variables[String(entry[..<separator])] = String(entry[entry.index(after: separator)...])
-            }
-            let request = GuestProcessRequest(
-                arguments, environment: variables, workingDirectory: workingDirectory, user: user,
-                takesInput: passesInput, timeout: timeout.map { .seconds($0) })
+            let request = try program.request(arguments, takesInput: passesInput)
             let service = makeService()
             let target = try await runningMachine(machine, in: service)
             if detach {
@@ -75,16 +52,18 @@ extension VirtualMachineCommand {
             }
             if output.json {
                 let command = GuestCommand(
-                    arguments, environment: variables, workingDirectory: workingDirectory, user: user,
+                    arguments, environment: request.environment, workingDirectory: request.workingDirectory,
+                    user: request.user,
                     standardInput: passesInput ? try FileHandle.standardInput.readToEnd() ?? Data() : nil,
-                    timeout: .seconds(timeout ?? Int(GuestCommand.maximumTimeout.components.seconds)),
-                    outputLimit: GuestCommand.maximumOutputLimit)
+                    timeout: request.timeout ?? GuestCommand.maximumTimeout,
+                    outputLimit: GuestCommand.maximumOutputLimit, runsOnDesktop: request.runsOnDesktop,
+                    architecture: request.architecture)
                 try output.printJSON(try await service.run(command, in: target.id))
                 return
             }
             let exit = try await stream(request, in: target.id, service: service)
             if exit.timedOut {
-                printError("osmates: the program was killed after \(timeout ?? 0) seconds.")
+                printError("osmates: the program was killed after \(program.timeout ?? 0) seconds.")
             }
             let code = processExitCode(exit)
             if code != 0 { throw ExitCode(code) }
