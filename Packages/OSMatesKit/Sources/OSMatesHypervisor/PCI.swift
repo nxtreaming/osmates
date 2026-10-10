@@ -302,13 +302,10 @@ final class PCIHost: MMIODevice, Resettable, @unchecked Sendable {
     let size = MemoryMap.pciConfigurationSize
     let functions: [Int: PCIFunction]
 
-    // Functions by device number on bus 0; device 0 is the host bridge.
-    init(devices: [PCIFunction]) {
-        var functions: [Int: PCIFunction] = [0: PCIFunction(vendor: 0x1B36, device: 0x0008, classCode: 0x06_0000)]
-        for (index, device) in devices.enumerated() {
-            functions[index + 1] = device
-        }
-        self.functions = functions
+    // Functions by device number on bus 0, from 1 on; device 0 is the host bridge.
+    init(devices: [Int: PCIFunction]) {
+        precondition(devices.keys.allSatisfy { (1..<32).contains($0) })
+        functions = devices.merging([0: PCIFunction(vendor: 0x1B36, device: 0x0008, classCode: 0x06_0000)]) { $1 }
     }
 
     func reset() {
@@ -359,6 +356,26 @@ final class PCIMemoryWindow: MMIODevice {
         }
         return nil
     }
+}
+
+// The device numbers of a machine's PCI functions. Each stays whether the devices before it are there or not, so
+// that a guest finds its devices where they were on the previous start, with or without a display or a network
+// (ADR-0042).
+struct PCISlots {
+    static let usb = 1
+    // Bus 0 has 32 device numbers: the host bridge, the USB controller, the disks, the display and the network.
+    static let diskLimit = 28
+    let diskCount: Int
+
+    // Nil for more disks than the bus has room for.
+    init?(diskCount: Int) {
+        guard diskCount <= Self.diskLimit else { return nil }
+        self.diskCount = diskCount
+    }
+
+    func disk(_ index: Int) -> Int { 2 + index }
+    var display: Int { 2 + diskCount }
+    var network: Int { 3 + diskCount }
 }
 
 // The legacy interrupt of the device in `slot`, swizzled onto four GIC lines as QEMU's virt machine does.

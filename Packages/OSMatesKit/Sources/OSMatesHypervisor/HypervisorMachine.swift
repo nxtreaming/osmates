@@ -35,12 +35,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     let input = USBInput()
     // After `start`, `network` changes only under `state`'s lock.
     private var network: Network?
-    private var adapter: USBNetworkAdapter?
+    private var networkDevice: VirtioNet?
     // The guest agent's channel (ADR-0028).
     private let serialPort: USBSerialPort
     private let guestAgent: HypervisorEngine.GuestAgentConnector?
 
-    // The link the machine's network adapter is on, and how to get another to the same network.
+    // The link the machine's network device is on, and how to get another to the same network.
     struct Network {
         var link: HypervisorEngine.NetworkLink
         var rebind: @Sendable (NetworkLease?) async throws -> HypervisorEngine.NetworkLink
@@ -111,45 +111,45 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         let tables = ACPITables(cpuCount: spec.cpuCount, interruptController: interruptController, hasTPM: tpm != nil)
         let firstSPI = interruptController.firstSPI
         self.firstSPI = firstSPI
-        // The USB controller is in slot 1, the disks follow it.
         let sendMessage: @Sendable (UInt64, UInt32) -> Void = { address, data in
             hv_gic_send_msi(address, data)
         }
-        // The keyboard, the tablet, the network adapter and the serial port keep their ports; discs take the ones
-        // after.
-        var devices: [any USBDevice] = [input.keyboard, input.tablet]
-        if let attachment = spec.network, let link = network?.link {
-            let adapter = USBNetworkAdapter(macAddress: attachment.macAddress, transmit: link.send)
-            link.receive { [weak adapter] frames in adapter?.receive(frames) }
-            self.adapter = adapter
-            devices.append(adapter)
+        func interruptLine(forSlot slot: Int) -> @Sendable (Bool) -> Void {
+            { level in hv_gic_set_spi(firstSPI + PCIInterrupts.line(forSlot: slot), level) }
         }
-        devices.append(serialPort)
-        devices += try opticalDrives(ports: XHCIController.portCount - devices.count)
+        // The keyboard, the tablet and the serial port keep their ports; discs take the ones after.
+        let devices: [any USBDevice] = [input.keyboard, input.tablet, serialPort]
         let usb = XHCIController(
-            memory: ram, devices: devices,
-            interruptLine: { level in hv_gic_set_spi(firstSPI + PCIInterrupts.line(forSlot: 1), level) },
-            sendMessage: sendMessage)
-        let disks = try spec.disks.filter { $0.media == .disk }.enumerated().map { index, disk in
-            let slot = index + 2
-            return try NVMeController(
+            memory: ram, devices: devices + (try opticalDrives(ports: XHCIController.portCount - devices.count)),
+            interruptLine: interruptLine(forSlot: PCISlots.usb), sendMessage: sendMessage)
+        let diskSpecs = spec.disks.filter { $0.media == .disk }
+        guard let slots = PCISlots(diskCount: diskSpecs.count) else {
+            throw HypervisorError.unsupported("more than \(PCISlots.diskLimit) disks")
+        }
+        var functions: [Int: PCIFunction] = [PCISlots.usb: usb]
+        for (index, disk) in diskSpecs.enumerated() {
+            functions[slots.disk(index)] = try NVMeController(
                 memory: ram, disk: disk.image, readOnly: disk.readOnly, serial: "OSMATES\(index + 1)",
                 namespaceUUID: identity.uuid(of: "disk/\(index)"),
-                interruptLine: { level in hv_gic_set_spi(firstSPI + PCIInterrupts.line(forSlot: slot), level) },
+                interruptLine: interruptLine(forSlot: slots.disk(index)),
                 sendMessage: sendMessage)
         }
-        // The GPU is the last PCI device, after the USB controller and the disks.
-        var gpu: VirtioGPU?
         if let display, let size = spec.display {
-            let slot = disks.count + 2
-            gpu = VirtioGPU(
+            let gpu = VirtioGPU(
                 memory: ram, width: size.width, height: size.height,
                 presented: { [weak display] in display?.gpuPresented() },
-                interruptLine: { level in hv_gic_set_spi(firstSPI + PCIInterrupts.line(forSlot: slot), level) },
-                sendMessage: sendMessage)
-            gpu.map(display.attach)
+                interruptLine: interruptLine(forSlot: slots.display), sendMessage: sendMessage)
+            display.attach(gpu)
+            functions[slots.display] = gpu
         }
-        let pci = PCIHost(devices: [usb] + disks + [gpu].compactMap(\.self))
+        if let attachment = spec.network, let link = network?.link {
+            let device = VirtioNet(
+                memory: ram, macAddress: attachment.macAddress, link: link,
+                interruptLine: interruptLine(forSlot: slots.network), sendMessage: sendMessage)
+            networkDevice = device
+            functions[slots.network] = device
+        }
+        let pci = PCIHost(devices: functions)
 
         deviceTree = MachineDescription(
             cpuCount: spec.cpuCount, memorySize: spec.memorySize, interruptController: interruptController,
@@ -314,6 +314,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     }
 
     private func finish() {
+        // The network device works off the vCPU threads, on guest memory that goes with the machine.
+        networkDevice?.stop()
         state.withLock { _ in network?.link }?.stop()
         hv_vm_destroy()
         state.withLock { $0.running = false }
@@ -337,12 +339,11 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         throw HypervisorError.unsupported("restoring saved memory")
     }
 
-    // A shared network ends with the daemon that owned it; the adapter moves to the one that replaced it.
+    // A shared network ends with the daemon that owned it; the device moves to the one that replaced it.
     public func reconnectNetwork(to sharedNetwork: NetworkLease?) async throws {
-        guard let adapter, let rebind = state.withLock({ _ in network?.rebind }) else { return }
+        guard let networkDevice, let rebind = state.withLock({ _ in network?.rebind }) else { return }
         let link = try await rebind(sharedNetwork)
-        adapter.attach(transmit: link.send)
-        link.receive { [weak adapter] frames in adapter?.receive(frames) }
+        networkDevice.replaceLink(link)
         let previous = state.withLock { _ in
             defer { network?.link = link }
             return network?.link

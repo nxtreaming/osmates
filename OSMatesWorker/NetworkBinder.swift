@@ -6,8 +6,7 @@ import OSMatesVmnet
 import OSMatesXPC
 import Virtualization
 
-/// Connects the vmnet and XPC adapters to the Virtualization adapter, which must not import either of them
-/// (ADR-0004): it turns a spec's network attachment into a device attachment.
+// Gives both engines their network from the vmnet and XPC adapters, which neither may import (ADR-0004).
 struct NetworkBinder {
     enum Failure: Error, CustomStringConvertible {
         case missingSharedNetwork(String)
@@ -38,8 +37,8 @@ struct NetworkBinder {
         }
     }
 
-    // For the Hypervisor.framework engine, whose adapter exchanges frames with an interface on the network. Its
-    // NAT network is a shared-mode vmnet network of the machine's own.
+    // For the Hypervisor.framework engine, whose virtio-net device exchanges frames with an interface on the network,
+    // one for the machine's whole run (ADR-0042). Its NAT network is a shared-mode vmnet network of the machine's own.
     func link(_ attachment: NetworkAttachment, lease: NetworkLease?) async throws -> HypervisorEngine.NetworkLink {
         let network: VmnetNetwork
         switch attachment {
@@ -54,7 +53,9 @@ struct NetworkBinder {
             network = try VmnetNetwork(serialization: object.object)
         }
         let interface = try VmnetInterface(network: network)
-        return HypervisorEngine.NetworkLink(send: interface.send, receive: interface.receive, stop: interface.stop)
+        return HypervisorEngine.NetworkLink(
+            maximumFrameSize: interface.maximumFrameSize, write: interface.write, read: interface.read(into:),
+            onReadable: interface.onReadable, stop: interface.stop)
     }
 
     @MainActor
