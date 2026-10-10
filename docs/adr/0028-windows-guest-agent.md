@@ -2,7 +2,8 @@
 
 - Status: accepted. Point 6 and the consequence that a machine keeps its agent are amended by
   [ADR-0040](0040-guest-agent-updates-itself.md), point 4 and the consequence that commands run as LocalSystem in
-  session 0 by [ADR-0041](0041-programs-on-the-users-desktop.md).
+  session 0 by [ADR-0041](0041-programs-on-the-users-desktop.md), point 1 by [ADR-0042](0042-virtio-net.md): the
+  serial port is always on root hub port 3.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.Windows` (opt-in), `USBSerialPortTests`, `GuestFileTests`, `FileMachineStoreTests`,
   `WindowsAnswerFileTests`, the agent's own tests; Windows 11 running commands, copying 50 MB each way and updating

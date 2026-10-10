@@ -88,14 +88,15 @@ and its first boot creates your account and logs in ([ADR-0017](docs/adr/0017-ma
 `vm create --image windows` installs Windows 11 Pro from the ISO image of Windows 11 for Arm that you download from
 Microsoft, with a local account of your name and that password, in about 20 minutes
 ([ADR-0024](docs/adr/0024-windows-machines.md)). Its first start logs the account in. The machine has Secure Boot,
-a TPM 2.0, a NAT network ([ADR-0026](docs/adr/0026-hypervisor-network.md)) and a power button, which `vm stop`
+a TPM 2.0, a NAT network ([ADR-0042](docs/adr/0042-virtio-net.md)) and a power button, which `vm stop`
 presses ([ADR-0027](docs/adr/0027-power-button.md)). Windows sees the machine's identifier, which `vm info` shows,
 as its SMBIOS UUID; a clone gets its own ([ADR-0039](docs/adr/0039-hypervisor-smbios.md)). Setup installs the guest
 agent as a service, which answers over a USB serial port and runs commands as LocalSystem
 ([ADR-0028](docs/adr/0028-windows-guest-agent.md)): `vm exec win -- cmd.exe /c ver`,
 `vm copy notes.txt win:C:\Users\Public\`. Its snapshots hold the disk, not the memory
-([ADR-0029](docs/adr/0029-hypervisor-snapshots.md)). Its display is a virtio GPU at 1920x1200, with the display
-driver of virtio-win, which the app carries ([ADR-0030](docs/adr/0030-virtio-gpu.md)).
+([ADR-0029](docs/adr/0029-hypervisor-snapshots.md)). Its display is a virtio GPU at 1920x1200, and its network a
+virtio-net device, with virtio-win's drivers, which the app carries ([ADR-0030](docs/adr/0030-virtio-gpu.md),
+[ADR-0042](docs/adr/0042-virtio-net.md)).
 
 `vm create` makes a Linux machine from a vendor cloud image (Debian 13, Ubuntu 26.04 or Fedora 44), configured by
 cloud-init: an account named after you, with sudo and the SSH keys you pass. The first machine from an image

@@ -1,6 +1,7 @@
 # ADR-0024: Windows machines install from the user's ISO image with an answer file
 
-- Status: accepted
+- Status: accepted. Points 2 and 3 are amended by [ADR-0042](0042-virtio-net.md): the network is a virtio-net
+  device with virtio-win's NetKVM, which the first logon installs.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.Windows` (opt-in), `MachineLibraryTests`, `VirtualMachineSupervisorTests`,
   `FileMachineStoreTests`, `WindowsAnswerFileTests`; spike S6
