@@ -12,7 +12,6 @@ final class FramebufferView: NSView {
     private var shownFrame: UInt64?
     private var shownFramebuffer: (width: Int, height: Int, isGPU: Bool)?
     private var occlusion: (any NSObjectProtocol)?
-    private var hasOpened = false
 
     init(
         display: MachineDisplay, sizing: DisplayWindowSizing,
@@ -41,9 +40,8 @@ final class FramebufferView: NSView {
             return
         }
         constrain(window)
-        if !hasOpened {
-            hasOpened = true
-            perform(sizing.opened(content: contentSize(of: window)))
+        if !sizing.isOpen {
+            perform(sizing.opened(content: contentSize(of: window), screen: screenSize(for: window)))
         }
         occlusion = NotificationCenter.default.addObserver(
             forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
@@ -66,7 +64,7 @@ final class FramebufferView: NSView {
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
-        guard hasOpened, let window,
+        guard let window,
             let deadline = sizing.contentChanged(to: contentSize(of: window), at: .now)
         else { return }
         settleTimer?.invalidate()

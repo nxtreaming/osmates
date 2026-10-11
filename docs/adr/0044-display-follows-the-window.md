@@ -111,10 +111,12 @@ and give a temporary profile.
 8. **Requests.** `DisplayWindowSizing` decides an engine window's sizes: its content size in points times the scale,
    inside the rule; resize increments of 8/scale by 1 point; a request when a live resize ends, and 250 ms after a
    change of bounds without one, as zoom and full screen make. It opens at the display's size in points, fitted to
-   80% of the screen, and asks once for the fitted size. `vm resize` and `vm_resize` take a size and a scale. The
-   worker's `DisplayResizing` changes one size at a time; a new request replaces one that waits, and one for what is
-   shown is dropped. A change that fails leaves the size and scale the machine had. Its steps, each logged with its
-   time: the driver's acknowledgement within 1 second, `display/set` within 10, the GPU showing the size within 5.
+   80% of the screen, and asks once for the fitted size. It opens when its view is installed, after its toolbar and
+   opening size, taking that size whatever its toolbar did to its content, and no change of its bounds before then
+   is a request. `vm resize` and `vm_resize` take a size and a scale. The worker's `DisplayResizing` changes one size
+   at a time; a new request replaces one that waits, and one for what is shown is dropped. A change that fails leaves
+   the size and scale the machine had. Its steps, each logged with its time: the driver's acknowledgement within 1
+   second, `display/set` within 10, the GPU showing the size within 5.
 9. **Window.** An engine window has no fixed aspect ratio and a minimum of the rule's smallest size in points. It
    follows a GPU mode no request of its own asked for when the mode passes the rule, keeping its top left corner;
    it letterboxes the last frame during a live resize and keeps its size while the ramfb shows.

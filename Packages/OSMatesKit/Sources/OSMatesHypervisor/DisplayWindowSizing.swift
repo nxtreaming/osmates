@@ -2,10 +2,10 @@ import Foundation
 import OSMatesDomain
 
 // How an engine machine's window and its display size follow each other (ADR-0044). The window shows the display's
-// pixels divided by the scale, in points. A person's resize asks for the window's size once it ends, and any other
-// change of the window's bounds, as zoom and full screen make, 250 ms after it. A size the guest shows that passes the
-// display rule sets the window, without a request. Nothing here touches a window: the view carries out what it
-// returns.
+// pixels divided by the scale, in points. Once the window has opened, a person's resize asks for the window's size once
+// it ends, and any other change of the window's bounds, as zoom and full screen make, 250 ms after it. A size the guest
+// shows that passes the display rule sets the window, without a request. Nothing here touches a window: the view
+// carries out what it returns.
 public struct DisplayWindowSizing: Sendable {
     public struct Size: Hashable, Sendable {
         public var width: Double
@@ -30,6 +30,7 @@ public struct DisplayWindowSizing: Sendable {
 
     private let system: GuestOperatingSystem?
     public private(set) var scale: Int
+    public private(set) var isOpen = false
     // What the display shows, or what the machine starts with until it shows something.
     private var shown: (width: Int, height: Int)
     // The window's requests the display has not shown yet, oldest first.
@@ -70,12 +71,14 @@ public struct DisplayWindowSizing: Sendable {
         return Size(width: (points.width * share).rounded(), height: (points.height * share).rounded())
     }
 
-    // The window opened with `content`: when fitting it to the screen changed the size, the display takes it.
-    public mutating func opened(content: Size) -> [Action] {
-        guard let display = request(for: content) else { return [] }
+    // The window's view is installed. It takes the display's size fitted to `screen` whatever content it was set up
+    // with, as a toolbar can change that, and the display takes the fitted size.
+    public mutating func opened(content: Size, screen: Size?) -> [Action] {
+        guard !isOpen else { return [] }
+        isOpen = true
+        let display = display(for: openingContentSize(screen: screen))
         let exact = points(of: display)
-        return [.request(width: display.width, height: display.height)]
-            + (exact == content ? [] : [own(.resizeWindow(exact))])
+        return request(display) + (Self.matches(exact, content) ? [] : [own(.resizeWindow(exact))])
     }
 
     public mutating func liveResizeStarted() {
@@ -86,12 +89,13 @@ public struct DisplayWindowSizing: Sendable {
     public mutating func liveResizeEnded(content: Size) -> [Action] {
         isLiveResizing = false
         ownChange = nil
-        return request(for: content).map { [.request(width: $0.width, height: $0.height)] } ?? []
+        guard isOpen else { return [] }
+        return request(display(for: content))
     }
 
     // The window's content size changed; returns when to call `settle`, for a change no live resize made.
     public mutating func contentChanged(to content: Size, at now: ContinuousClock.Instant) -> ContinuousClock.Instant? {
-        guard !isLiveResizing else { return nil }
+        guard isOpen, !isLiveResizing else { return nil }
         if let expected = ownChange {
             ownChange = nil
             if Self.matches(expected, content) { return nil }
@@ -104,7 +108,7 @@ public struct DisplayWindowSizing: Sendable {
     public mutating func settle(at now: ContinuousClock.Instant) -> [Action] {
         guard let settling, now >= settling.deadline, !isLiveResizing else { return [] }
         self.settling = nil
-        return request(for: settling.content).map { [.request(width: $0.width, height: $0.height)] } ?? []
+        return request(display(for: settling.content))
     }
 
     // The display shows this framebuffer. A GPU size of the rule that no request of the window's asked for, as one
@@ -140,16 +144,18 @@ public struct DisplayWindowSizing: Sendable {
         return [own(.resizeWindow(target))]
     }
 
-    // The display of the rule for a window of `content` points, unless that is what it shows or asked for already.
-    private mutating func request(for content: Size) -> DisplaySpec? {
-        let display = DisplaySpec.fitted(
+    private func display(for content: Size) -> DisplaySpec {
+        DisplaySpec.fitted(
             width: Int((content.width * Double(scale)).rounded()),
             height: Int((content.height * Double(scale)).rounded()),
             scale: scale, engine: .hypervisor, system: system)
+    }
+
+    private mutating func request(_ display: DisplaySpec) -> [Action] {
         let size = (width: display.width, height: display.height)
-        guard (requests.last ?? shown) != size else { return nil }
+        guard (requests.last ?? shown) != size else { return [] }
         requests.append(size)
-        return display
+        return [.request(width: display.width, height: display.height)]
     }
 
     private func points(of display: DisplaySpec) -> Size {
