@@ -106,6 +106,32 @@ public actor JobQueue {
             return .transfer(
                 try await FileTransfers(service: service, host: host)
                     .perform(transfer, in: running(transfer.machine), progress: progress))
+        case .clipboard(let transfer):
+            return .clipboard(try await copyClipboardFiles(transfer, progress: progress))
+        }
+    }
+
+    // As the worker copies them on a paste, without its window: through osmatesd and the agent's archive as the user.
+    private func copyClipboardFiles(_ transfer: ClipboardFileTransfer, progress: @escaping FileTransfers.Progress)
+        async throws -> ClipboardFileCopy
+    {
+        let clipboard = ServiceGuestClipboard(service: service, machine: try await running(transfer.machine))
+        let files = ClipboardFiles(clipboard: clipboard, host: host)
+        let report: ClipboardFiles.Progress = { fraction in
+            await progress(JobProgress(fraction: fraction, message: "Copying the files"))
+        }
+        switch transfer.direction {
+        case .toGuest:
+            return try await files.put(transfer.paths, origin: .host, concealed: false, progress: report).copy
+        case .toMac:
+            guard let folder = transfer.paths.first, transfer.paths.count == 1 else {
+                throw ServiceError.invalidGuestRequest("Name the one folder on this Mac the files go in.")
+            }
+            let state = try await clipboard.state()
+            if let reason = state.withholding {
+                throw ServiceError.clipboardWithheld(reason)
+            }
+            return try await files.copyToMac(state, into: folder, progress: report)
         }
     }
 

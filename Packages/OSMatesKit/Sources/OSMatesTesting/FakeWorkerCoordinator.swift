@@ -33,6 +33,7 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
         var events: [VirtualMachineEvent.Kind] = []
         var failingRejoins = 0
         var replacementNetwork: NetworkLease?
+        var requestedChanges: [MachineSettingChange] = []
     }
 
     private let assignment: MachineAssignment
@@ -114,5 +115,13 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
 
     public func record(_ event: VirtualMachineEvent.Kind, for id: VirtualMachineID) async throws {
         state.withLock { $0.events.append(event) }
+    }
+
+    public var requestedChanges: [MachineSettingChange] {
+        state.withLock { $0.requestedChanges }
+    }
+
+    public func requestChange(_ change: MachineSettingChange, for id: VirtualMachineID) async throws {
+        state.withLock { $0.requestedChanges.append(change) }
     }
 }

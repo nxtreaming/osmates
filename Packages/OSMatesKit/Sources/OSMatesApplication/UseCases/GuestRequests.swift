@@ -82,6 +82,32 @@ extension VirtualMachineService {
         return state
     }
 
+    public func clipboardState(in id: VirtualMachineID) async throws -> GuestClipboardState {
+        guard case .clipboardState(let state) = try await guest(.clipboardState, in: id) else { throw unexpected() }
+        return state
+    }
+
+    public func readClipboard(
+        _ part: ClipboardPart, sequence: UInt64, offset: UInt64, length: Int, in id: VirtualMachineID
+    ) async throws -> ClipboardChunk {
+        let request = GuestRequest.readClipboard(part: part, sequence: sequence, offset: offset, length: length)
+        guard case .clipboardChunk(let chunk) = try await guest(request, in: id) else { throw unexpected() }
+        return chunk
+    }
+
+    public func stageClipboard(stage: UInt64, offset: UInt64, total: UInt64, data: Data, in id: VirtualMachineID)
+        async throws
+    {
+        _ = try await guest(.stageClipboard(stage: stage, offset: offset, total: total, data: data), in: id)
+    }
+
+    public func setClipboard(_ set: ClipboardSet, in id: VirtualMachineID) async throws -> UInt64 {
+        guard case .clipboardSequence(let sequence) = try await guest(.setClipboard(set), in: id) else {
+            throw unexpected()
+        }
+        return sequence
+    }
+
     private func unexpected() -> ServiceError {
         ServiceError.controlFailed("The guest agent sent a reply that does not fit the request.")
     }

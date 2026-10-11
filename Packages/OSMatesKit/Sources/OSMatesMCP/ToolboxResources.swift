@@ -156,6 +156,12 @@ extension VirtualMachineToolbox {
         layouts and any characters.
         - `vm_sign_in` types the account's password at a login or lock screen; you never see the password.
 
+        ## The guest's clipboard
+        - `vm_read_clipboard` reads the clipboard of the user at a Windows guest's screen: text, an image or the \
+        paths of files. `vm_write_clipboard` puts text or a PNG there for a program in the guest to paste.
+        - Neither touches the Mac's pasteboard. Whether a machine's clipboard is shared with the Mac is the person's \
+        setting, and what the person pasted from the Mac is withheld from you.
+
         ## Events
         - `vm_events` lists what happened: machines starting and stopping, the guest agent coming and going, its \
         updates to the app's build and why one failed, the login screen, locked screens, system prompts and the \

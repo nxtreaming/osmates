@@ -20,6 +20,8 @@ public protocol WorkerCoordinator: Sendable {
     func report(_ state: VirtualMachineState, detail: String?, for id: VirtualMachineID) async throws
     // What the worker saw of the guest: its agent coming and going, the login screen, prompts.
     func record(_ event: VirtualMachineEvent.Kind, for id: VirtualMachineID) async throws
+    // A change the person made in the machine's window, which the supervisor applies and records as any other.
+    func requestChange(_ change: MachineSettingChange, for id: VirtualMachineID) async throws
 }
 
 public struct MachineAssignment: Codable, Hashable, Sendable {

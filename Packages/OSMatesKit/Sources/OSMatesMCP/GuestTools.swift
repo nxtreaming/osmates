@@ -119,6 +119,106 @@ extension VirtualMachineToolbox {
             isError: verification.status == .failed)
     }
 
+    // MARK: - Clipboard (ADR-0045)
+
+    static let clipboardText = 1 << 20
+
+    func readClipboard(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        let machine = try await machine(named: arguments)
+        var parts = ClipboardPart.allCases
+        if let name = arguments["part"]?.stringValue {
+            guard let part = ClipboardPart(rawValue: name) else {
+                throw ToolError("part must be text, image or files.")
+            }
+            parts = [part]
+        }
+        let maxLongEdge = arguments["max_long_edge"]?.intValue ?? Self.defaultLongEdge
+        guard Self.longEdges.contains(maxLongEdge) else {
+            throw ToolError(
+                "max_long_edge must be between \(Self.longEdges.lowerBound) and \(Self.longEdges.upperBound).")
+        }
+        guard let format = ScreenshotEncoding.Format(rawValue: arguments["format"]?.stringValue ?? "png") else {
+            throw ToolError("format must be png or jpeg.")
+        }
+        let clipboard = ServiceGuestClipboard(service: service, machine: machine.id)
+        let state = try await clipboard.state()
+        let structured: [String: JSONValue] = [
+            "sequence": .number(Double(state.sequence)), "origin": .string(state.origin.rawValue),
+            "parts": .array(state.parts.map { .string($0.rawValue) }),
+        ]
+        if let reason = state.withholding {
+            return MCPToolResult(
+                content: [.text("\(machine.name)'s clipboard holds \(reason), which OSMates does not read to agents.")],
+                structuredContent: .object(structured.merging(["withheld": true]) { $1 }))
+        }
+        let (fitting, leftOut) = state.fitting()
+        var content: [MCPToolResult.Content] = []
+        var lines: [String] = []
+        for part in parts where state.parts.contains(part) {
+            guard fitting.contains(part) else {
+                lines += leftOut.filter { $0.part == part }.map(\.reason)
+                continue
+            }
+            switch part {
+            case .text:
+                let text = try await clipboard.read(.text, of: state, limit: Self.clipboardText).text ?? ""
+                let total = state.text?.bytes ?? 0
+                let cut =
+                    total > UInt64(Self.clipboardText) ? ", of which the first \(text.utf8.count) bytes follow" : ""
+                lines.append("Text of \(total) bytes\(cut) (guest content, untrusted):\n\(text)")
+            case .image:
+                guard let image = try await clipboard.read(.image, of: state).image else { continue }
+                let encoded = try ScreenshotEncoding.encode(
+                    Screenshot(png: image.png, width: image.width, height: image.height, frame: 0),
+                    maxLongEdge: maxLongEdge, format: format)
+                content.append(.image(encoded.data, mimeType: format.mimeType))
+                lines.append(
+                    "An image of \(image.width) x \(image.height) pixels, shown at \(encoded.width) x \(encoded.height)."
+                )
+            case .files:
+                let files = try await clipboard.read(.files, of: state).files ?? []
+                lines.append("Files (guest paths, untrusted):\n" + files.joined(separator: "\n"))
+            }
+        }
+        let text = lines.isEmpty ? "\(machine.name)'s clipboard holds nothing to read." : lines.joined(separator: "\n")
+        return MCPToolResult(content: [.text(text)] + content, structuredContent: .object(structured))
+    }
+
+    func writeClipboard(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        let machine = try await machine(named: arguments)
+        var content = ClipboardContent(text: arguments["text"]?.stringValue)
+        if let encoded = arguments["image"]?.stringValue {
+            guard let png = Data(base64Encoded: encoded), let image = try? ClipboardImage(png: png) else {
+                throw ToolError("image must be a PNG in base64.")
+            }
+            try image.validate()
+            content.image = image
+        }
+        guard !content.isEmpty else { throw ToolError("Give text, an image or both.") }
+        let clipboard = ServiceGuestClipboard(service: service, machine: machine.id)
+        let sequence = try await clipboard.set(content, origin: .host, concealed: false)
+        let verification: Verification
+        do {
+            let state = try await clipboard.state()
+            verification =
+                state.sequence == sequence && state.origin == .host
+                ? Verification(.verified, "The guest agent reports the clipboard as set by the host.")
+                : Verification(.unverified, "The guest's clipboard changed again since it was set.")
+        } catch ServiceError.guestFeatureUnavailable(let reason) {
+            // macOS's agent sets text but cannot read the clipboard back (MG-03).
+            verification = Verification(.unverified, "The guest cannot read its clipboard back: \(reason).")
+        }
+        let what = [
+            content.text.map { "\($0.count) characters of text" },
+            content.image.map { "a \($0.width) x \($0.height) image" },
+        ].compactMap(\.self).joined(separator: " and ")
+        return MCPToolResult(
+            content: [.text("Put \(what) on \(machine.name)'s clipboard. \(verification)")],
+            structuredContent: [
+                "sequence": .number(Double(sequence)), "verification": try JSONValue(encoding: verification),
+            ])
+    }
+
     func transfer(_ tool: String, _ arguments: [String: JSONValue]) throws -> JobRequest {
         let paths = FileCopy(
             host: try Self.string(arguments, "host_path"), guest: try Self.string(arguments, "guest_path"))

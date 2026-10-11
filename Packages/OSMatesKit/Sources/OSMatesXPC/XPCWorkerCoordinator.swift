@@ -50,6 +50,12 @@ public final class XPCWorkerCoordinator: WorkerCoordinator {
         }
     }
 
+    public func requestChange(_ change: MachineSettingChange, for id: VirtualMachineID) async throws {
+        guard case .done = try await connection.send(.requestChange(change, machine: id)).reply else {
+            throw XPCTransportError.unexpectedReply("requestChange")
+        }
+    }
+
     private static func serving(_ control: any MachineControl) -> DaemonConnection.RequestHandler {
         { request in
             do {
@@ -74,6 +80,11 @@ public final class XPCWorkerCoordinator: WorkerCoordinator {
                     return .agentStatus(await control.agentStatus())
                 case .workerLog:
                     return .log(try await control.workerLog())
+                case .apply(let change):
+                    try await control.apply(change)
+                    return .done
+                case .clipboardStatus:
+                    return .clipboardStatus(try await control.clipboardStatus())
                 }
             } catch let error as ServiceError {
                 return .failure(error)

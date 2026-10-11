@@ -313,6 +313,34 @@ extension VirtualMachineToolbox {
                 ], required: ["vm", "path", "content"]),
             annotations: annotations(readOnly: false, destructive: true)),
         MCPTool(
+            name: "vm_read_clipboard", title: "Read a virtual machine's clipboard",
+            description: """
+                Reads the clipboard of the user signed in at a running Windows machine's screen: text, the first MiB \
+                of it with its full length; an image, scaled as screen_capture scales one; or the paths of files. \
+                It never reads the Mac's pasteboard, and withholds what was pasted from the Mac and what a program \
+                marked as concealed.
+                """,
+            inputSchema: object(
+                [
+                    "vm": vm,
+                    "part": string("Which part to read; default all it holds.", ClipboardPart.allCases.map(\.rawValue)),
+                    "max_long_edge": maxLongEdge, "format": string("Default png.", ["png", "jpeg"]),
+                ], required: ["vm"]),
+            annotations: annotations(readOnly: true)),
+        MCPTool(
+            name: "vm_write_clipboard", title: "Write a virtual machine's clipboard",
+            description: """
+                Puts text, a PNG image or both on the clipboard of the user signed in at a running Windows machine's \
+                screen, for a program there to paste. It never touches the Mac's pasteboard; whether the guest's \
+                clipboard is shared with the Mac is the person's setting.
+                """,
+            inputSchema: object(
+                [
+                    "vm": vm, "text": string("Text to put on the clipboard."),
+                    "image": string("A PNG image, in base64."),
+                ], required: ["vm"]),
+            annotations: annotations(readOnly: false, destructive: true)),
+        MCPTool(
             name: "vm_push", title: "Copy from the Mac into a virtual machine",
             description: """
                 Copies a file or a folder from this Mac into a running machine, as a job with progress, and verifies \

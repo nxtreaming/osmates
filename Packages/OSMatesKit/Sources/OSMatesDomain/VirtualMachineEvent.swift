@@ -68,16 +68,19 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     public var display: DisplayState?
     public var agent: GuestAgentStatus?
     public var snapshots: [SnapshotRecord]
+    // The worker's while the machine runs; the stored setting while it is stopped.
+    public var clipboard: ClipboardStatus?
 
     public init(
         status: VirtualMachineStatus, configuration: MachineConfiguration? = nil, display: DisplayState? = nil,
-        agent: GuestAgentStatus? = nil, snapshots: [SnapshotRecord] = []
+        agent: GuestAgentStatus? = nil, snapshots: [SnapshotRecord] = [], clipboard: ClipboardStatus? = nil
     ) {
         self.status = status
         self.configuration = configuration
         self.display = display
         self.agent = agent
         self.snapshots = snapshots
+        self.clipboard = clipboard
     }
 }
 

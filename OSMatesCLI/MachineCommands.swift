@@ -56,6 +56,9 @@ extension VirtualMachineCommand {
         @Flag(help: "macOS: turn on Remote Login (SSH) for the account.")
         var remoteLogin = false
 
+        @Option(help: "How the clipboard meets the Mac's: off, to-guest, to-mac or both; both for Windows by default.")
+        var clipboard: SharingArgument?
+
         @OptionGroup var output: OutputOptions
 
         func validate() throws {
@@ -80,7 +83,7 @@ extension VirtualMachineCommand {
                 display: display.map { DisplaySpec(width: $0.spec.width, height: $0.spec.height, scale: scale ?? 1) },
                 user: user, authorizedKeys: keys,
                 restoreImageFile: ipsw.map(file), installationMedia: iso.map(file),
-                password: password, enablesRemoteLogin: remoteLogin)
+                password: password, enablesRemoteLogin: remoteLogin, clipboard: clipboard?.sharing)
             let service = makeService()
             let job = try await service.startJob(.createMachine(request))
             guard case .machine(let machine) = try result(of: try await follow(job, in: service, quiet: output.json))
@@ -119,12 +122,16 @@ extension VirtualMachineCommand {
         @Option(name: .customLong("owner-pid"), help: "Stop the clone once this process exits.")
         var owner: Int32?
 
+        @Option(help: "How the clipboard meets the Mac's: off, to-guest, to-mac or both; the source's by default.")
+        var clipboard: SharingArgument?
+
         @OptionGroup var output: OutputOptions
 
         func run() async throws {
             let clone = try await makeService().cloneMachine(
                 CloneRequest(
-                    source: source, snapshot: snapshot, name: name, isEphemeral: ephemeral, ownerProcess: owner))
+                    source: source, snapshot: snapshot, name: name, isEphemeral: ephemeral, ownerProcess: owner,
+                    clipboard: clipboard?.sharing))
             if output.json {
                 try output.printJSON(clone)
                 return

@@ -230,7 +230,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return statuses.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    public func info(of name: String) async throws -> MachineInfo {
+    // A machine of the library, or one from a spec file while it runs, by name or id.
+    private func lookUp(_ name: String) async throws -> (configuration: MachineConfiguration?, record: Record?) {
         reapExitedWorkers()
         let configuration = try await library.machines().first {
             $0.name == name || $0.id.description.caseInsensitiveCompare(name) == .orderedSame
@@ -241,6 +242,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 !$0.status.state.isFinal
                     && ($0.status.name == name || $0.status.id.description.caseInsensitiveCompare(name) == .orderedSame)
             }
+        return (configuration, record)
+    }
+
+    public func info(of name: String) async throws -> MachineInfo {
+        let (configuration, record) = try await lookUp(name)
         let stopped = configuration.map {
             VirtualMachineStatus(id: $0.id, name: $0.name, state: .stopped, display: $0.display)
         }
@@ -254,8 +260,48 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 info.display = try? await control.displayState()
             }
             info.agent = await control.agentStatus()
+            do {
+                info.clipboard = try await control.clipboardStatus()
+            } catch {
+                info.clipboard = Self.clipboard(record.spec.clipboard ?? .off, unavailable: String(describing: error))
+            }
+        } else if let configuration {
+            info.clipboard = Self.clipboard(configuration.clipboard, unavailable: "The machine is not running.")
         }
         return info
+    }
+
+    private static func clipboard(_ sharing: ClipboardSharing, unavailable reason: String) -> ClipboardStatus {
+        ClipboardStatus(sharing: sharing, channel: sharing == .off ? .off : .unavailable(reason))
+    }
+
+    // MARK: - Settings that change while a machine runs (ADR-0045)
+
+    // The worker applies the change first, so a change it refuses is not recorded either.
+    public func change(_ change: MachineSettingChange, of name: String) async throws -> MachineInfo {
+        let (configuration, record) = try await lookUp(name)
+        guard configuration != nil || record?.status.state.isFinal == false else {
+            throw ServiceError.noSuchMachine(name)
+        }
+        do {
+            try change.validate(for: configuration?.operatingSystem ?? record?.spec.guestSystem)
+        } catch let error as ClipboardError {
+            throw ServiceError.clipboardNotOnThisGuest(error.description)
+        }
+        if let record, !record.status.state.isFinal {
+            guard record.status.state == .running, let control = record.control else {
+                throw ServiceError.workerNotReady(record.status.id)
+            }
+            try await control.apply(change)
+            if var spec = records[record.status.id]?.spec {
+                change.apply(to: &spec)
+                records[record.status.id]?.spec = spec
+            }
+        }
+        if let configuration {
+            try await library.record(change, for: configuration)
+        }
+        return try await info(of: name)
     }
 
     public func screenshot(of id: VirtualMachineID) async throws -> Screenshot {
@@ -527,7 +573,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             let snapshot = try await library.snapshot(named: name, of: source)
             clone = try await library.clone(
                 source, files: library.snapshotFiles(snapshot, of: source), snapshot: snapshot.name, as: request.name,
-                isEphemeral: request.isEphemeral, owner: owner)
+                isEphemeral: request.isEphemeral, owner: owner, clipboard: request.clipboard)
         } else if isActive(source.id) {
             // A running machine's disks are cloned as for a snapshot: once its agent, if it answers, has written the
             // guest's cached data to them, and while its vCPUs are paused.
@@ -540,7 +586,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 _ = try await control.snapshot(into: files.url, includingMemory: false)
                 clone = try await library.clone(
                     source, files: files, snapshot: nil, as: request.name, isEphemeral: request.isEphemeral,
-                    owner: owner)
+                    owner: owner, clipboard: request.clipboard)
             } catch {
                 await library.discardStagedClone(of: source, staged)
                 throw error
@@ -548,7 +594,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             await library.discardStagedClone(of: source, staged)
         } else {
             clone = try await library.clone(
-                source, files: nil, snapshot: nil, as: request.name, isEphemeral: request.isEphemeral, owner: owner)
+                source, files: nil, snapshot: nil, as: request.name, isEphemeral: request.isEphemeral, owner: owner,
+                clipboard: request.clipboard)
         }
         if let owner {
             watch(owner, of: clone.id)
@@ -785,5 +832,9 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         if case .displayChanged(let width, let height) = event {
             await displayShows(width: width, height: height, on: id)
         }
+    }
+
+    public func requestChange(_ change: MachineSettingChange, for id: VirtualMachineID) async throws {
+        _ = try await self.change(change, of: id.description)
     }
 }

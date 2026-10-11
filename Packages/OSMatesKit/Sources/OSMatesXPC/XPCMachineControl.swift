@@ -52,6 +52,14 @@ struct XPCMachineControl: MachineControl {
         try await send(.workerLog) { if case .log(let text) = $0 { text } else { nil } }
     }
 
+    func apply(_ change: MachineSettingChange) async throws {
+        try await send(.apply(change)) { if case .done = $0 { () } else { nil } }
+    }
+
+    func clipboardStatus() async throws -> ClipboardStatus {
+        try await send(.clipboardStatus) { if case .clipboardStatus(let status) = $0 { status } else { nil } }
+    }
+
     private func send<Value>(_ request: WorkerRequest, _ extract: (WorkerReply) -> Value?) async throws -> Value {
         let reply: WorkerReply
         do {

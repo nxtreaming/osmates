@@ -45,6 +45,12 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService {
         try await send(.info(machine: machine), "info") { if case .info(let info) = $0 { info } else { nil } }
     }
 
+    public func change(_ change: MachineSettingChange, of machine: String) async throws -> MachineInfo {
+        try await send(.changeSetting(change, machine: machine), "changeSetting") {
+            if case .info(let info) = $0 { info } else { nil }
+        }
+    }
+
     public func screenshot(of id: VirtualMachineID) async throws -> Screenshot {
         try await send(.screenshot(id), "screenshot") { if case .screenshot(let image) = $0 { image } else { nil } }
     }

@@ -206,6 +206,31 @@ import Testing
         }
     }
 
+    @Test(.timeLimit(.minutes(1))) func createsWindowsMachinesSharingByDefault() async throws {
+        #expect(try await library.stageWindows(windowsRequest()).0.clipboard == .both)
+        var off = windowsRequest(name: "quiet")
+        off.clipboard = .off
+        #expect(try await library.stageWindows(off).0.clipboard == .off)
+        #expect(try await library.create(request()).clipboard == .off)
+        var linux = request("shared")
+        linux.clipboard = .both
+        await #expect(throws: ServiceError.self) { try await library.create(linux) }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func clonesKeepOrOverrideSharing() async throws {
+        let (source, _) = try await library.stageWindows(windowsRequest())
+        try await library.commitStaged(source)
+
+        let kept = try await library.clone(
+            source, files: nil, snapshot: nil, as: "kept", isEphemeral: false, owner: nil)
+        let changed = try await library.clone(
+            source, files: nil, snapshot: nil, as: "changed", isEphemeral: false, owner: nil, clipboard: .toGuest)
+
+        #expect(kept.clipboard == .both && changed.clipboard == .toGuest)
+        try await library.record(.clipboard(.toMac), for: kept)
+        #expect(try await library.machine(named: "kept").clipboard == .toMac)
+    }
+
     @Test func refusesAWindowsMachineThatCannotInstall() async throws {
         for request in [
             windowsRequest(media: nil), windowsRequest(password: nil), windowsRequest(password: ""),

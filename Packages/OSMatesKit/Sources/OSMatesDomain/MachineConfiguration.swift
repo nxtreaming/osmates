@@ -19,6 +19,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var isEphemeral: Bool
     public var owner: MachineOwner?
     public var origin: MachineOrigin?
+    public var clipboard: ClipboardSharing
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -34,7 +35,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         createdAt: Date = .now,
         isEphemeral: Bool = false,
         owner: MachineOwner? = nil,
-        origin: MachineOrigin? = nil
+        origin: MachineOrigin? = nil,
+        clipboard: ClipboardSharing = .off
     ) {
         version = Self.currentVersion
         self.id = id
@@ -52,9 +54,16 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.isEphemeral = isEphemeral
         self.owner = owner
         self.origin = origin
+        self.clipboard = clipboard
     }
 
     public func spec(in bundle: MachineBundle) -> VirtualMachineSpec {
+        var spec = bootSpec(in: bundle)
+        spec.clipboard = clipboard
+        return spec
+    }
+
+    private func bootSpec(in bundle: MachineBundle) -> VirtualMachineSpec {
         switch operatingSystem {
         case .linux:
             VirtualMachineSpec(

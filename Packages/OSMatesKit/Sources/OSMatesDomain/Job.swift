@@ -42,6 +42,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
     case execute(machine: String, process: GuestProcessRequest, input: Data?)
     case run(RunRequest)
     case transfer(FileTransfer)
+    case clipboard(ClipboardFileTransfer)
 
     public var kind: JobKind {
         switch self {
@@ -53,6 +54,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .execute: .execute
         case .run: .run
         case .transfer: .transfer
+        case .clipboard: .clipboard
         }
     }
 
@@ -74,6 +76,12 @@ public enum JobRequest: Codable, Hashable, Sendable {
             transfer.direction == .push
                 ? "Copy \(transfer.paths.host) to \(transfer.machine):\(transfer.paths.guest)"
                 : "Copy \(transfer.machine):\(transfer.paths.guest) to \(transfer.paths.host)"
+        case .clipboard(let transfer):
+            switch (transfer.direction, transfer.paths.count) {
+            case (.toGuest, 1): "Put \(transfer.paths[0]) on \(transfer.machine)'s clipboard"
+            case (.toGuest, let count): "Put \(count) items on \(transfer.machine)'s clipboard"
+            case (.toMac, _): "Copy the files on \(transfer.machine)'s clipboard to \(transfer.paths.first ?? "")"
+            }
         }
     }
 
@@ -85,6 +93,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
             name
         case .run(let request): request.source
         case .transfer(let transfer): transfer.machine
+        case .clipboard(let transfer): transfer.machine
         }
     }
 }
@@ -104,6 +113,7 @@ public enum JobKind: String, Codable, Hashable, Sendable {
     case execute = "exec"
     case run
     case transfer
+    case clipboard
 }
 
 public enum MachineReadiness: String, Codable, Hashable, Sendable, CaseIterable {
@@ -138,6 +148,7 @@ public enum JobResult: Codable, Hashable, Sendable {
     case process(GuestProcessState)
     case run(RunResult)
     case transfer(TransferResult)
+    case clipboard(ClipboardFileCopy)
 }
 
 // What clients see of a job. It never holds the request itself, which can carry a password.
@@ -244,6 +255,30 @@ public struct FileTransfer: Codable, Hashable, Sendable {
         self.direction = direction
         self.paths = paths
         self.owner = owner
+    }
+}
+
+public struct ClipboardFileTransfer: Codable, Hashable, Sendable {
+    public var machine: String
+    public var direction: ClipboardDirection
+    // To the guest: the Mac's files and folders. To the Mac: the folder they go in.
+    public var paths: [String]
+
+    public init(machine: String, direction: ClipboardDirection, paths: [String]) {
+        self.machine = machine
+        self.direction = direction
+        self.paths = paths
+    }
+}
+
+// Where files copied across the clipboard are, on the side they went to.
+public struct ClipboardFileCopy: Codable, Hashable, Sendable {
+    public var paths: [String]
+    public var bytes: UInt64
+
+    public init(paths: [String], bytes: UInt64) {
+        self.paths = paths
+        self.bytes = bytes
     }
 }
 

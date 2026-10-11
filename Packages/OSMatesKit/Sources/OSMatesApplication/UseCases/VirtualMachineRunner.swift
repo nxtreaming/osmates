@@ -40,16 +40,19 @@ public actor VirtualMachineRunner {
         }
     }
 
-    private let id: VirtualMachineID
+    let id: VirtualMachineID
     private let worker: Int32
-    private let coordinator: any WorkerCoordinator
+    let coordinator: any WorkerCoordinator
     private let engine: any VirtualMachineEngine
     private let retryDelays: [Duration]
-    private let timing: Timing
+    let timing: Timing
     private let readWorkerLog: @Sendable () async throws -> String
     private let log: @Sendable (String) -> Void
     // The agents of the app's build, read when the worker starts, or why there are none.
     private let guestAgents: Result<[GuestAgentPackage], ServiceError>
+    // The Mac's pasteboard and files, which only a worker with a window has (ADR-0045).
+    let clipboardHost: ClipboardHost?
+    var clipboard = RunnerClipboard()
 
     private var isPerformingInput = false
     private var inputWaiters: [CheckedContinuation<Void, Never>] = []
@@ -68,7 +71,7 @@ public actor VirtualMachineRunner {
     // A machine restored from memory has a clock that stood still while it was saved.
     private var needsClock = false
     private var monitor: Task<Void, Never>?
-    private var assignment: MachineAssignment?
+    private(set) var assignment: MachineAssignment?
     // Reported again to a restarted supervisor on rejoin().
     private var state = VirtualMachineState.starting
     private var isRejoining = false
@@ -83,7 +86,8 @@ public actor VirtualMachineRunner {
         timing: Timing = Timing(),
         guestAgents: Result<[GuestAgentPackage], ServiceError>,
         workerLog: @escaping @Sendable () async throws -> String = { "" },
-        log: @escaping @Sendable (String) -> Void = { _ in }
+        log: @escaping @Sendable (String) -> Void = { _ in },
+        clipboardHost: ClipboardHost? = nil
     ) {
         self.id = id
         self.worker = worker
@@ -94,6 +98,7 @@ public actor VirtualMachineRunner {
         self.guestAgents = guestAgents
         readWorkerLog = workerLog
         self.log = log
+        self.clipboardHost = clipboardHost
     }
 
     public func checkIn() async throws -> MachineAssignment {
@@ -102,6 +107,7 @@ public actor VirtualMachineRunner {
 
     public func run(_ assignment: MachineAssignment) async {
         self.assignment = assignment
+        await startClipboard(assignment.spec.clipboard ?? .off)
         if case .macOS(let boot) = assignment.spec.boot, boot.restoreImage != nil {
             await install(assignment.spec)
             return
@@ -323,7 +329,7 @@ public actor VirtualMachineRunner {
     }
 
     // Waits for an agent of the app's build. A guest request also waits for an update in progress.
-    private func withGuestAgent<Result: Sendable>(
+    func withGuestAgent<Result: Sendable>(
         waiting wait: Duration? = nil, throughUpdates: Bool = false,
         _ body: (any GuestAgent) async throws -> Result
     ) async throws -> Result {
@@ -636,7 +642,9 @@ public actor VirtualMachineRunner {
                         await resizing?.desktopReturned()
                     }
                     observation.session = session
+                    await noteClipboard(session)
                 } catch {
+                    await noteClipboard(nil)
                     await noticeSilence(of: machine, in: &observation)
                 }
             case .updating:
@@ -645,6 +653,7 @@ public actor VirtualMachineRunner {
                 observation.silentSince = nil
             case .ready, .refused, .unavailable:
                 startConnectStep()
+                await noteClipboard(nil)
                 await noticeSilence(of: machine, in: &observation)
             }
             try? await Task.sleep(for: timing.heartbeatInterval)
@@ -744,10 +753,18 @@ extension VirtualMachineRunner: MachineControl {
         }
     }
 
-    // Pasting goes through the guest agent; everything else to the machine's keyboard and pointer.
-    public func perform(_ actions: [InputAction]) async throws {
+    func withInputTurn<Result: Sendable>(_ body: () async throws -> Result) async rethrows -> Result {
         await takeInputTurn()
         defer { passInputTurn() }
+        return try await body()
+    }
+
+    // Pasting goes through the guest agent; everything else to the machine's keyboard and pointer.
+    public func perform(_ actions: [InputAction]) async throws {
+        try await withInputTurn { try await perform(inTurn: actions) }
+    }
+
+    private func perform(inTurn actions: [InputAction]) async throws {
         if actions.contains(where: { !$0.points.isEmpty }) {
             let shown = try await withRunningMachine { try await $0.displayState() }
             do {
@@ -769,9 +786,8 @@ extension VirtualMachineRunner: MachineControl {
                 try await withRunningMachine { try await $0.perform(batch) }
                 pending = []
             }
-            try await withGuestAgent(waiting: timing.pasteWait) { try await $0.setClipboard(text) }
-            let shortcut = InputAction.press(Keystroke(.v, modifiers: [pasteModifier]))
-            try await withRunningMachine { try await $0.perform([shortcut]) }
+            try await pasteText(text)
+            try await pressPasteShortcut()
         }
         if !pending.isEmpty {
             let batch = pending
@@ -779,8 +795,19 @@ extension VirtualMachineRunner: MachineControl {
         }
     }
 
-    private var pasteModifier: KeyModifier {
-        if case .macOS = assignment?.spec.boot { .command } else { .control }
+    // In the caller's input turn.
+    func pressPasteShortcut() async throws {
+        let modifier: KeyModifier = if case .macOS = assignment?.spec.boot { .command } else { .control }
+        try await withRunningMachine { try await $0.perform([.press(Keystroke(.v, modifiers: [modifier]))]) }
+    }
+
+    public func apply(_ change: MachineSettingChange) async throws {
+        guard var current = assignment else { throw ServiceError.workerNotReady(id) }
+        change.apply(to: &current.spec)
+        assignment = current
+        switch change {
+        case .clipboard(let sharing): await clipboardSync()?.apply(sharing)
+        }
     }
 
     public func resizeDisplay(_ requested: DisplaySpec) async throws -> DisplayResizeResult {
@@ -852,6 +879,8 @@ extension VirtualMachineRunner: MachineControl {
                 return .info(try await agent.info())
             case .sessionState:
                 return .session(try await agent.sessionState())
+            case .clipboardState, .readClipboard, .stageClipboard, .setClipboard:
+                return try await serveClipboard(request, with: agent)
             }
             return .done
         }

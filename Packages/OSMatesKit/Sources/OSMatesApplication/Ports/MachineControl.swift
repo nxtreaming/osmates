@@ -16,4 +16,7 @@ public protocol MachineControl: Sendable {
     func agentStatus() async -> GuestAgentStatus
     // What the worker has logged while running the machine.
     func workerLog() async throws -> String
+    // A setting that changes while the machine runs, before osmatesd records it.
+    func apply(_ change: MachineSettingChange) async throws
+    func clipboardStatus() async throws -> ClipboardStatus
 }

@@ -16,6 +16,8 @@ public struct MachineRequest: Codable, Hashable, Sendable {
     // The password of the account of a macOS or Windows machine.
     public var password: String?
     public var enablesRemoteLogin: Bool
+    // Nil gives the machine ClipboardSharing.standard of its system.
+    public var clipboard: ClipboardSharing?
 
     public init(
         name: String,
@@ -29,7 +31,8 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         restoreImageFile: URL? = nil,
         installationMedia: URL? = nil,
         password: String? = nil,
-        enablesRemoteLogin: Bool = false
+        enablesRemoteLogin: Bool = false,
+        clipboard: ClipboardSharing? = nil
     ) {
         self.name = name
         self.image = image
@@ -43,6 +46,7 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         self.installationMedia = installationMedia
         self.password = password
         self.enablesRemoteLogin = enablesRemoteLogin
+        self.clipboard = clipboard
     }
 }
 
@@ -56,15 +60,19 @@ public struct CloneRequest: Codable, Hashable, Sendable {
     public var isEphemeral: Bool
     // Stopped once this host process exits.
     public var ownerProcess: Int32?
+    // Nil keeps the source's.
+    public var clipboard: ClipboardSharing?
 
     public init(
-        source: String, snapshot: String? = nil, name: String, isEphemeral: Bool = false, ownerProcess: Int32? = nil
+        source: String, snapshot: String? = nil, name: String, isEphemeral: Bool = false, ownerProcess: Int32? = nil,
+        clipboard: ClipboardSharing? = nil
     ) {
         self.source = source
         self.snapshot = snapshot
         self.name = name
         self.isEphemeral = isEphemeral
         self.ownerProcess = ownerProcess
+        self.clipboard = clipboard
     }
 }
 

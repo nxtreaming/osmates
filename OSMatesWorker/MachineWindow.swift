@@ -1,10 +1,23 @@
 import AppKit
+import OSMatesApplication
 import OSMatesDomain
 import OSMatesHypervisor
+import OSMatesPlatform
 
-// The window that shows a machine's display. Closing it only hides it: the machine keeps running, and agents still
-// capture and control it (spike S1).
-final class MachineWindow: NSWindowController, NSWindowDelegate {
+// Closing only hides the window: the machine keeps running, and agents still capture and control it (spike S1).
+final class MachineWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate, NSMenuItemValidation {
+    struct Clipboard {
+        var pasteboard: SystemPasteboard
+        var becameKey: () -> Void
+        var resignedKey: () -> Void
+        var paste: (PasteboardRead) -> Void
+        var choose: (ClipboardSharing) -> Void
+    }
+
+    private var clipboard: Clipboard?
+    private var clipboardItem: ClipboardToolbarItem?
+    private var clipboardStatus: ClipboardStatus?
+
     // With `sizing`, an engine machine's window opens as it says and its view sizes it (ADR-0044); without it, a
     // Virtualization.framework window keeps the display's proportions, as its view maps its bounds onto the whole
     // display (ADR-0011).
@@ -49,6 +62,62 @@ final class MachineWindow: NSWindowController, NSWindowDelegate {
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         sender.orderOut(nil)
         return false
+    }
+
+    // A toolbar with the Clipboard menu, the start of UI-03's.
+    func share(_ clipboard: Clipboard) {
+        self.clipboard = clipboard
+        let toolbar = NSToolbar(identifier: "com.osmates.OSMates.machine")
+        toolbar.delegate = self
+        toolbar.displayMode = .iconOnly
+        toolbar.allowsUserCustomization = false
+        window?.toolbarStyle = .unifiedCompact
+        window?.toolbar = toolbar
+    }
+
+    func show(_ status: ClipboardStatus) {
+        clipboardStatus = status
+        clipboardItem?.show(status)
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.flexibleSpace, ClipboardToolbarItem.identifier]
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarDefaultItemIdentifiers(toolbar)
+    }
+
+    func toolbar(
+        _ toolbar: NSToolbar, itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
+        willBeInsertedIntoToolbar flag: Bool
+    ) -> NSToolbarItem? {
+        guard itemIdentifier == ClipboardToolbarItem.identifier else { return nil }
+        let item = ClipboardToolbarItem { [weak self] sharing in self?.clipboard?.choose(sharing) }
+        if let clipboardStatus {
+            item.show(clipboardStatus)
+        }
+        clipboardItem = item
+        return item
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        clipboard?.becameKey()
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        clipboard?.resignedKey()
+    }
+
+    // Inside the person's paste, the one read of the pasteboard macOS allows without asking.
+    @objc func paste(_ sender: Any?) {
+        guard let clipboard else { return }
+        clipboard.paste(clipboard.pasteboard.readForPaste())
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        guard menuItem.action == #selector(paste(_:)) else { return true }
+        return clipboardStatus.map { $0.sharing.carriesToGuest && $0.channel.isReady } ?? false
     }
 
     // One point per guest pixel, scaled down to fit the main screen.

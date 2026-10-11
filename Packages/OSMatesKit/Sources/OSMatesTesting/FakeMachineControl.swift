@@ -13,6 +13,9 @@ public final class FakeMachineControl: MachineControl {
     private let resizes = Mutex<
         (requests: [DisplaySpec], outcomes: [DisplayResizeResult.Outcome], guest: GuestDisplayState?)
     >(([], [], nil))
+    private let settings = Mutex<
+        (applied: [MachineSettingChange], refusal: ServiceError?, stage: ClipboardStage?, statusFailure: ServiceError?)
+    >(([], nil, nil, nil))
     public let guest: FakeGuestAgent
 
     public init(
@@ -85,7 +88,7 @@ public final class FakeMachineControl: MachineControl {
             throw ServiceError.invalidInput(String(describing: error))
         }
         for case .paste(let text) in actions {
-            try await guest.setClipboard(text)
+            _ = try await guest.setClipboard(ClipboardContent(text: text), origin: .host, concealed: false)
         }
         state.withLock { state in
             state.performed.append(contentsOf: actions)
@@ -148,8 +151,46 @@ public final class FakeMachineControl: MachineControl {
         case .fileDigest(let path): return .fileDigest(try await guest.digest(ofFile: path))
         case .info: return .info(try await guest.info())
         case .sessionState: return .session(try await guest.sessionState())
+        case .clipboardState:
+            let state = try await guest.watchClipboard(after: nil, waiting: .zero)
+            return .clipboardState(state.withholding == nil ? state : state.withheld)
+        case .readClipboard(let part, let sequence, let offset, let length):
+            return .clipboardChunk(try await clipboardChunk(part, of: sequence, at: offset, length: length))
+        case .stageClipboard(let number, let offset, let total, let data):
+            try settings.withLock { settings in
+                if settings.stage?.number != number {
+                    settings.stage = try ClipboardStage(number: number, total: total)
+                }
+                try settings.stage?.write(data, at: offset)
+            }
+        case .setClipboard(let set):
+            let stage = settings.withLock { settings in
+                defer { settings.stage = nil }
+                return settings.stage
+            }
+            let bytes = { (range: ClipboardRange) in try stage?.bytes(range) ?? Data() }
+            var content = ClipboardContent(files: set.files)
+            content.text = try set.text.map { String(decoding: try bytes($0), as: UTF8.self) }
+            content.image = try set.png.map { try ClipboardImage(png: try bytes($0)) }
+            return .clipboardSequence(
+                try await guest.setClipboard(content, origin: set.origin, concealed: set.isConcealed))
         }
         return .done
+    }
+
+    private func clipboardChunk(_ part: ClipboardPart, of sequence: UInt64, at offset: UInt64, length: Int)
+        async throws -> ClipboardChunk
+    {
+        let state = try await guest.watchClipboard(after: nil, waiting: .zero)
+        guard state.sequence == sequence else { throw ServiceError.clipboardChanged }
+        if let reason = state.withholding { throw ServiceError.clipboardWithheld(reason) }
+        let content = try await guest.readClipboard(part, of: state)
+        guard let data = ClipboardEncoding.data(of: part, in: content), let digest = state.digest(of: part) else {
+            throw ServiceError.clipboardLeftOut("no \(part.rawValue)")
+        }
+        let start = min(Int(offset), data.count)
+        return ClipboardChunk(
+            total: UInt64(data.count), digest: digest, data: data.subdata(in: start..<min(start + length, data.count)))
     }
 
     // What a worker reports while it updates the agent or refuses it; otherwise the guest answers.
@@ -169,5 +210,42 @@ public final class FakeMachineControl: MachineControl {
 
     public func workerLog() async throws -> String {
         "worker log"
+    }
+
+    public var appliedChanges: [MachineSettingChange] {
+        settings.withLock { $0.applied }
+    }
+
+    // What the next change answers with instead of being applied.
+    public var settingRefusal: ServiceError? {
+        get { settings.withLock { $0.refusal } }
+        set { settings.withLock { $0.refusal = newValue } }
+    }
+
+    public func apply(_ change: MachineSettingChange) async throws {
+        try settings.withLock { settings in
+            if let refusal = settings.refusal {
+                settings.refusal = nil
+                throw refusal
+            }
+            settings.applied.append(change)
+        }
+    }
+
+    // What asking the worker for its clipboard answers with, as when the worker does not answer.
+    public var clipboardStatusFailure: ServiceError? {
+        get { settings.withLock { $0.statusFailure } }
+        set { settings.withLock { $0.statusFailure = newValue } }
+    }
+
+    public func clipboardStatus() async throws -> ClipboardStatus {
+        if let failure = clipboardStatusFailure { throw failure }
+        let sharing =
+            appliedChanges.reversed().lazy.map { change in
+                switch change {
+                case .clipboard(let sharing): sharing
+                }
+            }.first ?? .off
+        return ClipboardStatus(sharing: sharing, channel: sharing == .off ? .off : .ready(user: "dat"))
     }
 }

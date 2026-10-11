@@ -257,7 +257,8 @@ public actor MachineLibrary {
             network: .nat(macAddress: MACAddress.randomLocallyAdministered()),
             display: request.display ?? Self.defaultDisplay[operatingSystem],
             account: GuestAccount(
-                user: user, authorizedKeys: request.authorizedKeys, enablesRemoteLogin: request.enablesRemoteLogin)
+                user: user, authorizedKeys: request.authorizedKeys, enablesRemoteLogin: request.enablesRemoteLogin),
+            clipboard: request.clipboard ?? .standard(for: operatingSystem)
         )
         do {
             try machine.validate()
@@ -305,15 +306,30 @@ public actor MachineLibrary {
         try? secrets.removeSecret(for: machine.id.description)
     }
 
+    // A change osmatesd has checked, and the machine's worker has applied if it runs.
+    public func record(_ change: MachineSettingChange, for machine: MachineConfiguration) async throws {
+        guard var current = try await machines().first(where: { $0.id == machine.id }) else {
+            throw ServiceError.noSuchMachine(machine.name)
+        }
+        change.apply(to: &current)
+        do {
+            try current.validate()
+        } catch {
+            throw ServiceError.invalidSpecification(String(describing: error))
+        }
+        try await storing { try await store.update(current) }
+    }
+
     // MARK: - Clones (ADR-0033)
 
     // A clone of `source`, from `files` when they hold a snapshot of it. It keeps the source's system, account and
     // password, and gets a new identity: identifier, name, MAC address and machine identifier.
     public func clone(
         _ source: MachineConfiguration, files: SnapshotFiles?, snapshot: String?, as name: String, isEphemeral: Bool,
-        owner: MachineOwner?
+        owner: MachineOwner?, clipboard: ClipboardSharing? = nil
     ) async throws -> MachineConfiguration {
         var clone = source
+        clone.clipboard = clipboard ?? source.clipboard
         clone.id = VirtualMachineID()
         clone.name = name
         clone.createdAt = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded(.down))

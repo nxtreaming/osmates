@@ -64,7 +64,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var owners: [String: String] = [:]
         var clockSettings: [ClockSetting] = []
         var diskFlushes = 0
-        var clipboard: [String] = []
+        var clipboard = FakeClipboard()
         var displays: [DisplaySpec] = []
         var shownDisplay: (width: Int, height: Int)?
         var hasDisplaySet = true
@@ -269,8 +269,67 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         state.withLock { $0.clockSettings }
     }
 
+    // The texts the host has put on the clipboard.
     public var clipboard: [String] {
-        state.withLock { $0.clipboard }
+        state.withLock { $0.clipboard.sets.compactMap(\.content.text) }
+    }
+
+    public var clipboardSets: [FakeClipboard.Set] {
+        state.withLock { $0.clipboard.sets }
+    }
+
+    public var clipboardReads: [ClipboardPart] {
+        state.withLock { $0.clipboard.reads }
+    }
+
+    public var clipboardWatches: Int {
+        state.withLock { $0.clipboard.watches }
+    }
+
+    public var clipboardSequence: UInt64 {
+        state.withLock { $0.clipboard.sequence }
+    }
+
+    // What the guest's clipboard answers to every request instead, such as -32007's error.
+    public var clipboardRefusal: ServiceError? {
+        get { state.withLock { $0.clipboard.refusal } }
+        set { state.withLock { $0.clipboard.refusal = newValue } }
+    }
+
+    // What it answers to watches and reads only, as a macOS agent, which sets text.
+    public var clipboardReadRefusal: ServiceError? {
+        get { state.withLock { $0.clipboard.readRefusal } }
+        set { state.withLock { $0.clipboard.readRefusal = newValue } }
+    }
+
+    // `fileBytes` and `textBytes` stand for what the helper measures, as for content over the limits.
+    public func copyInGuest(
+        _ content: ClipboardContent, concealed: Bool = false, fileBytes: UInt64 = 0, fileCount: Int? = nil,
+        textBytes: UInt64? = nil
+    ) {
+        state.withLock { state in
+            state.clipboard.sequence += 1
+            state.clipboard.content = content
+            state.clipboard.origin = .guest
+            state.clipboard.concealed = concealed
+            state.clipboard.fileBytes = fileBytes
+            state.clipboard.fileCount = fileCount
+            state.clipboard.textBytes = textBytes
+        }
+    }
+
+    // Another program renders what it copied, which starts a new sequence with the same content.
+    public func renderInGuest() {
+        state.withLock { $0.clipboard.sequence += 1 }
+    }
+
+    // Other content at a sequence the host has seen, which the host must not take as the same.
+    public func replaceClipboard(with content: ClipboardContent, origin: ClipboardOrigin, at sequence: UInt64) {
+        state.withLock { state in
+            state.clipboard.sequence = sequence
+            state.clipboard.content = content
+            state.clipboard.origin = origin
+        }
     }
 
     public var session: GuestSessionState {
@@ -521,11 +580,93 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         return session
     }
 
-    public func setClipboard(_ text: String) async throws {
+    public func watchClipboard(after sequence: UInt64?, waiting wait: Duration) async throws -> GuestClipboardState {
         try checkConnected()
+        state.withLock { $0.clipboard.watches += 1 }
+        let deadline = ContinuousClock.now + wait
+        while true {
+            let state = try clipboardState()
+            if state.sequence != sequence || ContinuousClock.now >= deadline { return state }
+            try await Task.sleep(for: min(deadline - ContinuousClock.now, Self.pollInterval))
+        }
+    }
+
+    public func readClipboard(_ part: ClipboardPart, of clipboardState: GuestClipboardState) async throws
+        -> ClipboardContent
+    {
+        try checkConnected()
+        return try state.withLock { state in
+            if let refusal = state.clipboard.refusal ?? state.clipboard.readRefusal { throw refusal }
+            _ = try Self.clipboardUser(of: state.session)
+            guard clipboardState.sequence == state.clipboard.sequence else { throw ServiceError.clipboardChanged }
+            state.clipboard.reads.append(part)
+            let content = state.clipboard.content
+            switch part {
+            case .text: return ClipboardContent(text: content.text)
+            case .image: return ClipboardContent(image: content.image)
+            case .files: return ClipboardContent(files: content.files)
+            }
+        }
+    }
+
+    public func setClipboard(_ content: ClipboardContent, origin: ClipboardOrigin, concealed: Bool) async throws
+        -> UInt64
+    {
+        try checkConnected()
+        return try state.withLock { state in
+            if let refusal = state.clipboard.refusal { throw refusal }
+            _ = try Self.clipboardUser(of: state.session)
+            state.clipboard.sequence += 1
+            state.clipboard.content = content
+            state.clipboard.origin = origin
+            state.clipboard.concealed = concealed
+            state.clipboard.fileBytes = 0
+            state.clipboard.fileCount = nil
+            state.clipboard.textBytes = nil
+            state.clipboard.sets.append(
+                FakeClipboard.Set(
+                    content: content, origin: origin, concealed: concealed, sequence: state.clipboard.sequence))
+            return state.clipboard.sequence
+        }
+    }
+
+    public static let clipboardFolder = "C:\\Users\\dat\\AppData\\Local\\Temp\\OSMates Clipboard"
+
+    // Windows keeps the clipboard from the agent while nobody is signed in or the screen is locked.
+    private static func clipboardUser(of session: GuestSessionState) throws -> String {
+        guard let user = session.user else { throw ServiceError.guestNotSignedIn(atScreen: nil) }
+        if session.isLocked == true { throw ServiceError.guestScreenLocked(user: user) }
+        return user
+    }
+
+    private func clipboardState() throws -> GuestClipboardState {
         try state.withLock { state in
-            guard state.session.user != nil else { throw ServiceError.guestNotSignedIn(atScreen: nil) }
-            state.clipboard.append(text)
+            if let refusal = state.clipboard.refusal ?? state.clipboard.readRefusal { throw refusal }
+            let user = try Self.clipboardUser(of: state.session)
+            let clipboard = state.clipboard
+            let content = clipboard.content
+            let digest = { (data: Data) in SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
+            return GuestClipboardState(
+                sequence: clipboard.sequence, origin: clipboard.origin, isConcealed: clipboard.concealed, user: user,
+                folder: Self.clipboardFolder,
+                text: content.text.map {
+                    let bytes = clipboard.textBytes ?? UInt64($0.utf8.count)
+                    return .init(
+                        bytes: bytes,
+                        digest: bytes <= UInt64(ClipboardLimits.maximumText) ? digest(Data($0.utf8)) : nil)
+                },
+                image: content.image.map {
+                    .init(
+                        width: $0.width, height: $0.height,
+                        digest: ClipboardLimits.imageFits(width: $0.width, height: $0.height) ? digest($0.png) : nil)
+                },
+                files: content.files.map { files in
+                    let count = clipboard.fileCount ?? files.count
+                    return .init(
+                        count: count, bytes: clipboard.fileBytes,
+                        digest: ClipboardLimits.filesFit(count: count, bytes: clipboard.fileBytes)
+                            ? digest(Data(files.joined(separator: "\n").utf8)) : nil)
+                })
         }
     }
 
@@ -576,4 +717,27 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     private func checkConnected() throws {
         guard isConnected else { throw ServiceError.guestAgentUnavailable("The connection is closed.") }
     }
+}
+
+// The guest's clipboard of a FakeGuestAgent.
+public struct FakeClipboard: Sendable {
+    public struct Set: Equatable, Sendable {
+        public var content: ClipboardContent
+        public var origin: ClipboardOrigin
+        public var concealed: Bool
+        public var sequence: UInt64
+    }
+
+    var sequence: UInt64 = 1
+    var content = ClipboardContent()
+    var origin = ClipboardOrigin.guest
+    var concealed = false
+    var fileBytes: UInt64 = 0
+    var fileCount: Int?
+    var textBytes: UInt64?
+    var sets: [Set] = []
+    var reads: [ClipboardPart] = []
+    var watches = 0
+    var refusal: ServiceError?
+    var readRefusal: ServiceError?
 }

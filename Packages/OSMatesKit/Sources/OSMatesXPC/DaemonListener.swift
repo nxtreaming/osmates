@@ -89,6 +89,8 @@ private struct Router: Sendable {
                 return (.virtualMachines(try await service.virtualMachines()), nil)
             case .info(let machine):
                 return (.info(try await service.info(of: machine)), nil)
+            case .changeSetting(let change, let machine):
+                return (.info(try await service.change(change, of: machine)), nil)
             case .screenshot(let id):
                 return (.screenshot(try await service.screenshot(of: id)), nil)
             case .displayState(let id):
@@ -158,6 +160,9 @@ private struct Router: Sendable {
                 return (.done, nil)
             case .record(let event, let id):
                 try await coordinator.record(event, for: id)
+                return (.done, nil)
+            case .requestChange(let change, let id):
+                try await coordinator.requestChange(change, for: id)
                 return (.done, nil)
             }
         } catch let error as ServiceError {

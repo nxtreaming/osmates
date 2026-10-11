@@ -16,6 +16,11 @@ public enum GuestRequest: Codable, Hashable, Sendable {
     case fileDigest(path: String)
     case info
     case sessionState
+    // The guest's clipboard, a part of it read in chunks, and what is staged in chunks and then set (ADR-0045).
+    case clipboardState
+    case readClipboard(part: ClipboardPart, sequence: UInt64, offset: UInt64, length: Int)
+    case stageClipboard(stage: UInt64, offset: UInt64, total: UInt64, data: Data)
+    case setClipboard(ClipboardSet)
 
     public func validate() throws {
         switch self {
@@ -46,8 +51,20 @@ public enum GuestRequest: Codable, Hashable, Sendable {
             try chunk.validate()
         case .fileStatus(let path), .fileDigest(let path):
             try GuestFile.validate(path: path)
-        case .info, .sessionState:
+        case .info, .sessionState, .clipboardState:
             break
+        case .readClipboard(_, _, _, let length):
+            guard (1...ClipboardLimits.maximumChunk).contains(length) else {
+                throw GuestRequestError.invalidReadLength(length)
+            }
+        case .stageClipboard(_, let offset, let total, let data):
+            guard data.count <= ClipboardLimits.maximumChunk else { throw GuestRequestError.chunkTooLarge(data.count) }
+            let (end, overflow) = offset.addingReportingOverflow(UInt64(data.count))
+            guard total <= UInt64(ClipboardLimits.maximumStage), !overflow, end <= total, !data.isEmpty else {
+                throw GuestRequestError.invalidStage(offset: offset, total: total)
+            }
+        case .setClipboard(let set):
+            try set.validate()
         }
     }
 
@@ -73,5 +90,9 @@ public enum GuestReply: Codable, Hashable, Sendable {
     case fileDigest(GuestFileDigest)
     case info(GuestInfo)
     case session(GuestSessionState)
+    case clipboardState(GuestClipboardState)
+    case clipboardChunk(ClipboardChunk)
+    // The guest clipboard's sequence after a set.
+    case clipboardSequence(UInt64)
     case done
 }

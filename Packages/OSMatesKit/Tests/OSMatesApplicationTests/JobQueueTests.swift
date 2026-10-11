@@ -22,7 +22,8 @@ import Testing
                         exitCode: 0, standardOutput: Data(command.arguments.dropFirst().joined(separator: " ").utf8))
                 case "cat":
                     GuestCommandResult(exitCode: 0, standardOutput: command.standardInput ?? Data())
-                case "tar" where command.arguments.contains("-c"):
+                case "tar" where command.arguments.contains("-c"),
+                    "osmates-agent" where command.arguments.contains("create"):
                     GuestCommandResult(exitCode: 0, standardOutput: Data("tar of the guest folder".utf8))
                 case "false":
                     GuestCommandResult(exitCode: 1, standardError: Data("no".utf8))
