@@ -22,8 +22,8 @@ extension VirtualMachineCommand {
             commandName: "set",
             abstract: "Change a machine's settings, at once when it runs.",
             discussion: """
-                --clipboard says how a Windows machine's clipboard meets the Mac's pasteboard: off, to-guest (the \\
-                Mac's content on Edit > Paste in the machine's window), to-mac (what changes in the guest while its \\
+                --clipboard says how a Windows machine's clipboard meets the Mac's pasteboard: off, to-guest (the \
+                Mac's content on Edit > Paste in the machine's window), to-mac (what changes in the guest while its \
                 window is in front) or both. A machine from a spec file changes while it runs only.
                 """)
 

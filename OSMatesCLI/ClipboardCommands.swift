@@ -8,8 +8,8 @@ extension VirtualMachineCommand {
         static let configuration = CommandConfiguration(
             abstract: "Read and write the clipboard of the user at a Windows machine's screen.",
             discussion: """
-                These use the guest's clipboard only, never the Mac's pasteboard. What was pasted from the Mac, or a \\
-                program marked as concealed, is not read. Files go as a tar stream through the agent as the user at the \\
+                These use the guest's clipboard only, never the Mac's pasteboard. What was pasted from the Mac, or a \
+                program marked as concealed, is not read. Files go as a tar stream through the agent as the user at the \
                 screen, as a job.
                 """,
             subcommands: [Read.self, Write.self])
