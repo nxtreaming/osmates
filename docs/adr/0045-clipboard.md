@@ -1,7 +1,9 @@
-# ADR-0045: A Windows guest's clipboard meets the Mac's pasteboard in the user's session, on ⌘V and while the machine's window is in front
+# ADR-0045: A Windows guest's clipboard meets the Mac's pasteboard on ⌘V and while the machine's window is in front
 
-- Status: proposed. Amends point 5 of [ADR-0035](0035-frames-events-and-input.md), points 6 and 7 of
-  [ADR-0032](0032-agent-protocol-2.md), point 1 of [ADR-0036](0036-mcp-surface.md), points 4, 9 and 12 of
+- Status: proposed. Amends points 1 and 8 of [ADR-0031](0031-jobs.md) (the clipboard's job and the commands that
+  start it), points 6 and 7 of [ADR-0032](0032-agent-protocol-2.md), points 3 and 7 of
+  [ADR-0033](0033-clones-and-runs.md) (the setting a clone and a throwaway run get), point 5 of
+  [ADR-0035](0035-frames-events-and-input.md), point 1 of [ADR-0036](0036-mcp-surface.md), points 4, 9 and 12 of
   [ADR-0041](0041-programs-on-the-users-desktop.md) and its consequence on the session helper's lifetime, and the
   consequence of [ADR-0040](0040-guest-agent-updates-itself.md) on the clipboard helper.
 - Date: 2026-10-10
@@ -12,16 +14,15 @@
   `takes_alpha_that_is_not_premultiplied_as_opaque`, `refuses_malformed_dibs`, `builds_dropfiles`,
   `treats_only_name_surrogates_as_links`, `measures_utf16_text_as_utf8`, `extends_paths_past_max_path`,
   `linux_has_no_clipboard`, `macos_sets_text_only`, `a_locked_screen_names_its_user`, `errors_carry_their_data`,
-  `a_call_crosses_the_pipe_in_frames`,
-  `refuses_frames_that_do_not_fit`, and the archive's `files_and_folders_round_trip_with_any_name`,
-  `names_are_made_windows_names`, `refuses_entries_that_leave_the_folder_or_are_not_files`,
-  `refuses_a_damaged_or_short_archive`, `reads_numbers_and_pax_records_as_tar_writes_them`,
-  `leaves_out_symbolic_links`, `reads_what_bsdtar_writes`, `bsdtar_reads_what_create_writes`,
-  `takes_names_after_minus_c`); all 80 of the agent's tests built for Windows and run on windev (Windows 11 Pro
-  24H2, build 26100) as LocalSystem, outside the agent's job, with the user signed in, among them
-  `the_helper_reports_a_change_on_an_idle_pipe`, `a_read_goes_on_while_a_wait_is_parked`,
+  `a_call_crosses_the_pipe_in_frames`, `refuses_frames_that_do_not_fit`, and the archive's
+  `files_and_folders_round_trip_with_any_name`, `names_are_made_windows_names`,
+  `refuses_entries_that_leave_the_folder_or_are_not_files`, `refuses_a_damaged_or_short_archive`,
+  `reads_numbers_and_pax_records_as_tar_writes_them`, `leaves_out_symbolic_links`, `reads_what_bsdtar_writes`,
+  `bsdtar_reads_what_create_writes`, `takes_names_after_minus_c`); all 81 of the agent's tests built for Windows and run
+  on windev (Windows 11 Pro 24H2, build 26100) as LocalSystem, outside the agent's job, with the user signed in, among
+  them `the_helper_reports_a_change_on_an_idle_pipe`, `a_read_goes_on_while_a_wait_is_parked`,
   `the_clipboard_helper_ends_with_its_pipe`, `a_copy_that_flushes_is_not_held_up`, `a_delayed_render_is_no_change`,
-  `set_marks_the_origin`, `windows_reads_the_dibv5_the_helper_sets`,
+  `set_marks_the_origin`, `a_set_is_described_without_opening_the_clipboard`, `windows_reads_the_dibv5_the_helper_sets`,
   `the_helper_reads_a_dibv5_from_another_program`, `files_round_trip_with_unicode_names`,
   `host_content_stays_out_of_the_cloud`, `content_kept_out_of_the_history_is_concealed`,
   `a_set_of_files_prunes_older_staging_folders`, `the_walk_goes_past_max_path`, `a_read_stops_at_its_deadline`,
@@ -30,27 +31,30 @@
   `GuestRequestTests`, `ClipboardSyncTests`, `ClipboardFilesTests`, `GuestClipboardTransferTests`,
   `GuestArchiveStreamTests`, `VirtualMachineRunnerTests`, `VirtualMachineSupervisorTests`, `MachineLibraryTests`,
   `JobQueueTests`, `GuestAgentClientClipboardTests`, `VirtualMachineToolboxTests`, `ToolSchemaTests`,
-  `SystemPasteboardTests`, `HostFilesTests`). By hand on windev, with ⌘V sent to the machine's window as
-  key events: multi-line Unicode text arrived with CR-LF and no alert showed; a PNG with alpha arrived as `PNG` and a
-  premultiplied `CF_DIBV5`; three files and a folder named with emoji and Vietnamese arrived composed, with matching
-  SHA-256; a 1.1 GiB sparse file was left out at once with its reason; text, an image and files with such names
-  copied in the guest reached the Mac while the window was key, files when it stopped being key, and nothing while
-  another app was in front; ten .NET copies with flush in a row all succeeded while the window was key; each of
-  `to-guest`, `to-mac` and `off` kept the other way closed, and Edit > Paste was off without `to-guest`; a
-  concealed Mac item was withheld from `vm clipboard read` and carried `ExcludeClipboardContentFromMonitorProcessing`,
-  and a guest item kept out of the monitors arrived with `org.nspasteboard.ConcealedType`; the channel waited for
-  sign-in after a sign-out, and the session helper was gone 75 seconds after its last request. While the screen
-  was locked, `vm clipboard read` and `write`, with and without files, `vm type --method paste`,
-  `vm_read_clipboard` and `vm_write_clipboard` answered that the user's screen is locked, at once, also with no
-  helper running; a write that waited for a clipboard another program held when the lock came answered the same
-  after the helper's 2 seconds; `vm info` and `vm_info` showed the channel waiting for the unlock, and ready again
-  after `vm sign-in`; nothing set while locked landed. With the earlier agent the same calls failed with "cannot
-  open the clipboard: Access is denied. (os error 5)" and the channel stayed ready. A UAC prompt on the secure
-  desktop does not keep the clipboard from the helper. On macdev (macOS 27): `vm set --clipboard both` is
-  refused, `vm clipboard write` and `vm_write_clipboard` arrive through `pbcopy`, the second unverified, a read is
-  not available, `vm type --method paste` works, and the window has no Clipboard item or Edit menu. Still to run:
-  `IntegrationTests.Windows` from the ISO image (`checksTheClipboard`, which prints the throughput), and a person's
-  ⌘V on a Mac that alerts on a read outside a paste, which shows whether macOS takes it as a paste without an alert.
+  `SystemPasteboardTests`, `HostFilesTests`). By hand on windev, with ⌘V sent to the machine's window as key events:
+  multi-line Unicode text arrived with CR-LF and no alert showed; a PNG with alpha arrived as `PNG` and a premultiplied
+  `CF_DIBV5`; three files and a folder named with emoji and Vietnamese arrived composed, with matching SHA-256; a 1.1
+  GiB sparse file was left out at once with its reason; text, an image and files with such names copied in the guest
+  reached the Mac while the window was key, files when it stopped being key, and nothing while another app was in front;
+  ten .NET copies with flush in a row all succeeded while the window was key; each of `to-guest`, `to-mac` and `off`
+  kept the other way closed, and Edit > Paste was off without `to-guest`; a concealed Mac item was withheld from `vm
+  clipboard read` and carried `ExcludeClipboardContentFromMonitorProcessing`, and a guest item kept out of the monitors
+  arrived with `org.nspasteboard.ConcealedType`; the channel waited for sign-in after a sign-out, and the session helper
+  was gone 75 seconds after its last request. While the screen was locked, `vm clipboard read` and `write`, with and
+  without files, `vm type --method paste`, `vm_read_clipboard` and `vm_write_clipboard` answered that the user's screen
+  is locked, at once, also with no helper running; a write that waited for a clipboard another program held when the
+  lock came answered the same after the helper's 2 seconds; `vm info` and `vm_info` showed the channel waiting for the
+  unlock, and ready again after `vm sign-in`; nothing set while locked landed. With the earlier agent the same calls
+  failed with "cannot open the clipboard: Access is denied. (os error 5)" and the channel stayed ready. A UAC prompt on
+  the secure desktop does not keep the clipboard from the helper. Notepad pastes nothing when another program has the
+  clipboard open. `vm type --method paste` of 690 KB into Notepad: with the earlier helper, which read each set back for
+  the watch as the shortcut came in, none of 8 arrived while the window was key; the 2 made after it lost key, with no
+  watch open, did. With this one 10 in 10 arrived while the window was key, as did 5 ⌘V of the same text. On macdev
+  (macOS 27): `vm set --clipboard both` is refused, `vm clipboard write` and `vm_write_clipboard` arrive through
+  `pbcopy`, the second unverified, a read is not available, `vm type --method paste` works, and the window has no
+  Clipboard item or Edit menu. Still to run: `IntegrationTests.Windows` from the ISO image (`checksTheClipboard`, which
+  prints the throughput), and a person's ⌘V on a Mac that alerts on a read outside a paste, which shows whether macOS
+  takes it as a paste without an alert.
 
 ## Context
 
@@ -108,7 +112,7 @@ person copies passwords and tokens on the same Mac.
    - Only a Windows guest may have a value other than `off`, until LX-04 and MG-03.
    - A Windows machine made with the CLI gets `both`, unless `--clipboard` says otherwise. Machines made or cloned
      by MCP tools and throwaway runs get `off`, and so does a spec file that leaves it out. A clone made with the CLI
-     keeps its source's setting.
+     keeps its source's setting. This amends ADR-0033, points 3 and 7.
    - No MCP tool changes it, and `vm_info` shows it. `osmates vm set <vm> --clipboard` and the machine's window
      change it, on a running machine at once. `osmatesd` checks the change, the worker applies it, then `osmatesd`
      records it, so a change the worker refuses is not recorded. The window asks `osmatesd` the same way, so there
@@ -117,15 +121,15 @@ person copies passwords and tokens on the same Mac.
    - It covers only the Mac's pasteboard. What the host's tools put on or read from the guest's own clipboard
      (point 9) works whatever it says, as the paste of ADR-0035 does.
 2. **When it crosses.** The machine's worker carries:
-   - Mac to guest, only on Edit > Paste (⌘V) in the machine's window, a user paste that macOS allows without
-     asking. The worker reads the pasteboard inside that action, before anything waits, puts its content on the
-     guest's clipboard and presses the guest's paste shortcut, as ADR-0035 does. It holds the machine's input turn
-     from its first look at the guest's clipboard to the shortcut, so an agent's input does not land between. When
-     the pasteboard's change count is the one the guest's content came with or went with, and the guest still
-     holds that content by its sequence and origin, it only presses the shortcut. It never reads the pasteboard
-     otherwise. A read when the window comes to the front would raise an alert every time, and only such an alert
-     lists the worker in System Settings. A TIFF's size comes from its header, and one within the limits is encoded
-     as a PNG off the main thread.
+   - Mac to guest, only on Edit > Paste (⌘V) in the machine's window, a user paste that the SDK documents as allowed
+     without asking. The worker reads the pasteboard inside that action, before anything waits, puts its content on the
+     guest's clipboard and presses the guest's paste shortcut, as ADR-0035 does. It holds the machine's input turn from
+     its first look at the guest's clipboard to the shortcut, so an agent's input does not land between. When the
+     pasteboard's change count is the one the guest's content came with or went with, and the guest still holds that
+     content by its sequence and origin, it only presses the shortcut. It never reads the pasteboard otherwise. A read
+     when the window comes to the front would raise an alert every time, and only such an alert lists the worker in
+     System Settings. A TIFF's size comes from its header, and one within the limits is encoded as a PNG off the main
+     thread.
    - Guest to Mac, what changes in the guest while the window is key: text and images at once, and files when the
      window stops being key. What the guest held when the window became key, and a change made while it is not key,
      stay in the guest.
@@ -221,7 +225,9 @@ person copies passwords and tokens on the same Mac.
      host compares the origin too. It reads every part while it has the clipboard open, with at most 2 seconds of
      retries to open it, records the sequence number before it closes it, and keeps the parts for the chunks. After
      its own set it records the number once it has closed the clipboard, which adds the formats Windows synthesizes,
-     unless another program owns the clipboard by then.
+     unless another program owns the clipboard by then, and describes what it set from the bytes it set, without
+     opening the clipboard again. On windev the paste shortcut reached the guest within a millisecond of a set, and
+     Notepad pastes nothing when it finds the clipboard open.
    - A watch hears of a change once the clipboard has been still for 300 ms, so a program that flushes what it set
      does not find the clipboard open.
    - It ends when its pipe closes, as when the service stops or updates (ADR-0040), when its session ends, and after
@@ -244,7 +250,7 @@ person copies passwords and tokens on the same Mac.
      alike: the worker answers its state without sizes or digests, and refuses its parts.
    - `osmates vm clipboard read <vm> [--image file.png | --files folder]` and `write <vm> [--text t | --image
      file.png | --files paths...]`, with standard input otherwise, use the guest's clipboard. Files run as a job, as
-     `vm copy` does. `vm set`, `vm create` and `vm clone` take `--clipboard`.
+     `vm copy` does, which amends ADR-0031, points 1 and 8. `vm set`, `vm create` and `vm clone` take `--clipboard`.
    - `vm info` and `vm_info` show the setting, the channel's state and the last carry.
    - Requests through `osmatesd` move at most 512 KiB at a time, as files do, and each chunk carries the guest's
      digest of its part, so the chunks of one read are of one part.
@@ -269,8 +275,10 @@ person copies passwords and tokens on the same Mac.
 - Text, images and files cross both ways between the Mac and a Windows guest, in the window the person is using: to
   the guest on ⌘V, to the Mac while the window is in front. An agent's machine shares nothing with the Mac until the
   person turns it on.
-- macOS never asks. The worker reads the pasteboard only on the person's paste, and copies do not reach the guest
-  when its window comes to the front. UI-03 may add that, with the person allowing OSMates in System Settings.
+- The worker reads the pasteboard only inside the person's paste, which the SDK documents as allowed without an
+  alert, and copies do not reach the guest when its window comes to the front. Whether macOS takes Edit > Paste as
+  such a paste on a Mac that alerts is still to check (Evidence). UI-03 may add a read when the window comes to the
+  front, with the person allowing OSMates in System Settings.
 - Until UI-03, a person cannot copy in the guest through the window. Changes there come from guest programs and
   agents, and with `to-mac` they reach the Mac while the window is in front. A guest program cannot read the Mac's
   pasteboard, and cannot replace it while the person works elsewhere.
