@@ -61,6 +61,12 @@ extension IntegrationTests {
             return shown
         }
 
+        // The user's desktop is on the screen. Vision reads the taskbar's search box at every size and scale; at 200% it
+        // reads the white labels of the desktop's icons on the wallpaper as "Recydle Bin", "Microsett", or not at all.
+        func showsTheDesktop(_ name: String, in environment: IntegrationEnvironment) throws -> Bool {
+            try environment.screenText(of: name).contains("Search")
+        }
+
         func isRunning(_ image: String, in name: String, _ environment: IntegrationEnvironment) throws -> Bool {
             try environment.guestOutput(name, "tasklist.exe", "/fi", "imagename eq \(image)").lowercased()
                 .contains(image.lowercased())
@@ -269,9 +275,8 @@ extension IntegrationTests {
             expectsNotSignedIn(name, in: environment)
             #expect(try environment.run(environment.cli, "vm", "sign-in", name).hasPrefix("Verified"))
             #expect(
-                try await environment.eventually(timeout: .seconds(120)) {
-                    try environment.screenText(of: name).contains("Recycle Bin")
-                }, "the screen did not return after signing in")
+                try await environment.eventually(timeout: .seconds(120)) { try showsTheDesktop(name, in: environment) },
+                "the screen did not return after signing in")
         }
 
         // WE-05, ADR-0042: NetKVM, which the answer file put in the driver store, is attestation-signed and loads, as
@@ -350,6 +355,82 @@ extension IntegrationTests {
                 "(Get-FileHash -Algorithm SHA256 '\(file)').Hash.ToLower()")
         }
 
+        // The size a screenshot of the machine has, as `vm screenshot` says it.
+        func shownSize(of name: String, in environment: IntegrationEnvironment) throws -> String? {
+            let file = environment.workDirectory.appending(path: "\(name)-size.png")
+            defer { try? FileManager.default.removeItem(at: file) }
+            let saved = try environment.run(environment.cli, "vm", "screenshot", name, "--output", file.path)
+            return saved.firstMatch(of: /Saved (\d+ x \d+) screenshot/).map { String($0.output.1) }
+        }
+
+        // What a program on the user's desktop sees: the session's DPI in a system-aware thread, and the pointer.
+        static let screenProbe = """
+            Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class P { \
+            public struct Point { public int X; public int Y; } \
+            [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c); \
+            [DllImport("user32.dll")] public static extern uint GetDpiForSystem(); \
+            [DllImport("user32.dll")] public static extern bool GetPhysicalCursorPos(out Point p); }'
+            [void][P]::SetThreadDpiAwarenessContext([IntPtr]-2); $p = New-Object P+Point
+            [void][P]::GetPhysicalCursorPos([ref]$p); "$([P]::GetDpiForSystem()) $($p.X),$($p.Y)"
+            """
+
+        func screenProbe(_ name: String, in environment: IntegrationEnvironment) throws -> String {
+            try environment.guestOutput(
+                name, options: ["--desktop"], "powershell.exe", "-NoProfile", "-Command", Self.screenProbe
+            ).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        // WE-02, ADR-0044: the first logon gave the account 200%; the virtio GPU takes new sizes over MSI-X and Windows
+        // shows them within a second, past the 16 MiB viogpudo starts with; the pointer stays where it is reported; a
+        // size waits for the user's desktop at the login screen; a scale applies at the next sign-in.
+        func checksTheDisplay(_ name: String, in environment: IntegrationEnvironment) async throws {
+            #expect(try screenProbe(name, in: environment).hasPrefix("192 "), "the first logon's scale")
+            let log = try environment.run(environment.cli, "vm", "logs", name, "--source", "worker")
+            #expect(log.contains("with MSI-X and configuration vector"), "\(log.suffix(2000))")
+
+            for (size, scale) in [("1600x1000", "1"), ("3840x2400", "1"), ("2880x1800", "2")] {
+                let started = ContinuousClock.now
+                let resized = try environment.run(environment.cli, "vm", "resize", name, size, "--scale", scale)
+                let took = ContinuousClock.now - started
+                #expect(resized.hasPrefix("Verified: The display shows"), "\(size): \(resized)")
+                #expect(took < .seconds(1), "\(size) in \(took)")
+                #expect(try shownSize(of: name, in: environment) == size.replacingOccurrences(of: "x", with: " x "))
+                if size == "3840x2400" {
+                    try environment.run(environment.cli, "vm", "move", name, "3000", "2000")
+                    _ = try environment.run(environment.cli, "vm", "resize", name, "1600x1000", "--scale", "1")
+                    let session = try MCPSession(cli: environment.cli)
+                    defer { session.close() }
+                    let position = try session.call(
+                        "input_actions", ["vm": name, "actions": [["action": "cursor_position"]]])
+                    let text = ((position["content"] as? [[String: Any]]) ?? []).compactMap { $0["text"] as? String }
+                    #expect(text.joined().contains("X=1599, Y=999"), "\(text)")
+                    #expect(try screenProbe(name, in: environment).hasSuffix(" 1599,999"), "Windows' pointer")
+                }
+            }
+            #expect(
+                try environment.run(environment.cli, "vm", "info", name).contains("Display 2880 x 1800 at scale 2"))
+
+            // At the login screen nobody's desktop takes a mode; the change waits for the next sign-in, which sets the
+            // mode and the scale on the user's desktop. A login screen that starts after it may show the size itself.
+            _ = try? environment.exec(name, ["shutdown.exe", "/l"], options: ["--desktop"])
+            #expect(
+                try await environment.eventually(timeout: .seconds(120)) {
+                    try environment.run(environment.cli, "vm", "info", name).contains("Screen: the login screen shows")
+                }, "the login screen")
+            let waiting = try environment.run(environment.cli, "vm", "resize", name, "2560x1600", "--scale", "2")
+            #expect(waiting.hasPrefix("Unverified") && waiting.contains("no user's desktop"), "\(waiting)")
+            #expect(waiting.contains("draws at a new scale from the sign-in after that"), "\(waiting)")
+            let signedIn = try environment.run(environment.cli, "vm", "sign-in", name)
+            #expect(signedIn.hasPrefix("Verified"), "\(signedIn)")
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    try environment.run(environment.cli, "vm", "logs", name, "--source", "worker")
+                        .contains("Display 2560 x 1600 at scale 2: display/set in")
+                }, "display/set on the user's desktop")
+            #expect(try shownSize(of: name, in: environment) == "2560 x 1600")
+            #expect(try screenProbe(name, in: environment).hasPrefix("192 "))
+        }
+
         // The firmware adds boot options for the network device, which stay behind Windows Boot Manager (ADR-0042).
         func checksTheBootOrder(_ spec: VirtualMachineSpec, in environment: IntegrationEnvironment) {
             let boots = environment.console(of: spec).split(separator: "\n").filter {
@@ -418,10 +499,12 @@ extension IntegrationTests {
             func screen() throws -> String {
                 try environment.screenText(of: name)
             }
-            // The desktop, with the Recycle Bin, is on the virtio GPU's display alone, at the size of the machine's
-            // display: the answer file installed the GPU's driver and chose its display.
+            // The desktop, with the taskbar, is on the virtio GPU's display alone, at the size of the machine's
+            // display: the answer file installed the GPU's driver and chose its display. That is 2880 x 1800 at scale
+            // 2 by default, or the size the window's opening fit asked for where 80% of the screen is under 1440 x 900.
+            #expect(machine.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
             #expect(
-                try await environment.eventually(timeout: .seconds(600)) { try screen().contains("Recycle Bin") },
+                try await environment.eventually(timeout: .seconds(600)) { try showsTheDesktop(name, in: environment) },
                 "the desktop did not appear")
             checksTheBootOrder(spec, in: environment)
 
@@ -429,7 +512,10 @@ extension IntegrationTests {
             defer { try? FileManager.default.removeItem(at: screenshot) }
             try environment.run(environment.cli, "vm", "screenshot", name, "--output", screenshot.path)
             let header = try Data(contentsOf: screenshot).prefix(24)
-            #expect(Array(header[16..<24]) == [0, 0, 0x07, 0x80, 0, 0, 0x04, 0xB0], "1920 x 1200")
+            let described = try environment.run(environment.cli, "vm", "info", name)
+            let shown = try #require(described.firstMatch(of: /Display (\d+) x (\d+) at scale 2/), "\(described)")
+            let size = [UInt32(shown.output.1), UInt32(shown.output.2)].compactMap { $0 }
+            #expect(Array(header[16..<24]) == size.flatMap { withUnsafeBytes(of: $0.bigEndian, Array.init) }, "\(size)")
 
             // The agent that the answer file installed runs commands, tells the guest's address, and moves files.
             let version = try environment.run(environment.cli, "vm", "exec", name, "--", "cmd.exe", "/c", "ver")
@@ -514,10 +600,11 @@ extension IntegrationTests {
             let signedIn = try environment.run(environment.cli, "vm", "sign-in", name)
             #expect(signedIn.hasPrefix("Verified"), "\(signedIn)")
             #expect(
-                try await environment.eventually(timeout: .seconds(300)) { try screen().contains("Recycle Bin") },
+                try await environment.eventually(timeout: .seconds(300)) { try showsTheDesktop(name, in: environment) },
                 "the password did not log in")
             #expect(try environment.run(environment.cli, "vm", "events", name).contains("is signed in"))
             #expect(try hardware(of: name, in: environment) == installed, "after a restart")
+            try await checksTheDisplay(name, in: environment)
 
             // WG-03: programs on the user's desktop, the architecture choice, and the job's lifetime.
             try checksTheDesktop(name, in: environment)
@@ -583,6 +670,20 @@ extension IntegrationTests {
                     return listing.contains("\(name).bin") && !listing.contains("after-snapshot.txt")
                 }, "the reverted disk")
             #expect(try hardware(of: name, in: environment) == installed, "after a revert")
+            // ADR-0044: the machine starts with the display it had last, which Windows shows at the latest once
+            // someone signs in; the login screen may show a mode Windows' display database keeps.
+            let restarted = try MachineConfiguration.decode(Data(contentsOf: bundle.configuration))
+            #expect(restarted.display == DisplaySpec(width: 2560, height: 1600, scale: 2))
+            #expect(
+                try await environment.eventually(timeout: .seconds(120)) {
+                    try environment.run(environment.cli, "vm", "info", name).contains("Screen: the login screen shows")
+                }, "the login screen after a restart")
+            let again = try environment.run(environment.cli, "vm", "sign-in", name)
+            #expect(again.hasPrefix("Verified"), "\(again)")
+            #expect(
+                try await environment.eventually(timeout: .seconds(120)) {
+                    try shownSize(of: name, in: environment) == "2560 x 1600"
+                }, "the size after a restart")
 
             // A clone is another machine to Windows.
             let clone = try decoder.decode(

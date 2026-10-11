@@ -139,6 +139,32 @@ extension IntegrationTests {
                 }, "\(Self.text(of: environment.console(of: spec)).suffix(500))")
         }
 
+        // The firmware's driver of the virtio GPU takes no display event, so a new size waits for an OS driver's start
+        // (ADR-0044).
+        @Test(.timeLimit(.minutes(10)))
+        func aResizeInTheFirmwareWaitsForADriver() async throws {
+            let environment = try #require(environment)
+            let (spec, work) = try await makeMachine(
+                named: "uefi-resize", in: environment, display: DisplaySpec(width: 1280, height: 800))
+            defer { try? FileManager.default.removeItem(at: work) }
+            defer { environment.stop(spec) }
+
+            try environment.run(environment.cli, "vm", "start", work.appending(path: "spec.json").path)
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    Self.text(of: environment.console(of: spec)).hasSuffix("Shell> ")
+                }, "\(Self.text(of: environment.console(of: spec)).suffix(1000))")
+
+            let resized = try environment.run(environment.cli, "vm", "resize", spec.name, "1600x1000")
+
+            #expect(
+                resized.hasPrefix("Unverified") && resized.contains("no display driver took the size"), "\(resized)")
+            let refused = #expect(throws: CommandFailure.self) {
+                try environment.run(environment.cli, "vm", "resize", spec.name, "1601x1000")
+            }
+            #expect(refused?.output.contains("in steps of 8") == true, "\(String(describing: refused))")
+        }
+
         // EDK2 installs every SMBIOS structure of the engine, and its own BIOS Information (ADR-0039). Its release build
         // drops a structure it rejects without a word, so the shell's listing is what tells.
         @Test(.timeLimit(.minutes(10)))
