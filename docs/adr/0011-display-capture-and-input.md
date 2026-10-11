@@ -1,6 +1,7 @@
 # ADR-0011: Agents see and control a machine through its display window
 
-- Status: accepted
+- Status: accepted. Point 5 is amended by [ADR-0044](0044-display-follows-the-window.md) on the engine: coordinates are
+  guest pixels of what the display shows when the action runs.
 - Date: 2026-10-07
 - Evidence: [spike S1](../spikes/2026-10-07-s1-display-and-input.md), `IntegrationTests.DisplayControl`
 

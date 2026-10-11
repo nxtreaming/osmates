@@ -94,9 +94,11 @@ as its SMBIOS UUID; a clone gets its own ([ADR-0039](docs/adr/0039-hypervisor-sm
 agent as a service, which answers over a USB serial port and runs commands as LocalSystem
 ([ADR-0028](docs/adr/0028-windows-guest-agent.md)): `vm exec win -- cmd.exe /c ver`,
 `vm copy notes.txt win:C:\Users\Public\`. Its snapshots hold the disk, not the memory
-([ADR-0029](docs/adr/0029-hypervisor-snapshots.md)). Its display is a virtio GPU at 1920x1200, and its network a
-virtio-net device, with virtio-win's drivers, which the app carries ([ADR-0030](docs/adr/0030-virtio-gpu.md),
-[ADR-0042](docs/adr/0042-virtio-net.md)).
+([ADR-0029](docs/adr/0029-hypervisor-snapshots.md)). Its display is a virtio GPU, and its network a virtio-net
+device, with virtio-win's drivers, which the app carries ([ADR-0030](docs/adr/0030-virtio-gpu.md),
+[ADR-0042](docs/adr/0042-virtio-net.md)). The display is 2880x1800 at 200%, a window of 1440x900 points; dragging the
+window, or `vm resize win 1920x1200 --scale 1`, changes Windows' mode; Windows takes a new scale on the user's
+desktop and draws at it from the next sign-in ([ADR-0044](docs/adr/0044-display-follows-the-window.md)).
 
 `vm create` makes a Linux machine from a vendor cloud image (Debian 13, Ubuntu 26.04 or Fedora 44), configured by
 cloud-init: an account named after you, with sudo and the SSH keys you pass. The first machine from an image
@@ -120,13 +122,13 @@ It knows Claude Code, Claude Desktop, Codex, Gemini CLI, Antigravity, Grok Build
 Zed, OpenCode and Xcode. Claude Code can also take the plugin in `plugins/osmates`, which adds a skill:
 `claude plugin marketplace add osmates/osmates`, then `claude plugin install osmates@osmates`.
 
-The 27 tools cover machines, snapshots, programs and files in the guest, the screen and jobs
+The 28 tools cover machines, snapshots, programs and files in the guest, the screen and jobs
 ([ADR-0036](docs/adr/0036-mcp-surface.md)). A long operation answers within 30 seconds or returns a job
 ([ADR-0031](docs/adr/0031-jobs.md)). `input_actions` takes the computer-use actions of Anthropic, OpenAI and Gemini
 as they are, and results say whether their effect was verified
 ([ADR-0035](docs/adr/0035-frames-events-and-input.md)).
 
-A spec is a `VirtualMachineSpec` in JSON; `display` (`{"width": 1024, "height": 768}`) gives the machine a screen,
+A spec is a `VirtualMachineSpec` in JSON; `display` (`{"width": 1024, "height": 768, "scale": 1}`) gives the machine a screen,
 a keyboard and a pointer. Coordinates are guest pixels from the top-left corner, as in screenshots.
 
 ## Layout
