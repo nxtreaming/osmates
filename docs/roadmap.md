@@ -243,12 +243,12 @@ Windows guest:
   - Kết quả spike S8: có, ký attestation như `netkvm`. `virtiofs.exe` cần WinFsp; driver ARM64 của WinFsp 2.1 cũng ký attestation ([báo cáo](spikes/2026-10-09-s8-virtio-win-arm64.md)).
   - Thiết kế chờ chủ dự án quyết: dùng driver ký attestation cho share, cách đưa WinFsp vào guest, share trên máy Virtualization.framework.
   - Không dùng WebDAV: giới hạn cỡ file và lỗi khóa.
-- [ ] **WG-03** (P0, M) Chạy trong phiên người dùng:
+- [x] **WG-03** (P0, M) Chạy trong phiên người dùng:
   - Exec chạy trong desktop của người đang đăng nhập (`WTSQueryUserToken`, `CreateProcessAsUser`), bên cạnh LocalSystem.
   - Chọn kiến trúc arm64/x64.
   - Đây là điều kiện cho a11y và clipboard.
   - Đã làm ([ADR-0041](adr/0041-programs-on-the-users-desktop.md)): agent Windows tạo chương trình trong phiên người dùng qua một session helper (`WTSQueryUserToken`, `CreateProcessAsUserW`, named pipe có ACL + nhãn, không kế thừa handle qua phiên), chọn kiến trúc arm64/x64 khi tạo, clipboard đi qua cùng helper; `process/start` nhận `desktop`/`architecture`, `-32008` khi không ai đăng nhập, phía host, MCP và CLI; agent từ chối field lạ và từ chối `.bat`/`.cmd`. Linux và macOS còn trả `-32007` cho hai field (LX-03, MG-03).
-  - Đã kiểm bằng tay trên windev (Windows 11 24H2) mọi bước `IntegrationTests.Windows` làm cho desktop, kiến trúc, vòng đời, elevation, khóa màn hình, ngắt phiên, đăng xuất và `osmates run --desktop`; trên macdev `--desktop`/`--arch` trả không hỗ trợ. Còn lại: `IntegrationTests.Windows` từ ISO và `IntegrationTests.MacOS`.
+  - Đã kiểm bằng tay trên windev (Windows 11 24H2) mọi bước `IntegrationTests.Windows` làm cho desktop, kiến trúc, vòng đời, elevation, khóa màn hình, ngắt phiên, đăng xuất và `osmates run --desktop`; trên macdev `--desktop`/`--arch` trả không hỗ trợ. Kết quả: `IntegrationTests.Windows` từ ISO 26300 pass cùng lần chạy của WE-05 (43 test trong 15 suite); `IntegrationTests.MacOS` chưa chạy.
 - [ ] **WG-04** (P1, M) Hồ sơ bàn phím:
   - Kiểu Mac (map Cmd sang Ctrl) hoặc kiểu PC; menu Keys (Ctrl+Alt+Del, Win, PrintScreen).
   - Bắt Cmd+Space, Cmd+Tab khi đã bắt bàn phím; layout ISO và JIS đúng.

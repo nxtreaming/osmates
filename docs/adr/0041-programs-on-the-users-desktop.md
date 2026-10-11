@@ -18,7 +18,8 @@
   lifetime, elevation, the lock screen, a disconnect, signing out, the paste and a desktop `osmates run`; after a
   wrong password a sign-in only dismissed "The password is incorrect", and the next one was verified. On macOS
   27.0.1: `--desktop` and `--arch` answer not available, and a paste arrives. `IntegrationTests.AgentCore` (Linux).
-  `IntegrationTests.Windows` from the ISO image and `IntegrationTests.MacOS` are still to run.
+  `IntegrationTests.Windows` from the Windows 11 26300 ISO passed in the WE-05 run (43 tests in 15 suites).
+  `IntegrationTests.MacOS` is still to run.
 
 ## Context
 
