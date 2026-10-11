@@ -336,6 +336,8 @@ import Testing
 
     @Test func givesUpOnAGuestWithoutAnAgent() async throws {
         let (runner, machine, run, _) = try await runningMachine(guestAgentWait: .milliseconds(100))
+        // The monitor's connection still in its hello would come up after the agent has gone.
+        try await eventually { await runner.agentStatus().guest != nil }
         machine.refuseGuestAgentConnections(.max)
         machine.guest.disconnect()
 
@@ -410,8 +412,8 @@ import Testing
         try await eventually { coordinator.events.contains(.loginScreen) }
         #expect(coordinator.events.contains(.dialogClosed(.elevation)))
 
-        machine.guest.disconnect()
         machine.refuseGuestAgentConnections(.max)
+        machine.guest.disconnect()
         try await eventually { coordinator.events.contains(.agentLost) }
         try await eventually { coordinator.events.contains(.guestUnresponsive) }
         machine.refuseGuestAgentConnections(0)
