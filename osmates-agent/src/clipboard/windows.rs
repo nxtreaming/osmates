@@ -1,5 +1,6 @@
 // On the resident helper's one thread, whose message-only window listens and owns what it sets (ADR-0045).
 
+use std::borrow::Cow;
 use std::ffi::OsString;
 use std::fs;
 use std::hash::{BuildHasher, Hasher, RandomState};
@@ -56,6 +57,8 @@ pub struct Service {
     recorded: u32,
     generation: u64,
     snapshot: Option<Snapshot>,
+    // What the helper set, from its own bytes: a paste right after a set fails while the helper reads it back.
+    written: Option<Raw>,
     folder: PathBuf,
 }
 
@@ -114,6 +117,48 @@ enum RawText {
 enum RawDib {
     Bytes(Vec<u8>),
     TooLarge { width: u32, height: u32 },
+}
+
+impl Raw {
+    // With files on the clipboard, the text and image that describe them are left out.
+    fn of(
+        origin: Origin,
+        concealed: bool,
+        files: Option<Vec<OsString>>,
+        text: impl FnOnce() -> Option<RawText>,
+        dib: impl FnOnce() -> Option<RawDib>,
+    ) -> Raw {
+        let (text, dib) = if files.is_some() {
+            (None, None)
+        } else {
+            (text(), dib())
+        };
+        Raw {
+            origin,
+            concealed,
+            text,
+            dib,
+            files,
+        }
+    }
+}
+
+// Text up to its first null.
+fn raw_text(units: impl Iterator<Item = u16> + Clone) -> RawText {
+    let units = units.take_while(|&unit| unit != 0);
+    let size = formats::utf8_size(units.clone());
+    if size > MAX_TEXT {
+        return RawText::TooLarge(size);
+    }
+    RawText::Units(units.collect())
+}
+
+fn raw_dib(bytes: Cow<'_, [u8]>) -> Option<RawDib> {
+    match formats::dib_layout(&bytes) {
+        Ok(_) => Some(RawDib::Bytes(bytes.into_owned())),
+        Err(DibError::TooLarge { width, height }) => Some(RawDib::TooLarge { width, height }),
+        Err(DibError::Malformed(_)) => None,
+    }
 }
 
 impl Service {
@@ -178,6 +223,7 @@ impl Service {
             recorded: unsafe { GetClipboardSequenceNumber() },
             generation: first_generation(),
             snapshot: None,
+            written: None,
             folder: staging_folder()?,
         })
     }
@@ -190,6 +236,7 @@ impl Service {
             self.recorded = now;
             self.generation += 1;
             self.snapshot = None;
+            self.written = None;
         }
     }
 
@@ -281,23 +328,29 @@ impl Service {
             result.map_err(|error| RpcError::system("cannot make the clipboard's memory", &error))
         };
         let mut memories = Vec::new();
+        let mut dib = None;
         if let Some(image) = params.image {
             let pixels = bytes(image.range())?;
             if let Some(png) = params.png {
                 memories.push((self.formats.png, memory(Global::new(bytes(png)?))?));
             }
-            let dib = formats::dibv5_from_bgra(image.width, image.height, pixels);
-            memories.push((u32::from(CF_DIBV5), memory(Global::new(&dib))?));
+            let bytes = formats::dibv5_from_bgra(image.width, image.height, pixels);
+            memories.push((u32::from(CF_DIBV5), memory(Global::new(&bytes))?));
+            dib = Some(bytes);
         }
+        let mut units = None;
         if let Some(text) = params.text {
             let text = std::str::from_utf8(bytes(text)?)
                 .map_err(|_| RpcError::invalid_params("the text is not UTF-8"))?;
-            let units: Vec<u8> = text
-                .encode_utf16()
+            let text: Vec<u16> = text.encode_utf16().collect();
+            let bytes: Vec<u8> = text
+                .iter()
+                .copied()
                 .chain([0])
                 .flat_map(u16::to_le_bytes)
                 .collect();
-            memories.push((u32::from(CF_UNICODETEXT), memory(Global::new(&units))?));
+            memories.push((u32::from(CF_UNICODETEXT), memory(Global::new(&bytes))?));
+            units = Some(text);
         }
         if let Some(files) = &params.files {
             let paths: Vec<Vec<u16>> = files
@@ -313,14 +366,14 @@ impl Service {
                 memory(Global::new(&DROPEFFECT_COPY.to_le_bytes()))?,
             ));
         }
-        let origin = if params.origin == Origin::Mac {
-            MAC
+        let (origin, marker) = if params.origin == Origin::Mac {
+            (Origin::Mac, MAC)
         } else {
-            HOST
+            (Origin::Host, HOST)
         };
         memories.push((
             self.formats.origin,
-            memory(Global::new(&origin.to_le_bytes()))?,
+            memory(Global::new(&marker.to_le_bytes()))?,
         ));
         memories.push((
             self.formats.cloud,
@@ -334,18 +387,35 @@ impl Service {
         }
         self.open()?;
         let outcome = put(memories);
-        // Closing adds the formats Windows synthesizes, which moves the number. A program that changed the clipboard
-        // since owns it, and its change is a new generation.
+        // After the close, whose synthesized formats move it, and before the owner: a later change moves it again.
         // SAFETY: no memory requirements; this thread has the clipboard open until it closes it.
-        unsafe {
+        let owned = unsafe {
             CloseClipboard();
-            if GetClipboardOwner() == self.window {
-                self.recorded = GetClipboardSequenceNumber();
+            let number = GetClipboardSequenceNumber();
+            let owned = GetClipboardOwner() == self.window;
+            if owned {
+                self.recorded = number;
             }
-        }
+            owned
+        };
         self.generation += 1;
         self.snapshot = None;
+        self.written = None;
         outcome.map_err(|error| RpcError::system("cannot set the clipboard", &error))?;
+        if owned {
+            let files = params
+                .files
+                .as_ref()
+                .filter(|files| !files.is_empty())
+                .map(|files| files.iter().map(OsString::from).collect());
+            self.written = Some(Raw::of(
+                origin,
+                params.concealed,
+                files,
+                || units.map(|units| raw_text(units.into_iter())),
+                || dib.and_then(|dib| raw_dib(Cow::Owned(dib))),
+            ));
+        }
         if let Some(files) = &params.files {
             self.prune(files);
         }
@@ -354,6 +424,11 @@ impl Service {
 
     fn ensure(&mut self) -> Result<(), RpcError> {
         self.notice();
+        if self.snapshot.is_none()
+            && let Some(written) = self.written.take()
+        {
+            self.snapshot = Some(convert(written));
+        }
         if self.snapshot.is_none() {
             self.open()?;
             // SAFETY: no memory requirements; this thread has the clipboard open.
@@ -386,7 +461,7 @@ impl Service {
         }
     }
 
-    // While the clipboard is open. With files on it, the text and image that describe them are left out.
+    // While the clipboard is open.
     fn raw(&self) -> Raw {
         let origin = match dword(self.formats.origin) {
             Some(HOST) => Origin::Host,
@@ -395,53 +470,28 @@ impl Service {
         };
         let concealed = available(self.formats.exclude) || dword(self.formats.history) == Some(0);
         let files = available(u32::from(CF_HDROP)).then(dropped_files).flatten();
-        if files.is_some() {
-            return Raw {
-                origin,
-                concealed,
-                text: None,
-                dib: None,
-                files,
-            };
-        }
-        let text = available(u32::from(CF_UNICODETEXT))
-            .then(|| {
-                with_data(u32::from(CF_UNICODETEXT), |bytes| {
-                    let units = bytes
-                        .as_chunks::<2>()
-                        .0
-                        .iter()
-                        .map(|pair| u16::from_le_bytes(*pair))
-                        .take_while(|&unit| unit != 0);
-                    let size = formats::utf8_size(units.clone());
-                    if size > MAX_TEXT {
-                        return RawText::TooLarge(size);
-                    }
-                    RawText::Units(units.collect())
+        let text = || {
+            available(u32::from(CF_UNICODETEXT))
+                .then(|| {
+                    with_data(u32::from(CF_UNICODETEXT), |bytes| {
+                        raw_text(
+                            bytes
+                                .as_chunks::<2>()
+                                .0
+                                .iter()
+                                .map(|pair| u16::from_le_bytes(*pair)),
+                        )
+                    })
                 })
-            })
-            .flatten();
-        let dib = available(u32::from(CF_DIBV5))
-            .then(|| {
-                with_data(u32::from(CF_DIBV5), |bytes| {
-                    match formats::dib_layout(bytes) {
-                        Ok(_) => Some(RawDib::Bytes(bytes.to_vec())),
-                        Err(DibError::TooLarge { width, height }) => {
-                            Some(RawDib::TooLarge { width, height })
-                        }
-                        Err(DibError::Malformed(_)) => None,
-                    }
-                })
-            })
-            .flatten()
-            .flatten();
-        Raw {
-            origin,
-            concealed,
-            text,
-            dib,
-            files: None,
-        }
+                .flatten()
+        };
+        let dib = || {
+            available(u32::from(CF_DIBV5))
+                .then(|| with_data(u32::from(CF_DIBV5), |bytes| raw_dib(Cow::Borrowed(bytes))))
+                .flatten()
+                .flatten()
+        };
+        Raw::of(origin, concealed, files, text, dib)
     }
 
     // remove_dir_all removes a junction or a link, never what it names.

@@ -6,9 +6,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use sha2::{Digest as _, Sha256};
 
 use crate::clipboard::formats;
 use crate::helper::Resident;
+use crate::identity::hex;
 use crate::process::PROCESSES;
 use crate::protocol::RpcError;
 
@@ -41,6 +43,22 @@ fn release(process: String) {
     PROCESSES
         .release(serde_json::from_value(json!({ "process": process })).unwrap())
         .unwrap();
+}
+
+fn printed(process: &str, text: &str) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut output = Vec::new();
+    while !String::from_utf8_lossy(&output).contains(text) {
+        assert!(
+            Instant::now() < deadline,
+            "the program never printed {text}"
+        );
+        let params = serde_json::from_value(json!({
+            "process": process, "stream": "stdout", "offset": output.len(), "max": 65536, "waitMs": 1000,
+        }))
+        .unwrap();
+        output.extend_from_slice(&PROCESSES.output(params).unwrap().1);
+    }
 }
 
 // Runs PowerShell on the user's desktop and returns what it printed.
@@ -226,6 +244,33 @@ fn set_marks_the_origin() {
     assert!(mac > host);
     powershell("Set-Clipboard -Value 'guest'");
     assert_eq!(watch(None, 0)["origin"], "guest");
+}
+
+// The holder stands in for the paste that opens the clipboard right after a set; a read back would fail.
+#[test]
+fn a_set_is_described_without_opening_the_clipboard() {
+    let _turn = turn();
+    let text = "pasted at once";
+    let set = set(
+        json!({ "stage": 1, "text": { "offset": 0, "length": text.len() }, "origin": "mac" }),
+        text.as_bytes(),
+    );
+    let holder = start(
+        "Add-Type -Namespace W -Name U -MemberDefinition \
+         '[DllImport(\"user32.dll\")] public static extern bool OpenClipboard(System.IntPtr window);'; \
+         if ([W.U]::OpenClipboard([IntPtr]::Zero)) { [Console]::WriteLine('open') }; Start-Sleep -Seconds 5",
+    );
+    printed(&holder, "open");
+    let started = Instant::now();
+    let state = watch(None, 0);
+    let elapsed = started.elapsed();
+    release(holder);
+    assert!(elapsed < Duration::from_millis(500), "{elapsed:?}");
+    assert_eq!(
+        (sequence(&state), &state["origin"], &state["text"]["bytes"]),
+        (set, &json!("mac"), &json!(text.len()))
+    );
+    assert_eq!(state["text"]["sha256"], hex(&Sha256::digest(text)));
 }
 
 #[test]
