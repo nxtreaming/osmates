@@ -557,7 +557,11 @@ mod windows {
     }
 
     // Starts a helper in the token's session and connects it: only that process may be the pipe's client.
-    fn launch(token: &OwnedHandle, resident: bool) -> Result<(OwnedHandle, OwnedHandle), RpcError> {
+    fn launch(
+        token: &OwnedHandle,
+        resident: bool,
+        deadline: Instant,
+    ) -> Result<(OwnedHandle, OwnedHandle), RpcError> {
         let name = pipe_name();
         let pipe = make_pipe(&name, token)
             .map_err(|error| RpcError::system("cannot make the helper pipe", &error))?;
@@ -580,9 +584,7 @@ mod windows {
                 // The helper connected before the call.
                 Some(ERROR_PIPE_CONNECTED) => {}
                 Some(ERROR_IO_PENDING) => {
-                    if let Err(stop) =
-                        end.complete(&mut overlapped, Some(Instant::now() + DEADLINE))
-                    {
+                    if let Err(stop) = end.complete(&mut overlapped, Some(deadline)) {
                         return Err(stopped(&process, stop, "connect to"));
                     }
                 }
@@ -616,14 +618,15 @@ mod windows {
 
     impl Helper {
         pub fn start(token: &OwnedHandle) -> Result<Helper, RpcError> {
-            let (pipe, process) = launch(token, false)?;
+            let deadline = Instant::now() + DEADLINE;
+            let (pipe, process) = launch(token, false, deadline)?;
             let event =
                 event().map_err(|error| RpcError::system("cannot make an event", &error))?;
             Ok(Helper {
                 process,
                 pipe,
                 event,
-                deadline: Instant::now() + DEADLINE,
+                deadline,
             })
         }
 
@@ -830,7 +833,7 @@ mod windows {
                 }
                 resident.end("another user is at the screen");
             }
-            let (pipe, process) = launch(&token, true)?;
+            let (pipe, process) = launch(&token, true, Instant::now() + DEADLINE)?;
             let events = event().and_then(|writer| Ok((writer, event()?)));
             let (writer, reader) =
                 events.map_err(|error| RpcError::system("cannot make an event", &error))?;
@@ -1597,7 +1600,7 @@ mod windows {
         fn the_clipboard_helper_ends_with_its_pipe() {
             let _turn = crate::clipboard::windows::tests::turn();
             let (token, _) = session::screen(None).unwrap();
-            let (pipe, process) = launch(&token, true).unwrap();
+            let (pipe, process) = launch(&token, true, Instant::now() + DEADLINE).unwrap();
             assert!(is_running(&process));
             drop(pipe);
             // SAFETY: the helper handle is open.
