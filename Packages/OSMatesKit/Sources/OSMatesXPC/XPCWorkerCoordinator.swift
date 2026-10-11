@@ -63,6 +63,8 @@ public final class XPCWorkerCoordinator: WorkerCoordinator {
                 case .perform(let actions):
                     try await control.perform(actions)
                     return .done
+                case .resizeDisplay(let display):
+                    return .displayResize(try await control.resizeDisplay(display))
                 case .snapshot(let directory, let includingMemory):
                     return .snapshot(
                         isWhole: try await control.snapshot(into: directory, includingMemory: includingMemory))

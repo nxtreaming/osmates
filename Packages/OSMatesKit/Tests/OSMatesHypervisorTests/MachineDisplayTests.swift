@@ -13,25 +13,35 @@ import Testing
     let display: MachineDisplay
     let gpu = Scanout()
     let clock = Clock()
+    let sizes = Sizes()
+
+    final class Sizes: Sendable {
+        let reported = Mutex<[String]>([])
+    }
 
     final class Clock: Sendable {
         let time = Mutex(ContinuousClock.now)
         func advance(by duration: Duration) { time.withLock { $0 += duration } }
     }
 
-    // A scanout of 1920 by 1200, once something is set up on it.
+    // A scanout of 1920 by 1200 unless the guest sets another size, once something is set up on it.
     final class Scanout: PresentedDisplay {
         let enabled = Mutex(false)
+        let drawn = Mutex(true)
+        let shape = Mutex((width: 1920, height: 1200))
 
         func image() -> CGImage? {
             guard enabled.withLock({ $0 }) else { return nil }
+            let (width, height) = shape.withLock { $0 }
             return CGContext(
-                data: nil, width: 1920, height: 1200, bitsPerComponent: 8, bytesPerRow: 0,
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue)?
                 .makeImage()
         }
 
-        var size: (width: Int, height: Int)? { enabled.withLock { $0 } ? (1920, 1200) : nil }
+        var size: (width: Int, height: Int)? { enabled.withLock { $0 } ? shape.withLock { $0 } : nil }
+
+        var isDrawn: Bool { enabled.withLock { $0 } && drawn.withLock { $0 } }
 
         let frames = Mutex(0)
         var frameCount: Int { frames.withLock { $0 } }
@@ -44,7 +54,8 @@ import Testing
         ramfb = Ramfb(memory: memory)
         let clock = clock
         display = MachineDisplay(ramfb: ramfb) { clock.time.withLock { $0 } }
-        display.attach(gpu)
+        let sizes = sizes
+        display.attach(gpu) { width, height in sizes.reported.withLock { $0.append("\(width)x\(height)") } }
     }
 
     // The firmware sets a mode of 64 by 32 on the ramfb.
@@ -56,10 +67,12 @@ import Testing
         ramfb.configure(configuration)
     }
 
-    func present() {
+    func present(width: Int = 1920, height: Int = 1200, isDrawn: Bool = true) {
+        gpu.shape.withLock { $0 = (width, height) }
         gpu.enabled.withLock { $0 = true }
+        gpu.drawn.withLock { $0 = isDrawn }
         gpu.frames.withLock { $0 += 1 }
-        display.gpuPresented()
+        display.gpuPresented(width: width, height: height, isDrawn: isDrawn)
     }
 
     @Test func showsTheRamfbUntilADriverPresentsToTheGPU() {
@@ -78,9 +91,77 @@ import Testing
         #expect(display.size?.width == 64)
         present()
         #expect(display.size?.width == 1920)
-        // A reset, or a driver that lets the scanout go, leaves the ramfb.
+        // A reset, or a driver that lets the scanout go for more than a second, leaves the ramfb.
         gpu.enabled.withLock { $0 = false }
+        #expect(display.size?.width == 1920)
+        clock.advance(by: .seconds(1))
         #expect(display.size?.width == 64 && display.image()?.width == 64)
+    }
+
+    // viogpudo destroys the scanout's framebuffer before it makes the one of the new mode (ADR-0044).
+    @Test func keepsTheLastGPUFrameWhileTheScanoutIsReplaced() throws {
+        setRamfbMode()
+        present()
+        #expect(display.image()?.width == 1920)
+        gpu.enabled.withLock { $0 = false }
+        clock.advance(by: .milliseconds(300))
+        #expect(display.image()?.width == 1920 && display.size?.width == 1920, "not the firmware's frame")
+        present(width: 1600, height: 1000)
+        #expect(display.image()?.width == 1600 && display.size?.height == 1000)
+    }
+
+    // Windows shows black while it changes the mode: screenshots, the size and its report keep the last drawn frame
+    // until the guest draws on the new scanout, for up to a second.
+    @Test func keepsTheLastGPUFrameUntilTheGuestDrawsOnANewScanout() throws {
+        setRamfbMode()
+        present()
+        #expect(display.image()?.width == 1920)
+
+        present(width: 1600, height: 1000, isDrawn: false)
+        #expect(display.image()?.width == 1920 && display.size?.width == 1920, "not the empty framebuffer")
+        #expect(sizes.reported.withLock { $0 } == ["1920x1200"])
+        present(width: 1600, height: 1000)
+        #expect(display.image()?.width == 1600 && display.size?.height == 1000)
+        #expect(sizes.reported.withLock { $0 } == ["1920x1200", "1600x1000"])
+
+        present(width: 1280, height: 800, isDrawn: false)
+        #expect(display.size?.width == 1600)
+        clock.advance(by: .seconds(1))
+        #expect(display.size?.width == 1280 && display.image()?.width == 1280, "the GPU's, not the firmware's")
+    }
+
+    // The firmware's first scanout has no frame before it to keep.
+    @Test func showsAFirstScanoutAtOnce() {
+        setRamfbMode()
+        present(isDrawn: false)
+        #expect(display.size?.width == 1920 && display.image()?.width == 1920)
+        #expect(sizes.reported.withLock { $0 } == ["1920x1200"])
+    }
+
+    @Test func reportsAGPUSizeChangeOnce() {
+        present()
+        present()
+        present(width: 1600, height: 1000)
+        present(width: 1600, height: 1000)
+        #expect(sizes.reported.withLock { $0 } == ["1920x1200", "1600x1000"])
+    }
+
+    @Test func ramfbModeSetsDoNotCountAsGPUSizes() {
+        setRamfbMode()
+        present()
+        setRamfbMode()
+        #expect(display.size?.width == 64)
+        #expect(sizes.reported.withLock { $0 } == ["1920x1200"])
+    }
+
+    // A guest can show any rectangle of a resource; the engine's rule takes 640 to 4088 by 480 to 4095.
+    @Test func ignoresGuestSizesOutsideTheEngineRule() {
+        present(width: 8192, height: 8192)
+        present(width: 1, height: 1)
+        present(width: 1601, height: 1000)
+        present(width: 1600, height: 1000)
+        #expect(sizes.reported.withLock { $0 } == ["1600x1000"])
+        #expect(display.size?.width == 1600, "it still shows what the guest presents")
     }
 
     // Windows draws its stop error on the ramfb, whatever the GPU's driver last showed.

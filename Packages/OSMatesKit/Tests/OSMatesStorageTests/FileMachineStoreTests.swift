@@ -4,7 +4,8 @@ import OSMatesStorage
 import Security
 import Testing
 
-@Suite struct FileMachineStoreTests {
+@Suite final class FileMachineStoreTests {
+    let root: URL
     let library: URL
     let baseImage: URL
     let store: FileMachineStore
@@ -12,7 +13,7 @@ import Testing
         instanceID: "instance-1", hostname: "dev", user: "dat", macAddress: MACAddress("02:05:a7:de:00:01")!)
 
     init() throws {
-        let root = FileManager.default.temporaryDirectory.appending(
+        root = FileManager.default.temporaryDirectory.appending(
             path: "osmates-storage-tests-\(UUID().uuidString)", directoryHint: .isDirectory)
         library = root.appending(path: "Machines", directoryHint: .isDirectory)
         baseImage = root.appending(path: "base.img")
@@ -23,6 +24,10 @@ import Testing
         try bytes.write(to: baseImage)
         try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: baseImage.path)
         store = FileMachineStore(library: library)
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: root)
     }
 
     func configuration(name: String = "dev") -> MachineConfiguration {
@@ -151,7 +156,7 @@ extension FileMachineStoreTests {
         try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: firmware.variables.path)
         var machine = configuration(name: "win")
         machine.operatingSystem = .windows
-        let answers = WindowsAnswerFile(computerName: "WIN", user: "dat", password: "secret")
+        let answers = WindowsAnswerFile(computerName: "WIN", user: "dat", password: "secret", scale: 2)
         let exists = { (file: URL) in FileManager.default.fileExists(atPath: file.path) }
         let agent = root.appending(path: "osmates-agent-windows-arm64.exe")
         let executable = Data("MZ a recognisable executable".utf8)
@@ -225,7 +230,7 @@ extension FileMachineStoreTests {
         await #expect(throws: StorageError.self) {
             try await store.stageWindows(
                 machine, firmware: firmware, installationMedia: root.appending(path: "missing.iso"),
-                answerFile: WindowsAnswerFile(computerName: "WIN", user: "dat", password: "secret"))
+                answerFile: WindowsAnswerFile(computerName: "WIN", user: "dat", password: "secret", scale: 2))
         }
         #expect((try? FileManager.default.contentsOfDirectory(atPath: library.path))?.isEmpty ?? true)
     }

@@ -25,6 +25,12 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
             window.show()
             self?.machineWindow = window
         }
+        let presentSizedDisplay = {
+            @MainActor [weak self] (view: NSView, spec: VirtualMachineSpec, sizing: DisplayWindowSizing) in
+            let window = MachineWindow(showing: view, for: spec, sizing: sizing)
+            window.show()
+            self?.machineWindow = window
+        }
         // The worker runs from OSMates.app/Contents/Helpers.
         let resources = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "Resources", directoryHint: .isDirectory)
@@ -39,7 +45,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
         let engine = EngineRouter([
             .virtualization: virtualization,
             .hypervisor: HypervisorEngine(
-                presentDisplay: presentDisplay, bindNetwork: NetworkBinder(coordinator: coordinator).link,
+                presentDisplay: presentSizedDisplay, bindNetwork: NetworkBinder(coordinator: coordinator).link,
                 connectGuestAgent: { connection in try await GuestAgentClient.connect(over: connection) }),
         ])
         let guestAgents = Result { try GuestAgentPackages.load(from: resources) }.mapError { error in
@@ -48,9 +54,10 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
         if case .failure(let error) = guestAgents {
             logger.error("\(String(describing: error), privacy: .public)")
         }
+        let logger = logger
         let runner = VirtualMachineRunner(
             id: id, worker: getpid(), coordinator: coordinator, engine: engine, guestAgents: guestAgents,
-            workerLog: { try ProcessLog.entries() })
+            workerLog: { try ProcessLog.entries() }, log: { logger.notice("\($0, privacy: .public)") })
         self.runner = runner
 
         // When osmatesd exits, the machine keeps running and rejoins the supervisor that launchd starts next.

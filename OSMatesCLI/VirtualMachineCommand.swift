@@ -14,7 +14,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             """,
         subcommands: [
             Create.self, Clone.self, Start.self, List.self, Info.self, Stop.self, Delete.self, Images.self,
-            SignIn.self, Password.self, Logs.self, Events.self,
+            SignIn.self, Password.self, Resize.self, Logs.self, Events.self,
             Screenshot.self, Text.self, Wait.self, TypeText.self, Key.self, Move.self, Click.self, Drag.self,
             Scroll.self, Exec.self, Copy.self,
         ]

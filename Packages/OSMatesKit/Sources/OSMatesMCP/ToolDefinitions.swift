@@ -5,13 +5,16 @@ import OSMatesDomain
 extension VirtualMachineToolbox {
     public static let allTools: [MCPTool] = machineTools + snapshotTools + guestTools + screenTools + jobTools
 
-    private static func object(_ properties: [String: JSONValue], required: [String] = []) -> JSONValue {
+    private static func object(
+        _ properties: [String: JSONValue], required: [String] = [], description: String? = nil
+    ) -> JSONValue {
         var schema: [String: JSONValue] = [
             "type": "object", "properties": .object(properties), "additionalProperties": false,
         ]
         if !required.isEmpty {
             schema["required"] = .array(required.map(JSONValue.string))
         }
+        schema["description"] = description.map(JSONValue.string)
         return .object(schema)
     }
 
@@ -50,8 +53,9 @@ extension VirtualMachineToolbox {
     private static let waitSeconds = integer(
         "How long to wait for the operation before answering with a job to follow; default 20.", 0...30)
     private static let coordinateSpace = string(
-        "display: display pixels (default). screenshot: pixels of a scaled screenshot screenshot_width wide. "
-            + "normalized_1000: 0 to 999 across each side.", ["display", "screenshot", "normalized_1000"])
+        "display: pixels of what the display shows now (default). screenshot: pixels of a scaled screenshot "
+            + "screenshot_width wide. normalized_1000: 0 to 999 across each side.",
+        ["display", "screenshot", "normalized_1000"])
     private static let screenshotWidth = integer("The width of the screenshot the coordinates are in.", 1...8192)
     private static let maxLongEdge = integer("Longest side of the image in pixels; default 1280.", 256...2576)
     private static let format = string("Default jpeg.", ["jpeg", "png"])
@@ -107,8 +111,15 @@ extension VirtualMachineToolbox {
                     "memory_gib": integer("Default 4, or 8 for macos and windows.", 1...256),
                     "disk_gib": integer("Default 32, or 64 for macos and windows.", 4...2048),
                     "display": object(
-                        ["width": integer("Pixels.", 320...8192), "height": integer("Pixels.", 320...8192)],
-                        required: ["width", "height"]),
+                        [
+                            "width": integer(
+                                "Pixels; on windows a multiple of 8, at least 1024 times the scale.", 320...8192),
+                            "height": integer("Pixels; on windows at least 720 times the scale.", 320...8192),
+                            "scale": integer(
+                                "windows: 2 draws at 200% in a window of half as many points, 1 at 100%. Default 1.",
+                                1...2),
+                        ],
+                        required: ["width", "height"], description: "windows: 2880x1800 at scale 2 when left out."),
                     "wait_seconds": waitSeconds,
                 ], required: ["name"]),
             annotations: annotations(readOnly: false, openWorld: true), supportsTasks: true),
@@ -166,6 +177,25 @@ extension VirtualMachineToolbox {
                     "locked": boolean("The screen shows the lock screen, for a guest that cannot tell. Default false."),
                 ], required: ["vm"]), annotations: annotations(readOnly: false)),
         MCPTool(
+            name: "vm_resize", title: "Resize a virtual machine's display",
+            description: """
+                Changes the display of a Windows machine: its size in pixels and its scale, 1 for 100% or 2 for 200%. \
+                A running machine shows the size within a second at a user's desktop or its lock screen; at the login \
+                screen or a User Account Control prompt it waits for the desktop. Windows takes a new scale on the \
+                user's desktop and draws at it from the next sign-in, so a scale set at the login screen or on a \
+                stopped machine shows from the second. A stopped machine starts with the display. The result says \
+                whether the display shows it, or what it waits for. Coordinates are of the new size: take a new \
+                screenshot. Machines on Virtualization.framework (Linux and macOS) keep their size.
+                """,
+            inputSchema: object(
+                [
+                    "vm": vm,
+                    "width": integer("Pixels, a multiple of 8; at least 1024 times the scale.", 640...4088),
+                    "height": integer("Pixels; at least 720 times the scale.", 480...4095),
+                    "scale": integer("1 for 100%, 2 for 200%; default the machine's.", 1...2),
+                ], required: ["vm", "width", "height"]),
+            annotations: annotations(readOnly: false)),
+        MCPTool(
             name: "vm_logs", title: "Read a virtual machine's logs",
             description: """
                 Returns the end of a machine's log: console (what the guest wrote to its serial console), worker \
@@ -182,8 +212,9 @@ extension VirtualMachineToolbox {
             description: """
                 Lists what happened to machines, oldest first, each with a number: state changes, the guest agent \
                 connecting, being updated to the app's build, failing to update or no longer answering, an \
-                unresponsive guest, the login screen, sign-ins, locking and system prompts such as User Account \
-                Control. Pass after to get only newer events, and wait_seconds to wait for one.
+                unresponsive guest, the login screen, sign-ins, locking, system prompts such as User Account \
+                Control, and the display showing a new size, after which coordinates are of that size. Pass after \
+                to get only newer events, and wait_seconds to wait for one.
                 """,
             inputSchema: object(
                 [

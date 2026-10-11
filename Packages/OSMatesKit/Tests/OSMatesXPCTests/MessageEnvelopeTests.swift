@@ -66,4 +66,35 @@ import XPC
         }
         #expect(error == .alreadyRunning(id))
     }
+
+    @Test func roundTripsDisplayResizes() throws {
+        let display = DisplaySpec(width: 2880, height: 1800, scale: 2)
+        let request = try MessageEnvelope.decode(
+            DaemonRequest.self,
+            from: MessageEnvelope.encode(
+                DaemonRequest.resizeDisplay(machine: "win", width: 2880, height: 1800, scale: nil)))
+        guard case .resizeDisplay(let machine, let width, let height, let scale) = request.body else {
+            Issue.record("Decoded \(request.body)")
+            return
+        }
+        #expect(machine == "win" && width == 2880 && height == 1800 && scale == nil)
+
+        let result = DisplayResizeResult(
+            display: display, outcome: .pending(reason: .noDriver(reason: "the display driver has not started")),
+            guest: GuestDisplayState(width: 2880, height: 1800, dpi: 96, scale: 2))
+        let reply = try MessageEnvelope.decode(
+            WorkerReply.self, from: MessageEnvelope.encode(WorkerReply.displayResize(result)))
+        guard case .displayResize(let decodedResult) = reply.body else {
+            Issue.record("Decoded \(reply.body)")
+            return
+        }
+        #expect(decodedResult == result)
+        let forwarded = try MessageEnvelope.decode(
+            WorkerRequest.self, from: MessageEnvelope.encode(WorkerRequest.resizeDisplay(display)))
+        guard case .resizeDisplay(let worker) = forwarded.body else {
+            Issue.record("Decoded \(forwarded.body)")
+            return
+        }
+        #expect(worker == display)
+    }
 }

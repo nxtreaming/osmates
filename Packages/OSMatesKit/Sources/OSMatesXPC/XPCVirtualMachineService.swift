@@ -67,6 +67,14 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService {
         try await perform(.perform(actions, machine: id), "perform")
     }
 
+    public func resizeDisplay(of machine: String, width: Int, height: Int, scale: Int?) async throws
+        -> DisplayResizeResult
+    {
+        try await send(.resizeDisplay(machine: machine, width: width, height: height, scale: scale), "resizeDisplay") {
+            if case .displayResize(let result) = $0 { result } else { nil }
+        }
+    }
+
     public func guest(_ request: GuestRequest, in id: VirtualMachineID) async throws -> GuestReply {
         try await send(.guest(request, machine: id), "guest") { if case .guest(let reply) = $0 { reply } else { nil } }
     }

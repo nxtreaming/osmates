@@ -7,7 +7,8 @@ extension VirtualMachineToolbox {
         let includeStopped = arguments["include_stopped"]?.boolValue ?? false
         let machines = try await service.virtualMachines().filter { includeStopped || !$0.state.isFinal }
         let lines = machines.map { machine in
-            let display = machine.display.map { ", display \($0.width) x \($0.height)" } ?? ", no display"
+            let display =
+                machine.display.map { ", display \($0.width) x \($0.height) at scale \($0.scale)" } ?? ", no display"
             return "\(machine.name) (\(machine.id)): \(machine.state.rawValue)\(display)"
         }
         return MCPToolResult(
@@ -41,7 +42,11 @@ extension VirtualMachineToolbox {
             }
         }
         if let display = info.display {
-            lines.append("Display \(display.width) x \(display.height), frame \(display.frame).")
+            let scale = (info.status.display ?? info.configuration?.display).map { " at scale \($0.scale)" } ?? ""
+            lines.append("Display \(display.width) x \(display.height)\(scale), frame \(display.frame).")
+        }
+        if let guest = info.agent?.display {
+            lines.append(guest.description)
         }
         if let agent = info.agent {
             if let guest = agent.guest {
@@ -86,7 +91,7 @@ extension VirtualMachineToolbox {
             guard let width = size["width"]?.intValue, let height = size["height"]?.intValue else {
                 throw ToolError("display needs width and height.")
             }
-            display = DisplaySpec(width: width, height: height)
+            display = DisplaySpec(width: width, height: height, scale: size["scale"]?.intValue ?? 1)
         }
         let image = arguments["image"]?.stringValue ?? "debian-13"
         let installs = [RestoreImage.catalogID, WindowsInstallation.catalogID].contains(image)
@@ -143,6 +148,28 @@ extension VirtualMachineToolbox {
         let machine = try await machine(named: arguments)
         try await service.stop(machine.id)
         return MCPToolResult(content: [.text("Asked \(machine.name) to shut down.")])
+    }
+
+    func resizeDisplay(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        let name = try Self.string(arguments, "vm")
+        guard let width = arguments["width"]?.intValue, let height = arguments["height"]?.intValue else {
+            throw ToolError("vm_resize needs width and height.")
+        }
+        let result = try await service.resizeDisplay(
+            of: name, width: width, height: height, scale: arguments["scale"]?.intValue)
+        let verification = result.verification
+        var text = "Display of \(name). \(verification)"
+        if case .shown = result.outcome {
+            text +=
+                " Windows lays the desktop out again for a moment: screen_wait until stable, then take a new "
+                + "screenshot; coordinates are of the new size."
+        }
+        return MCPToolResult(
+            content: [.text(text)],
+            structuredContent: [
+                "result": try JSONValue(encoding: result), "verification": try JSONValue(encoding: verification),
+            ],
+            isError: verification.status == .failed)
     }
 
     func signIn(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {

@@ -72,6 +72,11 @@ public final class FakeMachine: RunningMachine {
         var connecting = 0
         var mostConnectingAtOnce = 0
         var frame: UInt64 = 1
+        var pointer: DisplayPoint?
+        var resizes: [DisplaySpec] = []
+        var deviceResults: [DisplayDeviceResult] = []
+        var holdsResizes = false
+        var heldResizes: [CheckedContinuation<Void, Never>] = []
     }
 
     private let continuation: AsyncStream<MachineEvent>.Continuation
@@ -194,9 +199,57 @@ public final class FakeMachine: RunningMachine {
         try currentDisplay()
     }
 
+    // What the guest last had Windows show, or the spec's display.
     private func currentDisplay() throws -> DisplayState {
         guard let display = spec.display else { throw FakeMachineError.noDisplay }
-        return DisplayState(frame: state.withLock { $0.frame }, width: display.width, height: display.height)
+        let shown = guest.shownDisplay ?? (display.width, display.height)
+        let (frame, pointer) = state.withLock { ($0.frame, $0.pointer) }
+        return DisplayState(frame: frame, width: shown.width, height: shown.height, pointer: pointer)
+    }
+
+    // What the display device answers to the next resizes, one each; then it acknowledges.
+    public var deviceResults: [DisplayDeviceResult] {
+        get { state.withLock { $0.deviceResults } }
+        set { state.withLock { $0.deviceResults = newValue } }
+    }
+
+    public var resizes: [DisplaySpec] {
+        state.withLock { $0.resizes }
+    }
+
+    // Resizes wait, as for a driver's acknowledgement, until released.
+    public func holdDisplayResizes() {
+        state.withLock { $0.holdsResizes = true }
+    }
+
+    public func releaseDisplayResizes() {
+        let held = state.withLock { state in
+            state.holdsResizes = false
+            defer { state.heldResizes = [] }
+            return state.heldResizes
+        }
+        for resize in held {
+            resize.resume()
+        }
+    }
+
+    public func resizeDisplay(to display: DisplaySpec) async throws -> DisplayDeviceResult {
+        guard spec.display != nil else { throw FakeMachineError.noDisplay }
+        state.withLock { $0.resizes.append(display) }
+        await withCheckedContinuation { continuation in
+            let holds = state.withLock { state in
+                if state.holdsResizes {
+                    state.heldResizes.append(continuation)
+                }
+                return state.holdsResizes
+            }
+            if !holds {
+                continuation.resume()
+            }
+        }
+        return state.withLock { state in
+            state.deviceResults.isEmpty ? .acknowledged : state.deviceResults.removeFirst()
+        }
     }
 
     // The screen changes with every input and at no other time.
@@ -212,7 +265,10 @@ public final class FakeMachine: RunningMachine {
     public func perform(_ actions: [InputAction]) async throws {
         guard spec.display != nil else { throw FakeMachineError.noDisplay }
         for action in actions {
-            state.withLock { $0.performed.append(action) }
+            state.withLock { state in
+                state.performed.append(action)
+                state.pointer = action.points.last ?? state.pointer
+            }
             await Task.yield()
         }
         state.withLock { $0.frame += 1 }

@@ -51,6 +51,27 @@ import Testing
         return taken
     }
 
+    func tabletReports() -> [Data] {
+        var taken: [Data] = []
+        while case .completed(let report) = input.tablet.transferIn(endpoint: 1, length: 7) {
+            taken.append(report)
+        }
+        return taken
+    }
+
+    // Windows moves its pointer when the mode changes, so the engine no longer knows where it is (ADR-0044).
+    @Test(.timeLimit(.minutes(1))) func forgetsThePointerWhenTheModeChanges() async throws {
+        try await input.perform(.move(to: DisplayPoint(x: 1500, y: 900)), width: 1600, height: 1000)
+        _ = tabletReports()
+
+        input.forgetPointer()
+
+        #expect(input.pointer == nil && tabletReports().isEmpty, "no report goes to the guest")
+        try await input.perform(.move(to: DisplayPoint(x: 1279, y: 799)), width: 1280, height: 800)
+        let expected = USBInput.tabletReport(DisplayPoint(x: 1279, y: 799), width: 1280, height: 800, buttons: 0)
+        #expect(tabletReports() == [expected] && input.pointer == DisplayPoint(x: 1279, y: 799))
+    }
+
     @Test func aModifierAlreadyHeldStaysHeldAfterAKeystroke() async throws {
         _ = try await keyboardReports(of: .keyDown(.shift))
 

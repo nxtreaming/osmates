@@ -78,6 +78,51 @@ import Testing
         #expect(try MachineConfiguration.decode(original.encoded()) == original)
     }
 
+    // The display rule of ADR-0044 applies through the machine's spec, with its engine and system.
+    @Test func scaleTwoOnlyForWindows() throws {
+        var machine = configuration()
+        machine.display = DisplaySpec(width: 2880, height: 1800, scale: 2)
+        #expect(throws: VirtualMachineSpecError.invalidDisplay(.scaleNeedsWindows(2))) { try machine.validate() }
+        machine.operatingSystem = .windows
+        machine.network = nil
+        try machine.validate()
+    }
+
+    @Test func windowsDisplaysNeedTheEffectiveFloor() throws {
+        var machine = configuration()
+        machine.operatingSystem = .windows
+        machine.display = DisplaySpec(width: 2048, height: 1440, scale: 2)
+        try machine.validate()
+        machine.display = DisplaySpec(width: 1920, height: 1200, scale: 2)
+        #expect(throws: VirtualMachineSpecError.self) { try machine.validate() }
+        machine.display = DisplaySpec(width: 1024, height: 720)
+        try machine.validate()
+    }
+
+    @Test func engineDisplaysFollowTheEngineRule() throws {
+        var machine = configuration()
+        machine.operatingSystem = .windows
+        machine.display = DisplaySpec(width: 1601, height: 1000)
+        #expect(throws: VirtualMachineSpecError.self) { try machine.validate() }
+        machine.display = DisplaySpec(width: 4096, height: 2160)
+        #expect(throws: VirtualMachineSpecError.self) { try machine.validate() }
+        machine.display = DisplaySpec(width: 4088, height: 2160)
+        try machine.validate()
+        // A Linux machine runs on Virtualization.framework, whose display takes any size of its range.
+        var linux = configuration()
+        linux.display = DisplaySpec(width: 1601, height: 1000)
+        try linux.validate()
+    }
+
+    @Test func displayWithScaleRoundTrips() throws {
+        var machine = configuration()
+        machine.operatingSystem = .windows
+        machine.display = DisplaySpec(width: 2880, height: 1800, scale: 2)
+        let decoded = try MachineConfiguration.decode(machine.encoded())
+        #expect(decoded.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
+        #expect(String(decoding: try machine.encoded(), as: UTF8.self).contains(#""scale" : 2"#))
+    }
+
     @Test func writesTheVersionAndISO8601Dates() throws {
         let text = String(decoding: try configuration().encoded(), as: UTF8.self)
         #expect(text.contains(#""version" : 1"#))

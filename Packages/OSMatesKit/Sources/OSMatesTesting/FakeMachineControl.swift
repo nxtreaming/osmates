@@ -4,12 +4,15 @@ import OSMatesDomain
 import Synchronization
 
 public final class FakeMachineControl: MachineControl {
-    private let display: DisplaySpec
+    private let display: Mutex<DisplaySpec>
     private let image: Screenshot?
     private let state = Mutex<
         (performed: [InputAction], screenshots: Int, snapshots: [URL], frame: UInt64, waits: [DisplayWaitRecord])
     >(([], 0, [], 1, []))
     private let reported = Mutex<GuestAgentStatus?>(nil)
+    private let resizes = Mutex<
+        (requests: [DisplaySpec], outcomes: [DisplayResizeResult.Outcome], guest: GuestDisplayState?)
+    >(([], [], nil))
     public let guest: FakeGuestAgent
 
     public init(
@@ -17,7 +20,7 @@ public final class FakeMachineControl: MachineControl {
         screenshot: Screenshot? = nil,
         guest: FakeGuestAgent = FakeGuestAgent()
     ) {
-        self.display = display
+        self.display = Mutex(display)
         image = screenshot
         self.guest = guest
     }
@@ -35,11 +38,14 @@ public final class FakeMachineControl: MachineControl {
             state.screenshots += 1
             return state.frame
         }
+        let display = display.withLock { $0 }
         return image ?? Screenshot(png: Data(), width: display.width, height: display.height, frame: frame)
     }
 
+    // What the display shows: the size of the last resize the display showed.
     public func displayState() async throws -> DisplayState {
-        DisplayState(frame: state.withLock { $0.frame }, width: display.width, height: display.height)
+        let display = display.withLock { $0 }
+        return DisplayState(frame: state.withLock { $0.frame }, width: display.width, height: display.height)
     }
 
     // A wait, and how many actions had been performed when it began.
@@ -67,8 +73,17 @@ public final class FakeMachineControl: MachineControl {
         }
     }
 
-    // Pasting goes through the guest's clipboard, as the real control does, so a signed-out guest refuses it.
+    // Pasting goes through the guest's clipboard, as the real control does, so a signed-out guest refuses it. Points
+    // are checked against what the display shows, as the worker checks them.
     public func perform(_ actions: [InputAction]) async throws {
+        let shown = display.withLock { $0 }
+        do {
+            for action in actions {
+                try action.validate(width: shown.width, height: shown.height)
+            }
+        } catch {
+            throw ServiceError.invalidInput(String(describing: error))
+        }
         for case .paste(let text) in actions {
             try await guest.setClipboard(text)
         }
@@ -76,6 +91,32 @@ public final class FakeMachineControl: MachineControl {
             state.performed.append(contentsOf: actions)
             state.frame += 1
         }
+    }
+
+    public var displayResizes: [DisplaySpec] {
+        resizes.withLock { $0.requests }
+    }
+
+    // What the next resizes come to, one each, and what Windows says of its display; then they show.
+    public var displayOutcomes: [DisplayResizeResult.Outcome] {
+        get { resizes.withLock { $0.outcomes } }
+        set { resizes.withLock { $0.outcomes = newValue } }
+    }
+
+    public var guestDisplay: GuestDisplayState? {
+        get { resizes.withLock { $0.guest } }
+        set { resizes.withLock { $0.guest = newValue } }
+    }
+
+    public func resizeDisplay(_ display: DisplaySpec) async throws -> DisplayResizeResult {
+        let (outcome, guest) = resizes.withLock { resizes in
+            resizes.requests.append(display)
+            return (resizes.outcomes.isEmpty ? .shown : resizes.outcomes.removeFirst(), resizes.guest)
+        }
+        if outcome == .shown {
+            self.display.withLock { $0 = display }
+        }
+        return DisplayResizeResult(display: display, outcome: outcome, guest: guest)
     }
 
     public var snapshots: [URL] {
@@ -122,7 +163,8 @@ public final class FakeMachineControl: MachineControl {
             return reported
         }
         return GuestAgentStatus(
-            identity: guest.identity, guest: try? await guest.info(), session: try? await guest.sessionState())
+            identity: guest.identity, guest: try? await guest.info(), session: try? await guest.sessionState(),
+            display: guestDisplay)
     }
 
     public func workerLog() async throws -> String {

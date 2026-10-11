@@ -17,12 +17,16 @@ public actor VirtualMachineRunner {
         public var agentUpdateWait: Duration
         // How long a paste waits for the agent, without waiting for an update.
         public var pasteWait: Duration
+        // How long Windows gets to set a display's mode and scale, and the display to show the size then (ADR-0044).
+        public var displayGuestStep: Duration
+        public var displayShownWithin: Duration
 
         public init(
             guestAgentWait: Duration = .seconds(60), heartbeatInterval: Duration = .seconds(2),
             heartbeatTimeout: Duration = .seconds(5), agentLostAfter: Duration = .seconds(10),
             unresponsiveAfter: Duration = .seconds(30), agentUpdateWait: Duration = .seconds(180),
-            pasteWait: Duration = .seconds(10)
+            pasteWait: Duration = .seconds(10), displayGuestStep: Duration = .seconds(10),
+            displayShownWithin: Duration = .seconds(5)
         ) {
             self.guestAgentWait = guestAgentWait
             self.heartbeatInterval = heartbeatInterval
@@ -31,6 +35,8 @@ public actor VirtualMachineRunner {
             self.unresponsiveAfter = unresponsiveAfter
             self.agentUpdateWait = agentUpdateWait
             self.pasteWait = pasteWait
+            self.displayGuestStep = displayGuestStep
+            self.displayShownWithin = displayShownWithin
         }
     }
 
@@ -41,12 +47,16 @@ public actor VirtualMachineRunner {
     private let retryDelays: [Duration]
     private let timing: Timing
     private let readWorkerLog: @Sendable () async throws -> String
+    private let log: @Sendable (String) -> Void
     // The agents of the app's build, read when the worker starts, or why there are none.
     private let guestAgents: Result<[GuestAgentPackage], ServiceError>
 
     private var isPerformingInput = false
     private var inputWaiters: [CheckedContinuation<Void, Never>] = []
     private var machine: (any RunningMachine)?
+    private var resizing: DisplayResizing?
+    // The size the machine last took as shown, from the display it starts with.
+    private var shownSize: (width: Int, height: Int)?
     private var agent = AgentState.unavailable(problem: nil)
     private var connectStep: Task<Void, Never>?
     private var finishedConnectSteps = 0
@@ -72,7 +82,8 @@ public actor VirtualMachineRunner {
         retryDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(5), .seconds(10)],
         timing: Timing = Timing(),
         guestAgents: Result<[GuestAgentPackage], ServiceError>,
-        workerLog: @escaping @Sendable () async throws -> String = { "" }
+        workerLog: @escaping @Sendable () async throws -> String = { "" },
+        log: @escaping @Sendable (String) -> Void = { _ in }
     ) {
         self.id = id
         self.worker = worker
@@ -82,6 +93,7 @@ public actor VirtualMachineRunner {
         self.timing = timing
         self.guestAgents = guestAgents
         readWorkerLog = workerLog
+        self.log = log
     }
 
     public func checkIn() async throws -> MachineAssignment {
@@ -97,6 +109,16 @@ public actor VirtualMachineRunner {
         do {
             let machine = try await engine.makeMachine(for: assignment.spec, sharedNetwork: assignment.sharedNetwork)
             self.machine = machine
+            if let display = assignment.spec.display, assignment.spec.boot.engine == .hypervisor {
+                shownSize = (display.width, display.height)
+                resizing = DisplayResizing(
+                    machine: machine, display: display, engine: assignment.spec.boot.engine,
+                    system: assignment.spec.guestSystem,
+                    timing: DisplayResizing.Timing(
+                        guestStep: timing.displayGuestStep, shownWithin: timing.displayShownWithin),
+                    agent: { [weak self] in await self?.readyAgent() },
+                    movePointer: { [weak self] point in try? await self?.perform([.move(to: point)]) }, log: log)
+            }
             if let savedState = assignment.spec.savedState {
                 try await machine.restore(from: savedState)
                 needsClock = true
@@ -114,6 +136,10 @@ public actor VirtualMachineRunner {
                     await report(.failed, detail: reason)
                 case .networkLost(let reason):
                     await report(.running, detail: "Network connection lost: \(reason)")
+                case .displayRequested(let width, let height):
+                    await resizing?.windowAsks(width: width, height: height)
+                case .displayChanged(let width, let height):
+                    await displayShows(width: width, height: height)
                 }
             }
             monitor?.cancel()
@@ -194,6 +220,62 @@ public actor VirtualMachineRunner {
 
     private func delay(afterFailedAttempts attempts: Int) -> Duration {
         retryDelays.isEmpty ? .zero : retryDelays[min(attempts, retryDelays.count - 1)]
+    }
+
+    // MARK: - Display (ADR-0044)
+
+    // A size the GPU shows that the machine's rule takes is the machine's from now on, when it is the one asked for or
+    // the guest's own while a user is signed in and no change works or waits: the firmware's console and Windows'
+    // login screen show sizes of their own, before the agent answers or after, and so does Windows while a session
+    // starts. Once the agent answers, a size outside the rule is a fault. The scale is the one the machine changes to,
+    // as a change that lowers it shows its size first.
+    private func displayShows(width: Int, height: Int) async {
+        guard let spec = assignment?.spec, let resizing else { return }
+        let target = await resizing.target
+        let shown = DisplaySpec(width: width, height: height, scale: target.scale)
+        guard target == shown || readyAgent() != nil else {
+            log("The guest shows \(width) x \(height) before its agent answers; the machine keeps its display.")
+            return
+        }
+        do {
+            try shown.validate(engine: spec.boot.engine, system: spec.guestSystem)
+        } catch {
+            log("The guest shows a display the machine does not take: \(error)")
+            return
+        }
+        if target != shown, await !userAtScreen() {
+            log("The guest shows \(width) x \(height) while nobody is signed in; the machine keeps its display.")
+            return
+        }
+        guard await resizing.guestShows(shown) else {
+            log(
+                "The guest shows \(width) x \(height) while the display changes to \(target.width) x \(target.height); "
+                    + "the machine keeps its display.")
+            return
+        }
+        guard shownSize.map({ $0 != (width, height) }) ?? true else { return }
+        shownSize = (width, height)
+        assignment?.spec.display = shown
+        await record(.displayChanged(width: width, height: height))
+    }
+
+    private func follow(_ event: VirtualMachineEvent.Kind) async {
+        if case .signedIn = event {
+            await resizing?.userSignedIn()
+        }
+    }
+
+    // Unknown when the agent does not answer in time, which counts as nobody.
+    private func userAtScreen() async -> Bool {
+        guard let agent = readyAgent(),
+            let session = try? await Self.withTimeout(timing.heartbeatTimeout, { try await agent.sessionState() })
+        else { return false }
+        return session.user != nil && !session.showsLoginScreen
+    }
+
+    private func readyAgent() -> (any GuestAgent)? {
+        guard case .ready(let agent, _) = agent, agent.isConnected else { return nil }
+        return agent
     }
 
     // MARK: - Guest agent (ADR-0040)
@@ -399,6 +481,7 @@ public actor VirtualMachineRunner {
             await record(.agentConnected(agent: identity.description))
         }
         setAgent(.ready(agent, identity))
+        await resizing?.agentConnected()
         return true
     }
 
@@ -547,6 +630,10 @@ public actor VirtualMachineRunner {
                     observation.reportedUnresponsive = false
                     for event in Self.changes(from: observation.session, to: session) {
                         await record(event)
+                        await follow(event)
+                    }
+                    if session.user != nil, !session.showsLoginScreen, session.dialogs.isEmpty {
+                        await resizing?.desktopReturned()
                     }
                     observation.session = session
                 } catch {
@@ -661,6 +748,16 @@ extension VirtualMachineRunner: MachineControl {
     public func perform(_ actions: [InputAction]) async throws {
         await takeInputTurn()
         defer { passInputTurn() }
+        if actions.contains(where: { !$0.points.isEmpty }) {
+            let shown = try await withRunningMachine { try await $0.displayState() }
+            do {
+                for action in actions {
+                    try action.validate(width: shown.width, height: shown.height)
+                }
+            } catch {
+                throw ServiceError.invalidInput(String(describing: error))
+            }
+        }
         var pending: [InputAction] = []
         for action in actions {
             guard case .paste(let text) = action else {
@@ -684,6 +781,27 @@ extension VirtualMachineRunner: MachineControl {
 
     private var pasteModifier: KeyModifier {
         if case .macOS = assignment?.spec.boot { .command } else { .control }
+    }
+
+    public func resizeDisplay(_ requested: DisplaySpec) async throws -> DisplayResizeResult {
+        guard let machine, await machine.isRunning else { throw ServiceError.workerNotReady(id) }
+        guard let resizing else {
+            guard assignment?.spec.display != nil else { throw ServiceError.displayUnavailable(id) }
+            throw ServiceError.displayResizeUnavailable(
+                "a Virtualization.framework display keeps the size it starts with until its window resizes it (UI-03).")
+        }
+        do {
+            try await resizing.validate(requested)
+        } catch {
+            throw ServiceError.invalidInput(String(describing: error))
+        }
+        let result = await resizing.resize(to: requested)
+        // A display the machine shows or waits to show is its own, as the daemon has it.
+        if case .failed = result.outcome {
+            return result
+        }
+        assignment?.spec.display = requested
+        return result
     }
 
     public func snapshot(into directory: URL, includingMemory: Bool) async throws -> Bool {
@@ -744,10 +862,12 @@ extension VirtualMachineRunner: MachineControl {
         switch agent {
         case .ready(let agent, let identity) where agent.isConnected:
             let timeout = timing.heartbeatTimeout
+            let guestDisplay = await resizing?.guestDisplay
             do {
                 return try await Self.withTimeout(timeout) {
                     GuestAgentStatus(
-                        identity: identity, guest: try await agent.info(), session: try await agent.sessionState())
+                        identity: identity, guest: try await agent.info(), session: try await agent.sessionState(),
+                        display: guestDisplay)
                 }
             } catch {
                 return GuestAgentStatus(identity: identity, problem: String(describing: error))

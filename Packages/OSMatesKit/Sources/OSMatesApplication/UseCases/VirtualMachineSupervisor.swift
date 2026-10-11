@@ -129,10 +129,10 @@ public actor VirtualMachineSupervisor {
 
     static let startTimeout = Duration.seconds(30)
 
-    private func controllableMachine(_ id: VirtualMachineID) async throws -> (DisplaySpec, any MachineControl) {
+    private func controllableMachine(_ id: VirtualMachineID) async throws -> any MachineControl {
         let control = try await startedMachine(id)
-        guard let display = records[id]?.spec.display else { throw ServiceError.displayUnavailable(id) }
-        return (display, control)
+        guard records[id]?.spec.display != nil else { throw ServiceError.displayUnavailable(id) }
+        return control
     }
 
     private func reapExitedWorkers() {
@@ -259,11 +259,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     public func screenshot(of id: VirtualMachineID) async throws -> Screenshot {
-        try await controllableMachine(id).1.screenshot()
+        try await controllableMachine(id).screenshot()
     }
 
     public func displayState(of id: VirtualMachineID) async throws -> DisplayState {
-        try await controllableMachine(id).1.displayState()
+        try await controllableMachine(id).displayState()
     }
 
     public func waitForDisplay(of id: VirtualMachineID, until condition: DisplayCondition, timeout: Duration)
@@ -272,21 +272,89 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         guard timeout >= .zero, timeout <= Self.maximumDisplayWait else {
             throw ServiceError.invalidInput("A wait for the display lasts at most \(Self.maximumDisplayWait).")
         }
-        return try await controllableMachine(id).1.waitForDisplay(condition, timeout: timeout)
+        return try await controllableMachine(id).waitForDisplay(condition, timeout: timeout)
     }
 
     static let maximumDisplayWait = Duration.seconds(300)
 
+    // The worker checks the points against what the display shows when the actions run (ADR-0044).
     public func perform(_ actions: [InputAction], on id: VirtualMachineID) async throws {
-        let (display, control) = try await controllableMachine(id)
+        let control = try await controllableMachine(id)
         do {
             for action in actions {
-                try action.validate(on: display)
+                try action.validate()
             }
         } catch {
             throw ServiceError.invalidInput(String(describing: error))
         }
         try await control.perform(actions)
+    }
+
+    // MARK: - Display (ADR-0044)
+
+    public func resizeDisplay(of name: String, width: Int, height: Int, scale: Int?) async throws
+        -> DisplayResizeResult
+    {
+        reapExitedWorkers()
+        let configuration = try? await library.machine(named: name)
+        let active =
+            configuration.flatMap { records[$0.id] }.flatMap { $0.status.state.isFinal ? nil : $0 }
+            ?? records.values.first {
+                !$0.status.state.isFinal
+                    && ($0.status.name == name || $0.status.id.description.caseInsensitiveCompare(name) == .orderedSame)
+            }
+        guard let spec = active?.spec ?? configuration.map(library.spec(for:)) else {
+            throw ServiceError.noSuchMachine(name)
+        }
+        guard let current = spec.display else { throw ServiceError.displayUnavailable(spec.id) }
+        guard spec.boot.engine == .hypervisor else {
+            throw ServiceError.displayResizeUnavailable(
+                "\(spec.name) runs on Virtualization.framework, whose display keeps the size it starts with until "
+                    + "its window resizes it (UI-03).")
+        }
+        let display = DisplaySpec(width: width, height: height, scale: scale ?? current.scale)
+        do {
+            try display.validate(engine: spec.boot.engine, system: spec.guestSystem)
+        } catch {
+            throw ServiceError.invalidInput(String(describing: error))
+        }
+        guard let active else {
+            guard let configuration else { throw ServiceError.noSuchMachine(name) }
+            try await library.setDisplay(display, of: configuration)
+            // A stopped machine's record says what it starts with.
+            records[configuration.id]?.spec.display = display
+            records[configuration.id]?.status.display = display
+            return DisplayResizeResult(display: display, outcome: .pending(reason: .machineStopped))
+        }
+        let id = active.spec.id
+        let control = try await startedMachine(id)
+        let result = try await control.resizeDisplay(display)
+        // The machine keeps a display it shows or waits to show; its status keeps the size shown until the guest shows
+        // another.
+        switch result.outcome {
+        case .failed: return result
+        case .shown: records[id]?.status.display = display
+        case .pending: records[id]?.status.display?.scale = display.scale
+        }
+        records[id]?.spec.display = display
+        if let configuration {
+            try await library.setDisplay(display, of: configuration)
+        }
+        return result
+    }
+
+    // The worker reports a size the guest shows that the machine's rule takes; the machine keeps it.
+    private func displayShows(width: Int, height: Int, on id: VirtualMachineID) async {
+        guard let record = records[id], let current = record.spec.display else { return }
+        let shown = DisplaySpec(width: width, height: height, scale: current.scale)
+        guard (try? shown.validate(engine: record.spec.boot.engine, system: record.spec.guestSystem)) != nil else {
+            return
+        }
+        records[id]?.status.display = shown
+        guard shown != current else { return }
+        records[id]?.spec.display = shown
+        guard let configuration = try? await library.machines().first(where: { $0.id == id }) else { return }
+        try? await library.setDisplay(shown, of: configuration)
     }
 
     public func guest(_ request: GuestRequest, in id: VirtualMachineID) async throws -> GuestReply {
@@ -311,7 +379,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         guard USKeyboardLayout.canType(password) else {
             throw ServiceError.invalidInput("The password has characters a US keyboard layout cannot type.")
         }
-        let (_, control) = try await controllableMachine(machine.id)
+        let control = try await controllableMachine(machine.id)
         let before = try? await session(of: control)
         // A password typed at an unlocked screen goes to whatever has the keyboard, so nothing is typed on a guess.
         switch before?.isSignedIn {
@@ -714,5 +782,8 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
     public func record(_ event: VirtualMachineEvent.Kind, for id: VirtualMachineID) async throws {
         guard let record = records[id] else { throw ServiceError.unknownMachine(id) }
         append(event, for: id, name: record.status.name)
+        if case .displayChanged(let width, let height) = event {
+            await displayShows(width: width, height: height, on: id)
+        }
     }
 }

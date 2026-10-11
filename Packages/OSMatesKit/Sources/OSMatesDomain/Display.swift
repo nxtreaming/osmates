@@ -1,25 +1,84 @@
 import Foundation
 
-// A virtual machine's display, measured in guest pixels.
+// A virtual machine's display, measured in guest pixels, and how many of them a point of its window shows.
 public struct DisplaySpec: Codable, Hashable, Sendable {
-    public static let supportedSizes = 320...8192
-
     public var width: Int
     public var height: Int
+    // Guest pixels per point of the window, and the scale Windows draws at: 1 for 100%, 2 for 200% (ADR-0044).
+    public var scale: Int
 
-    public init(width: Int, height: Int) {
+    public init(width: Int, height: Int, scale: Int = 1) {
         self.width = width
         self.height = height
+        self.scale = scale
     }
 
-    public func validate() throws {
-        guard Self.supportedSizes.contains(width), Self.supportedSizes.contains(height) else {
-            throw DisplayError.unsupportedSize(width: width, height: height)
+    public static let scales = 1...2
+
+    // The sizes a display may have on an engine for a system.
+    public struct Limits: Hashable, Sendable, CustomStringConvertible {
+        public var widths: ClosedRange<Int>
+        public var heights: ClosedRange<Int>
+        // Widths are multiples of it.
+        public var step: Int
+
+        public func contains(width: Int, height: Int) -> Bool {
+            widths.contains(width) && heights.contains(height) && width % step == 0
+        }
+
+        public var description: String {
+            let widths =
+                step == 1
+                ? "\(self.widths.lowerBound) to \(self.widths.upperBound) pixels wide"
+                : "\(self.widths.lowerBound) to \(self.widths.upperBound) pixels wide in steps of \(step)"
+            return "\(widths), and \(heights.lowerBound) to \(heights.upperBound) high"
         }
     }
 
-    public func contains(_ point: DisplayPoint) -> Bool {
-        (0..<width).contains(point.x) && (0..<height).contains(point.y)
+    // The engine's EDID gives each side 12 bits, and VESA CVT counts widths in cells of 8 pixels. Windows apps expect
+    // at least 720 effective lines (Microsoft); the 1024 effective columns are OSMates' own floor.
+    public static func limits(engine: VirtualMachineEngineKind, system: GuestOperatingSystem?, scale: Int = 1)
+        -> Limits
+    {
+        var limits =
+            switch engine {
+            case .hypervisor: Limits(widths: 640...4088, heights: 480...4095, step: 8)
+            case .virtualization: Limits(widths: 320...8192, heights: 320...8192, step: 1)
+            }
+        if system == .windows {
+            limits.widths = max(limits.widths.lowerBound, 1024 * scale)...limits.widths.upperBound
+            limits.heights = max(limits.heights.lowerBound, 720 * scale)...limits.heights.upperBound
+        }
+        return limits
+    }
+
+    public func validate(engine: VirtualMachineEngineKind, system: GuestOperatingSystem?) throws {
+        guard Self.scales.contains(scale) else { throw DisplayError.unsupportedScale(scale) }
+        guard scale == 1 || system == .windows else { throw DisplayError.scaleNeedsWindows(scale) }
+        let limits = Self.limits(engine: engine, system: system, scale: scale)
+        guard limits.contains(width: width, height: height) else {
+            throw DisplayError.unsupportedSize(width: width, height: height, limits: limits)
+        }
+    }
+
+    // The size within the limits nearest to `width` by `height` with the same aspect ratio, as far as the limits
+    // allow: what a window of that many pixels asks for.
+    public static func fitted(
+        width: Int, height: Int, scale: Int, engine: VirtualMachineEngineKind, system: GuestOperatingSystem?
+    ) -> DisplaySpec {
+        let limits = limits(engine: engine, system: system, scale: scale)
+        var exact = (width: Double(max(width, 1)), height: Double(max(height, 1)))
+        let grow = max(
+            Double(limits.widths.lowerBound) / exact.width, Double(limits.heights.lowerBound) / exact.height, 1)
+        exact = (exact.width * grow, exact.height * grow)
+        let shrink = min(
+            Double(limits.widths.upperBound) / exact.width, Double(limits.heights.upperBound) / exact.height, 1)
+        exact = (exact.width * shrink, exact.height * shrink)
+        let width = Int(exact.width.rounded(.down)) / limits.step * limits.step
+        let height = Int(exact.height.rounded(.down))
+        return DisplaySpec(
+            width: min(max(width, limits.widths.lowerBound), limits.widths.upperBound),
+            height: min(max(height, limits.heights.lowerBound), limits.heights.upperBound), scale: scale)
     }
 }
 
@@ -113,14 +172,122 @@ public struct DisplayWait: Codable, Hashable, Sendable {
 }
 
 public enum DisplayError: Error, Hashable, Sendable {
-    case unsupportedSize(width: Int, height: Int)
+    case unsupportedSize(width: Int, height: Int, limits: DisplaySpec.Limits)
+    case unsupportedScale(Int)
+    case scaleNeedsWindows(Int)
 }
 
 extension DisplayError: CustomStringConvertible {
     public var description: String {
         switch self {
-        case .unsupportedSize(let width, let height):
-            "A \(width) x \(height) display is not supported; each side must be within \(DisplaySpec.supportedSizes)."
+        case .unsupportedSize(let width, let height, let limits):
+            "A \(width) x \(height) display is not supported here: it must be \(limits)."
+        case .unsupportedScale(let scale):
+            "A scale of \(scale) is not supported; use 1 or 2."
+        case .scaleNeedsWindows(let scale):
+            "A scale of \(scale) is for Windows machines; other machines use 1."
+        }
+    }
+}
+
+// What Windows shows after the guest agent's display/set: its mode, the DPI of the user's session, and the scale the
+// user's settings ask for, which applies when the user signs in (ADR-0044).
+public struct GuestDisplayState: Codable, Hashable, Sendable, CustomStringConvertible {
+    public var width: Int
+    public var height: Int
+    // The system DPI the user's session draws at: 96 is 100%.
+    public var dpi: Int
+    public var scale: Int
+
+    public static let dpis = 96...480
+
+    public init(width: Int, height: Int, dpi: Int, scale: Int) {
+        self.width = width
+        self.height = height
+        self.dpi = dpi
+        self.scale = scale
+    }
+
+    public var isScaleInEffect: Bool {
+        dpi == 96 * scale
+    }
+
+    public var percent: Int {
+        dpi * 100 / 96
+    }
+
+    // The guest is untrusted: an answer is the display it was asked for, at a DPI Windows can have.
+    public func answers(_ display: DisplaySpec) -> Bool {
+        width == display.width && height == display.height && scale == display.scale && Self.dpis.contains(dpi)
+    }
+
+    public var description: String {
+        guard !isScaleInEffect else { return "Windows draws at \(percent)%." }
+        return "Windows draws at \(percent)%; \(scale * 100)% applies when the user signs in next."
+    }
+}
+
+// What came of a request for a machine's display size and scale.
+public struct DisplayResizeResult: Codable, Hashable, Sendable, CustomStringConvertible {
+    public enum Outcome: Codable, Hashable, Sendable {
+        // The display shows the size, drawn by the guest.
+        case shown
+        case pending(reason: DisplayResizePending)
+        case failed(reason: String)
+    }
+
+    public var display: DisplaySpec
+    public var outcome: Outcome
+    // What Windows reported when its mode and scale were set.
+    public var guest: GuestDisplayState?
+
+    public init(display: DisplaySpec, outcome: Outcome, guest: GuestDisplayState? = nil) {
+        self.display = display
+        self.outcome = outcome
+        self.guest = guest
+    }
+
+    // What Windows reported is of an earlier change until this one shows.
+    public var verification: Verification {
+        let size = "\(display.width) x \(display.height)"
+        switch outcome {
+        case .shown:
+            return Verification(.verified, "The display shows \(size).\(guest.map { " \($0)" } ?? "")")
+        case .pending(let reason):
+            return Verification(.unverified, "The display is to show \(size): \(reason)")
+        case .failed(let reason):
+            return Verification(.failed, "The display could not change to \(size): \(reason)")
+        }
+    }
+
+    public var description: String {
+        verification.description
+    }
+}
+
+// Windows takes a new scale on a user's desktop, with the mode, and draws at it from the next sign-in on (ADR-0044).
+public enum DisplayResizePending: Codable, Hashable, Sendable, CustomStringConvertible {
+    // No display driver took the size, with what the device saw; the driver takes it when it starts next.
+    case noDriver(reason: String)
+    case noAgent
+    // Nobody's desktop is on the screen: the login screen, or a secure desktop such as the elevation prompt.
+    case noDesktop
+    case machineStopped
+
+    public var description: String {
+        switch self {
+        case .noDriver(let reason):
+            "no display driver took the size (\(reason)); the guest gets it when its driver starts next."
+        case .noAgent:
+            "the guest agent is not connected; Windows changes its mode once the agent answers, and draws at a new "
+                + "scale from the sign-in after that."
+        case .noDesktop:
+            "no user's desktop is on the screen (the login screen, or a secure desktop such as the elevation "
+                + "prompt); Windows changes its mode once one is back, and draws at a new scale from the sign-in "
+                + "after that."
+        case .machineStopped:
+            "the machine is stopped, and starts with this display; Windows takes a new scale at the first sign-in "
+                + "and draws at it from the second."
         }
     }
 }

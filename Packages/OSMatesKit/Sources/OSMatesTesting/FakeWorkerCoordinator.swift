@@ -18,6 +18,8 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
         public var state: VirtualMachineState
         public var worker: Int32
         public var sharedNetwork: NetworkLease?
+        // The display of the worker's assignment.
+        public var display: DisplaySpec?
     }
 
     // The error thrown by rejoins that `failNextRejoins(_:)` makes fail.
@@ -93,7 +95,10 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
     ) async throws -> MachineAssignment {
         let replacement = try self.state.withLock { recorded in
             recorded.control = control
-            recorded.rejoins.append(Rejoin(state: state, worker: worker, sharedNetwork: assignment.sharedNetwork))
+            recorded.rejoins.append(
+                Rejoin(
+                    state: state, worker: worker, sharedNetwork: assignment.sharedNetwork,
+                    display: assignment.spec.display))
             if recorded.failingRejoins > 0 {
                 recorded.failingRejoins -= 1
                 throw Unreachable()

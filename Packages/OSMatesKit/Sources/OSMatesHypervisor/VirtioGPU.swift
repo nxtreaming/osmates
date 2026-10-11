@@ -1,22 +1,60 @@
 import CoreGraphics
 import Foundation
+import Synchronization
+import os
 
 // A virtio GPU in 2D mode (VIRTIO 1.3, 5.7, whose section numbers these are) with one scanout and EDID, without
 // VGA compatibility, beside the ramfb the firmware draws on (ADR-0030). Its resources live in the host, and the
-// guest's backing pages reach them by TRANSFER_TO_HOST_2D.
+// guest's backing pages reach them by TRANSFER_TO_HOST_2D. A doorbell only schedules the queues' work, which runs in
+// order on a queue of the device's own with `deviceLock` held. The host changes the scanout's preferred size while
+// the machine runs, with a display event (ADR-0044).
 final class VirtioGPU: VirtioPCIFunction, @unchecked Sendable {
-    // `resources`, `scanout`, `cursor` and `frames` are guarded by `deviceLock`.
+    // `preferred`, `served`, `events`, `change`, `resources`, `scanout`, `scanoutDrawn`, `cursor` and `frames` are
+    // guarded by `deviceLock`; `isScheduled` guards itself.
     static let edidFeature: UInt64 = 1 << 1
     // Host memory all resources may take together.
     static let resourceLimit = 256 << 20
     // A request's readable part: an ATTACH_BACKING of a 8K framebuffer in 4 KiB pages fits.
     private static let requestLimit = 1 << 20
+    // viogpudo gives its framebuffers as much memory as BAR 0 has, at each start: one of 4088 x 4095 fits.
+    static let barSize: UInt64 = 64 << 20
+    // VIRTIO_GPU_EVENT_DISPLAY.
+    static let displayEvent: UInt32 = 1
 
-    private let width: Int
-    private let height: Int
-    private let presented: @Sendable () -> Void
+    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
+
+    // What became of a new preferred size.
+    enum ChangeState: Equatable, Sendable {
+        // The display event is set, and the driver was told.
+        case announced
+        // The driver cleared the event after GET_DISPLAY_INFO answered with the size.
+        case acknowledged
+        // The driver takes the size when it starts next.
+        case pending(String)
+        case failed(String)
+    }
+
+    private struct Change {
+        var number: Int
+        var width: Int
+        var height: Int
+        var isServed = false
+        var state = ChangeState.announced
+    }
+
+    private var preferred: (width: Int, height: Int)
+    // What GET_DISPLAY_INFO last answered since the driver started.
+    private var served: (width: Int, height: Int)?
+    private var events: UInt32 = 0
+    private var change: Change?
+    private var changes = 0
+    private let presented: @Sendable (_ width: Int, _ height: Int, _ isDrawn: Bool) -> Void
+    private let work = DispatchQueue(label: "com.osmates.hypervisor.virtio-gpu")
+    private let isScheduled = Mutex(false)
     private var resources: [UInt32: Resource] = [:]
     private var scanout: (resource: UInt32, rectangle: Rectangle)?
+    // Whether a flush to the scanout showed anything but black since the driver set it up on its resource.
+    private var scanoutDrawn = false
     private var cursor: Cursor?
     // Counts the flushes, so that a view knows when there is something new to show.
     private(set) var frames = 0
@@ -26,7 +64,36 @@ final class VirtioGPU: VirtioPCIFunction, @unchecked Sendable {
         var width: Int
         var height: Int
         var pixels: Data
-        var backing: [(address: UInt64, length: Int)]?
+        var backing: Backing?
+    }
+
+    // The guest memory behind a resource, in order, with the byte of the resource each entry starts at. viogpudo gives
+    // every framebuffer its whole BAR-sized block, 16,384 pages, and sends a rectangle row by row.
+    private struct Backing {
+        var entries: [(address: UInt64, length: Int)] = []
+        var starts: [Int] = []
+
+        mutating func append(address: UInt64, length: Int) {
+            guard length > 0 else { return }
+            starts.append((starts.last ?? 0) + (entries.last?.length ?? 0))
+            entries.append((address, length))
+        }
+
+        // The entry that holds byte `offset`, or nil past the end.
+        func entry(holding offset: Int) -> Int? {
+            var low = 0
+            var high = starts.count
+            while low < high {
+                let middle = (low + high) / 2
+                if starts[middle] <= offset {
+                    low = middle + 1
+                } else {
+                    high = middle
+                }
+            }
+            guard low > 0, offset < starts[low - 1] + entries[low - 1].length else { return nil }
+            return low - 1
+        }
     }
 
     private struct Rectangle {
@@ -85,37 +152,134 @@ final class VirtioGPU: VirtioPCIFunction, @unchecked Sendable {
         static let invalidParameter: UInt32 = 0x1205
     }
 
-    // The scanout's preferred size, which the guest learns from GET_DISPLAY_INFO and the EDID. `presented` is called
-    // when the driver sets the scanout up or flushes to it, with `deviceLock` held.
+    // `width` and `height` are the scanout's preferred size, which the guest learns from GET_DISPLAY_INFO and the
+    // EDID. `presented` gets the scanout's size, and whether the guest drew on it, when the driver sets it up or
+    // flushes to it, with `deviceLock` held.
     init(
-        memory: GuestMemory, width: Int, height: Int, presented: @escaping @Sendable () -> Void = {},
+        memory: GuestMemory, width: Int, height: Int,
+        presented: @escaping @Sendable (_ width: Int, _ height: Int, _ isDrawn: Bool) -> Void = { _, _, _ in },
         interruptLine: @escaping @Sendable (Bool) -> Void, sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void
     ) {
-        self.width = width
-        self.height = height
+        preferred = (width, height)
         self.presented = presented
         super.init(
             memory: memory, deviceType: 16, classCode: 0x03_8000, features: Self.edidFeature, queueSizes: [256, 256],
-            interruptLine: interruptLine, sendMessage: sendMessage)
+            barSize: Self.barSize, interruptLine: interruptLine, sendMessage: sendMessage)
     }
 
     // MARK: - Configuration (5.7.4)
 
+    // events_read, events_clear, num_scanouts and num_capsets: one scanout, no capability sets.
     override func readDeviceSpecific(at offset: UInt64, width: Int) -> UInt64 {
-        // No events, one scanout, no capability sets.
-        offset == 8 ? 1 : 0
+        Self.read(
+            AML.bytes(events) + AML.bytes(UInt32(0)) + AML.bytes(UInt32(1)) + AML.bytes(UInt32(0)), at: offset,
+            width: width)
     }
 
+    // Writing a bit of events_clear clears that event; events_read is the device's.
+    override func writeDeviceSpecific(_ value: UInt64, at offset: UInt64, width: Int) {
+        guard (4..<8).contains(offset) else { return }
+        let cleared = UInt32(truncatingIfNeeded: value << (8 * (offset - 4))) & events
+        events &= ~cleared
+        guard cleared & Self.displayEvent != 0, change?.state == .announced else { return }
+        // Linux clears the event right after it rings for GET_DISPLAY_INFO, without waiting for the reply.
+        if change?.isServed == false {
+            drainQueues()
+        }
+        let isServed = change?.isServed == true
+        change?.state =
+            isServed ? .acknowledged : .failed("the driver cleared the display event without reading the new size")
+    }
+
+    override func driverReady() {
+        if let vector = configurationMessageVector {
+            Self.logger.notice("The GPU's driver is ready, with MSI-X and configuration vector \(vector)")
+        } else {
+            Self.logger.notice(
+                "The GPU's driver is ready without MSI-X, as the firmware's is: changes wait for the next driver")
+        }
+    }
+
+    // The size stays, as it describes the monitor; the event goes with the driver that did not take it.
     override func resetDeviceSpecific() {
         resources = [:]
         scanout = nil
         cursor = nil
         frames += 1
+        events = 0
+        served = nil
+        if change?.state == .announced {
+            change?.state = .pending("the driver reset the device")
+        }
+    }
+
+    // A new preferred size, of the engine's display rule. The driver learns of it at once when it has MSI-X, and
+    // otherwise when it starts next.
+    func setPreferredSize(width: Int, height: Int) -> (number: Int, state: ChangeState) {
+        deviceLock.withLock {
+            changes += 1
+            if preferred == (width, height), served.map({ $0 == (width, height) }) == true,
+                events & Self.displayEvent == 0
+            {
+                change = Change(number: changes, width: width, height: height, isServed: true, state: .acknowledged)
+                return (changes, .acknowledged)
+            }
+            preferred = (width, height)
+            events |= Self.displayEvent
+            announceConfigurationChange()
+            let state: ChangeState =
+                if !isDriverReady {
+                    .pending("the display driver has not started")
+                } else if configurationMessageVector == nil {
+                    .pending("the display driver does not use MSI-X")
+                } else {
+                    .announced
+                }
+            change = Change(number: changes, width: width, height: height, state: state)
+            return (changes, state)
+        }
+    }
+
+    // Nil once a later size replaced it.
+    func state(ofChange number: Int) -> ChangeState? {
+        deviceLock.withLock { change?.number == number ? change?.state : nil }
     }
 
     // MARK: - Queues
 
+    // On the vCPU thread that rang, with `deviceLock` held: the work runs on the device's queue.
     override func process(queue index: Int) {
+        let wasScheduled = isScheduled.withLock { scheduled in
+            let was = scheduled
+            scheduled = true
+            return was
+        }
+        guard !wasScheduled else { return }
+        work.async { [self] in
+            isScheduled.withLock { $0 = false }
+            deviceLock.withLock { drainQueues() }
+        }
+    }
+
+    // With `deviceLock` held.
+    private func drainQueues() {
+        guard isDriverReady else { return }
+        for index in queues.indices where queues[index].enabled {
+            drain(queue: index)
+        }
+    }
+
+    // Waits for the work scheduled so far, as the machine's teardown does.
+    func finishWork() {
+        work.sync {}
+    }
+
+    override func stop() {
+        super.stop()
+        finishWork()
+    }
+
+    private func drain(queue index: Int) {
         let chains: [Virtqueue.Chain]
         do {
             chains = try queues[index].takeAvailable(from: memory)
@@ -150,14 +314,20 @@ final class VirtioGPU: VirtioPCIFunction, @unchecked Sendable {
         case Command.getDisplayInfo:
             var reply = header(Response.displayInfo, for: request)
             reply.append(contentsOf: AML.bytes(UInt32(0)) + AML.bytes(UInt32(0)))
-            reply.append(contentsOf: AML.bytes(UInt32(width)) + AML.bytes(UInt32(height)))
+            reply.append(contentsOf: AML.bytes(UInt32(preferred.width)) + AML.bytes(UInt32(preferred.height)))
             reply.append(contentsOf: AML.bytes(UInt32(1)) + AML.bytes(UInt32(0)))
             reply.append(Data(count: 24 * 15))
+            served = preferred
+            if let pending = change, pending.state == .announced, (pending.width, pending.height) == preferred {
+                change?.isServed = true
+            }
             return reply
         case Command.getEDID:
             guard let scanoutID = word(24) else { return header(Response.invalidParameter, for: request) }
             guard scanoutID == 0 else { return header(Response.invalidScanout, for: request) }
-            let edid = EDID(width: width, height: height).bytes
+            guard let edid = EDID(width: preferred.width, height: preferred.height)?.bytes else {
+                return header(Response.unspecified, for: request)
+            }
             var reply = header(Response.edid, for: request)
             reply.append(contentsOf: AML.bytes(UInt32(edid.count)) + AML.bytes(UInt32(0)))
             reply.append(contentsOf: edid + [UInt8](repeating: 0, count: 1024 - edid.count))
@@ -178,9 +348,12 @@ final class VirtioGPU: VirtioPCIFunction, @unchecked Sendable {
             return header(setScanout(request), for: request)
         case Command.resourceFlush:
             guard let id = word(40), resources[id] != nil else { return header(Response.invalidResource, for: request) }
-            if scanout?.resource == id {
+            if let scanout, scanout.resource == id {
                 frames += 1
-                presented()
+                if !scanoutDrawn, let resource = resources[id] {
+                    scanoutDrawn = Self.showsColor(resource, in: Rectangle(request, at: 24))
+                }
+                presented(scanout.rectangle.width, scanout.rectangle.height, drawnScanout)
             }
             return header(Response.noData, for: request)
         case Command.transferToHost2D:
@@ -230,9 +403,12 @@ final class VirtioGPU: VirtioPCIFunction, @unchecked Sendable {
         }
         guard let resource = resources[id] else { return Response.invalidResource }
         guard rectangle.fits(resource) else { return Response.invalidParameter }
+        if scanout?.resource != id {
+            scanoutDrawn = false
+        }
         scanout = (id, rectangle)
         frames += 1
-        presented()
+        presented(rectangle.width, rectangle.height, drawnScanout)
         return Response.noData
     }
 
@@ -241,7 +417,9 @@ final class VirtioGPU: VirtioPCIFunction, @unchecked Sendable {
         let rectangle = Rectangle(request, at: 24)
         let offset = Int(clamping: request.le(UInt64.self, at: 40))
         let id = request.le(UInt32.self, at: 48)
-        guard var resource = resources[id] else { return Response.invalidResource }
+        // Out of the table while it changes, so its pixels are not copied first.
+        guard var resource = resources.removeValue(forKey: id) else { return Response.invalidResource }
+        defer { resources[id] = resource }
         guard let backing = resource.backing else { return Response.unspecified }
         guard rectangle.fits(resource) else { return Response.invalidParameter }
         let stride = resource.width * 4
@@ -260,28 +438,23 @@ final class VirtioGPU: VirtioPCIFunction, @unchecked Sendable {
             }
             return true
         }
-        resources[id] = resource
         return copied ? Response.noData : Response.invalidParameter
     }
 
     // Copies `count` bytes from the backing's byte `offset` on.
     private func gather(
-        _ backing: [(address: UInt64, length: Int)], at offset: Int, count: Int,
-        into destination: UnsafeMutableRawPointer
+        _ backing: Backing, at offset: Int, count: Int, into destination: UnsafeMutableRawPointer
     ) -> Bool {
-        var position = 0
+        guard var index = backing.entry(holding: offset) else { return false }
         var copied = 0
-        for entry in backing where copied < count {
-            let start = max(offset + copied, position)
-            if start < position + entry.length {
-                let length = min(position + entry.length - start, count - copied)
-                guard let source = memory.host(entry.address + UInt64(start - position), count: length) else {
-                    return false
-                }
-                (destination + copied).copyMemory(from: source, byteCount: length)
-                copied += length
-            }
-            position += entry.length
+        while copied < count, index < backing.entries.count {
+            let entry = backing.entries[index]
+            let start = offset + copied - backing.starts[index]
+            let length = min(entry.length - start, count - copied)
+            guard let source = memory.host(entry.address + UInt64(start), count: length) else { return false }
+            (destination + copied).copyMemory(from: source, byteCount: length)
+            copied += length
+            index += 1
         }
         return copied == count
     }
@@ -290,12 +463,12 @@ final class VirtioGPU: VirtioPCIFunction, @unchecked Sendable {
         guard resources[id] != nil else { return Response.invalidResource }
         guard resources[id]?.backing == nil else { return Response.unspecified }
         guard count > 0, request.count >= 32 + count * 16 else { return Response.invalidParameter }
-        var backing: [(address: UInt64, length: Int)] = []
+        var backing = Backing()
         for index in 0..<count {
             let address = request.le(UInt64.self, at: 32 + index * 16)
             let length = Int(request.le(UInt32.self, at: 40 + index * 16))
             guard memory.host(address, count: length) != nil else { return Response.invalidParameter }
-            backing.append((address, length))
+            backing.append(address: address, length: length)
         }
         resources[id]?.backing = backing
         return Response.noData
@@ -344,6 +517,35 @@ final class VirtioGPU: VirtioPCIFunction, @unchecked Sendable {
 
     var size: (width: Int, height: Int)? {
         deviceLock.withLock { scanout.map { ($0.rectangle.width, $0.rectangle.height) } }
+    }
+
+    // Windows shows black while it changes the mode: in the flush with which viogpudo sets the new scanout up, and in
+    // its first present after that (ADR-0044).
+    private var drawnScanout: Bool {
+        scanout != nil && scanoutDrawn
+    }
+
+    var isDrawn: Bool { deviceLock.withLock { drawnScanout } }
+
+    // Whether any pixel of every eighth row and column of the rectangle has a colour; the padding or alpha byte does
+    // not count.
+    private static func showsColor(_ resource: Resource, in rectangle: Rectangle) -> Bool {
+        guard rectangle.fits(resource) else { return false }
+        let color: UInt32 =
+            switch resource.format {
+            case 3, 4, 68, 121: 0xFFFF_FF00
+            default: 0x00FF_FFFF
+            }
+        let rowBytes = resource.width * 4
+        return resource.pixels.withUnsafeBytes { pixels in
+            for row in stride(from: rectangle.y, to: rectangle.y + rectangle.height, by: 8) {
+                for column in stride(from: rectangle.x, to: rectangle.x + rectangle.width, by: 8)
+                where pixels.loadUnaligned(fromByteOffset: row * rowBytes + column * 4, as: UInt32.self) & color != 0 {
+                    return true
+                }
+            }
+            return false
+        }
     }
 
     var frameCount: Int { deviceLock.withLock { frames } }

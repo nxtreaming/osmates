@@ -144,6 +144,18 @@ public final class GuestAgentClient: GuestAgent {
         let _: Empty = try await channel.call("clipboard/set", ClipboardParams(text: text), timeout: .seconds(20))
     }
 
+    public func setDisplay(_ display: DisplaySpec) async throws -> GuestDisplayState {
+        let params = DisplayParams(width: display.width, height: display.height, scale: display.scale)
+        let shown: DisplayReply = try await channel.call("display/set", params, timeout: .seconds(20))
+        let state = GuestDisplayState(width: shown.width, height: shown.height, dpi: shown.dpi, scale: shown.scale)
+        guard state.answers(display) else {
+            throw channel.violation(
+                "The agent answered display/set with \(shown.width) x \(shown.height) at scale \(shown.scale) and "
+                    + "\(shown.dpi) DPI.")
+        }
+        return state
+    }
+
     private static func milliseconds(_ duration: Duration) -> Int64 {
         let (seconds, attoseconds) = duration.components
         return max(0, seconds * 1000 + attoseconds / 1_000_000_000_000_000)
@@ -225,6 +237,19 @@ private struct Session: Decodable {
 
 private struct ClipboardParams: Encodable {
     let text: String
+}
+
+private struct DisplayParams: Encodable {
+    let width: Int
+    let height: Int
+    let scale: Int
+}
+
+private struct DisplayReply: Decodable {
+    let width: Int
+    let height: Int
+    let dpi: Int
+    let scale: Int
 }
 
 private struct ReadParams: Encodable {

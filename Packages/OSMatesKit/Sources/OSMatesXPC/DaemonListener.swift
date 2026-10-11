@@ -98,6 +98,9 @@ private struct Router: Sendable {
             case .perform(let actions, let id):
                 try await service.perform(actions, on: id)
                 return (.done, nil)
+            case .resizeDisplay(let machine, let width, let height, let scale):
+                let result = try await service.resizeDisplay(of: machine, width: width, height: height, scale: scale)
+                return (.displayResize(result), nil)
             case .guest(let request, let id):
                 return (.guest(try await service.guest(request, in: id)), nil)
             case .signIn(let machine, let assumingLocked):

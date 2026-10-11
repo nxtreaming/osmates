@@ -19,6 +19,8 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         case unlocked
         case dialogShown(GuestDialog)
         case dialogClosed(GuestDialog)
+        // The engine's GPU shows a size of the machine's display rule, which the guest or a request chose (ADR-0044).
+        case displayChanged(width: Int, height: Int)
     }
 
     public var sequence: UInt64
@@ -53,6 +55,7 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible {
         case .unlocked: "the screen is unlocked"
         case .dialogShown(let dialog): "a system prompt shows: \(dialog.rawValue)"
         case .dialogClosed(let dialog): "the system prompt closed: \(dialog.rawValue)"
+        case .displayChanged(let width, let height): "the display shows \(width) x \(height)"
         }
     }
 }
@@ -83,17 +86,20 @@ public struct GuestAgentStatus: Codable, Hashable, Sendable {
     public var guest: GuestInfo?
     public var session: GuestSessionState?
     public var update: GuestAgentUpdate?
+    // What Windows last said of its display: its mode, and whether it draws at the machine's scale yet.
+    public var display: GuestDisplayState?
     // Why the agent did not answer, or is not used.
     public var problem: String?
 
     public init(
         identity: GuestAgentIdentity? = nil, guest: GuestInfo? = nil, session: GuestSessionState? = nil,
-        update: GuestAgentUpdate? = nil, problem: String? = nil
+        update: GuestAgentUpdate? = nil, display: GuestDisplayState? = nil, problem: String? = nil
     ) {
         self.identity = identity
         self.guest = guest
         self.session = session
         self.update = update
+        self.display = display
         self.problem = problem
     }
 }

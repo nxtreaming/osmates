@@ -4,12 +4,15 @@ import ImageIO
 import OSMatesDomain
 import Synchronization
 import UniformTypeIdentifiers
+import os
 
 // A framebuffer an OS driver presents to, beside the ramfb.
 protocol PresentedDisplay: AnyObject, Sendable {
     // Nil while nothing is set up to be shown.
     func image() -> CGImage?
     var size: (width: Int, height: Int)? { get }
+    // Whether the guest drew on the scanout since its driver set it up.
+    var isDrawn: Bool { get }
     // Counts the driver's presents and cursor moves.
     var frameCount: Int { get }
 }
@@ -20,15 +23,19 @@ extension VirtioGPU: PresentedDisplay {}
 // that the firmware, Windows' boot manager and Windows without a display driver draw on, and the virtio GPU's
 // scanout that an OS driver presents to (ADR-0030). The one shown is the one whose guest software last set it up or
 // presented to it; and the ramfb again when its contents change while the GPU's driver has presented nothing for a
-// second, as when Windows stops with an error.
+// second, as when Windows stops with an error. While the driver replaces the scanout, for a new mode, until the guest
+// draws on the new one, the GPU's last frame stays for up to a second (ADR-0044).
 final class MachineDisplay: Sendable {
     let ramfb: Ramfb
     private let now: @Sendable () -> ContinuousClock.Instant
-    private let state = Mutex(State())
+    private let state: Mutex<State>
+
+    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
 
     private struct State {
         // The GPU joins when the machine starts, which wires its interrupts.
         var gpu: (any PresentedDisplay)?
+        var sizeChanged: (@Sendable (_ width: Int, _ height: Int) -> Void)?
         var showsGPU = false
         var presented: ContinuousClock.Instant?
         // When the heuristic last looked at the ramfb, and its changes then.
@@ -37,6 +44,13 @@ final class MachineDisplay: Sendable {
         var ramfbFrame = FrameChange()
         var compared: ContinuousClock.Instant?
         var ramfbChanges: UInt64 = 0
+        // The GPU's last drawn frame and size, and since when its scanout is gone or not drawn on.
+        var lastImage: CGImage?
+        var lastSize: (width: Int, height: Int)?
+        var lostScanout: ContinuousClock.Instant?
+        var reportedSize: (width: Int, height: Int)?
+        // Guest pixels per point of the window.
+        var scale: Int
     }
 
     // How often the ramfb is sampled while the GPU is shown, and how long the GPU must have been quiet.
@@ -45,23 +59,48 @@ final class MachineDisplay: Sendable {
     // How often the ramfb's pixels are compared at most, and waits look at the frame count.
     static let frameInterval = Duration.milliseconds(10)
 
-    init(ramfb: Ramfb, now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }) {
+    init(ramfb: Ramfb, scale: Int = 1, now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }) {
         self.ramfb = ramfb
         self.now = now
+        state = Mutex(State(scale: scale))
         ramfb.onConfigure { [weak self] in self?.state.withLock { $0.showsGPU = false } }
     }
 
-    func attach(_ gpu: any PresentedDisplay) {
-        state.withLock { $0.gpu = gpu }
+    // `sizeChanged` gets each size of the engine's display rule the GPU's scanout takes, once.
+    func attach(
+        _ gpu: any PresentedDisplay, sizeChanged: (@Sendable (_ width: Int, _ height: Int) -> Void)? = nil
+    ) {
+        state.withLock { state in
+            state.gpu = gpu
+            state.sizeChanged = sizeChanged
+        }
     }
 
-    // The GPU's driver set a scanout or flushed to it.
-    func gpuPresented() {
+    var scale: Int {
+        get { state.withLock { $0.scale } }
+        set { state.withLock { $0.scale = newValue } }
+    }
+
+    // The GPU's driver set a scanout of this size or flushed to it. The size is shown once the guest drew on it, or at
+    // once when the GPU has shown nothing before.
+    func gpuPresented(width: Int, height: Int, isDrawn: Bool) {
         let time = now()
-        state.withLock {
-            $0.showsGPU = true
-            $0.presented = time
+        let (handler, isNew) = state.withLock { state -> ((@Sendable (Int, Int) -> Void)?, Bool) in
+            state.showsGPU = true
+            state.presented = time
+            guard isDrawn || state.lastSize == nil else { return (nil, false) }
+            state.lastSize = (width, height)
+            state.lostScanout = nil
+            let isNew = state.reportedSize.map { $0 != (width, height) } ?? true
+            state.reportedSize = (width, height)
+            return (state.sizeChanged, isNew)
         }
+        guard isNew else { return }
+        guard DisplaySpec.limits(engine: .hypervisor, system: nil).contains(width: width, height: height) else {
+            Self.logger.fault("The guest's display driver shows \(width) x \(height), outside the display rule")
+            return
+        }
+        handler?(width, height)
     }
 
     // The GPU, when it is the one to show.
@@ -88,16 +127,45 @@ final class MachineDisplay: Sendable {
         }
     }
 
+    // Whether the GPU's last drawn frame stands in for a scanout the driver is replacing.
+    private func keepsLastFrame(_ state: inout State) -> Bool {
+        let time = now()
+        let since = state.lostScanout ?? time
+        state.lostScanout = since
+        return time - since < Self.quietInterval
+    }
+
     func image() -> CGImage? {
         let (gpu, showsGPU) = shown()
-        return showsGPU ? gpu?.image() ?? ramfb.image() : ramfb.image() ?? gpu?.image()
+        guard showsGPU else { return ramfb.image() ?? gpu?.image() }
+        if gpu?.isDrawn == true, let image = gpu?.image() {
+            state.withLock { state in
+                state.lastImage = image
+                state.lostScanout = nil
+            }
+            return image
+        }
+        let kept = state.withLock { state in keepsLastFrame(&state) ? state.lastImage : nil }
+        return kept ?? gpu?.image() ?? ramfb.image()
     }
 
     // The size of what it shows, in the guest's pixels.
     var size: (width: Int, height: Int)? {
+        shownFramebuffer.map { ($0.width, $0.height) }
+    }
+
+    // The size of what it shows, and whether that is the GPU's scanout.
+    var shownFramebuffer: (width: Int, height: Int, isGPU: Bool)? {
         let (gpu, showsGPU) = shown()
-        let ramfbSize = ramfb.mode.map { (width: $0.width, height: $0.height) }
-        return showsGPU ? gpu?.size ?? ramfbSize : ramfbSize ?? gpu?.size
+        let ramfbSize = ramfb.mode.map { (width: $0.width, height: $0.height, isGPU: false) }
+        guard showsGPU else {
+            return ramfbSize ?? gpu?.size.map { (width: $0.width, height: $0.height, isGPU: true) }
+        }
+        if gpu?.isDrawn == true, let size = gpu?.size {
+            return (size.width, size.height, true)
+        }
+        let kept = state.withLock { state in keepsLastFrame(&state) ? state.lastSize : nil }
+        return (kept ?? gpu?.size).map { (width: $0.width, height: $0.height, isGPU: true) } ?? ramfbSize
     }
 
     // Every change to what the display shows: the GPU's frames and its cursor's moves, and changes to the ramfb's

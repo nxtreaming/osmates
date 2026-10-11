@@ -20,6 +20,7 @@ public enum DaemonRequest: Codable, Sendable {
     case displayState(VirtualMachineID)
     case waitForDisplay(VirtualMachineID, until: DisplayCondition, timeout: Duration)
     case perform([InputAction], machine: VirtualMachineID)
+    case resizeDisplay(machine: String, width: Int, height: Int, scale: Int?)
     case guest(GuestRequest, machine: VirtualMachineID)
     case signIn(machine: String, assumingLocked: Bool)
     case setPassword(String, machine: String)
@@ -55,6 +56,7 @@ public enum DaemonReply: Codable, Sendable {
     case screenshot(Screenshot)
     case displayState(DisplayState)
     case displayWait(DisplayWait)
+    case displayResize(DisplayResizeResult)
     case guest(GuestReply)
     case verification(Verification)
     case images([GuestImage])
@@ -79,6 +81,7 @@ public enum WorkerRequest: Codable, Sendable {
     case displayState
     case waitForDisplay(DisplayCondition, timeout: Duration)
     case perform([InputAction])
+    case resizeDisplay(DisplaySpec)
     case snapshot(into: URL, includingMemory: Bool)
     case guest(GuestRequest)
     case agentStatus
@@ -89,6 +92,7 @@ public enum WorkerReply: Codable, Sendable {
     case screenshot(Screenshot)
     case displayState(DisplayState)
     case displayWait(DisplayWait)
+    case displayResize(DisplayResizeResult)
     case guest(GuestReply)
     case agentStatus(GuestAgentStatus)
     case log(String)

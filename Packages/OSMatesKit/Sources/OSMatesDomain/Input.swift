@@ -27,30 +27,31 @@ public enum InputAction: Codable, Hashable, Sendable {
     public static let pixelsPerNotch = 100.0
     public static let maximumNotches = 1000.0
 
-    // Checks that the action fits a display of the given size and can be typed.
-    public func validate(on display: DisplaySpec) throws {
+    // Checks that the action can be carried out on some display: what it types, its clicks, its path and its scroll.
+    public func validate() throws {
         switch self {
-        case .press, .keyDown, .keyUp:
+        case .press, .keyDown, .keyUp, .move, .buttonDown, .buttonUp:
             break
         case .type(let text):
             _ = try USKeyboardLayout.keystrokes(typing: text)
         case .paste(let text):
             guard !text.isEmpty, !text.contains("\0") else { throw InputError.unpastableText }
-        case .move(let point), .buttonDown(_, let point), .buttonUp(_, let point):
-            try Self.check(point, on: display)
-        case .click(let point, _, let count, _):
-            try Self.check(point, on: display)
+        case .click(_, _, let count, _):
             guard Self.clickCounts.contains(count) else { throw InputError.unsupportedClickCount(count) }
         case .drag(let path, _, _):
             guard path.count >= 2 else { throw InputError.shortDragPath }
-            for point in path {
-                try Self.check(point, on: display)
-            }
-        case .scroll(let point, let deltaX, let deltaY, _):
-            try Self.check(point, on: display)
+        case .scroll(_, let deltaX, let deltaY, _):
             guard deltaX.isFinite, deltaY.isFinite, abs(deltaX) <= Self.maximumNotches,
                 abs(deltaY) <= Self.maximumNotches
             else { throw InputError.invalidScroll }
+        }
+    }
+
+    // Also checks that its points are on a display of this size, the one it shows when the action runs.
+    public func validate(width: Int, height: Int) throws {
+        try validate()
+        for point in points where !(0..<width).contains(point.x) || !(0..<height).contains(point.y) {
+            throw InputError.pointOutsideDisplay(point, width: width, height: height)
         }
     }
 
@@ -69,12 +70,6 @@ public enum InputAction: Codable, Hashable, Sendable {
         case .click(_, let button, _, _), .buttonDown(let button, _), .buttonUp(let button, _), .drag(_, let button, _):
             button
         case .press, .keyDown, .keyUp, .type, .paste, .move, .scroll: nil
-        }
-    }
-
-    private static func check(_ point: DisplayPoint, on display: DisplaySpec) throws {
-        guard display.contains(point) else {
-            throw InputError.pointOutsideDisplay(point, width: display.width, height: display.height)
         }
     }
 }

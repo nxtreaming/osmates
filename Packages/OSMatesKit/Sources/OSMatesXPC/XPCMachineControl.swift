@@ -26,6 +26,10 @@ struct XPCMachineControl: MachineControl {
         try await send(.perform(actions)) { if case .done = $0 { () } else { nil } }
     }
 
+    func resizeDisplay(_ display: DisplaySpec) async throws -> DisplayResizeResult {
+        try await send(.resizeDisplay(display)) { if case .displayResize(let result) = $0 { result } else { nil } }
+    }
+
     func snapshot(into directory: URL, includingMemory: Bool) async throws -> Bool {
         try await send(.snapshot(into: directory, includingMemory: includingMemory)) {
             if case .snapshot(let isWhole) = $0 { isWhole } else { nil }

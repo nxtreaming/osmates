@@ -4,7 +4,7 @@ import OSMatesDomain
 import OSMatesTesting
 import Testing
 
-@Suite struct MachineLibraryTests {
+@Suite(.timeLimit(.minutes(1))) struct MachineLibraryTests {
     let store = FakeMachineStore()
     let images = FakeImageProvider()
     let resolvers = FakeHostResolvers([IPv4Address("192.168.50.1")!])
@@ -144,13 +144,13 @@ import Testing
 
         #expect(machine.operatingSystem == .windows)
         #expect(machine.network != nil && install.network == nil, "Setup runs without the machine's network")
-        #expect(machine.display == DisplaySpec(width: 1920, height: 1200))
+        #expect(machine.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
         #expect(machine.source == ImageSource(image: "windows"))
         #expect(await store.staged[machine.id] == machine)
         #expect(await store.installationMedia[machine.id] == Self.media)
         #expect(
             await store.answerFiles[machine.id]
-                == WindowsAnswerFile(computerName: "WIN", user: "dat", password: "secret"))
+                == WindowsAnswerFile(computerName: "WIN", user: "dat", password: "secret", scale: 2))
         #expect(await images.requests == ["edk2-secure-boot"])
         let bundle = MachineBundle(
             url: URL(filePath: "/fake/Machines/.\(machine.id).creating", directoryHint: .isDirectory))
@@ -171,6 +171,39 @@ import Testing
         try await library.commitStaged(machine)
         #expect(library.spec(for: machine).disks.map(\.media) == [.disk])
         #expect(try secrets.secret(for: machine.id.description) == "secret")
+    }
+
+    // A Retina window of 1440 x 900 points, one guest pixel to a screen pixel, at 200% (ADR-0044).
+    @Test func createsWindowsMachinesAt2880x1800Scale2() async throws {
+        let (machine, _) = try await library.stageWindows(windowsRequest())
+        #expect(machine.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
+        var request = windowsRequest(name: "small")
+        request.display = DisplaySpec(width: 1920, height: 1200)
+        let (small, _) = try await library.stageWindows(request)
+        #expect(small.display == DisplaySpec(width: 1920, height: 1200))
+        #expect(
+            await store.answerFiles[small.id]
+                == WindowsAnswerFile(computerName: "SMALL", user: "dat", password: "secret", scale: 1))
+    }
+
+    @Test func setsTheDisplayOfAStoppedMachine() async throws {
+        let (machine, _) = try await library.stageWindows(windowsRequest())
+        try await library.commitStaged(machine)
+        try await library.setDisplay(DisplaySpec(width: 1600, height: 1000), of: machine)
+        #expect(try await library.machine(named: "win").display == DisplaySpec(width: 1600, height: 1000))
+    }
+
+    @Test func refusesADisplayOutsideTheRule() async throws {
+        let (machine, _) = try await library.stageWindows(windowsRequest())
+        try await library.commitStaged(machine)
+        for display in [DisplaySpec(width: 1600, height: 1000, scale: 2), DisplaySpec(width: 4096, height: 2160)] {
+            await #expect(throws: ServiceError.self) { try await library.setDisplay(display, of: machine) }
+        }
+        #expect(try await library.machine(named: "win").display == DisplaySpec(width: 2880, height: 1800, scale: 2))
+        let linux = try await library.create(request())
+        await #expect(throws: ServiceError.self) {
+            try await library.setDisplay(DisplaySpec(width: 1600, height: 1000, scale: 2), of: linux)
+        }
     }
 
     @Test func refusesAWindowsMachineThatCannotInstall() async throws {

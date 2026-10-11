@@ -54,6 +54,40 @@ func perform(_ actions: [InputAction], on machine: MachineArgument) async throws
 }
 
 extension VirtualMachineCommand {
+    struct Resize: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Change the size and scale of a Windows machine's display.",
+            discussion: """
+                A running machine shows the new size within a second at a user's desktop or its lock screen; at the \
+                login screen or a User Account Control prompt it waits for that desktop. Windows takes a new scale on \
+                the user's desktop and draws at it from the next sign-in, so a scale set at the login screen or on a \
+                stopped machine shows from the second. A stopped machine starts with the new display. Machines on \
+                Virtualization.framework keep their size.
+                """)
+
+        @Argument(help: "The machine's name or identifier.")
+        var machine: String
+
+        @Argument(help: "The size in pixels, such as 1920x1200, with a width of a multiple of 8.")
+        var size: DisplaySize
+
+        @Option(help: "1 for 100%, 2 for 200%; by default the machine's.")
+        var scale: Int?
+
+        @OptionGroup var output: OutputOptions
+
+        func run() async throws {
+            let result = try await makeService().resizeDisplay(
+                of: machine, width: size.spec.width, height: size.spec.height, scale: scale)
+            if output.json {
+                try output.printJSON(result)
+            } else {
+                print(result.verification)
+            }
+            if result.verification.status == .failed { throw ExitCode.failure }
+        }
+    }
+
     struct Screenshot: AsyncParsableCommand {
         static let configuration = CommandConfiguration(abstract: "Save a PNG image of a machine's display.")
 
