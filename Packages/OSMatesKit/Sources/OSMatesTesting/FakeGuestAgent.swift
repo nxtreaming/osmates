@@ -65,6 +65,14 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var clockSettings: [ClockSetting] = []
         var diskFlushes = 0
         var clipboard: [String] = []
+        var displays: [DisplaySpec] = []
+        var shownDisplay: (width: Int, height: Int)?
+        var hasDisplaySet = true
+        var displaySetHangs = false
+        var displayKeepsItsSize = false
+        var desktopRefusals = 0
+        var displayScale = 1
+        var sessionScale = 1
         var session = GuestSessionState(isGraphical: true, user: "dat")
         var endless: Set<String> = []
         var nextProcess = 0
@@ -268,6 +276,56 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     public var session: GuestSessionState {
         get { state.withLock { $0.session } }
         set { state.withLock { $0.session = newValue } }
+    }
+
+    // The displays display/set was asked for, in order.
+    public var displays: [DisplaySpec] {
+        state.withLock { $0.displays }
+    }
+
+    // The mode Windows shows, which a machine's display shows too; nil before display/set.
+    public var shownDisplay: (width: Int, height: Int)? {
+        get { state.withLock { $0.shownDisplay } }
+        set { state.withLock { $0.shownDisplay = newValue } }
+    }
+
+    // False for a system without display/set, as Linux and macOS are.
+    public var hasDisplaySet: Bool {
+        get { state.withLock { $0.hasDisplaySet } }
+        set { state.withLock { $0.hasDisplaySet = newValue } }
+    }
+
+    // display/set does not answer until it is cancelled.
+    public var displaySetHangs: Bool {
+        get { state.withLock { $0.displaySetHangs } }
+        set { state.withLock { $0.displaySetHangs = newValue } }
+    }
+
+    // Windows answers display/set, but the display keeps the size it shows.
+    public var displayKeepsItsSize: Bool {
+        get { state.withLock { $0.displayKeepsItsSize } }
+        set { state.withLock { $0.displayKeepsItsSize = newValue } }
+    }
+
+    // display/set answers that a secure desktop shows this many times more, as Windows' welcome screen makes it do for
+    // a moment after a sign-in.
+    public var desktopRefusals: Int {
+        get { state.withLock { $0.desktopRefusals } }
+        set { state.withLock { $0.desktopRefusals = newValue } }
+    }
+
+    // The scale the user's session draws at, which it took when the user signed in.
+    public var sessionScale: Int {
+        get { state.withLock { $0.sessionScale } }
+        set { state.withLock { $0.sessionScale = newValue } }
+    }
+
+    // A user takes the scale display/set last set when they sign in.
+    public func signIn(_ user: String) {
+        state.withLock { state in
+            state.session = GuestSessionState(isGraphical: true, user: user)
+            state.sessionScale = state.displayScale
+        }
     }
 
     public func owner(of path: String) -> String? {
@@ -474,6 +532,37 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     public func flushDisks() async throws {
         try checkConnected()
         state.withLock { $0.diskFlushes += 1 }
+    }
+
+    // What the agent answers when Windows refuses the mode with ERROR_ACCESS_DENIED.
+    public static let secureDesktop = "no user's desktop is on the screen: a secure desktop shows"
+
+    // Needs a user's desktop at the screen: nobody signed in, the login screen or the elevation prompt refuse it.
+    public func setDisplay(_ display: DisplaySpec) async throws -> GuestDisplayState {
+        try checkConnected()
+        if displaySetHangs {
+            try await Task.sleep(for: .seconds(3600))
+        }
+        return try state.withLock { state in
+            guard state.hasDisplaySet else { throw ServiceError.guestFeatureUnavailable("no display/set in Linux") }
+            guard state.session.user != nil, !state.session.showsLoginScreen else {
+                throw ServiceError.guestNotSignedIn(atScreen: nil, reason: "no one is signed in at the screen")
+            }
+            guard !state.session.dialogs.contains(.elevation) else {
+                throw ServiceError.guestNotSignedIn(atScreen: nil, reason: Self.secureDesktop)
+            }
+            guard state.desktopRefusals == 0 else {
+                state.desktopRefusals -= 1
+                throw ServiceError.guestNotSignedIn(atScreen: nil, reason: Self.secureDesktop)
+            }
+            state.displays.append(display)
+            if !state.displayKeepsItsSize {
+                state.shownDisplay = (display.width, display.height)
+            }
+            state.displayScale = display.scale
+            return GuestDisplayState(
+                width: display.width, height: display.height, dpi: 96 * state.sessionScale, scale: display.scale)
+        }
     }
 
     public func setClock(to date: Date) async throws {

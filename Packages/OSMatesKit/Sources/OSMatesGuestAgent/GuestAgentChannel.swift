@@ -264,7 +264,7 @@ public final class GuestAgentChannel: GuestAgentUpdater {
                 guard user.map(Self.isAccountName) != false else {
                     throw violation("The agent named a user at the screen that is not 1 to 256 printable characters.")
                 }
-                throw ServiceError.guestNotSignedIn(atScreen: user)
+                throw ServiceError.guestNotSignedIn(atScreen: user, reason: error.message)
             default:
                 throw ServiceError.guestRequestFailed(error.message)
             }

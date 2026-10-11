@@ -42,7 +42,13 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
 - After input, `screen_wait` with `until: changed` or `stable` instead of sleeping.
 - `type_text` types on a US layout; `method: paste` handles other layouts and any characters.
 - `vm_sign_in` types the account's password at a login or lock screen. The password is never shown.
-- `vm_events` tells what happened: the login screen, a locked screen, a system prompt, a lost agent.
+- `vm_events` tells what happened: the login screen, a locked screen, a system prompt, a lost agent, the display
+  showing a new size.
+- Coordinates are pixels of what the display shows now. After `vm_resize`, or an event that the display shows a new
+  size, wait until the screen is stable and take a new screenshot before you click.
+- `vm_resize` changes a Windows machine's display size and scale. At the login screen or a User Account Control
+  prompt the change waits for the user's desktop, and a new scale shows from the sign-in after the one where Windows
+  takes it; the result says so.
 
 ## Results
 

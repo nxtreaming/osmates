@@ -190,6 +190,12 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         }
     }
 
+    // The view keeps the display's size until its window resizes it (UI-03); ADR-0011 keeps
+    // automaticallyReconfiguresDisplay off.
+    func resizeDisplay(to display: DisplaySpec) async throws -> DisplayDeviceResult {
+        throw ServiceError.displayResizeUnavailable("a Virtualization.framework display keeps its size until UI-03.")
+    }
+
     func connectGuestAgent() async throws -> GuestAgentConnection {
         guard let guestAgent, let device = virtualMachine.socketDevices.first as? VZVirtioSocketDevice else {
             throw VirtualizationError.guestAgentUnreachable("the machine has no socket device")

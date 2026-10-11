@@ -6,8 +6,8 @@ import Testing
 @testable import OSMatesHypervisor
 
 // Drives the GPU as a virtio driver does: PCI capabilities, the common configuration, a split virtqueue in a block
-// of host memory posing as guest RAM, then the 2D commands.
-@Suite struct VirtioGPUTests {
+// of host memory posing as guest RAM, then the 2D commands and the display's size (ADR-0044).
+@Suite(.timeLimit(.minutes(1))) struct VirtioGPUTests {
     let memory: GuestMemory
     let gpu: VirtioGPU
     let signals = Signals()
@@ -16,6 +16,7 @@ import Testing
         let line = Mutex(false)
         let messages = Mutex<[(UInt64, UInt32)]>([])
         let presents = Mutex(0)
+        let drawn = Mutex<[Bool]>([])
         let next = Mutex<UInt16>(0)
     }
     static let base: UInt64 = 0x4000_0000
@@ -33,7 +34,11 @@ import Testing
         memory = GuestMemory(base: Self.base, size: 1 << 20, pointer: pointer)
         let signals = signals
         gpu = VirtioGPU(
-            memory: memory, width: 1920, height: 1200, presented: { signals.presents.withLock { $0 += 1 } },
+            memory: memory, width: 1920, height: 1200,
+            presented: { _, _, isDrawn in
+                signals.presents.withLock { $0 += 1 }
+                signals.drawn.withLock { $0.append(isDrawn) }
+            },
             interruptLine: { level in signals.line.withLock { $0 = level } },
             sendMessage: { address, data in signals.messages.withLock { $0.append((address, data)) } })
         gpu.writeConfiguration(0b110, at: 0x04, width: 2)
@@ -94,6 +99,7 @@ import Testing
         memory.store(UInt16(0), at: Self.driverArea + 4 + UInt64(Int(index) % Self.queueSize) * 2)
         memory.store(index &+ 1, at: Self.driverArea + 2)
         gpu.writeBAR(0, 0, at: 0x3000, width: 2)
+        gpu.finishWork()
         let used = Self.deviceArea + 4 + UInt64(Int(index) % Self.queueSize) * 8
         #expect(memory.load(UInt16.self, at: Self.deviceArea + 2) == index &+ 1, "the used index follows")
         #expect(memory.load(UInt32.self, at: used) == 0, "the chain's head")
@@ -235,6 +241,7 @@ import Testing
         memory.store(UInt16(0), at: Self.driverArea + 4)
         memory.store(UInt16(1), at: Self.driverArea + 2)
         gpu.writeBAR(0, 0, at: 0x3000, width: 2)
+        gpu.finishWork()
         #expect(common(0x14, width: 1) & 64 != 0, "DEVICE_NEEDS_RESET")
         #expect(gpu.readBAR(0, at: 0x1000, width: 1) == 2, "a configuration change")
     }
@@ -291,6 +298,71 @@ import Testing
         // Disabling the scanout, or a reset, leaves nothing to show.
         #expect(type(of: send(Self.header(0x0103) + Self.words(0, 0, 0, 0, 0, 0))) == 0x1100)
         #expect(gpu.image() == nil)
+    }
+
+    // Windows shows black while it changes the mode: viogpudo flushes the new scanout's empty framebuffer, and
+    // Windows' first present is black too. The scanout is drawn once a flush shows a colour.
+    @Test func aScanoutIsDrawnOnceAFlushShowsAColour() {
+        start()
+        let transfer = Self.header(0x0105) + Self.words(0, 0, 4, 2, 0, 0, 1, 0)
+        let flush = Self.header(0x0104) + Self.words(0, 0, 4, 2, 1, 0)
+        makeScanout()
+        send(transfer)
+        send(flush)
+        // Black, with the padding byte set.
+        memory.write(Data([0, 0, 0, 255]), at: Self.framebuffer)
+        send(transfer)
+        send(flush)
+        #expect(!gpu.isDrawn && signals.drawn.withLock { $0 } == [false, false, false])
+        memory.write(Data([0, 0, 1, 0]), at: Self.framebuffer)
+        send(transfer)
+        send(flush)
+        #expect(gpu.isDrawn && signals.drawn.withLock { $0 }.last == true)
+        memory.write(Data(count: 32), at: Self.framebuffer)
+        send(transfer)
+        send(flush)
+        #expect(gpu.isDrawn, "a black frame of a drawn scanout is the guest's")
+        send(Self.header(0x0103) + Self.words(0, 0, 4, 2, 0, 1))
+        #expect(gpu.isDrawn, "the same resource again")
+
+        #expect(type(of: send(Self.header(0x0101) + Self.words(2, 2, 4, 2))) == 0x1100)
+        let entry = Data(AML.bytes(Self.framebuffer) + AML.bytes(UInt32(32)) + AML.bytes(UInt32(0)))
+        #expect(type(of: send(Self.header(0x0106) + Self.words(2, 1), extra: entry)) == 0x1100)
+        send(Self.header(0x0103) + Self.words(0, 0, 4, 2, 0, 2))
+        send(Self.header(0x0104) + Self.words(0, 0, 4, 2, 2, 0))
+        #expect(!gpu.isDrawn, "a new mode's framebuffer")
+        memory.write(Data([9, 0, 0, 0]), at: Self.framebuffer)
+        send(Self.header(0x0105) + Self.words(0, 0, 4, 2, 0, 0, 2, 0))
+        send(Self.header(0x0104) + Self.words(0, 0, 4, 2, 2, 0))
+        #expect(gpu.isDrawn)
+        send(Self.header(0x0103) + Self.words(0, 0, 0, 0, 0, 0))
+        #expect(!gpu.isDrawn)
+    }
+
+    // Backing entries of any order and length, as a driver's pages are; a row may cross from one into the next.
+    @Test func transfersRowsFromScatteredBacking() throws {
+        start()
+        #expect(type(of: send(Self.header(0x0101) + Self.words(1, 2, 4, 2))) == 0x1100)
+        // The resource's 32 bytes, as (where in the framebuffer, how many), with an empty entry among them.
+        let pieces: [(UInt64, UInt32)] = [(24, 8), (0, 0), (16, 8), (4, 12), (0, 4)]
+        var entries = Data()
+        var position = 0
+        for (start, length) in pieces {
+            entries += AML.bytes(Self.framebuffer + start) + AML.bytes(length) + AML.bytes(UInt32(0))
+            let values = (position..<position + Int(length)).map { UInt8($0 + 1) }
+            memory.write(Data(values), at: Self.framebuffer + start)
+            position += Int(length)
+        }
+        let attach = Self.header(0x0106) + Self.words(1, UInt32(pieces.count))
+        #expect(type(of: send(attach, extra: entries)) == 0x1100)
+        #expect(type(of: send(Self.header(0x0103) + Self.words(0, 0, 4, 2, 0, 1))) == 0x1100)
+
+        #expect(type(of: send(Self.header(0x0105) + Self.words(1, 0, 2, 2, 4, 0, 1, 0))) == 0x1100)
+
+        let pixels = Self.pixels(of: try #require(gpu.image()))
+        #expect(Array(pixels[4..<12]) == [7, 6, 5, 255, 11, 10, 9, 255], "the first row, across two entries")
+        #expect(Array(pixels[20..<28]) == [23, 22, 21, 255, 27, 26, 25, 255])
+        #expect(Array(pixels[0..<4] + pixels[28..<32]) == [0, 0, 0, 255, 0, 0, 0, 255], "outside the rectangle")
     }
 
     @Test func refusesWhatDoesNotFit() {
@@ -369,5 +441,236 @@ import Testing
         }
         for index in stride(from: 3, to: pixels.count, by: 4) { pixels[index] = 255 }
         return pixels
+    }
+}
+
+// The display's size while the machine runs: VIRTIO_GPU_EVENT_DISPLAY, the driver's acknowledgement and the memory
+// viogpudo sizes its framebuffers from (ADR-0044).
+extension VirtioGPUTests {
+    // A GPU and its driver; with `vectors`, MSI-X is on with the configuration's vector 0 and the queues' 1 and 2,
+    // whose messages carry 100, 101 and 102.
+    static func driven(vectors: Bool = true, ready: Bool = true) -> (VirtioDriver, VirtioGPU) {
+        let driver = VirtioDriver()
+        let sender = driver.interruptSender
+        let gpu = VirtioGPU(
+            memory: driver.memory, width: 1920, height: 1200, interruptLine: sender.line,
+            sendMessage: sender.message)
+        driver.attach(gpu)
+        driver.start(
+            features: VirtioPCIFunction.version1 | VirtioGPU.edidFeature, queueSizes: [16, 16], vectors: vectors,
+            ready: ready)
+        return (driver, gpu)
+    }
+
+    // Sends commands on the control queue together, and returns their responses in the order they were sent.
+    static func commands(_ requests: [[UInt8]], responseLength: Int, on driver: VirtioDriver, _ gpu: VirtioGPU)
+        -> [[UInt8]]
+    {
+        let rooms = requests.map { request in
+            let room = driver.room(responseLength)
+            driver.post(on: 0, readable: [driver.buffer(request)], writable: [room])
+            return room
+        }
+        driver.notify(0)
+        gpu.finishWork()
+        let used = driver.used(on: 0)
+        return zip(rooms, used).map { room, entry in driver.read(room, count: entry.written) }
+    }
+
+    static func displayInfo(on driver: VirtioDriver, _ gpu: VirtioGPU) -> [Int] {
+        let info = Data(commands([header(0x0100)], responseLength: 408, on: driver, gpu)[0])
+        return [Int(info.le(UInt32.self, at: 32)), Int(info.le(UInt32.self, at: 36))]
+    }
+
+    static func events(of driver: VirtioDriver) -> UInt64 {
+        driver.configuration(0, width: 4)
+    }
+
+    static func clearEvents(_ events: UInt64, on driver: VirtioDriver) {
+        driver.setCommon(0x2004, events)
+    }
+
+    @Test func announcesANewSizeWithADisplayEvent() {
+        let (driver, gpu) = Self.driven()
+        let generation = driver.common(0x15, width: 1)
+        #expect(Self.events(of: driver) == 0)
+
+        let change = gpu.setPreferredSize(width: 1600, height: 1000)
+
+        #expect(change.state == .announced)
+        #expect(Self.events(of: driver) == 1, "VIRTIO_GPU_EVENT_DISPLAY")
+        #expect(driver.common(0x15, width: 1) == generation + 1, "a new configuration generation")
+        #expect(driver.messages == [100], "the configuration's vector")
+    }
+
+    @Test func waitsForDriverOKBeforeNotifying() {
+        let (driver, gpu) = Self.driven(ready: false)
+
+        let change = gpu.setPreferredSize(width: 1600, height: 1000)
+
+        #expect(change.state == .pending("the display driver has not started"))
+        #expect(driver.messages.isEmpty && !driver.line)
+    }
+
+    @Test func displayInfoAndEDIDGiveTheNewSize() {
+        let (driver, gpu) = Self.driven()
+        _ = gpu.setPreferredSize(width: 1600, height: 1000)
+
+        #expect(Self.displayInfo(on: driver, gpu) == [1600, 1000])
+        let reply = Self.commands([Self.header(0x010A) + Self.words(0, 0)], responseLength: 1056, on: driver, gpu)[0]
+        let edid = Array(reply[32..<160])
+        #expect(Int(edid[56]) | Int(edid[58] >> 4) << 8 == 1600)
+        #expect(Int(edid[59]) | Int(edid[61] >> 4) << 8 == 1000)
+    }
+
+    // viogpudo clears the event even when its GET_DISPLAY_INFO ran out of time and it took 1024x768 instead.
+    @Test func acknowledgesOnlyAfterServingTheNewSize() {
+        let (driver, gpu) = Self.driven()
+        let change = gpu.setPreferredSize(width: 1600, height: 1000)
+        _ = Self.displayInfo(on: driver, gpu)
+
+        Self.clearEvents(1, on: driver)
+
+        #expect(gpu.state(ofChange: change.number) == .acknowledged)
+        #expect(Self.events(of: driver) == 0)
+    }
+
+    // Linux rings for GET_DISPLAY_INFO and clears the event at once, before the device's queue has run.
+    @Test func aClearRightAfterTheDoorbellIsAnAcknowledgement() {
+        let (driver, gpu) = Self.driven()
+        let change = gpu.setPreferredSize(width: 1600, height: 1000)
+        let room = driver.room(408)
+        driver.post(on: 0, readable: [driver.buffer(Self.header(0x0100))], writable: [room])
+
+        driver.notify(0)
+        Self.clearEvents(1, on: driver)
+        gpu.finishWork()
+
+        #expect(gpu.state(ofChange: change.number) == .acknowledged)
+        let info = Data(driver.read(room, count: 408))
+        #expect([info.le(UInt32.self, at: 32), info.le(UInt32.self, at: 36)] == [1600, 1000])
+    }
+
+    @Test func aClearWithoutDisplayInfoIsNotAnAcknowledgement() {
+        let (driver, gpu) = Self.driven()
+        let change = gpu.setPreferredSize(width: 1600, height: 1000)
+
+        Self.clearEvents(1, on: driver)
+
+        guard case .failed(let reason) = gpu.state(ofChange: change.number) else {
+            Issue.record("the change did not fail")
+            return
+        }
+        #expect(reason.contains("without reading the new size"))
+    }
+
+    @Test func writingEventsReadDoesNothing() {
+        let (driver, gpu) = Self.driven()
+        let change = gpu.setPreferredSize(width: 1600, height: 1000)
+
+        driver.setCommon(0x2000, 1)
+
+        #expect(Self.events(of: driver) == 1)
+        #expect(gpu.state(ofChange: change.number) == .announced)
+    }
+
+    // viogpudo services ISR value 2, a configuration change alone, only with MSI-X.
+    @Test func leavesTheChangePendingWithoutMSIX() {
+        let (driver, gpu) = Self.driven(vectors: false)
+
+        let change = gpu.setPreferredSize(width: 1600, height: 1000)
+
+        #expect(change.state == .pending("the display driver does not use MSI-X"))
+        #expect(driver.line && driver.interruptStatus() == 2, "the transport still notifies as the spec says")
+    }
+
+    @Test func anEventWithoutAClearStaysPending() {
+        let (driver, gpu) = Self.driven()
+        let change = gpu.setPreferredSize(width: 1600, height: 1000)
+        _ = Self.displayInfo(on: driver, gpu)
+
+        #expect(gpu.state(ofChange: change.number) == .announced)
+        #expect(Self.events(of: driver) == 1)
+        #expect(gpu.state(ofChange: gpu.setPreferredSize(width: 1280, height: 800).number) == .announced)
+        #expect(gpu.state(ofChange: change.number) == nil, "a later size replaced it")
+    }
+
+    @Test func keepsTheSizeOverAReset() {
+        let (driver, gpu) = Self.driven()
+        _ = gpu.setPreferredSize(width: 1600, height: 1000)
+
+        driver.start(features: VirtioPCIFunction.version1 | VirtioGPU.edidFeature, queueSizes: [16, 16])
+
+        #expect(Self.displayInfo(on: driver, gpu) == [1600, 1000])
+    }
+
+    @Test func aResetClearsAPendingEvent() {
+        let (driver, gpu) = Self.driven()
+        let change = gpu.setPreferredSize(width: 1600, height: 1000)
+
+        driver.setCommon(0x14, 0, width: 1)
+
+        #expect(Self.events(of: driver) == 0)
+        #expect(gpu.state(ofChange: change.number) == .pending("the driver reset the device"))
+    }
+
+    @Test func servesTheNewSizeAfterAResetAndDriverOK() {
+        let (driver, gpu) = Self.driven(ready: false)
+        _ = gpu.setPreferredSize(width: 2880, height: 1800)
+        driver.setCommon(0x14, 15, width: 1)
+
+        #expect(Self.displayInfo(on: driver, gpu) == [2880, 1800])
+        // What the driver read and acknowledged before is acknowledged again at once.
+        let change = gpu.setPreferredSize(width: 1280, height: 800)
+        _ = Self.displayInfo(on: driver, gpu)
+        Self.clearEvents(1, on: driver)
+        #expect(gpu.state(ofChange: change.number) == .acknowledged)
+        #expect(gpu.setPreferredSize(width: 1280, height: 800).state == .acknowledged)
+        #expect(driver.messages == [101, 100, 101], "a GET_DISPLAY_INFO, the configuration change, another")
+    }
+
+    // viogpudo gives its framebuffers as much memory as BAR 0 has: one of 4088 x 4095 fits in 64 MiB.
+    @Test func barZeroHoldsTheLargestFramebuffer() {
+        let (_, gpu) = Self.driven()
+        gpu.writeConfiguration(0xFFFF_FFFF, at: 0x10, width: 4)
+        gpu.writeConfiguration(0xFFFF_FFFF, at: 0x14, width: 4)
+        let mask = gpu.readConfiguration(at: 0x10, width: 4) & ~0xF | gpu.readConfiguration(at: 0x14, width: 4) << 32
+        let size = ~mask &+ 1
+        #expect(size == 64 << 20)
+        #expect(4088 * 4095 * 4 <= size)
+        gpu.writeConfiguration(0x1000_0000, at: 0x10, width: 4)
+        gpu.writeConfiguration(0, at: 0x14, width: 4)
+        #expect(gpu.readBAR(0, at: 0x12, width: 2) == 2, "the common configuration where it was")
+        #expect(gpu.readBAR(0, at: 0x2008, width: 4) == 1, "the device configuration where it was")
+    }
+
+    @Test func answersControlCommandsInOrder() {
+        let (driver, gpu) = Self.driven()
+        let requests = (1...5).map { Self.header(0x0100, flags: 1, fence: UInt64($0)) }
+
+        let replies = Self.commands(requests, responseLength: 408, on: driver, gpu)
+
+        #expect(replies.map { Data($0).le(UInt64.self, at: 8) } == [1, 2, 3, 4, 5])
+    }
+
+    // A vCPU that rings the doorbell does not wait for the commands: they run on the device's queue.
+    @Test func processesTheControlQueueOffTheVCPU() {
+        let driver = VirtioDriver()
+        let sender = driver.interruptSender
+        let threads = Mutex<[mach_port_t]>([])
+        let gpu = VirtioGPU(
+            memory: driver.memory, width: 1920, height: 1200,
+            presented: { _, _, _ in threads.withLock { $0.append(pthread_mach_thread_np(pthread_self())) } },
+            interruptLine: sender.line, sendMessage: sender.message)
+        driver.attach(gpu)
+        driver.start(features: VirtioPCIFunction.version1, queueSizes: [16, 16], vectors: true)
+
+        _ = Self.commands(
+            [Self.header(0x0101) + Self.words(1, 2, 4, 2), Self.header(0x0103) + Self.words(0, 0, 4, 2, 0, 1)],
+            responseLength: 24, on: driver, gpu)
+
+        let ringing = pthread_mach_thread_np(pthread_self())
+        #expect(threads.withLock { $0.count } == 1)
+        #expect(threads.withLock { $0 }.allSatisfy { $0 != ringing })
     }
 }

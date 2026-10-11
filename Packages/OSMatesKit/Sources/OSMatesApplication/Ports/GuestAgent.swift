@@ -29,6 +29,8 @@ public protocol GuestAgent: Sendable {
     func sessionState() async throws -> GuestSessionState
     // On the clipboard of the user signed in at the guest's screen.
     func setClipboard(_ text: String) async throws
+    // Has the guest show the display at this size, alone, and its user's session take the scale (ADR-0044).
+    func setDisplay(_ display: DisplaySpec) async throws -> GuestDisplayState
 }
 
 // A connection to the guest's agent, of whatever build. Only an agent of the app's build serves requests; any other is

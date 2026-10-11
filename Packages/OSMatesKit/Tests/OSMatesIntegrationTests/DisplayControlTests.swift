@@ -171,6 +171,27 @@ extension IntegrationTests {
             #expect(half.filter { $0.code == "REL_WHEEL_HI_RES" }.map(\.value).reduce(0, +) == -60)
         }
 
+        // ADR-0044: a Virtualization.framework display keeps its size until UI-03, and input is checked against what
+        // the display shows.
+        @Test(.timeLimit(.minutes(10))) func resizeIsNotAvailableAndInputFollowsTheShownSize() async throws {
+            let environment = try #require(environment)
+            let spec = try await startMachine(named: "we02-resize", in: environment)
+            defer { environment.stop(spec) }
+
+            let refusal = #expect(throws: CommandFailure.self) {
+                try environment.run(environment.cli, "vm", "resize", spec.name, "1600x1000")
+            }
+            #expect(refusal?.output.contains("UI-03") == true, "\(String(describing: refusal))")
+
+            let corner = try await events(from: "move", "1023", "767", on: spec, in: environment)
+            let x = try #require(corner.last { $0.code == "ABS_X" }?.value)
+            #expect(pixel(x, across: Self.display.width) == 1023)
+            let outside = #expect(throws: CommandFailure.self) {
+                try environment.run(environment.cli, "vm", "move", spec.name, "1024", "10")
+            }
+            #expect(outside?.output.contains("outside the 1024 x 768 display") == true)
+        }
+
         // AG-07: input changes the frame count, which a wait sees.
         @Test func inputMovesTheFrameCount() async throws {
             let environment = try #require(environment)

@@ -10,9 +10,18 @@ extension VirtualMachineToolbox {
         return display
     }
 
+    // The coordinates are of the size the display shows now, which a resize changes.
+    func coordinateSpace(_ arguments: [String: JSONValue], of machine: VirtualMachineStatus) async throws
+        -> CoordinateSpace
+    {
+        _ = try display(of: machine)
+        let shown = try await service.displayState(of: machine.id)
+        return try CoordinateSpace(arguments, width: shown.width, height: shown.height)
+    }
+
     func captureScreen(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
         let machine = try await machine(named: arguments)
-        let space = try CoordinateSpace(arguments, display: try display(of: machine))
+        let space = try await coordinateSpace(arguments, of: machine)
         var region: DisplayRegion?
         if let values = arguments["region"]?.arrayValue?.compactMap(\.numberValue) {
             guard values.count == 4 else { throw ToolError("region is [x0, y0, x1, y1].") }
@@ -97,7 +106,7 @@ extension VirtualMachineToolbox {
         let machine = try await machine(named: arguments)
         _ = try display(of: machine)
         let shot = try await service.screenshot(of: machine.id)
-        let space = try CoordinateSpace(arguments, display: DisplaySpec(width: shot.width, height: shot.height))
+        let space = try CoordinateSpace(arguments, width: shot.width, height: shot.height)
         var region: DisplayRegion?
         if let values = arguments["region"]?.arrayValue?.compactMap(\.numberValue) {
             guard values.count == 4 else { throw ToolError("region is [x0, y0, x1, y1].") }
@@ -140,7 +149,7 @@ extension VirtualMachineToolbox {
     // Runs the actions in order and stops at the first that fails, as the computer-use tools do.
     func performActions(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
         let machine = try await machine(named: arguments)
-        let space = try CoordinateSpace(arguments, display: try display(of: machine))
+        let space = try await coordinateSpace(arguments, of: machine)
         guard let actions = arguments["actions"]?.arrayValue, !actions.isEmpty else {
             throw ToolError("actions must be a non-empty array.")
         }

@@ -2,6 +2,11 @@
 
 - Status: accepted. Points 1 and 2 are amended by [ADR-0042](0042-virtio-net.md): the transport has indirect
   descriptors, the event index and a size for each queue, and the GPU has a fixed slot, ahead of the network device.
+  Points 1, 2, 3, 4, 6 and 7 and the consequence that the size is fixed are amended by
+  [ADR-0044](0044-display-follows-the-window.md): a 64 MiB BAR 0, a size that changes with display events, an EDID
+  for any size of the display rule, the GPU's last frame while its framebuffer is replaced, a `display` command that
+  takes the scale beside the agent's `display/set`, which sets the topology too, and 2880x1800 at 200% for new
+  machines.
 - Date: 2026-10-08
 - Evidence: `VirtioGPUTests`, `MachineDisplayTests`, `WindowsDriverTests`, `FileMachineStoreTests`; Windows 11
   on the development machine binding the driver, drawing its desktop at 1920x1200 and keeping that display over

@@ -91,6 +91,11 @@ final class USBInput: Sendable {
         }
     }
 
+    // The guest moves its pointer when its display changes mode, to where it chooses; input places it again.
+    func forgetPointer() {
+        held.withLock { $0.pointer = nil }
+    }
+
     // The wheel turns in whole notches; a part of one turns it by one.
     private static func notches(_ delta: Double) -> Int {
         delta == 0 ? 0 : Int(abs(delta).rounded(.up)) * (delta < 0 ? -1 : 1)

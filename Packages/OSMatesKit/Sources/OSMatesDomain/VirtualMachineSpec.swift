@@ -81,7 +81,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
             }
         }
         do {
-            try display?.validate()
+            try display?.validate(engine: boot.engine, system: guestSystem)
         } catch let error as DisplayError {
             throw VirtualMachineSpecError.invalidDisplay(error)
         }

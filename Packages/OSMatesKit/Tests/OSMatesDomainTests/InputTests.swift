@@ -77,67 +77,66 @@ import Testing
 }
 
 @Suite struct InputActionTests {
-    let display = DisplaySpec(width: 1024, height: 768)
 
     @Test func acceptsPointsOnTheDisplay() throws {
         try InputAction.click(at: DisplayPoint(x: 1023, y: 767), button: .right, count: 2, modifiers: [.shift])
-            .validate(on: display)
+            .validate(width: 1024, height: 768)
         try InputAction.drag(
             path: [DisplayPoint(x: 0, y: 0), DisplayPoint(x: 10, y: 10), DisplayPoint(x: 5, y: 700)], button: .left,
             modifiers: []
-        ).validate(on: display)
+        ).validate(width: 1024, height: 768)
         try InputAction.scroll(at: DisplayPoint(x: 5, y: 5), deltaX: 0.5, deltaY: -2.25, modifiers: [.control])
-            .validate(on: display)
+            .validate(width: 1024, height: 768)
     }
 
     @Test func rejectsPointsOutsideTheDisplay() {
         let point = DisplayPoint(x: 1024, y: 10)
         #expect(throws: InputError.pointOutsideDisplay(point, width: 1024, height: 768)) {
-            try InputAction.move(to: point).validate(on: display)
+            try InputAction.move(to: point).validate(width: 1024, height: 768)
         }
         #expect(throws: InputError.self) {
             try InputAction.drag(path: [DisplayPoint(x: 0, y: 0), point], button: .left, modifiers: [])
-                .validate(on: display)
+                .validate(width: 1024, height: 768)
         }
     }
 
     @Test func rejectsUnsupportedClickCountsShortDragsAndHugeScrolls() {
         #expect(throws: InputError.unsupportedClickCount(4)) {
             try InputAction.click(at: DisplayPoint(x: 1, y: 1), button: .left, count: 4, modifiers: [])
-                .validate(on: display)
+                .validate(width: 1024, height: 768)
         }
         #expect(throws: InputError.shortDragPath) {
-            try InputAction.drag(path: [DisplayPoint(x: 1, y: 1)], button: .left, modifiers: []).validate(on: display)
+            try InputAction.drag(path: [DisplayPoint(x: 1, y: 1)], button: .left, modifiers: []).validate(
+                width: 1024, height: 768)
         }
         #expect(throws: InputError.invalidScroll) {
             try InputAction.scroll(at: DisplayPoint(x: 1, y: 1), deltaX: 0, deltaY: .infinity, modifiers: [])
-                .validate(on: display)
+                .validate(width: 1024, height: 768)
+        }
+    }
+
+    @Test func shapeChecksNeedNoDisplay() throws {
+        try InputAction.move(to: DisplayPoint(x: 5000, y: 5000)).validate()
+        #expect(throws: InputError.unsupportedClickCount(4)) {
+            try InputAction.click(at: DisplayPoint(x: 1, y: 1), button: .left, count: 4, modifiers: []).validate()
+        }
+        #expect(throws: InputError.shortDragPath) {
+            try InputAction.drag(path: [DisplayPoint(x: 1, y: 1)], button: .left, modifiers: []).validate()
+        }
+    }
+
+    // The worker checks points against what the display shows, which a resize changes (ADR-0044).
+    @Test func boundsChecksUseTheGivenSize() throws {
+        let point = DisplayPoint(x: 1500, y: 900)
+        try InputAction.move(to: point).validate(width: 1600, height: 1000)
+        #expect(throws: InputError.pointOutsideDisplay(point, width: 1280, height: 800)) {
+            try InputAction.move(to: point).validate(width: 1280, height: 800)
         }
     }
 
     @Test func rejectsTextThatCannotBeTypedButPastesIt() throws {
-        #expect(throws: InputError.self) { try InputAction.type("naïve").validate(on: display) }
-        try InputAction.paste("naïve").validate(on: display)
-        #expect(throws: InputError.unpastableText) { try InputAction.paste("").validate(on: display) }
-    }
-}
-
-@Suite struct DisplaySpecTests {
-    @Test func rejectsUnsupportedSizes() {
-        #expect(throws: DisplayError.unsupportedSize(width: 100, height: 768)) {
-            try DisplaySpec(width: 100, height: 768).validate()
-        }
-    }
-
-    @Test func aSpecWithAnInvalidDisplayIsInvalid() {
-        var spec = VirtualMachineSpec(
-            name: "alpine", cpuCount: 1, memorySize: 512 << 20,
-            boot: .linuxKernel(LinuxKernelBoot(kernel: URL(filePath: "/Image"), commandLine: ""))
-        )
-        spec.display = DisplaySpec(width: 10_000, height: 768)
-
-        #expect(throws: VirtualMachineSpecError.invalidDisplay(.unsupportedSize(width: 10_000, height: 768))) {
-            try spec.validate()
-        }
+        #expect(throws: InputError.self) { try InputAction.type("naïve").validate(width: 1024, height: 768) }
+        try InputAction.paste("naïve").validate(width: 1024, height: 768)
+        #expect(throws: InputError.unpastableText) { try InputAction.paste("").validate(width: 1024, height: 768) }
     }
 }

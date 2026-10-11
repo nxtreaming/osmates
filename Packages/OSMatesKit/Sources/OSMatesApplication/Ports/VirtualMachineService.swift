@@ -14,6 +14,9 @@ public protocol VirtualMachineService: Sendable {
     func waitForDisplay(of id: VirtualMachineID, until condition: DisplayCondition, timeout: Duration) async throws
         -> DisplayWait
     func perform(_ actions: [InputAction], on id: VirtualMachineID) async throws
+    // Changes the display of a running machine, or the configuration of a stopped one; without a scale, it keeps the
+    // machine's.
+    func resizeDisplay(of machine: String, width: Int, height: Int, scale: Int?) async throws -> DisplayResizeResult
     // Waits while the machine starts and its guest boots (ADR-0016).
     func guest(_ request: GuestRequest, in id: VirtualMachineID) async throws -> GuestReply
     // Types the account's password from the Keychain at the login screen; it never leaves osmatesd otherwise.

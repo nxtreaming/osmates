@@ -178,10 +178,10 @@ import Testing
         }
         let client = try await agent.connect()
 
-        await #expect(throws: ServiceError.guestNotSignedIn(atScreen: nil)) {
+        await #expect(throws: ServiceError.guestNotSignedIn(atScreen: nil, reason: "signed out")) {
             try await client.startProcess(GuestProcessRequest(["whoami.exe"], runsOnDesktop: true))
         }
-        await #expect(throws: ServiceError.guestNotSignedIn(atScreen: "bob")) {
+        await #expect(throws: ServiceError.guestNotSignedIn(atScreen: "bob", reason: "signed out")) {
             try await client.startProcess(GuestProcessRequest(["whoami.exe"], user: "dat", runsOnDesktop: true))
         }
         #expect(String(describing: ServiceError.guestNotSignedIn(atScreen: nil)).contains("vm_sign_in"))
@@ -204,6 +204,57 @@ import Testing
             if case .guestAgentUnavailable = error as? ServiceError { true } else { false }
         }
         #expect(!client.isConnected)
+    }
+
+    // display/set (ADR-0044).
+    @Test func encodesDisplaySetAndDecodesItsReply() async throws {
+        let agent = try ScriptedAgent { id, method, params, _ in
+            #expect(method == "display/set")
+            #expect(params["width"] as? Int == 2880 && params["height"] as? Int == 1800 && params["scale"] as? Int == 2)
+            #expect(params.count == 3)
+            return .send([ScriptedAgent.result(id, ["width": 2880, "height": 1800, "dpi": 96, "scale": 2])])
+        }
+        let client = try await agent.connect()
+
+        let shown = try await client.setDisplay(DisplaySpec(width: 2880, height: 1800, scale: 2))
+
+        #expect(shown == GuestDisplayState(width: 2880, height: 1800, dpi: 96, scale: 2))
+        #expect(!shown.isScaleInEffect)
+    }
+
+    // The guest is untrusted: an answer of another display, or of a DPI Windows cannot have, closes the connection.
+    @Test(arguments: [
+        ["width": 1920, "height": 1800, "dpi": 96, "scale": 2],
+        ["width": 2880, "height": 1800, "dpi": 9000, "scale": 2],
+        ["width": 2880, "height": 1800, "dpi": 192, "scale": 1],
+    ])
+    func refusesAReplyOutOfRange(reply: [String: Int]) async throws {
+        let agent = try ScriptedAgent { id, _, _, _ in .send([ScriptedAgent.result(id, reply)]) }
+        let client = try await agent.connect()
+
+        await #expect {
+            _ = try await client.setDisplay(DisplaySpec(width: 2880, height: 1800, scale: 2))
+        } throws: { error in
+            if case .guestAgentUnavailable = error as? ServiceError { true } else { false }
+        }
+        #expect(!client.isConnected)
+    }
+
+    @Test func mapsMinus32007AndMinus32008() async throws {
+        let agent = try ScriptedAgent { id, _, params, _ in
+            params["scale"] as? Int == 1
+                ? .send([ScriptedAgent.error(id, code: -32007, message: "Windows guests only")])
+                : .send([ScriptedAgent.error(id, code: -32008, message: "a secure desktop shows")])
+        }
+        let client = try await agent.connect()
+
+        await #expect(throws: ServiceError.guestFeatureUnavailable("Windows guests only")) {
+            try await client.setDisplay(DisplaySpec(width: 1600, height: 1000))
+        }
+        await #expect(throws: ServiceError.guestNotSignedIn(atScreen: nil, reason: "a secure desktop shows")) {
+            try await client.setDisplay(DisplaySpec(width: 2880, height: 1800, scale: 2))
+        }
+        #expect(client.isConnected)
     }
 
     @Test func reportsDiscardedOutputWithWhereItContinues() async throws {

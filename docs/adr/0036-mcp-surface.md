@@ -1,6 +1,7 @@
 # ADR-0036: The MCP tools speak the clients' vocabularies, in text first, behind a profile
 
-- Status: accepted
+- Status: accepted. Point 1 is amended by [ADR-0044](0044-display-follows-the-window.md): 28 tools, with
+  `vm_resize` among the machines.
 - Date: 2026-10-08
 - Evidence: `ToolSchemaTests`, `MCPServerTests`, `VirtualMachineToolboxTests`, `OSMatesClientsTests`,
   `VisionTextRecognizerTests`, `IntegrationTests.AgentProtocol`, `IntegrationTests.ClientContract`

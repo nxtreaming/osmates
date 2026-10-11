@@ -4,7 +4,7 @@ import Testing
 @testable import OSMatesDomain
 
 @Suite struct WindowsAnswerFileTests {
-    let answers = WindowsAnswerFile(computerName: "DEV", user: "dat", password: "p<&>\"'word")
+    let answers = WindowsAnswerFile(computerName: "DEV", user: "dat", password: "p<&>\"'word", scale: 2)
 
     func document() throws -> XMLDocument {
         try XMLDocument(xmlString: answers.text)
@@ -38,7 +38,8 @@ import Testing
         #expect(try values("//*[local-name()='AutoLogon']/*[local-name()='LogonCount']") == ["1"])
         // The boot manager's documented options for the firmware's highest display mode, and for starting Windows after
         // a failed boot as Microsoft sets virtual machines up for Azure; the drivers of the virtio GPU and network
-        // device, and the agent, from the disc the answer file is on; the GPU's display alone; then the shutdown.
+        // device, and the agent, from the disc the answer file is on; the GPU's display alone at the machine's scale;
+        // then the shutdown.
         #expect(
             try values("//*[local-name()='SynchronousCommand']/*[local-name()='CommandLine']") == [
                 "bcdedit.exe /set {globalsettings} highestmode on",
@@ -48,9 +49,18 @@ import Testing
                     "viogpudo\\viogpudo.inf", "pnputil.exe /add-driver %d:\\viogpudo\\viogpudo.inf /install"),
                 Self.onItsDisc("netkvm\\netkvm.inf", "pnputil.exe /add-driver %d:\\netkvm\\netkvm.inf /install"),
                 Self.onItsDisc("osmates-agent.exe", "%d:\\osmates-agent.exe install"),
-                Self.onItsDisc("osmates-agent.exe", "%d:\\osmates-agent.exe display"),
+                Self.onItsDisc("osmates-agent.exe", "%d:\\osmates-agent.exe display --scale 2"),
                 "shutdown.exe /s /t 0",
             ])
+    }
+
+    @Test func theFirstLogonDisplayCommandCarriesTheScale() throws {
+        let standard = WindowsAnswerFile(computerName: "DEV", user: "dat", password: "secret", scale: 1)
+        let commands = try XMLDocument(xmlString: standard.text)
+            .nodes(forXPath: "//*[local-name()='SynchronousCommand']/*[local-name()='CommandLine']")
+            .compactMap(\.stringValue)
+        #expect(
+            commands.suffix(2).first == Self.onItsDisc("osmates-agent.exe", "%d:\\osmates-agent.exe display --scale 1"))
     }
 
     static func onItsDisc(_ file: String, _ command: String) -> String {

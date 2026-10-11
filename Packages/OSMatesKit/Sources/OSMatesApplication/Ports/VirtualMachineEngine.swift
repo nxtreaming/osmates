@@ -24,6 +24,8 @@ public protocol RunningMachine: Sendable {
     func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait
     // Actions arrive already validated against the display; pasting is the runner's.
     func perform(_ actions: [InputAction]) async throws
+    // A new size and scale for the display of the running machine, of the display rule (ADR-0044).
+    func resizeDisplay(to display: DisplaySpec) async throws -> DisplayDeviceResult
     // Pauses, saves memory if asked, flushes and clones the disks, then resumes (ADR-0013).
     func snapshot(into directory: URL, includingMemory: Bool) async throws
     // Throws while nothing in the guest answers yet, for example during boot.
@@ -34,4 +36,17 @@ public enum MachineEvent: Sendable, Equatable {
     case stopped
     case failed(String)
     case networkLost(String)
+    // The machine's window asks for a display of this many guest pixels.
+    case displayRequested(width: Int, height: Int)
+    // The display shows a size of the engine's rule; the guest or a request chose it.
+    case displayChanged(width: Int, height: Int)
+}
+
+// What the display device made of a new size.
+public enum DisplayDeviceResult: Sendable, Equatable {
+    // The guest's display driver read it.
+    case acknowledged
+    // The driver takes it when it starts next, for this reason.
+    case pending(String)
+    case failed(String)
 }

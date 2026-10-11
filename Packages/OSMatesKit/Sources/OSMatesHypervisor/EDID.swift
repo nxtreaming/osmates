@@ -1,19 +1,41 @@
 import Foundation
+import OSMatesDomain
 
-// The base block of a VESA E-EDID 1.4 for a display whose preferred mode is `width` by `height` at 60 Hz, with the
-// timing of VESA CVT 1.2's reduced blanking, and the common modes a display of that kind also takes.
+// The base block of a VESA E-EDID 1.4 for a display whose preferred mode is `width` by `height`, with the timing of
+// VESA CVT 1.2's reduced blanking at 60 Hz, or at 30 Hz when 60 needs a faster clock than a detailed timing holds,
+// and the common modes up to that size. The image size is unknown, so the guest does not derive a scale from it.
 struct EDID {
     let width: Int
     let height: Int
+    let refreshRate: Int
 
     // An unregistered PNP ID, as the USB and PCI IDs are (ADR-0020).
     static let manufacturer = "OSM"
     static let name = "OSMates"
+    // A detailed timing's pixel clock is two bytes of 10 kHz.
+    static let fastestClock = 655.35
+    static let refreshRates = [60, 30]
 
     // Standard timings (3.9): the modes besides the preferred one, at 60 Hz.
     static let standardModes: [(width: Int, height: Int)] = [
         (1280, 720), (1280, 800), (1440, 900), (1600, 900), (1680, 1050), (1920, 1080), (1920, 1200),
     ]
+    // Established timings I and II (3.8): 640x480, 800x600 and 1024x768 at 60 Hz, by their bits.
+    static let establishedModes: [(width: Int, height: Int, byte: Int, bit: UInt8)] = [
+        (640, 480, 0, 0x20), (800, 600, 0, 0x01), (1024, 768, 1, 0x08),
+    ]
+
+    // Nil for a size outside the engine's display rule, whose sides a detailed timing cannot all hold.
+    init?(width: Int, height: Int) {
+        guard DisplaySpec.limits(engine: .hypervisor, system: nil).contains(width: width, height: height),
+            let refreshRate = Self.refreshRates.first(where: {
+                Self.timing(width: width, height: height, refreshRate: $0).clock <= Self.fastestClock
+            })
+        else { return nil }
+        self.width = width
+        self.height = height
+        self.refreshRate = refreshRate
+    }
 
     var bytes: [UInt8] {
         var block: [UInt8] = [0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00]
@@ -26,14 +48,18 @@ struct EDID {
         block += [0xA0, 0, 0, 120, 0x06]
         // sRGB's chromaticity.
         block += [0xEE, 0x91, 0xA3, 0x54, 0x4C, 0x99, 0x26, 0x0F, 0x50, 0x54]
-        // Established timings: 640x480, 800x600 and 1024x768 at 60 Hz.
-        block += [0x21, 0x08, 0x00]
+        var established: [UInt8] = [0, 0, 0]
+        for mode in Self.establishedModes where fits(mode) {
+            established[mode.byte] |= mode.bit
+        }
+        block += established
+        let standard = Self.standardModes.filter(fits)
         for index in 0..<8 {
-            guard index < Self.standardModes.count else {
+            guard index < standard.count else {
                 block += [0x01, 0x01]
                 continue
             }
-            let mode = Self.standardModes[index]
+            let mode = standard[index]
             block += [UInt8(mode.width / 8 - 31), Self.aspect(mode) << 6]
         }
         block += detailedTiming
@@ -44,6 +70,14 @@ struct EDID {
         block.append(0)
         block.append(0 &- block.reduce(0, &+))
         return block
+    }
+
+    private func fits(_ mode: (width: Int, height: Int)) -> Bool {
+        mode.width <= width && mode.height <= height
+    }
+
+    private func fits(_ mode: (width: Int, height: Int, byte: Int, bit: UInt8)) -> Bool {
+        fits((mode.width, mode.height))
     }
 
     // 16:10, 4:3, 5:4 and 16:9, as standard timings code them.
@@ -67,8 +101,10 @@ struct EDID {
     }
 
     // CVT reduced blanking: 160 pixels of horizontal blanking, at least 460 µs of vertical blanking, a 0.25 MHz
-    // clock step, positive horizontal and negative vertical sync.
-    var detailedTiming: [UInt8] {
+    // clock step, positive horizontal and negative vertical sync. The clock is in MHz.
+    static func timing(width: Int, height: Int, refreshRate: Int)
+        -> (clock: Double, blankingLines: Int, verticalSync: Int)
+    {
         let verticalSync: Int
         switch width * 10 / height {
         case 13: verticalSync = 4
@@ -77,18 +113,21 @@ struct EDID {
         case 12: verticalSync = 7
         default: verticalSync = 10
         }
-        let linePeriod = (1_000_000.0 / 60 - 460) / Double(height)
+        let rate = Double(refreshRate)
+        let linePeriod = (1_000_000.0 / rate - 460) / Double(height)
         let blankingLines = max(Int((460 / linePeriod).rounded(.up)), 3 + verticalSync + 6)
-        let totalPixels = width + 160
         let clock =
-            (60 * Double(height + blankingLines) * Double(totalPixels) / 1_000_000 / 0.25).rounded(.down)
-            * 0.25
-        let clockUnits = UInt16(min(clock * 100, 65535))
+            (rate * Double(height + blankingLines) * Double(width + 160) / 1_000_000 / 0.25).rounded(.down) * 0.25
+        return (clock, blankingLines, verticalSync)
+    }
+
+    var detailedTiming: [UInt8] {
+        let (clock, blankingLines, verticalSync) = Self.timing(width: width, height: height, refreshRate: refreshRate)
         let horizontalBlank = 160
         let horizontalFront = 48
         let horizontalSync = 32
         let verticalFront = 3
-        var timing = AML.bytes(clockUnits)
+        var timing = AML.bytes(UInt16((clock * 100).rounded()))
         timing += [
             UInt8(width & 0xFF), UInt8(horizontalBlank & 0xFF),
             UInt8((width >> 8) << 4 | horizontalBlank >> 8),

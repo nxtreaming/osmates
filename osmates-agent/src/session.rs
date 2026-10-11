@@ -185,20 +185,22 @@ pub fn read() -> Result<State, RpcError> {
     let Some(session) = console_session() else {
         return Ok(on_screen(None, None, false, false));
     };
-    let (user, locked) = session_user(session)
+    let (user, locked, attached) = session_user(session)
         .map_err(|error| RpcError::system("cannot read the console session", &error))?;
     let [logon_ui, elevating] = running_in(["LogonUI.exe", "consent.exe"], session)
         .map_err(|error| RpcError::system("cannot list the processes", &error))?;
-    Ok(on_screen(user, locked, logon_ui, elevating))
+    Ok(on_screen(user, locked, logon_ui && attached, elevating))
 }
 
 // LogonUI draws the login and lock screens. Before it runs, as while Windows sets up a clone's new devices and
-// restarts, nobody is signed in and no login screen shows either, so nothing typed would reach one.
+// restarts, nobody is signed in and no login screen shows either, so nothing typed would reach one. A sign-out leaves
+// its session's LogonUI drawing "Signing out" without a user, unlocked, for a moment before the console moves to a new
+// session; a login screen's session is locked.
 #[cfg(any(windows, test))]
 fn on_screen(user: Option<String>, locked: Option<bool>, logon_ui: bool, elevating: bool) -> State {
     State {
         graphical: true,
-        login_screen: user.is_none() && logon_ui,
+        login_screen: user.is_none() && logon_ui && locked != Some(false),
         locked: user.as_ref().and(locked),
         user,
         dialogs: if elevating {
@@ -218,12 +220,15 @@ pub fn console_session() -> Option<u32> {
     (session != u32::MAX).then_some(session)
 }
 
-// The session's user, and whether it is locked; LogonUI also runs while it is, so only the session's flags tell.
+// The session's user, whether it is locked, and whether it still has the console. LogonUI also runs while a session is
+// locked, so only its flags tell. A session that a sign-out ends is disconnected and then down for a moment, and its
+// LogonUI still runs, after the console has left it.
 #[cfg(windows)]
-fn session_user(session: u32) -> io::Result<(Option<String>, Option<bool>)> {
+fn session_user(session: u32) -> io::Result<(Option<String>, Option<bool>, bool)> {
     use windows_sys::Win32::System::RemoteDesktop::{
-        WTS_CURRENT_SERVER_HANDLE, WTS_SESSIONSTATE_LOCK, WTS_SESSIONSTATE_UNLOCK, WTSFreeMemory,
-        WTSINFOEXW, WTSQuerySessionInformationW, WTSSessionInfoEx,
+        WTS_CURRENT_SERVER_HANDLE, WTS_SESSIONSTATE_LOCK, WTS_SESSIONSTATE_UNLOCK, WTSActive,
+        WTSConnectQuery, WTSConnected, WTSFreeMemory, WTSINFOEXW, WTSQuerySessionInformationW,
+        WTSSessionInfoEx,
     };
     let mut buffer = ptr::null_mut();
     let mut size = 0;
@@ -250,7 +255,8 @@ fn session_user(session: u32) -> io::Result<(Option<String>, Option<bool>)> {
         WTS_SESSIONSTATE_UNLOCK => Some(false),
         _ => None,
     };
-    Ok(((!name.is_empty()).then_some(name), locked))
+    let attached = [WTSActive, WTSConnected, WTSConnectQuery].contains(&info.SessionState);
+    Ok(((!name.is_empty()).then_some(name), locked, attached))
 }
 
 #[cfg(windows)]
@@ -524,6 +530,11 @@ mod tests {
     fn a_windows_login_screen_is_logonui_without_a_user() {
         assert!(!on_screen(None, None, false, false).login_screen);
         assert!(on_screen(None, None, true, false).login_screen);
+        assert!(on_screen(None, Some(true), true, false).login_screen);
+        assert!(
+            !on_screen(None, Some(false), true, false).login_screen,
+            "a session a sign-out ends"
+        );
         assert_eq!(on_screen(None, Some(true), true, false).locked, None);
         let locked = on_screen(Some("dat".into()), Some(true), true, true);
         assert!(!locked.login_screen);

@@ -290,7 +290,7 @@ private struct Fields {
             notches = pixels / InputAction.pixelsPerNotch
         } else if let magnitude = action["magnitude"]?.numberValue {
             // The older Gemini models give it on the 0 to 999 grid.
-            notches = magnitude / 1000 * Double(space.display.height) / InputAction.pixelsPerNotch
+            notches = magnitude / 1000 * Double(space.height) / InputAction.pixelsPerNotch
         } else {
             notches =
                 kind == "scroll"

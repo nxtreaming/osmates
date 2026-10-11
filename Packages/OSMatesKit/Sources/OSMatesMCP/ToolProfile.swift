@@ -4,7 +4,7 @@ public enum ToolProfile: String, Sendable, CaseIterable {
     // Looks without changing anything: lists, information, screenshots, files read, logs and events, jobs.
     case readOnly = "read-only"
     // Uses the machines there are: starts and stops them, types and clicks, runs programs, moves files, takes and
-    // reverts snapshots, signs in.
+    // reverts snapshots, signs in, resizes their displays.
     case `operator`
     // Also creates, clones, deletes and runs throwaway machines.
     case full
@@ -23,7 +23,7 @@ public enum ToolProfile: String, Sendable, CaseIterable {
     ]
 
     static let operatorTools: Set<String> = [
-        "vm_start", "vm_stop", "vm_sign_in", "vm_snapshot", "vm_revert", "vm_exec", "vm_write_file", "vm_push",
-        "vm_pull", "input_actions", "type_text", "job_cancel",
+        "vm_start", "vm_stop", "vm_sign_in", "vm_resize", "vm_snapshot", "vm_revert", "vm_exec", "vm_write_file",
+        "vm_push", "vm_pull", "input_actions", "type_text", "job_cancel",
     ]
 }

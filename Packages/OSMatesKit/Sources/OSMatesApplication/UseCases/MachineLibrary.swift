@@ -66,6 +66,20 @@ public actor MachineLibrary {
         return spec
     }
 
+    // The display a machine starts with, of its display rule.
+    public func setDisplay(_ display: DisplaySpec, of machine: MachineConfiguration) async throws {
+        guard var changed = try await machines().first(where: { $0.id == machine.id }) else {
+            throw ServiceError.noSuchMachine(machine.name)
+        }
+        changed.display = display
+        do {
+            try changed.validate()
+        } catch {
+            throw ServiceError.invalidSpecification(String(describing: error))
+        }
+        try await storing { try await store.update(changed) }
+    }
+
     // macOS creates the account on the machine's first boot only.
     public func markProvisioned(_ id: VirtualMachineID) async {
         guard var machine = try? await machines().first(where: { $0.id == id }), !machine.account.isProvisioned else {
@@ -198,7 +212,8 @@ public actor MachineLibrary {
             var created = machine
             created.source = ImageSource(image: WindowsInstallation.catalogID)
             let answers = WindowsAnswerFile(
-                computerName: machine.name.uppercased(), user: machine.account.user, password: password)
+                computerName: machine.name.uppercased(), user: machine.account.user, password: password,
+                scale: machine.display?.scale ?? 1)
             let bundle = try await storing {
                 try await store.stageWindows(created, firmware: firmware, installationMedia: media, answerFile: answers)
             }
@@ -253,9 +268,10 @@ public actor MachineLibrary {
         return machine
     }
 
-    // The size Apple's sample code gives a macOS guest's display, which Windows' virtio GPU takes as well.
+    // The size Apple's sample code gives a macOS guest's display. Windows gets a Retina window of 1440 x 900 points,
+    // one guest pixel to a screen pixel, at 200% (ADR-0044).
     static let defaultDisplay: [GuestOperatingSystem: DisplaySpec] = [
-        .macOS: DisplaySpec(width: 1920, height: 1200), .windows: DisplaySpec(width: 1920, height: 1200),
+        .macOS: DisplaySpec(width: 1920, height: 1200), .windows: DisplaySpec(width: 2880, height: 1800, scale: 2),
     ]
 
     private func reserve(_ name: String) async throws {

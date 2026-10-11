@@ -5,7 +5,7 @@ import Testing
 @testable import OSMatesHypervisor
 
 // Drives the controller as a driver does, with queues and buffers in a block of host memory posing as guest RAM.
-@Suite struct NVMeTests {
+@Suite final class NVMeTests {
     let memory: GuestMemory
     let disk: URL
     let controller: NVMeController
@@ -37,6 +37,10 @@ import Testing
             interruptLine: { level in signals.line.withLock { $0 = level } },
             sendMessage: { address, data in signals.messages.withLock { $0.append((address, data)) } })
         controller.writeConfiguration(0b110, at: 0x04, width: 2)
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: disk)
     }
 
     func register(_ offset: UInt64, _ value: UInt64, width: Int = 4) {

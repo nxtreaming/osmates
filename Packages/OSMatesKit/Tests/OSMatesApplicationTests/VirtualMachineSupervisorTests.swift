@@ -260,14 +260,22 @@ import Testing
         #expect(control.performed == actions)
     }
 
-    @Test func rejectsInputOutsideTheDisplay() async throws {
+    // The worker checks points against what the display shows when the actions run (ADR-0044).
+    @Test func checksOnlyTheShapeOfInput() async throws {
         let supervisor = makeSupervisor()
-        let spec = try await runningMachineWithDisplay(supervisor)
+        let resized = FakeMachineControl(display: DisplaySpec(width: 1600, height: 1000))
+        var spec = Fixtures.spec()
+        spec.display = DisplaySpec(width: 1024, height: 768)
+        _ = try await supervisor.start(spec)
+        _ = try await supervisor.checkIn(spec.id, worker: 4242, control: resized)
+        try await supervisor.report(.running, detail: nil, for: spec.id)
 
+        try await supervisor.perform([.move(to: DisplayPoint(x: 1500, y: 900))], on: spec.id)
         await #expect(throws: ServiceError.self) {
-            try await supervisor.perform([.move(to: DisplayPoint(x: 1024, y: 0))], on: spec.id)
+            try await supervisor.perform(
+                [.click(at: DisplayPoint(x: 1, y: 1), button: .left, count: 4, modifiers: [])], on: spec.id)
         }
-        #expect(control.performed.isEmpty)
+        #expect(resized.performed == [.move(to: DisplayPoint(x: 1500, y: 900))])
     }
 
     @Test func aMachineWithoutADisplayCannotBeCaptured() async throws {
@@ -916,5 +924,166 @@ extension VirtualMachineSupervisorTests {
 
         #expect(try await supervisor.log(.worker, of: "dev", limit: 100) == "worker log")
         #expect(try await supervisor.log(.worker, of: "dev", limit: 3) == "log")
+    }
+
+    // MARK: - Display (ADR-0044)
+
+    func configuration(of machine: MachineConfiguration) async throws -> MachineConfiguration {
+        try #require(await store.configurations[machine.id])
+    }
+
+    func resize(
+        _ supervisor: VirtualMachineSupervisor, _ name: String = "win", to width: Int, _ height: Int, scale: Int? = nil
+    ) async throws -> DisplayResizeResult {
+        try await supervisor.resizeDisplay(of: name, width: width, height: height, scale: scale)
+    }
+
+    @Test func forwardsAResizeToTheWorker() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 11)
+
+        let result = try await resize(supervisor, to: 2560, 1600, scale: 2)
+
+        #expect(result.outcome == .shown)
+        #expect(control.displayResizes == [DisplaySpec(width: 2560, height: 1600, scale: 2)])
+    }
+
+    @Test func keepsTheMachinesScaleWithoutOne() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 11)
+
+        let result = try await resize(supervisor, to: 2560, 1600)
+
+        #expect(result.display == DisplaySpec(width: 2560, height: 1600, scale: 2))
+        #expect(control.displayResizes == [DisplaySpec(width: 2560, height: 1600, scale: 2)])
+    }
+
+    @Test func refusesSizesOutsideTheRule() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 11)
+
+        for display in [
+            DisplaySpec(width: 1601, height: 1000), DisplaySpec(width: 1920, height: 1200, scale: 2),
+            DisplaySpec(width: 4096, height: 2160), DisplaySpec(width: 1920, height: 1200, scale: 3),
+        ] {
+            await #expect(throws: ServiceError.self) {
+                try await resize(supervisor, to: display.width, display.height, scale: display.scale)
+            }
+        }
+        #expect(control.displayResizes.isEmpty)
+    }
+
+    // The display a running machine shows or waits to show is the machine's, with its scale; one that failed is not.
+    @Test func storesTheDisplayItAccepts() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 11)
+
+        _ = try await resize(supervisor, to: 1920, 1200, scale: 1)
+        #expect(try await configuration(of: machine).display == DisplaySpec(width: 1920, height: 1200))
+        #expect(try await supervisor.info(of: "win").status.display == DisplaySpec(width: 1920, height: 1200))
+
+        control.displayOutcomes = [.pending(reason: .noDesktop)]
+        _ = try await resize(supervisor, to: 2880, 1800, scale: 2)
+        #expect(try await configuration(of: machine).display == DisplaySpec(width: 2880, height: 1800, scale: 2))
+
+        control.displayOutcomes = [.failed(reason: "Windows refused it")]
+        _ = try await resize(supervisor, to: 2560, 1600)
+        #expect(try await configuration(of: machine).display == DisplaySpec(width: 2880, height: 1800, scale: 2))
+    }
+
+    // Its status says what the display shows: the size it had until the guest shows the one that waited.
+    @Test func showsAPendingSizeOnceTheGuestShowsIt() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 11)
+        control.displayOutcomes = [.pending(reason: .noDesktop)]
+
+        _ = try await resize(supervisor, to: 2560, 1600)
+        #expect(
+            try await supervisor.virtualMachines().first?.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
+        try await supervisor.record(.displayChanged(width: 2560, height: 1600), for: machine.id)
+
+        #expect(
+            try await supervisor.virtualMachines().first?.display == DisplaySpec(width: 2560, height: 1600, scale: 2))
+        #expect(try await configuration(of: machine).display == DisplaySpec(width: 2560, height: 1600, scale: 2))
+    }
+
+    // A size that lowers the scale is shown at it.
+    @Test func showsTheSizeAtTheNewScale() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 11)
+
+        _ = try await resize(supervisor, to: 1600, 1000, scale: 1)
+
+        #expect(try await supervisor.virtualMachines().first?.display == DisplaySpec(width: 1600, height: 1000))
+    }
+
+    @Test func changesTheConfigurationOfAStoppedMachine() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+
+        let result = try await resize(supervisor, to: 1600, 1000, scale: 1)
+
+        #expect(result.outcome == .pending(reason: .machineStopped))
+        #expect(try await configuration(of: machine).display == DisplaySpec(width: 1600, height: 1000))
+        #expect(control.displayResizes.isEmpty)
+    }
+
+    // A machine that ran and stopped keeps its record; a later resize without a scale keeps the one set meanwhile.
+    @Test func changesTheRecordOfAMachineThatStopped() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 11)
+        try await supervisor.report(.stopped, detail: nil, for: machine.id)
+
+        _ = try await resize(supervisor, to: 1920, 1200, scale: 1)
+        #expect(try await supervisor.info(of: "win").status.display == DisplaySpec(width: 1920, height: 1200))
+        _ = try await resize(supervisor, to: 2560, 1600)
+
+        #expect(try await configuration(of: machine).display == DisplaySpec(width: 2560, height: 1600))
+        #expect(try await supervisor.virtualMachines().first?.display == DisplaySpec(width: 2560, height: 1600))
+    }
+
+    @Test func persistsTheDisplayTheGuestShows() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 11)
+
+        try await supervisor.record(.displayChanged(width: 2560, height: 1600), for: machine.id)
+
+        #expect(try await configuration(of: machine).display == DisplaySpec(width: 2560, height: 1600, scale: 2))
+        #expect(try await supervisor.info(of: "win").status.display == DisplaySpec(width: 2560, height: 1600, scale: 2))
+        let events = try await supervisor.events(after: nil, of: machine.id, waiting: .zero)
+        #expect(events.last?.kind == .displayChanged(width: 2560, height: 1600))
+    }
+
+    @Test func ignoresGuestSizesBelowTheWindowsFloor() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 11)
+
+        try await supervisor.record(.displayChanged(width: 1920, height: 1200), for: machine.id)
+
+        #expect(try await configuration(of: machine).display == DisplaySpec(width: 2880, height: 1800, scale: 2))
+    }
+
+    @Test func refusesResizeOfVirtualizationMachines() async throws {
+        let supervisor = makeSupervisor()
+        var request = MachineRequest(
+            name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30)
+        request.display = DisplaySpec(width: 1280, height: 800)
+        _ = try await supervisor.createMachine(request)
+
+        await #expect(throws: ServiceError.self) { try await resize(supervisor, "dev", to: 1600, 1000) }
+        do {
+            _ = try await resize(supervisor, "dev", to: 1600, 1000)
+        } catch ServiceError.displayResizeUnavailable(let reason) {
+            #expect(reason.contains("UI-03"))
+        }
     }
 }

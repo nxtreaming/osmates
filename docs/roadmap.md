@@ -38,8 +38,8 @@
 | Kiến trúc | App, `osmatesd`, một worker mỗi VM, CLI, MCP stdio hai thế hệ; XPC có xác thực; daemon khởi động lại không mất VM; job trong daemon; agent protocol 2 | API ổn định có tài liệu |
 | Linux (VZ) | Debian 13, Ubuntu 26.04, Fedora 44 từ cloud image có kiểm chữ ký; cloud-init; agent vsock; snapshot đĩa và RAM | Image tùy ý, cài từ ISO, desktop image, Rosetta, share, clipboard, port forward, GPU, Secure Boot |
 | macOS (VZ) | Cài từ IPSW, provisioning lần boot đầu, agent qua `.pkg`, snapshot | Danh mục phiên bản, cài agent tự động, clipboard, kéo thả, resize đĩa, USB |
-| Windows (engine riêng) | Bàn phím và tablet USB, NVMe, DVD, mạng virtio-net, cổng serial cho agent, TPM 2.0, Secure Boot 2011 và 2023, ACPI, SMBIOS, nút nguồn, snapshot đĩa, virtio GPU 2D 1920x1200 | Snapshot RAM và suspend, đổi độ phân giải, clipboard, share, âm thanh, USB passthrough, hiệu năng đĩa, 3D |
-| MCP | 27 tool: lifecycle, clone, chạy dùng-một-lần, exec nền và stream, file và thư mục, snapshot, screenshot có frame, chờ màn hình, OCR, input theo từ vựng của Anthropic, OpenAI và Gemini, gõ và dán text, đăng nhập, sự kiện, log, job; resource, profile; đăng ký 13 client; plugin Claude Code | A11y tree, clipboard hai chiều, port forward, lease, duyệt, egress, audit |
+| Windows (engine riêng) | Bàn phím và tablet USB, NVMe, DVD, mạng virtio-net, cổng serial cho agent, TPM 2.0, Secure Boot 2011 và 2023, ACPI, SMBIOS, nút nguồn, snapshot đĩa, virtio GPU 2D đổi kích thước theo cửa sổ và `vm resize`, scale 200% | Snapshot RAM và suspend, clipboard, share, âm thanh, USB passthrough, hiệu năng đĩa, 3D |
+| MCP | 28 tool: lifecycle, clone, chạy dùng-một-lần, exec nền và stream, file và thư mục, snapshot, screenshot có frame, chờ màn hình, OCR, input theo từ vựng của Anthropic, OpenAI và Gemini, gõ và dán text, đăng nhập, sự kiện, log, job; resource, profile; đăng ký 13 client; plugin Claude Code | A11y tree, clipboard hai chiều, port forward, lease, duyệt, egress, audit |
 | App GUI | Form trạng thái daemon và danh sách VM | Gần như toàn bộ |
 | Phát hành | Không có | Notarize, Sparkle, license, website, tài liệu, ID đăng ký, pháp lý |
 
@@ -169,6 +169,7 @@
   - `read-only`: list, info, screenshot, đọc file, danh sách snapshot, log.
   - `osmates mcp --profile read-only` chỉ liệt kê và chỉ nhận tool chỉ đọc.
   - Daemon ép profile theo danh tính client khi có `SF-01`; trước đó profile chỉ là lớp lọc phía client.
+- [ ] **AG-21** (P1, S) Input nêu screenshot nó dựa vào: `frame_id` cho `input_actions`, `--frame` cho CLI; từ chối khi màn hình đã đổi kích thước từ frame đó, kể cả sau restart (ADR-0044). Làm sau `WE-02`.
 
 ### M2. Windows dùng hằng ngày
 
@@ -182,6 +183,9 @@ Engine:
   - Sự kiện đổi cấu hình của virtio GPU kèm EDID mới khi cửa sổ đổi cỡ hoặc qua `vm resize`; có debounce.
   - Scale Retina đặt qua agent (DPI).
   - Xong khi: kéo cửa sổ thì Windows đổi mode trong 1 giây, con trỏ đúng chỗ.
+  - Đã làm ([ADR-0044](adr/0044-display-follows-the-window.md)): virtio GPU có BAR 0 64 MiB, kích thước ưa thích đổi được bằng `VIRTIO_GPU_EVENT_DISPLAY` qua MSI-X, chỉ coi là driver nhận khi `GET_DISPLAY_INFO` đã trả kích thước mới, hàng đợi chạy ngoài luồng vCPU; EDID cho mọi kích thước của luật (rộng 640 đến 4088 theo bước 8, cao 480 đến 4095, Windows ít nhất 1024x720 điểm); agent `display/set` qua session helper đặt mode bằng `SetDisplayConfig` và scale bằng `Win8DpiScaling`/`LogPixels`; cửa sổ engine đổi cỡ theo `DisplayWindowSizing`; `vm resize`, `vm_resize`, `vm create --scale`; Windows mới mặc định 2880x1800 scale 2.
+  - Đã kiểm trên windev (Windows 11 24H2) với build cuối: 20 lần `vm resize` từ 1024x720 đến 4088x4095 (30 Hz), scale 1 và 2, hiện kích thước đã vẽ trong 118 đến 231 ms tính từ CLI (trung vị 170), ảnh chụp ngay sau đó không còn đen; driver xác nhận trong 5 đến 6 ms, `display/set` 51 đến 120 ms (trung vị 69); `display/set` chờ tới lúc đăng nhập, mở khóa hay đóng UAC mất 41 đến 631 ms (trung vị 159); sau khi đăng nhập Windows từ chối đổi mode (`ERROR_ACCESS_DENIED`) tới khi màn hình chào nhường chỗ cho desktop, có lần gần 4 giây. Con trỏ của Windows và `cursor_position` trùng nhau sau khi đổi; màn hình khóa đổi ngay, UAC thì chờ; đăng xuất rồi resize rồi `vm sign-in` đạt 5/5 lần; scale đặt ở màn hình đăng nhập có hiệu lực từ lần đăng nhập thứ hai; màn hình đã tắt theo power plan vẫn đổi; kích thước chọn trong Windows được ghi lại, 800x600 thì không; máy 3840x2400 mở vừa màn hình ở 1648x1030; giữ kích thước qua restart sau khi đăng nhập; kích thước màn hình đăng nhập lấy từ cơ sở dữ liệu hiển thị của Windows không được ghi lại, kể cả khi nó hiện sau khi agent trả lời. `IntegrationTests.Windows` từ ISO đạt.
+  - Còn lại: 20 lần kéo góc cửa sổ và vào ra full screen bằng tay trên windev, ghi trung vị và tối đa vào ADR-0044 (công cụ của agent không kéo được cửa sổ).
 - [ ] **WE-03** (P0, XL) Snapshot RAM và suspend cho engine:
   - Lưu thanh ghi vCPU, trạng thái GIC (`hv_gic_state_*`), timer và trạng thái từng thiết bị: xHCI, NVMe, virtio GPU, TPM, USB.
   - RAM ghi ra file rồi `clonefile`.
@@ -229,6 +233,7 @@ Engine:
 - [ ] **WE-17** (P2, M) Bảng ACPI PPTT, IORT, DBG2; topology CPU; vCPU chạy ở QoS P-core.
 - [ ] **WE-18** (P2, L) Nhiều màn hình: nhiều scanout virtio GPU, mỗi scanout một cửa sổ.
 - [ ] **WE-19** (P2, M) 120 Hz: EDID có timing 120 Hz, nhịp khung theo ProMotion.
+- [ ] **WE-20** (P2, S) Đổi kích thước ở màn hình đăng nhập và lời nhắc UAC, nơi desktop Winlogon từ chối helper của người dùng: một helper LocalSystem trên desktop đó, sau một probe trên windev (ADR-0044). Màn hình khóa đã nhận thay đổi.
 
 Windows guest:
 
@@ -457,7 +462,8 @@ Chung:
 
 - [ ] **FX-01** (P1, S) `vm type` đôi khi rơi ký tự với chuỗi dài; chưa điều tra.
 - [ ] **FX-02** (P1, S) `vm list` giữ mãi bản ghi của máy chạy từ spec file. Sau integration test còn `uefi-*` ở trạng thái `failed`: kiểm vì sao stop sau timeout lại thành `failed`.
-- [ ] **FX-03** (P2, S) Windows chỉ có một kích thước màn hình suốt đời máy (ADR-0030); `WE-02` giải quyết.
+- [ ] **FX-03** (P2, S) Windows chỉ có một kích thước màn hình suốt đời máy (ADR-0030); `WE-02` giải quyết, đánh dấu xong cùng `WE-02`.
+  - Kết quả: kích thước và scale đổi khi máy đang chạy, theo cửa sổ hoặc `vm resize` (ADR-0044).
 - [ ] **FX-04** (P2, S) Ổ đĩa quang không thay hay eject được khi máy chạy (ADR-0023).
 - [ ] **FX-05** (P2, S) TPM không có EK certificate, PPI hay interrupt (ADR-0022); xem `WE-12`.
 - [ ] **FX-06** (P2, S) Guest trên engine chưa gõ được vào serial console (ADR-0018).

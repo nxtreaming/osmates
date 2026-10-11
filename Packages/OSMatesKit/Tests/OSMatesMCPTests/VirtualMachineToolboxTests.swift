@@ -392,6 +392,89 @@ import Testing
         #expect(refused.contains("Defender blocked it"))
     }
 
+    // MARK: - Display (ADR-0044)
+
+    // A Windows machine on the engine, from a spec file.
+    func startWindows() async throws {
+        var spec = VirtualMachineSpec(
+            name: "win", cpuCount: 4, memorySize: 4 << 30,
+            boot: .firmware(
+                FirmwareBoot(code: URL(filePath: "/win/firmware.fd"), variables: URL(filePath: "/win/nvram"))),
+            disks: [DiskSpec(image: URL(filePath: "/win/disk.img"))],
+            display: DisplaySpec(width: 2880, height: 1800, scale: 2), guestSystem: .windows)
+        spec.id = VirtualMachineID()
+        _ = try await harness.supervisor.start(spec)
+        _ = try await harness.supervisor.checkIn(spec.id, worker: 7, control: control)
+        try await harness.supervisor.report(.running, detail: nil, for: spec.id)
+    }
+
+    @Test func resizesAndSaysWhetherItShowed() async throws {
+        try await startWindows()
+
+        let result = try await harness.callTool("vm_resize", ["vm": "win", "width": 2560, "height": 1600])
+
+        #expect(result["isError"] == nil, "\(text(result))")
+        #expect(text(result).contains("Verified: The display shows 2560 x 1600."), "\(text(result))")
+        #expect(text(result).contains("screen_wait until stable, then take a new screenshot"))
+        #expect(control.displayResizes == [DisplaySpec(width: 2560, height: 1600, scale: 2)], "the machine's scale")
+        #expect(result["structuredContent"]?["verification"]?["status"] == "verified")
+    }
+
+    @Test func saysWhenTheChangeWaitsForTheDesktop() async throws {
+        try await startWindows()
+        control.displayOutcomes = [.pending(reason: .noDesktop)]
+
+        let result = try await harness.callTool("vm_resize", ["vm": "win", "width": 2560, "height": 1600])
+
+        #expect(result["isError"] == nil)
+        #expect(text(result).contains("Unverified") && text(result).contains("no user's desktop is on the screen"))
+    }
+
+    @Test func saysWhenTheScaleWaitsForASignIn() async throws {
+        try await startWindows()
+        control.guestDisplay = GuestDisplayState(width: 2880, height: 1800, dpi: 96, scale: 2)
+
+        let result = try await harness.callTool(
+            "vm_resize", ["vm": "win", "width": 2880, "height": 1800, "scale": 2])
+
+        #expect(text(result).contains("Windows draws at 100%; 200% applies when the user signs in next."))
+    }
+
+    @Test func refusesAResizeOutsideTheRule() async throws {
+        try await startWindows()
+
+        let result = try await harness.callTool("vm_resize", ["vm": "win", "width": 1920, "height": 1200])
+
+        #expect(result["isError"] == true, "1920 x 1200 at 200% is below 1024 x 720 points")
+        #expect(control.displayResizes.isEmpty)
+    }
+
+    // Coordinates are of what the display shows now.
+    @Test func coordinatesFollowTheShownSize() async throws {
+        try await startWindows()
+        _ = try await harness.callTool("vm_resize", ["vm": "win", "width": 2560, "height": 1600])
+
+        _ = try await harness.callTool(
+            "input_actions",
+            [
+                "vm": "win", "coordinate_space": "normalized_1000",
+                "actions": [["action": "mouse_move", "coordinate": [500, 500]]],
+            ])
+
+        #expect(control.performed == [.move(to: DisplayPoint(x: 1280, y: 800))])
+    }
+
+    @Test func vmInfoShowsTheScale() async throws {
+        try await startWindows()
+        control.guestDisplay = GuestDisplayState(width: 2880, height: 1800, dpi: 96, scale: 2)
+        _ = try await harness.callTool("vm_resize", ["vm": "win", "width": 2880, "height": 1800])
+
+        let info = text(try await harness.callTool("vm_info", ["vm": "win"]))
+
+        #expect(info.contains("Display 2880 x 1800 at scale 2"), "\(info)")
+        #expect(info.contains("Windows draws at 100%; 200% applies when the user signs in next."))
+    }
+
     // MARK: - Profiles (AG-20)
 
     @Test func aReadOnlyProfileListsAndTakesOnlyReadOnlyTools() async throws {
@@ -413,6 +496,7 @@ import Testing
         }
         #expect(!ToolProfile.operator.allows("vm_create") && !ToolProfile.operator.allows("vm_run"))
         #expect(ToolProfile.operator.allows("vm_exec") && !ToolProfile.readOnly.allows("vm_exec"))
+        #expect(ToolProfile.operator.allows("vm_resize") && !ToolProfile.readOnly.allows("vm_resize"))
     }
 
     static func png(width: Int, height: Int) throws -> Screenshot {

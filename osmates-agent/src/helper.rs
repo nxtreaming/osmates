@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::display;
 use crate::protocol::RpcError;
 
 // Agent to helper. `clipboard` carries its UTF-8 text as the frame's bytes.
@@ -13,6 +14,7 @@ use crate::protocol::RpcError;
 pub enum Request {
     Start(StartRequest),
     Clipboard,
+    Display(display::Params),
     // Sent after the agent has taken the program's handles, so the helper may exit and leave the job running.
     Done,
 }
@@ -81,6 +83,24 @@ fn reply(json: &[u8]) -> Result<Option<Value>, RpcError> {
     Ok(reply.result)
 }
 
+// The guest is untrusted, the helper too: it answers with the display it was asked for.
+fn display_reply(json: &[u8], params: &display::Params) -> Result<display::Shown, RpcError> {
+    let result = reply(json)?.ok_or_else(|| {
+        RpcError::new(
+            RpcError::INTERNAL_ERROR,
+            "the session helper sent no result",
+        )
+    })?;
+    let shown: display::Shown = serde_json::from_value(result)?;
+    if !shown.answers(params) {
+        return Err(RpcError::new(
+            RpcError::INTERNAL_ERROR,
+            "the session helper answered with another display",
+        ));
+    }
+    Ok(shown)
+}
+
 fn start_reply(json: &[u8]) -> Result<StartReply, RpcError> {
     let result = reply(json)?.ok_or_else(|| {
         RpcError::new(
@@ -111,7 +131,7 @@ mod windows {
     use windows_sys::Win32::Foundation::{
         CloseHandle, DUPLICATE_CLOSE_SOURCE, DUPLICATE_SAME_ACCESS, DuplicateHandle,
         ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, GENERIC_ALL, GENERIC_READ, GENERIC_WRITE, HANDLE,
-        WAIT_OBJECT_0, WAIT_TIMEOUT,
+        STATUS_DLL_INIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
     };
     use windows_sys::Win32::Security::{
         ACL, ACL_REVISION, AddAccessAllowedAce, AddMandatoryAce, CreateWellKnownSid, InitializeAcl,
@@ -142,7 +162,8 @@ mod windows {
         WaitForSingleObject,
     };
 
-    use super::{Request, StartReply, StartRequest, reply, start_reply};
+    use super::{Request, StartReply, StartRequest, display_reply, reply, start_reply};
+    use crate::display;
     use crate::process::windows::create;
     use crate::protocol::RpcError;
     use crate::service::wide;
@@ -215,6 +236,12 @@ mod windows {
             let (json, _) = self.receive()?;
             reply(&json)?;
             Ok(())
+        }
+
+        pub fn display(mut self, params: display::Params) -> Result<display::Shown, RpcError> {
+            self.send(&Request::Display(params), &[])?;
+            let (json, _) = self.receive()?;
+            display_reply(&json, &params)
         }
 
         #[expect(clippy::too_many_arguments)]
@@ -445,6 +472,17 @@ mod windows {
             }
             let message = match waited {
                 WAIT_TIMEOUT => format!("the agent could not {verb} the session helper in time"),
+                // Windows cannot start a program on a desktop it is still making, as a user's right after a sign-in.
+                exited
+                    if exited == WAIT_OBJECT_0 + 1
+                        && self.exit_code() == Some(STATUS_DLL_INIT_FAILED as u32) =>
+                {
+                    self.end();
+                    return Err(RpcError::new(
+                        RpcError::NOT_SIGNED_IN,
+                        "the user's desktop does not take programs yet",
+                    ));
+                }
                 exited if exited == WAIT_OBJECT_0 + 1 => format!(
                     "the session helper {} before the agent could {verb} it",
                     self.exit_reason()
@@ -454,16 +492,19 @@ mod windows {
             Err(self.terminate(&message))
         }
 
-        fn exit_reason(&self) -> String {
+        fn exit_code(&self) -> Option<u32> {
             let mut code = 0;
             // SAFETY: the helper handle is open.
-            if unsafe { GetExitCodeProcess(self.process.as_raw_handle(), &mut code) } == 0 {
-                return "exited".to_string();
-            }
-            match code {
-                0 | 1 => format!("exited with code {code}"),
+            (unsafe { GetExitCodeProcess(self.process.as_raw_handle(), &mut code) } != 0)
+                .then_some(code)
+        }
+
+        fn exit_reason(&self) -> String {
+            match self.exit_code() {
+                None => "exited".to_string(),
+                Some(code @ (0 | 1)) => format!("exited with code {code}"),
                 // `session` exits with the system's code for what stopped it.
-                _ => format!("exited: {}", io::Error::from_raw_os_error(code as i32)),
+                Some(code) => format!("exited: {}", io::Error::from_raw_os_error(code as i32)),
             }
         }
 
@@ -739,6 +780,11 @@ mod windows {
                     .map_err(|error| RpcError::system("cannot set the clipboard", &error));
                 channel.answer(&outcome)
             }
+            Request::Display(params) => {
+                let outcome = display::apply(params)
+                    .map(|shown| serde_json::to_value(shown).expect("a reply always serialises"));
+                channel.answer(&outcome)
+            }
             Request::Start(request) => channel.start(request),
             Request::Done => Ok(()),
         }
@@ -938,6 +984,49 @@ mod tests {
             serde_json::from_value::<Request>(serde_json::json!({ "method": "clipboard" }))
                 .unwrap(),
             Request::Clipboard
+        );
+    }
+
+    #[test]
+    fn helper_display_request_round_trips() {
+        let params = display::Params {
+            width: 2880,
+            height: 1800,
+            scale: 2,
+        };
+        let json = serde_json::to_value(Request::Display(params)).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "method": "display", "params": { "width": 2880, "height": 1800, "scale": 2 }
+            })
+        );
+        assert_eq!(
+            serde_json::from_value::<Request>(json).unwrap(),
+            Request::Display(params)
+        );
+        let unknown = serde_json::json!({
+            "method": "display", "params": { "width": 2880, "height": 1800, "scale": 2, "x": 1 }
+        });
+        assert!(serde_json::from_value::<Request>(unknown).is_err());
+
+        let answer = value(serde_json::json!({
+            "result": { "width": 2880, "height": 1800, "dpi": 96, "scale": 2 }
+        }));
+        assert_eq!(display_reply(&answer, &params).unwrap().dpi, 96);
+        let other = value(serde_json::json!({
+            "result": { "width": 1920, "height": 1200, "dpi": 96, "scale": 2 }
+        }));
+        assert_eq!(
+            display_reply(&other, &params).unwrap_err().code,
+            RpcError::INTERNAL_ERROR
+        );
+        let refused = value(serde_json::json!({
+            "error": { "code": -32008, "message": "a secure desktop shows" }
+        }));
+        assert_eq!(
+            display_reply(&refused, &params).unwrap_err().code,
+            RpcError::NOT_SIGNED_IN
         );
     }
 }

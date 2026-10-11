@@ -5,7 +5,7 @@ import Testing
 
 @testable import OSMatesImages
 
-@Suite struct ImageCacheTests {
+@Suite final class ImageCacheTests {
     let root: URL
     let cache: ImageCache
 
@@ -14,6 +14,10 @@ import Testing
             path: "osmates-images-tests-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root.appending(path: "vendor"), withIntermediateDirectories: true)
         cache = ImageCache(directory: root.appending(path: "cache", directoryHint: .isDirectory))
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: root)
     }
 
     /// A 128 MiB disk with data at the start and at 64 MiB, and zeros elsewhere. APFS keeps large holes only: it

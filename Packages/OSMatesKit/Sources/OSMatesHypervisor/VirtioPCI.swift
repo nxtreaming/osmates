@@ -1,10 +1,11 @@
 import Foundation
 
 // A virtio device over PCI (VIRTIO 1.3, 4.1, whose section numbers these are), without the legacy interface. Its
-// structures are in one 64-bit memory BAR, with the MSI-X table after them. A subclass handles its queues and its
-// device-specific configuration with `deviceLock` held. Work it does off the vCPU threads writes guest memory only
-// with `deviceLock` held, and through `unlessReset` when it read the queues before it took the lock, so that nothing
-// reaches memory the driver took back with a reset. After `stop` it writes none.
+// structures are in the first 32 KiB of one 64-bit memory BAR, with the MSI-X table after them; a device may make the
+// BAR larger. A subclass handles its queues and its device-specific configuration with `deviceLock` held. Work it does
+// off the vCPU threads writes guest memory only with `deviceLock` held, and through `unlessReset` when it read the
+// queues before it took the lock, so that nothing reaches memory the driver took back with a reset. After `stop` it
+// writes none.
 class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
     static let noVector: UInt16 = 0xFFFF
     // The transport's features (6): VIRTIO_F_INDIRECT_DESC, VIRTIO_F_EVENT_IDX and VIRTIO_F_VERSION_1.
@@ -50,11 +51,14 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
     // The BAR access the VIRTIO_PCI_CAP_PCI_CFG capability describes.
     private var access: (bar: UInt8, offset: UInt32, length: UInt32) = (0, 0, 0)
 
+    static let structuresSize: UInt64 = 0x8000
+
     // `deviceType` is the Virtio Device ID (5); `features` are the device's own; `queueSizes` the largest size of
-    // each queue.
+    // each queue; `barSize` a power of 2 of at least `structuresSize`.
     init(
         memory: GuestMemory, deviceType: UInt16, classCode: UInt32, features: UInt64, queueSizes: [UInt16],
-        interruptLine: @escaping @Sendable (Bool) -> Void, sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void
+        barSize: UInt64 = structuresSize, interruptLine: @escaping @Sendable (Bool) -> Void,
+        sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void
     ) {
         self.memory = memory
         offeredFeatures = features | Self.indirectDescriptors | Self.eventIndex | Self.version1
@@ -78,7 +82,7 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
         let vectors = queueCount + 1
         super.init(
             vendor: 0x1AF4, device: 0x1040 + deviceType, classCode: classCode, revision: 1,
-            subsystem: (0x1AF4, 0x1100), bars: [0: BAR(size: 0x8000, is64Bit: true)],
+            subsystem: (0x1AF4, 0x1100), bars: [0: BAR(size: max(barSize, Self.structuresSize), is64Bit: true)],
             messageTable: MessageTable(bar: 0, table: Region.table, pending: Region.pending, vectors: vectors),
             capabilities: capabilities, interruptLine: interruptLine, sendMessage: sendMessage)
     }
@@ -87,6 +91,13 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
 
     // The device-specific configuration, read and written with `deviceLock` held.
     func readDeviceSpecific(at offset: UInt64, width: Int) -> UInt64 { 0 }
+    // A little-endian read of a configuration's bytes, with zeros past their end.
+    static func read(_ bytes: [UInt8], at offset: UInt64, width: Int) -> UInt64 {
+        (0..<width).reduce(0) { value, index in
+            let position = Int(offset) + index
+            return position < bytes.count ? value | UInt64(bytes[position]) << (8 * UInt64(index)) : value
+        }
+    }
     func writeDeviceSpecific(_ value: UInt64, at offset: UInt64, width: Int) {}
     // The driver made buffers available on the queue, with `deviceLock` held, on the vCPU thread that told.
     func process(queue index: Int) {}
@@ -97,6 +108,12 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
 
     // Whether work may use the queues: the driver set DRIVER_OK, and the machine is not torn down.
     var isDriverReady: Bool { status & Self.driverOK != 0 && !isStopped }
+
+    // The vector a configuration change goes to, when the driver turned MSI-X on and gave it one; with `deviceLock`
+    // held.
+    var configurationMessageVector: UInt16? {
+        configurationVector != Self.noVector && messagesAreEnabled ? configurationVector : nil
+    }
 
     // Returns a chain to the driver and notifies it unless it asked not to be (2.7.7.2, 4.1.5.3), with `deviceLock`
     // held.

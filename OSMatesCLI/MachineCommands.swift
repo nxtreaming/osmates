@@ -35,6 +35,9 @@ extension VirtualMachineCommand {
         @Option(help: "Give the machine a screen of this size, such as 1600x900, with a keyboard and pointer.")
         var display: DisplaySize?
 
+        @Option(help: "Windows: with --display, 2 to draw at 200% in a window of half as many points, 1 at 100%.")
+        var scale: Int?
+
         @Option(help: "The guest account's name. Defaults to your user name.")
         var user: String?
 
@@ -55,6 +58,12 @@ extension VirtualMachineCommand {
 
         @OptionGroup var output: OutputOptions
 
+        func validate() throws {
+            if scale != nil, display == nil {
+                throw ValidationError("--scale goes with --display.")
+            }
+        }
+
         func run() async throws {
             let keys = try sshKeys.map { path in
                 try String(contentsOf: URL(filePath: (path as NSString).expandingTildeInPath), encoding: .utf8)
@@ -68,7 +77,8 @@ extension VirtualMachineCommand {
                 name: name, image: image, cpuCount: cpus,
                 memorySize: memory?.bytes ?? (installs ? 8 << 30 : 4 << 30),
                 diskSize: disk?.bytes ?? (installs ? 64 << 30 : 32 << 30),
-                display: display?.spec, user: user, authorizedKeys: keys,
+                display: display.map { DisplaySpec(width: $0.spec.width, height: $0.spec.height, scale: scale ?? 1) },
+                user: user, authorizedKeys: keys,
                 restoreImageFile: ipsw.map(file), installationMedia: iso.map(file),
                 password: password, enablesRemoteLogin: remoteLogin)
             let service = makeService()

@@ -50,9 +50,9 @@ public struct WindowsDriver: Hashable, Sendable {
 // The answer file Windows Setup takes from a disc: settings of Microsoft's Unattended Windows Setup Reference only,
 // none of which passes over a hardware requirement. It installs to the first disk and creates one administrator. At
 // that account's first logon it sets the boot manager up, installs the drivers of the virtio GPU and network device
-// and the guest agent from the disc it is on, has Windows show the GPU's display alone, and shuts the machine down,
-// which is how the host knows Setup is done. Setup runs without a network, so Windows binds the network driver at
-// the next start.
+// and the guest agent from the disc it is on, has Windows show the GPU's display alone at the machine's scale, and
+// shuts the machine down, which is how the host knows Setup is done. Setup runs without a network, so Windows binds
+// the network driver at the next start.
 public struct WindowsAnswerFile: Hashable, Sendable {
     public static let fileName = "autounattend.xml"
     public static let volumeName = "UNATTEND"
@@ -65,11 +65,14 @@ public struct WindowsAnswerFile: Hashable, Sendable {
     public var computerName: String
     public var user: String
     public var password: String
+    // The display's scale, which the account takes from its next sign-in on (ADR-0044).
+    public var scale: Int
 
-    public init(computerName: String, user: String, password: String) {
+    public init(computerName: String, user: String, password: String, scale: Int) {
         self.computerName = computerName
         self.user = user
         self.password = password
+        self.scale = scale
     }
 
     public var text: String {
@@ -152,7 +155,7 @@ public struct WindowsAnswerFile: Hashable, Sendable {
             <LogonCount>1</LogonCount>
             </AutoLogon>
             <FirstLogonCommands>
-            \(Self.firstLogonCommands)
+            \(firstLogonCommands)
             </FirstLogonCommands>
             <TimeZone>UTC</TimeZone>
             </component>
@@ -168,25 +171,28 @@ public struct WindowsAnswerFile: Hashable, Sendable {
     }
 
     static let installAgent = onItsDisc(agentFileName, "%d:\\\(agentFileName) install")
-    // The GPU's display beside the firmware's framebuffer, which Windows would otherwise keep as a monitor too.
-    static let showDisplay = onItsDisc(agentFileName, "%d:\\\(agentFileName) display")
 
-    static let firstLogonCommands: String = {
+    // The GPU's display beside the firmware's framebuffer, which Windows would otherwise keep as a monitor too.
+    var showDisplay: String {
+        Self.onItsDisc(Self.agentFileName, "%d:\\\(Self.agentFileName) display --scale \(scale)")
+    }
+
+    var firstLogonCommands: String {
         let commands =
             [
                 "bcdedit.exe /set {globalsettings} highestmode on",
                 "bcdedit.exe /set {default} bootstatuspolicy IgnoreAllFailures",
                 "bcdedit.exe /set {default} recoveryenabled Off",
-            ] + WindowsDriver.all.map(\.installation) + [installAgent, showDisplay, "shutdown.exe /s /t 0"]
+            ] + WindowsDriver.all.map(\.installation) + [Self.installAgent, showDisplay, "shutdown.exe /s /t 0"]
         return commands.enumerated().map { index, command in
             """
             <SynchronousCommand wcm:action="add">
             <Order>\(index + 1)</Order>
-            <CommandLine>\(escaped(command))</CommandLine>
+            <CommandLine>\(Self.escaped(command))</CommandLine>
             </SynchronousCommand>
             """
         }.joined(separator: "\n")
-    }()
+    }
 
     private static func component(_ name: String) -> String {
         "<component name=\"\(name)\" processorArchitecture=\"arm64\" publicKeyToken=\"31bf3856ad364e35\" "

@@ -5,8 +5,9 @@ public protocol MachineControl: Sendable {
     func screenshot() async throws -> Screenshot
     func displayState() async throws -> DisplayState
     func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait
-    // Points are guest pixels on the machine's display.
+    // Points are guest pixels of what the display shows when the actions run.
     func perform(_ actions: [InputAction]) async throws
+    func resizeDisplay(_ display: DisplaySpec) async throws -> DisplayResizeResult
     // False when the snapshot has no memory and the guest's cached data was not written to its disks first.
     func snapshot(into directory: URL, includingMemory: Bool) async throws -> Bool
     // Waits for the guest agent while the guest boots.

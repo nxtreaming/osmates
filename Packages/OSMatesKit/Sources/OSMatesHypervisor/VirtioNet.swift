@@ -116,11 +116,7 @@ final class VirtioNet: VirtioPCIFunction, @unchecked Sendable {
 
     override func readDeviceSpecific(at offset: UInt64, width: Int) -> UInt64 {
         // The MAC address, then the status, with VIRTIO_NET_S_LINK_UP.
-        let bytes = macAddress.bytes + [isLinkUp ? 1 : 0, 0]
-        return (0..<width).reduce(0) { value, index in
-            let position = Int(offset) + index
-            return position < bytes.count ? value | UInt64(bytes[position]) << (8 * UInt64(index)) : value
-        }
+        Self.read(macAddress.bytes + [isLinkUp ? 1 : 0, 0], at: offset, width: width)
     }
 
     override func driverReady() {

@@ -34,6 +34,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     // The display, when the spec has one: a ramfb for the firmware and a virtio GPU for the OS.
     let ramfb: Ramfb?
     let display: MachineDisplay?
+    private var gpu: VirtioGPU?
     let input = USBInput()
     // After `start`, `network` changes only under `state`'s lock.
     private var network: Network?
@@ -69,7 +70,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         self.ram = ram
         let ramfb = spec.display == nil ? nil : Ramfb(memory: ram)
         self.ramfb = ramfb
-        display = ramfb.map { MachineDisplay(ramfb: $0) }
+        display = ramfb.map { MachineDisplay(ramfb: $0, scale: spec.display?.scale ?? 1) }
     }
 
     deinit {
@@ -139,9 +140,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         if let display, let size = spec.display {
             let gpu = VirtioGPU(
                 memory: ram, width: size.width, height: size.height,
-                presented: { [weak display] in display?.gpuPresented() },
+                presented: { [weak display] width, height, isDrawn in
+                    display?.gpuPresented(width: width, height: height, isDrawn: isDrawn)
+                },
                 interruptLine: interruptLine(forSlot: slots.display), sendMessage: sendMessage)
-            display.attach(gpu)
+            display.attach(gpu) { [weak self] width, height in self?.displayShows(width: width, height: height) }
+            self.gpu = gpu
             functions[slots.display] = gpu
         }
         if let attachment = spec.network, let link = network?.link {
@@ -316,7 +320,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     }
 
     private func finish() {
-        // The network device works off the vCPU threads, on guest memory that goes with the machine.
+        // The GPU and the network device work off the vCPU threads, on guest memory that goes with the machine.
+        gpu?.stop()
         networkDevice?.stop()
         state.withLock { _ in network?.link }?.stop()
         hv_vm_destroy()
@@ -387,6 +392,52 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         for action in actions {
             try await input.perform(action, width: size.width, height: size.height)
         }
+    }
+
+    // MARK: - Display size (ADR-0044)
+
+    // How long the GPU's driver gets to read a new size: viogpudo asks for it on its configuration interrupt.
+    static let acknowledgementTimeout = Duration.seconds(1)
+
+    public func resizeDisplay(to requested: DisplaySpec) async throws -> DisplayDeviceResult {
+        guard let gpu, let display else { throw HypervisorError.unsupported("resizing a machine without a display") }
+        do {
+            try requested.validate(engine: .hypervisor, system: spec.guestSystem)
+        } catch {
+            return .failed(String(describing: error))
+        }
+        let change = gpu.setPreferredSize(width: requested.width, height: requested.height)
+        var state = change.state
+        let deadline = ContinuousClock.now + Self.acknowledgementTimeout
+        while state == .announced, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+            guard let current = gpu.state(ofChange: change.number) else {
+                return .failed("a later size replaced it")
+            }
+            state = current
+        }
+        let result: DisplayDeviceResult =
+            switch state {
+            case .announced: .pending("no display driver read it within a second")
+            case .acknowledged: .acknowledged
+            case .pending(let reason): .pending(reason)
+            case .failed(let reason): .failed(reason)
+            }
+        if case .failed = result {
+            return result
+        }
+        display.scale = requested.scale
+        return result
+    }
+
+    func windowAsks(width: Int, height: Int) {
+        continuation.yield(.displayRequested(width: width, height: height))
+    }
+
+    // The GPU's scanout took a size of the engine's rule; Windows put its pointer somewhere of its own choosing.
+    private func displayShows(width: Int, height: Int) {
+        input.forgetPointer()
+        continuation.yield(.displayChanged(width: width, height: height))
     }
 
     // The writable disks, the variable store and the TPM's state, as they are with every vCPU held out of the guest

@@ -5,8 +5,9 @@ import OSMatesDomain
 
 // `VirtualMachineEngine` on Hypervisor.framework, for machines that boot UEFI firmware (ADR-0018).
 public struct HypervisorEngine: VirtualMachineEngine {
-    // Shows a machine's display in a window, which belongs to the app.
-    public typealias DisplayPresenter = @MainActor (NSView, VirtualMachineSpec) -> Void
+    // Shows a machine's display in a window, which belongs to the app; the window opens as the sizing says and has no
+    // fixed aspect ratio, as the view sizes it (ADR-0044).
+    public typealias DisplayPresenter = @MainActor (NSView, VirtualMachineSpec, DisplayWindowSizing) -> Void
 
     // A machine's link to its network for the whole run, which carries the Ethernet frames of its virtio-net device
     // (ADR-0042). Frames are plain Ethernet, without a virtio header or a frame check sequence.
@@ -68,8 +69,14 @@ public struct HypervisorEngine: VirtualMachineEngine {
         }
         let machine = try HypervisorMachine(
             spec: spec, boot: boot, network: network, connectGuestAgent: connectGuestAgent)
-        if let display = machine.display {
-            await MainActor.run { presentDisplay(FramebufferView(display: display), spec) }
+        if let display = machine.display, let size = spec.display {
+            let sizing = DisplayWindowSizing(display: size, system: spec.guestSystem)
+            await MainActor.run {
+                let view = FramebufferView(display: display, sizing: sizing) { [weak machine] width, height in
+                    machine?.windowAsks(width: width, height: height)
+                }
+                presentDisplay(view, spec, sizing)
+            }
         }
         return machine
     }

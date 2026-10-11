@@ -3,7 +3,10 @@
 - Status: accepted. Amends point 4 of [ADR-0028](0028-windows-guest-agent.md) and its consequence that commands run
   as LocalSystem in session 0, points 3 and 7 of [ADR-0032](0032-agent-protocol-2.md), point 7 of
   [ADR-0033](0033-clones-and-runs.md), points 3 and 4 of [ADR-0034](0034-signing-in.md), and the consequence of
-  [ADR-0040](0040-guest-agent-updates-itself.md) on the clipboard helper.
+  [ADR-0040](0040-guest-agent-updates-itself.md) on the clipboard helper. Points 4, 9, 12 and 14 are amended by
+  [ADR-0044](0044-display-follows-the-window.md): the session helper also serves `display`, `-32008` also answers a
+  desktop Windows cannot start a program on yet, `guestNotSignedIn` keeps the agent's message for logs, and a session
+  the console has left, or that a sign-out left unlocked, shows no login screen.
 - Date: 2026-10-10
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`: `every_method_refuses_unknown_fields`,
   `the_bootstrap_ignores_unknown_fields`, `refuses_malformed_start_fields`, `a_start_holds_a_slot_not_the_lock`,
