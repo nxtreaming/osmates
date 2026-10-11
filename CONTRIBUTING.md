@@ -18,8 +18,14 @@ make contract       # real MCP clients against a machine; they call models
 ```
 
 Two integration suites install a system, and run only when a variable names its image: `OSMATES_MACOS_IPSW` for
-macOS, and `OSMATES_WINDOWS_ISO` for Windows 11 for Arm, which takes about 25 minutes. Keep those images outside
+macOS, and `OSMATES_WINDOWS_ISO` for Windows 11 for Arm, which takes about 30 minutes. Keep those images outside
 Downloads, Documents and the Desktop: macOS asks before a process reads there, and a worker waits on the question.
+
+The agent's Windows tests need a Windows guest with a user signed in, and LocalSystem outside the agent's job: a
+process in that job cannot start one in the user's session. Build them with
+`cargo test --no-run --target aarch64-pc-windows-gnullvm`, copy the test executable into one folder of the guest
+beside the agent's `osmates-agent.exe`, which the tests start as the session helper, and start it with
+`Invoke-CimMethod -ClassName Win32_Process -MethodName Create` from `vm exec`, its output redirected to a file.
 
 `make contract` runs the clients that `CLIENTS` names (`claude,codex,gemini,cursor` by default), each through its
 own command-line tool, which must be installed and signed in. The first `screen_text` or `vm text` of a new build

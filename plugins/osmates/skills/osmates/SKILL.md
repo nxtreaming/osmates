@@ -33,6 +33,8 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
 - `vm_exec` with `background` starts a server or a long build and returns at once.
 - `vm_exec` with `desktop` (and `background` for an app) runs in the signed-in user's session in Windows.
 - `vm_read_file` and `vm_write_file` for small files; `vm_push` and `vm_pull` for big files and folders.
+- `vm_read_clipboard` and `vm_write_clipboard` use the clipboard of the user at a Windows guest's screen, never the
+  Mac's. Sharing it with the Mac is the user's setting, and what they pasted from the Mac is withheld from you.
 
 ## Use the screen
 

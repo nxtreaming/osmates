@@ -78,6 +78,9 @@ echo "$PASSWORD" | "$OSMATES" vm create mac --image macos --password-stdin   # i
 echo "$PASSWORD" | "$OSMATES" vm create win --image windows --iso Win11_Arm64.iso --password-stdin
 "$OSMATES" vm start win
 "$OSMATES" vm sign-in win                                # types the password from the Keychain
+"$OSMATES" vm set win --clipboard to-guest               # or off, to-mac, both; at once while it runs
+"$OSMATES" vm clipboard read win                         # the guest's clipboard; --image, --files <folder>
+echo hello | "$OSMATES" vm clipboard write win           # or --text, --image, --files <paths>
 ```
 
 `vm create --image macos` downloads Apple's newest restore image for this Mac, or installs the one `--ipsw` names,
@@ -98,7 +101,11 @@ agent as a service, which answers over a USB serial port and runs commands as Lo
 device, with virtio-win's drivers, which the app carries ([ADR-0030](docs/adr/0030-virtio-gpu.md),
 [ADR-0042](docs/adr/0042-virtio-net.md)). The display is 2880x1800 at 200%, a window of 1440x900 points; dragging the
 window, or `vm resize win 1920x1200 --scale 1`, changes Windows' mode; Windows takes a new scale on the user's
-desktop and draws at it from the next sign-in ([ADR-0044](docs/adr/0044-display-follows-the-window.md)).
+desktop and draws at it from the next sign-in ([ADR-0044](docs/adr/0044-display-follows-the-window.md)). Its
+clipboard meets the Mac's pasteboard: text, images and files go to the guest on Edit > Paste (⌘V) in its window, and
+to the Mac when they change in the guest while its window is in front. `--clipboard` on `vm create`, `vm clone` and
+`vm set` chooses the way: both by default for a Windows machine `vm create` makes, and a clone keeps its source's.
+Machines that agents make or clone share nothing with the Mac ([ADR-0045](docs/adr/0045-clipboard.md)).
 
 `vm create` makes a Linux machine from a vendor cloud image (Debian 13, Ubuntu 26.04 or Fedora 44), configured by
 cloud-init: an account named after you, with sudo and the SSH keys you pass. The first machine from an image
@@ -122,7 +129,7 @@ It knows Claude Code, Claude Desktop, Codex, Gemini CLI, Antigravity, Grok Build
 Zed, OpenCode and Xcode. Claude Code can also take the plugin in `plugins/osmates`, which adds a skill:
 `claude plugin marketplace add osmates/osmates`, then `claude plugin install osmates@osmates`.
 
-The 28 tools cover machines, snapshots, programs and files in the guest, the screen and jobs
+The 30 tools cover machines, snapshots, programs, files and the clipboard in the guest, the screen and jobs
 ([ADR-0036](docs/adr/0036-mcp-surface.md)). A long operation answers within 30 seconds or returns a job
 ([ADR-0031](docs/adr/0031-jobs.md)). `input_actions` takes the computer-use actions of Anthropic, OpenAI and Gemini
 as they are, and results say whether their effect was verified

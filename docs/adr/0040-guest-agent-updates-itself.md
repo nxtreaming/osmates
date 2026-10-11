@@ -3,7 +3,8 @@
 - Status: accepted. Amends [ADR-0032](0032-agent-protocol-2.md), the `hello` and the consequence that a guest keeps
   its agent until it is updated by hand, [ADR-0028](0028-windows-guest-agent.md), point 6 and its consequence that a
   machine keeps its agent, and [ADR-0019](0019-macos-guest-agent.md), points 2 and 4. The consequence on the
-  clipboard helper is amended by [ADR-0041](0041-programs-on-the-users-desktop.md).
+  clipboard helper is amended by [ADR-0041](0041-programs-on-the-users-desktop.md) and by
+  [ADR-0045](0045-clipboard.md).
 - Date: 2026-10-09
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`: `keeps_the_bootstrap`, the `update`, `install` and
   `server` tests), `GuestAgentChannelTests`, `GuestAgentClientTests`, `VirtualMachineRunnerTests`,
