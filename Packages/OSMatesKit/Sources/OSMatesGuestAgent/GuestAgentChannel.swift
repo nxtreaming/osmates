@@ -259,10 +259,16 @@ public final class GuestAgentChannel: GuestAgentUpdater {
                 throw ServiceError.guestInputClosed
             case RPCError.unavailable:
                 throw ServiceError.guestFeatureUnavailable(error.message)
+            case RPCError.clipboardChanged:
+                throw ServiceError.clipboardChanged
             case RPCError.notSignedIn:
                 let user = error.data?.user
                 guard user.map(Self.isAccountName) != false else {
                     throw violation("The agent named a user at the screen that is not 1 to 256 printable characters.")
+                }
+                if error.data?.locked == true {
+                    guard let user else { throw violation("The agent reported a locked screen without its user.") }
+                    throw ServiceError.guestScreenLocked(user: user)
                 }
                 throw ServiceError.guestNotSignedIn(atScreen: user, reason: error.message)
             default:
@@ -401,10 +407,12 @@ private struct RPCError: Decodable {
     static let inputClosed = -32006
     static let unavailable = -32007
     static let notSignedIn = -32008
+    static let clipboardChanged = -32009
 
     struct Details: Decodable {
         let available: UInt64?
         let user: String?
+        let locked: Bool?
     }
 
     let code: Int

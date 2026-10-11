@@ -34,10 +34,19 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     // Nobody is signed in at the guest's screen, or `atScreen` is and not the account the request named. `reason` is
     // what the agent said, for logs.
     case guestNotSignedIn(atScreen: String?, reason: String? = nil)
+    // Windows keeps the user's clipboard from the agent while the screen is locked.
+    case guestScreenLocked(user: String)
     case noSuchJob(String)
     // The Keychain has no password for the machine's account.
     case noPassword(machine: String)
     case displayResizeUnavailable(String)
+    // The guest's clipboard is no longer the one a read began on.
+    case clipboardChanged
+    // A part the clipboard does not carry, such as one over its limits, and why.
+    case clipboardLeftOut(String)
+    // What came from the Mac, or what a password manager marked, is not read to agents and the CLI.
+    case clipboardWithheld(String)
+    case clipboardNotOnThisGuest(String)
 }
 
 extension ServiceError: CustomStringConvertible {
@@ -97,12 +106,22 @@ extension ServiceError: CustomStringConvertible {
             "Nobody is signed in at the guest's screen. Sign in with `osmates vm sign-in <vm>` or vm_sign_in."
         case .guestNotSignedIn(let user?, _):
             "\(user) is signed in at the guest's screen, not the account the program names."
+        case .guestScreenLocked(let user):
+            "\(user)'s screen in the guest is locked. Unlock it with `osmates vm sign-in <vm>` or vm_sign_in."
         case .noSuchJob(let job):
             "There is no job \(job); jobs are kept for an hour after they end, and until osmatesd restarts."
         case .noPassword(let machine):
             "OSMates has no password for \(machine); set it with `osmates vm password \(machine)`."
         case .displayResizeUnavailable(let reason):
             "The display cannot be resized: \(reason)"
+        case .clipboardChanged:
+            "The guest's clipboard changed while it was read; read it again."
+        case .clipboardLeftOut(let reason):
+            reason
+        case .clipboardWithheld(let reason):
+            "The guest's clipboard holds \(reason), which OSMates does not read to agents or the CLI."
+        case .clipboardNotOnThisGuest(let reason):
+            reason
         }
     }
 }

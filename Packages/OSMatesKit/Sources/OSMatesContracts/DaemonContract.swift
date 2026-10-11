@@ -16,6 +16,7 @@ public enum DaemonRequest: Codable, Sendable {
     case stop(VirtualMachineID)
     case listVirtualMachines
     case info(machine: String)
+    case changeSetting(MachineSettingChange, machine: String)
     case screenshot(VirtualMachineID)
     case displayState(VirtualMachineID)
     case waitForDisplay(VirtualMachineID, until: DisplayCondition, timeout: Duration)
@@ -46,6 +47,7 @@ public enum DaemonRequest: Codable, Sendable {
     case rejoin(MachineAssignment, state: VirtualMachineState, worker: Int32)
     case report(VirtualMachineState, detail: String?, machine: VirtualMachineID)
     case record(VirtualMachineEvent.Kind, machine: VirtualMachineID)
+    case requestChange(MachineSettingChange, machine: VirtualMachineID)
 }
 
 public enum DaemonReply: Codable, Sendable {
@@ -86,6 +88,8 @@ public enum WorkerRequest: Codable, Sendable {
     case guest(GuestRequest)
     case agentStatus
     case workerLog
+    case apply(MachineSettingChange)
+    case clipboardStatus
 }
 
 public enum WorkerReply: Codable, Sendable {
@@ -95,6 +99,7 @@ public enum WorkerReply: Codable, Sendable {
     case displayResize(DisplayResizeResult)
     case guest(GuestReply)
     case agentStatus(GuestAgentStatus)
+    case clipboardStatus(ClipboardStatus)
     case log(String)
     case snapshot(isWhole: Bool)
     case done

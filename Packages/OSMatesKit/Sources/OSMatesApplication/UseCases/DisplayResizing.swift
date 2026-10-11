@@ -60,6 +60,8 @@ actor DisplayResizing {
     private var devicePending: String?
     // Where input last put the pointer before a change.
     private var pointer: DisplayPoint?
+    // Where the pointer goes once it has the input turn, which a paste holds while its files go to the guest.
+    private var pointerPlace: DisplayPoint?
     private var guestWaits: DisplayResizePending?
     private var lastSignIn: ContinuousClock.Instant?
     private var queued: (work: Work, waiters: [CheckedContinuation<DisplayResizeResult, Never>])?
@@ -251,7 +253,7 @@ actor DisplayResizing {
         guard let shown = await shownInstead(of: display) else {
             steps.append("shown in \(Self.elapsed(since: shownStarted))")
             if before.map({ ($0.width, $0.height) != (display.width, display.height) }) ?? true {
-                await placePointer(on: display)
+                placePointer(on: display)
             }
             return finish(display, .shown, steps: steps)
         }
@@ -317,12 +319,25 @@ actor DisplayResizing {
     }
 
     // Windows moves its pointer when its mode changes, after the GPU shows the size, so the pointer goes where it was,
-    // kept inside the new size, once Windows has the mode; it and the pointer reported then agree.
-    private func placePointer(on display: DisplaySpec) async {
+    // kept inside the new size, once Windows has the mode; it and the pointer reported then agree. The change does not
+    // wait for the move, and the latest place wins.
+    private func placePointer(on display: DisplaySpec) {
         guard let last = pointer else { return }
         let point = DisplayPoint(x: min(last.x, display.width - 1), y: min(last.y, display.height - 1))
         pointer = point
-        await movePointer(point)
+        let isMoving = pointerPlace != nil
+        pointerPlace = point
+        guard !isMoving else { return }
+        Task { await movePointerToPlace() }
+    }
+
+    private func movePointerToPlace() async {
+        while let point = pointerPlace {
+            await movePointer(point)
+            if pointerPlace == point {
+                pointerPlace = nil
+            }
+        }
     }
 
     // Nil once the display shows it, or what it shows instead when the time is up.

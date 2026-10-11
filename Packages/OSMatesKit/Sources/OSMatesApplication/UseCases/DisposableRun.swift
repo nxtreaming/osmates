@@ -23,7 +23,8 @@ public struct DisposableRun: Sendable {
         let name = "\(request.source.prefix(40))-run-\(UUID().uuidString.prefix(8).lowercased())"
         await progress(JobProgress(message: "Cloning \(request.source) as \(name)"))
         let clone = try await service.cloneMachine(
-            CloneRequest(source: request.source, snapshot: request.snapshot, name: name, isEphemeral: true))
+            CloneRequest(
+                source: request.source, snapshot: request.snapshot, name: name, isEphemeral: true, clipboard: .off))
         do {
             let result = try await run(request, in: clone, progress: progress, output: output)
             await discard(clone)

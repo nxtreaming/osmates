@@ -27,8 +27,12 @@ public protocol GuestAgent: Sendable {
     func setClock(to date: Date) async throws
     func info() async throws -> GuestInfo
     func sessionState() async throws -> GuestSessionState
-    // On the clipboard of the user signed in at the guest's screen.
-    func setClipboard(_ text: String) async throws
+    // Answers once the sequence is other than `after`, or `wait` has passed (ADR-0045).
+    func watchClipboard(after sequence: UInt64?, waiting wait: Duration) async throws -> GuestClipboardState
+    // A whole part, of the sequence `state` names: text, an image as a PNG, or the paths of files.
+    func readClipboard(_ part: ClipboardPart, of state: GuestClipboardState) async throws -> ClipboardContent
+    // Returns the clipboard's new sequence.
+    func setClipboard(_ content: ClipboardContent, origin: ClipboardOrigin, concealed: Bool) async throws -> UInt64
     // Has the guest show the display at this size, alone, and its user's session take the scale (ADR-0044).
     func setDisplay(_ display: DisplaySpec) async throws -> GuestDisplayState
 }

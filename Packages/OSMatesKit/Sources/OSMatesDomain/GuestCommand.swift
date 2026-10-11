@@ -197,6 +197,7 @@ public enum GuestRequestError: Error, Equatable, Sendable {
     case invalidMode(UInt16)
     case invalidProcess(String)
     case invalidWait(Duration)
+    case invalidStage(offset: UInt64, total: UInt64)
 }
 
 extension GuestRequestError: CustomStringConvertible {
@@ -228,6 +229,9 @@ extension GuestRequestError: CustomStringConvertible {
             "\"\(process)\" is not a guest process."
         case .invalidWait(let wait):
             "A wait must be between zero and \(GuestProcessLimits.maximumWait), not \(wait)."
+        case .invalidStage(let offset, let total):
+            "A chunk at \(offset) does not fit a stage of \(total) bytes, which is at most "
+                + "\(ClipboardLimits.maximumStage)."
         }
     }
 }

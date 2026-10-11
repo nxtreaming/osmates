@@ -201,7 +201,7 @@ import Testing
         _ = try await runner.resizeDisplay(DisplaySpec(width: 1280, height: 800))
 
         await #expect(throws: ServiceError.self) { try await runner.perform([corner]) }
-        #expect(try machine.performed == [corner, .move(to: DisplayPoint(x: 1279, y: 799))])
+        try await eventually { try machine.performed == [corner, .move(to: DisplayPoint(x: 1279, y: 799))] }
         await stop(run)
     }
 
@@ -214,8 +214,37 @@ import Testing
 
         _ = try await runner.resizeDisplay(DisplaySpec(width: 1280, height: 800))
 
-        #expect(try machine.performed.last == .move(to: DisplayPoint(x: 1279, y: 799)))
+        try await eventually { try machine.performed.last == .move(to: DisplayPoint(x: 1279, y: 799)) }
         #expect(try await runner.displayState().pointer == DisplayPoint(x: 1279, y: 799))
+        await stop(run)
+    }
+
+    // A paste holds the input turn while its files go to the guest: changes do not wait for it, and the pointer takes
+    // the latest place after it.
+    @Test func resizesWhileAPasteHoldsTheInputTurn() async throws {
+        let (runner, coordinator, run) = try await running()
+        try await settled(coordinator)
+        _ = try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000))
+        let before = InputAction.move(to: DisplayPoint(x: 1500, y: 900))
+        try await runner.perform([before])
+        let (taken, take) = AsyncStream.makeStream(of: Void.self)
+        let (released, release) = AsyncStream.makeStream(of: Void.self)
+        let paste = Task {
+            await runner.withInputTurn {
+                take.finish()
+                for await _ in released {}
+            }
+        }
+        for await _ in taken {}
+
+        let smaller = try await runner.resizeDisplay(DisplaySpec(width: 1280, height: 800))
+        let wider = try await runner.resizeDisplay(DisplaySpec(width: 1440, height: 900))
+
+        #expect(smaller.outcome == .shown && wider.outcome == .shown)
+        #expect(try machine.performed.last == before)
+        release.finish()
+        await paste.value
+        try await eventually { try machine.performed.last == .move(to: DisplayPoint(x: 1439, y: 899)) }
         await stop(run)
     }
 

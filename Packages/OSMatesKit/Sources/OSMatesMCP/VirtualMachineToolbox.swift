@@ -76,6 +76,8 @@ public struct VirtualMachineToolbox: MCPToolbox {
             case "vm_exec": return try await execute(arguments, context)
             case "vm_read_file": return .result(try await readFile(arguments))
             case "vm_write_file": return .result(try await writeFile(arguments))
+            case "vm_read_clipboard": return .result(try await readClipboard(arguments))
+            case "vm_write_clipboard": return .result(try await writeClipboard(arguments))
             case "vm_push", "vm_pull": return try await runJob(transfer(name, arguments), arguments, context)
             case "vm_run": return try await runJob(.run(try runRequest(arguments)), arguments, context)
             case "vm_logs": return .result(try await logs(arguments))

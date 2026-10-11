@@ -17,6 +17,22 @@ import Testing
         try spec().validate()
     }
 
+    @Test func aSpecFileWithoutClipboardIsOff() throws {
+        var file = try #require(
+            try JSONSerialization.jsonObject(with: try JSONEncoder().encode(spec())) as? [String: Any])
+        file["clipboard"] = nil
+        let decoded = try JSONDecoder().decode(
+            VirtualMachineSpec.self, from: try JSONSerialization.data(withJSONObject: file))
+
+        #expect(decoded.clipboard == nil, "which a worker takes as off")
+        var windows = spec()
+        windows.clipboard = .both
+        #expect(throws: VirtualMachineSpecError.invalidClipboard(.notOnThisGuest(nil))) { try windows.validate() }
+        windows.guestSystem = .windows
+        try windows.validate()
+        #expect(try JSONDecoder().decode(VirtualMachineSpec.self, from: JSONEncoder().encode(windows)) == windows)
+    }
+
     @Test func rejectsAnEmptyName() {
         #expect(throws: VirtualMachineSpecError.emptyName) { try spec(name: "  ").validate() }
     }

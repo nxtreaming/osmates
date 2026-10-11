@@ -60,34 +60,19 @@ public struct FileTransfers: Sendable {
             let archive = try host.archive(source, as: GuestFile.lastComponent(of: destination))
             let parent = GuestFile.parent(of: destination)
             let unpack = Self.tar(["-x", "-f", "-", "-C", parent], windows: GuestFile.isWindowsPath(parent))
-            let process = try await service.startProcess(
-                GuestProcessRequest(unpack, user: transfer.owner, takesInput: true), in: id)
-            let channel = ServiceProcessChannel(service: service, process: process)
-            var sent: UInt64 = 0
-            let exit: GuestProcessState
-            let errors: Data
+            let process: GuestProcessID
             do {
-                (errors, exit) = try await channel.killingOnCancel {
-                    async let complaints = Self.collect(.standardError, of: channel)
-                    try await channel.sendInput {
-                        try Task.checkCancellation()
-                        guard let data = try await archive.read(upTo: GuestFile.maximumChunk) else { return nil }
-                        sent += UInt64(data.count)
-                        await progress(Self.progress(sent, of: item.size, "Copying \(name)"))
-                        return data
-                    }
-                    return (try await complaints, try await channel.waitForExit())
-                }
-                _ = try await archive.finish()
-                try? await channel.release()
+                process = try await service.startProcess(
+                    GuestProcessRequest(unpack, user: transfer.owner, takesInput: true), in: id)
             } catch {
                 await archive.cancel()
-                try? await channel.release()
                 throw error
             }
-            guard exit.exitCode == 0 else {
-                throw ServiceError.guestRequestFailed(
-                    "The guest's tar could not unpack \(name): \(String(decoding: errors, as: UTF8.self))")
+            let sent = try await GuestArchiveStream.send(
+                archive, to: ServiceProcessChannel(service: service, process: process),
+                failure: "The guest's tar could not unpack \(name)"
+            ) { sent in
+                await progress(Self.progress(sent, of: item.size, "Copying \(name)"))
             }
             return TransferResult(
                 destination: destination, bytes: sent, files: 0,
@@ -129,34 +114,19 @@ public struct FileTransfers: Sendable {
         case .directory:
             let folder = try host.extract(into: destination)
             let pack = Self.tar(["-c", "-f", "-", "-C", source, "."], windows: GuestFile.isWindowsPath(source))
-            let process = try await service.startProcess(GuestProcessRequest(pack), in: id)
-            let channel = ServiceProcessChannel(service: service, process: process)
-            var received: UInt64 = 0
-            let exit: GuestProcessState
-            let errors: Data
+            let process: GuestProcessID
             do {
-                (errors, exit) = try await channel.killingOnCancel {
-                    async let complaints = Self.collect(.standardError, of: channel)
-                    try await channel.receiveOutput(.standardOutput) { data in
-                        try await folder.write(data)
-                        received += UInt64(data.count)
-                        await progress(JobProgress(message: "Copying \(name): \(received) bytes"))
-                    }
-                    return (try await complaints, try await channel.waitForExit())
-                }
-                try? await channel.release()
-                try Task.checkCancellation()
+                process = try await service.startProcess(GuestProcessRequest(pack), in: id)
             } catch {
                 await folder.cancel()
-                try? await channel.release()
                 throw error
             }
-            guard exit.exitCode == 0 else {
-                await folder.cancel()
-                throw ServiceError.guestRequestFailed(
-                    "The guest's tar could not pack \(source): \(String(decoding: errors, as: UTF8.self))")
+            let received = try await GuestArchiveStream.receive(
+                into: folder, from: ServiceProcessChannel(service: service, process: process),
+                failure: "The guest's tar could not pack \(source)"
+            ) { received in
+                await progress(JobProgress(message: "Copying \(name): \(received) bytes"))
             }
-            _ = try await folder.finish()
             return TransferResult(
                 destination: destination, bytes: received, files: 0,
                 verification: Verification(.verified, "Both ends' tar finished without errors."))
@@ -182,16 +152,6 @@ public struct FileTransfers: Sendable {
     static func tar(_ arguments: [String], windows: Bool) -> [String] {
         let extracting = arguments.first == "-x"
         return ["tar"] + arguments + (extracting && !windows ? ["--no-same-owner"] : [])
-    }
-
-    private static func collect(_ stream: GuestOutputStream, of channel: some GuestProcessChannel) async throws
-        -> Data
-    {
-        var collected = Data()
-        try await channel.receiveOutput(stream) { data in
-            collected.append(data.prefix(64 * 1024 - collected.count))
-        }
-        return collected
     }
 
     private static func progress(_ done: UInt64, of total: UInt64, _ message: String) -> JobProgress {

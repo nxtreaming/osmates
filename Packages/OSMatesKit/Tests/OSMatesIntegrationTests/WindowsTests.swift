@@ -276,7 +276,7 @@ extension IntegrationTests {
             #expect(try environment.run(environment.cli, "vm", "sign-in", name).hasPrefix("Verified"))
             #expect(
                 try await environment.eventually(timeout: .seconds(120)) { try showsTheDesktop(name, in: environment) },
-                "the screen did not return after signing in")
+                "the screen did not return after signing in: \((try? environment.screenText(of: name)) ?? "")")
         }
 
         // WE-05, ADR-0042: NetKVM, which the answer file put in the driver store, is attestation-signed and loads, as
@@ -493,6 +493,13 @@ extension IntegrationTests {
             let database = variables["db", SecureBoot.imageSecurityDatabase]?.data ?? Data()
             #expect(SecureBoot.certificates(in: database).count >= SecureBoot.signatureDatabase.count)
 
+            // WG-01: a Windows machine the CLI makes shares both ways. Off for the run, so a click on its window
+            // cannot put the guest's clipboard on the Mac's pasteboard.
+            #expect(machine.clipboard == .both)
+            try environment.run(environment.cli, "vm", "set", name, "--clipboard", "off")
+            #expect(
+                try environment.run(environment.cli, "vm", "info", name).contains("Clipboard: not shared with the Mac"))
+
             try environment.run(environment.cli, "vm", "start", name)
 
             // Setup's one automatic logon was cut short by the shutdown that ended it, so the first start logs in.
@@ -601,7 +608,7 @@ extension IntegrationTests {
             #expect(signedIn.hasPrefix("Verified"), "\(signedIn)")
             #expect(
                 try await environment.eventually(timeout: .seconds(300)) { try showsTheDesktop(name, in: environment) },
-                "the password did not log in")
+                "the password did not log in: \((try? screen()) ?? "")")
             #expect(try environment.run(environment.cli, "vm", "events", name).contains("is signed in"))
             #expect(try hardware(of: name, in: environment) == installed, "after a restart")
             try await checksTheDisplay(name, in: environment)
@@ -621,6 +628,9 @@ extension IntegrationTests {
             #expect(
                 try await environment.eventually(timeout: .seconds(30)) { try screen().contains("Xin chào") },
                 "the pasted text")
+
+            // WG-01: the guest's clipboard through the CLI, with nothing on the Mac's pasteboard.
+            try await checksTheClipboard(name, in: environment)
 
             // AG-07: a click shows in a new frame within 200 ms.
             let session = try MCPSession(cli: environment.cli)

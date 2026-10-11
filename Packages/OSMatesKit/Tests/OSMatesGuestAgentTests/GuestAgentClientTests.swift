@@ -133,29 +133,22 @@ import Testing
         try await client.flushDisks()
     }
 
-    @Test func readsTheScreensSessionAndSetsTheClipboard() async throws {
-        let agent = try ScriptedAgent { id, method, params, data in
-            switch method {
-            case "session/state":
-                .send([
-                    ScriptedAgent.result(
-                        id,
-                        [
-                            "graphical": true, "user": "dat", "loginScreen": false, "locked": NSNull(),
-                            "dialogs": ["elevation", "something-new"],
-                        ])
-                ])
-            default:
-                params["text"] as? String == "ä"
-                    ? .send([ScriptedAgent.result(id, [String: Any]())]) : .hangUp
-            }
+    @Test func readsTheScreensSession() async throws {
+        let agent = try ScriptedAgent { id, _, _, _ in
+            .send([
+                ScriptedAgent.result(
+                    id,
+                    [
+                        "graphical": true, "user": "dat", "loginScreen": false, "locked": NSNull(),
+                        "dialogs": ["elevation", "something-new"],
+                    ])
+            ])
         }
         let client = try await agent.connect()
 
         #expect(
             try await client.sessionState()
                 == GuestSessionState(isGraphical: true, user: "dat", isLocked: nil, dialogs: [.elevation]))
-        try await client.setClipboard("ä")
     }
 
     @Test(arguments: [

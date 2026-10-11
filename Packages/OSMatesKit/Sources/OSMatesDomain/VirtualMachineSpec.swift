@@ -17,6 +17,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     public var provisioning: GuestProvisioning?
     // Which of the app's guest agents the guest gets (ADR-0040). A spec file may leave it out; the agent then says.
     public var guestSystem: GuestOperatingSystem?
+    // A spec file may leave it out, which is off (ADR-0045).
+    public var clipboard: ClipboardSharing?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -31,7 +33,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         serialConsoleLog: URL? = nil,
         savedState: URL? = nil,
         provisioning: GuestProvisioning? = nil,
-        guestSystem: GuestOperatingSystem? = nil
+        guestSystem: GuestOperatingSystem? = nil,
+        clipboard: ClipboardSharing? = nil
     ) {
         self.id = id
         self.name = name
@@ -46,6 +49,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.savedState = savedState
         self.provisioning = provisioning
         self.guestSystem = guestSystem
+        self.clipboard = clipboard
     }
 
     public func validate() throws {
@@ -84,6 +88,11 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
             try display?.validate(engine: boot.engine, system: guestSystem)
         } catch let error as DisplayError {
             throw VirtualMachineSpecError.invalidDisplay(error)
+        }
+        do {
+            try clipboard?.validate(for: guestSystem)
+        } catch let error as ClipboardError {
+            throw VirtualMachineSpecError.invalidClipboard(error)
         }
     }
 
@@ -291,6 +300,7 @@ public enum VirtualMachineSpecError: Error, Equatable, Sendable {
     case noDisplay
     case invalidProvisioning(String)
     case invalidIdentifier(VirtualMachineID)
+    case invalidClipboard(ClipboardError)
 }
 
 extension VirtualMachineSpecError: CustomStringConvertible {
@@ -316,6 +326,8 @@ extension VirtualMachineSpecError: CustomStringConvertible {
             "The guest account cannot be provisioned: \(reason)."
         case .invalidIdentifier(let id):
             "\(id) cannot be the machine's SMBIOS UUID: SMBIOS reads all zeros and all ones as none."
+        case .invalidClipboard(let error):
+            error.description
         }
     }
 }

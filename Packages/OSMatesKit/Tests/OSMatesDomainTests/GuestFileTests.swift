@@ -61,6 +61,30 @@ import Testing
         }
     }
 
+    @Test func checksClipboardReadsAndStages() {
+        let chunk = ClipboardLimits.maximumChunk
+        for length in [0, chunk + 1] {
+            #expect(throws: GuestRequestError.invalidReadLength(length)) {
+                try GuestRequest.readClipboard(part: .text, sequence: 1, offset: 0, length: length).validate()
+            }
+        }
+        #expect(throws: GuestRequestError.chunkTooLarge(chunk + 1)) {
+            try GuestRequest.stageClipboard(stage: 1, offset: 0, total: 1 << 20, data: Data(count: chunk + 1))
+                .validate()
+        }
+        let stage = UInt64(ClipboardLimits.maximumStage)
+        for (offset, total, count) in [(0, 8, 0), (0, stage + 1, 1), (6, 8, 4), (.max, 8, 1)] as [(UInt64, UInt64, Int)]
+        {
+            #expect(throws: GuestRequestError.invalidStage(offset: offset, total: total)) {
+                try GuestRequest.stageClipboard(stage: 1, offset: offset, total: total, data: Data(count: count))
+                    .validate()
+            }
+        }
+        #expect(throws: Never.self) {
+            try GuestRequest.stageClipboard(stage: 1, offset: 4, total: 8, data: Data(count: 4)).validate()
+        }
+    }
+
     @Test func writesProcessIdsWithTheirMachine() throws {
         let machine = VirtualMachineID()
         let id = GuestProcessID(machine: machine, process: "9f86d081884c7d65")

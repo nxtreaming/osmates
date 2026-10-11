@@ -1,14 +1,20 @@
 import AppKit
 import OSMatesDomain
 
-/// Gives each worker instance its own Dock tile: the VM's initials on a colour derived from its identifier.
-///
-/// Only the icon can differ between instances. The Dock shows the bundle's name for every instance of an app,
-/// and macOS has no public API to rename a single running instance (spike S2).
+// Only the icon can differ between instances: macOS has no public API to rename one running instance (spike S2).
 enum DockPresence {
     static func show(for spec: VirtualMachineSpec) {
         NSApp.setActivationPolicy(.regular)
         NSApp.applicationIconImage = icon(for: spec)
+    }
+
+    // A copy to the Mac shows here, since the machine's window has just gone behind (ADR-0045).
+    static func badge(for status: ClipboardStatus) {
+        guard case .copying(.toMac, let fraction) = status.channel else {
+            NSApp.dockTile.badgeLabel = nil
+            return
+        }
+        NSApp.dockTile.badgeLabel = "\(Int((fraction ?? 0) * 100))%"
     }
 
     static func icon(for spec: VirtualMachineSpec) -> NSImage {
@@ -29,14 +35,12 @@ enum DockPresence {
         }
     }
 
-    /// Up to two characters: the first letters of the first two words, or the first two letters of one word.
     static func initials(of name: String) -> String {
         let words = name.split { !$0.isLetter && !$0.isNumber }
         let letters = words.count >= 2 ? words.prefix(2).compactMap(\.first) : Array(words.first?.prefix(2) ?? "")
         return String(letters).uppercased()
     }
 
-    /// A stable, saturated colour for the VM, so the same VM has the same tile every time.
     private static func color(for id: UUID) -> NSColor {
         let hue = CGFloat(id.uuid.0) / 255
         return NSColor(calibratedHue: hue, saturation: 0.55, brightness: 0.75, alpha: 1)

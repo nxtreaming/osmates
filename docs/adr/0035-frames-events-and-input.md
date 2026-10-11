@@ -1,6 +1,6 @@
 # ADR-0035: Frames are counted, the guest is watched, and input says whether it showed
 
-- Status: accepted
+- Status: accepted. Point 5 is amended by [ADR-0045](0045-clipboard.md).
 - Date: 2026-10-08
 - Evidence: `FrameChangeTests`, `MachineDisplayTests`, `USBInputTests`, `InputTests`,
   `VirtualMachineRunnerTests`, `VirtualMachineSupervisorTests`, `IntegrationTests.DisplayControl`,

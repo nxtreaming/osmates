@@ -1,6 +1,8 @@
+import CryptoKit
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import Synchronization
 
 // Protocol 2 (ADR-0032) over a channel to an agent of the app's build (ADR-0040).
 public final class GuestAgentClient: GuestAgent {
@@ -9,6 +11,9 @@ public final class GuestAgentClient: GuestAgent {
     static let waitMargin = Duration.seconds(10)
 
     private let channel: GuestAgentChannel
+    // The agent keeps one stage a connection, so one stage and its set go at a time.
+    private let clipboardTurns = Turns()
+    private let stages = Mutex<UInt64>(0)
 
     private init(channel: GuestAgentChannel) {
         self.channel = channel
@@ -140,8 +145,163 @@ public final class GuestAgentClient: GuestAgent {
             isLocked: session.locked, dialogs: session.dialogs.compactMap(GuestDialog.init(rawValue:)))
     }
 
-    public func setClipboard(_ text: String) async throws {
-        let _: Empty = try await channel.call("clipboard/set", ClipboardParams(text: text), timeout: .seconds(20))
+    // MARK: - Clipboard (ADR-0045)
+
+    // The agent holds a watch up to `wait`, and its session helper ten seconds more.
+    public func watchClipboard(after sequence: UInt64?, waiting wait: Duration) async throws -> GuestClipboardState {
+        let message: ClipboardStateMessage = try await channel.call(
+            "clipboard/watch", WatchClipboardParams(after: sequence, waitMs: Self.milliseconds(wait)),
+            timeout: wait + Self.waitMargin * 2)
+        guard let origin = ClipboardOrigin(rawValue: message.origin) else {
+            throw channel.violation("The agent named an origin \(message.origin.debugDescription).")
+        }
+        let state = GuestClipboardState(
+            sequence: message.sequence, origin: origin, isConcealed: message.concealed, user: message.user,
+            folder: message.folder, text: message.text.map { .init(bytes: $0.bytes, digest: $0.sha256) },
+            image: message.image.map { .init(width: $0.width, height: $0.height, digest: $0.sha256) },
+            files: message.files.map { .init(count: $0.count, bytes: $0.bytes, digest: $0.digest) })
+        do {
+            try state.validate()
+        } catch {
+            throw channel.violation(String(describing: error))
+        }
+        return state
+    }
+
+    public func readClipboard(_ part: ClipboardPart, of state: GuestClipboardState) async throws -> ClipboardContent {
+        guard state.fitting().parts.contains(part), let digest = state.digest(of: part) else {
+            throw ServiceError.clipboardLeftOut("The guest's clipboard holds no \(part.rawValue) within the limits.")
+        }
+        let expected: UInt64? =
+            switch part {
+            case .text: state.text?.bytes
+            case .image: state.image.map { UInt64($0.width * $0.height * 4) }
+            case .files: nil
+            }
+        let (data, sha256) = try await readPart(
+            part, of: state.sequence, total: expected, limit: UInt64(ClipboardLimits.maximumFileList))
+        guard part == .files || sha256 == digest else {
+            throw channel.violation("The agent sent a part whose SHA-256 is not the one it named.")
+        }
+        do {
+            switch part {
+            case .text:
+                guard let text = String(data: data, encoding: .utf8) else {
+                    throw ClipboardError.malformed("the text is not UTF-8")
+                }
+                return ClipboardContent(text: text)
+            case .image:
+                let width = state.image?.width ?? 0
+                let height = state.image?.height ?? 0
+                let png = try ClipboardPixels.png(fromBGRA: data, width: width, height: height)
+                return ClipboardContent(image: try ClipboardImage(png: png))
+            case .files:
+                let paths = String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init)
+                guard (1...ClipboardLimits.maximumFiles).contains(paths.count),
+                    paths.allSatisfy({ GuestFile.isWindowsPath($0) && !$0.contains("\0") && !$0.contains("\r") })
+                else { throw ClipboardError.malformed("the agent listed files that are not absolute Windows paths") }
+                return ClipboardContent(files: paths)
+            }
+        } catch let error as ClipboardError {
+            throw channel.violation(error.description)
+        }
+    }
+
+    // Four chunks at a time, all of one part by its total and SHA-256, which the bytes must have.
+    private func readPart(_ part: ClipboardPart, of sequence: UInt64, total expected: UInt64?, limit: UInt64)
+        async throws -> (Data, String)
+    {
+        let chunk = ClipboardLimits.maximumChunk
+        let read: @Sendable (Int) async throws -> (ClipboardChunkMessage, Data) = { offset in
+            try await self.channel.exchange(
+                "clipboard/read",
+                ReadClipboardParams(sequence: sequence, part: part.rawValue, offset: UInt64(offset), length: chunk))
+        }
+        let (first, firstData) = try await read(0)
+        guard expected.map({ first.total == $0 }) ?? (first.total <= limit), GuestClipboardState.isDigest(first.sha256),
+            firstData.count == min(chunk, Int(first.total))
+        else { throw channel.violation("The agent sent a chunk of the clipboard that does not fit its request.") }
+        let total = Int(first.total)
+        var data = firstData
+        data += try await ChunkPipeline.read(from: chunk, to: total, by: chunk) { offset, length in
+            let (piece, bytes) = try await read(offset)
+            guard piece.total == first.total, piece.sha256 == first.sha256, bytes.count == length else {
+                throw self.channel.violation("The agent sent chunks of more than one part.")
+            }
+            return bytes
+        }
+        guard Self.sha256(data) == first.sha256 else {
+            throw channel.violation("The clipboard's bytes do not have the SHA-256 the agent named.")
+        }
+        return (data, first.sha256)
+    }
+
+    // The image goes as its pixels and, within its limit, a PNG encoded from them; the source's PNG is not copied.
+    public func setClipboard(_ content: ClipboardContent, origin: ClipboardOrigin, concealed: Bool) async throws
+        -> UInt64
+    {
+        var staged = Data()
+        var params = SetClipboardParams(origin: origin.rawValue, concealed: concealed, files: content.files)
+        let append = { (bytes: Data) -> ClipboardRangeParams in
+            defer { staged.append(bytes) }
+            return ClipboardRangeParams(offset: UInt64(staged.count), length: UInt64(bytes.count))
+        }
+        do {
+            if let text = content.text {
+                let bytes = Data(text.utf8)
+                guard bytes.count <= ClipboardLimits.maximumText else {
+                    throw ClipboardError.textTooLarge(bytes: bytes.count)
+                }
+                params.text = append(bytes)
+            }
+            if let image = content.image {
+                let (pixels, width, height) = try ClipboardPixels.bgra(fromPNG: image.png)
+                let range = append(pixels)
+                params.image = ClipboardImageParams(
+                    offset: range.offset, length: range.length, width: width, height: height)
+                let png = try ClipboardPixels.png(fromBGRA: pixels, width: width, height: height)
+                if png.count <= ClipboardLimits.maximumPNG {
+                    params.png = append(png)
+                }
+            }
+        } catch let error as ClipboardError {
+            switch error {
+            case .textTooLarge, .imageTooLarge, .pngTooLarge, .tooManyFiles, .filesTooLarge, .filesNotListed,
+                .notAWindowsName:
+                throw ServiceError.clipboardLeftOut(error.description)
+            case .notOnThisGuest, .notAPNG, .malformed:
+                throw ServiceError.invalidGuestRequest(error.description)
+            }
+        }
+        await clipboardTurns.take()
+        do {
+            if !staged.isEmpty {
+                let stage = stages.withLock { stage in
+                    stage += 1
+                    return stage
+                }
+                try await stageClipboard(staged, as: stage)
+                params.stage = stage
+            }
+            let set: ClipboardSequence = try await channel.call("clipboard/set", params, timeout: .seconds(60))
+            await clipboardTurns.pass()
+            return set.sequence
+        } catch {
+            await clipboardTurns.pass()
+            throw error
+        }
+    }
+
+    private func stageClipboard(_ staged: Data, as stage: UInt64) async throws {
+        let total = UInt64(staged.count)
+        try await ChunkPipeline.write(staged, by: ClipboardLimits.maximumChunk) { offset, piece in
+            let params = WriteClipboardParams(stage: stage, offset: UInt64(offset), total: total)
+            let _: Empty = try await self.channel.call("clipboard/write", params, data: piece)
+        }
+    }
+
+    private static func sha256(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
     public func setDisplay(_ display: DisplaySpec) async throws -> GuestDisplayState {
@@ -235,8 +395,109 @@ private struct Session: Decodable {
     let dialogs: [String]
 }
 
-private struct ClipboardParams: Encodable {
-    let text: String
+private struct WatchClipboardParams: Encodable {
+    let after: UInt64?
+    let waitMs: Int64
+}
+
+private struct ClipboardStateMessage: Decodable {
+    struct Text: Decodable {
+        let bytes: UInt64
+        let sha256: String?
+    }
+
+    struct Image: Decodable {
+        let width: Int
+        let height: Int
+        let sha256: String?
+    }
+
+    struct Files: Decodable {
+        let count: Int
+        let bytes: UInt64
+        let digest: String?
+    }
+
+    let sequence: UInt64
+    let origin: String
+    let concealed: Bool
+    let user: String
+    let folder: String
+    let text: Text?
+    let image: Image?
+    let files: Files?
+}
+
+private struct ReadClipboardParams: Encodable {
+    let sequence: UInt64
+    let part: String
+    let offset: UInt64
+    let length: Int
+}
+
+private struct ClipboardChunkMessage: Decodable {
+    let total: UInt64
+    let sha256: String
+}
+
+private struct WriteClipboardParams: Encodable {
+    let stage: UInt64
+    let offset: UInt64
+    let total: UInt64
+}
+
+private struct ClipboardRangeParams: Encodable {
+    let offset: UInt64
+    let length: UInt64
+}
+
+private struct ClipboardImageParams: Encodable {
+    let offset: UInt64
+    let length: UInt64
+    let width: Int
+    let height: Int
+}
+
+private struct SetClipboardParams: Encodable {
+    var stage: UInt64?
+    var text: ClipboardRangeParams?
+    var png: ClipboardRangeParams?
+    var image: ClipboardImageParams?
+    let origin: String
+    let concealed: Bool
+    let files: [String]?
+
+    init(origin: String, concealed: Bool, files: [String]?) {
+        self.origin = origin
+        self.concealed = concealed
+        self.files = files
+    }
+}
+
+private struct ClipboardSequence: Decodable {
+    let sequence: UInt64
+}
+
+// Callers in the order they came, one at a time.
+private actor Turns {
+    private var isTaken = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func take() async {
+        guard isTaken else {
+            isTaken = true
+            return
+        }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func pass() {
+        if waiting.isEmpty {
+            isTaken = false
+        } else {
+            waiting.removeFirst().resume()
+        }
+    }
 }
 
 private struct DisplayParams: Encodable {

@@ -78,10 +78,60 @@ extension VirtualMachineToolbox {
                 lines.append("Screen: \(state)\(prompts).")
             }
         }
+        if let clipboard = info.clipboard, clipboard.sharing != .off || info.configuration?.operatingSystem == .windows
+        {
+            lines.append(describe(clipboard))
+        }
         lines.append(
             info.snapshots.isEmpty
                 ? "No snapshots." : "Snapshots: " + info.snapshots.map(\.name).joined(separator: ", ") + ".")
         return lines.joined(separator: "\n")
+    }
+
+    public static func describe(_ clipboard: ClipboardStatus) -> String {
+        let sharing =
+            switch clipboard.sharing {
+            case .off: "not shared with the Mac"
+            case .toGuest: "shared from the Mac to the guest"
+            case .toMac: "shared from the guest to the Mac"
+            case .both: "shared both ways with the Mac"
+            }
+        var line = "Clipboard: \(sharing)"
+        if clipboard.sharing != .off {
+            line += "; " + describe(clipboard.channel)
+        }
+        if let carry = clipboard.lastCarry {
+            let parts = carry.parts.map(\.rawValue).joined(separator: " and ")
+            let to = carry.direction == .toGuest ? "the guest" : "the Mac"
+            line +=
+                ". Last carried \(parts.isEmpty ? "nothing" : parts) to \(to) at \(carry.date.formatted(.iso8601))"
+            if !carry.leftOut.isEmpty {
+                line +=
+                    "; left out: "
+                    + carry.leftOut.map { "\($0.part.rawValue) (\(clause($0.reason)))" }.joined(separator: ", ")
+            }
+        }
+        return line + "."
+    }
+
+    public static func describe(_ channel: ClipboardChannel) -> String {
+        switch channel {
+        case .off: "off"
+        case .connecting: "waiting for the guest agent"
+        case .ready(let user): "ready for \(user)"
+        case .waitingForSignIn: "waiting for someone to sign in"
+        case .locked(let user): "waiting for \(user) to unlock the screen"
+        case .unavailable(let reason): "not available: \(clause(reason))"
+        case .copying(let direction, let fraction):
+            "copying to \(direction == .toGuest ? "the guest" : "the Mac")"
+                + (fraction.map { String(format: ", %.0f%%", $0 * 100) } ?? "")
+        case .failed(let reason): "failed: \(clause(reason))"
+        }
+    }
+
+    // A reason is a sentence, and goes inside a longer one here.
+    private static func clause(_ reason: String) -> String {
+        reason.hasSuffix(".") ? String(reason.dropLast()) : reason
     }
 
     func machineRequest(_ arguments: [String: JSONValue]) throws -> MachineRequest {
@@ -104,7 +154,9 @@ extension VirtualMachineToolbox {
             display: display,
             installationMedia: arguments["installation_media"]?.stringValue.map { URL(filePath: $0) },
             password: arguments["password"]?.stringValue,
-            enablesRemoteLogin: arguments["remote_login"]?.boolValue ?? false
+            enablesRemoteLogin: arguments["remote_login"]?.boolValue ?? false,
+            // An agent's machine shares nothing with the Mac until the person turns it on (ADR-0045).
+            clipboard: .off
         )
     }
 
@@ -122,7 +174,7 @@ extension VirtualMachineToolbox {
         let request = CloneRequest(
             source: try Self.string(arguments, "source"), snapshot: arguments["snapshot"]?.stringValue,
             name: try Self.string(arguments, "name"), isEphemeral: arguments["ephemeral"]?.boolValue ?? false,
-            ownerProcess: arguments["bind_to_session"]?.boolValue == true ? session : nil)
+            ownerProcess: arguments["bind_to_session"]?.boolValue == true ? session : nil, clipboard: .off)
         let clone = try await service.cloneMachine(request)
         var notes: [String] = []
         if clone.isEphemeral { notes.append("It is deleted when it stops.") }

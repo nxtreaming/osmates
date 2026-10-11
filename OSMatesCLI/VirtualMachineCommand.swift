@@ -9,14 +9,14 @@ struct VirtualMachineCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "vm",
         abstract: """
-            Create, clone, start, list, stop and delete virtual machines, see and control them, and run programs and \
-            copy files in their guests.
+            Create, clone, start, list, change, stop and delete virtual machines, see and control them, and run \
+            programs, copy files and use the clipboard in their guests.
             """,
         subcommands: [
-            Create.self, Clone.self, Start.self, List.self, Info.self, Stop.self, Delete.self, Images.self,
-            SignIn.self, Password.self, Resize.self, Logs.self, Events.self,
+            Create.self, Clone.self, Start.self, List.self, Info.self, Settings.self, Stop.self, Delete.self,
+            Images.self, SignIn.self, Password.self, Resize.self, Logs.self, Events.self,
             Screenshot.self, Text.self, Wait.self, TypeText.self, Key.self, Move.self, Click.self, Drag.self,
-            Scroll.self, Exec.self, Copy.self,
+            Scroll.self, Exec.self, Copy.self, Clipboard.self,
         ]
     )
 

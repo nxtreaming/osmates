@@ -340,6 +340,10 @@ import Testing
         let oversized = GuestFileWrite(
             path: "/a", offset: 0, data: Data(count: GuestFile.maximumChunk + 1), truncates: true)
         await #expect(throws: ServiceError.self) { try await supervisor.writeFile(oversized, in: spec.id) }
+        let past = GuestRequestError.invalidStage(offset: .max, total: 8)
+        await #expect(throws: ServiceError.invalidGuestRequest(past.description)) {
+            try await supervisor.stageClipboard(stage: 1, offset: .max, total: 8, data: Data(count: 1), in: spec.id)
+        }
         #expect(control.guest.commands.isEmpty)
         #expect(control.guest[file: "/a"] == nil)
     }

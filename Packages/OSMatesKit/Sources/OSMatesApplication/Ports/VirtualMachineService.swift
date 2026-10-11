@@ -8,6 +8,8 @@ public protocol VirtualMachineService: Sendable {
     func stop(_ id: VirtualMachineID) async throws
     func virtualMachines() async throws -> [VirtualMachineStatus]
     func info(of machine: String) async throws -> MachineInfo
+    // Applied to the running machine first, then recorded; a machine from a spec file changes while it runs only.
+    func change(_ change: MachineSettingChange, of machine: String) async throws -> MachineInfo
 
     func screenshot(of id: VirtualMachineID) async throws -> Screenshot
     func displayState(of id: VirtualMachineID) async throws -> DisplayState

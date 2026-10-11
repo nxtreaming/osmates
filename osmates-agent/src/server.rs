@@ -14,7 +14,7 @@ use crate::{clipboard, clock, disks, display, files, info, session};
 
 pub const MAX_IN_FLIGHT: usize = 64;
 
-const METHODS: [&str; 18] = [
+const METHODS: [&str; 21] = [
     "process/start",
     "process/input",
     "process/output",
@@ -29,6 +29,9 @@ const METHODS: [&str; 18] = [
     "clock/set",
     "guest/info",
     "session/state",
+    "clipboard/watch",
+    "clipboard/read",
+    "clipboard/write",
     "clipboard/set",
     "display/set",
     "update/write",
@@ -63,7 +66,9 @@ pub fn serve(
     let Some(connection) = updates.open(hang_up) else {
         return;
     };
+    clipboard::STAGES.open(connection);
     serve_connection(updates, connection, reader, writer);
+    clipboard::STAGES.close(connection);
     updates.close(connection);
 }
 
@@ -188,7 +193,7 @@ fn serve_connection(
         let in_flight = Arc::clone(&in_flight);
         thread::spawn(move || {
             let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
-                dispatch(&request.method, request.params, &message.data)
+                dispatch(&request.method, request.params, &message.data, connection)
             }))
             .unwrap_or_else(|_| Err(RpcError::new(RpcError::INTERNAL_ERROR, "the agent failed")));
             send(&writer, &id, &outcome);
@@ -218,8 +223,9 @@ fn hello(updates: &Updates, params: Value) -> Result<Value, RpcError> {
 // A method's result, and the bytes that go with it.
 type Answer = Result<(Value, Vec<u8>), RpcError>;
 
-fn dispatch(method: &str, params: Value, data: &[u8]) -> Answer {
-    if !data.is_empty() && !matches!(method, "process/input" | "file/write") {
+// The connection's own stage holds what clipboard/write stages for its clipboard/set.
+fn dispatch(method: &str, params: Value, data: &[u8], connection: u64) -> Answer {
+    if !data.is_empty() && !matches!(method, "process/input" | "file/write" | "clipboard/write") {
         return Err(RpcError::invalid_params(format!(
             "\"{method}\" takes no bytes"
         )));
@@ -239,7 +245,14 @@ fn dispatch(method: &str, params: Value, data: &[u8]) -> Answer {
         "clock/set" => done(clock::set(serde_json::from_value(params)?)),
         "guest/info" => no_params(params).and_then(|()| answer(info::read())),
         "session/state" => no_params(params).and_then(|()| answer(session::read())),
-        "clipboard/set" => done(clipboard::set(serde_json::from_value(params)?)),
+        "clipboard/watch" => answer(clipboard::watch(serde_json::from_value(params)?)),
+        "clipboard/read" => answer_with(clipboard::read(serde_json::from_value(params)?)),
+        "clipboard/write" => done(clipboard::write(
+            connection,
+            serde_json::from_value(params)?,
+            data,
+        )),
+        "clipboard/set" => answer(clipboard::set(connection, serde_json::from_value(params)?)),
         "display/set" => answer(display::set(serde_json::from_value(params)?)),
         _ => Err(RpcError::new(
             RpcError::METHOD_NOT_FOUND,
@@ -406,7 +419,10 @@ mod tests {
             ("clock/set", json!({ "seconds": "now" })),
             ("guest/info", json!({})),
             ("session/state", json!({})),
-            ("clipboard/set", json!({ "text": 1 })),
+            ("clipboard/watch", json!({ "after": "now" })),
+            ("clipboard/read", json!({ "part": 1 })),
+            ("clipboard/write", json!({ "stage": "next" })),
+            ("clipboard/set", json!({ "origin": 1 })),
             ("display/set", json!({ "width": "wide" })),
         ];
         assert_eq!(calls.len(), METHODS.len() - 2);

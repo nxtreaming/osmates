@@ -31,6 +31,8 @@ use crate::process::environment;
 use crate::protocol::RpcError;
 use crate::service::wide;
 
+pub const AGENT: &str = "osmates-agent";
+
 pub struct Created {
     pub process: OwnedHandle,
     pub job: OwnedHandle,
@@ -172,12 +174,18 @@ fn ordinal(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
+// `osmates-agent` is the agent's own executable, whose `archive` the host runs for the clipboard's files (ADR-0045).
 fn resolve(
     program: &str,
     cwd: &str,
     base: &[(String, String)],
     overrides: &BTreeMap<String, String>,
 ) -> Result<String, RpcError> {
+    if program == AGENT {
+        return std::env::current_exe()
+            .map(|path| path.to_string_lossy().into_owned())
+            .map_err(|error| RpcError::system("cannot find the agent's executable", &error));
+    }
     match command_line::classify(program) {
         Lookup::Absolute(path) => Ok(path),
         Lookup::WorkingDir(path) => full_path(&command_line::in_working_dir(&path, cwd)?)

@@ -7,10 +7,19 @@ public protocol HostFileSystem: Sendable {
     func openFile(_ path: String) throws -> any HostByteSource
     // A tar stream of a folder, whose entries are under `name` in it.
     func archive(_ folder: String, as name: String) throws -> any HostByteSource
+    // A tar stream of files and folders, each under `folder` in it by its own name.
+    func archive(items: [String], under folder: String) throws -> any HostByteSource
     // Replaces the file once every byte is written and `finish` succeeds.
     func createFile(_ path: String) throws -> any HostByteSink
     // Unpacks a tar stream into a folder, which it creates.
     func extract(into folder: String) throws -> any HostByteSink
+    // Throws unless each of `names` in `folder` is a file or a folder, and so is everything such a folder holds: no
+    // symbolic link, file with another hard link, device, pipe or socket.
+    func checkPlainItems(_ names: [String], in folder: String) throws
+    // The names of what a folder holds, or none when it does not exist.
+    func contents(of folder: String) throws -> [String]
+    // A file, or a folder with what it holds; a symbolic link itself, not what it names.
+    func remove(_ path: String) throws
 }
 
 public struct HostItem: Hashable, Sendable {
@@ -22,11 +31,14 @@ public struct HostItem: Hashable, Sendable {
     // A folder's size is that of the files in it.
     public var size: UInt64
     public var mode: UInt16?
+    // The item and what a folder holds.
+    public var count: Int
 
-    public init(kind: Kind, size: UInt64, mode: UInt16? = nil) {
+    public init(kind: Kind, size: UInt64, mode: UInt16? = nil, count: Int = 1) {
         self.kind = kind
         self.size = size
         self.mode = mode
+        self.count = count
     }
 }
 

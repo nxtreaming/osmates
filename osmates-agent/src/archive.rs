@@ -1,0 +1,851 @@
+// `archive extract <folder>` and `archive create (-C <folder> <name>...)...`, the guest's end of the clipboard's files
+// in Windows (ADR-0045). Windows' tar names entries in the ANSI code page, so it cannot unpack or name a file whose name
+// holds an emoji or a letter of most scripts. This writes and reads ustar with the pax records bsdtar uses for such
+// names, and takes names in Windows' wide form.
+
+use std::fs::{self, File};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, UNIX_EPOCH};
+
+const BLOCK: usize = 512;
+const MAX_PAX: u64 = 1 << 20;
+const MAX_OCTAL_SIZE: u64 = 0o77_777_777_777;
+
+#[cfg(windows)]
+pub fn run(arguments: &[&str]) -> io::Result<()> {
+    match arguments {
+        ["extract", folder] => extract(&mut io::stdin().lock(), Path::new(folder)),
+        ["create", rest @ ..] => {
+            let mut output = io::BufWriter::with_capacity(1 << 20, io::stdout().lock());
+            create(&mut output, &groups(rest)?)?;
+            output.flush()
+        }
+        _ => Err(invalid(
+            "usage: osmates-agent archive extract <folder> | create (-C <folder> <name>...)..."
+                .to_string(),
+        )),
+    }
+}
+
+fn invalid(message: String) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message)
+}
+
+fn about(path: &Path, error: io::Error) -> io::Error {
+    io::Error::new(error.kind(), format!("{}: {error}", path.display()))
+}
+
+// -C starts the names of a folder, as it does for tar.
+fn groups(arguments: &[&str]) -> io::Result<Vec<(PathBuf, Vec<String>)>> {
+    let mut groups: Vec<(PathBuf, Vec<String>)> = Vec::new();
+    let mut arguments = arguments.iter();
+    while let Some(&argument) = arguments.next() {
+        if argument == "-C" {
+            let folder = arguments
+                .next()
+                .ok_or_else(|| invalid("-C names no folder".to_string()))?;
+            groups.push((PathBuf::from(folder), Vec::new()));
+        } else {
+            let (_, names) = groups
+                .last_mut()
+                .ok_or_else(|| invalid(format!("{argument} comes before any -C")))?;
+            names.push(argument.to_string());
+        }
+    }
+    Ok(groups)
+}
+
+// Files and folders only, and never over what is there.
+fn extract(input: &mut impl Read, folder: &Path) -> io::Result<()> {
+    fs::create_dir_all(folder).map_err(|error| about(folder, error))?;
+    let mut long_name: Option<String> = None;
+    let mut long_size: Option<u64> = None;
+    let mut header = [0u8; BLOCK];
+    loop {
+        if !fill(input, &mut header)? || header.iter().all(|&byte| byte == 0) {
+            return Ok(());
+        }
+        if checksum(&header) != octal(&header[148..156])? {
+            return Err(invalid("a header's checksum does not match".to_string()));
+        }
+        let size = match long_size.take() {
+            Some(size) => size,
+            None => octal(&header[124..136])?,
+        };
+        match header[156] {
+            b'x' => {
+                for (key, value) in pax_records(&data(input, size)?)? {
+                    match key.as_str() {
+                        "path" => long_name = Some(utf8(&value)?),
+                        "size" => {
+                            long_size = Some(
+                                utf8(&value)?
+                                    .parse()
+                                    .map_err(|_| invalid("a pax size".to_string()))?,
+                            );
+                        }
+                        _ => {}
+                    }
+                }
+                continue;
+            }
+            b'g' => {
+                data(input, size)?;
+                continue;
+            }
+            b'L' => {
+                long_name = Some(utf8(until_nul(&data(input, size)?))?);
+                continue;
+            }
+            _ => {}
+        }
+        let name = match long_name.take() {
+            Some(name) => name,
+            None => ustar_name(&header)?,
+        };
+        let target = folder.join(relative(&name)?);
+        match header[156] {
+            0 | b'0' | b'7' => {
+                if let Some(parent) = target.parent() {
+                    fs::create_dir_all(parent).map_err(|error| about(parent, error))?;
+                }
+                let mut file = File::create_new(&target).map_err(|error| about(&target, error))?;
+                // Windows 11 takes CON or LPT1 in a folder as a name, and NUL still as its device.
+                if !file.metadata().is_ok_and(|metadata| metadata.is_file()) {
+                    return Err(invalid(format!("{name} names a device in Windows")));
+                }
+                let copied = io::copy(&mut input.by_ref().take(size), &mut file)
+                    .map_err(|error| about(&target, error))?;
+                if copied != size {
+                    return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+                }
+                skip(input, padding(size))?;
+                let modified = UNIX_EPOCH + Duration::from_secs(octal(&header[136..148])?);
+                file.set_modified(modified)
+                    .map_err(|error| about(&target, error))?;
+            }
+            b'5' => {
+                fs::create_dir_all(&target).map_err(|error| about(&target, error))?;
+                skip(input, size + padding(size))?;
+            }
+            _ => {
+                return Err(invalid(format!(
+                    "{name} is a link or a special file, which the clipboard does not carry"
+                )));
+            }
+        }
+    }
+}
+
+// False at the end of the input before the block, which ends an archive without its two empty blocks too.
+fn fill(input: &mut impl Read, block: &mut [u8; BLOCK]) -> io::Result<bool> {
+    let mut filled = 0;
+    while filled < BLOCK {
+        match input.read(&mut block[filled..])? {
+            0 if filled == 0 => return Ok(false),
+            0 => return Err(io::Error::from(io::ErrorKind::UnexpectedEof)),
+            read => filled += read,
+        }
+    }
+    Ok(true)
+}
+
+fn data(input: &mut impl Read, size: u64) -> io::Result<Vec<u8>> {
+    if size > MAX_PAX {
+        return Err(invalid(format!("a header of {size} bytes")));
+    }
+    let mut bytes = vec![0u8; size as usize];
+    input.read_exact(&mut bytes)?;
+    skip(input, padding(size))?;
+    Ok(bytes)
+}
+
+fn skip(input: &mut impl Read, count: u64) -> io::Result<()> {
+    if io::copy(&mut input.by_ref().take(count), &mut io::sink())? != count {
+        return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+    }
+    Ok(())
+}
+
+fn padding(size: u64) -> u64 {
+    (BLOCK as u64 - size % BLOCK as u64) % BLOCK as u64
+}
+
+fn until_nul(bytes: &[u8]) -> &[u8] {
+    &bytes[..bytes
+        .iter()
+        .position(|&byte| byte == 0)
+        .unwrap_or(bytes.len())]
+}
+
+fn utf8(bytes: &[u8]) -> io::Result<String> {
+    String::from_utf8(bytes.to_vec()).map_err(|_| invalid("a name that is not UTF-8".to_string()))
+}
+
+fn ustar_name(header: &[u8; BLOCK]) -> io::Result<String> {
+    let name = utf8(until_nul(&header[..100]))?;
+    let prefix = until_nul(&header[345..500]);
+    if &header[257..262] == b"ustar" && !prefix.is_empty() {
+        return Ok(format!("{}/{name}", utf8(prefix)?));
+    }
+    Ok(name)
+}
+
+// The sum of the header's bytes, with its checksum's as spaces.
+fn checksum(header: &[u8; BLOCK]) -> u64 {
+    header
+        .iter()
+        .enumerate()
+        .map(|(index, &byte)| {
+            if (148..156).contains(&index) {
+                u64::from(b' ')
+            } else {
+                u64::from(byte)
+            }
+        })
+        .sum()
+}
+
+// Octal digits between spaces and NULs, or base 256 when the first byte has its high bit.
+fn octal(field: &[u8]) -> io::Result<u64> {
+    if field.first().is_some_and(|byte| byte & 0x80 != 0) {
+        return field[1..]
+            .iter()
+            .try_fold(u64::from(field[0] & 0x7F), |value, &byte| {
+                value
+                    .checked_mul(256)
+                    .map(|value| value + u64::from(byte))
+                    .ok_or_else(|| invalid("a number too large for a header".to_string()))
+            });
+    }
+    let mut digits = field
+        .iter()
+        .skip_while(|&&byte| byte == b' ' || byte == 0)
+        .take_while(|&&byte| byte != b' ' && byte != 0);
+    digits.try_fold(0u64, |value, &byte| {
+        if !(b'0'..=b'7').contains(&byte) {
+            return Err(invalid("a header's number is not octal".to_string()));
+        }
+        value
+            .checked_mul(8)
+            .map(|value| value + u64::from(byte - b'0'))
+            .ok_or_else(|| invalid("a number too large for a header".to_string()))
+    })
+}
+
+// "<length> <key>=<value>\n", where the length counts the whole record. A value can be bytes, as an extended
+// attribute's is.
+fn pax_records(bytes: &[u8]) -> io::Result<Vec<(String, Vec<u8>)>> {
+    let malformed = || invalid("a malformed pax header".to_string());
+    let mut records = Vec::new();
+    let mut rest = bytes;
+    while !rest.is_empty() {
+        let space = rest
+            .iter()
+            .position(|&byte| byte == b' ')
+            .ok_or_else(malformed)?;
+        let length: usize = std::str::from_utf8(&rest[..space])
+            .ok()
+            .and_then(|digits| digits.parse().ok())
+            .ok_or_else(malformed)?;
+        if length <= space + 1 || length > rest.len() || rest[length - 1] != b'\n' {
+            return Err(malformed());
+        }
+        let record = &rest[space + 1..length - 1];
+        let equals = record
+            .iter()
+            .position(|&byte| byte == b'=')
+            .ok_or_else(malformed)?;
+        records.push((utf8(&record[..equals])?, record[equals + 1..].to_vec()));
+        rest = &rest[length..];
+    }
+    Ok(records)
+}
+
+// A path in the folder and never out of it, with each name as Windows takes it.
+fn relative(name: &str) -> io::Result<PathBuf> {
+    let refused = || invalid(format!("{name:?} cannot be a name in the folder"));
+    if name.starts_with('/') {
+        return Err(refused());
+    }
+    let mut path = PathBuf::new();
+    for component in name.split('/') {
+        match component {
+            "" | "." => {}
+            ".." => return Err(refused()),
+            component => path.push(guest_name(component).ok_or_else(refused)?),
+        }
+    }
+    if path.as_os_str().is_empty() {
+        return Err(refused());
+    }
+    Ok(path)
+}
+
+// Composed, and with : * ? " < > | as _, as the host names the files it lists.
+fn guest_name(name: &str) -> Option<String> {
+    if name.chars().any(|c| c == '\\' || c.is_control()) {
+        return None;
+    }
+    let mapped: String = name
+        .chars()
+        .map(|c| if ":*?\"<>|".contains(c) { '_' } else { c })
+        .collect();
+    composed(&mapped)
+}
+
+#[cfg(windows)]
+fn composed(name: &str) -> Option<String> {
+    use windows_sys::Win32::Globalization::{NormalizationC, NormalizeString};
+    let source: Vec<u16> = name.encode_utf16().collect();
+    // SAFETY: asks only for the length the result needs.
+    let mut capacity = unsafe {
+        NormalizeString(
+            NormalizationC,
+            source.as_ptr(),
+            source.len() as i32,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    for _ in 0..4 {
+        if capacity <= 0 {
+            return None;
+        }
+        let mut buffer = vec![0u16; capacity as usize];
+        // SAFETY: the buffer holds `capacity` units.
+        let length = unsafe {
+            NormalizeString(
+                NormalizationC,
+                source.as_ptr(),
+                source.len() as i32,
+                buffer.as_mut_ptr(),
+                capacity,
+            )
+        };
+        if length > 0 {
+            return String::from_utf16(&buffer[..length as usize]).ok();
+        }
+        // ERROR_INSUFFICIENT_BUFFER gives an estimate as the negative of the length.
+        capacity = -length;
+    }
+    None
+}
+
+#[cfg(not(windows))]
+fn composed(name: &str) -> Option<String> {
+    Some(name.to_string())
+}
+
+fn create(output: &mut impl Write, groups: &[(PathBuf, Vec<String>)]) -> io::Result<()> {
+    for (folder, names) in groups {
+        for name in names {
+            add(output, &folder.join(name), name)?;
+        }
+    }
+    output.write_all(&[0u8; 2 * BLOCK])
+}
+
+// Junctions, symbolic links and mount points are left out, as the helper's walk does not follow them; OneDrive's
+// placeholders are files.
+fn add(output: &mut impl Write, path: &Path, name: &str) -> io::Result<()> {
+    let metadata = fs::symlink_metadata(path).map_err(|error| about(path, error))?;
+    let kind = metadata.file_type();
+    let modified = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |since| since.as_secs());
+    if kind.is_symlink() {
+        return Ok(());
+    }
+    if kind.is_dir() {
+        entry(output, &format!("{name}/"), b'5', 0, 0o755, modified)?;
+        let mut children = fs::read_dir(path)
+            .and_then(Iterator::collect::<io::Result<Vec<_>>>)
+            .map_err(|error| about(path, error))?;
+        children.sort_by_key(fs::DirEntry::file_name);
+        for child in children {
+            let child_name = child
+                .file_name()
+                .into_string()
+                .map_err(|_| invalid(format!("a name in {} is not Unicode", path.display())))?;
+            add(output, &child.path(), &format!("{name}/{child_name}"))?;
+        }
+    } else if kind.is_file() {
+        let size = metadata.len();
+        let file = File::open(path).map_err(|error| about(path, error))?;
+        entry(output, name, b'0', size, 0o644, modified)?;
+        let copied = io::copy(&mut file.take(size), output).map_err(|error| about(path, error))?;
+        if copied != size {
+            return Err(invalid(format!(
+                "{} changed while it was read",
+                path.display()
+            )));
+        }
+        output.write_all(&[0u8; BLOCK][..padding(size) as usize])?;
+    }
+    Ok(())
+}
+
+// A pax header before the entry holds a name that is not ASCII or is too long for ustar, and a size past its field.
+fn entry(
+    output: &mut impl Write,
+    name: &str,
+    kind: u8,
+    size: u64,
+    mode: u64,
+    modified: u64,
+) -> io::Result<()> {
+    let mut records = Vec::new();
+    if !name.is_ascii() || name.len() > 100 {
+        records.extend(pax_record("path", name));
+    }
+    if size > MAX_OCTAL_SIZE {
+        records.extend(pax_record("size", &size.to_string()));
+    }
+    let fallback: String = name
+        .chars()
+        .map(|c| if c.is_ascii() { c } else { '_' })
+        .collect();
+    if !records.is_empty() {
+        let pax_name = format!("PaxHeader/{}", fallback.trim_end_matches('/'));
+        output.write_all(&header(
+            &pax_name,
+            b'x',
+            records.len() as u64,
+            0o644,
+            modified,
+        ))?;
+        output.write_all(&records)?;
+        output.write_all(&[0u8; BLOCK][..padding(records.len() as u64) as usize])?;
+    }
+    output.write_all(&header(
+        &fallback,
+        kind,
+        size.min(MAX_OCTAL_SIZE),
+        mode,
+        modified,
+    ))
+}
+
+fn pax_record(key: &str, value: &str) -> Vec<u8> {
+    let base = key.len() + value.len() + 3;
+    let mut length = base + base.to_string().len();
+    if length.to_string().len() != base.to_string().len() {
+        length = base + length.to_string().len();
+    }
+    format!("{length} {key}={value}\n").into_bytes()
+}
+
+fn header(name: &str, kind: u8, size: u64, mode: u64, modified: u64) -> [u8; BLOCK] {
+    let mut block = [0u8; BLOCK];
+    let name = name.as_bytes();
+    let length = name.len().min(100);
+    block[..length].copy_from_slice(&name[..length]);
+    put_octal(&mut block[100..108], mode);
+    put_octal(&mut block[108..116], 0);
+    put_octal(&mut block[116..124], 0);
+    put_octal(&mut block[124..136], size);
+    put_octal(&mut block[136..148], modified);
+    block[156] = kind;
+    block[257..263].copy_from_slice(b"ustar\0");
+    block[263..265].copy_from_slice(b"00");
+    let sum = checksum(&block);
+    put_octal(&mut block[148..155], sum);
+    block[155] = b' ';
+    block
+}
+
+// Zero-padded digits and a NUL; a number too large for the field keeps its low digits, which the caller avoids.
+fn put_octal(field: &mut [u8], value: u64) {
+    let digits = format!("{value:0width$o}", width = field.len() - 1);
+    let digits = &digits.as_bytes()[digits.len() - (field.len() - 1)..];
+    field[..digits.len()].copy_from_slice(digits);
+    field[field.len() - 1] = 0;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[cfg(windows)]
+    use crate::process::windows::create::AGENT;
+
+    fn scratch(name: &str) -> PathBuf {
+        let path =
+            std::env::temp_dir().join(format!("osmates-archive-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    fn archive(entries: &[(&str, u8, &[u8])]) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for (name, kind, data) in entries {
+            entry(
+                &mut bytes,
+                name,
+                *kind,
+                data.len() as u64,
+                0o644,
+                1_700_000_000,
+            )
+            .unwrap();
+            bytes.extend_from_slice(data);
+            bytes.extend_from_slice(&[0u8; BLOCK][..padding(data.len() as u64) as usize]);
+        }
+        bytes.extend_from_slice(&[0u8; 2 * BLOCK]);
+        bytes
+    }
+
+    #[test]
+    fn files_and_folders_round_trip_with_any_name() {
+        let source = scratch("source");
+        let long = "l".repeat(150);
+        fs::create_dir_all(source.join("Thư mục 😀").join(&long)).unwrap();
+        fs::write(
+            source.join("Thư mục 😀").join(&long).join("dữ liệu.bin"),
+            [7u8; 1000],
+        )
+        .unwrap();
+        fs::write(source.join("Ghi chú.txt"), "ghi chú").unwrap();
+        fs::write(source.join("empty"), "").unwrap();
+        let mut bytes = Vec::new();
+        create(
+            &mut bytes,
+            &groups(&[
+                "-C",
+                source.to_str().unwrap(),
+                "Thư mục 😀",
+                "Ghi chú.txt",
+                "empty",
+            ])
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(bytes.len() % BLOCK, 0);
+
+        let target = scratch("target").join("unpacked");
+        extract(&mut bytes.as_slice(), &target).unwrap();
+        let deep = target.join("Thư mục 😀").join(&long).join("dữ liệu.bin");
+        assert_eq!(fs::read(deep).unwrap(), [7u8; 1000]);
+        assert_eq!(
+            fs::read_to_string(target.join("Ghi chú.txt")).unwrap(),
+            "ghi chú"
+        );
+        assert_eq!(fs::read(target.join("empty")).unwrap(), b"");
+        let modified = fs::metadata(source.join("Ghi chú.txt"))
+            .unwrap()
+            .modified()
+            .unwrap();
+        let copied = fs::metadata(target.join("Ghi chú.txt"))
+            .unwrap()
+            .modified()
+            .unwrap();
+        assert_eq!(
+            modified.duration_since(UNIX_EPOCH).unwrap().as_secs(),
+            copied.duration_since(UNIX_EPOCH).unwrap().as_secs()
+        );
+    }
+
+    #[test]
+    fn names_are_made_windows_names() {
+        let target = scratch("names");
+        let bytes = archive(&[("a/b:c?.txt", b'0', b"x"), ("./d<e>.txt", b'0', b"y")]);
+        extract(&mut bytes.as_slice(), &target).unwrap();
+        assert_eq!(fs::read(target.join("a").join("b_c_.txt")).unwrap(), b"x");
+        assert_eq!(fs::read(target.join("d_e_.txt")).unwrap(), b"y");
+        assert_eq!(guest_name("con"), Some("con".to_string()));
+        assert_eq!(guest_name("a\\b"), None);
+        assert_eq!(guest_name("a\u{7}"), None);
+    }
+
+    #[test]
+    fn refuses_entries_that_leave_the_folder_or_are_not_files() {
+        for (name, kind) in [
+            ("../out.txt", b'0'),
+            ("/etc/out.txt", b'0'),
+            ("a/../../out.txt", b'0'),
+            ("link", b'2'),
+            ("hard", b'1'),
+            ("device", b'3'),
+        ] {
+            let target = scratch("refused");
+            let error =
+                extract(&mut archive(&[(name, kind, b"")]).as_slice(), &target).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{name}");
+            assert!(!target.parent().unwrap().join("out.txt").exists());
+        }
+    }
+
+    #[test]
+    fn refuses_a_damaged_or_short_archive() {
+        let mut bytes = archive(&[("a.txt", b'0', b"hello")]);
+        bytes[0] ^= 1;
+        let target = scratch("damaged");
+        assert!(extract(&mut bytes.as_slice(), &target.join("x")).is_err());
+        let short = archive(&[("a.txt", b'0', b"hello")]);
+        assert!(extract(&mut &short[..BLOCK + 2], &target.join("y")).is_err());
+        assert!(
+            extract(
+                &mut archive(&[("a.txt", b'0', b"1"), ("a.txt", b'0', b"2")]).as_slice(),
+                &target.join("z")
+            )
+            .is_err(),
+            "an entry does not replace another"
+        );
+    }
+
+    #[test]
+    fn reads_numbers_and_pax_records_as_tar_writes_them() {
+        assert_eq!(octal(b"0000644\0").unwrap(), 0o644);
+        assert_eq!(octal(b"   755 \0").unwrap(), 0o755);
+        assert_eq!(
+            octal(&[0x80, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0]).unwrap(),
+            1 << 33
+        );
+        assert!(octal(b"0009\0").is_err());
+        let record = pax_record("path", "Thư mục 😀/a");
+        assert_eq!(
+            record.len().to_string(),
+            String::from_utf8_lossy(&record).split(' ').next().unwrap()
+        );
+        assert_eq!(
+            pax_records(&record).unwrap(),
+            [("path".to_string(), "Thư mục 😀/a".as_bytes().to_vec())]
+        );
+        assert_eq!(pax_records(b"10 x.y=\x01\xfe\n").unwrap()[0].1, [1, 0xfe]);
+        assert!(pax_records(b"99 path=a\n").is_err());
+        let mut field = [0u8; 12];
+        put_octal(&mut field, 1 << 30);
+        assert_eq!(octal(&field).unwrap(), 1 << 30);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn leaves_out_symbolic_links() {
+        let source = scratch("links");
+        fs::create_dir_all(source.join("folder")).unwrap();
+        fs::write(source.join("folder").join("kept.txt"), "kept").unwrap();
+        std::os::unix::fs::symlink("/etc/hosts", source.join("folder").join("link")).unwrap();
+        let mut bytes = Vec::new();
+        create(
+            &mut bytes,
+            &groups(&["-C", source.to_str().unwrap(), "folder"]).unwrap(),
+        )
+        .unwrap();
+        let target = scratch("links-target");
+        extract(&mut bytes.as_slice(), &target).unwrap();
+        assert!(target.join("folder").join("kept.txt").exists());
+        assert!(fs::symlink_metadata(target.join("folder").join("link")).is_err());
+    }
+
+    // The host's bsdtar, as it packs the Mac's files for the guest.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn reads_what_bsdtar_writes() {
+        let source = scratch("bsdtar");
+        fs::create_dir_all(source.join("Thư mục 😀")).unwrap();
+        fs::write(source.join("Thư mục 😀").join("😀 ảnh.txt"), "emoji").unwrap();
+        let packed = std::process::Command::new("/usr/bin/tar")
+            .args([
+                "-c",
+                "-f",
+                "-",
+                "--no-mac-metadata",
+                "-C",
+                source.to_str().unwrap(),
+                "Thư mục 😀",
+            ])
+            .env("LC_ALL", "en_US.UTF-8")
+            .output()
+            .unwrap();
+        assert!(packed.status.success());
+        let target = scratch("bsdtar-target");
+        extract(&mut packed.stdout.as_slice(), &target).unwrap();
+        assert_eq!(
+            fs::read_to_string(target.join("Thư mục 😀").join("😀 ảnh.txt")).unwrap(),
+            "emoji"
+        );
+    }
+
+    // The host's bsdtar, as it unpacks the guest's files on the Mac.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn bsdtar_reads_what_create_writes() {
+        use std::io::Write as _;
+        let source = scratch("to-bsdtar");
+        let long = "đ".repeat(80);
+        fs::create_dir_all(source.join("Báo cáo 😀").join(&long)).unwrap();
+        fs::write(
+            source.join("Báo cáo 😀").join(&long).join("ảnh.txt"),
+            "x".repeat(700),
+        )
+        .unwrap();
+        let mut bytes = Vec::new();
+        create(
+            &mut bytes,
+            &groups(&["-C", source.to_str().unwrap(), "Báo cáo 😀"]).unwrap(),
+        )
+        .unwrap();
+        let target = scratch("from-create");
+        let mut tar = std::process::Command::new("/usr/bin/tar")
+            .args(["-x", "-f", "-", "-C", target.to_str().unwrap()])
+            .env("LC_ALL", "en_US.UTF-8")
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        tar.stdin.take().unwrap().write_all(&bytes).unwrap();
+        assert!(tar.wait().unwrap().success());
+        let copied = target.join("Báo cáo 😀").join(&long).join("ảnh.txt");
+        assert_eq!(fs::read_to_string(copied).unwrap(), "x".repeat(700));
+    }
+
+    // A name the Mac decomposed is the one Windows composes.
+    #[cfg(windows)]
+    #[test]
+    fn composes_names() {
+        let target = scratch("composed");
+        extract(
+            &mut archive(&[("Ba\u{301}o ca\u{301}o.txt", b'0', b"x")]).as_slice(),
+            &target,
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read(target.join("B\u{e1}o c\u{e1}o.txt")).unwrap(),
+            b"x"
+        );
+    }
+
+    // As Windows 11 takes them: CON and LPT1 are names in a folder, and NUL is the device.
+    #[cfg(windows)]
+    #[test]
+    fn leaves_device_names_to_windows() {
+        let target = scratch("devices");
+        let names = archive(&[("con/CON.txt", b'0', b"c"), ("lpt1", b'0', b"l")]);
+        extract(&mut names.as_slice(), &target).unwrap();
+        assert_eq!(fs::read(target.join("con").join("CON.txt")).unwrap(), b"c");
+        let error = extract(
+            &mut archive(&[("nul", b'0', b"n")]).as_slice(),
+            &scratch("nul"),
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("device"), "{error}");
+    }
+
+    // As the host runs it: the agent's own program on the user's desktop, with names Windows' tar cannot take.
+    #[cfg(windows)]
+    #[test]
+    fn the_user_packs_and_unpacks_any_name() {
+        use crate::process::PROCESSES;
+        use serde_json::json;
+        let _turn = crate::clipboard::windows::tests::turn();
+        // Where the user can read and write, unlike LocalSystem's temporary folder.
+        let public = |name: &str| {
+            let path = PathBuf::from(std::env::var("PUBLIC").unwrap())
+                .join(format!("osmates-archive-{name}"));
+            let _ = fs::remove_dir_all(&path);
+            fs::create_dir_all(&path).unwrap();
+            path
+        };
+        let source = public("source");
+        fs::create_dir_all(source.join("Thư mục 😀")).unwrap();
+        fs::write(source.join("Thư mục 😀").join("dữ liệu.bin"), [9u8; 3000]).unwrap();
+        fs::write(source.join("😀 ảnh.txt"), "emoji").unwrap();
+        let target = public("target").join("unpacked");
+        let start = |argv: Vec<&str>, stdin: bool| {
+            let params =
+                json!({ "argv": argv, "stdin": stdin, "desktop": true, "timeoutMs": 60_000 });
+            PROCESSES
+                .start(serde_json::from_value(params).unwrap())
+                .unwrap()
+                .process
+        };
+        let finish = |process: &str| loop {
+            let params = json!({ "process": process, "waitMs": 10_000 });
+            let status = serde_json::to_value(
+                PROCESSES
+                    .wait(serde_json::from_value(params).unwrap())
+                    .unwrap(),
+            )
+            .unwrap();
+            if status["running"] == false {
+                return status["exitCode"].as_i64();
+            }
+        };
+        let source_text = source.to_str().unwrap();
+        let packer = start(
+            vec![
+                AGENT,
+                "archive",
+                "create",
+                "-C",
+                source_text,
+                "Thư mục 😀",
+                "😀 ảnh.txt",
+            ],
+            false,
+        );
+        assert_eq!(finish(&packer), Some(0));
+        let mut packed = Vec::new();
+        loop {
+            let params = json!({ "process": packer, "stream": "stdout", "offset": packed.len(), "max": 524_288 });
+            let (chunk, data) = PROCESSES
+                .output(serde_json::from_value(params).unwrap())
+                .unwrap();
+            packed.extend_from_slice(&data);
+            if chunk.end {
+                break;
+            }
+        }
+        let unpacker = start(
+            vec![AGENT, "archive", "extract", target.to_str().unwrap()],
+            true,
+        );
+        let params = json!({ "process": unpacker, "close": true });
+        PROCESSES
+            .input(serde_json::from_value(params).unwrap(), &packed)
+            .unwrap();
+        assert_eq!(finish(&unpacker), Some(0));
+        for process in [packer, unpacker] {
+            PROCESSES
+                .release(serde_json::from_value(json!({ "process": process })).unwrap())
+                .unwrap();
+        }
+        assert_eq!(
+            fs::read(target.join("Thư mục 😀").join("dữ liệu.bin")).unwrap(),
+            [9u8; 3000]
+        );
+        let copied = target.join("😀 ảnh.txt");
+        assert_eq!(fs::read_to_string(&copied).unwrap(), "emoji");
+        let owner = std::process::Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-Command",
+                "(Get-Acl -LiteralPath $env:FILE).Owner",
+            ])
+            .env("FILE", &copied)
+            .output()
+            .unwrap();
+        let owner = String::from_utf8_lossy(&owner.stdout).trim().to_string();
+        assert!(!owner.is_empty() && !owner.ends_with("SYSTEM"), "{owner}");
+    }
+
+    #[test]
+    fn takes_names_after_minus_c() {
+        let groups = groups(&["-C", "C:\\a", "x", "y", "-C", "C:\\b", "z"]).unwrap();
+        assert_eq!(
+            groups,
+            [
+                (
+                    PathBuf::from("C:\\a"),
+                    vec!["x".to_string(), "y".to_string()]
+                ),
+                (PathBuf::from("C:\\b"), vec!["z".to_string()])
+            ]
+        );
+        assert!(super::groups(&["x"]).is_err());
+        assert!(super::groups(&["-C"]).is_err());
+    }
+}

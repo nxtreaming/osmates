@@ -12,6 +12,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
     private let logger = Logger(subsystem: "com.osmates.OSMates", category: "worker")
     private var runner: VirtualMachineRunner?
     private var machineWindow: MachineWindow?
+    private let pasteboard = SystemPasteboard()
+    private var clipboardStatus: ClipboardStatus?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let id = WorkspaceWorkerLauncher.machine(fromArguments: ProcessInfo.processInfo.arguments) else {
@@ -20,16 +22,11 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         let coordinator = XPCWorkerCoordinator(connection: DaemonConnection())
-        let presentDisplay = { @MainActor [weak self] (view: NSView, spec: VirtualMachineSpec) in
-            let window = MachineWindow(showing: view, for: spec)
-            window.show()
-            self?.machineWindow = window
+        let presentDisplay: VirtualizationEngine.DisplayPresenter = { [weak self] view, spec in
+            self?.present(view, for: spec, sizing: nil)
         }
-        let presentSizedDisplay = {
-            @MainActor [weak self] (view: NSView, spec: VirtualMachineSpec, sizing: DisplayWindowSizing) in
-            let window = MachineWindow(showing: view, for: spec, sizing: sizing)
-            window.show()
-            self?.machineWindow = window
+        let presentSizedDisplay: HypervisorEngine.DisplayPresenter = { [weak self] view, spec, sizing in
+            self?.present(view, for: spec, sizing: sizing)
         }
         // The worker runs from OSMates.app/Contents/Helpers.
         let resources = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
@@ -55,10 +52,21 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
             logger.error("\(String(describing: error), privacy: .public)")
         }
         let logger = logger
+        let clipboard = ClipboardHost(
+            pasteboard: pasteboard, files: HostFiles(),
+            folder: FileManager.default.temporaryDirectory.appending(path: "OSMates Clipboard/\(id)").path)
         let runner = VirtualMachineRunner(
             id: id, worker: getpid(), coordinator: coordinator, engine: engine, guestAgents: guestAgents,
-            workerLog: { try ProcessLog.entries() }, log: { logger.notice("\($0, privacy: .public)") })
+            workerLog: { try ProcessLog.entries() }, log: { logger.notice("\($0, privacy: .public)") },
+            clipboardHost: clipboard)
         self.runner = runner
+        Task {
+            for await status in await runner.clipboardUpdates() {
+                clipboardStatus = status
+                machineWindow?.show(status)
+                DockPresence.badge(for: status)
+            }
+        }
 
         // When osmatesd exits, the machine keeps running and rejoins the supervisor that launchd starts next.
         Task {
@@ -71,6 +79,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
             do {
                 let assignment = try await runner.checkIn()
                 DockPresence.show(for: assignment.spec)
+                NSApp.mainMenu = MainMenu.make(for: assignment.spec)
                 await runner.run(assignment)
             } catch {
                 logger.error("Check-in failed: \(String(describing: error), privacy: .public)")
@@ -78,6 +87,40 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
             // The machine has stopped. Terminating later from here would wait on this task's own actor.
             self.runner = nil
             NSApp.terminate(nil)
+        }
+    }
+
+    private func present(_ view: NSView, for spec: VirtualMachineSpec, sizing: DisplayWindowSizing?) {
+        let window = MachineWindow(showing: view, for: spec, sizing: sizing)
+        if spec.guestSystem == .windows {
+            shareClipboard(of: window)
+        }
+        window.show()
+        machineWindow = window
+    }
+
+    private func shareClipboard(of window: MachineWindow) {
+        guard let runner else { return }
+        window.share(
+            MachineWindow.Clipboard(
+                pasteboard: pasteboard,
+                becameKey: { Task { await runner.windowBecameKey() } },
+                resignedKey: { Task { await runner.windowResignedKey() } },
+                paste: { read in Task { await runner.paste(await read.pasted()) } },
+                choose: { sharing in
+                    Task {
+                        do {
+                            try await runner.requestClipboardSharing(sharing)
+                        } catch {
+                            let alert = NSAlert()
+                            alert.messageText = "The clipboard setting did not change."
+                            alert.informativeText = String(describing: error)
+                            alert.runModal()
+                        }
+                    }
+                }))
+        if let clipboardStatus {
+            window.show(clipboardStatus)
         }
     }
 

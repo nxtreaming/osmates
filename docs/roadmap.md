@@ -38,8 +38,8 @@
 | Kiến trúc | App, `osmatesd`, một worker mỗi VM, CLI, MCP stdio hai thế hệ; XPC có xác thực; daemon khởi động lại không mất VM; job trong daemon; agent protocol 2 | API ổn định có tài liệu |
 | Linux (VZ) | Debian 13, Ubuntu 26.04, Fedora 44 từ cloud image có kiểm chữ ký; cloud-init; agent vsock; snapshot đĩa và RAM | Image tùy ý, cài từ ISO, desktop image, Rosetta, share, clipboard, port forward, GPU, Secure Boot |
 | macOS (VZ) | Cài từ IPSW, provisioning lần boot đầu, agent qua `.pkg`, snapshot | Danh mục phiên bản, cài agent tự động, clipboard, kéo thả, resize đĩa, USB |
-| Windows (engine riêng) | Bàn phím và tablet USB, NVMe, DVD, mạng virtio-net, cổng serial cho agent, TPM 2.0, Secure Boot 2011 và 2023, ACPI, SMBIOS, nút nguồn, snapshot đĩa, virtio GPU 2D đổi kích thước theo cửa sổ và `vm resize`, scale 200% | Snapshot RAM và suspend, clipboard, share, âm thanh, USB passthrough, hiệu năng đĩa, 3D |
-| MCP | 28 tool: lifecycle, clone, chạy dùng-một-lần, exec nền và stream, file và thư mục, snapshot, screenshot có frame, chờ màn hình, OCR, input theo từ vựng của Anthropic, OpenAI và Gemini, gõ và dán text, đăng nhập, sự kiện, log, job; resource, profile; đăng ký 13 client; plugin Claude Code | A11y tree, clipboard hai chiều, port forward, lease, duyệt, egress, audit |
+| Windows (engine riêng) | Bàn phím và tablet USB, NVMe, DVD, mạng virtio-net, cổng serial cho agent, TPM 2.0, Secure Boot 2011 và 2023, ACPI, SMBIOS, nút nguồn, snapshot đĩa, virtio GPU 2D đổi kích thước theo cửa sổ và `vm resize`, scale 200%, clipboard hai chiều với Mac (text, ảnh, file) | Snapshot RAM và suspend, share, âm thanh, USB passthrough, hiệu năng đĩa, 3D |
+| MCP | 30 tool: lifecycle, clone, chạy dùng-một-lần, exec nền và stream, file và thư mục, snapshot, screenshot có frame, chờ màn hình, OCR, input theo từ vựng của Anthropic, OpenAI và Gemini, gõ và dán text, đọc và ghi clipboard của guest, đăng nhập, sự kiện, log, job; resource, profile; đăng ký 13 client; plugin Claude Code | A11y tree, port forward, lease, duyệt, egress, audit |
 | App GUI | Form trạng thái daemon và danh sách VM | Gần như toàn bộ |
 | Phát hành | Không có | Notarize, Sparkle, license, website, tài liệu, ID đăng ký, pháp lý |
 
@@ -241,6 +241,11 @@ Windows guest:
   - Đi qua service agent và một helper trong phiên người dùng.
   - Bật/tắt theo máy, mặc định tắt cho VM của agent.
   - Hiện tình trạng kênh clipboard.
+  - Đã làm ([ADR-0045](adr/0045-clipboard.md)): mỗi máy có `clipboard` off/to-guest/to-mac/both; máy Windows tạo bằng CLI mặc định both, máy do MCP tạo hay clone, `vm_run`, spec file và guest khác mặc định off. Đổi khi máy đang chạy qua `osmates vm set` hoặc menu Clipboard trên toolbar (`MachineSettingChange`: worker áp dụng trước, `osmatesd` ghi sau). Mac sang guest chỉ khi Edit > Paste (⌘V) trong cửa sổ máy, guest sang Mac khi cửa sổ đang key; text, ảnh (PNG rồi CF_DIBV5) và file (luồng tar qua agent chạy như user, tối đa 1 GiB và 1000 mục). Session helper thường trú với cửa sổ message-only và pipe overlapped; `clipboard/watch`, `read`, `write`, `set`, `-32009`, và `-32008` nêu tên người dùng khi màn hình khóa. Nội dung từ Mac hay bị đánh dấu concealed không đọc cho agent; `vm_read_clipboard`, `vm_write_clipboard`, `osmates vm clipboard`; tình trạng kênh trong `vm info`, toolbar và Dock.
+  - File phía guest đi qua `osmates-agent archive` của chính agent, chạy như user: `tar.exe` của Windows chỉ nhận tên trong ANSI code page nên bỏ qua tên có emoji hay chữ Việt. Helper chờ clipboard yên 300 ms rồi mới đọc, vì đọc ngay làm 8/10 lần copy của .NET (`SetDataObject` có flush) thất bại.
+  - Helper mô tả clipboard nó vừa set từ chính dữ liệu đã set, không mở lại clipboard: phím dán tới guest trong vòng 1 ms sau khi set, và khi helper đọc lại cho watch (cửa sổ đang key) thì Notepad dán rỗng, 8/8 khi cửa sổ key với 690 KB qua `vm type --method paste`; sau khi sửa 10/10, và 5/5 lần ⌘V.
+  - Đã kiểm: 81 test Windows của agent chạy trên windev như LocalSystem; bằng tay trên windev (text, ảnh, file tên emoji và tiếng Việt hai chiều, giới hạn 1 GiB, ba hướng chia sẻ, concealed, khóa màn hình, đăng xuất, helper thoát sau 60 giây) và macdev (`vm set` bị từ chối, `pbcopy`, `vm type --method paste`, không có menu Clipboard).
+  - Còn lại: `IntegrationTests.Windows` từ ISO (`checksTheClipboard`), và ⌘V do người bấm trên một Mac có bật cảnh báo đọc pasteboard.
 - [ ] **WG-02** (P0, L) Đưa file vào và ra:
   - Kéo thả host vào guest và ngược lại qua agent.
   - Shared folder chuẩn như QEMU: thiết bị virtio-fs trong engine, driver `viofs` của virtio-win và WinFsp (ngoại lệ FLOSS áp dụng cho MIT).
@@ -248,6 +253,7 @@ Windows guest:
   - Kết quả spike S8: có, ký attestation như `netkvm`. `virtiofs.exe` cần WinFsp; driver ARM64 của WinFsp 2.1 cũng ký attestation ([báo cáo](spikes/2026-10-09-s8-virtio-win-arm64.md)).
   - Thiết kế chờ chủ dự án quyết: dùng driver ký attestation cho share, cách đưa WinFsp vào guest, share trên máy Virtualization.framework.
   - Không dùng WebDAV: giới hạn cỡ file và lỗi khóa.
+  - Đường dẫn trong share cho kéo thả và clipboard, theo ổ đĩa của share; share thêm và bớt qua `MachineSettingChange` và `osmates vm set` ([ADR-0045](adr/0045-clipboard.md)).
 - [x] **WG-03** (P0, M) Chạy trong phiên người dùng:
   - Exec chạy trong desktop của người đang đăng nhập (`WTSQueryUserToken`, `CreateProcessAsUser`), bên cạnh LocalSystem.
   - Chọn kiến trúc arm64/x64.
@@ -266,6 +272,7 @@ Windows guest:
 - [x] **WG-07** (P1, M) Agent tự cập nhật: worker chỉ dùng agent đúng build của app, bản khác thì đẩy bản của app qua chính agent rồi mới phục vụ (ADR-0040).
   - Kết quả: integration `AgentUpdate`, `MacOS` và `Windows` thay agent của protocol khác bằng bản của app; windev và macdev lên build mới rồi hạ về build cũ. Trên Windows, agent mới không trả lời trong 60 giây thì bản cũ được đặt lại và báo lý do. Từ sự kiện `updating` đến khi agent mới trả lời: khoảng 3 giây trên Linux, 9 đến 23 giây trên macOS, 1 đến 13 giây trên Windows.
 - [ ] **WG-08** (P1, L) A11y tree qua UIA từ helper trong phiên: phần tử có ref, khung theo tọa độ screenshot, giới hạn độ sâu và số node; `set_value`, `invoke`.
+  - UIA chạy trong session helper thường trú của [ADR-0045](adr/0045-clipboard.md).
 - [ ] **WG-09** (P1, S) Snapshot tự động trước khi đổi driver trong guest; ramfb làm đường lui khi viogpudo hỏng.
 - [ ] **WG-10** (P1, S) Kiểm D3D9, D3D11 và D3D12 trên WARP với viogpudo (dxdiag, WebView2 trong WPF, Edge) và ghi kết quả.
 - [ ] **WG-11** (P2, M) Import Windows từ máy ảo có sẵn: reader VMDK và `.hds`, giữ SMBIOS UUID để không mất activation.
@@ -283,6 +290,7 @@ Windows guest:
 - [ ] **UI-03** (P0, L) Cửa sổ VM:
   - Toolbar start/stop/pause/snapshot/Keys/clipboard; full screen ẩn menu bar và che notch.
   - Đổi cỡ thì đổi độ phân giải; bắt và nhả bàn phím, chuột; tiêu đề và icon Dock riêng mỗi VM.
+  - Cửa sổ Windows đã có toolbar với menu Clipboard và Edit > Paste ([ADR-0045](adr/0045-clipboard.md)); khi bắt bàn phím phải để ⌘V cho menu lúc setting mang sang guest, và Win+V của hồ sơ PC vào menu Keys.
 - [ ] **UI-04** (P0, M) Snapshot: danh sách có ảnh, tạo, revert, xóa, snapshot tự động, "Hoàn tác phiên agent".
 - [ ] **UI-05** (P0, M) Cài đặt theo máy: CPU, RAM, resize đĩa, màn hình, mạng, share, clipboard, USB, quyền agent.
 - [ ] **UI-06** (P1, L) Mục Agents:
@@ -363,6 +371,7 @@ Linux:
 - [ ] **LX-03** (P1, M) Desktop image cho computer use: Xfce/X11 có bật a11y bus; GNOME và KDE Wayland nằm trong test resize và clipboard.
   - `process/start` `desktop` thay câu trả lời `-32007` bằng chạy trong phiên người dùng ([ADR-0041](adr/0041-programs-on-the-users-desktop.md)).
 - [ ] **LX-04** (P1, M) Clipboard qua agent cho X11 và Wayland (`ext-data-control`), không cần SPICE.
+  - Agent trả lời `clipboard/watch`, `read`, `write`, `set` của [ADR-0045](adr/0045-clipboard.md) và cho phép setting khác off; phía host giữ nguyên.
 - [ ] **LX-05** (P1, S) A11y tree qua AT-SPI.
 - [ ] **LX-06** (P1, S) Rosetta tùy chọn theo VM, dò `availability` lúc start; không xây tính năng phụ thuộc x86_64 Linux.
 - [ ] **LX-07** (P1, S) Secure Boot cho Linux trên VZ (API của 27) với distro có shim ký.
@@ -377,6 +386,7 @@ macOS:
   - Không còn bước cài tay (ADR-0019).
 - [ ] **MG-02** (P1, M) Danh mục phiên bản: IPSW N, N-1, N-2 và beta; tải tiếp được, có kiểm; một cache dùng chung, đặt được vị trí.
 - [ ] **MG-03** (P1, M) Clipboard và kéo thả qua helper app trong phiên người dùng.
+  - `clipboard/watch`, `read`, và `set` có ảnh hay file thay câu trả lời `-32007` ([ADR-0045](adr/0045-clipboard.md)); cho phép setting khác off.
   - Gỡ quarantine khỏi gói.
   - `process/start` `desktop` (và `architecture` nếu muốn) thay câu trả lời `-32007` ([ADR-0041](adr/0041-programs-on-the-users-desktop.md)).
   - Mỗi VM một kênh.

@@ -85,6 +85,12 @@ extension VirtualMachineToolbox {
                 content: [.text("Copied \(transfer.bytes) bytes to \(transfer.destination). \(transfer.verification)")],
                 structuredContent: (try? JSONValue(encoding: transfer)) ?? [:],
                 isError: transfer.verification.status == .failed)
+        case .clipboard(let copy):
+            return MCPToolResult(
+                content: [
+                    .text("Copied \(copy.bytes) bytes through the clipboard to:\n" + copy.paths.joined(separator: "\n"))
+                ],
+                structuredContent: (try? JSONValue(encoding: copy)) ?? [:])
         case .process(let exit):
             return MCPToolResult(content: [.text("The program \(Self.ending(of: exit)).")])
         case .run(let run):

@@ -19,6 +19,20 @@ import Testing
         )
     }
 
+    @Test func keepsClipboardSharing() throws {
+        var machine = configuration()
+        machine.operatingSystem = .windows
+        machine.clipboard = .toGuest
+
+        let decoded = try MachineConfiguration.decode(try machine.encoded())
+
+        #expect(decoded.clipboard == .toGuest)
+        #expect(
+            decoded.spec(in: MachineBundle(library: URL(filePath: "/Machines"), id: machine.id)).clipboard == .toGuest)
+        machine.operatingSystem = .linux
+        #expect(throws: VirtualMachineSpecError.invalidClipboard(.notOnThisGuest(.linux))) { try machine.validate() }
+    }
+
     @Test func runsWindowsOnItsOwnFirmwareWithATPM() throws {
         var machine = configuration()
         machine.operatingSystem = .windows

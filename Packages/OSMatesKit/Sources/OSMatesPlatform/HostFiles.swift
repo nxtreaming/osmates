@@ -20,11 +20,13 @@ public struct HostFiles: HostFileSystem {
             return HostItem(kind: .file, size: UInt64(values.fileSize ?? 0), mode: mode)
         }
         var size: UInt64 = 0
+        var count = 1
         let contents = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey])
         while let item = contents?.nextObject() as? URL {
             size += UInt64((try? item.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            count += 1
         }
-        return HostItem(kind: .folder, size: size, mode: mode)
+        return HostItem(kind: .folder, size: size, mode: mode, count: count)
     }
 
     public func openFile(_ path: String) throws -> any HostByteSource {
@@ -39,17 +41,88 @@ public struct HostFiles: HostFileSystem {
     public func archive(_ folder: String, as name: String) throws -> any HostByteSource {
         let url = URL(filePath: folder)
         let original = url.lastPathComponent
-        var arguments = ["-c", "-f", "-", "--no-mac-metadata", "-C", url.deletingLastPathComponent().path]
+        var arguments = [
+            "-c", "-f", "-", "--no-mac-metadata", "--no-xattrs", "-C", url.deletingLastPathComponent().path,
+        ]
         if name != original {
             // bsdtar takes any character as the delimiter of its substitution; file names never hold U+0001.
             let pattern = NSRegularExpression.escapedPattern(for: original)
-            let replacement = name.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(
-                of: "&", with: "\\&")
-            arguments += ["-s", "\u{1}^\(pattern)\u{1}\(replacement)\u{1}"]
+            arguments += ["-s", "\u{1}^\(pattern)\u{1}\(Self.replacement(name))\u{1}"]
         }
         let process = TarProcess(arguments: arguments + [original], writesOutput: true)
         try process.start()
         return FileSource(handle: process.output, process: process)
+    }
+
+    // A substitution puts every entry under `folder`, and leaves the targets of symbolic links as they are.
+    public func archive(items: [String], under folder: String) throws -> any HostByteSource {
+        var arguments = [
+            "-c", "-f", "-", "--no-mac-metadata", "--no-xattrs", "-s", "\u{1}^\u{1}\(Self.replacement(folder))/\u{1}S",
+        ]
+        var parent: String?
+        for item in items {
+            let url = URL(filePath: item)
+            let folder = url.deletingLastPathComponent().path
+            if folder != parent {
+                arguments += ["-C", folder]
+                parent = folder
+            }
+            arguments.append(url.lastPathComponent)
+        }
+        let process = TarProcess(arguments: arguments, writesOutput: true)
+        try process.start()
+        return FileSource(handle: process.output, process: process)
+    }
+
+    // In bsdtar's replacement, ~ is the match and a backslash escapes; & is itself, unlike in sed.
+    static func replacement(_ text: String) -> String {
+        text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "~", with: "\\~")
+    }
+
+    public func checkPlainItems(_ names: [String], in folder: String) throws {
+        for name in names {
+            let item = URL(filePath: folder).appending(path: name).path
+            guard try Self.checkPlain(item) == .typeDirectory else { continue }
+            guard let inside = FileManager.default.enumerator(atPath: item) else {
+                throw HostFileError.unreadable(item, "its contents cannot be listed")
+            }
+            while let path = inside.nextObject() as? String {
+                _ = try Self.checkPlain(URL(filePath: item).appending(path: path).path)
+            }
+        }
+    }
+
+    // The item itself, not what a link names.
+    private static func checkPlain(_ path: String) throws -> FileAttributeType? {
+        let attributes: [FileAttributeKey: Any]
+        do {
+            attributes = try FileManager.default.attributesOfItem(atPath: path)
+        } catch {
+            throw HostFileError.unreadable(path, error.localizedDescription)
+        }
+        let type = attributes[.type] as? FileAttributeType
+        let links = (attributes[.referenceCount] as? NSNumber)?.intValue ?? 1
+        guard type == .typeDirectory || (type == .typeRegular && links == 1) else {
+            throw HostFileError.notPlain(path)
+        }
+        return type
+    }
+
+    public func contents(of folder: String) throws -> [String] {
+        guard FileManager.default.fileExists(atPath: folder) else { return [] }
+        do {
+            return try FileManager.default.contentsOfDirectory(atPath: folder)
+        } catch {
+            throw HostFileError.unreadable(folder, error.localizedDescription)
+        }
+    }
+
+    public func remove(_ path: String) throws {
+        do {
+            try FileManager.default.removeItem(atPath: path)
+        } catch {
+            throw HostFileError.unwritable(path, error.localizedDescription)
+        }
     }
 
     public func createFile(_ path: String) throws -> any HostByteSink {
@@ -82,12 +155,14 @@ public enum HostFileError: Error, CustomStringConvertible {
     case unreadable(String, String)
     case unwritable(String, String)
     case tarFailed(String)
+    case notPlain(String)
 
     public var description: String {
         switch self {
         case .unreadable(let path, let reason): "\(path) cannot be read: \(reason)"
         case .unwritable(let path, let reason): "\(path) cannot be written: \(reason)"
         case .tarFailed(let reason): "tar failed: \(reason)"
+        case .notPlain(let path): "\(path) is a link or a special file, not a plain file or folder"
         }
     }
 }
@@ -195,6 +270,8 @@ private final class TarProcess: Sendable {
     init(arguments: [String], writesOutput: Bool) {
         process.executableURL = HostFiles.tar
         process.arguments = arguments
+        // A name that is not ASCII goes as UTF-8, which the guest's tar reads, only in a UTF-8 locale.
+        process.environment = ProcessInfo.processInfo.environment.merging(["LC_ALL": "en_US.UTF-8"]) { $1 }
         process.standardInput = writesOutput ? FileHandle.nullDevice : inputPipe
         process.standardOutput = writesOutput ? outputPipe : FileHandle.nullDevice
         process.standardError = errorPipe

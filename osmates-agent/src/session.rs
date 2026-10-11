@@ -211,6 +211,26 @@ fn on_screen(user: Option<String>, locked: Option<bool>, logon_ui: bool, elevati
     }
 }
 
+// Windows denies the clipboard to the user's desktop while the screen is locked, with the error it gives while
+// another program has the clipboard open.
+#[cfg(any(windows, test))]
+fn unlocked(user: Option<&str>, locked: Option<bool>) -> Result<(), RpcError> {
+    match (user, locked) {
+        (Some(user), Some(true)) => Err(RpcError::screen_locked(user)),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(windows)]
+pub fn require_unlocked() -> Result<(), RpcError> {
+    let Some(session) = console_session() else {
+        return Ok(());
+    };
+    let (user, locked, _) = session_user(session)
+        .map_err(|error| RpcError::system("cannot read the console session", &error))?;
+    unlocked(user.as_deref(), locked)
+}
+
 // None while no session is attached to the console, as when one user switches to another.
 #[cfg(windows)]
 pub fn console_session() -> Option<u32> {
@@ -542,6 +562,15 @@ mod tests {
             (locked.locked, locked.dialogs),
             (Some(true), vec!["elevation"])
         );
+    }
+
+    #[test]
+    fn a_locked_screen_names_its_user() {
+        assert!(unlocked(Some("dat"), Some(false)).is_ok());
+        assert!(unlocked(Some("dat"), None).is_ok());
+        assert!(unlocked(None, Some(true)).is_ok());
+        let locked = unlocked(Some("dat"), Some(true)).unwrap_err();
+        assert_eq!(locked, RpcError::screen_locked("dat"));
     }
 
     #[test]
