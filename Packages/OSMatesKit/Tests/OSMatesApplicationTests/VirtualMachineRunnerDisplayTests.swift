@@ -201,11 +201,11 @@ import Testing
         _ = try await runner.resizeDisplay(DisplaySpec(width: 1280, height: 800))
 
         await #expect(throws: ServiceError.self) { try await runner.perform([corner]) }
-        try await eventually { try machine.performed == [corner, .move(to: DisplayPoint(x: 1279, y: 799))] }
+        #expect(try machine.performed == [corner, .move(to: DisplayPoint(x: 1279, y: 799))])
         await stop(run)
     }
 
-    // Windows moves its pointer when its mode changes; the pointer goes back where it was once Windows has the mode.
+    // Windows moves its pointer when its mode changes; it is back where it was when the change answers.
     @Test func placesThePointerAgainAfterAResize() async throws {
         let (runner, coordinator, run) = try await running()
         try await settled(coordinator)
@@ -214,19 +214,59 @@ import Testing
 
         _ = try await runner.resizeDisplay(DisplaySpec(width: 1280, height: 800))
 
-        try await eventually { try machine.performed.last == .move(to: DisplayPoint(x: 1279, y: 799)) }
+        #expect(try machine.performed.last == .move(to: DisplayPoint(x: 1279, y: 799)))
+        #expect(try await runner.displayState().pointer == DisplayPoint(x: 1279, y: 799))
+        let click = InputAction.click(at: DisplayPoint(x: 10, y: 10), button: .left, count: 1, modifiers: [])
+        try await runner.perform([click])
+        #expect(try machine.performed.suffix(2) == [.move(to: DisplayPoint(x: 1279, y: 799)), click])
+        await stop(run)
+    }
+
+    // A move while a change the window asked for works.
+    @Test func placesThePointerWhereAnInputDuringAChangePutIt() async throws {
+        let (runner, coordinator, run) = try await running()
+        try await settled(coordinator)
+        let machine = try machine
+        machine.holdDisplayResizes()
+        machine.emit(.displayRequested(width: 1680, height: 1050))
+        try await eventually { machine.resizes.count == 1 }
+
+        try await runner.perform([.move(to: DisplayPoint(x: 1800, y: 1100))])
+        machine.releaseDisplayResizes()
+        let result = try await runner.resizeDisplay(DisplaySpec(width: 1280, height: 800))
+
+        #expect(result.outcome == .shown)
+        #expect(machine.performed.last == .move(to: DisplayPoint(x: 1279, y: 799)))
         #expect(try await runner.displayState().pointer == DisplayPoint(x: 1279, y: 799))
         await stop(run)
     }
 
-    // A paste holds the input turn while its files go to the guest: changes do not wait for it, and the pointer takes
-    // the latest place after it.
-    @Test func resizesWhileAPasteHoldsTheInputTurn() async throws {
+    // The first input to place the pointer has not finished when a change shows.
+    @Test func placesThePointerWhereAnInputStillRunningPutIt() async throws {
         let (runner, coordinator, run) = try await running()
         try await settled(coordinator)
-        _ = try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000))
-        let before = InputAction.move(to: DisplayPoint(x: 1500, y: 900))
-        try await runner.perform([before])
+        let machine = try machine
+        machine.holdInput()
+        let move = InputAction.move(to: DisplayPoint(x: 1800, y: 1100))
+        let input = Task { try await runner.perform([move]) }
+        try await eventually { machine.performed.last == move }
+
+        let result = try await runner.resizeDisplay(DisplaySpec(width: 1280, height: 800))
+        machine.releaseInput()
+        try await input.value
+
+        #expect(result.outcome == .shown)
+        #expect(try await runner.displayState().pointer == DisplayPoint(x: 1279, y: 799))
+        let click = InputAction.click(at: DisplayPoint(x: 10, y: 10), button: .left, count: 1, modifiers: [])
+        try await runner.perform([click])
+        #expect(machine.performed.suffix(2) == [.move(to: DisplayPoint(x: 1279, y: 799)), click])
+        await stop(run)
+    }
+
+    // A paste that holds the input turn until `release` finishes.
+    func pasteHoldingTheInputTurn(of runner: VirtualMachineRunner) async
+        -> (paste: Task<Void, Never>, release: AsyncStream<Void>.Continuation)
+    {
         let (taken, take) = AsyncStream.makeStream(of: Void.self)
         let (released, release) = AsyncStream.makeStream(of: Void.self)
         let paste = Task {
@@ -236,15 +276,46 @@ import Testing
             }
         }
         for await _ in taken {}
+        return (paste, release)
+    }
+
+    // A paste holds the input turn while its files go to the guest; changes do not wait for it.
+    @Test func resizesWhileAPasteHoldsTheInputTurn() async throws {
+        let (runner, coordinator, run) = try await running()
+        try await settled(coordinator)
+        _ = try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000))
+        let before = InputAction.move(to: DisplayPoint(x: 1500, y: 900))
+        try await runner.perform([before])
+        let (paste, release) = await pasteHoldingTheInputTurn(of: runner)
 
         let smaller = try await runner.resizeDisplay(DisplaySpec(width: 1280, height: 800))
         let wider = try await runner.resizeDisplay(DisplaySpec(width: 1440, height: 900))
 
         #expect(smaller.outcome == .shown && wider.outcome == .shown)
         #expect(try machine.performed.last == before)
+        #expect(try await runner.displayState().pointer == DisplayPoint(x: 1439, y: 899))
         release.finish()
         await paste.value
         try await eventually { try machine.performed.last == .move(to: DisplayPoint(x: 1439, y: 899)) }
+        await stop(run)
+    }
+
+    @Test func placesThePointerBeforeAnInputThatWaitedForAPaste() async throws {
+        let (runner, coordinator, run) = try await running()
+        try await settled(coordinator)
+        _ = try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000))
+        try await runner.perform([.move(to: DisplayPoint(x: 1500, y: 900))])
+        let (paste, release) = await pasteHoldingTheInputTurn(of: runner)
+        _ = try await runner.resizeDisplay(DisplaySpec(width: 1280, height: 800))
+        let click = InputAction.click(at: DisplayPoint(x: 10, y: 10), button: .left, count: 1, modifiers: [])
+
+        let input = Task { try await runner.perform([click]) }
+        release.finish()
+        await paste.value
+        try await input.value
+
+        #expect(try machine.performed.suffix(2) == [.move(to: DisplayPoint(x: 1279, y: 799)), click])
+        #expect(try await runner.displayState().pointer == DisplayPoint(x: 10, y: 10))
         await stop(run)
     }
 

@@ -56,6 +56,10 @@ public actor VirtualMachineRunner {
 
     private var isPerformingInput = false
     private var inputWaiters: [CheckedContinuation<Void, Never>] = []
+    // Where input last put the pointer; the engine forgets it when Windows' mode changes (ADR-0044).
+    private var pointer: DisplayPoint?
+    // A mode Windows changed to, which the pointer has yet to go back into.
+    private var pointerReturnsInto: DisplaySpec?
     private var machine: (any RunningMachine)?
     private var resizing: DisplayResizing?
     // The size the machine last took as shown, from the display it starts with.
@@ -123,7 +127,7 @@ public actor VirtualMachineRunner {
                     timing: DisplayResizing.Timing(
                         guestStep: timing.displayGuestStep, shownWithin: timing.displayShownWithin),
                     agent: { [weak self] in await self?.readyAgent() },
-                    movePointer: { [weak self] point in try? await self?.perform([.move(to: point)]) }, log: log)
+                    placePointer: { [weak self] display in await self?.placePointer(on: display) }, log: log)
             }
             if let savedState = assignment.spec.savedState {
                 try await machine.restore(from: savedState)
@@ -727,8 +731,12 @@ extension VirtualMachineRunner: MachineControl {
         try await withRunningMachine { try await $0.screenshot() }
     }
 
+    // A pointer that goes back after a change is where the next input finds it, also while it moves there.
     public func displayState() async throws -> DisplayState {
-        try await withRunningMachine { try await $0.displayState() }
+        let place = pointerPlace
+        var shown = try await withRunningMachine { try await $0.displayState() }
+        shown.pointer = pointerPlace ?? shown.pointer ?? place
+        return shown
     }
 
     public func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait {
@@ -782,23 +790,64 @@ extension VirtualMachineRunner: MachineControl {
                 continue
             }
             if !pending.isEmpty {
-                let batch = pending
-                try await withRunningMachine { try await $0.perform(batch) }
+                try await send(pending)
                 pending = []
             }
             try await pasteText(text)
             try await pressPasteShortcut()
         }
         if !pending.isEmpty {
-            let batch = pending
-            try await withRunningMachine { try await $0.perform(batch) }
+            try await send(pending)
         }
     }
 
     // In the caller's input turn.
     func pressPasteShortcut() async throws {
         let modifier: KeyModifier = if case .macOS = assignment?.spec.boot { .command } else { .control }
-        try await withRunningMachine { try await $0.perform([.press(Keystroke(.v, modifiers: [modifier]))]) }
+        try await send([.press(Keystroke(.v, modifiers: [modifier]))])
+    }
+
+    // In the caller's input turn.
+    private func send(_ actions: [InputAction]) async throws {
+        await placePendingPointer()
+        try await withRunningMachine { try await $0.perform(actions) }
+        if let point = actions.last(where: { !$0.points.isEmpty })?.points.last {
+            pointer = point
+        }
+    }
+
+    // Before any later input, without waiting for a paste that holds the input turn (ADR-0044). An input still running
+    // sets `pointer` only when it ends.
+    func placePointer(on display: DisplaySpec) async {
+        let isQueued = pointerReturnsInto != nil
+        pointerReturnsInto = display
+        guard isPerformingInput else {
+            isPerformingInput = true
+            defer { passInputTurn() }
+            await placePendingPointer()
+            return
+        }
+        guard !isQueued else { return }
+        Task { await withInputTurn { await placePendingPointer() } }
+    }
+
+    private var pointerPlace: DisplayPoint? {
+        guard let pointer, let display = pointerReturnsInto else { return nil }
+        return DisplayPoint(x: min(pointer.x, display.width - 1), y: min(pointer.y, display.height - 1))
+    }
+
+    // In the input turn.
+    private func placePendingPointer() async {
+        while let display = pointerReturnsInto {
+            if let point = pointerPlace,
+                (try? await withRunningMachine({ try await $0.perform([.move(to: point)]) })) != nil
+            {
+                pointer = point
+            }
+            if pointerReturnsInto == display {
+                pointerReturnsInto = nil
+            }
+        }
     }
 
     public func apply(_ change: MachineSettingChange) async throws {

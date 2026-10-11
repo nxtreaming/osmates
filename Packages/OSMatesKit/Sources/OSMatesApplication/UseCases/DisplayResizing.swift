@@ -49,7 +49,7 @@ actor DisplayResizing {
     private let engine: VirtualMachineEngineKind
     private let system: GuestOperatingSystem?
     private let agent: @Sendable () async -> (any GuestAgent)?
-    private let movePointer: @Sendable (DisplayPoint) async -> Void
+    private let placePointer: @Sendable (DisplaySpec) async -> Void
     private let log: @Sendable (String) -> Void
     private let timing: Timing
 
@@ -58,10 +58,6 @@ actor DisplayResizing {
     private var lastOutcome: DisplayResizeResult.Outcome?
     // Why the device's driver has not read the target yet.
     private var devicePending: String?
-    // Where input last put the pointer before a change.
-    private var pointer: DisplayPoint?
-    // Where the pointer goes once it has the input turn, which a paste holds while its files go to the guest.
-    private var pointerPlace: DisplayPoint?
     private var guestWaits: DisplayResizePending?
     private var lastSignIn: ContinuousClock.Instant?
     private var queued: (work: Work, waiters: [CheckedContinuation<DisplayResizeResult, Never>])?
@@ -71,7 +67,8 @@ actor DisplayResizing {
         machine: any RunningMachine, display: DisplaySpec, engine: VirtualMachineEngineKind,
         system: GuestOperatingSystem?, timing: Timing = Timing(),
         agent: @escaping @Sendable () async -> (any GuestAgent)?,
-        movePointer: @escaping @Sendable (DisplayPoint) async -> Void, log: @escaping @Sendable (String) -> Void
+        placePointer: @escaping @Sendable (DisplaySpec) async -> Void,
+        log: @escaping @Sendable (String) -> Void
     ) {
         self.machine = machine
         target = display
@@ -79,7 +76,7 @@ actor DisplayResizing {
         self.system = system
         self.timing = timing
         self.agent = agent
-        self.movePointer = movePointer
+        self.placePointer = placePointer
         self.log = log
     }
 
@@ -193,7 +190,6 @@ actor DisplayResizing {
     private func deviceAndGuest(_ display: DisplaySpec) async -> DisplayResizeResult {
         let started = ContinuousClock.now
         let before = try? await machine.displayState()
-        pointer = before?.pointer ?? pointer
         let device: DisplayDeviceResult
         do {
             device = try await machine.resizeDisplay(to: display)
@@ -220,7 +216,6 @@ actor DisplayResizing {
     private func guestStepAgain() async -> DisplayResizeResult {
         let display = target
         let before = try? await machine.displayState()
-        pointer = before?.pointer ?? pointer
         if let reason = devicePending {
             return DisplayResizeResult(
                 display: display, outcome: .pending(reason: .noDriver(reason: reason)), guest: guestDisplay)
@@ -252,8 +247,9 @@ actor DisplayResizing {
         let shownStarted = ContinuousClock.now
         guard let shown = await shownInstead(of: display) else {
             steps.append("shown in \(Self.elapsed(since: shownStarted))")
+            // Windows moves its pointer when its mode changes, after the GPU shows the size.
             if before.map({ ($0.width, $0.height) != (display.width, display.height) }) ?? true {
-                placePointer(on: display)
+                await placePointer(display)
             }
             return finish(display, .shown, steps: steps)
         }
@@ -315,28 +311,6 @@ actor DisplayResizing {
         } catch {
             guestWaits = nil
             return .failed(String(describing: error))
-        }
-    }
-
-    // Windows moves its pointer when its mode changes, after the GPU shows the size, so the pointer goes where it was,
-    // kept inside the new size, once Windows has the mode; it and the pointer reported then agree. The change does not
-    // wait for the move, and the latest place wins.
-    private func placePointer(on display: DisplaySpec) {
-        guard let last = pointer else { return }
-        let point = DisplayPoint(x: min(last.x, display.width - 1), y: min(last.y, display.height - 1))
-        pointer = point
-        let isMoving = pointerPlace != nil
-        pointerPlace = point
-        guard !isMoving else { return }
-        Task { await movePointerToPlace() }
-    }
-
-    private func movePointerToPlace() async {
-        while let point = pointerPlace {
-            await movePointer(point)
-            if pointerPlace == point {
-                pointerPlace = nil
-            }
         }
     }
 
