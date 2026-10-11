@@ -13,6 +13,8 @@ protocol PresentedDisplay: AnyObject, Sendable {
     var size: (width: Int, height: Int)? { get }
     // Whether the guest drew on the scanout since its driver set it up.
     var isDrawn: Bool { get }
+    // The size when the guest drew on the scanout, read in one look: a new scanout can come between two.
+    var drawnSize: (width: Int, height: Int)? { get }
     // Counts the driver's presents and cursor moves.
     var frameCount: Int { get }
 }
@@ -161,7 +163,7 @@ final class MachineDisplay: Sendable {
         guard showsGPU else {
             return ramfbSize ?? gpu?.size.map { (width: $0.width, height: $0.height, isGPU: true) }
         }
-        if gpu?.isDrawn == true, let size = gpu?.size {
+        if let size = gpu?.drawnSize {
             return (size.width, size.height, true)
         }
         let kept = state.withLock { state in keepsLastFrame(&state) ? state.lastSize : nil }
