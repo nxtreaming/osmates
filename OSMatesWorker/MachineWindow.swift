@@ -20,31 +20,40 @@ final class MachineWindow: NSWindowController, NSWindowDelegate, NSToolbarDelega
 
     // With `sizing`, an engine machine's window opens as it says and its view sizes it (ADR-0044); without it, a
     // Virtualization.framework window keeps the display's proportions, as its view maps its bounds onto the whole
-    // display (ADR-0011).
-    init(showing view: NSView, for spec: VirtualMachineSpec, sizing: DisplayWindowSizing? = nil) {
+    // display (ADR-0011). With `clipboard`, the window has a toolbar with the Clipboard menu, the start of UI-03's.
+    init(
+        showing view: NSView, for spec: VirtualMachineSpec, sizing: DisplayWindowSizing? = nil,
+        clipboard: Clipboard? = nil
+    ) {
+        self.clipboard = clipboard
+        let window = NSWindow(contentRect: .zero, styleMask: Self.style, backing: .buffered, defer: false)
+        super.init(window: window)
+        window.title = spec.name
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        // Showing a toolbar changes the content size, so the window is sized after it.
+        if clipboard != nil {
+            let toolbar = NSToolbar(identifier: "com.osmates.OSMates.machine")
+            toolbar.delegate = self
+            toolbar.displayMode = .iconOnly
+            toolbar.allowsUserCustomization = false
+            window.toolbarStyle = .unifiedCompact
+            window.toolbar = toolbar
+        }
         let size: NSSize
         if let sizing {
-            let screen = NSScreen.main.map {
-                NSWindow.contentRect(forFrameRect: $0.visibleFrame, styleMask: Self.style)
-            }
+            let screen = NSScreen.main.map { window.contentRect(forFrameRect: $0.visibleFrame) }
             let opening = sizing.openingContentSize(
                 screen: screen.map { DisplayWindowSizing.Size(width: $0.width, height: $0.height) })
             size = NSSize(width: opening.width, height: opening.height)
         } else {
             size = Self.contentSize(for: spec.display)
-        }
-        let window = NSWindow(
-            contentRect: NSRect(origin: .zero, size: size), styleMask: Self.style, backing: .buffered, defer: false)
-        window.title = spec.name
-        if sizing == nil {
             window.contentAspectRatio = size
         }
+        window.setContentSize(size)
         window.contentView = view
-        window.isReleasedWhenClosed = false
         window.center()
         window.initialFirstResponder = view
-        super.init(window: window)
-        window.delegate = self
     }
 
     private static let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
@@ -62,17 +71,6 @@ final class MachineWindow: NSWindowController, NSWindowDelegate, NSToolbarDelega
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         sender.orderOut(nil)
         return false
-    }
-
-    // A toolbar with the Clipboard menu, the start of UI-03's.
-    func share(_ clipboard: Clipboard) {
-        self.clipboard = clipboard
-        let toolbar = NSToolbar(identifier: "com.osmates.OSMates.machine")
-        toolbar.delegate = self
-        toolbar.displayMode = .iconOnly
-        toolbar.allowsUserCustomization = false
-        window?.toolbarStyle = .unifiedCompact
-        window?.toolbar = toolbar
     }
 
     func show(_ status: ClipboardStatus) {
