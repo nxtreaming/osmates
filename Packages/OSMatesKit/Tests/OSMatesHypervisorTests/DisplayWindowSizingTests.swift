@@ -63,6 +63,18 @@ import Testing
         #expect(sizing.contentChanged(to: Size(width: 1300, height: 800), at: start) != nil, "a person's is not")
     }
 
+    // AppKit gives the window's view each frame it sets twice; a mode the window cannot fit leaves a smaller size.
+    @Test func asksNothingForAModeItShowsSmaller() {
+        var sizing = windows(1600, 1000, scale: 1)
+        let actions = sizing.shows(
+            width: 3840, height: 2400, isGPU: true, content: Size(width: 1600, height: 1000),
+            screen: Size(width: 2560, height: 1280))
+        #expect(actions == [.resizeWindow(Size(width: 2048, height: 1280))])
+        #expect(sizing.contentChanged(to: Size(width: 2048, height: 1280), at: start) == nil)
+        #expect(sizing.contentChanged(to: Size(width: 2048, height: 1280), at: start) == nil)
+        #expect(sizing.settle(at: start + .seconds(1)) == [])
+    }
+
     @Test func incrementsFollowTheScale() {
         #expect(windows().resizeIncrements == Size(width: 4, height: 1))
         #expect(windows(1920, 1200, scale: 1).resizeIncrements == Size(width: 8, height: 1))
