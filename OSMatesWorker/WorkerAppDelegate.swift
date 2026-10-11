@@ -91,37 +91,34 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func present(_ view: NSView, for spec: VirtualMachineSpec, sizing: DisplayWindowSizing?) {
-        let window = MachineWindow(showing: view, for: spec, sizing: sizing)
-        if spec.guestSystem == .windows {
-            shareClipboard(of: window)
+        let window = MachineWindow(
+            showing: view, for: spec, sizing: sizing, clipboard: spec.guestSystem == .windows ? clipboard() : nil)
+        if let clipboardStatus {
+            window.show(clipboardStatus)
         }
         window.show()
         machineWindow = window
     }
 
-    private func shareClipboard(of window: MachineWindow) {
-        guard let runner else { return }
-        window.share(
-            MachineWindow.Clipboard(
-                pasteboard: pasteboard,
-                becameKey: { Task { await runner.windowBecameKey() } },
-                resignedKey: { Task { await runner.windowResignedKey() } },
-                paste: { read in Task { await runner.paste(await read.pasted()) } },
-                choose: { sharing in
-                    Task {
-                        do {
-                            try await runner.requestClipboardSharing(sharing)
-                        } catch {
-                            let alert = NSAlert()
-                            alert.messageText = "The clipboard setting did not change."
-                            alert.informativeText = String(describing: error)
-                            alert.runModal()
-                        }
+    private func clipboard() -> MachineWindow.Clipboard? {
+        guard let runner else { return nil }
+        return MachineWindow.Clipboard(
+            pasteboard: pasteboard,
+            becameKey: { Task { await runner.windowBecameKey() } },
+            resignedKey: { Task { await runner.windowResignedKey() } },
+            paste: { read in Task { await runner.paste(await read.pasted()) } },
+            choose: { sharing in
+                Task {
+                    do {
+                        try await runner.requestClipboardSharing(sharing)
+                    } catch {
+                        let alert = NSAlert()
+                        alert.messageText = "The clipboard setting did not change."
+                        alert.informativeText = String(describing: error)
+                        alert.runModal()
                     }
-                }))
-        if let clipboardStatus {
-            window.show(clipboardStatus)
-        }
+                }
+            })
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

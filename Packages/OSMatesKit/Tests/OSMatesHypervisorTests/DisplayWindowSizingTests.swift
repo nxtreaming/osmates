@@ -12,7 +12,17 @@ import Testing
     // The content a window may have on a 14-inch MacBook Pro's screen.
     let screen = Size(width: 1512, height: 920)
 
+    let largeScreen = Size(width: 2560, height: 1400)
+
+    // A window that has opened at the display's size.
     func windows(_ width: Int = 2880, _ height: Int = 1800, scale: Int = 2) -> DisplayWindowSizing {
+        var sizing = unopened(width, height, scale: scale)
+        let content = Size(width: Double(width) / Double(scale), height: Double(height) / Double(scale))
+        _ = sizing.opened(content: content, screen: nil)
+        return sizing
+    }
+
+    func unopened(_ width: Int = 2880, _ height: Int = 1800, scale: Int = 2) -> DisplayWindowSizing {
         DisplayWindowSizing(display: DisplaySpec(width: width, height: height, scale: scale), system: .windows)
     }
 
@@ -70,21 +80,40 @@ import Testing
     }
 
     @Test func asksForTheFittedSizeOnOpening() {
-        var sizing = windows()
+        var sizing = unopened()
         let opening = sizing.openingContentSize(screen: screen)
         #expect(opening == Size(width: 1178, height: 736), "80% of the screen")
         // The window takes whole steps of the rule, so nothing is letterboxed.
         #expect(
-            sizing.opened(content: opening) == [
+            sizing.opened(content: opening, screen: screen) == [
                 .request(width: 2352, height: 1472), .resizeWindow(Size(width: 1176, height: 736)),
             ])
+        #expect(sizing.opened(content: Size(width: 1176, height: 736), screen: screen) == [], "it opens once")
     }
 
     @Test func asksNothingOnOpeningWhenTheSizeFits() {
-        var sizing = windows()
-        let opening = sizing.openingContentSize(screen: Size(width: 2560, height: 1400))
+        var sizing = unopened()
+        let opening = sizing.openingContentSize(screen: largeScreen)
         #expect(opening == Size(width: 1440, height: 900))
-        #expect(sizing.opened(content: opening) == [])
+        #expect(sizing.opened(content: opening, screen: largeScreen) == [])
+    }
+
+    // A .unifiedCompact toolbar given to a window of 1280 x 800 points leaves it 1280 x 832 on macOS 27.
+    @Test func takesTheDisplaysSizeOnOpeningWhateverTheToolbarLeft() {
+        var sizing = unopened(2560, 1600)
+        #expect(
+            sizing.opened(content: Size(width: 1280, height: 832), screen: largeScreen) == [
+                .resizeWindow(Size(width: 1280, height: 800))
+            ])
+        #expect(sizing.contentChanged(to: Size(width: 1280, height: 800), at: start) == nil, "its own change")
+    }
+
+    @Test func asksNothingBeforeTheWindowOpens() {
+        var sizing = unopened(2560, 1600)
+        #expect(sizing.contentChanged(to: Size(width: 1280, height: 832), at: start) == nil)
+        #expect(sizing.settle(at: start + .seconds(1)) == [])
+        sizing.liveResizeStarted()
+        #expect(sizing.liveResizeEnded(content: Size(width: 1280, height: 832)) == [])
     }
 
     @Test func followsAGuestSizeThatPassesTheRuleWithoutAsking() {
