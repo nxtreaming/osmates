@@ -10,11 +10,11 @@ use serde_json::{Value, json};
 use crate::process::PROCESSES;
 use crate::protocol::{self, Request, RpcError};
 use crate::update::{HangUp, Updates};
-use crate::{clipboard, clock, disks, files, info, session};
+use crate::{clipboard, clock, disks, display, files, info, session};
 
 pub const MAX_IN_FLIGHT: usize = 64;
 
-const METHODS: [&str; 17] = [
+const METHODS: [&str; 18] = [
     "process/start",
     "process/input",
     "process/output",
@@ -30,6 +30,7 @@ const METHODS: [&str; 17] = [
     "guest/info",
     "session/state",
     "clipboard/set",
+    "display/set",
     "update/write",
     "update/apply",
 ];
@@ -239,6 +240,7 @@ fn dispatch(method: &str, params: Value, data: &[u8]) -> Answer {
         "guest/info" => no_params(params).and_then(|()| answer(info::read())),
         "session/state" => no_params(params).and_then(|()| answer(session::read())),
         "clipboard/set" => done(clipboard::set(serde_json::from_value(params)?)),
+        "display/set" => answer(display::set(serde_json::from_value(params)?)),
         _ => Err(RpcError::new(
             RpcError::METHOD_NOT_FOUND,
             format!("there is no method \"{method}\""),
@@ -405,6 +407,7 @@ mod tests {
             ("guest/info", json!({})),
             ("session/state", json!({})),
             ("clipboard/set", json!({ "text": 1 })),
+            ("display/set", json!({ "width": "wide" })),
         ];
         assert_eq!(calls.len(), METHODS.len() - 2);
         for (method, mut params) in calls {
@@ -661,6 +664,22 @@ mod tests {
         assert_eq!(host.receive().0["id"], fast);
         assert_eq!(host.receive().0["id"], slow);
         host.call("process/release", json!({ "process": process }));
+    }
+
+    #[test]
+    fn display_set_is_not_available_off_windows() {
+        let mut host = Host::connect();
+        host.call("hello", json!({ "version": 2 }));
+        let response = host.call(
+            "display/set",
+            json!({ "width": 1600, "height": 1000, "scale": 1 }),
+        );
+        assert_eq!(response["error"]["code"], RpcError::UNAVAILABLE);
+        let response = host.call(
+            "display/set",
+            json!({ "width": 16000, "height": 1000, "scale": 1 }),
+        );
+        assert_eq!(response["error"]["code"], RpcError::INVALID_PARAMS);
     }
 
     #[test]

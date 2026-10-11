@@ -1,7 +1,6 @@
 mod clipboard;
 mod clock;
 mod disks;
-#[cfg(windows)]
 mod display;
 mod files;
 #[cfg(any(windows, test))]
@@ -63,13 +62,20 @@ fn main() -> ExitCode {
 }
 
 // `install` puts the agent in Program Files and starts it as a service, which runs it with `service`; `display`
-// makes the virtio GPU's display the only one; the service runs `session <pipe>` in the user's session to create
-// desktop programs and set the clipboard there. Without an argument it serves from the console.
+// makes the virtio GPU's display the only one, at the scale `--scale` gives, 1 or 2; the service runs `session <pipe>`
+// in the user's session to create desktop programs, set the clipboard and the display there. Without an argument it
+// serves from the console.
 #[cfg(windows)]
 fn main() -> ExitCode {
     let outcome = match std::env::args().nth(1).as_deref() {
         Some("install") => service::install(),
-        Some("display") => display::show_only_gpu(),
+        Some("display") => match display_scale(std::env::args().skip(2).collect()) {
+            Some(scale) => display::show_only_gpu(scale),
+            None => {
+                eprintln!("usage: osmates-agent display [--scale 1|2]");
+                return ExitCode::from(64);
+            }
+        },
         Some("service") => service::dispatch(),
         Some("session") => match std::env::args().nth(2) {
             // The agent reads why the helper stopped from its exit code.
@@ -85,7 +91,7 @@ fn main() -> ExitCode {
         None => serial::run(update::this_agent()),
         Some(other) => {
             eprintln!(
-                "usage: osmates-agent [install | service | display | session <pipe>], not {other}"
+                "usage: osmates-agent [install | service | display [--scale 1|2] | session <pipe>], not {other}"
             );
             return ExitCode::from(64);
         }
@@ -96,5 +102,31 @@ fn main() -> ExitCode {
             eprintln!("{error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(any(windows, test))]
+fn display_scale(arguments: Vec<String>) -> Option<u32> {
+    match arguments.as_slice() {
+        [] => Some(1),
+        [flag, scale] if flag == "--scale" => scale
+            .parse()
+            .ok()
+            .filter(|scale| display::SCALES.contains(scale)),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn display_takes_a_scale() {
+        let arguments = |text: &str| text.split_whitespace().map(str::to_string).collect();
+        assert_eq!(display_scale(arguments("")), Some(1));
+        assert_eq!(display_scale(arguments("--scale 2")), Some(2));
+        assert_eq!(display_scale(arguments("--scale 3")), None);
+        assert_eq!(display_scale(arguments("--size 2")), None);
     }
 }
