@@ -38,7 +38,7 @@
 | Kiến trúc | App, `osmatesd`, một worker mỗi VM, CLI, MCP stdio hai thế hệ; XPC có xác thực; daemon khởi động lại không mất VM; job trong daemon; agent protocol 2 | API ổn định có tài liệu |
 | Linux (VZ) | Debian 13, Ubuntu 26.04, Fedora 44 từ cloud image có kiểm chữ ký; cloud-init; agent vsock; snapshot đĩa và RAM | Image tùy ý, cài từ ISO, desktop image, Rosetta, share, clipboard, port forward, GPU, Secure Boot |
 | macOS (VZ) | Cài từ IPSW, provisioning lần boot đầu, agent qua `.pkg`, snapshot | Danh mục phiên bản, cài agent tự động, clipboard, kéo thả, resize đĩa, USB |
-| Windows (engine riêng) | Bàn phím và tablet USB, NVMe, DVD, mạng NCM, cổng serial cho agent, TPM 2.0, Secure Boot 2011 và 2023, ACPI, SMBIOS, nút nguồn, snapshot đĩa, virtio GPU 2D 1920x1200 | Snapshot RAM và suspend, đổi độ phân giải, clipboard, share, âm thanh, USB passthrough, hiệu năng đĩa và mạng, 3D |
+| Windows (engine riêng) | Bàn phím và tablet USB, NVMe, DVD, mạng virtio-net, cổng serial cho agent, TPM 2.0, Secure Boot 2011 và 2023, ACPI, SMBIOS, nút nguồn, snapshot đĩa, virtio GPU 2D 1920x1200 | Snapshot RAM và suspend, đổi độ phân giải, clipboard, share, âm thanh, USB passthrough, hiệu năng đĩa, 3D |
 | MCP | 27 tool: lifecycle, clone, chạy dùng-một-lần, exec nền và stream, file và thư mục, snapshot, screenshot có frame, chờ màn hình, OCR, input theo từ vựng của Anthropic, OpenAI và Gemini, gõ và dán text, đăng nhập, sự kiện, log, job; resource, profile; đăng ký 13 client; plugin Claude Code | A11y tree, clipboard hai chiều, port forward, lease, duyệt, egress, audit |
 | App GUI | Form trạng thái daemon và danh sách VM | Gần như toàn bộ |
 | Phát hành | Không có | Notarize, Sparkle, license, website, tài liệu, ID đăng ký, pháp lý |
@@ -191,12 +191,13 @@ Engine:
 - [ ] **WE-04** (P0, L) Hiệu năng đĩa:
   - I/O bất đồng bộ ngoài luồng vCPU, NVMe nhiều hàng đợi, gộp interrupt.
   - Xong khi: fio đọc tuần tự ít nhất 1.5 GB/s và 4K QD32 ít nhất 100k IOPS.
-- [ ] **WE-05** (P0, L) Hiệu năng mạng:
+- [x] **WE-05** (P0, L) Hiệu năng mạng:
   - Spike: kiểm `netkvm` ARM64 trong virtio-win có chữ ký Microsoft không.
   - Kết quả spike S8: có, Microsoft ký attestation (không phải WHQL), cùng lần nộp với `viogpudo` đang dùng. vmnet với checksum offload và TSO gộp TCP từ host thành frame tới 58 KiB ([báo cáo](spikes/2026-10-09-s8-virtio-win-arm64.md)).
-  - Có thì làm virtio-net trên transport virtio sẵn có (ADR-0030); không thì tối ưu NCM (gộp frame NTB).
-  - Thiết kế chờ chủ dự án quyết: dùng driver ký attestation cho mạng, bỏ hay giữ adapter NCM.
+  - Chủ dự án quyết: dùng `netkvm` ký attestation như `viogpudo`, bỏ adapter NCM, mỗi máy một card mạng.
+  - Đã làm ([ADR-0042](adr/0042-virtio-net.md)): thiết bị virtio-net trên transport virtio có indirect descriptor, event index, hàng đợi điều khiển `CTRL_GUEST_OFFLOADS`, làm việc ngoài luồng vCPU và không ghi vào bộ nhớ guest sau reset; một interface vmnet mỗi lần chạy, bật checksum offload và TSO; frame TCP vmnet gộp đi nguyên khối tới driver có TSO, còn lại cắt theo MTU; `netkvm` lên đĩa answer file và cài ở lần đăng nhập đầu như `viogpudo`.
   - Xong khi: iperf3 host tới guest ít nhất 3 Gbps.
+  - Kết quả: Windows 11 24H2 trên windev tải 4 GiB từ host ở 4 đến 23 Gbps tùy host bận build tới đâu (bản Debug), RSC của Windows nhận frame gộp, file ngẫu nhiên đi hai chiều khớp SHA-256; guest tới host 2.5 Gbps; khi Windows tắt RSC, thiết bị cắt từng frame và host tới guest còn 1.4 Gbps. Đo bằng `curl.exe` có sẵn trong Windows thay cho iperf3, `IntegrationTests.Windows` đòi ít nhất 3 Gbps.
 - [ ] **WE-06** (P1, S) TRIM:
   - NVMe Dataset Management deallocate chuyển thành `F_PUNCHHOLE`.
   - Hiện dung lượng đã cấp so với dung lượng logic.
@@ -417,7 +418,7 @@ Chung:
 - [ ] **RL-05** (P0, S) Tracker công khai và nhịp phát hành; phản hồi trong ngày ở tuần đầu.
 - [ ] **RL-06** (P0, M) Màn hình notice mã nguồn mở, SBOM SPDX mỗi bản; kèm license EDK2, libtpms, OpenSSL, virtio-win, Sparkle.
 - [ ] **RL-07** (P0, M) ID thiết bị của OSMates:
-  - USB: PID của pid.codes khi repo public, chuyển bàn phím, tablet, DVD, mạng, serial khỏi dải test.
+  - USB: PID của pid.codes khi repo public, chuyển bàn phím, tablet, DVD, serial khỏi dải test.
   - PCI: vendor ID riêng thay cho `1B36` của QEMU.
   - EDID: giữ `OSM` (ADR-0030).
   - SCSI vendor của ổ DVD: đăng ký T10 vendor ID.

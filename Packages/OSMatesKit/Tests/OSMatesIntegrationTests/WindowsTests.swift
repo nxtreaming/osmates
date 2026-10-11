@@ -274,6 +274,91 @@ extension IntegrationTests {
                 }, "the screen did not return after signing in")
         }
 
+        // WE-05, ADR-0042: NetKVM, which the answer file put in the driver store, is attestation-signed and loads, as
+        // viogpudo does; it drives the virtio-net device with the spec's MAC address; and the guest downloads from a
+        // server in the test process at 3 Gbit/s or more, in frames that Windows' segment coalescing takes whole.
+        // What it downloads and uploads arrives unchanged.
+        func checksTheNetwork(_ name: String, macAddress: MACAddress, in environment: IntegrationEnvironment) throws {
+            let drivers = try environment.guestOutput(name, "pnputil.exe", "/enum-drivers")
+                .replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n\n")
+            for driver in ["netkvm.inf", "viogpudo.inf"] {
+                let entry = drivers.first { block in
+                    block.split(separator: "\n").contains { $0.hasPrefix("Original Name:") && $0.hasSuffix(driver) }
+                }
+                #expect(
+                    entry?.contains(/Signer Name: +Microsoft Windows Hardware Compatibility Publisher/) == true,
+                    "\(driver): \(entry ?? "not in the driver store")")
+            }
+            // Code Integrity's refusals: unsigned (3033, 3077) and their signature details (3089).
+            let refusals = try environment.guestOutput(
+                name, "powershell.exe", "-NoProfile", "-Command",
+                "@(Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-CodeIntegrity/Operational';"
+                    + "Id=3033,3077,3089} -ErrorAction SilentlyContinue | "
+                    + "Where-Object { $_.Message -match 'netkvm|viogpudo' }).Count")
+            #expect(refusals == "0")
+            let adapter = try environment.guestOutput(
+                name, "powershell.exe", "-NoProfile", "-Command",
+                "$a = Get-NetAdapter -InterfaceDescription 'Red Hat VirtIO Ethernet Adapter*'; "
+                    + "\"$($a.Status) $($a.MacAddress) $($a.Name)\"")
+            let hyphenated = macAddress.description.uppercased().replacingOccurrences(of: ":", with: "-")
+            #expect(adapter.hasPrefix("Up \(hyphenated) "), "\(adapter)")
+            let adapterName = adapter.split(separator: " ", maxSplits: 2).last.map(String.init) ?? ""
+
+            let server = try ByteServer(size: 4 << 30)
+            defer { server.stop() }
+            let gateway = try environment.guestOutput(
+                name, "powershell.exe", "-NoProfile", "-Command",
+                "(Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Select-Object -First 1).NextHop")
+            let url = "http://\(gateway):\(server.port)/"
+            // A just-installed Windows is busy for a while, so the fastest of three downloads tells what the network
+            // carries.
+            var fastest = 0
+            for _ in 1...3 where fastest < 375_000_000 {
+                let result = try environment.guestOutput(
+                    name, "curl.exe", "-s", "-o", "NUL", "-w", "%{size_download} %{speed_download}", url)
+                let fields = result.split(separator: " ").compactMap { Int($0) }
+                #expect(fields.first == server.size, "\(result)")
+                fastest = max(fastest, fields.last ?? 0)
+            }
+            #expect(fastest >= 375_000_000, "3 Gbit/s from the host, got \(fastest * 8 / 1_000_000) Mbit/s")
+            print("Windows downloaded at \(fastest * 8 / 1_000_000) Mbit/s.")
+            let coalesced = try environment.guestOutput(
+                name, "powershell.exe", "-NoProfile", "-Command",
+                "(Get-NetAdapterStatistics -Name '\(adapterName)').RscStatistics.CoalescedPackets")
+            #expect((Int(coalesced) ?? 0) > 0, "\(coalesced)")
+
+            let count = 256 << 20
+            let download = "C:\\Users\\Public\\download.bin"
+            _ = try environment.guestOutput(name, "curl.exe", "-s", "-o", download, "\(url)\(count)")
+            #expect(try sha256(of: download, in: name, environment) == ByteServer.sha256(ofFirst: count))
+
+            let upload = "C:\\Users\\Public\\upload.bin"
+            let random = try environment.guestOutput(
+                name, "powershell.exe", "-NoProfile", "-Command",
+                "$b = [byte[]]::new(\(count)); [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); "
+                    + "[IO.File]::WriteAllBytes('\(upload)', $b)")
+            #expect(random.isEmpty, "\(random)")
+            let sent = try environment.guestOutput(name, "curl.exe", "-s", "-T", upload, "-w", "%{speed_upload}", url)
+            let uploaded = ByteServer.Upload(length: count, sha256: try sha256(of: upload, in: name, environment))
+            #expect(server.uploads.withLock { $0 } == [uploaded])
+            print("Windows uploaded at \((Int(sent) ?? 0) * 8 / 1_000_000) Mbit/s.")
+        }
+
+        func sha256(of file: String, in name: String, _ environment: IntegrationEnvironment) throws -> String {
+            try environment.guestOutput(
+                name, "powershell.exe", "-NoProfile", "-Command",
+                "(Get-FileHash -Algorithm SHA256 '\(file)').Hash.ToLower()")
+        }
+
+        // The firmware adds boot options for the network device, which stay behind Windows Boot Manager (ADR-0042).
+        func checksTheBootOrder(_ spec: VirtualMachineSpec, in environment: IntegrationEnvironment) {
+            let boots = environment.console(of: spec).split(separator: "\n").filter {
+                $0.contains("BdsDxe: ") || $0.contains(">>Start")
+            }
+            #expect(boots.first?.contains("BdsDxe: loading Boot") == true, "\(boots)")
+            #expect(boots.allSatisfy { $0.contains("\"Windows Boot Manager\"") }, "\(boots)")
+        }
+
         func hardware(of machine: String, in environment: IntegrationEnvironment) throws -> Hardware {
             let script = """
                 $p=Get-CimInstance Win32_ComputerSystemProduct;$b=Get-CimInstance Win32_BIOS;\
@@ -338,6 +423,7 @@ extension IntegrationTests {
             #expect(
                 try await environment.eventually(timeout: .seconds(600)) { try screen().contains("Recycle Bin") },
                 "the desktop did not appear")
+            checksTheBootOrder(spec, in: environment)
 
             let screenshot = environment.workDirectory.appending(path: "\(name).png")
             defer { try? FileManager.default.removeItem(at: screenshot) }
@@ -350,6 +436,7 @@ extension IntegrationTests {
             #expect(version.contains("Microsoft Windows"), "\(version)")
             let info = try environment.run(environment.cli, "vm", "info", name)
             #expect(info.contains(/Windows 11 Pro/) && info.contains(/192\.168\.\d+\.\d+/), "\(info)")
+            try checksTheNetwork(name, macAddress: try #require(machine.network?.macAddress), in: environment)
 
             // WE-01: Windows sees the machine's identifier as its UUID, and the serial number made from it.
             let installed = try hardware(of: name, in: environment)

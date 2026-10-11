@@ -95,7 +95,7 @@ final class VirtioGPU: VirtioPCIFunction, @unchecked Sendable {
         self.height = height
         self.presented = presented
         super.init(
-            memory: memory, deviceType: 16, classCode: 0x03_8000, features: Self.edidFeature, queueCount: 2,
+            memory: memory, deviceType: 16, classCode: 0x03_8000, features: Self.edidFeature, queueSizes: [256, 256],
             interruptLine: interruptLine, sendMessage: sendMessage)
     }
 

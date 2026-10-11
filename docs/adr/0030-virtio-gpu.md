@@ -1,8 +1,9 @@
 # ADR-0030: Windows draws on a virtio GPU, with the display driver of virtio-win
 
-- Status: accepted
+- Status: accepted. Points 1 and 2 are amended by [ADR-0042](0042-virtio-net.md): the transport has indirect
+  descriptors, the event index and a size for each queue, and the GPU has a fixed slot, ahead of the network device.
 - Date: 2026-10-08
-- Evidence: `VirtioGPUTests`, `MachineDisplayTests`, `WindowsDisplayDriverTests`, `FileMachineStoreTests`; Windows 11
+- Evidence: `VirtioGPUTests`, `MachineDisplayTests`, `WindowsDriverTests`, `FileMachineStoreTests`; Windows 11
   on the development machine binding the driver, drawing its desktop at 1920x1200 and keeping that display over
   restarts
 

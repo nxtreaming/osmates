@@ -153,7 +153,7 @@ import Testing
 
     @Test func negotiatesVersion1AndRefusesWhatItDidNotOffer() {
         setCommon(0x00, 0)
-        #expect(common(0x04) == 0b10, "EDID")
+        #expect(common(0x04) == 0b10 | 1 << 28 | 1 << 29, "EDID, indirect descriptors and the event index")
         setCommon(0x00, 1)
         #expect(common(0x04) == 1, "VIRTIO_F_VERSION_1")
         setCommon(0x00, 2)
@@ -165,7 +165,7 @@ import Testing
         #expect(common(0x20, width: 8) == Self.descriptors)
 
         // Without VIRTIO_F_VERSION_1, or with a feature the device lacks, FEATURES_OK does not stick.
-        for features in [0b10, VirtioPCIFunction.version1 | 1 << 28] as [UInt64] {
+        for features in [0b10, VirtioPCIFunction.version1 | 1 << 34] as [UInt64] {
             setCommon(0x14, 0, width: 1)
             #expect(common(0x14, width: 1) == 0 && common(0x1C, width: 2) == 0, "a reset disables the queues")
             setCommon(0x14, 3, width: 1)

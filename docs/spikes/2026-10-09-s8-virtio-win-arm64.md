@@ -24,7 +24,7 @@
   - VIRTIO 1.2 (Committee Specification 01) and `vmnet.h` of the macOS 27.0 SDK.
 - Repeatable check: the vmnet probe and the signature commands in [`probes/s8`](probes/s8). There is no automated
   test: nothing ran in a Windows guest during this spike.
-- Decision: none yet. The results are inputs to WE-05 and WG-02.
+- Decision: [ADR-0042](../adr/0042-virtio-net.md) for the network. The shares of WG-02 are decided with that item.
 
 ## Question
 

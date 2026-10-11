@@ -1,6 +1,7 @@
 # ADR-0020: The Hypervisor.framework engine gets QEMU's ramfb, PCIe, NVMe and xHCI with USB HID devices
 
-- Status: accepted. Point 1 is amended by [ADR-0039](0039-hypervisor-smbios.md).
+- Status: accepted. Point 1 is amended by [ADR-0039](0039-hypervisor-smbios.md), point 5 by
+  [ADR-0042](0042-virtio-net.md): the network is a virtio-net device on PCI, not on the xHCI controller.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.HypervisorEngine`, `XHCITests`, `NVMeTests`, `FirmwareConfigurationTests`; Debian 13's
   cloud kernel on its NVMe disk

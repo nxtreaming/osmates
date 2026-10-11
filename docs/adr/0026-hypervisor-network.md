@@ -1,6 +1,7 @@
 # ADR-0026: The Hypervisor.framework engine's network adapter is a USB NCM device on a vmnet interface
 
-- Status: accepted
+- Status: superseded by [ADR-0042](0042-virtio-net.md), but for point 5, the link, and point 7, Setup without a
+  network, which ADR-0042 restates.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.HypervisorEngine` (Ubuntu 26.04 takes an address and reaches its gateway),
   `USBNetworkAdapterTests`; Windows 11 with its own driver taking an address, reaching the Internet and
