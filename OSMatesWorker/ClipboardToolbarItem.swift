@@ -22,6 +22,8 @@ final class ClipboardToolbarItem: NSMenuToolbarItem {
 
     func show(_ status: ClipboardStatus) {
         let menu = NSMenu(title: "Clipboard")
+        // Autoenabling would ignore isEnabled and enable the status lines, which have no action.
+        menu.autoenablesItems = false
         for (sharing, title) in Self.choices {
             let item = NSMenuItem(title: title, action: #selector(chose(_:)), keyEquivalent: "")
             item.target = self
