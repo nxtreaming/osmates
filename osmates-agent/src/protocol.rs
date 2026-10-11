@@ -107,10 +107,11 @@ impl RpcError {
     pub const NO_SUCH_PROCESS: i64 = -32004;
     pub const DISCARDED: i64 = -32005;
     pub const INPUT_CLOSED: i64 = -32006;
-    #[cfg_attr(windows, expect(dead_code))]
     pub const UNAVAILABLE: i64 = -32007;
     #[cfg_attr(target_os = "linux", expect(dead_code))]
     pub const NOT_SIGNED_IN: i64 = -32008;
+    #[cfg_attr(not(windows), expect(dead_code))]
+    pub const CLIPBOARD_CHANGED: i64 = -32009;
 
     pub fn new(code: i64, message: impl Into<String>) -> Self {
         RpcError {
@@ -124,9 +125,17 @@ impl RpcError {
         RpcError::new(Self::INVALID_PARAMS, message)
     }
 
-    #[cfg_attr(windows, expect(dead_code))]
     pub fn unavailable(message: impl Into<String>) -> Self {
         RpcError::new(Self::UNAVAILABLE, message)
+    }
+
+    // The clipboard is no longer the one whose sequence a read names.
+    #[cfg_attr(not(windows), expect(dead_code))]
+    pub fn clipboard_changed(sequence: u64) -> Self {
+        RpcError::new(
+            Self::CLIPBOARD_CHANGED,
+            format!("the clipboard changed since sequence {sequence}"),
+        )
     }
 
     // Nobody is signed in at the screen, or `at_screen` is and not the account the request names.
@@ -139,6 +148,15 @@ impl RpcError {
                 message: format!("{user} is signed in at the screen"),
                 data: Some(json!({ "user": user })),
             },
+        }
+    }
+
+    #[cfg_attr(not(any(windows, test)), expect(dead_code))]
+    pub fn screen_locked(user: &str) -> Self {
+        RpcError {
+            code: Self::NOT_SIGNED_IN,
+            message: format!("{user}'s screen is locked"),
+            data: Some(json!({ "user": user, "locked": true })),
         }
     }
 
@@ -239,5 +257,13 @@ mod tests {
         assert_eq!(message["error"]["data"], json!({ "user": "dat" }));
         let error = RpcError::not_signed_in(None);
         assert_eq!((error.code, error.data), (RpcError::NOT_SIGNED_IN, None));
+        let error = RpcError::screen_locked("dat");
+        let message: Value = serde_json::from_slice(&response(&json!(9), &Err(error))).unwrap();
+        assert_eq!(message["error"]["code"], RpcError::NOT_SIGNED_IN);
+        assert_eq!(message["error"]["message"], "dat's screen is locked");
+        assert_eq!(
+            message["error"]["data"],
+            json!({ "user": "dat", "locked": true })
+        );
     }
 }

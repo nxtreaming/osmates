@@ -1,3 +1,5 @@
+#[cfg(any(windows, test))]
+mod archive;
 mod clipboard;
 mod clock;
 mod disks;
@@ -63,35 +65,39 @@ fn main() -> ExitCode {
 
 // `install` puts the agent in Program Files and starts it as a service, which runs it with `service`; `display`
 // makes the virtio GPU's display the only one, at the scale `--scale` gives, 1 or 2; the service runs `session <pipe>`
-// in the user's session to create desktop programs, set the clipboard and the display there. Without an argument it
-// serves from the console.
+// in the user's session for a desktop program and the display, and `session <pipe> resident` for the clipboard; the
+// host runs `archive` on the desktop for the clipboard's files. Without an argument it serves from the console.
 #[cfg(windows)]
 fn main() -> ExitCode {
-    let outcome = match std::env::args().nth(1).as_deref() {
-        Some("install") => service::install(),
-        Some("display") => match display_scale(std::env::args().skip(2).collect()) {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let outcome = match arguments.as_slice() {
+        ["install"] => service::install(),
+        ["display", rest @ ..] => match display_scale(rest) {
             Some(scale) => display::show_only_gpu(scale),
             None => {
                 eprintln!("usage: osmates-agent display [--scale 1|2]");
                 return ExitCode::from(64);
             }
         },
-        Some("service") => service::dispatch(),
-        Some("session") => match std::env::args().nth(2) {
+        ["archive", rest @ ..] => archive::run(rest),
+        ["service"] => service::dispatch(),
+        ["session", pipe, mode @ ..] if mode.is_empty() || mode == ["resident"] => {
+            let served = if mode.is_empty() {
+                helper::serve(pipe)
+            } else {
+                helper::serve_resident(pipe)
+            };
             // The agent reads why the helper stopped from its exit code.
-            Some(pipe) => match helper::serve(&pipe) {
+            match served {
                 Ok(()) => return ExitCode::SUCCESS,
                 Err(error) => std::process::exit(error.raw_os_error().unwrap_or(1)),
-            },
-            None => {
-                eprintln!("usage: osmates-agent session <pipe>");
-                return ExitCode::from(64);
             }
-        },
-        None => serial::run(update::this_agent()),
-        Some(other) => {
+        }
+        [] => serial::run(update::this_agent()),
+        _ => {
             eprintln!(
-                "usage: osmates-agent [install | service | display [--scale 1|2] | session <pipe>], not {other}"
+                "usage: osmates-agent [install | service | display [--scale 1|2] | session <pipe> [resident] | archive ...]"
             );
             return ExitCode::from(64);
         }
@@ -106,10 +112,10 @@ fn main() -> ExitCode {
 }
 
 #[cfg(any(windows, test))]
-fn display_scale(arguments: Vec<String>) -> Option<u32> {
-    match arguments.as_slice() {
+fn display_scale(arguments: &[&str]) -> Option<u32> {
+    match arguments {
         [] => Some(1),
-        [flag, scale] if flag == "--scale" => scale
+        ["--scale", scale] => scale
             .parse()
             .ok()
             .filter(|scale| display::SCALES.contains(scale)),
@@ -123,10 +129,10 @@ mod tests {
 
     #[test]
     fn display_takes_a_scale() {
-        let arguments = |text: &str| text.split_whitespace().map(str::to_string).collect();
-        assert_eq!(display_scale(arguments("")), Some(1));
-        assert_eq!(display_scale(arguments("--scale 2")), Some(2));
-        assert_eq!(display_scale(arguments("--scale 3")), None);
-        assert_eq!(display_scale(arguments("--size 2")), None);
+        let arguments = |text: &'static str| text.split_whitespace().collect::<Vec<_>>();
+        assert_eq!(display_scale(&arguments("")), Some(1));
+        assert_eq!(display_scale(&arguments("--scale 2")), Some(2));
+        assert_eq!(display_scale(&arguments("--scale 3")), None);
+        assert_eq!(display_scale(&arguments("--size 2")), None);
     }
 }
