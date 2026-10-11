@@ -527,6 +527,10 @@ final class VirtioGPU: VirtioPCIFunction, @unchecked Sendable {
 
     var isDrawn: Bool { deviceLock.withLock { drawnScanout } }
 
+    var drawnSize: (width: Int, height: Int)? {
+        deviceLock.withLock { drawnScanout ? scanout.map { ($0.rectangle.width, $0.rectangle.height) } : nil }
+    }
+
     // Whether any pixel of every eighth row and column of the rectangle has a colour; the padding or alpha byte does
     // not count.
     private static func showsColor(_ resource: Resource, in rectangle: Rectangle) -> Bool {

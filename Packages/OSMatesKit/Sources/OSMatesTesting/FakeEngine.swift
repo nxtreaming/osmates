@@ -72,11 +72,14 @@ public final class FakeMachine: RunningMachine {
         var connecting = 0
         var mostConnectingAtOnce = 0
         var frame: UInt64 = 1
-        var pointer: DisplayPoint?
+        // With the size shown then: the engine forgets the pointer when the display takes another size (ADR-0044).
+        var pointer: (point: DisplayPoint, width: Int, height: Int)?
         var resizes: [DisplaySpec] = []
         var deviceResults: [DisplayDeviceResult] = []
         var holdsResizes = false
         var heldResizes: [CheckedContinuation<Void, Never>] = []
+        var holdsInput = false
+        var heldInput: [CheckedContinuation<Void, Never>] = []
     }
 
     private let continuation: AsyncStream<MachineEvent>.Continuation
@@ -201,10 +204,15 @@ public final class FakeMachine: RunningMachine {
 
     // What the guest last had Windows show, or the spec's display.
     private func currentDisplay() throws -> DisplayState {
-        guard let display = spec.display else { throw FakeMachineError.noDisplay }
-        let shown = guest.shownDisplay ?? (display.width, display.height)
+        let shown = try shownSize()
         let (frame, pointer) = state.withLock { ($0.frame, $0.pointer) }
-        return DisplayState(frame: frame, width: shown.width, height: shown.height, pointer: pointer)
+        let placed = pointer.flatMap { $0.width == shown.width && $0.height == shown.height ? $0.point : nil }
+        return DisplayState(frame: frame, width: shown.width, height: shown.height, pointer: placed)
+    }
+
+    private func shownSize() throws -> (width: Int, height: Int) {
+        guard let display = spec.display else { throw FakeMachineError.noDisplay }
+        return guest.shownDisplay ?? (display.width, display.height)
     }
 
     // What the display device answers to the next resizes, one each; then it acknowledges.
@@ -261,15 +269,45 @@ public final class FakeMachine: RunningMachine {
         }
     }
 
+    // Input does its actions and then waits, as for a guest slow to take its reports, until released.
+    public func holdInput() {
+        state.withLock { $0.holdsInput = true }
+    }
+
+    public func releaseInput() {
+        let held = state.withLock { state in
+            state.holdsInput = false
+            defer { state.heldInput = [] }
+            return state.heldInput
+        }
+        for input in held {
+            input.resume()
+        }
+    }
+
     // Takes its time between actions, as a machine's devices do.
     public func perform(_ actions: [InputAction]) async throws {
         guard spec.display != nil else { throw FakeMachineError.noDisplay }
         for action in actions {
+            let shown = try shownSize()
             state.withLock { state in
                 state.performed.append(action)
-                state.pointer = action.points.last ?? state.pointer
+                if let point = action.points.last {
+                    state.pointer = (point, shown.width, shown.height)
+                }
             }
             await Task.yield()
+        }
+        await withCheckedContinuation { continuation in
+            let holds = state.withLock { state in
+                if state.holdsInput {
+                    state.heldInput.append(continuation)
+                }
+                return state.holdsInput
+            }
+            if !holds {
+                continuation.resume()
+            }
         }
         state.withLock { $0.frame += 1 }
     }

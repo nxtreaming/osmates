@@ -37,6 +37,7 @@ public struct DisplayWindowSizing: Sendable {
     private var requests: [(width: Int, height: Int)] = []
     private var isLiveResizing = false
     private var settling: (deadline: ContinuousClock.Instant, content: Size)?
+    // The size the window's own change gave it, until another: AppKit reports a frame it sets more than once.
     private var ownChange: Size?
 
     public init(display: DisplaySpec, system: GuestOperatingSystem?) {
@@ -97,8 +98,8 @@ public struct DisplayWindowSizing: Sendable {
     public mutating func contentChanged(to content: Size, at now: ContinuousClock.Instant) -> ContinuousClock.Instant? {
         guard isOpen, !isLiveResizing else { return nil }
         if let expected = ownChange {
-            ownChange = nil
             if Self.matches(expected, content) { return nil }
+            ownChange = nil
         }
         let deadline = now + Self.settleTime
         settling = (deadline, content)

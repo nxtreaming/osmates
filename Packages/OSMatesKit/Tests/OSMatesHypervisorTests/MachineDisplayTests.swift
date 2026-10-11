@@ -39,9 +39,30 @@ import Testing
                 .makeImage()
         }
 
-        var size: (width: Int, height: Int)? { enabled.withLock { $0 } ? shape.withLock { $0 } : nil }
+        // Runs after the display's next look at the scanout, as a command of the driver's landing then.
+        let afterNextLook = Mutex<(@Sendable () -> Void)?>(nil)
 
-        var isDrawn: Bool { enabled.withLock { $0 } && drawn.withLock { $0 } }
+        private func looked() {
+            afterNextLook.withLock { look in
+                defer { look = nil }
+                return look
+            }?()
+        }
+
+        var size: (width: Int, height: Int)? {
+            defer { looked() }
+            return enabled.withLock { $0 } ? shape.withLock { $0 } : nil
+        }
+
+        var isDrawn: Bool {
+            defer { looked() }
+            return enabled.withLock { $0 } && drawn.withLock { $0 }
+        }
+
+        var drawnSize: (width: Int, height: Int)? {
+            defer { looked() }
+            return enabled.withLock { $0 } && drawn.withLock { $0 } ? shape.withLock { $0 } : nil
+        }
 
         let frames = Mutex(0)
         var frameCount: Int { frames.withLock { $0 } }
@@ -128,6 +149,20 @@ import Testing
         #expect(display.size?.width == 1600)
         clock.advance(by: .seconds(1))
         #expect(display.size?.width == 1280 && display.image()?.width == 1280, "the GPU's, not the firmware's")
+    }
+
+    // The engine forgets the pointer when the guest draws on a new scanout, so a size it shows before is not one.
+    @Test func showsASizeOnlyOnceTheGuestDrewOnIt() {
+        setRamfbMode()
+        present()
+        let gpu = gpu
+        gpu.afterNextLook.withLock {
+            $0 = {
+                gpu.shape.withLock { $0 = (1600, 1000) }
+                gpu.drawn.withLock { $0 = false }
+            }
+        }
+        #expect(display.size?.width == 1920)
     }
 
     // The firmware's first scanout has no frame before it to keep.
