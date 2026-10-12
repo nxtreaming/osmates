@@ -67,7 +67,7 @@ public actor FakeMachineStore: MachineStore {
     public private(set) var received: [URL: Data] = [:]
 
     public nonisolated func stagingBundle(for id: VirtualMachineID) -> MachineBundle {
-        MachineBundle(url: URL(filePath: "/fake/Machines/.\(id).creating", directoryHint: .isDirectory))
+        MachineBundle(url: library.appending(path: ".\(id).creating", directoryHint: .isDirectory))
     }
 
     public func beginCreation(_ creation: MachineCreation) async throws {
