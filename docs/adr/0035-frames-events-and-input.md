@@ -1,6 +1,8 @@
 # ADR-0035: Frames are counted, the guest is watched, and input says whether it showed
 
-- Status: accepted. Point 5 is amended by [ADR-0045](0045-clipboard.md).
+- Status: accepted. Point 5 is amended by [ADR-0045](0045-clipboard.md). Point 7 is amended by
+  [ADR-0047](0047-library-window-and-machine-creator.md): events say when a machine is created or deleted and when a
+  creation starts or is interrupted.
 - Date: 2026-10-08
 - Evidence: `FrameChangeTests`, `MachineDisplayTests`, `USBInputTests`, `InputTests`,
   `VirtualMachineRunnerTests`, `VirtualMachineSupervisorTests`, `IntegrationTests.DisplayControl`,

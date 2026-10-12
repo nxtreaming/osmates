@@ -1,6 +1,7 @@
 # ADR-0017: macOS machines are installed from Apple's restore images and provisioned on first boot
 
-- Status: accepted
+- Status: accepted. Points 1 and 2 are amended by [ADR-0047](0047-library-window-and-machine-creator.md): an IPSW is
+  handed to `osmatesd` as a descriptor and installed from its copy in the staging bundle.
 - Date: 2026-10-07
 - Evidence: `IntegrationTests.MacOS` (opt-in), `MachineLibraryTests`, `VirtualMachineSupervisorTests`; spike S1 and
   S4 for display, input and snapshots of macOS guests

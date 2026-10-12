@@ -14,12 +14,26 @@ that `osmates-agent/rust-toolchain.toml` pins on first use.
 make build          # build and sign OSMates.app
 make check          # lint and unit tests; run before every push
 make integration    # end-to-end tests with real VMs
+make uitest         # the app's UI tests; needs Automation Mode
 make contract       # real MCP clients against a machine; they call models
 ```
 
 Two integration suites install a system, and run only when a variable names its image: `OSMATES_MACOS_IPSW` for
-macOS, and `OSMATES_WINDOWS_ISO` for Windows 11 for Arm, which takes about 30 minutes. Keep those images outside
-Downloads, Documents and the Desktop: macOS asks before a process reads there, and a worker waits on the question.
+macOS, and `OSMATES_WINDOWS_ISO` for Windows 11 for Arm, which takes about 30 minutes. The CLI opens the image and
+hands it to `osmatesd` as a descriptor, so neither `osmatesd` nor a worker reads Downloads, Documents or the Desktop
+([ADR-0047](docs/adr/0047-library-window-and-machine-creator.md)); macOS may ask once for the app that runs the
+tests. `IntegrationTests.Library` resets the app's and the workers' Downloads decisions with `tccutil` and checks the
+privacy log for a request from `osmatesd` or a worker; allow Terminal or Xcode to write into Downloads if macOS asks.
+
+`make uitest` builds and signs the app, registers its daemon, runs `UITests.xctestplan` and unregisters the daemon.
+UI tests drive the app, which needs Automation Mode: authenticate when Xcode asks at the first run, or run
+`sudo automationmodetool enable-automationmode-without-authentication` once to run them unattended. Keep the screen
+unlocked while they run. They use your
+library, with machines of their own that they delete, and close a worker's window through Accessibility, which the
+test runner needs. `OSMATES_WINDOWS_ISO` and `OSMATES_MACOS_IPSW`, naming files in `~/Downloads`, add
+`InstallUITests`, which install through the app once per item and check the privacy log as `IntegrationTests.Library`
+does. The plan ends a UI test after 20 minutes and an install after 2 hours. CI compiles the UI tests with
+`make build-tests` and does not run them.
 
 The agent's Windows tests need a Windows guest with a user signed in, and LocalSystem outside the agent's job: a
 process in that job cannot start one in the user's session. Build them with
@@ -63,7 +77,8 @@ launchctl kickstart -k gui/$(id -u)/com.osmates.OSMates.Daemon
 | Code that runs in a guest | `osmates-agent/` (Rust); its protocol changes with `OSMatesGuestAgent` and ADR-0032, except the bootstrap of ADR-0040 and `osmates-agent/tests/fixtures/bootstrap.json`, which stay as they are from the first release on |
 | An MCP tool | its definition in `OSMatesMCP/ToolDefinitions.swift`, which `ToolSchemaTests` checks, its profile in `ToolProfile`, and the skill in `plugins/osmates` if it changes how tools are used |
 | Wiring, argument parsing, process lifetime | the executable target |
-| UI | the `OSMates` app target; views read an `@Observable` model |
+| A UI model: its state, its rules and the requests it makes | `OSMatesPresentation`, an `@MainActor @Observable` model that returns typed values, tested with fakes in `Packages/OSMatesKit/Tests` |
+| Views, their text and the AppKit they need | the `OSMates` app target; text goes in `OSMates/Localizable.xcstrings` |
 
 Rules:
 
@@ -83,7 +98,8 @@ Rules:
 - **Concurrency.** Swift 6 language mode with complete checking. `@unchecked Sendable` needs a comment that says
   how the value is kept safe.
 - **Tests.**
-  - Use Swift Testing.
+  - Use Swift Testing, except in `OSMatesUITests`, which uses XCTest and XCUIAutomation as Apple advises for UI
+    tests.
   - Test new use cases and domain rules with fakes in `Packages/OSMatesKit/Tests`.
   - Add a new unit test target to `UnitTests.xctestplan` in Xcode.
   - Cover behaviour that needs a signed build or a VM in `OSMatesIntegrationTests`.
