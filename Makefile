@@ -13,6 +13,8 @@ AGENT         := osmates-agent
 AGENT_VARIANT := .build/agent-variant
 AGENT_TARGETS := aarch64-unknown-linux-musl aarch64-pc-windows-gnullvm aarch64-apple-darwin
 ARCH_PROBES   := .cache/arch-probes
+TEST_TOOLS    := .cache/test-tools
+FIO_MSI       := $(TEST_TOOLS)/fio-3.43-x64.msi
 # CI has no signing identity and passes CODE_SIGNING_ALLOWED=NO instead.
 XCODEBUILD_FLAGS ?= -allowProvisioningUpdates
 
@@ -70,11 +72,15 @@ $(ARCH_PROBES)/arch-probe-arm64x.exe: scripts/make-arch-probes.sh scripts/arch-p
 		scripts/arch-probe/admin.manifest scripts/arch-probe/admin.rc
 	scripts/make-arch-probes.sh $(ARCH_PROBES)
 
+## fio, which the Windows suite runs in its guest to measure the disk; GPLv2, for the tests only (ADR-0046).
+$(FIO_MSI): scripts/fetch-test-tools.sh
+	scripts/fetch-test-tools.sh $(TEST_TOOLS)
+
 ## Registers the LaunchAgent for the run and unregisters it afterwards.
-integration: build agent-variant $(TEST_GUEST)/Image $(ARCH_PROBES)/arch-probe-arm64x.exe
+integration: build agent-variant $(TEST_GUEST)/Image $(ARCH_PROBES)/arch-probe-arm64x.exe $(FIO_MSI)
 	OSMATES_APP="$(abspath $(APP))" OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
 		OSMATES_AGENT_VARIANT="$(abspath $(AGENT_VARIANT))" \
-		OSMATES_ARCH_PROBES="$(abspath $(ARCH_PROBES))" \
+		OSMATES_ARCH_PROBES="$(abspath $(ARCH_PROBES))" OSMATES_FIO_MSI="$(abspath $(FIO_MSI))" \
 		swift test --package-path $(PACKAGE) --filter OSMatesIntegrationTests
 
 ## The app's UI tests, against the build and the daemon registered from it (ADR-0047). They need Automation Mode;

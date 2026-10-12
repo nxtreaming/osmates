@@ -349,6 +349,42 @@ extension IntegrationTests {
             print("Windows uploaded at \((Int(sent) ?? 0) * 8 / 1_000_000) Mbit/s.")
         }
 
+        // A just-installed Windows is busy for a while, so the best of three fio runs counts (WE-04, ADR-0046).
+        func measuresTheDisk(_ name: String, in environment: IntegrationEnvironment) throws {
+            let installer = try #require(IntegrationEnvironment.fioInstaller, "make integration sets OSMATES_FIO_MSI")
+            try environment.run(environment.cli, "vm", "copy", installer.path, "\(name):C:\\Users\\Public\\")
+            try environment.run(
+                environment.cli, "vm", "exec", name, "--", "msiexec.exe", "/i",
+                "C:\\Users\\Public\\\(installer.lastPathComponent)", "/qn")
+            // By its path: the agent's PATH predates the one the installer changed.
+            let fio = "C:\\Program Files\\fio\\fio.exe"
+            let common = [
+                "--filename=C\\:\\osmates-fio.dat", "--size=4g", "--direct=1", "--ioengine=windowsaio", "--thread",
+                "--time_based", "--runtime=10", "--ramp_time=3", "--output-format=json",
+            ]
+            func runs(_ job: [String], _ value: (FioReport.Direction) -> Double) throws -> [Double] {
+                try (1...3).map { _ in
+                    let result = try environment.exec(name, [fio] + common + job)
+                    let report = try JSONDecoder().decode(FioReport.self, from: result.standardOutput)
+                    return value(
+                        try #require(report.jobs.first, "\(String(decoding: result.standardError, as: UTF8.self))").read
+                    )
+                }
+            }
+            let sequential = try runs(["--name=sequential", "--rw=read", "--bs=1m", "--iodepth=8", "--numjobs=1"]) {
+                $0.bandwidth
+            }
+            print("fio read 1 MiB in order at \(sequential.map { String(format: "%.2f", $0 / 1e9) }) GB/s.")
+            #expect((sequential.max() ?? 0) >= 1.5e9, "\(sequential)")
+            let random = try runs([
+                "--name=random", "--rw=randread", "--bs=4k", "--iodepth=8", "--numjobs=4", "--group_reporting",
+            ]) { $0.iops }
+            print("fio read 4 KiB at random at \(random.map { Int($0) }) IOPS.")
+            // A regression guard: Debug builds get 67,000 to 86,000 on the development machine (ADR-0046).
+            #expect((random.max() ?? 0) >= 60_000, "\(random)")
+            try environment.run(environment.cli, "vm", "exec", name, "--", "cmd.exe", "/c", "del C:\\osmates-fio.dat")
+        }
+
         func sha256(of file: String, in name: String, _ environment: IntegrationEnvironment) throws -> String {
             try environment.guestOutput(
                 name, "powershell.exe", "-NoProfile", "-Command",
@@ -677,6 +713,7 @@ extension IntegrationTests {
                 fastest = min(fastest, ContinuousClock.now - started)
             }
             #expect(fastest < limit, "1 GiB in \(fastest)")
+            try measuresTheDisk(name, in: environment)
 
             // WG-03: the lock screen and signing out, last because signing out ends the session.
             try await checksLockAndSignOut(name, in: environment)
