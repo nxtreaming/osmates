@@ -2,16 +2,32 @@
 
 - Status: accepted. Amends [ADR-0020](0020-hypervisor-devices.md) point 4 and its third consequence, and
   [ADR-0029](0029-hypervisor-snapshots.md) points 1 and 2. Follows the rules of [ADR-0042](0042-virtio-net.md) for
-  guest memory. Fixes roadmap FX-09.
+  guest memory. Point 10 settles what a paused machine does with the shares and drops of
+  [ADR-0043](0043-shared-folders.md), the display of [ADR-0044](0044-display-follows-the-window.md), the clipboard of
+  [ADR-0045](0045-clipboard.md) and the library and creations of
+  [ADR-0047](0047-library-window-and-machine-creator.md). Fixes roadmap FX-09.
 - Date: 2026-10-11
 - Evidence: `NVMeTests`, `BlockStorageTests`, `MachineHoldsTests` and `PCISlotsTests`, also under Thread Sanitizer,
   `VirtualMachineRunnerTests` (`reportsAPauseWhileTheHostDiskIsFull`, `stopsAPausedMachineAtOnce`,
   `refusesSnapshotsAndInputWhilePaused`, `setsTheGuestClockAfterAPause`, `reportsThePauseAgainAfterARejoin`,
   `reportsAPauseWhileTheClockIsBeingSet`, `setsTheClockOnAHeartbeatAfterAFailure`,
-  `stopsAtOnceWhenTheMachinePausesWhileShuttingDown`), `VirtualMachineSupervisorTests` (`stopsAPausedMachine`,
-  `showsWhyAMachineIsPaused`, `showsTheScreenOfAPausedMachine`, `refusesGuestCommandsWhilePaused`,
-  `letsAProcessThatRunsWaitForTheGuest`), `GuestAgentClientTests` (`waitsThroughAHoldOfTheGuest`,
-  `runsTheDeadlineOnTheGuestsClock`), `VirtualMachineToolboxTests.listsWhyAMachineIsPaused`,
+  `stopsAtOnceWhenTheMachinePausesWhileShuttingDown`, `refusesThePersonsPasteWhilePaused`,
+  `stopsWatchingTheGuestsClipboardWhilePaused`, `refusesTheGuestsClipboardRequestsWhilePaused`,
+  `appliesSettingChangesWhilePaused`, `refusesDropsAndDragsWhilePaused`, `dropsTheWindowsInputWhilePaused`,
+  `refusesInputThatWaitedForItsTurnThroughAPause`, `finishesADropTheGuestTookBeforeThePause`),
+  `VirtualMachineRunnerDisplayTests` (`refusesAResizeWhilePaused`, `asksForTheWindowsSizeOnceResumed`,
+  `takesTheSizeShownDuringAPauseOnceResumed`, `setsTheDisplayAgainAfterAPauseCutItsGuestStep`,
+  `waitsForTheGuestWhenAPauseCutsTheDeviceStep`, `waitsForTheGuestWhenAPauseComesBeforeTheSizeShows`,
+  `leavesTheDeviceAloneForAChangeQueuedThroughAPause`, `resizesOnceResumedBeforeOsmatesdHears`),
+  `ClipboardSyncTests` (`copiesFilesPendingBeforeAPauseOnceItEnds`, `letsACopyUnderWayGoOnThroughAPause`),
+  `VirtualMachineSupervisorTests` (`stopsAPausedMachine`, `showsWhyAMachineIsPaused`,
+  `showsTheScreenOfAPausedMachine`, `refusesGuestCommandsWhilePaused`, `letsAProcessThatRunsWaitForTheGuest`,
+  `refusesClipboardRequestsWhilePaused`, `refusesAResizeWhilePaused`, `appliesSettingChangesWhilePaused`,
+  `thumbnailsPausedMachines`, `showsAPausedInstallationInItsCreation`,
+  `finishesAnInstallationPausedPastItsTimeLimit`), `JobQueueCreationTests.jobProgressShowsThePauseOfAnInstallation`,
+  `LibraryModelTests` (`thumbnailsPausedMachines`, `showsAPausedInstallation`, `thumbnailsAPausedInstallationOnce`),
+  `GuestAgentClientTests` (`waitsThroughAHoldOfTheGuest`, `runsTheDeadlineOnTheGuestsClock`,
+  `looksAtTheDeadlineRarelyDuringAHold`), `VirtualMachineToolboxTests.listsWhyAMachineIsPaused`,
   `IntegrationTests.HypervisorEngine` with `pausesWhileTheHostDiskIsFull`, and `joinsItsNetworkThroughVirtioNet` eight
   times against main's five for the PCI paths virtio-net shares (roadmap FX-17), `IntegrationTests.Windows` with its
   fio runs (`measuresTheDisk`); on the development machine, Windows 11 24H2 with the engine before and after: fio,
@@ -175,13 +191,52 @@ generation the work started in.
       runs on the guest's clock, so a request in flight waits through the pause. Requests about a process already
       started, its input, output, wait, signal and release, are taken while paused and wait for the guest.
     - The serial console drops what it cannot write.
+    - Nothing a person or a client waits on asks a paused guest: each such path is refused at its start, and again
+      once it gets the input turn it waited for, and what the worker asks of the agent on its own stops or waits, as
+      below. A call that was already asking the agent when the pause came waits for the guest, as a request in flight
+      does. The worker tells its clipboard and its display of a pause or a resume before osmatesd, so that a request
+      meanwhile finds them in step. What later items added is either refused with the reason, as input is, or taken
+      and waits for the guest, as a running process's requests do:
+      - The guest's clipboard through osmatesd (state, read, stage and set, `vm_read_clipboard` and
+        `vm_write_clipboard`) is refused ([ADR-0045](0045-clipboard.md)).
+      - Edit > Paste is refused as input is: the clipboard's channel says the machine is paused, which turns the
+        menu item off, and a paste that comes anyway is dropped ([ADR-0045](0045-clipboard.md)).
+      - The worker's watch of the guest's clipboard stops and starts again once the guest runs; files the guest
+        copied before the pause cross after it, and a copy under way waits ([ADR-0045](0045-clipboard.md)).
+      - A setting change, from `vm set` or the Clipboard menu, is taken: the worker changes its clipboard and its
+        file server's shares at once, and the guest sees the shares once it runs ([ADR-0043](0043-shared-folders.md),
+        [ADR-0045](0045-clipboard.md)).
+      - `vm resize` and `vm_resize` are refused ([ADR-0044](0044-display-follows-the-window.md)).
+      - A display change under way waits: a device step, a `display/set` or a wait for the size to show that the
+        pause cut, or one that would start, waits as for the agent, and runs again once the guest does
+        ([ADR-0044](0044-display-follows-the-window.md)).
+      - The window's size requests wait, and the last is asked for once the guest runs; a size the GPU showed
+        meanwhile is looked at then too ([ADR-0044](0044-display-follows-the-window.md)).
+      - The window's input is dropped without an error. A key or button let go still goes, so that nothing stays
+        pressed once the guest runs, and a button goes up where the pointer was before the pause, so that a drag in
+        the guest ends there ([ADR-0043](0043-shared-folders.md)).
+      - Files dropped on the window and the copy of a dragged file are refused, which the window says in its alert.
+        A drag off the window gets no files and no alert, since the guest takes no part in it. A drop already taken
+        finishes after the pause, with the pointer's move to its point ([ADR-0043](0043-shared-folders.md)).
+      - The library shows `Paused` with the reason in the machine's detail. Its thumbnail, or an installing
+        machine's, is taken once, since the screen stands still, and again before it stops
+        ([ADR-0047](0047-library-window-and-machine-creator.md)).
+      - Show Window and Shut Down, which stops it at once, stay offered; Start and Delete are not
+        ([ADR-0047](0047-library-window-and-machine-creator.md)).
+      - A creation whose install worker pauses says so with the reason in `vm list`, `vm_list`, the library and its
+        job's progress, which `vm create` and `vm_create` follow. It goes on by itself once there is room, and the
+        wait does not count against the installation's two hours
+        ([ADR-0047](0047-library-window-and-machine-creator.md)).
 11. **Measuring.** `IntegrationTests.Windows` installs fio 3.43 from a pinned SHA-256. It is the x64 build, since
     fio publishes none for Arm64, and Windows runs it emulated ([ADR-0041](0041-programs-on-the-users-desktop.md)).
-    It reads a 4 GiB file on C: with direct I/O and `windowsaio`, three runs of 10 seconds per job, and asserts the
-    best:
+    It reads a 4 GiB file on C: with direct I/O and `windowsaio`. It lays the file out and reads it once first, so
+    that the state of the host's page cache, which the disk image goes through, does not decide the result. Then it
+    makes three runs of 10 seconds per job, and asserts the best:
     - 1 MiB sequential reads at a depth of 8 reach at least 1.5 GB/s;
-    - 4 KiB random reads from four jobs at a depth of 8 each, 32 in all, reach at least 60,000 IOPS. This guards
-      against regressions. WE-04 asks for 100,000, which Windows does not reach on this engine (Consequences).
+    - 4 KiB random reads from four jobs at a depth of 8 each, 32 in all, reach at least 60,000 IOPS, WE-04's
+      criterion (Consequences).
+
+    Both thresholds are asserted on every Mac. They need a quiet host with memory to spare.
 
     `IntegrationTests.HypervisorEngine` puts a machine's files and a cloned data disk on an APFS volume of 2 GB in a
     disk image. Four CPUs overwrite the cloned blocks, which fills the volume at the flush, then a write into holes
@@ -202,9 +257,10 @@ WE-06.
   threads, which run at the default QoS until WE-17. With other projects' builds holding the host's load average at
   60 to 90, a Debug build read 1.0 GB/s in order and 21,000 to 31,000 IOPS at random, and one run of the Windows
   suite measured 14,000 to 30,000, so the suite's checks need a quiet host.
-- WE-04 asks for 100,000 IOPS, which Windows does not reach on this engine with Hypervisor.framework on the
-  development machine. Open for the owner: make the suite's 60,000 WE-04's criterion, hold interrupts back as below
-  although StorNVMe asks for none, or keep 100,000 and WE-04 open. During the random reads the four vCPU threads
+- WE-04 first asked for 100,000 IOPS, which Windows does not reach on this engine with Hypervisor.framework on the
+  development machine. The owner chose to make the criterion what the platform reaches: 4 KiB at random, 32
+  outstanding, at 60,000 IOPS or more in a Debug build on a quiet host, as `IntegrationTests.Windows` asserts.
+  Interrupts are not held back to reach more, since StorNVMe asks for none. During the random reads the four vCPU threads
   are busy 98 percent of the time, about 46 µs for each command in a Release build, and DiskSpd for Arm64, without
   fio's emulation, gets no more. By `hv_vcpu_get_exec_time` the guest runs for 44 to 48 percent of the vCPU threads'
   time, Hypervisor.framework's work inside `hv_vcpu_run`, its world switches and its GIC, PMU and IPI traps, takes 39
@@ -221,7 +277,9 @@ WE-06.
 - A flush, a write with FUA and every write with the cache off cost a drive cache flush, about 4 ms on the
   development machine's SSD, as with Virtualization.framework's default. StorNVMe sent neither for fio's
   write-through writes at a depth of 1, which stayed at 5,700 to 9,500 IOPS.
-- What the guest reads or writes stays in the host's cache while memory allows. fio's numbers include that.
+- What the guest reads or writes stays in the host's cache while memory allows. fio's numbers include that, and
+  depend on the host's memory pressure: from a cold cache a Debug build read 1.1 GB/s in order and 35,000 IOPS at
+  random, which is why the suite reads its file once before it measures.
 - After a snapshot, or in a clone, the first write to each block takes new space and can find the disk full, at the
   write or at the next flush.
 - A machine whose host volume fills waits instead of hanging, and goes on by itself. Its guest sees no time pass,
