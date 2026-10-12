@@ -11,6 +11,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     // The stored properties are set before vCPU 0 first powers on and read-only after it; `state` guards the rest.
     public let events: AsyncStream<MachineEvent>
     private let continuation: AsyncStream<MachineEvent>.Continuation
+    public let windowInputs: AsyncStream<InputAction>
+    private let windowInputContinuation: AsyncStream<InputAction>.Continuation
     private let spec: VirtualMachineSpec
     private let boot: FirmwareBoot
     private let console: Console
@@ -66,6 +68,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         serialPort = USBSerialPort(serial: identity.serial(of: "serial/0"))
         console = try Console(log: spec.serialConsoleLog)
         (events, continuation) = AsyncStream.makeStream(of: MachineEvent.self)
+        (windowInputs, windowInputContinuation) = AsyncStream.makeStream(of: InputAction.self)
         let size = Int(spec.memorySize)
         guard let pointer = mmap(nil, size, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0),
             pointer != MAP_FAILED
@@ -342,6 +345,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         state.withLock { $0.running = false }
         continuation.yield(.stopped)
         continuation.finish()
+        windowInputContinuation.finish()
     }
 
     // A press of the power button, which the OS answers by shutting down; the firmware ignores it.
@@ -448,9 +452,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         continuation.yield(.displayRequested(width: width, height: height))
     }
 
-    // The runner sends it as any caller's input (ADR-0043).
     func windowInput(_ action: InputAction) {
-        continuation.yield(.windowInput(action))
+        windowInputContinuation.yield(action)
     }
 
     // The GPU's scanout took a size of the engine's rule; Windows put its pointer somewhere of its own choosing.

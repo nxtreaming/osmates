@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import OSMatesApplication
 import OSMatesDomain
 import Testing
 import UniformTypeIdentifiers
@@ -7,9 +8,47 @@ import UniformTypeIdentifiers
 @testable import OSMatesHypervisor
 
 // The pixel of the display under a drop or the person's pointer on its window, where the frame shows letterboxed and
-// the view's y grows upwards, the wheel's notches from the Mac's scrolling, and the promise of a file dragged off it
-// (ADR-0043).
+// the view's y grows upwards, the wheel's notches from the Mac's scrolling, the promise of a file dragged off it, and
+// the engine handing the person's input to the runner (ADR-0043).
 @Suite struct FramebufferDropTests {
+    @MainActor final class Presented {
+        var view: FramebufferView?
+    }
+
+    @Test(.timeLimit(.minutes(1))) @MainActor func handsTheWindowsInputToTheRunnerInOrder() async throws {
+        let presented = Presented()
+        let engine = HypervisorEngine(
+            presentDisplay: { view, _, _ in presented.view = view as? FramebufferView },
+            bindNetwork: { _, _ in throw HypervisorError.unsupported("a network") },
+            connectGuestAgent: { _ in throw HypervisorError.unsupported("a guest agent") },
+            makeFileServer: {
+                HypervisorEngine.FileServer(
+                    maximumRequest: 1 << 16, maximumReply: 1 << 16, handle: { _, _ in 0 }, endSession: {},
+                    setShares: { shares, _ in shares.map { ShareStatus(share: $0) } })
+            },
+            dropFiles: { _, _ in }, dragOut: HypervisorEngine.DragOut(take: { _ in [] }, copy: { _, _ in }))
+        let boot = FirmwareBoot(code: URL(filePath: "/win/firmware.fd"), variables: URL(filePath: "/win/nvram.bin"))
+        let spec = VirtualMachineSpec(
+            name: "win", cpuCount: 1, memorySize: 64 << 20, boot: .firmware(boot), disks: [],
+            display: DisplaySpec(width: 1600, height: 1000), guestSystem: .windows)
+        let machine = try await engine.makeMachine(for: spec, sharedNetwork: nil)
+        let view = try #require(presented.view)
+        let actions: [InputAction] = [
+            .move(to: DisplayPoint(x: 5, y: 6)), .buttonDown(.left, at: DisplayPoint(x: 5, y: 6)),
+            .scroll(at: DisplayPoint(x: 5, y: 6), deltaX: 0, deltaY: -1, modifiers: []),
+        ]
+
+        for action in actions {
+            view.input(action)
+        }
+
+        var handed: [InputAction] = []
+        for await action in machine.windowInputs.prefix(actions.count) {
+            handed.append(action)
+        }
+        #expect(handed == actions)
+    }
+
     // A receiver of the promise in another app has AppKit ask for the queue to write the file from on a queue of File
     // Coordination's, where a check of the main actor would end the worker. The name is asked for the same way.
     @Test(.timeLimit(.minutes(1))) @MainActor func promisesAFileOffTheMainThread() async {

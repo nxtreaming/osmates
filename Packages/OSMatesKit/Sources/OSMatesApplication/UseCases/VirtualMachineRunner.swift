@@ -63,7 +63,7 @@ public actor VirtualMachineRunner {
     // A mode Windows changed to, which the pointer has yet to go back into.
     private var pointerReturnsInto: DisplaySpec?
     // The person's input on the machine's window that waits for the input turn, oldest first (ADR-0043).
-    private var windowInputs: [InputAction] = []
+    private(set) var windowInputs: [InputAction] = []
     private var isSendingWindowInput = false
     private var isApplyingChange = false
     private var changeWaiters: [CheckedContinuation<Void, Never>] = []
@@ -126,6 +126,9 @@ public actor VirtualMachineRunner {
         do {
             let machine = try await engine.makeMachine(for: assignment.spec, sharedNetwork: assignment.sharedNetwork)
             self.machine = machine
+            // Apart from the machine's events, which can wait seconds for the agent.
+            let windowInputReader = Task { await readWindowInputs(from: machine) }
+            defer { windowInputReader.cancel() }
             await startShares(assignment.spec.shares ?? [], outside: assignment.protectedFolders, on: machine)
             if let display = assignment.spec.display, assignment.spec.boot.engine == .hypervisor {
                 shownSize = (display.width, display.height)
@@ -158,8 +161,6 @@ public actor VirtualMachineRunner {
                     await resizing?.windowAsks(width: width, height: height)
                 case .displayChanged(let width, let height):
                     await displayShows(width: width, height: height)
-                case .windowInput(let action):
-                    windowInput(action)
                 }
             }
             monitor?.cancel()
@@ -818,7 +819,7 @@ extension VirtualMachineRunner: MachineControl {
     }
 
     // In the caller's input turn.
-    private func send(_ actions: [InputAction]) async throws {
+    func send(_ actions: [InputAction]) async throws {
         await placePendingPointer()
         try await withRunningMachine { try await $0.perform(actions) }
         if let point = actions.last(where: { !$0.points.isEmpty })?.points.last {
@@ -826,10 +827,29 @@ extension VirtualMachineRunner: MachineControl {
         }
     }
 
+    private func readWindowInputs(from machine: any RunningMachine) async {
+        for await action in machine.windowInputs {
+            windowInput(action)
+        }
+    }
+
     // As any caller's input, so that the pointer it moves is where a resize puts it back (ADR-0044); each turn takes
-    // what came while it waited. A point the display left behind as it changed size is dropped.
+    // what came while it waited, which a drop can make seconds of: moves in a row as the last of them, and scrolls in a
+    // row as one. A point the display left behind as it changed size is dropped.
     private func windowInput(_ action: InputAction) {
-        windowInputs.append(action)
+        switch (windowInputs.last, action) {
+        case (.move?, .move):
+            windowInputs[windowInputs.count - 1] = action
+        case (
+            .scroll(_, let waitingX, let waitingY, let waitingModifiers)?,
+            .scroll(let point, let x, let y, let modifiers)
+        )
+        where waitingModifiers == modifiers:
+            windowInputs[windowInputs.count - 1] = .scroll(
+                at: point, deltaX: waitingX + x, deltaY: waitingY + y, modifiers: modifiers)
+        default:
+            windowInputs.append(action)
+        }
         guard !isSendingWindowInput else { return }
         isSendingWindowInput = true
         Task { await sendWindowInputs() }
@@ -841,11 +861,21 @@ extension VirtualMachineRunner: MachineControl {
                 let actions = windowInputs
                 windowInputs = []
                 for action in actions {
+                    let action = await fitted(action)
                     try? await send([action])
                 }
             }
         }
         isSendingWindowInput = false
+    }
+
+    // The view has let the button go, so the guest's goes up too, at the display's edge if the display shrank while
+    // it waited.
+    private func fitted(_ action: InputAction) async -> InputAction {
+        guard case .buttonUp(let button, let point) = action,
+            let shown = try? await withRunningMachine({ try await $0.displayState() })
+        else { return action }
+        return .buttonUp(button, at: DisplayPoint(x: min(point.x, shown.width - 1), y: min(point.y, shown.height - 1)))
     }
 
     // Before any later input, without waiting for a paste that holds the input turn (ADR-0044). An input still running

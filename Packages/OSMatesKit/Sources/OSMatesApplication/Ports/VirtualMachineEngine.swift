@@ -12,6 +12,10 @@ public protocol VirtualMachineEngine: Sendable {
 public protocol RunningMachine: Sendable {
     // Finishes when the machine has stopped.
     var events: AsyncStream<MachineEvent> { get }
+    // The person's pointer on the machine's window, at pixels of what the display showed, in the order it moved, for
+    // the runner to send as any caller's input (ADR-0043). Finishes when the machine has stopped; an engine whose view
+    // takes the person's input itself has none.
+    var windowInputs: AsyncStream<InputAction> { get }
     var isRunning: Bool { get async }
     func start() async throws
     func restore(from savedState: URL) async throws
@@ -43,8 +47,6 @@ public enum MachineEvent: Sendable, Equatable {
     case displayRequested(width: Int, height: Int)
     // The display shows a size of the engine's rule; the guest or a request chose it.
     case displayChanged(width: Int, height: Int)
-    // The person's pointer on the machine's window, at pixels of what the display showed, in the order it moved.
-    case windowInput(InputAction)
 }
 
 // What the display device made of a new size.

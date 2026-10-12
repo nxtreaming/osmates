@@ -12,6 +12,8 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     static let linkDownInterval = Duration.seconds(2)
 
     nonisolated let events: AsyncStream<MachineEvent>
+    // VZVirtualMachineView hands the person's input to the guest itself.
+    nonisolated let windowInputs = AsyncStream<InputAction> { $0.finish() }
 
     private let virtualMachine: VZVirtualMachine
     private let eventContinuation: AsyncStream<MachineEvent>.Continuation

@@ -12,7 +12,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     private let display: MachineDisplay
     private var sizing: DisplayWindowSizing
     private let requestDisplay: @Sendable (_ width: Int, _ height: Int) -> Void
-    private let input: @Sendable (InputAction) -> Void
+    let input: @Sendable (InputAction) -> Void
     private let dropFiles: HypervisorEngine.DropHandler?
     nonisolated private let dragOut: HypervisorEngine.DragOut?
     private var timer: Timer?

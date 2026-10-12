@@ -65,6 +65,7 @@ public final class FakeMachine: RunningMachine {
     public let spec: VirtualMachineSpec
     public let sharedNetwork: NetworkLease?
     public let events: AsyncStream<MachineEvent>
+    public let windowInputs: AsyncStream<InputAction>
     public let guest = FakeGuestAgent()
 
     private struct State {
@@ -94,12 +95,14 @@ public final class FakeMachine: RunningMachine {
     }
 
     private let continuation: AsyncStream<MachineEvent>.Continuation
+    private let windowInputContinuation: AsyncStream<InputAction>.Continuation
     private let state = Mutex(State())
 
     init(spec: VirtualMachineSpec, sharedNetwork: NetworkLease?) {
         self.spec = spec
         self.sharedNetwork = sharedNetwork
         (events, continuation) = AsyncStream.makeStream(of: MachineEvent.self)
+        (windowInputs, windowInputContinuation) = AsyncStream.makeStream(of: InputAction.self)
     }
 
     public var stopRequests: Int {
@@ -122,10 +125,15 @@ public final class FakeMachine: RunningMachine {
         state.withLock { $0.running = false }
         continuation.yield(event)
         continuation.finish()
+        windowInputContinuation.finish()
     }
 
     public func emit(_ event: MachineEvent) {
         continuation.yield(event)
+    }
+
+    public func windowInput(_ action: InputAction) {
+        windowInputContinuation.yield(action)
     }
 
     public var isRunning: Bool {
