@@ -114,6 +114,10 @@ extension VirtualMachineRunnerTests {
         #expect(drop.paths.first == "Z:\\work\\a\\b.txt", "a share's file goes as its path on the share's drive")
         #expect(drop.paths.count == 2 && drop.paths[1].hasSuffix("\\b.png"), "the other is copied in first")
         #expect(machine.guest.clipboardSets.isEmpty, "the guest's clipboard stays as it was")
+        #expect(
+            machine.performed == [.move(to: DisplayPoint(x: 400, y: 300))],
+            "the tablet goes where the agent left Windows' pointer")
+        #expect(try await runner.displayState().pointer == DisplayPoint(x: 400, y: 300))
         machine.finish(with: .stopped)
         await run.value
     }

@@ -76,7 +76,16 @@ extension VirtualMachineRunner {
                 let clipboard = AgentGuestClipboard(agent: agent, system: system)
                 let copy = try await ClipboardFiles(clipboard: clipboard, host: host).copyIntoGuest(
                     files, shares: await sharePaths(with: agent), progress: progress)
-                return try await agent.dropFiles(copy.paths, at: point)
+                let dropped: Result<DropEffect, any Error>
+                do {
+                    dropped = .success(try await agent.dropFiles(copy.paths, at: point))
+                } catch {
+                    dropped = .failure(error)
+                }
+                // The agent puts Windows' pointer at the point, and may have when the drop failed: the tablet goes
+                // there too, so that a resize puts the pointer back from where it is (ADR-0044).
+                try? await send([.move(to: point)])
+                return try dropped.get()
             }
         }
     }
