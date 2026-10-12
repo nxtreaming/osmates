@@ -1,3 +1,5 @@
+import Foundation
+import OSMatesDomain
 import OSMatesTesting
 import Testing
 
@@ -75,5 +77,28 @@ struct PrivacyLogTests {
             + "identifier=com.osmates.OSMates.Daemon}; access to kTCCServiceSystemPolicyDownloadsFolder denied"
 
         #expect(PrivacyLog.requests(in: log) == [log])
+    }
+
+    @Test func namesOnlyRunningMachinesWithShares() {
+        func machine(_ name: String, _ state: VirtualMachineState, shares: [SharedFolder]?) -> ListedMachine {
+            let id = VirtualMachineID()
+            return ListedMachine(
+                status: VirtualMachineStatus(id: id, name: name, state: state),
+                configuration: shares.map {
+                    MachineConfiguration(
+                        id: id, name: name, operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30,
+                        diskSize: 64 << 30, network: nil, account: GuestAccount(user: "dat"), shares: $0)
+                })
+        }
+        let work = [SharedFolder(name: "work", folder: URL(filePath: "/Users/dat/Downloads/work"))]
+        let listing = LibraryListing(machines: [
+            machine("serving", .running, shares: work),
+            machine("starting", .starting, shares: work),
+            machine("stopped", .stopped, shares: work),
+            machine("unshared", .running, shares: []),
+            machine("from-a-file", .running, shares: nil),
+        ])
+
+        #expect(PrivacyLog.machinesServingShares(in: listing) == ["serving", "starting"])
     }
 }

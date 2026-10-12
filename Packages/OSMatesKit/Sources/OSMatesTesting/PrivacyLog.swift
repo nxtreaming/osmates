@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesDomain
 
 // Requests for protected folders and volumes in the privacy daemon's log, as `log show --style compact` prints its
 // subsystem com.apple.TCC. tccd puts a request's service on its AUTHREQ_CTX line and the process on the
@@ -38,6 +39,13 @@ public enum PrivacyLog {
     static func messageID(of line: String) -> String? {
         guard let start = line.range(of: "msgID=")?.upperBound else { return nil }
         return String(line[start...].prefix { $0 != "," && !$0.isWhitespace })
+    }
+
+    // Once the canary resets the workers' decisions, a running machine's worker asks again for a share in a
+    // protected folder or on another volume, which fails the canary (ADR-0043).
+    public static func machinesServingShares(in listing: LibraryListing) -> [String] {
+        listing.machines.filter { !$0.status.state.isFinal && $0.configuration?.shares.isEmpty == false }
+            .map(\.status.name)
     }
 
     // The arguments of `/usr/bin/log` that print the privacy daemon's log since `start`, with a few seconds more for

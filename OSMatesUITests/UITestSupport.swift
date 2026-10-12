@@ -187,6 +187,12 @@ enum UITestSupport {
     // OSMates' own Downloads decisions go, so that a request the tests cause shows; other apps' stay. osmatesd is a
     // tool LaunchServices does not know, and never holds a decision of its own.
     static func resetDownloadsDecisions() throws {
+        let serving = PrivacyLog.machinesServingShares(in: try listing())
+        guard serving.isEmpty else {
+            throw CommandFailure(
+                command: "tccutil reset",
+                reason: "waits for \(serving.joined(separator: ", ")) to stop: they serve shares")
+        }
         for identifier in ["com.osmates.OSMates", "com.osmates.OSMates.Worker"] {
             try run(URL(filePath: "/usr/bin/tccutil"), ["reset", "SystemPolicyDownloadsFolder", identifier])
         }

@@ -83,6 +83,8 @@ extension IntegrationTests {
         // seconds each copy has.
         @Test(.timeLimit(.minutes(15))) func handsInstallationFilesWithoutAPrivacyRequest() async throws {
             let environment = try #require(environment)
+            let serving = PrivacyLog.machinesServingShares(in: try listing(environment))
+            try #require(serving.isEmpty, "stop \(serving.joined(separator: ", ")) first: they serve shares")
             // osmatesd is a tool that LaunchServices does not know, and should never hold a decision of its own.
             for identifier in ["com.osmates.OSMates", "com.osmates.OSMates.Worker"] {
                 try environment.run(
