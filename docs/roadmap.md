@@ -195,6 +195,10 @@ Engine:
 - [ ] **WE-04** (P0, L) Hiệu năng đĩa:
   - I/O bất đồng bộ ngoài luồng vCPU, NVMe nhiều hàng đợi, gộp interrupt.
   - Xong khi: fio đọc tuần tự ít nhất 1.5 GB/s và 4K QD32 ít nhất 100k IOPS.
+  - Đã làm ([ADR-0046](adr/0046-hypervisor-disk-io.md)): doorbell chỉ xếp việc; lệnh I/O chạy trên 32 luồng mỗi đĩa, `preadv`/`pwritev` thẳng vào bộ nhớ guest; completion theo thứ tự xong, entry đến cùng lúc chung một interrupt, và queue I/O chờ driver ghi head doorbell rồi mới gửi interrupt kế; Flush, FUA và ghi khi tắt cache xong sau `F_FULLFSYNC`; kiểm PRP, queue, LBA của guest; snapshot chờ đĩa yên rồi sync; ổ host đầy thì máy `paused` (FX-09). `IntegrationTests.Windows` đo bằng fio 3.43.
+  - Đo trên windev (Windows 11 24H2, QD32 là 4 job × 8): bản Debug đọc tuần tự 4.1 đến 4.5 GB/s (trước 1.6), 4K ngẫu nhiên 67k đến 86k IOPS (trước 68.5k); bản Release 4.9 đến 7.8 GB/s và 77k đến 86k. Host bận build của dự án khác (load average 60 đến 90) thì bản Debug chỉ đọc tuần tự 1.0 GB/s và 21k đến 31k IOPS, một lần chạy suite Windows đo được 14k đến 30k, vì luồng vCPU chạy ở QoS mặc định (WE-17); ngưỡng của suite cần host rảnh.
+  - 100k vượt quá mức Windows đạt được trên engine với Hypervisor.framework ở Mac này: bốn vCPU bận 98% thời gian; theo `hv_vcpu_get_exec_time` guest chạy 44 đến 48% thời gian vCPU, Hypervisor.framework 39 đến 46% (world switch, trap GIC, PMU, IPI), exit của engine 5.5% (Release) và 14% (Debug, bản `make integration` đo). Exit là 1.67 lần mỗi I/O, đều là doorbell NVMe. StorNVMe không gửi Doorbell Buffer Config (7Ch): bảng lệnh của Microsoft ghi không hỗ trợ, và khi controller báo có (OACS bit 8), log admin command của windev qua một lần boot và một lần restart không có lệnh này, còn Ubuntu thì gửi cho từng đĩa; nên không bớt được exit doorbell của Windows. Giữ interrupt thêm khoảng 20 µs thì Release đạt 114k đến 116k, Debug 93k, nhưng StorNVMe đặt aggregation time 0 và engine không giữ interrupt guest không xin. DiskSpd arm64 chạy native cũng chỉ 51k đến 79k. Ngưỡng 60k của `IntegrationTests.Windows` chặn thụt lùi ([ADR-0046](adr/0046-hypervisor-disk-io.md)).
+  - Chờ chủ dự án quyết, chưa chốt: (a) nhận giới hạn nền tảng, tiêu chí 4K QD32 thành 60k như ngưỡng của suite; (b) giữ interrupt I/O theo thời gian dù StorNVMe đặt aggregation time 0 (Release 114k đến 116k, Debug 93k); (c) giữ 100k, WE-04 chưa xong.
 - [x] **WE-05** (P0, L) Hiệu năng mạng:
   - Spike: kiểm `netkvm` ARM64 trong virtio-win có chữ ký Microsoft không.
   - Kết quả spike S8: có, Microsoft ký attestation (không phải WHQL), cùng lần nộp với `viogpudo` đang dùng. vmnet với checksum offload và TSO gộp TCP từ host thành frame tới 58 KiB ([báo cáo](spikes/2026-10-09-s8-virtio-win-arm64.md)).
@@ -504,6 +508,7 @@ Chung:
   - Kết quả: package thành folder trong group `Packages` của project, `UnitTests.xctestplan` là plan của `OSMates`, scheme duy nhất. `GetTestList` thấy 445 test trong 11 target; `RunAllTests` pass 442 và bỏ qua 3, như `make test`. CI chạy `make build-tests` (ADR-0038).
 - [ ] **FX-09** (P0, S) Ổ host đầy thì guest trên engine treo im lặng: lúc cài Windows, `disk.img` ngừng ghi, frame đứng, CPU vẫn chạy.
   - Xong khi: hết chỗ thì máy tạm dừng với sự kiện nói rõ ổ host đầy, và chạy tiếp khi có chỗ.
+  - Kết quả: sửa trong WE-04 (ADR-0046), đánh dấu xong cùng WE-04. `IntegrationTests.HypervisorEngine.pausesWhileTheHostDiskIsFull`: Ubuntu ghi đè block clone dùng chung rồi ghi vào lỗ trên volume 2 GB, mỗi lần đầy máy chuyển `paused` với "the volume holding … is full", qua 40 giây không I/O nào timeout, có chỗ thì chạy tiếp, dữ liệu đọc lại đủ.
 - [ ] **FX-10** (P1, S) Windows Setup thỉnh thoảng treo ở "Start boot option" của UEFI ở lần khởi động thứ ba, khi ổ host còn trống.
 - [ ] **FX-11** (P1, S) `vm create` coi `vm stop` của người dùng là Setup đã xong: không phân biệt guest tự tắt với một lần dừng.
 - [ ] **FX-12** (P1, S) `vm text` không có hạn chờ Vision; một lần treo trong `RecognizeTextRequest.perform`.
@@ -511,6 +516,9 @@ Chung:
 - [ ] **FX-14** (P1, S) Đăng nhập Windows ngay khi màn hình đăng nhập hiện sau lần khởi động nguội chậm mất mật khẩu, 1 trong 6 lần (ADR-0037).
 - [ ] **FX-15** (P1, S) Mật khẩu tài khoản local do answer file tạo có thể hết hạn sau 42 ngày; kiểm `net user` và đặt không hết hạn nếu đúng.
 - [ ] **FX-16** (P2, S) Hai lần `make integration` chạy cùng lúc dọn máy của nhau; cần lock cho cả lần chạy.
+- [ ] **FX-17** (P2, S) `IntegrationTests.HypervisorEngine.joinsItsNetworkThroughVirtioNet` một lần nhận SHA-256 khác cho 512 MiB tải từ host (2026-10-12, build WE-04 có probe Doorbell Buffer Config, host load average 200); không rõ là thiếu byte hay sai byte.
+  - Không lặp lại: bản WE-04 pass 8/8, origin/main 5/5. Khi 48 tiến trình chiếm 12 nhân của host, mỗi bản hỏng 1 trong 3 lần vì chậm: WE-04 tải 5.8 MB/s và quá 300 giây nhưng hash và độ dài đúng, main thì boot treo (soft lockup).
+  - Đường NVMe không ghi bộ nhớ guest sau completion, reset hay Delete SQ (`NVMeTests`, có `dropsAReadWhoseSyncOutlastsAReset`). Test nay ghi độ dài và mã thoát của `curl` cạnh hash, và `ByteServer` làm lại `read`/`write` bị EINTR thay vì cắt kết nối.
 
 ## 5. Chân trời
 
