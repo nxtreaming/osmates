@@ -57,13 +57,13 @@ fn flush_all() -> io::Result<()> {
     failure.map_or(Ok(()), Err)
 }
 
-// FlushFileBuffers on a volume's handle writes every open file on it, which takes administrative rights.
+// FlushFileBuffers on a volume's handle writes every open file on it, which takes administrative rights. Only the
+// volumes on the guest's disks: the shares' drive holds the Mac's folders, and virtiofs.exe ends when it is flushed.
 #[cfg(windows)]
 fn flush_all() -> io::Result<()> {
-    use windows_sys::Win32::Foundation::{CloseHandle, GENERIC_WRITE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, FlushFileBuffers, GetDriveTypeW,
-        GetLogicalDrives, OPEN_EXISTING,
+        FlushFileBuffers, GetDriveTypeW, GetLogicalDrives,
     };
     use windows_sys::Win32::System::WindowsProgramming::DRIVE_FIXED;
 
@@ -78,30 +78,74 @@ fn flush_all() -> io::Result<()> {
         if unsafe { GetDriveTypeW(wide(&format!("{letter}:\\")).as_ptr()) } != DRIVE_FIXED {
             continue;
         }
-        // SAFETY: the volume path is NUL-terminated, and the handle is closed below.
-        let volume = unsafe {
-            CreateFileW(
-                wide(&format!("\\\\.\\{letter}:")).as_ptr(),
-                GENERIC_WRITE,
-                FILE_SHARE_READ | FILE_SHARE_WRITE,
-                std::ptr::null(),
-                OPEN_EXISTING,
-                0,
-                std::ptr::null_mut(),
-            )
+        let volume = match open_volume(letter) {
+            Ok(volume) => volume,
+            Err(error) => {
+                failure = Some(error);
+                continue;
+            }
         };
-        if volume == INVALID_HANDLE_VALUE {
-            failure = Some(io::Error::last_os_error());
-            continue;
-        }
         // SAFETY: `volume` is an open handle.
-        if unsafe { FlushFileBuffers(volume) } == 0 {
+        if is_on_a_disk(volume) && unsafe { FlushFileBuffers(volume) } == 0 {
             failure = Some(io::Error::last_os_error());
         }
         // SAFETY: the handle is open and owned here.
         unsafe { CloseHandle(volume) };
     }
     failure.map_or(Ok(()), Err)
+}
+
+// For writing, which a flush needs; the caller closes the handle.
+#[cfg(windows)]
+fn open_volume(letter: char) -> io::Result<windows_sys::Win32::Foundation::HANDLE> {
+    use windows_sys::Win32::Foundation::{GENERIC_WRITE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    };
+
+    // SAFETY: the volume path is NUL-terminated.
+    let volume = unsafe {
+        CreateFileW(
+            crate::service::wide(&format!("\\\\.\\{letter}:")).as_ptr(),
+            GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            std::ptr::null(),
+            OPEN_EXISTING,
+            0,
+            std::ptr::null_mut(),
+        )
+    };
+    if volume == INVALID_HANDLE_VALUE {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(volume)
+}
+
+// A volume of the guest's disks has extents on one, or more than the answer holds; WinFsp's has none.
+#[cfg(windows)]
+fn is_on_a_disk(volume: windows_sys::Win32::Foundation::HANDLE) -> bool {
+    use windows_sys::Win32::Foundation::ERROR_MORE_DATA;
+    use windows_sys::Win32::Storage::FileSystem::IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS;
+    use windows_sys::Win32::System::IO::DeviceIoControl;
+    use windows_sys::Win32::System::Ioctl::VOLUME_DISK_EXTENTS;
+
+    // SAFETY: VOLUME_DISK_EXTENTS is plain data, for which zeros are valid.
+    let mut extents: VOLUME_DISK_EXTENTS = unsafe { std::mem::zeroed() };
+    let mut returned = 0;
+    // SAFETY: the output is `extents`, of the size given, and the call is synchronous.
+    let answered = unsafe {
+        DeviceIoControl(
+            volume,
+            IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS,
+            std::ptr::null(),
+            0,
+            (&raw mut extents).cast(),
+            size_of::<VOLUME_DISK_EXTENTS>() as u32,
+            &mut returned,
+            std::ptr::null_mut(),
+        )
+    };
+    answered != 0 || io::Error::last_os_error().raw_os_error() == Some(ERROR_MORE_DATA as i32)
 }
 
 #[cfg(test)]
@@ -111,5 +155,24 @@ mod tests {
     #[test]
     fn writes_cached_data_out() {
         flush().unwrap();
+    }
+
+    // The system's volume is on a disk; the shares' drive, once virtiofs.exe mounted it, is not.
+    #[cfg(windows)]
+    #[test]
+    fn tells_the_guests_volumes_from_the_shares() {
+        use windows_sys::Win32::Foundation::CloseHandle;
+
+        let on_a_disk = |letter| {
+            let volume = open_volume(letter).unwrap();
+            let answer = is_on_a_disk(volume);
+            // SAFETY: the handle is open and owned here.
+            unsafe { CloseHandle(volume) };
+            answer
+        };
+        assert!(on_a_disk('C'));
+        if let Some(root) = crate::info::shares_root() {
+            assert!(!on_a_disk(root.chars().next().unwrap()), "{root}");
+        }
     }
 }

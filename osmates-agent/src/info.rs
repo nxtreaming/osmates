@@ -14,6 +14,9 @@ pub struct Info {
     pub operating_system: String,
     pub kernel: String,
     pub addresses: Vec<Address>,
+    // Where Windows mounted the host's shares (ADR-0043).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shares_root: Option<String>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -31,8 +34,61 @@ pub fn read() -> Result<Info, RpcError> {
             .map_err(|error| RpcError::system("cannot read the kernel version", &error))?,
         addresses: addresses()
             .map_err(|error| RpcError::system("cannot list the network interfaces", &error))?,
+        shares_root: shares_root(),
     })
 }
+
+#[cfg(unix)]
+fn shares_root() -> Option<String> {
+    None
+}
+
+// The volume virtiofs.exe mounts, a fixed drive of WinFsp's, carries the device's tag as its label. Other drives are
+// left alone: an empty disc drive or a lost network drive answers slowly.
+#[cfg(windows)]
+pub(crate) fn shares_root() -> Option<String> {
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW,
+    };
+    use windows_sys::Win32::System::WindowsProgramming::DRIVE_FIXED;
+
+    // SAFETY: no arguments.
+    let drives = unsafe { GetLogicalDrives() };
+    (0..26u8)
+        .filter(|letter| drives & (1 << letter) != 0)
+        .map(|letter| format!("{}:\\", char::from(b'A' + letter)))
+        .find(|root| {
+            let wide = crate::service::wide(root);
+            // SAFETY: `wide` is NUL-terminated.
+            let kind = unsafe { GetDriveTypeW(wide.as_ptr()) };
+            if kind != DRIVE_FIXED {
+                return false;
+            }
+            let mut label = [0u16; 261];
+            // SAFETY: `label` holds its length in characters; the other outputs are not asked for.
+            let read = unsafe {
+                GetVolumeInformationW(
+                    wide.as_ptr(),
+                    label.as_mut_ptr(),
+                    label.len() as u32,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
+            let length = label
+                .iter()
+                .position(|&unit| unit == 0)
+                .unwrap_or(label.len());
+            read != 0 && String::from_utf16_lossy(&label[..length]) == SHARES_TAG
+        })
+}
+
+// The virtio-fs device's tag, which the host gives every engine machine.
+#[cfg(windows)]
+const SHARES_TAG: &str = "osmates";
 
 #[cfg(unix)]
 fn hostname() -> io::Result<String> {
