@@ -21,6 +21,8 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         case dialogClosed(GuestDialog)
         // The engine's GPU shows a size of the machine's display rule, which the guest or a request chose (ADR-0044).
         case displayChanged(width: Int, height: Int)
+        // The worker could not open a share's folder, and the guest does not see the share (ADR-0043).
+        case shareUnavailable(name: String, reason: String)
     }
 
     public var sequence: UInt64
@@ -56,6 +58,7 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible {
         case .dialogShown(let dialog): "a system prompt shows: \(dialog.rawValue)"
         case .dialogClosed(let dialog): "the system prompt closed: \(dialog.rawValue)"
         case .displayChanged(let width, let height): "the display shows \(width) x \(height)"
+        case .shareUnavailable(let name, let reason): "the guest does not see share \(name): \(reason)"
         }
     }
 }
@@ -70,10 +73,13 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     public var snapshots: [SnapshotRecord]
     // The worker's while the machine runs; the stored setting while it is stopped.
     public var clipboard: ClipboardStatus?
+    // What the worker serves while the machine runs; the configuration has them while it is stopped.
+    public var shares: [ShareStatus]?
 
     public init(
         status: VirtualMachineStatus, configuration: MachineConfiguration? = nil, display: DisplayState? = nil,
-        agent: GuestAgentStatus? = nil, snapshots: [SnapshotRecord] = [], clipboard: ClipboardStatus? = nil
+        agent: GuestAgentStatus? = nil, snapshots: [SnapshotRecord] = [], clipboard: ClipboardStatus? = nil,
+        shares: [ShareStatus]? = nil
     ) {
         self.status = status
         self.configuration = configuration
@@ -81,6 +87,7 @@ public struct MachineInfo: Codable, Hashable, Sendable {
         self.agent = agent
         self.snapshots = snapshots
         self.clipboard = clipboard
+        self.shares = shares
     }
 }
 

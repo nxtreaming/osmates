@@ -62,10 +62,12 @@ public struct CloneRequest: Codable, Hashable, Sendable {
     public var ownerProcess: Int32?
     // Nil keeps the source's.
     public var clipboard: ClipboardSharing?
+    // Nil keeps the source's; a throwaway run has none (ADR-0043).
+    public var shares: [SharedFolder]?
 
     public init(
         source: String, snapshot: String? = nil, name: String, isEphemeral: Bool = false, ownerProcess: Int32? = nil,
-        clipboard: ClipboardSharing? = nil
+        clipboard: ClipboardSharing? = nil, shares: [SharedFolder]? = nil
     ) {
         self.source = source
         self.snapshot = snapshot
@@ -73,6 +75,7 @@ public struct CloneRequest: Codable, Hashable, Sendable {
         self.isEphemeral = isEphemeral
         self.ownerProcess = ownerProcess
         self.clipboard = clipboard
+        self.shares = shares
     }
 }
 

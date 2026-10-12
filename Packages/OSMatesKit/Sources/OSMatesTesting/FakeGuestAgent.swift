@@ -76,6 +76,11 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var session = GuestSessionState(isGraphical: true, user: "dat")
         var endless: Set<String> = []
         var nextProcess = 0
+        var sharesRoot: String?
+        var drops: [(paths: [String], point: DisplayPoint)] = []
+        var dropEffect = DropEffect.copy
+        var dragged: [GuestDraggedFile] = []
+        var takes: [DisplayPoint] = []
     }
 
     private let state: Mutex<State>
@@ -572,7 +577,54 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
 
     public func info() async throws -> GuestInfo {
         try checkConnected()
-        return Self.info
+        var info = Self.info
+        info.sharesRoot = state.withLock { $0.sharesRoot }
+        return info
+    }
+
+    // Where Windows mounted the shares, once it has (ADR-0043).
+    public var sharesRoot: String? {
+        get { state.withLock { $0.sharesRoot } }
+        set { state.withLock { $0.sharesRoot = newValue } }
+    }
+
+    // What the window at a drop's point does with the files.
+    public var dropEffect: DropEffect {
+        get { state.withLock { $0.dropEffect } }
+        set { state.withLock { $0.dropEffect = newValue } }
+    }
+
+    public var drops: [(paths: [String], point: DisplayPoint)] {
+        state.withLock { $0.drops }
+    }
+
+    public func dropFiles(_ paths: [String], at point: DisplayPoint) async throws -> DropEffect {
+        try checkConnected()
+        return try state.withLock { state in
+            _ = try Self.clipboardUser(of: state.session)
+            state.drops.append((paths, point))
+            return state.dropEffect
+        }
+    }
+
+    // The files of the user's drag in the guest, which the next take hands over once.
+    public var dragged: [GuestDraggedFile] {
+        get { state.withLock { $0.dragged } }
+        set { state.withLock { $0.dragged = newValue } }
+    }
+
+    public var takes: [DisplayPoint] {
+        state.withLock { $0.takes }
+    }
+
+    public func takeDraggedFiles(at point: DisplayPoint) async throws -> [GuestDraggedFile] {
+        try checkConnected()
+        return try state.withLock { state in
+            _ = try Self.clipboardUser(of: state.session)
+            state.takes.append(point)
+            defer { state.dragged = [] }
+            return state.dragged
+        }
     }
 
     public func sessionState() async throws -> GuestSessionState {

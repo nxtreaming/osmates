@@ -306,6 +306,19 @@ public actor MachineLibrary {
         try? secrets.removeSecret(for: machine.id.description)
     }
 
+    // Folders no share may hold or be inside: the machines' disks and the images new machines start from (ADR-0043).
+    public nonisolated var protectedFolders: [URL] {
+        [store.library, images.directory]
+    }
+
+    public nonisolated func checkShares(_ shares: [SharedFolder]) throws {
+        do {
+            try SharedFolder.validate(shares, outside: protectedFolders)
+        } catch let error as SharedFolderError {
+            throw ServiceError.invalidShare(error.description)
+        }
+    }
+
     // A change osmatesd has checked, and the machine's worker has applied if it runs.
     public func record(_ change: MachineSettingChange, for machine: MachineConfiguration) async throws {
         guard var current = try await machines().first(where: { $0.id == machine.id }) else {
@@ -322,14 +335,15 @@ public actor MachineLibrary {
 
     // MARK: - Clones (ADR-0033)
 
-    // A clone of `source`, from `files` when they hold a snapshot of it. It keeps the source's system, account and
-    // password, and gets a new identity: identifier, name, MAC address and machine identifier.
+    // A clone of `source`, from `files` when they hold a snapshot of it. It keeps the source's system, account,
+    // password and shares, and gets a new identity: identifier, name, MAC address and machine identifier.
     public func clone(
         _ source: MachineConfiguration, files: SnapshotFiles?, snapshot: String?, as name: String, isEphemeral: Bool,
-        owner: MachineOwner?, clipboard: ClipboardSharing? = nil
+        owner: MachineOwner?, clipboard: ClipboardSharing? = nil, shares: [SharedFolder]? = nil
     ) async throws -> MachineConfiguration {
         var clone = source
         clone.clipboard = clipboard ?? source.clipboard
+        clone.shares = shares ?? source.shares
         clone.id = VirtualMachineID()
         clone.name = name
         clone.createdAt = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded(.down))

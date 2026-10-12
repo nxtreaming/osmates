@@ -1,3 +1,4 @@
+import Foundation
 import OSMatesDomain
 
 // The conversation between a worker and the supervisor that launched it.
@@ -28,9 +29,13 @@ public struct MachineAssignment: Codable, Hashable, Sendable {
     public var spec: VirtualMachineSpec
     // Set when the machine joins a network that the supervisor owns (`NetworkOwnership.daemon`).
     public var sharedNetwork: NetworkLease?
+    // Folders no share may hold or be inside, as osmatesd has them: the machine library and the image cache
+    // (ADR-0043).
+    public var protectedFolders: [URL]
 
-    public init(spec: VirtualMachineSpec, sharedNetwork: NetworkLease? = nil) {
+    public init(spec: VirtualMachineSpec, sharedNetwork: NetworkLease? = nil, protectedFolders: [URL] = []) {
         self.spec = spec
         self.sharedNetwork = sharedNetwork
+        self.protectedFolders = protectedFolders
     }
 }

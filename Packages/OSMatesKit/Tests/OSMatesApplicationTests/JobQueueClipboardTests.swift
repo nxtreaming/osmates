@@ -23,6 +23,27 @@ extension JobQueueTests {
         try await jobs.cancelJob(job.id)
     }
 
+    // A throwaway run gives an agent no folder of the Mac; that waits for SF-02's approval (ADR-0043).
+    @Test func aThrowawayRunHasNoShares() async throws {
+        var source = try await source(.windows)
+        source.shares = [SharedFolder(name: "work", folder: URL(filePath: "/Users/dat/work"))]
+        try await store.update(source)
+
+        let job = try await jobs.startJob(.run(RunRequest(source: "base", process: GuestProcessRequest(["echo"]))))
+        var clone: MachineConfiguration?
+        for _ in 0..<500 where clone == nil {
+            if let id = launcher.launched.first(where: { $0 != source.id }) {
+                clone = await store.configurations[id]
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        let launched = try #require(clone)
+        #expect(launched.shares.isEmpty)
+        #expect(await store.configurations[source.id]?.shares.count == 1, "the source keeps its own")
+        try await jobs.cancelJob(job.id)
+    }
+
     @Test func runsAClipboardFileJob() async throws {
         _ = try await runningMachine()
         host[file: "/Users/dat/a.txt"] = Data("a".utf8)

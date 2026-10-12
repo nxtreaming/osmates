@@ -90,6 +90,7 @@ public enum WorkerRequest: Codable, Sendable {
     case workerLog
     case apply(MachineSettingChange)
     case clipboardStatus
+    case shares
 }
 
 public enum WorkerReply: Codable, Sendable {
@@ -100,6 +101,7 @@ public enum WorkerReply: Codable, Sendable {
     case guest(GuestReply)
     case agentStatus(GuestAgentStatus)
     case clipboardStatus(ClipboardStatus)
+    case shares([ShareStatus])
     case log(String)
     case snapshot(isWhole: Bool)
     case done

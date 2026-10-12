@@ -78,6 +78,19 @@ final class MachineWindow: NSWindowController, NSWindowDelegate, NSToolbarDelega
         clipboardItem?.show(status)
     }
 
+    // Under the title, while files dropped on the window or dragged off it copy, and after a drop nothing took.
+    func showDrop(_ text: String?) {
+        window?.subtitle = text ?? ""
+    }
+
+    func alert(_ message: String, _ information: String) {
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.informativeText = information
+        alert.beginSheetModal(for: window)
+    }
+
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [.flexibleSpace, ClipboardToolbarItem.identifier]
     }

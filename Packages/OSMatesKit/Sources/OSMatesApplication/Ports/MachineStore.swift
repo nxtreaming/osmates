@@ -2,6 +2,7 @@ import Foundation
 import OSMatesDomain
 
 public protocol MachineStore: Sendable {
+    var library: URL { get }
     func machines() async throws -> [MachineConfiguration]
     func create(_ configuration: MachineConfiguration, rootDiskFrom baseImage: URL, seed: CloudInitSeed) async throws
         -> MachineBundle
@@ -39,6 +40,7 @@ public protocol MachineStore: Sendable {
 }
 
 public protocol ImageProvider: Sendable {
+    var directory: URL { get }
     func baseImage(of image: GuestImage) async throws -> BaseImage
     // A local file for the restore image, downloaded the first time when it is on the network.
     func restoreImage(_ image: RestoreImage) async throws -> URL

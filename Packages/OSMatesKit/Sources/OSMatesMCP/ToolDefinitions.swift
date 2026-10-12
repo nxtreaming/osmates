@@ -86,8 +86,8 @@ extension VirtualMachineToolbox {
             name: "vm_info", title: "Describe a virtual machine",
             description: """
                 Describes a machine: its state, system, resources, origin, display and frame, its guest agent with \
-                the guest's system and addresses, who is signed in at its screen and any prompt there, and its \
-                snapshots.
+                the guest's system and addresses, who is signed in at its screen and any prompt there, its clipboard, \
+                the folders of the Mac it shares with the drive the guest sees them under, and its snapshots.
                 """,
             inputSchema: object(["vm": vm], required: ["vm"]), annotations: annotations(readOnly: true)),
         MCPTool(
@@ -128,7 +128,8 @@ extension VirtualMachineToolbox {
             description: """
                 Makes a new machine from another, as it is now (a running one keeps running) or as one of its \
                 snapshots was, in a moment and without copying its disk. The clone has a new name, identity and MAC \
-                address. ephemeral deletes it once it stops; bind_to_session stops it when this MCP session ends.
+                address, keeps its source's shared folders of the Mac, which it can change, and does not share the \
+                clipboard. ephemeral deletes it once it stops; bind_to_session stops it when this MCP session ends.
                 """,
             inputSchema: object(
                 [

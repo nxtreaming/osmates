@@ -30,6 +30,9 @@ public protocol RunningMachine: Sendable {
     func snapshot(into directory: URL, includingMemory: Bool) async throws
     // Throws while nothing in the guest answers yet, for example during boot.
     func connectGuestAgent() async throws -> GuestAgentConnection
+    // The folders the guest sees from now on, in the order given, each with why it is left out when the worker cannot
+    // open it or its real path holds or is inside one of `protected` (ADR-0043). Throws on an engine without shares.
+    func setShares(_ shares: [SharedFolder], outside protected: [URL]) async throws -> [ShareStatus]
 }
 
 public enum MachineEvent: Sendable, Equatable {
@@ -40,6 +43,8 @@ public enum MachineEvent: Sendable, Equatable {
     case displayRequested(width: Int, height: Int)
     // The display shows a size of the engine's rule; the guest or a request chose it.
     case displayChanged(width: Int, height: Int)
+    // The person's pointer on the machine's window, at pixels of what the display showed, in the order it moved.
+    case windowInput(InputAction)
 }
 
 // What the display device made of a new size.

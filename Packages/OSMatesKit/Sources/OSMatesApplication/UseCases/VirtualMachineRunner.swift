@@ -47,12 +47,14 @@ public actor VirtualMachineRunner {
     private let retryDelays: [Duration]
     let timing: Timing
     private let readWorkerLog: @Sendable () async throws -> String
-    private let log: @Sendable (String) -> Void
+    let log: @Sendable (String) -> Void
     // The agents of the app's build, read when the worker starts, or why there are none.
     private let guestAgents: Result<[GuestAgentPackage], ServiceError>
     // The Mac's pasteboard and files, which only a worker with a window has (ADR-0045).
     let clipboardHost: ClipboardHost?
     var clipboard = RunnerClipboard()
+    // What the guest sees of the machine's shares (ADR-0043).
+    var shareStatuses: [ShareStatus] = []
 
     private var isPerformingInput = false
     private var inputWaiters: [CheckedContinuation<Void, Never>] = []
@@ -60,7 +62,12 @@ public actor VirtualMachineRunner {
     private var pointer: DisplayPoint?
     // A mode Windows changed to, which the pointer has yet to go back into.
     private var pointerReturnsInto: DisplaySpec?
-    private var machine: (any RunningMachine)?
+    // The person's input on the machine's window that waits for the input turn, oldest first (ADR-0043).
+    private var windowInputs: [InputAction] = []
+    private var isSendingWindowInput = false
+    private var isApplyingChange = false
+    private var changeWaiters: [CheckedContinuation<Void, Never>] = []
+    private(set) var machine: (any RunningMachine)?
     private var resizing: DisplayResizing?
     // The size the machine last took as shown, from the display it starts with.
     private var shownSize: (width: Int, height: Int)?
@@ -119,6 +126,7 @@ public actor VirtualMachineRunner {
         do {
             let machine = try await engine.makeMachine(for: assignment.spec, sharedNetwork: assignment.sharedNetwork)
             self.machine = machine
+            await startShares(assignment.spec.shares ?? [], outside: assignment.protectedFolders, on: machine)
             if let display = assignment.spec.display, assignment.spec.boot.engine == .hypervisor {
                 shownSize = (display.width, display.height)
                 resizing = DisplayResizing(
@@ -150,6 +158,8 @@ public actor VirtualMachineRunner {
                     await resizing?.windowAsks(width: width, height: height)
                 case .displayChanged(let width, let height):
                     await displayShows(width: width, height: height)
+                case .windowInput(let action):
+                    windowInput(action)
                 }
             }
             monitor?.cancel()
@@ -224,7 +234,7 @@ public actor VirtualMachineRunner {
         try? await coordinator.report(state, detail: detail, for: id)
     }
 
-    private func record(_ event: VirtualMachineEvent.Kind) async {
+    func record(_ event: VirtualMachineEvent.Kind) async {
         try? await coordinator.record(event, for: id)
     }
 
@@ -816,6 +826,28 @@ extension VirtualMachineRunner: MachineControl {
         }
     }
 
+    // As any caller's input, so that the pointer it moves is where a resize puts it back (ADR-0044); each turn takes
+    // what came while it waited. A point the display left behind as it changed size is dropped.
+    private func windowInput(_ action: InputAction) {
+        windowInputs.append(action)
+        guard !isSendingWindowInput else { return }
+        isSendingWindowInput = true
+        Task { await sendWindowInputs() }
+    }
+
+    private func sendWindowInputs() async {
+        while !windowInputs.isEmpty {
+            await withInputTurn {
+                let actions = windowInputs
+                windowInputs = []
+                for action in actions {
+                    try? await send([action])
+                }
+            }
+        }
+        isSendingWindowInput = false
+    }
+
     // Before any later input, without waiting for a paste that holds the input turn (ADR-0044). An input still running
     // sets `pointer` only when it ends.
     func placePointer(on display: DisplaySpec) async {
@@ -850,12 +882,30 @@ extension VirtualMachineRunner: MachineControl {
         }
     }
 
+    // One change at a time, each from the spec the one before left: a share change starts from the list the guest
+    // has.
     public func apply(_ change: MachineSettingChange) async throws {
-        guard var current = assignment else { throw ServiceError.workerNotReady(id) }
-        change.apply(to: &current.spec)
-        assignment = current
+        if isApplyingChange {
+            await withCheckedContinuation { changeWaiters.append($0) }
+        } else {
+            isApplyingChange = true
+        }
+        defer {
+            if changeWaiters.isEmpty {
+                isApplyingChange = false
+            } else {
+                changeWaiters.removeFirst().resume()
+            }
+        }
+        guard let current = assignment else { throw ServiceError.workerNotReady(id) }
         switch change {
         case .clipboard(let sharing): await clipboardSync()?.apply(sharing)
+        case .share, .unshare:
+            try await applyShares(change, to: current.spec.shares ?? [], outside: current.protectedFolders)
+        }
+        if var spec = assignment?.spec {
+            change.apply(to: &spec)
+            assignment?.spec = spec
         }
     }
 
@@ -972,7 +1022,7 @@ extension VirtualMachineRunner: MachineControl {
     }
 
     // ServiceError is the only error type that crosses processes.
-    private func withRunningMachine<Result: Sendable>(
+    func withRunningMachine<Result: Sendable>(
         _ body: (any RunningMachine) async throws -> Result
     ) async throws -> Result {
         guard let machine, await machine.isRunning else { throw ServiceError.workerNotReady(id) }

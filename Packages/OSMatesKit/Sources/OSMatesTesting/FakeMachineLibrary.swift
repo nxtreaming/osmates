@@ -59,8 +59,10 @@ public actor FakeMachineStore: MachineStore {
         return bundle(for: configuration.id)
     }
 
+    public nonisolated var library: URL { URL(filePath: "/fake/Machines", directoryHint: .isDirectory) }
+
     public nonisolated func bundle(for id: VirtualMachineID) -> MachineBundle {
-        MachineBundle(library: URL(filePath: "/fake/Machines", directoryHint: .isDirectory), id: id)
+        MachineBundle(library: library, id: id)
     }
 
     public private(set) var staged: [VirtualMachineID: MachineConfiguration] = [:]
@@ -135,6 +137,7 @@ public actor FakeMachineStore: MachineStore {
 }
 
 public actor FakeImageProvider: ImageProvider {
+    public nonisolated let directory = URL(filePath: "/fake/Images", directoryHint: .isDirectory)
     public private(set) var requests: [String] = []
     public var failure: (any Error)?
     private var waiting = false

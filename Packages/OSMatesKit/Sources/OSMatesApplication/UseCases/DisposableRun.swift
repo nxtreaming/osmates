@@ -24,7 +24,8 @@ public struct DisposableRun: Sendable {
         await progress(JobProgress(message: "Cloning \(request.source) as \(name)"))
         let clone = try await service.cloneMachine(
             CloneRequest(
-                source: request.source, snapshot: request.snapshot, name: name, isEphemeral: true, clipboard: .off))
+                source: request.source, snapshot: request.snapshot, name: name, isEphemeral: true, clipboard: .off,
+                shares: []))
         do {
             let result = try await run(request, in: clone, progress: progress, output: output)
             await discard(clone)

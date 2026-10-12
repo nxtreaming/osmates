@@ -1,6 +1,7 @@
 import AppKit
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesFUSE
 import OSMatesGuestAgent
 import OSMatesHypervisor
 import OSMatesPlatform
@@ -14,6 +15,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
     private var machineWindow: MachineWindow?
     private let pasteboard = SystemPasteboard()
     private var clipboardStatus: ClipboardStatus?
+    private var copiesOut = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let id = WorkspaceWorkerLauncher.machine(fromArguments: ProcessInfo.processInfo.arguments) else {
@@ -39,11 +41,17 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
             },
             macGuestTools: resources.appending(path: "MacGuestTools", directoryHint: .isDirectory)
         )
+        raiseOpenFileLimit()
         let engine = EngineRouter([
             .virtualization: virtualization,
             .hypervisor: HypervisorEngine(
                 presentDisplay: presentSizedDisplay, bindNetwork: NetworkBinder(coordinator: coordinator).link,
-                connectGuestAgent: { connection in try await GuestAgentClient.connect(over: connection) }),
+                connectGuestAgent: { connection in try await GuestAgentClient.connect(over: connection) },
+                makeFileServer: Self.makeFileServer,
+                dropFiles: { [weak self] files, point in self?.drop(files, at: point) },
+                dragOut: HypervisorEngine.DragOut(
+                    take: { [weak self] point in await self?.takeDrag(at: point) ?? [] },
+                    copy: { [weak self] file, url in try await self?.copyDragged(file, to: url) })),
         ])
         let guestAgents = Result { try GuestAgentPackages.load(from: resources) }.mapError { error in
             ServiceError.guestAgentUnavailable("The app's guest agents cannot be read: \(error)")
@@ -87,6 +95,80 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
             // The machine has stopped. Terminating later from here would wait on this task's own actor.
             self.runner = nil
             NSApp.terminate(nil)
+        }
+    }
+
+    // The shares' file server keeps a descriptor for each folder it serves and each file the guest has open (ADR-0043).
+    private func raiseOpenFileLimit() {
+        var limit = rlimit()
+        var systemLimit: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        guard getrlimit(RLIMIT_NOFILE, &limit) == 0,
+            sysctlbyname("kern.maxfilesperproc", &systemLimit, &size, nil, 0) == 0
+        else { return }
+        limit.rlim_cur = min(limit.rlim_max, rlim_t(systemLimit))
+        if setrlimit(RLIMIT_NOFILE, &limit) != 0 {
+            logger.error(
+                "The worker's open-file limit stays at its default: \(String(cString: strerror(errno)), privacy: .public)"
+            )
+        }
+    }
+
+    private static let makeFileServer: @Sendable () -> HypervisorEngine.FileServer = {
+        let server = FUSEServer()
+        return HypervisorEngine.FileServer(
+            maximumRequest: FUSEServer.maximumRequest, maximumReply: FUSEServer.maximumReply,
+            handle: { request, reply in server.handle(request, reply: reply) }, endSession: server.endSession,
+            setShares: { shares, protected in server.setShares(shares, outside: protected) })
+    }
+
+    private func drop(_ files: [URL], at point: DisplayPoint) {
+        guard let runner else { return }
+        let paths = files.map { $0.path(percentEncoded: false) }
+        machineWindow?.showDrop("Dropping \(files.count == 1 ? "1 item" : "\(files.count) items") in the guest")
+        Task { [weak self] in
+            do {
+                let effect = try await runner.drop(paths, at: point) { [weak self] fraction in
+                    await self?.machineWindow?.showDrop(
+                        "Copying to the guest" + (fraction.map { String(format: ": %.0f%%", $0 * 100) } ?? ""))
+                }
+                self?.machineWindow?.showDrop(effect == .none ? "Nothing in the guest took the dropped files" : nil)
+            } catch {
+                self?.machineWindow?.showDrop(nil)
+                self?.machineWindow?.alert("The files could not be dropped in the guest.", String(describing: error))
+            }
+        }
+    }
+
+    private func takeDrag(at point: DisplayPoint) async -> [DraggedFile] {
+        guard let runner else { return [] }
+        do {
+            return try await runner.dragOut(at: point)
+        } catch {
+            machineWindow?.alert("The files could not be dragged out of the guest.", String(describing: error))
+            return []
+        }
+    }
+
+    // The person may drop several files at once, which copy together.
+    private func copyDragged(_ file: GuestDraggedFile, to url: URL) async throws {
+        guard let runner else { throw CocoaError(.fileWriteUnknown) }
+        copiesOut += 1
+        machineWindow?.showDrop("Copying from the guest")
+        defer {
+            copiesOut -= 1
+            if copiesOut == 0 {
+                machineWindow?.showDrop(nil)
+            }
+        }
+        do {
+            try await runner.copyDragged(file, to: url.path(percentEncoded: false)) { [weak self] fraction in
+                await self?.machineWindow?.showDrop(
+                    "Copying from the guest" + (fraction.map { String(format: ": %.0f%%", $0 * 100) } ?? ""))
+            }
+        } catch {
+            machineWindow?.alert("\(file.path) could not be copied from the guest.", String(describing: error))
+            throw error
         }
     }
 

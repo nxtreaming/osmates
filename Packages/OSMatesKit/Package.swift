@@ -19,6 +19,7 @@ let package = Package(
         .library(name: "OSMatesImages", targets: ["OSMatesImages"]),
         .library(name: "OSMatesGuestAgent", targets: ["OSMatesGuestAgent"]),
         .library(name: "OSMatesHypervisor", targets: ["OSMatesHypervisor"]),
+        .library(name: "OSMatesFUSE", targets: ["OSMatesFUSE"]),
         .library(name: "OSMatesTPM", targets: ["OSMatesTPM"]),
         .library(name: "OSMatesVision", targets: ["OSMatesVision"]),
     ],
@@ -36,6 +37,7 @@ let package = Package(
         .target(name: "OSMatesImages", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesGuestAgent", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesHypervisor", dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesTPM"]),
+        .target(name: "OSMatesFUSE", dependencies: ["OSMatesDomain"]),
         .target(name: "OSMatesTPM", dependencies: ["CLibTPMS"]),
         .target(name: "OSMatesVision", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         // libtpms and OpenSSL's libcrypto, which scripts/build-libtpms.sh builds (ADR-0022).
@@ -54,6 +56,7 @@ let package = Package(
             name: "OSMatesImagesTests", dependencies: ["OSMatesImages", "OSMatesDomain"],
             resources: [.copy("Fixtures")]),
         .testTarget(name: "OSMatesHypervisorTests", dependencies: ["OSMatesHypervisor"]),
+        .testTarget(name: "OSMatesFUSETests", dependencies: ["OSMatesFUSE", "OSMatesDomain"]),
         .testTarget(name: "OSMatesTPMTests", dependencies: ["OSMatesTPM"]),
         .testTarget(name: "OSMatesVisionTests", dependencies: ["OSMatesVision", "OSMatesDomain"]),
         .testTarget(

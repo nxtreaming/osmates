@@ -19,6 +19,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     public var guestSystem: GuestOperatingSystem?
     // A spec file may leave it out, which is off (ADR-0045).
     public var clipboard: ClipboardSharing?
+    // A spec file may leave it out, which is none (ADR-0043).
+    public var shares: [SharedFolder]?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -34,7 +36,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         savedState: URL? = nil,
         provisioning: GuestProvisioning? = nil,
         guestSystem: GuestOperatingSystem? = nil,
-        clipboard: ClipboardSharing? = nil
+        clipboard: ClipboardSharing? = nil,
+        shares: [SharedFolder]? = nil
     ) {
         self.id = id
         self.name = name
@@ -50,6 +53,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.provisioning = provisioning
         self.guestSystem = guestSystem
         self.clipboard = clipboard
+        self.shares = shares
     }
 
     public func validate() throws {
@@ -93,6 +97,15 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
             try clipboard?.validate(for: guestSystem)
         } catch let error as ClipboardError {
             throw VirtualMachineSpecError.invalidClipboard(error)
+        }
+        if let shares, !shares.isEmpty {
+            do {
+                // Until DV-02 brings them to Virtualization.framework.
+                guard boot.engine == .hypervisor else { throw SharedFolderError.notOnThisEngine }
+                try SharedFolder.validate(shares)
+            } catch let error as SharedFolderError {
+                throw VirtualMachineSpecError.invalidShares(error)
+            }
         }
     }
 
@@ -301,6 +314,7 @@ public enum VirtualMachineSpecError: Error, Equatable, Sendable {
     case invalidProvisioning(String)
     case invalidIdentifier(VirtualMachineID)
     case invalidClipboard(ClipboardError)
+    case invalidShares(SharedFolderError)
 }
 
 extension VirtualMachineSpecError: CustomStringConvertible {
@@ -327,6 +341,8 @@ extension VirtualMachineSpecError: CustomStringConvertible {
         case .invalidIdentifier(let id):
             "\(id) cannot be the machine's SMBIOS UUID: SMBIOS reads all zeros and all ones as none."
         case .invalidClipboard(let error):
+            error.description
+        case .invalidShares(let error):
             error.description
         }
     }

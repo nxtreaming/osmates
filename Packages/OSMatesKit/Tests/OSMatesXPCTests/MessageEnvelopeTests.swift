@@ -30,12 +30,16 @@ import XPC
             memorySize: 512 << 20,
             boot: .linuxKernel(LinuxKernelBoot(kernel: URL(filePath: "/Image"), commandLine: ""))
         )
-        let reply = DaemonReply.assignment(
-            MachineAssignment(spec: spec, sharedNetwork: NetworkLease(networkName: "lab")))
+        let assignment = MachineAssignment(
+            spec: spec, sharedNetwork: NetworkLease(networkName: "lab"),
+            protectedFolders: [URL(filePath: "/Users/dat/Library/Application Support/OSMates/Machines")])
+        let reply = DaemonReply.assignment(assignment)
 
         let decoded = try MessageEnvelope.decode(
             DaemonReply.self, from: MessageEnvelope.encode(reply, attachment: object))
 
+        guard case .assignment(let carried) = decoded.body else { throw XPCTransportError.malformedMessage("") }
+        #expect(carried == assignment)
         let attachment = try #require(decoded.attachment)
         #expect(xpc_equal(attachment, object))
     }
@@ -96,5 +100,33 @@ import XPC
             return
         }
         #expect(worker == display)
+    }
+
+    // Shares go as settings, and their statuses back from the worker (ADR-0043).
+    @Test func roundTripsShareChangesAndStatuses() throws {
+        let share = SharedFolder(name: "work", folder: URL(filePath: "/Users/dat/work"), readOnly: true)
+        let request = try MessageEnvelope.decode(
+            DaemonRequest.self, from: MessageEnvelope.encode(DaemonRequest.changeSetting(.share(share), machine: "win"))
+        )
+        guard case .changeSetting(.share(let decoded), let machine) = request.body else {
+            Issue.record("Decoded \(request.body)")
+            return
+        }
+        #expect(decoded == share && machine == "win")
+        let unshare = try MessageEnvelope.decode(
+            WorkerRequest.self, from: MessageEnvelope.encode(WorkerRequest.apply(.unshare(name: "work"))))
+        guard case .apply(.unshare(let name)) = unshare.body else {
+            Issue.record("Decoded \(unshare.body)")
+            return
+        }
+        #expect(name == "work")
+        let statuses = [ShareStatus(share: share, problem: "the worker cannot open it")]
+        let reply = try MessageEnvelope.decode(
+            WorkerReply.self, from: MessageEnvelope.encode(WorkerReply.shares(statuses)))
+        guard case .shares(let decodedStatuses) = reply.body else {
+            Issue.record("Decoded \(reply.body)")
+            return
+        }
+        #expect(decodedStatuses == statuses)
     }
 }

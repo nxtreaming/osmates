@@ -196,6 +196,12 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         throw ServiceError.displayResizeUnavailable("a Virtualization.framework display keeps its size until UI-03.")
     }
 
+    // Shares come to Virtualization.framework with DV-02; validation keeps them from these machines until then.
+    func setShares(_ shares: [SharedFolder], outside protected: [URL]) async throws -> [ShareStatus] {
+        guard shares.isEmpty else { throw VirtualizationError.sharesUnavailable }
+        return []
+    }
+
     func connectGuestAgent() async throws -> GuestAgentConnection {
         guard let guestAgent, let device = virtualMachine.socketDevices.first as? VZVirtioSocketDevice else {
             throw VirtualizationError.guestAgentUnreachable("the machine has no socket device")

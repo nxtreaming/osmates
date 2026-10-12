@@ -20,6 +20,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var owner: MachineOwner?
     public var origin: MachineOrigin?
     public var clipboard: ClipboardSharing
+    // Folders of the Mac the guest sees, on the engine's machines (ADR-0043).
+    public var shares: [SharedFolder]
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -36,7 +38,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         isEphemeral: Bool = false,
         owner: MachineOwner? = nil,
         origin: MachineOrigin? = nil,
-        clipboard: ClipboardSharing = .off
+        clipboard: ClipboardSharing = .off,
+        shares: [SharedFolder] = []
     ) {
         version = Self.currentVersion
         self.id = id
@@ -55,11 +58,13 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.owner = owner
         self.origin = origin
         self.clipboard = clipboard
+        self.shares = shares
     }
 
     public func spec(in bundle: MachineBundle) -> VirtualMachineSpec {
         var spec = bootSpec(in: bundle)
         spec.clipboard = clipboard
+        spec.shares = shares
         return spec
     }
 

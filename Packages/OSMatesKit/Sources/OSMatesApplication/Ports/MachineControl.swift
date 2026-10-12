@@ -19,4 +19,6 @@ public protocol MachineControl: Sendable {
     // A setting that changes while the machine runs, before osmatesd records it.
     func apply(_ change: MachineSettingChange) async throws
     func clipboardStatus() async throws -> ClipboardStatus
+    // What the guest sees of the machine's shares (ADR-0043).
+    func shares() async throws -> [ShareStatus]
 }

@@ -39,6 +39,10 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     // After `start`, `network` changes only under `state`'s lock.
     private var network: Network?
     private var networkDevice: VirtioNet?
+    // The shares' file server, from creation on, and its device (ADR-0043).
+    private let fileServer: HypervisorEngine.FileServer?
+    private var fileSystem: VirtioFileSystem?
+    private let shareQueue = DispatchQueue(label: "com.osmates.hypervisor.shares")
     // The guest agent's channel (ADR-0028).
     private let serialPort: USBSerialPort
     private let guestAgent: HypervisorEngine.GuestAgentConnector?
@@ -51,12 +55,13 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
 
     init(
         spec: VirtualMachineSpec, boot: FirmwareBoot, network: Network? = nil,
-        connectGuestAgent: HypervisorEngine.GuestAgentConnector? = nil
+        fileServer: HypervisorEngine.FileServer? = nil, connectGuestAgent: HypervisorEngine.GuestAgentConnector? = nil
     ) throws {
         self.spec = spec
         self.boot = boot
         identity = MachineIdentity(machine: spec.id)
         self.network = network
+        self.fileServer = fileServer
         guestAgent = connectGuestAgent
         serialPort = USBSerialPort(serial: identity.serial(of: "serial/0"))
         console = try Console(log: spec.serialConsoleLog)
@@ -154,6 +159,13 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
                 interruptLine: interruptLine(forSlot: slots.network), sendMessage: sendMessage)
             networkDevice = device
             functions[slots.network] = device
+        }
+        if let fileServer {
+            let device = VirtioFileSystem(
+                memory: ram, server: fileServer, interruptLine: interruptLine(forSlot: slots.fileSystem),
+                sendMessage: sendMessage)
+            fileSystem = device
+            functions[slots.fileSystem] = device
         }
         let pci = PCIHost(devices: functions)
 
@@ -320,9 +332,11 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     }
 
     private func finish() {
-        // The GPU and the network device work off the vCPU threads, on guest memory that goes with the machine.
+        // The GPU, the network device and the file system work off the vCPU threads, on guest memory that goes with the
+        // machine.
         gpu?.stop()
         networkDevice?.stop()
+        fileSystem?.stop()
         state.withLock { _ in network?.link }?.stop()
         hv_vm_destroy()
         state.withLock { $0.running = false }
@@ -434,6 +448,11 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         continuation.yield(.displayRequested(width: width, height: height))
     }
 
+    // The runner sends it as any caller's input (ADR-0043).
+    func windowInput(_ action: InputAction) {
+        continuation.yield(.windowInput(action))
+    }
+
     // The GPU's scanout took a size of the engine's rule; Windows put its pointer somewhere of its own choosing.
     private func displayShows(width: Int, height: Int) {
         input.forgetPointer()
@@ -474,6 +493,14 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             throw HypervisorError.snapshotFailed("cannot flush \(file.path): \(reason)")
         }
         close(descriptor)
+    }
+
+    // On a queue of its own: opening a folder may wait for the person to answer macOS.
+    public func setShares(_ shares: [SharedFolder], outside protected: [URL]) async throws -> [ShareStatus] {
+        guard let fileServer else { throw HypervisorError.unsupported("shares on a machine without a file system") }
+        return await withCheckedContinuation { continuation in
+            shareQueue.async { continuation.resume(returning: fileServer.setShares(shares, protected)) }
+        }
     }
 
     public func connectGuestAgent() async throws -> GuestAgentConnection {

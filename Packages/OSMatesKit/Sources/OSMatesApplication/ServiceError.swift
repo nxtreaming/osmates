@@ -47,6 +47,10 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     // What came from the Mac, or what a password manager marked, is not read to agents and the CLI.
     case clipboardWithheld(String)
     case clipboardNotOnThisGuest(String)
+    // A share the machine cannot have, and why (ADR-0043).
+    case invalidShare(String)
+    // The worker could not open a share's folder.
+    case shareUnavailable(String)
 }
 
 extension ServiceError: CustomStringConvertible {
@@ -122,6 +126,10 @@ extension ServiceError: CustomStringConvertible {
             "The guest's clipboard holds \(reason), which OSMates does not read to agents or the CLI."
         case .clipboardNotOnThisGuest(let reason):
             reason
+        case .invalidShare(let reason):
+            reason
+        case .shareUnavailable(let reason):
+            "The share is unavailable: \(reason)"
         }
     }
 }

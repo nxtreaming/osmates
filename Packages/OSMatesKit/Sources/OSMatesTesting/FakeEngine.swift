@@ -8,8 +8,15 @@ public final class FakeEngine: VirtualMachineEngine {
         ([], [], nil))
 
     private let preparation = Mutex<@Sendable (FakeGuestAgent) -> Void>({ _ in })
+    private let unopenable = Mutex<Set<URL>>([])
 
     public init() {}
+
+    // Folders the workers of new machines cannot open, as when macOS denies them (ADR-0043).
+    public var unopenableFolders: Set<URL> {
+        get { unopenable.withLock { $0 } }
+        set { unopenable.withLock { $0 = newValue } }
+    }
 
     // Runs on each new machine's agent before the machine starts.
     public var prepareGuest: @Sendable (FakeGuestAgent) -> Void {
@@ -49,6 +56,7 @@ public final class FakeEngine: VirtualMachineEngine {
             return machine
         }
         prepareGuest(machine.guest)
+        machine.unopenableFolders = unopenableFolders
         return machine
     }
 }
@@ -80,6 +88,9 @@ public final class FakeMachine: RunningMachine {
         var heldResizes: [CheckedContinuation<Void, Never>] = []
         var holdsInput = false
         var heldInput: [CheckedContinuation<Void, Never>] = []
+        var shareChanges: [[SharedFolder]] = []
+        var protectedFolders: [URL] = []
+        var unopenableFolders: Set<URL> = []
     }
 
     private let continuation: AsyncStream<MachineEvent>.Continuation
@@ -313,7 +324,39 @@ public final class FakeMachine: RunningMachine {
     }
 }
 
+extension FakeMachine {
+    // Each list of shares the machine was given, in order.
+    public var shareChanges: [[SharedFolder]] {
+        state.withLock { $0.shareChanges }
+    }
+
+    // The folders the last change kept shares out of.
+    public var protectedFolders: [URL] {
+        state.withLock { $0.protectedFolders }
+    }
+
+    // Folders the worker cannot open, as when macOS denies it the folder.
+    public var unopenableFolders: Set<URL> {
+        get { state.withLock { $0.unopenableFolders } }
+        set { state.withLock { $0.unopenableFolders = newValue } }
+    }
+
+    public func setShares(_ shares: [SharedFolder], outside protected: [URL]) async throws -> [ShareStatus] {
+        guard spec.boot.engine == .hypervisor else { throw FakeMachineError.noShares }
+        return state.withLock { state in
+            state.shareChanges.append(shares)
+            state.protectedFolders = protected
+            return shares.map { share in
+                ShareStatus(
+                    share: share,
+                    problem: state.unopenableFolders.contains(share.folder) ? "the worker cannot open it" : nil)
+            }
+        }
+    }
+}
+
 public enum FakeMachineError: Error {
     case noDisplay
     case connectionRefused
+    case noShares
 }

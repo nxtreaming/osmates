@@ -154,6 +154,32 @@ final class Hook: Sendable {
         #expect(pressed == [2])
     }
 
+    // A file in a share crosses as its path, both ways, without a copy (ADR-0043).
+    @Test func carriesFilesInASharesAsTheirPaths() async throws {
+        let shares = SharePaths(
+            shares: [SharedFolder(name: "work", folder: URL(filePath: "/Users/dat/work"))], guestRoot: "Z:\\")
+        files[file: "/Users/dat/work/a.txt"] = Data("a".utf8)
+        files[file: "/Users/dat/work/b.txt"] = Data("b".utf8)
+        let sync = ClipboardSync(
+            sharing: .both, host: ClipboardHost(pasteboard: pasteboard, files: files, folder: folder),
+            guest: { [guest] in AgentGuestClipboard(agent: guest, system: .windows) }, pressPaste: {},
+            shares: { _ in shares }, timing: ClipboardSync.Timing(watch: .milliseconds(20), retry: .milliseconds(5)))
+        await sync.observe(agentIsReady: true, user: "dat")
+
+        await sync.paste(pasted(ClipboardContent(files: ["/Users/dat/work/a.txt"])))
+        #expect(guest.clipboardSets.map(\.content) == [ClipboardContent(files: ["Z:\\work\\a.txt"])])
+        #expect(guest.commands.isEmpty)
+
+        await sync.windowBecameKey()
+        try await settle()
+        guest.copyInGuest(ClipboardContent(files: ["Z:\\work\\b.txt"]), fileBytes: 1)
+        try await settle()
+        await sync.windowResignedKey()
+        try await eventually { pasteboard.writes.count == 1 }
+        #expect(pasteboard.writes.first?.content.files == ["/Users/dat/work/b.txt"])
+        #expect(guest.commands.isEmpty, "nothing is packed")
+    }
+
     @Test func refusesFilesOverTheCapBeforeCopying() async throws {
         files.addFolder("/Users/dat/big", size: 10, count: ClipboardLimits.maximumFiles + 1)
         let sync = await makeSync()

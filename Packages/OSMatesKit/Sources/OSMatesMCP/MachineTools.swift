@@ -82,10 +82,33 @@ extension VirtualMachineToolbox {
         {
             lines.append(describe(clipboard))
         }
+        if info.configuration?.operatingSystem == .windows || !(info.shares ?? []).isEmpty
+            || !(info.configuration?.shares ?? []).isEmpty
+        {
+            lines.append(describeShares(info))
+        }
         lines.append(
             info.snapshots.isEmpty
                 ? "No snapshots." : "Snapshots: " + info.snapshots.map(\.name).joined(separator: ", ") + ".")
         return lines.joined(separator: "\n")
+    }
+
+    // The machine's shares, where the guest sees them, and those it does not see, with why (ADR-0043).
+    public static func describeShares(_ info: MachineInfo) -> String {
+        let statuses = info.shares ?? (info.configuration?.shares ?? []).map { ShareStatus(share: $0) }
+        guard !statuses.isEmpty else { return "No shares." }
+        let root = info.agent?.guest?.sharesRoot
+        func named(_ share: SharedFolder) -> String {
+            "\(share.name) (\(share.folder.path(percentEncoded: false))\(share.readOnly ? ", read-only" : ""))"
+        }
+        let seen = statuses.filter { $0.problem == nil }.map { named($0.share) }
+        let unseen = statuses.compactMap { status in status.problem.map { "\(status.share.name) (\(clause($0)))" } }
+        var line = "Shares" + (root.map { ", under \($0) in the guest" } ?? "") + ": "
+        line += seen.isEmpty ? "none the guest sees" : seen.joined(separator: ", ")
+        if !unseen.isEmpty {
+            line += "; the guest does not see " + unseen.joined(separator: ", ")
+        }
+        return line + "."
     }
 
     public static func describe(_ clipboard: ClipboardStatus) -> String {
