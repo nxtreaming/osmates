@@ -172,6 +172,9 @@ The Human Interface Guidelines ask for:
       another volume, and fails when a copy waits, or when the privacy log has a request for a folder or a volume,
       or the Full Disk Access check that comes before one, from `osmatesd` or a worker, joined from tccd's lines by
       their message;
+    - the reset also forgets the workers' answer for a share in Downloads ([ADR-0043](0043-shared-folders.md)), so
+      the canary and `InstallUITests` refuse to start while a machine with shares runs, whose worker would ask
+      again;
     - the fallback is the path again: `osmatesd` reads the file, and macOS asks it once.
 13. **Space.**
     - Before it downloads or copies, the daemon compares what the creation writes with the library volume's space
@@ -193,6 +196,9 @@ The Human Interface Guidelines ask for:
     - Before anything else, a creation writes `creation.json` into its staging bundle, its request without the
       password, and puts the password in the Keychain. Linux creations too.
     - The library lists creations, in progress with their step, or interrupted with why. Their names stay reserved.
+    - A setting change, from `vm set` or the install worker's Clipboard menu, is refused for a creation: the machine
+      joins the library from its staged configuration, which the change would miss
+      ([ADR-0043](0043-shared-folders.md), [ADR-0045](0045-clipboard.md)).
     - A creation that fails stays, interrupted with its reason, so that Resume goes on from what it made.
     - Deleting a creation by name, from any client, cancels it and removes it and its password. One that joined the
       library before the delete reached it goes as a machine.

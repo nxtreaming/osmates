@@ -24,6 +24,8 @@ hands it to `osmatesd` as a descriptor, so neither `osmatesd` nor a worker reads
 ([ADR-0047](docs/adr/0047-library-window-and-machine-creator.md)); macOS may ask once for the app that runs the
 tests. `IntegrationTests.Library` resets the app's and the workers' Downloads decisions with `tccutil` and checks the
 privacy log for a request from `osmatesd` or a worker; allow Terminal or Xcode to write into Downloads if macOS asks.
+The reset also forgets the answer for a share in Downloads ([ADR-0043](docs/adr/0043-shared-folders.md)), which
+macOS asks again at the machine's next start; the test fails while a machine with shares runs.
 
 `make uitest` builds and signs the app, registers its daemon, runs `UITests.xctestplan` and unregisters the daemon.
 UI tests drive the app, which needs Automation Mode: authenticate when Xcode asks at the first run, or run
