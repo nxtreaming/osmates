@@ -1,0 +1,110 @@
+import OSMatesDomain
+import OSMatesPresentation
+import SwiftUI
+
+// New Machine…: a sheet on the library window in two steps, a system and then its form (ADR-0047).
+struct MachineCreatorSheet: View {
+    @Environment(LibraryModel.self) private var library
+    @Environment(\.dismiss) private var dismiss
+    @State private var creator: MachineCreatorModel?
+
+    var body: some View {
+        Group {
+            if let creator {
+                CreatorSteps(creator: creator) { job in
+                    Task { await library.creationStarted(job) }
+                    dismiss()
+                } cancel: {
+                    dismiss()
+                }
+            } else {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(width: 580, height: 600)
+        .task {
+            guard creator == nil,
+                let model = library.makeCreator(
+                    defaultUser: GuestUserName.suggested(from: NSUserName()), availableKeys: PublicKeys.available())
+            else { return }
+            creator = model
+            await model.load()
+        }
+    }
+}
+
+private struct CreatorSteps: View {
+    @Bindable var creator: MachineCreatorModel
+    let created: (JobStatus) -> Void
+    let cancel: () -> Void
+    @State private var selection: MachineCreatorModel.Choice.ID?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            switch creator.step {
+            case .chooseSystem:
+                SystemChoiceView(creator: creator, selection: $selection) { choose() }
+            case .configure:
+                MachineFormView(creator: creator)
+            }
+            Divider()
+            HStack {
+                Button("Cancel", role: .cancel, action: cancel)
+                    .keyboardShortcut(.cancelAction)
+                Spacer()
+                if creator.step == .configure {
+                    Button("Previous") { creator.back() }
+                    Button("Create") {
+                        Task {
+                            if let job = await creator.create() {
+                                created(job)
+                            }
+                        }
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!creator.canCreate)
+                    .accessibilityIdentifier("creator.create")
+                } else {
+                    Button("Continue", action: choose)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(selection == nil)
+                        .accessibilityIdentifier("creator.continue")
+                }
+            }
+            .padding()
+        }
+        .alert(
+            "The machine could not be created",
+            isPresented: Binding(get: { creator.failure != nil }, set: { if !$0 { creator.failure = nil } })
+        ) {
+            Button("OK") {}
+        } message: {
+            Text(verbatim: creator.failure.map(CreationText.failure) ?? "")
+        }
+    }
+
+    private func choose() {
+        guard let choice = creator.choices.first(where: { $0.id == selection }) else { return }
+        creator.choose(choice)
+    }
+}
+
+// The public keys in ~/.ssh, which a Linux machine's account can log in with.
+enum PublicKeys {
+    static func available() -> [String] {
+        let folder = FileManager.default.homeDirectoryForCurrentUser.appending(
+            path: ".ssh", directoryHint: .isDirectory)
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        return files.filter { $0.pathExtension == "pub" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            .compactMap { try? String(contentsOf: $0, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+
+    // The comment at a key's end, usually who and where it is for, else its type.
+    static func label(of key: String) -> String {
+        let fields = key.split(separator: " ")
+        return fields.count > 2 ? fields.dropFirst(2).joined(separator: " ") : String(fields.first ?? "")
+    }
+}

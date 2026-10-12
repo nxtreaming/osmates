@@ -1,0 +1,166 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import OSMatesPresentation
+
+// The app's words for what the presentation models give as values (ADR-0047).
+enum CreationText {
+    // Files and free space, as Finder counts them.
+    static func bytes(_ count: UInt64) -> String {
+        Int64(clamping: count).formatted(.byteCount(style: .file))
+    }
+
+    // Memory and disks, which the person sets in whole gibibytes.
+    static func size(_ count: UInt64) -> String {
+        Int64(clamping: count).formatted(.byteCount(style: .memory))
+    }
+
+    static func system(_ system: GuestOperatingSystem?) -> String {
+        switch system {
+        case .linux: String(localized: "Linux")
+        case .macOS: String(localized: "macOS")
+        case .windows: String(localized: "Windows")
+        case nil: String(localized: "Unknown system")
+        }
+    }
+
+    // No vendor's logo: a symbol for the kind of system.
+    static func symbol(_ system: GuestOperatingSystem?) -> String {
+        switch system {
+        case .linux: "terminal"
+        case .macOS: "desktopcomputer"
+        case .windows: "display"
+        case nil: "rectangle.on.rectangle"
+        }
+    }
+
+    static func state(_ state: LibraryEntry.State) -> String {
+        switch state {
+        case .starting: String(localized: "Starting")
+        case .running: String(localized: "Running")
+        case .stopping: String(localized: "Shutting Down")
+        case .stopped: String(localized: "Stopped")
+        case .failed: String(localized: "Failed")
+        case .creating: String(localized: "Creating")
+        case .interrupted: String(localized: "Interrupted")
+        }
+    }
+
+    // A row's word for a machine's state, or a creation's step, which a search matches.
+    static func status(_ item: LibraryEntry) -> String {
+        item.progress.map { progress($0, system: item.system) } ?? state(item.state)
+    }
+
+    static func progress(_ progress: CreationProgress, system: GuestOperatingSystem?) -> String {
+        let amount =
+            if let completed = progress.completed, let total = progress.total {
+                String(localized: "\(bytes(completed)) of \(bytes(total))")
+            } else if let completed = progress.completed {
+                bytes(completed)
+            } else {
+                ""
+            }
+        switch progress.phase {
+        case .preparing: return String(localized: "Preparing")
+        case .downloading:
+            return amount.isEmpty ? String(localized: "Downloading") : String(localized: "Downloading, \(amount)")
+        case .verifying: return String(localized: "Verifying the image")
+        case .unpacking: return String(localized: "Unpacking the image")
+        case .copying: return String(localized: "Copying the installation file, \(amount)")
+        case .installing:
+            return system == .windows ? String(localized: "Installing Windows") : String(localized: "Installing macOS")
+        case .finishing: return String(localized: "Finishing")
+        }
+    }
+
+    static func interruption(_ interruption: CreationInterruption) -> String {
+        switch interruption {
+        case .installationFileNeeded(let name):
+            String(localized: "OSMates restarted while it copied \(name). Resume, and choose the file again.")
+        case .installerStopped:
+            String(localized: "The installation stopped, as when the Mac restarts. Resume starts it over.")
+        case .failed(let reason):
+            reason
+        }
+    }
+
+    static func problem(_ problem: MachineRequestProblem) -> String {
+        switch problem.reason {
+        case .nameNotALabel:
+            String(localized: "Use lowercase letters, digits and hyphens, not at the start or the end.")
+        case .nameTaken:
+            String(localized: "A machine or a creation has this name.")
+        case .windowsNameTooLong(let maximum):
+            String(localized: "A Windows machine's name has at most \(maximum) characters.")
+        case .windowsNameAllDigits:
+            String(localized: "A Windows machine's name needs a letter or a hyphen.")
+        case .invalidUser:
+            String(localized: "Start with a lowercase letter, then use lowercase letters, digits, - and _.")
+        case .rootUser:
+            String(localized: "The account cannot be root.")
+        case .passwordRequired:
+            String(localized: "Windows needs a password for its account.")
+        case .passwordTooShort(let minimum):
+            String(localized: "Use at least \(minimum) characters.")
+        case .passwordNotTypeable:
+            String(localized: "Use characters a US keyboard has: OSMates types the password to sign in.")
+        case .passwordsDiffer:
+            String(localized: "The passwords differ.")
+        case .tooFewCPUs(let minimum):
+            String(localized: "This system needs at least \(minimum) CPUs.")
+        case .tooManyCPUs(let maximum):
+            String(localized: "This Mac gives a machine at most \(maximum) CPUs.")
+        case .tooLittleMemory(let minimum):
+            String(localized: "This system needs at least \(size(minimum)) of memory.")
+        case .tooMuchMemory(let maximum):
+            String(localized: "This Mac gives a machine at most \(size(maximum)) of memory.")
+        case .diskTooSmall(let minimum):
+            String(localized: "This system needs a disk of at least \(size(minimum)).")
+        case .diskTooLarge(let maximum):
+            String(localized: "A new machine's disk has at most \(size(maximum)).")
+        case .diskNotInBlocks:
+            String(localized: "Use a whole number of 512-byte blocks.")
+        case .display:
+            String(localized: "This system cannot show that display.")
+        case .installationFileRequired:
+            String(localized: "Choose the installation file.")
+        case .memoryLeavesTheMacLittle(let left):
+            String(localized: "This leaves the Mac \(size(left)) while the machine runs; it may become slow.")
+        case .diskLargerThanFreeSpace(let available):
+            String(localized: "The disk can grow past the \(bytes(available)) free on the volume.")
+        }
+    }
+
+    // osmatesd's own words for what failed, except where they name a command of the CLI.
+    static func failure(_ error: any Error) -> String {
+        switch error as? ServiceError {
+        case .creationExists(let name, interrupted: true):
+            String(
+                localized:
+                    "“\(name)” stopped while it was being created. Select it in the library to resume or delete it.")
+        case .creationExists(let name, interrupted: false):
+            String(localized: "“\(name)” is being created. Select it in the library to follow or stop it.")
+        case .installationFileNeeded(let name):
+            String(localized: "The copy of \(name) was cut off. Resume, and choose the file again.")
+        case .unknownImage(let image):
+            String(localized: "OSMates has no image named “\(image)”.")
+        case .noPassword(let machine):
+            String(localized: "Your Keychain has no password for \(machine).")
+        case .guestNotSignedIn(nil, _):
+            String(localized: "Nobody is signed in at the machine’s screen.")
+        case .guestScreenLocked(let user):
+            String(localized: "\(user)’s screen in the machine is locked.")
+        default:
+            String(describing: error)
+        }
+    }
+
+    static func display(_ display: DisplaySpec?) -> String {
+        guard let display else { return String(localized: "None") }
+        let width = display.width.formatted(.number.grouping(.never))
+        let height = display.height.formatted(.number.grouping(.never))
+        return display.scale > 1
+            ? String(localized: "\(width) × \(height) at \(display.scale * 100)%")
+            : String(localized: "\(width) × \(height)")
+    }
+}

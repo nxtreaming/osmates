@@ -1,0 +1,236 @@
+import OSMatesDomain
+import OSMatesPresentation
+import SwiftUI
+
+// The library window: machines and creations in the sidebar, the selected one in the detail (ADR-0047).
+struct LibraryView: View {
+    @Environment(LibraryModel.self) private var model
+    @Environment(BackgroundService.self) private var background
+    @Environment(\.scenePhase) private var scenePhase
+    @SceneStorage("library.selection") private var storedSelection = ""
+    @State private var showsCreator = false
+    @FocusState private var searchFocused: Bool
+
+    var body: some View {
+        @Bindable var model = model
+        NavigationSplitView {
+            List(selection: $model.selection) {
+                Section("Machines") {
+                    ForEach(model.filteredItems(statusText: CreationText.status)) { item in
+                        MachineRow(item: item)
+                            .tag(item.id)
+                    }
+                }
+            }
+            .contextMenu(forSelectionType: VirtualMachineID.self) { ids in
+                if let id = ids.first, let item = model.item(id) {
+                    ItemActions(item: item)
+                }
+            } primaryAction: { ids in
+                guard let id = ids.first, let item = model.item(id) else { return }
+                Task { await model.performPrimaryAction(on: item) }
+            }
+            .searchable(text: $model.searchText, placement: .sidebar, prompt: Text("Search"))
+            .searchFocused($searchFocused)
+            .navigationSplitViewColumnWidth(min: 240, ideal: 280)
+            .accessibilityIdentifier("library.sidebar")
+        } detail: {
+            detail
+        }
+        .toolbar { toolbar }
+        // The creator sheet's 600 points fit below the toolbar.
+        .frame(minWidth: 720, minHeight: 680)
+        .sheet(isPresented: $showsCreator) {
+            MachineCreatorSheet()
+        }
+        .alert(
+            model.failure.map(title(of:)) ?? "",
+            isPresented: Binding(get: { model.failure != nil }, set: { if !$0 { model.failure = nil } }),
+            presenting: model.failure
+        ) { _ in
+            Button("OK") {}
+        } message: { failure in
+            Text(CreationText.failure(failure.error))
+        }
+        .focusedSceneValue(
+            \.library,
+            LibraryFocus(model: model, newMachine: { showsCreator = true }, find: { searchFocused = true })
+        )
+        .task {
+            background.refresh()
+            await model.run()
+        }
+        .onAppear {
+            model.selection = VirtualMachineID(storedSelection)
+            model.isActive = scenePhase == .active
+        }
+        .onChange(of: model.selection) { _, selection in
+            storedSelection = selection?.description ?? ""
+        }
+        .onChange(of: scenePhase) { _, phase in
+            model.isActive = phase == .active
+            if phase == .active {
+                background.refresh()
+                Task { await model.refreshThumbnails() }
+            }
+        }
+        .onChange(of: model.windowRequest) { _, request in
+            guard let request else { return }
+            // Only while OSMates is the app in use: a window never takes the focus from another app.
+            if NSApp.isActive {
+                WorkerActivation.show(worker: request.worker)
+            }
+            model.windowShown()
+        }
+    }
+
+    @ViewBuilder private var detail: some View {
+        if !background.isEnabled || (model.connectionProblem != nil && !model.isLoaded) {
+            ServiceUnavailableView()
+        } else if let item = model.selectedItem {
+            if item.isCreation {
+                CreationDetailView(item: item)
+            } else {
+                MachineDetailView(item: item)
+            }
+        } else if model.isLoaded, model.items.isEmpty {
+            ContentUnavailableView {
+                Label("No Machines", systemImage: "macwindow.on.rectangle")
+            } description: {
+                Text("Create a machine with Linux, macOS or Windows.")
+            } actions: {
+                Button("New Machine…") { showsCreator = true }
+                    .accessibilityIdentifier("library.emptyNewMachine")
+            }
+        } else {
+            ContentUnavailableView("No Machine Selected", systemImage: "sidebar.left")
+        }
+    }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            let item = model.selectedItem
+            if item?.canShutDown == true, let item {
+                Button {
+                    Task { await model.shutDown(item) }
+                } label: {
+                    Label("Shut Down", systemImage: "power")
+                }
+                .help("Ask the guest to shut down; it is stopped after 30 seconds")
+                .accessibilityIdentifier("toolbar.shutDown")
+            } else {
+                Button {
+                    if let item { Task { await model.start(item) } }
+                } label: {
+                    Label("Start", systemImage: "play.fill")
+                }
+                .disabled(item?.canStart != true)
+                .help("Start the machine")
+                .accessibilityIdentifier("toolbar.start")
+            }
+            Button {
+                if let item { model.showWindow(of: item) }
+            } label: {
+                Label("Show Window", systemImage: "macwindow")
+            }
+            .disabled(item?.canShowWindow != true)
+            .help(
+                item.map { $0.hasDisplay || $0.state != .running } == false
+                    ? Text("This machine has no display; reach it with SSH or `osmates vm exec`")
+                    : Text("Bring the machine's window forward")
+            )
+            .accessibilityIdentifier("toolbar.showWindow")
+        }
+        ToolbarItem(placement: .navigation) {
+            Button {
+                showsCreator = true
+            } label: {
+                Label("New Machine", systemImage: "plus")
+            }
+            .disabled(model.status == nil)
+            .help("Create a machine")
+            .accessibilityIdentifier("toolbar.newMachine")
+        }
+    }
+
+    private func title(of failure: LibraryModel.Failure) -> String {
+        let name = failure.machine ?? ""
+        return switch failure.action {
+        case .start: String(localized: "\(name) could not start")
+        case .shutDown: String(localized: "\(name) could not shut down")
+        case .delete: String(localized: "\(name) could not be deleted")
+        case .cancel: String(localized: "The creation of \(name) could not stop")
+        case .resume: String(localized: "The creation of \(name) could not resume")
+        case .create: String(localized: "\(name) could not be created")
+        }
+    }
+}
+
+// The actions of a machine or a creation, in its context menu.
+struct ItemActions: View {
+    @Environment(LibraryModel.self) private var model
+    let item: LibraryEntry
+
+    var body: some View {
+        if item.canStart {
+            Button("Start") { Task { await model.start(item) } }
+        }
+        if item.canShutDown {
+            Button("Shut Down") { Task { await model.shutDown(item) } }
+        }
+        if item.state == .running {
+            Button("Show Window") { model.showWindow(of: item) }
+                .disabled(!item.canShowWindow)
+        }
+        if item.canCancel {
+            Button("Stop Creating") { Task { await Confirmation.cancel(item, in: model) } }
+        }
+        if item.canResume, !item.needsInstallationFile {
+            Button("Resume") { Task { await model.resume(item) } }
+        }
+        if item.canDelete {
+            Divider()
+            Button("Delete…") { Task { await Confirmation.delete(item, in: model) } }
+        }
+    }
+}
+
+// osmatesd runs as a LaunchAgent the app registers, which macOS may want approved in Login Items.
+struct ServiceUnavailableView: View {
+    @Environment(BackgroundService.self) private var background
+    @Environment(LibraryModel.self) private var model
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("OSMates Is Not Running", systemImage: "exclamationmark.triangle")
+        } description: {
+            switch background.registration {
+            case .requiresApproval:
+                Text("Allow OSMates in Login Items, so that it can run your machines in the background.")
+            case .notRegistered, .notFound:
+                Text("Register OSMates' background service, which runs your machines while this window is closed.")
+            case .enabled:
+                Text(
+                    model.connectionProblem.map(CreationText.failure)
+                        ?? String(localized: "The background service does not answer yet."))
+            }
+        } actions: {
+            switch background.registration {
+            case .requiresApproval:
+                Button("Open Login Items Settings") { background.openLoginItemsSettings() }
+            case .notRegistered, .notFound:
+                Button("Register") {
+                    background.register()
+                    Task { await model.load() }
+                }
+                .accessibilityIdentifier("library.register")
+            case .enabled:
+                Button("Try Again") { Task { await model.load() } }
+            }
+            if let failure = background.failure {
+                Text(failure)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}

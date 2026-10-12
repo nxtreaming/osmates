@@ -1,0 +1,70 @@
+import OSMatesDomain
+import OSMatesPresentation
+import SwiftUI
+
+// The first step: what the machine is made from.
+struct SystemChoiceView: View {
+    let creator: MachineCreatorModel
+    @Binding var selection: MachineCreatorModel.Choice.ID?
+    let confirm: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Choose a System")
+                .font(.title2.weight(.semibold))
+                .padding([.top, .horizontal])
+            List(creator.choices, selection: $selection) { choice in
+                HStack(spacing: 12) {
+                    Image(systemName: CreationText.symbol(choice.template.system))
+                        .font(.title2)
+                        .frame(width: 32)
+                        .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title(of: choice))
+                        Text(detail(of: choice))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.vertical, 4)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("creator.choice.\(choice.id)")
+            }
+            .contextMenu(forSelectionType: MachineCreatorModel.Choice.ID.self) { _ in
+            } primaryAction: { ids in
+                selection = ids.first
+                confirm()
+            }
+        }
+    }
+
+    private func title(of choice: MachineCreatorModel.Choice) -> String {
+        switch (choice.template.source, choice.takesFile) {
+        case (.restoreImage, false): String(localized: "macOS from Apple")
+        case (.restoreImage, true): String(localized: "macOS from an IPSW File…")
+        case (.installationMedia, _): String(localized: "\(choice.template.title) from an ISO File…")
+        case (.cloudImage, _): choice.template.title
+        }
+    }
+
+    private func detail(of choice: MachineCreatorModel.Choice) -> String {
+        switch (choice.template.source, choice.takesFile) {
+        case (.cloudImage, _):
+            guard let size = creator.downloadSizes[choice.template.id] else { return String(localized: "Linux") }
+            return size == 0
+                ? String(localized: "Downloaded") : String(localized: "Downloads \(CreationText.bytes(size))")
+        case (.restoreImage, false):
+            if let image = creator.latestRestoreImage {
+                return String(localized: "The newest macOS this Mac runs: \(image.version) (\(image.build))")
+            }
+            return creator.latestRestoreImageProblem.map {
+                String(localized: "Apple did not answer: \(CreationText.failure($0))")
+            }
+                ?? String(localized: "Asking Apple for the newest macOS…")
+        case (.restoreImage, true):
+            return String(localized: "A restore image you downloaded")
+        case (.installationMedia, _):
+            return String(localized: "The ISO image of Windows 11 for Arm, from Microsoft")
+        }
+    }
+}

@@ -1,0 +1,113 @@
+import OSMatesDomain
+import OSMatesPresentation
+import SwiftUI
+
+// A machine: its screen, system, resources, account, and while it runs its addresses and agent.
+struct MachineDetailView: View {
+    @Environment(LibraryModel.self) private var model
+    let item: LibraryEntry
+
+    var body: some View {
+        Form {
+            Section {
+                ThumbnailView(item: item, thumbnail: model.thumbnails[item.id], maxPixelSize: 960)
+                    .frame(maxWidth: 560)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                LabeledContent("System", value: system)
+                LabeledContent("State", value: CreationText.state(item.state))
+                if case .failed(let detail?) = item.state {
+                    Label(detail, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if let machine = item.configuration {
+                Section("Resources") {
+                    LabeledContent("CPUs", value: machine.cpuCount.formatted())
+                    LabeledContent("Memory", value: CreationText.size(machine.memorySize))
+                    LabeledContent("Disk", value: CreationText.size(machine.diskSize))
+                    LabeledContent("Display", value: CreationText.display(item.display))
+                }
+                Section("Account") {
+                    LabeledContent("User", value: machine.account.user)
+                }
+            } else {
+                Section("Resources") {
+                    LabeledContent("Display", value: CreationText.display(item.display))
+                }
+            }
+            if item.state == .running, let agent = info?.agent {
+                Section("Guest") {
+                    if let guest = agent.guest {
+                        LabeledContent("Addresses") {
+                            if guest.addresses.isEmpty {
+                                Text("None yet")
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                Text(guest.addresses.map(\.address).joined(separator: ", "))
+                                    .textSelection(.enabled)
+                            }
+                        }
+                        LabeledContent("Host Name", value: guest.hostname)
+                    }
+                    LabeledContent("Guest Agent") {
+                        AgentStatusText(agent: agent)
+                    }
+                }
+            }
+            Section {
+                if let machine = item.configuration {
+                    LabeledContent("Created", value: machine.createdAt.formatted(date: .abbreviated, time: .shortened))
+                    if let origin = machine.origin {
+                        LabeledContent(
+                            "Cloned From", value: origin.snapshot.map { "\(origin.name), \($0)" } ?? origin.name)
+                    }
+                    if machine.isEphemeral {
+                        Text("Temporary: deleted when it stops.")
+                            .foregroundStyle(.secondary)
+                    }
+                    if let snapshots = info?.snapshots, !snapshots.isEmpty {
+                        LabeledContent("Snapshots", value: snapshots.count.formatted())
+                    }
+                } else {
+                    Text("Started from a spec file; it is not in the library, and shows while it runs.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle(item.name)
+    }
+
+    private var info: MachineInfo? {
+        model.selectedInfo.flatMap { $0.status.id == item.id ? $0 : nil }
+    }
+
+    private var system: String {
+        let title = item.systemTitle ?? CreationText.system(item.system)
+        guard let build = item.build else { return title }
+        return "\(title) (\(build))"
+    }
+}
+
+// Until an agent answers, the guest is booting or has none, and why the connection failed is only help text. An agent
+// that answered with a problem, such as a failed update, says so.
+private struct AgentStatusText: View {
+    let agent: GuestAgentStatus
+
+    var body: some View {
+        if agent.guest != nil, let identity = agent.identity {
+            Text(identity.description)
+        } else if case .updating(let version) = agent.update {
+            Text("Updating to \(version)")
+                .foregroundStyle(.secondary)
+        } else if agent.identity != nil, let problem = agent.problem {
+            Text(problem)
+                .foregroundStyle(.secondary)
+        } else {
+            Text("Not connected")
+                .foregroundStyle(.secondary)
+                .help(agent.problem ?? "")
+        }
+    }
+}

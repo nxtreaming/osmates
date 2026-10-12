@@ -1,11 +1,7 @@
 import AppKit
 
-/// Handles the options that scripts and integration tests use to manage the LaunchAgent without the UI:
-///
-///     OSMates.app/Contents/MacOS/OSMates --register-daemon
-///     OSMates.app/Contents/MacOS/OSMates --unregister-daemon
-///
-/// The process exits once the operation completes, before any window opens.
+// `--register-daemon` and `--unregister-daemon` manage the LaunchAgent for scripts and integration tests, and the
+// process exits before any window opens.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         let arguments = ProcessInfo.processInfo.arguments
