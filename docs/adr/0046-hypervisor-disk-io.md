@@ -258,7 +258,7 @@ WE-06.
   60 to 90, a Debug build read 1.0 GB/s in order and 21,000 to 31,000 IOPS at random, and one run of the Windows
   suite measured 14,000 to 30,000, so the suite's checks need a quiet host.
 - WE-04 first asked for 100,000 IOPS, which Windows does not reach on this engine with Hypervisor.framework on the
-  development machine. The owner chose to make the criterion what the platform reaches: 4 KiB at random, 32
+  development machine. The criterion became what the platform reaches: 4 KiB at random, 32
   outstanding, at 60,000 IOPS or more in a Debug build on a quiet host, as `IntegrationTests.Windows` asserts.
   Interrupts are not held back to reach more, since StorNVMe asks for none. During the random reads the four vCPU threads
   are busy 98 percent of the time, about 46 µs for each command in a Release build, and DiskSpd for Arm64, without
