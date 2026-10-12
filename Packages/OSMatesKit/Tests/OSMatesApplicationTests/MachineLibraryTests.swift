@@ -7,12 +7,15 @@ import Testing
 @Suite(.timeLimit(.minutes(1))) struct MachineLibraryTests {
     let store = FakeMachineStore()
     let images = FakeImageProvider()
+    let restoreImages = FakeRestoreImageCatalog()
     let resolvers = FakeHostResolvers([IPv4Address("192.168.50.1")!])
     let secrets = FakeSecretStore()
     let library: MachineLibrary
 
     init() {
-        library = .fake(store: store, images: images, secrets: secrets, resolvers: resolvers, defaultUser: "dat")
+        library = .fake(
+            store: store, images: images, restoreImages: restoreImages, secrets: secrets, resolvers: resolvers,
+            defaultUser: "dat")
     }
 
     func request(_ name: String = "dev", image: String = "debian-13", user: String? = nil) -> MachineRequest {
@@ -21,8 +24,35 @@ import Testing
             display: DisplaySpec(width: 1600, height: 900), user: user, authorizedKeys: ["ssh-ed25519 AAAA dat@mac"])
     }
 
+    // A Linux machine, as its creation's job makes it.
+    func create(_ request: MachineRequest) async throws -> MachineConfiguration {
+        let creation = try await library.beginCreation(request, file: nil)
+        return try await library.finishLinuxCreation(creation) { _ in }
+    }
+
+    func stageMacOS(_ request: MachineRequest, file: HandedFile? = nil) async throws
+        -> (MachineConfiguration, VirtualMachineSpec)
+    {
+        var creation = try await library.beginCreation(request, file: file)
+        if let file {
+            creation = try await library.receiveInstallationFile(file, for: creation) { _ in }
+        }
+        let (_, machine, install) = try await library.stageMacOS(creation) { _ in }
+        return (machine, install)
+    }
+
+    func stageWindows(_ request: MachineRequest, media: HandedFile? = nil) async throws
+        -> (MachineConfiguration, VirtualMachineSpec)
+    {
+        let media = try media ?? Self.media()
+        var creation = try await library.beginCreation(request, file: media)
+        creation = try await library.receiveInstallationFile(media, for: creation) { _ in }
+        let (_, machine, install) = try await library.stageWindows(creation)
+        return (machine, install)
+    }
+
     @Test func createsAMachineFromItsImage() async throws {
-        let machine = try await library.create(request())
+        let machine = try await create(request())
 
         #expect(machine.name == "dev" && machine.cpuCount == 4 && machine.diskSize == 32 << 30)
         #expect(machine.display == DisplaySpec(width: 1600, height: 900))
@@ -38,32 +68,238 @@ import Testing
         #expect(seed.instanceID == machine.id.description.lowercased())
         #expect(seed.authorizedKeys == ["ssh-ed25519 AAAA dat@mac"])
         #expect(seed.nameservers == [IPv4Address("192.168.50.1")!])
+        #expect(try await library.machines() == [machine])
+        #expect(try await library.creations().isEmpty, "the record goes when the machine joins the library")
     }
 
     @Test func usesTheRequestedAccount() async throws {
-        let machine = try await library.create(request(user: "builder"))
+        let machine = try await create(request(user: "builder"))
         #expect(await store.seeds[machine.id]?.user == "builder")
         #expect(machine.account == GuestAccount(user: "builder", authorizedKeys: ["ssh-ed25519 AAAA dat@mac"]))
     }
 
     @Test func writesTheSameSeedAgain() async throws {
-        let machine = try await library.create(request())
+        let machine = try await create(request())
 
         try await library.refreshSeed(of: machine)
 
         #expect(await store.rewrittenSeeds[machine.id] == [try #require(await store.seeds[machine.id])])
     }
 
+    // MARK: - Creations (ADR-0047)
+
+    @Test func recordsACreationBeforeDownloading() async throws {
+        await images.holdRequests()
+        let creation = try await library.beginCreation(request(), file: nil)
+
+        #expect(await images.requests.isEmpty)
+        #expect(try await library.creations() == [creation])
+        #expect(creation.phase == .download && creation.request.name == "dev")
+        #expect(await store.records[creation.id] == creation)
+        await images.release()
+    }
+
+    @Test func storesThePasswordBeforeDownloading() async throws {
+        let creation = try await library.beginCreation(macOSRequest(), file: nil)
+
+        #expect(await images.requests.isEmpty)
+        #expect(try secrets.secret(for: creation.id.description) == "secret")
+        #expect(creation.request.password == nil, "the record keeps no password")
+        #expect(try String(decoding: creation.encoded(), as: UTF8.self).contains("secret") == false)
+    }
+
+    @Test func reservesTheNamesOfRecordedCreations() async throws {
+        await store.record(MachineCreation(request: request()))
+
+        await #expect(throws: ServiceError.creationExists("dev", interrupted: true)) {
+            try await library.beginCreation(request(), file: nil)
+        }
+        let source = try await create(request("web"))
+        await #expect(throws: ServiceError.creationExists("dev", interrupted: true)) {
+            try await library.clone(source, files: nil, snapshot: nil, as: "dev", isEphemeral: false, owner: nil)
+        }
+    }
+
+    @Test func resumesALinuxCreationFromItsRecord() async throws {
+        let recorded = MachineCreation(request: request())
+        await store.record(recorded)
+        let found = try #require(try await library.creation(named: "dev"))
+
+        let machine = try await library.finishLinuxCreation(found) { _ in }
+
+        #expect(machine.id == recorded.id, "the machine keeps the creation's identifier")
+        #expect(try await library.machines().map(\.name) == ["dev"])
+        #expect(try await library.creations().isEmpty)
+    }
+
+    @Test func resumesAMacOSCreationInterruptedDuringTheDownloadWithItsPassword() async throws {
+        await images.holdRequests()
+        let creation = try await library.beginCreation(macOSRequest(), file: nil)
+        let interrupted = Task { try await library.stageMacOS(creation) { _ in } }
+        while await images.requests.isEmpty { await Task.yield() }
+        interrupted.cancel()
+        await #expect(throws: CancellationError.self) { try await interrupted.value }
+
+        // The record knows the restore image, so the download goes on with the same one.
+        let recorded = try #require(try await library.creation(named: "mac"))
+        #expect(recorded.restoreImage == FakeRestoreImageCatalog.latest)
+        let (_, machine, install) = try await library.stageMacOS(recorded) { _ in }
+
+        #expect(machine.account.isProvisioned == false, "the first boot creates the account from the Keychain")
+        guard case .macOS(let boot) = install.boot else {
+            Issue.record("expected a macOS boot")
+            return
+        }
+        #expect(boot.restoreImage == URL(filePath: "/fake/Images/macos-26A434/restore.ipsw"))
+        try await library.commitStaged(machine)
+        #expect(try await library.startSpec(for: machine).provisioning?.password == "secret")
+    }
+
+    @Test func resumeAsksForTheFileWhenTheCopyDidNotFinish() async throws {
+        let creation = MachineCreation(
+            request: windowsRequest(), phase: .copy,
+            installationFile: InstallationFileRecord(name: "Win11_Arm64.iso", size: 3), mediaStaged: false)
+        await store.record(creation)
+        try secrets.store("secret", for: creation.id.description)
+
+        #expect(creation.needsInstallationFile)
+        await #expect(throws: ServiceError.installationFileNeeded("Win11_Arm64.iso")) {
+            try await library.stageWindows(creation)
+        }
+        let copied = try await library.receiveInstallationFile(try Self.media(), for: creation) { _ in }
+        #expect(copied.mediaStaged && !copied.needsInstallationFile)
+        _ = try await library.stageWindows(copied)
+    }
+
+    @Test func restagesAnInstallationBeforeItStartsOver() async throws {
+        let creation = MachineCreation(request: windowsRequest(), phase: .install)
+        await store.record(creation)
+
+        try await library.restage(creation)
+
+        #expect(await store.restaged == [creation.id])
+    }
+
+    @Test func deletesACreationAndItsPassword() async throws {
+        let creation = try await library.beginCreation(macOSRequest(), file: nil)
+
+        await library.discardCreation(creation.id)
+
+        #expect(try await library.creations().isEmpty)
+        #expect(secrets.keys.isEmpty)
+        _ = try await library.beginCreation(macOSRequest(), file: nil)
+    }
+
+    // A delete that comes after the creation joined the library finds no record, and leaves the machine's password.
+    @Test func discardsNothingOfACreationThatJoinedTheLibrary() async throws {
+        let (machine, _) = try await stageMacOS(macOSRequest())
+        try await library.commitStaged(machine)
+
+        #expect(await !library.discardCreation(machine.id))
+
+        #expect(secrets.keys == [machine.id.description])
+    }
+
+    @Test func refusesACreationWithoutSpace() async throws {
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 2 << 30))
+
+        await #expect(
+            throws: ServiceError.insufficientSpace(
+                needed: (24 << 30) + (18 << 30), available: 2 << 30, volume: "Macintosh HD")
+        ) {
+            try await library.beginCreation(macOSRequest(), file: nil)
+        }
+        #expect(try await library.creations().isEmpty)
+        #expect(await images.requests.isEmpty)
+    }
+
+    @Test func estimatesTheDownloadTheCopyAndTheSystem() async throws {
+        let image = try #require(GuestImage.catalog.first { $0.id == "debian-13" })
+        await images.setSize(400 << 20, of: image.url)
+        let linux = try await library.estimate(template: "debian-13", diskSize: 32 << 30, file: nil)
+        #expect(linux.download == 400 << 20 && linux.mediaCopy == 0)
+        #expect(linux.system == (1 << 30) + (1 << 30))
+        #expect(linux.volumeName == "Macintosh HD" && linux.available == 1 << 40 && linux.isEnough)
+
+        await images.cache("debian-13")
+        let cached = try await library.estimate(template: "debian-13", diskSize: 32 << 30, file: nil)
+        #expect(cached.download == 0 && cached.system == 1 << 30)
+
+        let iso = InstallationFileInfo(name: "Win11_Arm64.iso", size: 6 << 30)
+        let windows = try await library.estimate(template: "windows", diskSize: 64 << 30, file: iso)
+        #expect(windows.download == 0 && windows.mediaCopy == 6 << 30 && windows.system == 24 << 30)
+    }
+
+    @Test func countsOnlyWhatAnEarlierDownloadDidNotKeep() async throws {
+        let image = try #require(GuestImage.catalog.first { $0.id == "debian-13" })
+        await images.setSize(400 << 20, of: image.url)
+        await images.setDownloadedPart(100 << 20, of: "debian-13")
+        #expect(try await library.estimate(template: "debian-13", diskSize: 32 << 30, file: nil).download == 300 << 20)
+
+        await images.setSize(18 << 30, of: FakeRestoreImageCatalog.latest.url)
+        await images.setDownloadedPart(10 << 30, of: "macos-26A434")
+        #expect(try await library.estimate(template: "macos", diskSize: 64 << 30, file: nil).download == 8 << 30)
+    }
+
+    // A resumed IPSW creation installs from its staged copy: it downloads nothing, and Apple is not asked.
+    @Test func resumesAnIPSWCreationWithTheSpaceItsInstallationNeeds() async throws {
+        let file = try FakeHandedFiles.make(Data("IPSW".utf8), named: "UniversalMac_27.0.1_26A434_Restore.ipsw")
+        var creation = try await library.beginCreation(macOSRequest(), file: file)
+        creation = try await library.receiveInstallationFile(file, for: creation) { _ in }
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 30 << 30))
+        let asked = restoreImages.latestRequests
+
+        try await library.checkSpace(for: creation)
+
+        #expect(restoreImages.latestRequests == asked)
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 20 << 30))
+        await #expect(
+            throws: ServiceError.insufficientSpace(needed: 24 << 30, available: 20 << 30, volume: "Macintosh HD")
+        ) {
+            try await library.checkSpace(for: creation)
+        }
+    }
+
+    // A resumed download from Apple goes on with the image it began, not a newer one.
+    @Test func resumesAMacOSDownloadWithTheImageItBegan() async throws {
+        var creation = try await library.beginCreation(macOSRequest(), file: nil)
+        var began = FakeRestoreImageCatalog.latest
+        began.build = "25Z100"
+        began.url = URL(string: "https://updates.cdn-apple.com/fake/Older.ipsw") ?? began.url
+        creation.restoreImage = began
+        await images.setSize(16 << 30, of: began.url)
+        await images.setDownloadedPart(6 << 30, of: "macos-25Z100")
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 34 << 30))
+
+        try await library.checkSpace(for: creation)
+
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: (34 << 30) - 1))
+        await #expect(throws: ServiceError.self) { try await library.checkSpace(for: creation) }
+    }
+
+    @Test func validatesWithTheSharedRule() async throws {
+        var tooMany = request()
+        tooMany.cpuCount = 64
+        await #expect(throws: ServiceError.invalidSpecification("This Mac gives a machine at most 10 CPUs.")) {
+            try await library.beginCreation(tooMany, file: nil)
+        }
+        var windows = windowsRequest()
+        windows.password = "pässword"
+        let media = try Self.media()
+        await #expect(throws: ServiceError.self) { try await library.beginCreation(windows, file: media) }
+        #expect(try await library.creations().isEmpty)
+    }
+
     // MARK: - macOS
 
-    func macOSRequest(password: String? = "secret", file: URL? = nil, memory: UInt64 = 8 << 30) -> MachineRequest {
+    func macOSRequest(password: String? = "secret", memory: UInt64 = 8 << 30) -> MachineRequest {
         MachineRequest(
             name: "mac", image: RestoreImage.catalogID, cpuCount: 4, memorySize: memory, diskSize: 64 << 30,
-            restoreImageFile: file, password: password, enablesRemoteLogin: true)
+            password: password, enablesRemoteLogin: true)
     }
 
     @Test func stagesAMacOSMachineFromTheNewestRestoreImage() async throws {
-        let (machine, install) = try await library.stageMacOS(macOSRequest())
+        let (machine, install) = try await stageMacOS(macOSRequest())
 
         #expect(machine.operatingSystem == .macOS)
         #expect(machine.display == DisplaySpec(width: 1920, height: 1200))
@@ -78,31 +314,76 @@ import Testing
         #expect(install.network == nil)
         #expect(secrets.keys == [machine.id.description])
         // The name stays reserved until the installation ends.
-        await #expect(throws: ServiceError.machineExists("mac")) { try await library.stageMacOS(macOSRequest()) }
+        await #expect(throws: ServiceError.creationExists("mac", interrupted: true)) {
+            try await library.beginCreation(macOSRequest(), file: nil)
+        }
 
         try await library.commitStaged(machine)
         #expect(try await library.machine(named: "mac") == machine)
     }
 
-    @Test func usesAGivenRestoreImageFile() async throws {
-        let file = URL(filePath: "/Users/dat/Downloads/UniversalMac_27.0.1_26A434_Restore.ipsw")
-        let (_, install) = try await library.stageMacOS(macOSRequest(file: file))
+    @Test func installsMacOSFromTheStagedIPSW() async throws {
+        let file = try FakeHandedFiles.make(Data("IPSW".utf8), named: "UniversalMac_27.0.1_26A434_Restore.ipsw")
+        let (_, install) = try await stageMacOS(macOSRequest(), file: file)
+
         guard case .macOS(let boot) = install.boot else {
             Issue.record("expected a macOS boot")
             return
         }
-        #expect(boot.restoreImage == file)
+        let staged = store.stagingBundle(for: install.id).restoreImage
+        #expect(boot.restoreImage == staged, "the worker installs from the copy, never the person's file")
+        #expect(await store.received[staged] == Data("IPSW".utf8))
+        #expect(restoreImages.loaded == [staged])
+        #expect(try await library.creations().first?.restoreImage?.build == "26A434", "the library shows its version")
+        #expect(await images.requests.isEmpty, "nothing is downloaded")
     }
 
-    @Test func refusesLessThanTheRestoreImageNeeds() async throws {
-        await #expect(throws: ServiceError.self) { try await library.stageMacOS(macOSRequest(memory: 2 << 30)) }
-        await #expect(throws: ServiceError.self) { try await library.stageMacOS(macOSRequest(password: "abc")) }
+    // The framework loads an IPSW from a path, and osmatesd has none to the person's file until it copies it.
+    @Test func leavesAnIPSWForItsCopy() async throws {
+        let file = try FakeHandedFiles.make(Data("IPSW".utf8), named: "Restore.ipsw")
+
+        let info = try await library.inspect(file, for: RestoreImage.catalogID)
+
+        #expect(info == InstallationFileInfo(name: "Restore.ipsw", size: 4))
+        #expect(restoreImages.loaded.isEmpty)
+        #expect(await store.received.isEmpty)
+    }
+
+    @Test func refusesAFileThatIsNotARestoreImageOnceCopied() async throws {
+        restoreImages.refuseFiles("The file is not a macOS restore image.")
+        let file = try FakeHandedFiles.make(Data("garbage".utf8), named: "Restore.ipsw")
+
+        await #expect(throws: ServiceError.imageUnavailable("Restore.ipsw: The file is not a macOS restore image.")) {
+            try await stageMacOS(macOSRequest(), file: file)
+        }
         #expect(await store.staged.isEmpty)
+    }
+
+    @Test func refusesAnUnsupportedIPSWBeforeInstalling() async throws {
+        var demanding = FakeRestoreImageCatalog.latest
+        demanding.minimumCPUCount = 8
+        restoreImages.setFile(demanding)
+        let file = try FakeHandedFiles.make(Data("IPSW".utf8), named: "Restore.ipsw")
+
+        await #expect(throws: ServiceError.invalidSpecification("The machine needs at least 8 CPUs.")) {
+            try await stageMacOS(macOSRequest(), file: file)
+        }
+        #expect(await store.staged.isEmpty)
+    }
+
+    @Test func refusesLessThanMacOSNeeds() async throws {
+        await #expect(throws: ServiceError.self) {
+            try await library.beginCreation(macOSRequest(memory: 2 << 30), file: nil)
+        }
+        await #expect(throws: ServiceError.self) {
+            try await library.beginCreation(macOSRequest(password: "abc"), file: nil)
+        }
+        #expect(try await library.creations().isEmpty)
         #expect(secrets.keys.isEmpty)
     }
 
     @Test func provisionsTheFirstBootOnly() async throws {
-        let (machine, _) = try await library.stageMacOS(macOSRequest())
+        let (machine, _) = try await stageMacOS(macOSRequest())
         try await library.commitStaged(machine)
 
         let first = try await library.startSpec(for: machine)
@@ -116,44 +397,43 @@ import Testing
         #expect(try await library.password(of: machine) == "secret", "the password stays for signing in")
     }
 
-    @Test func discardingAStagedMachineForgetsItsPassword() async throws {
-        let (machine, _) = try await library.stageMacOS(macOSRequest())
+    @Test func macOSMachinesHaveNoSeed() async throws {
+        let (machine, _) = try await stageMacOS(macOSRequest())
+        try await library.commitStaged(machine)
 
-        await library.discardStaged(machine)
+        try await library.refreshSeed(of: machine)
 
-        #expect(await store.staged.isEmpty)
-        #expect(secrets.keys.isEmpty)
-        _ = try await library.stageMacOS(macOSRequest())
+        #expect(await store.rewrittenSeeds[machine.id] == nil)
     }
 
     // MARK: - Windows
 
-    static let media = URL(filePath: "/Users/dat/Downloads/Win11_Arm64.iso")
-
-    func windowsRequest(
-        name: String = "win", password: String? = "secret", media: URL? = MachineLibraryTests.media,
-        memory: UInt64 = 8 << 30
-    ) -> MachineRequest {
-        MachineRequest(
-            name: name, image: WindowsInstallation.catalogID, cpuCount: 4, memorySize: memory, diskSize: 64 << 30,
-            installationMedia: media, password: password)
+    static func media() throws -> HandedFile {
+        try FakeHandedFiles.make(Data("ISO".utf8), named: "Win11_Arm64.iso")
     }
 
-    @Test func stagesAWindowsMachineWithTheDiscsSetupReads() async throws {
-        let (machine, install) = try await library.stageWindows(windowsRequest())
+    func windowsRequest(name: String = "win", password: String? = "secret", memory: UInt64 = 8 << 30)
+        -> MachineRequest
+    {
+        MachineRequest(
+            name: name, image: WindowsInstallation.catalogID, cpuCount: 4, memorySize: memory, diskSize: 64 << 30,
+            installationFileName: "Win11_Arm64.iso", password: password)
+    }
+
+    @Test func stagesHandedWindowsMedia() async throws {
+        let (machine, install) = try await stageWindows(windowsRequest())
 
         #expect(machine.operatingSystem == .windows)
         #expect(machine.network != nil && install.network == nil, "Setup runs without the machine's network")
         #expect(machine.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
         #expect(machine.source == ImageSource(image: "windows"))
         #expect(await store.staged[machine.id] == machine)
-        #expect(await store.installationMedia[machine.id] == Self.media)
+        let bundle = store.stagingBundle(for: machine.id)
+        #expect(await store.received[bundle.installationMedia] == Data("ISO".utf8))
         #expect(
             await store.answerFiles[machine.id]
                 == WindowsAnswerFile(computerName: "WIN", user: "dat", password: "secret", scale: 2))
         #expect(await images.requests == ["edk2-secure-boot"])
-        let bundle = MachineBundle(
-            url: URL(filePath: "/fake/Machines/.\(machine.id).creating", directoryHint: .isDirectory))
         #expect(
             install.boot
                 == .firmware(
@@ -165,7 +445,9 @@ import Testing
                 .opticalDisc(bundle.answerFile),
             ])
         try install.validate()
-        await #expect(throws: ServiceError.machineExists("win")) { try await library.stageWindows(windowsRequest()) }
+        await #expect(throws: ServiceError.creationExists("win", interrupted: true)) {
+            try await stageWindows(windowsRequest())
+        }
 
         // The machine that joins the library has its disk alone; the Keychain keeps the password for signing in.
         try await library.commitStaged(machine)
@@ -175,11 +457,11 @@ import Testing
 
     // A Retina window of 1440 x 900 points, one guest pixel to a screen pixel, at 200% (ADR-0044).
     @Test func createsWindowsMachinesAt2880x1800Scale2() async throws {
-        let (machine, _) = try await library.stageWindows(windowsRequest())
+        let (machine, _) = try await stageWindows(windowsRequest())
         #expect(machine.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
         var request = windowsRequest(name: "small")
         request.display = DisplaySpec(width: 1920, height: 1200)
-        let (small, _) = try await library.stageWindows(request)
+        let (small, _) = try await stageWindows(request)
         #expect(small.display == DisplaySpec(width: 1920, height: 1200))
         #expect(
             await store.answerFiles[small.id]
@@ -187,38 +469,38 @@ import Testing
     }
 
     @Test func setsTheDisplayOfAStoppedMachine() async throws {
-        let (machine, _) = try await library.stageWindows(windowsRequest())
+        let (machine, _) = try await stageWindows(windowsRequest())
         try await library.commitStaged(machine)
         try await library.setDisplay(DisplaySpec(width: 1600, height: 1000), of: machine)
         #expect(try await library.machine(named: "win").display == DisplaySpec(width: 1600, height: 1000))
     }
 
     @Test func refusesADisplayOutsideTheRule() async throws {
-        let (machine, _) = try await library.stageWindows(windowsRequest())
+        let (machine, _) = try await stageWindows(windowsRequest())
         try await library.commitStaged(machine)
         for display in [DisplaySpec(width: 1600, height: 1000, scale: 2), DisplaySpec(width: 4096, height: 2160)] {
             await #expect(throws: ServiceError.self) { try await library.setDisplay(display, of: machine) }
         }
         #expect(try await library.machine(named: "win").display == DisplaySpec(width: 2880, height: 1800, scale: 2))
-        let linux = try await library.create(request())
+        let linux = try await create(request())
         await #expect(throws: ServiceError.self) {
             try await library.setDisplay(DisplaySpec(width: 1600, height: 1000, scale: 2), of: linux)
         }
     }
 
-    @Test(.timeLimit(.minutes(1))) func createsWindowsMachinesSharingByDefault() async throws {
-        #expect(try await library.stageWindows(windowsRequest()).0.clipboard == .both)
+    @Test func createsWindowsMachinesSharingByDefault() async throws {
+        #expect(try await stageWindows(windowsRequest()).0.clipboard == .both)
         var off = windowsRequest(name: "quiet")
         off.clipboard = .off
-        #expect(try await library.stageWindows(off).0.clipboard == .off)
-        #expect(try await library.create(request()).clipboard == .off)
+        #expect(try await stageWindows(off).0.clipboard == .off)
+        #expect(try await create(request()).clipboard == .off)
         var linux = request("shared")
         linux.clipboard = .both
-        await #expect(throws: ServiceError.self) { try await library.create(linux) }
+        await #expect(throws: ServiceError.self) { try await create(linux) }
     }
 
-    @Test(.timeLimit(.minutes(1))) func clonesKeepOrOverrideSharing() async throws {
-        let (source, _) = try await library.stageWindows(windowsRequest())
+    @Test func clonesKeepOrOverrideSharing() async throws {
+        let (source, _) = try await stageWindows(windowsRequest())
         try await library.commitStaged(source)
 
         let kept = try await library.clone(
@@ -232,43 +514,40 @@ import Testing
     }
 
     @Test func refusesAWindowsMachineThatCannotInstall() async throws {
+        var withoutFile = windowsRequest()
+        withoutFile.installationFileName = nil
+        await #expect(throws: ServiceError.self) { try await library.beginCreation(withoutFile, file: nil) }
         for request in [
-            windowsRequest(media: nil), windowsRequest(password: nil), windowsRequest(password: ""),
-            windowsRequest(memory: 2 << 30), windowsRequest(name: "a-name-too-long1"), windowsRequest(name: "2026"),
+            windowsRequest(password: nil), windowsRequest(password: ""), windowsRequest(memory: 2 << 30),
+            windowsRequest(name: "a-name-too-long1"), windowsRequest(name: "2026"),
         ] {
-            await #expect(throws: ServiceError.self) { try await library.stageWindows(request) }
+            let media = try Self.media()
+            await #expect(throws: ServiceError.self) { try await library.beginCreation(request, file: media) }
         }
-        #expect(await store.staged.isEmpty)
-        _ = try await library.stageWindows(windowsRequest())
+        #expect(try await library.creations().isEmpty)
+        _ = try await stageWindows(windowsRequest())
     }
 
-    @Test func macOSMachinesHaveNoSeed() async throws {
-        let (machine, _) = try await library.stageMacOS(macOSRequest())
-        try await library.commitStaged(machine)
-
-        try await library.refreshSeed(of: machine)
-
-        #expect(await store.rewrittenSeeds[machine.id] == nil)
-    }
+    // MARK: - Names, failures and lookups
 
     @Test func refusesUnknownImagesAndInvalidRequests() async throws {
-        await #expect(throws: ServiceError.unknownImage("plan9")) { try await library.create(request(image: "plan9")) }
-        await #expect(throws: ServiceError.self) { try await library.create(request("Not A Hostname")) }
-        await #expect(throws: ServiceError.self) { try await library.create(request(user: "Root User")) }
+        await #expect(throws: ServiceError.unknownImage("plan9")) { try await create(request(image: "plan9")) }
+        await #expect(throws: ServiceError.self) { try await create(request("Not A Hostname")) }
+        await #expect(throws: ServiceError.self) { try await create(request(user: "Root User")) }
         #expect(await images.requests.isEmpty)
     }
 
     @Test func refusesASecondMachineWithTheSameName() async throws {
-        _ = try await library.create(request())
-        await #expect(throws: ServiceError.machineExists("dev")) { try await library.create(request()) }
+        _ = try await create(request())
+        await #expect(throws: ServiceError.machineExists("dev")) { try await create(request()) }
     }
 
     @Test func reservesANameWhileItsImageDownloads() async throws {
         await images.holdRequests()
-        let first = Task { try await library.create(request()) }
+        let first = Task { try await create(request()) }
         while await images.requests.isEmpty { await Task.yield() }
 
-        await #expect(throws: ServiceError.machineExists("dev")) { try await library.create(request()) }
+        await #expect(throws: ServiceError.creationExists("dev", interrupted: true)) { try await create(request()) }
         // Other requests are served meanwhile.
         #expect(try await library.machines().isEmpty)
 
@@ -279,27 +558,35 @@ import Testing
 
     @Test func reportsImageAndStorageFailures() async throws {
         await images.setFailure(TestFailure())
-        await #expect(throws: ServiceError.imageUnavailable("simulated failure")) {
-            try await library.create(request())
-        }
+        await #expect(throws: ServiceError.imageUnavailable("simulated failure")) { try await create(request()) }
+        #expect(try await library.creations().map(\.name) == ["dev"], "kept for Resume or Delete")
         await images.setFailure(nil)
         await store.setFailure(TestFailure())
-        await #expect(throws: ServiceError.storageFailed("simulated failure")) {
-            try await library.create(request("web"))
-        }
+        await #expect(throws: ServiceError.storageFailed("simulated failure")) { try await create(request("web")) }
     }
 
     @Test func findsMachinesByNameOrIdentifier() async throws {
-        let machine = try await library.create(request())
+        let machine = try await create(request())
         #expect(try await library.machine(named: "dev") == machine)
         #expect(try await library.machine(named: machine.id.description.lowercased()) == machine)
         await #expect(throws: ServiceError.noSuchMachine("web")) { try await library.machine(named: "web") }
     }
 
+    // MARK: - Thumbnails
+
+    @Test func savesAndReadsAThumbnail() async throws {
+        let machine = try await create(request())
+
+        await library.saveThumbnail(FakeMachineControl.png, for: machine.id)
+
+        #expect(await library.thumbnail(of: machine.id)?.png == FakeMachineControl.png)
+        #expect(await library.thumbnail(of: VirtualMachineID()) == nil)
+    }
+
     // MARK: - Clones
 
     @Test func clonesWithANewIdentity() async throws {
-        let source = try await library.create(request())
+        let source = try await create(request())
         try secrets.store("secret", for: source.id.description)
         let owner = MachineOwner(processIdentifier: 42, startedAt: Date(timeIntervalSince1970: 1000))
 
@@ -319,7 +606,7 @@ import Testing
     }
 
     @Test func refusesACloneWithATakenName() async throws {
-        let source = try await library.create(request())
+        let source = try await create(request())
 
         await #expect(throws: ServiceError.machineExists(source.name)) {
             try await library.clone(source, files: nil, snapshot: nil, as: source.name, isEphemeral: false, owner: nil)

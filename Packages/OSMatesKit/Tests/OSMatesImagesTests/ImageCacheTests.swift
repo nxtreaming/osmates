@@ -5,7 +5,7 @@ import Testing
 
 @testable import OSMatesImages
 
-@Suite final class ImageCacheTests {
+@Suite(.timeLimit(.minutes(1))) final class ImageCacheTests {
     let root: URL
     let cache: ImageCache
 
@@ -20,9 +20,9 @@ import Testing
         try? FileManager.default.removeItem(at: root)
     }
 
-    /// A 128 MiB disk with data at the start and at 64 MiB, and zeros elsewhere. APFS keeps large holes only: it
-    /// fills gaps of a few MiB between writes with zeros, so the gaps here are tens of MiB, as a file system's free
-    /// space is.
+    // A 128 MiB disk with data at the start and at 64 MiB, and zeros elsewhere. APFS keeps large holes only: it
+    // fills gaps of a few MiB between writes with zeros, so the gaps here are tens of MiB, as a file system's free
+    // space is.
     func diskBytes() -> Data {
         var disk = Data(repeating: 0, count: 128 << 20)
         disk.replaceSubrange(0..<512, with: Data(repeating: 0xAB, count: 512))
@@ -30,7 +30,7 @@ import Testing
         return disk
     }
 
-    /// Publishes `file` with a SHA512SUMS list next to it, as vendors do.
+    // Publishes `file` with a SHA512SUMS list next to it, as vendors do.
     func publish(_ data: Data, as name: String, format: ImageFormat, listedDigest: String? = nil) throws -> GuestImage {
         let vendor = root.appending(path: "vendor")
         try data.write(to: vendor.appending(path: name))
@@ -50,7 +50,7 @@ import Testing
 
     @Test func keepsARawImageAsASparseReadOnlyDisk() async throws {
         let image = try publish(diskBytes(), as: "disk.raw", format: .raw)
-        let base = try await cache.baseImage(of: image)
+        let base = try await cache.baseImage(of: image) { _ in }
 
         #expect(try Data(contentsOf: base.url) == diskBytes())
         #expect(try allocatedBytes(base.url) < 16 << 20)
@@ -74,23 +74,23 @@ import Testing
         #expect(tar.terminationStatus == 0)
 
         let image = try publish(Data(contentsOf: archive), as: "image.tar.xz", format: .tarXZ(member: "disk.raw"))
-        let base = try await cache.baseImage(of: image)
+        let base = try await cache.baseImage(of: image) { _ in }
         #expect(try Data(contentsOf: base.url) == diskBytes())
         #expect(try allocatedBytes(base.url) < 16 << 20)
     }
 
     @Test func reusesTheCachedDisk() async throws {
         let image = try publish(diskBytes(), as: "disk.raw", format: .raw)
-        let first = try await cache.baseImage(of: image)
+        let first = try await cache.baseImage(of: image) { _ in }
         try FileManager.default.removeItem(at: image.url)
-        let second = try await cache.baseImage(of: image)
+        let second = try await cache.baseImage(of: image) { _ in }
         #expect(second == first)
     }
 
     @Test func deletesADownloadThatDoesNotMatchItsChecksum() async throws {
         let wrong = String(repeating: "0", count: 128)
         let image = try publish(diskBytes(), as: "disk.raw", format: .raw, listedDigest: wrong)
-        await #expect(throws: ImageError.self) { try await cache.baseImage(of: image) }
+        await #expect(throws: ImageError.self) { try await cache.baseImage(of: image) { _ in } }
         let entries = (try? FileManager.default.contentsOfDirectory(atPath: cache.directory.path)) ?? []
         #expect(entries.isEmpty)
     }
@@ -98,7 +98,7 @@ import Testing
     @Test func reportsAnImageTheChecksumsDoNotList() async throws {
         var image = try publish(diskBytes(), as: "disk.raw", format: .raw)
         image.url = image.url.deletingLastPathComponent().appending(path: "other.raw")
-        await #expect(throws: ImageError.self) { try await cache.baseImage(of: image) }
+        await #expect(throws: ImageError.self) { try await cache.baseImage(of: image) { _ in } }
     }
 
     @Test func reportsAMissingArchiveMember() async throws {
@@ -112,6 +112,6 @@ import Testing
         try tar.run()
         tar.waitUntilExit()
         let image = try publish(Data(contentsOf: archive), as: "image.tar.xz", format: .tarXZ(member: "disk.raw"))
-        await #expect(throws: ImageError.memberMissing("disk.raw")) { try await cache.baseImage(of: image) }
+        await #expect(throws: ImageError.memberMissing("disk.raw")) { try await cache.baseImage(of: image) { _ in } }
     }
 }

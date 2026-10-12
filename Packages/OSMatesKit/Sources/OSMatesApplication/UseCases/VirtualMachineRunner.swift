@@ -211,14 +211,20 @@ public actor VirtualMachineRunner {
 
     private var reportedProgress = -1
 
+    // Fractions reach osmatesd in order, and before the final state.
     private func install(_ spec: VirtualMachineSpec) async {
-        do {
-            try await engine.installMacOS(for: spec) { fraction in
-                Task { await self.reportInstallation(fraction) }
+        let (fractions, reporter) = AsyncStream.makeStream(of: Double.self, bufferingPolicy: .bufferingNewest(100))
+        let reporting = Task {
+            for await fraction in fractions {
+                await self.reportInstallation(fraction)
             }
-            await report(.stopped, detail: "macOS is installed.")
-        } catch {
-            await report(.failed, detail: String(describing: error))
+        }
+        let outcome = await Result { try await engine.installMacOS(for: spec) { reporter.yield($0) } }
+        reporter.finish()
+        await reporting.value
+        switch outcome {
+        case .success: await report(.stopped, detail: "macOS is installed.")
+        case .failure(let error): await report(.failed, detail: String(describing: error))
         }
     }
 
@@ -226,7 +232,7 @@ public actor VirtualMachineRunner {
         let percent = Int(fraction * 100)
         guard percent > reportedProgress, state == .starting else { return }
         reportedProgress = percent
-        await report(.starting, detail: "Installing macOS: \(percent)%")
+        try? await coordinator.reportProgress(Double(percent) / 100, for: id)
     }
 
     private func report(_ state: VirtualMachineState, detail: String? = nil) async {
@@ -738,8 +744,8 @@ public actor VirtualMachineRunner {
 }
 
 extension VirtualMachineRunner: MachineControl {
-    public func screenshot() async throws -> Screenshot {
-        try await withRunningMachine { try await $0.screenshot() }
+    public func screenshot(maxPixelSize: Int?) async throws -> Screenshot {
+        try await withRunningMachine { try await $0.screenshot(maxPixelSize: maxPixelSize) }
     }
 
     // A pointer that goes back after a change is where the next input finds it, also while it moves there.

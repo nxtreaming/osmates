@@ -92,6 +92,7 @@ public final class FakeMachine: RunningMachine {
         var shareChanges: [[SharedFolder]] = []
         var protectedFolders: [URL] = []
         var unopenableFolders: Set<URL> = []
+        var screenshotSizes: [Int?] = []
     }
 
     private let continuation: AsyncStream<MachineEvent>.Continuation
@@ -212,9 +213,17 @@ public final class FakeMachine: RunningMachine {
         state.withLock { $0.reconnections.append(sharedNetwork) }
     }
 
-    public func screenshot() async throws -> Screenshot {
+    public var screenshotSizes: [Int?] {
+        state.withLock { $0.screenshotSizes }
+    }
+
+    public func screenshot(maxPixelSize: Int?) async throws -> Screenshot {
+        state.withLock { $0.screenshotSizes.append(maxPixelSize) }
         let display = try currentDisplay()
-        return Screenshot(png: Data(), width: display.width, height: display.height, frame: display.frame)
+        let size: (width: Int, height: Int) =
+            maxPixelSize.map { MachineThumbnail.fitted(width: display.width, height: display.height, maxPixelSize: $0) }
+            ?? (display.width, display.height)
+        return Screenshot(png: Data(), width: size.width, height: size.height, frame: display.frame)
     }
 
     public func displayState() async throws -> DisplayState {

@@ -125,8 +125,9 @@ extension VirtualMachineToolbox {
         OSMates runs macOS, Linux and Windows machines on this Mac. These notes help you use its tools well.
 
         ## Machines
-        - `vm_list` shows running machines, `include_stopped` all of them; `vm_info` one in detail, with its guest \
-        agent, addresses, screen state and snapshots.
+        - `vm_list` shows running machines, `include_stopped` all of them, and machines being created; `vm_info` one \
+        in detail, with its guest agent, addresses, screen state and snapshots.
+        - A creation that was interrupted goes on with `vm_create` and `resume`, or goes with `vm_delete`.
         - Work on a copy when you may break things: `vm_clone` (with `ephemeral` and `bind_to_session` it disappears \
         when it stops or this session ends), or `vm_run` to run one command in a throwaway clone and collect files.
         - Take a snapshot before risky changes (`vm_snapshot`), and go back with `vm_revert`.

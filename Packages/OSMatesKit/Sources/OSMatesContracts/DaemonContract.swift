@@ -25,8 +25,13 @@ public enum DaemonRequest: Codable, Sendable {
     case guest(GuestRequest, machine: VirtualMachineID)
     case signIn(machine: String, assumingLocked: Bool)
     case setPassword(String, machine: String)
-    case listImages
-    case createMachine(MachineRequest)
+    case listTemplates
+    case latestRestoreImage
+    case library
+    case thumbnail(VirtualMachineID)
+    // The file travels as the message's attachment, a descriptor; `name` is the one it shows the person (ADR-0047).
+    case inspectInstallationFile(template: String, name: String)
+    case storageEstimate(template: String, diskSize: UInt64, file: InstallationFileInfo?)
     case cloneMachine(CloneRequest)
     case startMachine(named: String)
     case deleteMachine(named: String)
@@ -37,7 +42,8 @@ public enum DaemonRequest: Codable, Sendable {
     case log(MachineLogSource, machine: String, limit: Int)
     case events(after: UInt64?, machine: VirtualMachineID?, wait: Duration)
 
-    case startJob(JobRequest)
+    // With `file`, the installation file travels as the message's attachment.
+    case startJob(JobRequest, file: String?)
     case job(JobID, wait: Duration)
     case jobOutput(JobID, stream: GuestOutputStream, offset: UInt64, length: Int, wait: Duration)
     case cancelJob(JobID)
@@ -46,6 +52,7 @@ public enum DaemonRequest: Codable, Sendable {
     case checkIn(VirtualMachineID, worker: Int32)
     case rejoin(MachineAssignment, state: VirtualMachineState, worker: Int32)
     case report(VirtualMachineState, detail: String?, machine: VirtualMachineID)
+    case reportProgress(Double, machine: VirtualMachineID)
     case record(VirtualMachineEvent.Kind, machine: VirtualMachineID)
     case requestChange(MachineSettingChange, machine: VirtualMachineID)
 }
@@ -61,7 +68,12 @@ public enum DaemonReply: Codable, Sendable {
     case displayResize(DisplayResizeResult)
     case guest(GuestReply)
     case verification(Verification)
-    case images([GuestImage])
+    case templates([MachineTemplate])
+    case restoreImage(RestoreImage)
+    case library(LibraryListing)
+    case thumbnail(MachineThumbnail?)
+    case installationFile(InstallationFileInfo)
+    case estimate(StorageEstimate)
     case machine(MachineConfiguration)
     case snapshot(SnapshotRecord)
     case snapshots([SnapshotRecord])
@@ -79,7 +91,7 @@ public enum DaemonReply: Codable, Sendable {
 
 // Sent on the session the worker opened.
 public enum WorkerRequest: Codable, Sendable {
-    case screenshot
+    case screenshot(maxPixelSize: Int?)
     case displayState
     case waitForDisplay(DisplayCondition, timeout: Duration)
     case perform([InputAction])

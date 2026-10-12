@@ -376,10 +376,10 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         previous?.stop()
     }
 
-    public func screenshot() async throws -> Screenshot {
+    public func screenshot(maxPixelSize: Int?) async throws -> Screenshot {
         guard let display else { throw HypervisorError.unsupported("screenshots of a machine without a display") }
         let frame = display.frame
-        guard let image = display.png() else {
+        guard let image = display.png(maxPixelSize: maxPixelSize) else {
             throw HypervisorError.unsupported("screenshots before the firmware draws")
         }
         return Screenshot(png: image.data, width: image.width, height: image.height, frame: frame)

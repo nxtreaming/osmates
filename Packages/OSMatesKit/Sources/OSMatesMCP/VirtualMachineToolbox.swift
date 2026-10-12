@@ -35,16 +35,19 @@ public struct VirtualMachineToolbox: MCPToolbox {
     let profile: ToolProfile
     // The process of this MCP session, which clones bound to the session belong to.
     let session: Int32
+    // Opens a host file to hand to osmatesd, which reads it through the descriptor alone (ADR-0047).
+    let openFile: @Sendable (String) throws -> HandedFile
 
     public init(
         service: any VirtualMachineService, jobs: any JobService, recognizer: any TextRecognizer,
-        profile: ToolProfile = .full, session: Int32
+        profile: ToolProfile = .full, session: Int32, openFile: @escaping @Sendable (String) throws -> HandedFile
     ) {
         self.service = service
         self.jobs = jobs
         self.recognizer = recognizer
         self.profile = profile
         self.session = session
+        self.openFile = openFile
     }
 
     public var tools: [MCPTool] {
@@ -59,7 +62,7 @@ public struct VirtualMachineToolbox: MCPToolbox {
             switch name {
             case "vm_list": return .result(try await listMachines(arguments))
             case "vm_info": return .result(try await machineInfo(arguments))
-            case "vm_create": return try await runJob(.createMachine(machineRequest(arguments)), arguments, context)
+            case "vm_create": return try await createMachine(arguments, context)
             case "vm_clone": return .result(try await cloneMachine(arguments))
             case "vm_delete": return .result(try await deleteMachine(arguments))
             case "vm_start": return try await runJob(startRequest(arguments), arguments, context)
@@ -103,10 +106,10 @@ public struct VirtualMachineToolbox: MCPToolbox {
 
     // Starts the job and answers with its result if it ends within the call's wait, or else with the job, as a task
     // to a client that takes tasks.
-    func runJob(_ request: JobRequest, _ arguments: [String: JSONValue], _ context: MCPCallContext) async throws
-        -> MCPToolOutcome
-    {
-        let started = try await jobs.startJob(request)
+    func runJob(
+        _ request: JobRequest, _ arguments: [String: JSONValue], _ context: MCPCallContext, media: HandedFile? = nil
+    ) async throws -> MCPToolOutcome {
+        let started = try await jobs.startJob(request, media: media)
         let wait: Duration =
             switch context.tasks {
             case .required: .zero

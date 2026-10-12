@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
@@ -19,16 +20,6 @@ public actor FakeMachineStore: MachineStore {
         configurations.values.sorted { $0.name < $1.name }
     }
 
-    public func create(_ configuration: MachineConfiguration, rootDiskFrom baseImage: URL, seed: CloudInitSeed)
-        async throws -> MachineBundle
-    {
-        if let failure { throw failure }
-        configurations[configuration.id] = configuration
-        seeds[configuration.id] = seed
-        baseImages[configuration.id] = baseImage
-        return bundle(for: configuration.id)
-    }
-
     public private(set) var rewrittenSeeds: [VirtualMachineID: [CloudInitSeed]] = [:]
 
     public func writeSeed(_ seed: CloudInitSeed, for id: VirtualMachineID) async throws {
@@ -39,6 +30,7 @@ public actor FakeMachineStore: MachineStore {
     public func delete(_ id: VirtualMachineID) async throws {
         if let failure { throw failure }
         configurations[id] = nil
+        thumbnails[id] = nil
     }
 
     public func update(_ configuration: MachineConfiguration) async throws {
@@ -65,29 +57,89 @@ public actor FakeMachineStore: MachineStore {
         MachineBundle(library: library, id: id)
     }
 
+    // MARK: - Creations
+
+    public private(set) var records: [VirtualMachineID: MachineCreation] = [:]
     public private(set) var staged: [VirtualMachineID: MachineConfiguration] = [:]
+    public private(set) var answerFiles: [VirtualMachineID: WindowsAnswerFile] = [:]
+    public private(set) var restaged: [VirtualMachineID] = []
+    // What osmatesd read through handed descriptors, by where it put it.
+    public private(set) var received: [URL: Data] = [:]
+
+    public nonisolated func stagingBundle(for id: VirtualMachineID) -> MachineBundle {
+        MachineBundle(url: URL(filePath: "/fake/Machines/.\(id).creating", directoryHint: .isDirectory))
+    }
+
+    public func beginCreation(_ creation: MachineCreation) async throws {
+        if let failure { throw failure }
+        records[creation.id] = creation
+    }
+
+    public func updateCreation(_ creation: MachineCreation) async throws {
+        guard records[creation.id] != nil else { throw FakeStoreError.noCreation }
+        records[creation.id] = creation
+    }
+
+    // A record osmatesd finds when it starts, as an earlier daemon left it, with the files it had received.
+    public func record(_ creation: MachineCreation, received files: [URL: Data] = [:]) {
+        records[creation.id] = creation
+        received.merge(files) { $1 }
+    }
+
+    public func creations() async throws -> [MachineCreation] {
+        records.values.sorted { $0.startedAt < $1.startedAt }
+    }
+
+    public func stage(_ configuration: MachineConfiguration, rootDiskFrom baseImage: URL, seed: CloudInitSeed)
+        async throws
+    {
+        if let failure { throw failure }
+        staged[configuration.id] = configuration
+        seeds[configuration.id] = seed
+        baseImages[configuration.id] = baseImage
+    }
 
     public func stage(_ configuration: MachineConfiguration) async throws -> MachineBundle {
         if let failure { throw failure }
         staged[configuration.id] = configuration
-        return MachineBundle(
-            url: URL(filePath: "/fake/Machines/.\(configuration.id).creating", directoryHint: .isDirectory))
+        return stagingBundle(for: configuration.id)
     }
 
-    public private(set) var answerFiles: [VirtualMachineID: WindowsAnswerFile] = [:]
-    public private(set) var installationMedia: [VirtualMachineID: URL] = [:]
-
     public func stageWindows(
-        _ configuration: MachineConfiguration, firmware: UEFIFirmware, installationMedia: URL,
-        answerFile: WindowsAnswerFile
-    ) async throws -> MachineBundle {
+        _ configuration: MachineConfiguration, firmware: UEFIFirmware, answerFile: WindowsAnswerFile
+    )
+        async throws -> MachineBundle
+    {
+        guard received[stagingBundle(for: configuration.id).installationMedia] != nil else {
+            throw FakeStoreError.noMedia
+        }
         answerFiles[configuration.id] = answerFile
-        self.installationMedia[configuration.id] = installationMedia
         return try await stage(configuration)
     }
 
+    public func restageInstall(_ id: VirtualMachineID) async throws {
+        restaged.append(id)
+        staged[id] = nil
+        answerFiles[id] = nil
+    }
+
     public func commitStaged(_ id: VirtualMachineID) async throws {
+        if let failure { throw failure }
         configurations[id] = staged.removeValue(forKey: id)
+        records[id] = nil
+        let bundle = stagingBundle(for: id)
+        received[bundle.installationMedia] = nil
+        received[bundle.restoreImage] = nil
+    }
+
+    @discardableResult
+    public func discardStaged(_ id: VirtualMachineID) async -> Bool {
+        staged[id] = nil
+        let hadRecord = records.removeValue(forKey: id) != nil
+        let bundle = stagingBundle(for: id)
+        received[bundle.installationMedia] = nil
+        received[bundle.restoreImage] = nil
+        return hadRecord
     }
 
     private let consoles = Mutex<[VirtualMachineID: String]>([:])
@@ -100,9 +152,77 @@ public actor FakeMachineStore: MachineStore {
         consoles.withLock { $0[spec.id] ?? "" }
     }
 
-    public func discardStaged(_ id: VirtualMachineID) async {
-        staged[id] = nil
+    // MARK: - Handed files
+
+    public private(set) var volume = LibraryVolume(name: "Macintosh HD", available: 1 << 40)
+    private var volumeIsUnreadable = false
+    private var holdsCopies = false
+    private var heldCopies: [CheckedContinuation<Void, Never>] = []
+
+    public func setVolume(_ volume: LibraryVolume) {
+        self.volume = volume
     }
+
+    public func setVolumeUnreadable(_ unreadable: Bool) {
+        volumeIsUnreadable = unreadable
+    }
+
+    // Copies wait halfway until `releaseCopies()` or their cancellation.
+    public func holdCopies() {
+        holdsCopies = true
+    }
+
+    public func releaseCopies() {
+        holdsCopies = false
+        for copy in heldCopies { copy.resume() }
+        heldCopies = []
+    }
+
+    public func size(of file: HandedFile) async throws -> UInt64 {
+        var status = stat()
+        guard fstat(file.handle.fileDescriptor, &status) == 0 else { throw FakeStoreError.unreadable }
+        return UInt64(status.st_size)
+    }
+
+    // Reads the file from its start through the descriptor, whatever its offset.
+    public func receive(
+        _ file: HandedFile, at destination: URL, progress: @escaping @Sendable (UInt64, UInt64) -> Void
+    ) async throws {
+        try file.handle.seek(toOffset: 0)
+        let data = try file.handle.readToEnd() ?? Data()
+        progress(UInt64(data.count / 2), UInt64(data.count))
+        if holdsCopies {
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { heldCopies.append($0) }
+            } onCancel: {
+                Task { await self.releaseCopies() }
+            }
+        }
+        try Task.checkCancellation()
+        received[destination] = data
+        progress(UInt64(data.count), UInt64(data.count))
+    }
+
+    public func libraryVolume() async throws -> LibraryVolume {
+        guard !volumeIsUnreadable else { throw FakeStoreError.unreadable }
+        return volume
+    }
+
+    // MARK: - Thumbnails
+
+    public private(set) var thumbnails: [VirtualMachineID: MachineThumbnail] = [:]
+    public private(set) var thumbnailWrites = 0
+
+    public func saveThumbnail(_ png: Data, for id: VirtualMachineID) async throws {
+        thumbnailWrites += 1
+        thumbnails[id] = MachineThumbnail(png: png, takenAt: .now)
+    }
+
+    public func thumbnail(of id: VirtualMachineID) async -> MachineThumbnail? {
+        thumbnails[id]
+    }
+
+    // MARK: - Snapshots
 
     public private(set) var snapshotRecords: [VirtualMachineID: [SnapshotRecord]] = [:]
     public private(set) var stagedSnapshots: [VirtualMachineID: Set<UUID>] = [:]
@@ -136,12 +256,25 @@ public actor FakeMachineStore: MachineStore {
     }
 }
 
+public enum FakeStoreError: Error {
+    case noCreation, noMedia, unreadable
+}
+
 public actor FakeImageProvider: ImageProvider {
     public nonisolated let directory = URL(filePath: "/fake/Images", directoryHint: .isDirectory)
     public private(set) var requests: [String] = []
     public var failure: (any Error)?
+    public private(set) var cancelledDownloads = 0
     private var waiting = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var cached: Set<String> = []
+    private var sizes: [URL: UInt64] = [:]
+    private var parts: [String: UInt64] = [:]
+    private var holdsSizes = false
+    private var heldSizes: [CheckedContinuation<Void, Never>] = []
+    private var steps: [CreationStep] = [
+        .downloading(received: 0, total: 100), .downloading(received: 100, total: 100), .verifying, .unpacking,
+    ]
 
     public init() {}
 
@@ -149,6 +282,24 @@ public actor FakeImageProvider: ImageProvider {
         failure = error
     }
 
+    public func setSteps(_ steps: [CreationStep]) {
+        self.steps = steps
+    }
+
+    public func setSize(_ size: UInt64, of url: URL) {
+        sizes[url] = size
+    }
+
+    public func cache(_ id: String) {
+        cached.insert(id)
+    }
+
+    // What an earlier download of the image, by its id or the restore image's `macos-<build>`, kept.
+    public func setDownloadedPart(_ bytes: UInt64, of id: String) {
+        parts[id] = bytes
+    }
+
+    // Downloads wait after their first step until `release()` or their cancellation.
     public func holdRequests() {
         waiting = true
     }
@@ -159,10 +310,29 @@ public actor FakeImageProvider: ImageProvider {
         waiters = []
     }
 
-    public func restoreImage(_ image: RestoreImage) async throws -> URL {
-        requests.append(RestoreImage.catalogID)
+    private func download(_ id: String, progress: ImageProgress) async throws {
+        requests.append(id)
+        for (index, step) in steps.enumerated() {
+            progress(step)
+            if index == 0, waiting {
+                await withTaskCancellationHandler {
+                    await withCheckedContinuation { waiters.append($0) }
+                } onCancel: {
+                    Task { await self.release() }
+                }
+            }
+            if Task.isCancelled {
+                cancelledDownloads += 1
+                throw CancellationError()
+            }
+        }
         if let failure { throw failure }
-        return image.url.isFileURL ? image.url : URL(filePath: "/fake/Images/macos-\(image.build)/restore.ipsw")
+        cached.insert(id)
+    }
+
+    public func restoreImage(_ image: RestoreImage, progress: @escaping ImageProgress) async throws -> URL {
+        try await download("\(RestoreImage.catalogID)-\(image.build)", progress: progress)
+        return URL(filePath: "/fake/Images/macos-\(image.build)/restore.ipsw")
     }
 
     public func firmware(_ package: FirmwarePackage) async throws -> UEFIFirmware {
@@ -173,15 +343,49 @@ public actor FakeImageProvider: ImageProvider {
             code: entry.appending(path: "code.fd"), variables: entry.appending(path: "variables.fd"), version: "1")
     }
 
-    public func baseImage(of image: GuestImage) async throws -> BaseImage {
-        requests.append(image.id)
-        if waiting {
-            await withCheckedContinuation { waiters.append($0) }
-        }
-        if let failure { throw failure }
+    public func baseImage(of image: GuestImage, progress: @escaping ImageProgress) async throws -> BaseImage {
+        try await download(image.id, progress: progress)
         return BaseImage(
             url: URL(filePath: "/fake/Images/\(image.id).img"),
             digest: FileDigest(algorithm: image.digestAlgorithm, hex: "ab"))
+    }
+
+    public func isCached(_ image: GuestImage) async -> Bool {
+        cached.contains(image.id)
+    }
+
+    public func isCached(_ image: RestoreImage) async -> Bool {
+        cached.contains("\(RestoreImage.catalogID)-\(image.build)")
+    }
+
+    // Questions for a download's size wait until `releaseSizes()`.
+    public func holdSizes() {
+        holdsSizes = true
+    }
+
+    public func releaseSizes() {
+        holdsSizes = false
+        for waiter in heldSizes { waiter.resume() }
+        heldSizes = []
+    }
+
+    public var sizeQuestionsHeld: Int {
+        heldSizes.count
+    }
+
+    public func downloadSize(of url: URL) async -> UInt64? {
+        if holdsSizes {
+            await withCheckedContinuation { heldSizes.append($0) }
+        }
+        return sizes[url]
+    }
+
+    public func downloadedPart(of image: GuestImage) async -> UInt64 {
+        parts[image.id] ?? 0
+    }
+
+    public func downloadedPart(of image: RestoreImage) async -> UInt64 {
+        parts["\(RestoreImage.catalogID)-\(image.build)"] ?? 0
     }
 }
 
@@ -197,19 +401,49 @@ public struct FakeHostResolvers: HostResolvers {
     }
 }
 
-public struct FakeRestoreImageCatalog: RestoreImageCatalog {
+// Apple's newest restore image, and what an IPSW file turns out to be.
+public final class FakeRestoreImageCatalog: RestoreImageCatalog {
     public static let latest = RestoreImage(
         url: URL(string: "https://updates.cdn-apple.com/fake/Restore.ipsw") ?? URL(filePath: "/"),
         build: "26A434", version: "27.0.1", minimumCPUCount: 2, minimumMemorySize: 4 << 30)
 
+    public struct Refused: Error, CustomStringConvertible {
+        public var description: String
+    }
+
+    private let state = Mutex<(file: Result<RestoreImage, Refused>?, loaded: [URL], asked: Int)>((nil, [], 0))
+
     public init() {}
 
+    // A file loads as `image`, or is refused for `reason`; without either, as the newest image.
+    public func setFile(_ image: RestoreImage) {
+        state.withLock { $0.file = .success(image) }
+    }
+
+    public func refuseFiles(_ reason: String) {
+        state.withLock { $0.file = .failure(Refused(description: reason)) }
+    }
+
+    public var loaded: [URL] {
+        state.withLock { $0.loaded }
+    }
+
+    // How often Apple was asked for the newest image.
+    public var latestRequests: Int {
+        state.withLock { $0.asked }
+    }
+
     public func latest() async throws -> RestoreImage {
-        Self.latest
+        state.withLock { $0.asked += 1 }
+        return Self.latest
     }
 
     public func image(at file: URL) async throws -> RestoreImage {
-        var image = Self.latest
+        let result = state.withLock { state in
+            state.loaded.append(file)
+            return state.file
+        }
+        var image = try result?.get() ?? Self.latest
         image.url = file
         return image
     }
@@ -237,16 +471,36 @@ public final class FakeSecretStore: SecretStore {
     }
 }
 
+extension HostCapacity {
+    // A Mac with 10 processors and 32 GiB.
+    public static let fake = HostCapacity(
+        processorCount: 10, memorySize: 32 << 30,
+        virtualization: EngineLimits(cpuCounts: 1...10, memorySizes: (128 << 20)...(28 << 30)))
+}
+
 extension MachineLibrary {
     public static func fake(
         store: FakeMachineStore = FakeMachineStore(),
         images: FakeImageProvider = FakeImageProvider(),
+        restoreImages: FakeRestoreImageCatalog = FakeRestoreImageCatalog(),
         secrets: FakeSecretStore = FakeSecretStore(),
         resolvers: FakeHostResolvers = FakeHostResolvers(),
+        host: HostCapacity = .fake,
         defaultUser: String = "dat"
     ) -> MachineLibrary {
         MachineLibrary(
-            store: store, images: images, restoreImages: FakeRestoreImageCatalog(), secrets: secrets,
-            resolvers: resolvers, defaultUser: defaultUser)
+            store: store, images: images, restoreImages: restoreImages, secrets: secrets, resolvers: resolvers,
+            host: host, defaultUser: defaultUser)
+    }
+}
+
+// A file a test hands over as a client does: open, and reachable through its descriptor alone.
+public enum FakeHandedFiles {
+    public static func make(_ contents: Data, named name: String) throws -> HandedFile {
+        let url = FileManager.default.temporaryDirectory.appending(path: "osmates-handed-\(UUID().uuidString)")
+        try contents.write(to: url)
+        let handle = try FileHandle(forReadingFrom: url)
+        try FileManager.default.removeItem(at: url)
+        return HandedFile(handle: handle, name: name)
     }
 }

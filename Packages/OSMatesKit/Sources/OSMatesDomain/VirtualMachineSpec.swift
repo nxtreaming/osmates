@@ -253,9 +253,11 @@ public struct GuestProvisioning: Codable, Hashable, Sendable {
         self.enablesRemoteLogin = enablesRemoteLogin
     }
 
-    // Virtualization refuses passwords shorter than 4 characters and the user root.
+    // Virtualization refuses shorter passwords, and the user root.
+    public static let minimumPasswordLength = 4
+
     public func validate() throws {
-        guard password.count >= 4 else {
+        guard password.count >= Self.minimumPasswordLength else {
             throw VirtualMachineSpecError.invalidProvisioning("the password is too short")
         }
         guard user != "root" else { throw VirtualMachineSpecError.invalidProvisioning("the user cannot be root") }

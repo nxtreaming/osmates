@@ -114,7 +114,8 @@ extension IntegrationEnvironment {
     func virtualMachines() throws -> [VirtualMachineStatus] {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode([VirtualMachineStatus].self, from: Data(run(cli, "vm", "list", "--json").utf8))
+        return try decoder.decode(LibraryListing.self, from: Data(run(cli, "vm", "list", "--json").utf8)).machines
+            .map(\.status)
     }
 
     func status(of spec: VirtualMachineSpec) throws -> VirtualMachineStatus? {
@@ -248,12 +249,16 @@ extension IntegrationEnvironment {
         _ = try? run(URL(filePath: "/usr/bin/pkill"), "-f", "OSMatesWorker --machine \(spec.id)")
     }
 
-    // Stops a library machine and deletes it once it has stopped. A worker still running after a minute is killed.
+    // Stops a library machine and deletes it once it has stopped, or deletes a creation that did not finish. A worker
+    // still running after a minute is killed.
     func remove(_ name: String) {
         _ = try? run(cli, "vm", "stop", name)
         for second in 0..<90 {
             guard let machines = try? virtualMachines(), let machine = machines.first(where: { $0.name == name })
-            else { return }
+            else {
+                _ = try? run(cli, "vm", "delete", name)
+                return
+            }
             if machine.state.isFinal, (try? run(cli, "vm", "delete", name)) != nil {
                 return
             }
@@ -274,9 +279,10 @@ extension IntegrationEnvironment {
         try run(appExecutable, "--register-daemon")
     }
 
-    // Another build with the same bundle identifier, such as Xcode's in DerivedData, can own the LaunchAgent.
+    // Another build with the same bundle identifier, such as Xcode's in DerivedData, can own the LaunchAgent, and
+    // its daemon may not understand this build's CLI.
     func ensureDaemonRunsFromApp() throws {
-        if try daemonExecutable()?.hasPrefix(app.path) == true, try !daemonPredatesBuild() { return }
+        if (try? daemonExecutable())?.hasPrefix(app.path) == true, (try? daemonPredatesBuild()) == false { return }
         try run(
             URL(
                 filePath: "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/"

@@ -1,0 +1,79 @@
+import OSMatesTesting
+import Testing
+
+// The canary reads tccd's log as `log show --style compact` prints it, from lines in the form this Mac logged.
+struct PrivacyLogTests {
+    static let header = "2026-10-12 05:29:26.642 Df tccd[6642:72c0940] [com.apple.TCC:access]"
+
+    static func request(_ id: String, service: String, accessing: String, binary: String) -> String {
+        """
+        \(header) AUTHREQ_CTX: msgID=\(id), function=TCCAccessRequest, service=\(service), preflight=no, query=1, \
+        client_dict=(null), daemon_dict=<private>
+        \(header) AUTHREQ_ATTRIBUTION: msgID=\(id), attribution={accessing={TCCDProcess: identifier=\(accessing), \
+        pid=20424, auid=501, euid=501, binary_path=\(binary)}, requesting={TCCDProcess: \
+        identifier=com.apple.sandboxd, pid=87390, auid=0, euid=0, binary_path=/usr/libexec/sandboxd}, },
+        \(header) AUTHREQ_SUBJECT: msgID=\(id), subject=\(accessing),
+        """
+    }
+
+    @Test func findsARequestOfOsmatesdByItsMessage() {
+        let log = Self.request(
+            "14326.3168", service: "kTCCServiceSystemPolicyDownloadsFolder", accessing: "com.osmates.OSMates.Daemon",
+            binary: "/Applications/OSMates.app/Contents/Helpers/osmatesd")
+
+        let found = PrivacyLog.requests(in: log)
+
+        #expect(found.count == 2)
+        #expect(found.allSatisfy { $0.contains("msgID=14326.3168") })
+    }
+
+    // osmatesd cloning a handed file in Downloads, on macOS 27: the request for the folder never reached the log.
+    @Test func findsTheFullDiskAccessCheckBeforeAFolderRequest() {
+        let log = """
+            \(Self.header) AUTHREQ_CTX: msgID=87390.184720, function=TCCAccessRequest, \
+            service=kTCCServiceSystemPolicyAllFiles, preflight=yes, query=1, client_dict=(null), daemon_dict=<private>
+            \(Self.header) AUTHREQ_ATTRIBUTION: msgID=87390.184720, attribution={accessing={TCCDProcess: \
+            identifier=com.osmates.OSMates.Daemon, pid=60471, auid=501, euid=501, \
+            binary_path=/Applications/OSMates.app/Contents/Helpers/osmatesd}, requesting={TCCDProcess: \
+            identifier=com.apple.sandboxd, pid=87390, auid=0, euid=0, binary_path=/usr/libexec/sandboxd}, },
+            \(Self.header) AUTHREQ_SUBJECT: msgID=87390.184720, subject=com.osmates.OSMates,
+            """
+
+        let found = PrivacyLog.requests(in: log)
+
+        #expect(found.count == 1 && found[0].contains("AUTHREQ_ATTRIBUTION"))
+    }
+
+    @Test func findsAWorkerByItsExecutableOnARemovableVolume() {
+        let log = Self.request(
+            "1.2", service: "kTCCServiceSystemPolicyRemovableVolumes", accessing: "com.osmates.OSMates.Worker",
+            binary: "/Applications/OSMates.app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker")
+
+        #expect(PrivacyLog.requests(in: log).count == 2)
+    }
+
+    @Test func leavesOutOtherProcessesAndOtherServices() {
+        let log = [
+            Self.request(
+                "1.1", service: "kTCCServiceSystemPolicyDownloadsFolder", accessing: "com.apple.GamePolicyAgent",
+                binary: "/usr/libexec/GamePolicyAgent"),
+            Self.request(
+                "1.2", service: "kTCCServiceSystemPolicyAppDataDetailed", accessing: "com.osmates.OSMates.Daemon",
+                binary: "/Applications/OSMates.app/Contents/Helpers/osmatesd"),
+            // The app opens the file the person chose, and may be asked.
+            Self.request(
+                "1.3", service: "kTCCServiceSystemPolicyDownloadsFolder", accessing: "com.osmates.OSMates",
+                binary: "/Applications/OSMates.app/Contents/MacOS/OSMates"),
+        ].joined(separator: "\n")
+
+        #expect(PrivacyLog.requests(in: log).isEmpty)
+    }
+
+    @Test func findsAPolicyLineThatNamesBoth() {
+        let log =
+            "\(Self.header) Policy disallows prompt for Sub:{com.osmates.OSMates.Daemon}Resp:{TCCDProcess: "
+            + "identifier=com.osmates.OSMates.Daemon}; access to kTCCServiceSystemPolicyDownloadsFolder denied"
+
+        #expect(PrivacyLog.requests(in: log) == [log])
+    }
+}

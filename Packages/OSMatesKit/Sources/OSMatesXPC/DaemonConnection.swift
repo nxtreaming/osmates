@@ -3,13 +3,12 @@ import OSMatesContracts
 import XPC
 import os
 
-/// A connection to `osmatesd`. It only connects to a daemon signed by the caller's team.
-///
-/// launchd starts the daemon on the first message if it is registered and not running. An XPC session ends for
-/// good when the daemon exits, so the connection reports each lost session on `interruptions` and opens a new
-/// session for the next message, which starts the daemon again.
+// A connection to `osmatesd`. It only connects to a daemon signed by the caller's team.
+//
+// launchd starts the daemon on the first message if it is registered and not running. An XPC session ends for
+// good when the daemon exits, so the connection reports each lost session on `interruptions` and opens a new
+// session for the next message, which starts the daemon again.
 public actor DaemonConnection {
-    /// A reply and the XPC object that travelled with it.
     struct Response: Sendable {
         var reply: DaemonReply
         var attachment: XPCObject?
@@ -19,18 +18,18 @@ public actor DaemonConnection {
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "xpc")
 
-    /// Yields once for every session that ended while the connection was in use, for example because the daemon
-    /// exited. Finishes when the connection is released.
+    // Yields once for every session that ended while the connection was in use, for example because the daemon
+    // exited. Finishes when the connection is released.
     public nonisolated let interruptions: AsyncStream<Void>
 
     private let machServiceName: String
     private let interruptionContinuation: AsyncStream<Void>.Continuation
     private var current: XPCSession?
-    /// Counts sessions, so that a late cancellation of an old session does not discard its successor.
+    // Counts sessions, so that a late cancellation of an old session does not discard its successor.
     private var generation = 0
     private var requestHandler: RequestHandler?
 
-    /// Creates the connection. The first message opens the session.
+    // The first message opens the session.
     public init(machServiceName: String = DaemonContract.machServiceName) {
         self.machServiceName = machServiceName
         (interruptions, interruptionContinuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
@@ -41,7 +40,7 @@ public actor DaemonConnection {
         interruptionContinuation.finish()
     }
 
-    /// The current session, or a new one when the previous session ended.
+    // The current session, or a new one when the previous session ended.
     private func session() throws -> XPCSession {
         if let current { return current }
         generation += 1
@@ -74,8 +73,9 @@ public actor DaemonConnection {
         interruptionContinuation.yield()
     }
 
-    func send(_ request: DaemonRequest) async throws -> Response {
-        let (reply, attachment) = try await session().request(request, replyType: DaemonReply.self)
+    func send(_ request: DaemonRequest, attachment: XPCObject? = nil) async throws -> Response {
+        let (reply, attachment) = try await session().request(
+            request, replyType: DaemonReply.self, attachment: attachment)
         switch reply {
         case .failure(let error):
             throw error
@@ -86,8 +86,8 @@ public actor DaemonConnection {
         }
     }
 
-    /// Answers the requests that `osmatesd` sends on this connection, which a worker serves for its machine.
-    /// Without a handler, such requests are rejected.
+    // Answers the requests that `osmatesd` sends on this connection, which a worker serves for its machine.
+    // Without a handler, such requests are rejected.
     func handleRequests(with handler: @escaping RequestHandler) {
         requestHandler = handler
     }

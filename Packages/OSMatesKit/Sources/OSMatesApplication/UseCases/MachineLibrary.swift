@@ -3,6 +3,8 @@ import OSMatesDomain
 
 public actor MachineLibrary {
     public let catalog: [GuestImage]
+    public nonisolated let templates: [MachineTemplate]
+    public nonisolated let host: HostCapacity
     private let store: any MachineStore
     private let images: any ImageProvider
     private let restoreImages: any RestoreImageCatalog
@@ -10,8 +12,10 @@ public actor MachineLibrary {
     private let resolvers: any HostResolvers
     private let defaultUser: String
     private let hostBuild: String?
-    // Creating a machine can wait minutes for a download or an installation, so its name is reserved meanwhile.
+    // A name from its check until a creation's record holds it, or while a clone is made.
     private var reservedNames: Set<String> = []
+    private var latest: (image: RestoreImage, at: ContinuousClock.Instant)?
+    private var downloadSizes: [URL: UInt64] = [:]
 
     public init(
         store: any MachineStore,
@@ -20,6 +24,7 @@ public actor MachineLibrary {
         secrets: any SecretStore,
         resolvers: any HostResolvers,
         catalog: [GuestImage] = GuestImage.catalog,
+        host: HostCapacity,
         defaultUser: String,
         hostBuild: String? = nil
     ) {
@@ -30,6 +35,8 @@ public actor MachineLibrary {
         self.secrets = secrets
         self.resolvers = resolvers
         self.catalog = catalog
+        templates = MachineTemplate.catalog(images: catalog)
+        self.host = host
         self.defaultUser = defaultUser
     }
 
@@ -102,163 +109,341 @@ public actor MachineLibrary {
         try mapStorageErrors { try secrets.store(password, for: machine.id.description) }
     }
 
-    public func create(_ request: MachineRequest) async throws -> MachineConfiguration {
-        guard let image = catalog.first(where: { $0.id == request.image }) else {
-            throw ServiceError.unknownImage(request.image)
-        }
-        let machine = try newMachine(for: request, operatingSystem: .linux)
-        try await reserve(machine.name)
-        defer { reservedNames.remove(machine.name) }
+    // MARK: - Templates and requests (ADR-0047)
 
-        let base: BaseImage
+    public nonisolated func template(named id: String) throws -> MachineTemplate {
+        guard let template = MachineTemplate.named(id, in: templates) else { throw ServiceError.unknownImage(id) }
+        return template
+    }
+
+    // A client that sends a request unchecked learns of its first error.
+    @discardableResult
+    public nonisolated func validate(_ request: MachineRequest, restoreImage: RestoreImage? = nil) throws
+        -> MachineTemplate
+    {
+        let template = try template(named: request.image)
+        let problems = request.problems(template: template, host: host, restoreImage: restoreImage)
+        if let error = problems.first(where: { $0.severity == .error }) {
+            throw ServiceError.invalidSpecification(error.description)
+        }
+        return template
+    }
+
+    public func latestRestoreImage() async throws -> RestoreImage {
+        if let latest, ContinuousClock.now - latest.at < Self.restoreImageLifetime {
+            return latest.image
+        }
         do {
-            base = try await images.baseImage(of: image)
+            let image = try await restoreImages.latest()
+            latest = (image, .now)
+            return image
         } catch {
             throw ServiceError.imageUnavailable(String(describing: error))
         }
-        var created = machine
-        created.source = ImageSource(image: image.id, digest: base.digest.description)
-        guard let seed = seed(for: created) else {
+    }
+
+    static let restoreImageLifetime = Duration.seconds(10 * 60)
+
+    // MARK: - Creations (ADR-0047)
+
+    public func creations() async throws -> [MachineCreation] {
+        try await storing { try await store.creations() }
+    }
+
+    public func creation(named name: String) async throws -> MachineCreation? {
+        try await creations().first {
+            $0.name == name || $0.id.description.caseInsensitiveCompare(name) == .orderedSame
+        }
+    }
+
+    // Checks the request, its name and the space it needs, then records the creation, with its password in the
+    // Keychain, before anything is downloaded or copied.
+    public func beginCreation(_ request: MachineRequest, file: HandedFile?) async throws -> MachineCreation {
+        var request = request
+        request.installationFileName = file?.name
+        let template = try validate(request)
+        if file != nil, template.source == .cloudImage {
+            throw ServiceError.invalidSpecification("\(template.title) is made from its image, not from a file.")
+        }
+        try await reserve(request.name)
+        defer { reservedNames.remove(request.name) }
+        var info: InstallationFileInfo?
+        if let file {
+            info = InstallationFileInfo(name: file.name, size: try await examining { try await store.size(of: file) })
+        }
+        try await checkSpace(template, diskSize: request.diskSize, file: info)
+        let creation = MachineCreation(
+            request: request, phase: file == nil ? .download : .copy,
+            installationFile: info.map { InstallationFileRecord(name: $0.name, size: $0.size) })
+        try await storing { try await store.beginCreation(creation) }
+        if let password = request.password, !password.isEmpty {
+            do {
+                try secrets.store(password, for: creation.id.description)
+            } catch {
+                await store.discardStaged(creation.id)
+                throw ServiceError.storageFailed(String(describing: error))
+            }
+        }
+        return creation
+    }
+
+    public func update(_ creation: MachineCreation) async throws {
+        try await storing { try await store.updateCreation(creation) }
+    }
+
+    // Copies a handed file into the staging bundle, once the volume has the space for it.
+    public func receiveInstallationFile(
+        _ file: HandedFile, for creation: MachineCreation, progress: @escaping ImageProgress
+    ) async throws -> MachineCreation {
+        let template = try template(named: creation.request.image)
+        let size = try await examining { try await store.size(of: file) }
+        try await checkSpace(
+            template, diskSize: creation.request.diskSize, file: InstallationFileInfo(name: file.name, size: size))
+        var creation = creation
+        creation.phase = .copy
+        creation.mediaStaged = false
+        creation.installationFile = InstallationFileRecord(name: file.name, size: size)
+        creation.request.installationFileName = file.name
+        try await update(creation)
+        let bundle = store.stagingBundle(for: creation.id)
+        progress(.copyingInstallationFile(copied: 0, total: size))
+        try await examining {
+            try await store.receive(
+                file, at: template.system == .windows ? bundle.installationMedia : bundle.restoreImage
+            ) { copied, total in
+                progress(.copyingInstallationFile(copied: copied, total: total))
+            }
+        }
+        creation.mediaStaged = true
+        creation.phase = .download
+        try await update(creation)
+        return creation
+    }
+
+    // A Linux machine from its cloud image, which joins the library.
+    public func finishLinuxCreation(_ creation: MachineCreation, progress: @escaping ImageProgress) async throws
+        -> MachineConfiguration
+    {
+        let template = try template(named: creation.request.image)
+        guard let image = catalog.first(where: { $0.id == template.id }) else {
+            throw ServiceError.unknownImage(template.id)
+        }
+        let base = try await fetching { try await images.baseImage(of: image, progress: progress) }
+        progress(.finishing)
+        var machine = try newMachine(for: creation, template: template)
+        machine.source = ImageSource(image: image.id, digest: base.digest.description)
+        guard let seed = seed(for: machine) else {
             throw ServiceError.invalidSpecification("A machine from an image needs a network.")
         }
-        try await storing { _ = try await store.create(created, rootDiskFrom: base.url, seed: seed) }
-        return created
+        try await storing { try await store.stage(machine, rootDiskFrom: base.url, seed: seed) }
+        try await storing { try await store.commitStaged(machine.id) }
+        return machine
     }
 
-    // A macOS machine in a staging bundle, and the spec that installs macOS into it. The name stays reserved until
-    // `commitStaged` or `discardStaged`.
-    public func stageMacOS(_ request: MachineRequest) async throws -> (MachineConfiguration, VirtualMachineSpec) {
-        var machine = try newMachine(for: request, operatingSystem: .macOS)
-        if let password = request.password {
+    // A macOS machine in its staging bundle, and the spec that installs macOS into it from the newest restore image
+    // or the IPSW handed over, which the creation copied.
+    public func stageMacOS(_ creation: MachineCreation, progress: @escaping ImageProgress) async throws
+        -> (MachineCreation, MachineConfiguration, VirtualMachineSpec)
+    {
+        let template = try template(named: creation.request.image)
+        var creation = creation
+        let image: RestoreImage
+        let file: URL
+        if let handed = creation.installationFile {
+            guard creation.mediaStaged else { throw ServiceError.installationFileNeeded(handed.name) }
+            file = store.stagingBundle(for: creation.id).restoreImage
             do {
-                try GuestProvisioning(fullName: machine.account.user, user: machine.account.user, password: password)
-                    .validate()
+                image = try await restoreImages.image(at: file)
             } catch {
-                throw ServiceError.invalidSpecification(String(describing: error))
+                throw ServiceError.imageUnavailable("\(handed.name): \(error)")
             }
+            creation.restoreImage = image
+        } else {
+            if let known = creation.restoreImage {
+                image = known
+            } else {
+                image = try await latestRestoreImage()
+                creation.restoreImage = image
+                try await update(creation)
+            }
+            file = try await fetching { try await images.restoreImage(image, progress: progress) }
         }
-        try await reserve(machine.name)
-        do {
-            let image: RestoreImage
-            let file: URL
-            do {
-                if let file = request.restoreImageFile {
-                    image = try await restoreImages.image(at: file)
-                } else {
-                    image = try await restoreImages.latest()
-                }
-                guard machine.cpuCount >= image.minimumCPUCount, machine.memorySize >= image.minimumMemorySize else {
-                    throw ServiceError.invalidSpecification(
-                        "macOS \(image.version) needs at least \(image.minimumCPUCount) CPUs and "
-                            + "\(image.minimumMemorySize >> 30) GiB of memory.")
-                }
-                file = try await images.restoreImage(image)
-            } catch let error as ServiceError {
-                throw error
-            } catch {
-                throw ServiceError.imageUnavailable(String(describing: error))
-            }
-            machine.source = ImageSource(image: RestoreImage.catalogID, build: image.build)
-            machine.account.isProvisioned = request.password == nil
-            let bundle = try await storing { try await store.stage(machine) }
-            if let password = request.password {
-                try mapStorageErrors { try secrets.store(password, for: machine.id.description) }
-            }
-            var install = machine.spec(in: bundle)
-            install.boot = .macOS(
-                MacOSBoot(
-                    hardwareModel: bundle.hardwareModel, auxiliaryStorage: bundle.auxiliaryStorage, restoreImage: file))
-            install.network = nil
-            return (machine, install)
-        } catch {
-            reservedNames.remove(machine.name)
-            throw error
-        }
+        try validate(creation.request, restoreImage: image)
+        var machine = try newMachine(for: creation, template: template)
+        machine.source = ImageSource(image: RestoreImage.catalogID, build: image.build)
+        machine.account.isProvisioned = try password(ofCreation: creation.id) == nil
+        creation.phase = .install
+        try await update(creation)
+        let bundle = try await storing { try await store.stage(machine) }
+        var install = machine.spec(in: bundle)
+        install.boot = .macOS(
+            MacOSBoot(
+                hardwareModel: bundle.hardwareModel, auxiliaryStorage: bundle.auxiliaryStorage, restoreImage: file))
+        install.network = nil
+        return (creation, machine, install)
     }
 
-    // A Windows machine in a staging bundle, and the spec that runs Setup in it from the installation media, with
-    // the answer file on a second disc. The name stays reserved until `commitStaged` or `discardStaged`.
-    public func stageWindows(_ request: MachineRequest) async throws -> (MachineConfiguration, VirtualMachineSpec) {
-        let machine = try newMachine(for: request, operatingSystem: .windows)
-        guard let media = request.installationMedia else {
-            throw ServiceError.invalidSpecification(
-                "A Windows machine needs installation media: the ISO image of Windows 11 for Arm from Microsoft.")
+    // A Windows machine in its staging bundle beside the installation media it copied, and the spec that runs Setup
+    // from the media, with the answer file on a second disc.
+    public func stageWindows(_ creation: MachineCreation) async throws
+        -> (MachineCreation, MachineConfiguration, VirtualMachineSpec)
+    {
+        let template = try template(named: creation.request.image)
+        guard creation.mediaStaged else {
+            throw ServiceError.installationFileNeeded(creation.installationFile?.name ?? "the ISO image")
         }
-        guard let password = request.password, !password.isEmpty else {
+        guard let password = try password(ofCreation: creation.id), !password.isEmpty else {
             throw ServiceError.invalidSpecification("A Windows machine needs a password for its account.")
         }
-        guard machine.name.count <= WindowsInstallation.maximumNameLength, !machine.name.allSatisfy(\.isNumber) else {
-            throw ServiceError.invalidSpecification(
-                "A Windows machine's name has at most \(WindowsInstallation.maximumNameLength) characters, "
-                    + "and not only digits.")
+        let firmware = try await fetching { try await images.firmware(.edk2SecureBoot) }
+        var machine = try newMachine(for: creation, template: template)
+        machine.source = ImageSource(image: WindowsInstallation.catalogID)
+        let answers = WindowsAnswerFile(
+            computerName: machine.name.uppercased(), user: machine.account.user, password: password,
+            scale: machine.display?.scale ?? 1)
+        var creation = creation
+        creation.phase = .install
+        try await update(creation)
+        let bundle = try await storing {
+            try await store.stageWindows(machine, firmware: firmware, answerFile: answers)
         }
-        guard machine.cpuCount >= WindowsInstallation.minimumCPUCount,
-            machine.memorySize >= WindowsInstallation.minimumMemorySize,
-            machine.diskSize >= WindowsInstallation.minimumDiskSize
-        else {
-            throw ServiceError.invalidSpecification(
-                "Windows 11 needs at least \(WindowsInstallation.minimumCPUCount) CPUs, "
-                    + "\(WindowsInstallation.minimumMemorySize >> 30) GiB of memory and a "
-                    + "\(WindowsInstallation.minimumDiskSize >> 30) GiB disk.")
-        }
-        try await reserve(machine.name)
-        do {
-            let firmware: UEFIFirmware
-            do {
-                firmware = try await images.firmware(.edk2SecureBoot)
-            } catch {
-                throw ServiceError.imageUnavailable(String(describing: error))
-            }
-            var created = machine
-            created.source = ImageSource(image: WindowsInstallation.catalogID)
-            let answers = WindowsAnswerFile(
-                computerName: machine.name.uppercased(), user: machine.account.user, password: password,
-                scale: machine.display?.scale ?? 1)
-            let bundle = try await storing {
-                try await store.stageWindows(created, firmware: firmware, installationMedia: media, answerFile: answers)
-            }
-            try mapStorageErrors { try secrets.store(password, for: machine.id.description) }
-            var install = created.spec(in: bundle)
-            install.disks += [.opticalDisc(bundle.installationMedia), .opticalDisc(bundle.answerFile)]
-            // Setup installs what the media holds, and asks for no account of Microsoft's, without a network.
-            install.network = nil
-            return (created, install)
-        } catch {
-            reservedNames.remove(machine.name)
-            throw error
-        }
+        var install = machine.spec(in: bundle)
+        install.disks += [.opticalDisc(bundle.installationMedia), .opticalDisc(bundle.answerFile)]
+        // Setup installs what the media holds, and asks for no account of Microsoft's, without a network.
+        install.network = nil
+        return (creation, machine, install)
+    }
+
+    // An installation starts over on a fresh disk, TPM and variable store, from the files the creation staged.
+    public func restage(_ creation: MachineCreation) async throws {
+        try await storing { try await store.restageInstall(creation.id) }
     }
 
     public func commitStaged(_ machine: MachineConfiguration) async throws {
-        defer { reservedNames.remove(machine.name) }
         try await storing { try await store.commitStaged(machine.id) }
     }
 
-    public func discardStaged(_ machine: MachineConfiguration) async {
-        defer { reservedNames.remove(machine.name) }
-        await store.discardStaged(machine.id)
-        try? secrets.removeSecret(for: machine.id.description)
+    // The machine an installation a previous osmatesd started made.
+    public func commitCreation(_ id: VirtualMachineID) async throws -> MachineConfiguration {
+        try await storing { try await store.commitStaged(id) }
+        guard let machine = try await machines().first(where: { $0.id == id }) else {
+            throw ServiceError.unknownMachine(id)
+        }
+        return machine
     }
 
-    public nonisolated func console(of spec: VirtualMachineSpec) -> String {
-        store.console(of: spec)
+    // A creation's staging bundle goes, its record with it, and its password. False when it had no record, as when
+    // the creation joined the library meanwhile, whose password stays the machine's.
+    @discardableResult
+    public func discardCreation(_ id: VirtualMachineID) async -> Bool {
+        guard await store.discardStaged(id) else { return false }
+        try? secrets.removeSecret(for: id.description)
+        return true
     }
 
-    private func newMachine(for request: MachineRequest, operatingSystem: GuestOperatingSystem) throws
-        -> MachineConfiguration
+    // What a file handed over for a template is, before a creation copies it. An IPSW is loaded only from its copy:
+    // the framework takes a path, and osmatesd has none to the person's file.
+    public func inspect(_ file: HandedFile, for templateID: String) async throws -> InstallationFileInfo {
+        let template = try template(named: templateID)
+        guard template.source != .cloudImage else {
+            throw ServiceError.invalidSpecification("\(template.title) is made from its image, not from a file.")
+        }
+        return InstallationFileInfo(name: file.name, size: try await examining { try await store.size(of: file) })
+    }
+
+    public func estimate(template id: String, diskSize: UInt64, file: InstallationFileInfo?) async throws
+        -> StorageEstimate
     {
+        try await estimate(template(named: id), diskSize: diskSize, file: file, restoreImage: nil)
+    }
+
+    // A macOS creation without a file downloads `restoreImage`, or else Apple's newest. A download counts only what
+    // an earlier attempt did not keep.
+    private func estimate(
+        _ template: MachineTemplate, diskSize: UInt64, file: InstallationFileInfo?, restoreImage: RestoreImage?,
+        fileIsStaged: Bool = false
+    ) async throws -> StorageEstimate {
+        let volume = try await storing { try await store.libraryVolume() }
+        var download: UInt64 = 0
+        var system = template.installedSize
+        switch template.source {
+        case .cloudImage:
+            if let image = catalog.first(where: { $0.id == template.id }), await !images.isCached(image) {
+                let size = await downloadSize(of: image.url) ?? template.downloadSize
+                let kept = await images.downloadedPart(of: image)
+                download = size - min(size, kept)
+                system += template.unpackedSize
+            }
+        case .restoreImage where file == nil:
+            var image = restoreImage
+            if image == nil {
+                image = try? await latestRestoreImage()
+            }
+            if let image {
+                if await !images.isCached(image) {
+                    let size = await downloadSize(of: image.url) ?? template.downloadSize
+                    let kept = await images.downloadedPart(of: image)
+                    download = size - min(size, kept)
+                }
+            } else {
+                download = template.downloadSize
+            }
+        case .restoreImage, .installationMedia:
+            break
+        }
+        let mediaCopy = fileIsStaged ? 0 : file?.size ?? 0
+        return StorageEstimate(
+            volumeName: volume.name, available: volume.available, download: download, mediaCopy: mediaCopy,
+            system: system, diskSize: diskSize)
+    }
+
+    // Before a resumed creation goes on, from its record: a file it was handed is staged, or is handed again and
+    // checked as it is received, and a macOS download goes on with the image it began.
+    public func checkSpace(for creation: MachineCreation) async throws {
+        let staged = creation.installationFile.map { InstallationFileInfo(name: $0.name, size: $0.size) }
+        try await checkSpace(
+            template(named: creation.request.image), diskSize: creation.request.diskSize, file: staged,
+            restoreImage: creation.restoreImage, fileIsStaged: true)
+    }
+
+    private func checkSpace(
+        _ template: MachineTemplate, diskSize: UInt64, file: InstallationFileInfo?, restoreImage: RestoreImage? = nil,
+        fileIsStaged: Bool = false
+    ) async throws {
+        let estimate = try await estimate(
+            template, diskSize: diskSize, file: file, restoreImage: restoreImage, fileIsStaged: fileIsStaged)
+        guard estimate.isEnough else {
+            throw ServiceError.insufficientSpace(
+                needed: estimate.needed, available: estimate.available, volume: estimate.volumeName)
+        }
+    }
+
+    private func downloadSize(of url: URL) async -> UInt64? {
+        if let known = downloadSizes[url] { return known }
+        let size = await images.downloadSize(of: url)
+        downloadSizes[url] = size
+        return size
+    }
+
+    private func password(ofCreation id: VirtualMachineID) throws -> String? {
+        try mapStorageErrors { try secrets.secret(for: id.description) }
+    }
+
+    private func newMachine(for creation: MachineCreation, template: MachineTemplate) throws -> MachineConfiguration {
+        let request = creation.request
         let user = request.user ?? defaultUser
         let machine = MachineConfiguration(
+            id: creation.id,
             name: request.name,
-            operatingSystem: operatingSystem,
+            operatingSystem: template.system,
             cpuCount: request.cpuCount,
             memorySize: request.memorySize,
             diskSize: request.diskSize,
             network: .nat(macAddress: MACAddress.randomLocallyAdministered()),
-            display: request.display ?? Self.defaultDisplay[operatingSystem],
+            display: request.display ?? template.display,
             account: GuestAccount(
                 user: user, authorizedKeys: request.authorizedKeys, enablesRemoteLogin: request.enablesRemoteLogin),
-            clipboard: request.clipboard ?? .standard(for: operatingSystem)
+            clipboard: request.clipboard ?? .standard(for: template.system)
         )
         do {
             try machine.validate()
@@ -269,17 +454,29 @@ public actor MachineLibrary {
         return machine
     }
 
-    // The size Apple's sample code gives a macOS guest's display. Windows gets a Retina window of 1440 x 900 points,
-    // one guest pixel to a screen pixel, at 200% (ADR-0044).
-    static let defaultDisplay: [GuestOperatingSystem: DisplaySpec] = [
-        .macOS: DisplaySpec(width: 1920, height: 1200), .windows: DisplaySpec(width: 2880, height: 1800, scale: 2),
-    ]
-
+    // A name belongs to a machine, to a creation, or to one being checked or cloned.
     private func reserve(_ name: String) async throws {
         guard !reservedNames.contains(name), try await !machines().contains(where: { $0.name == name }) else {
             throw ServiceError.machineExists(name)
         }
+        guard try await !creations().contains(where: { $0.name == name }) else {
+            throw ServiceError.creationExists(name, interrupted: true)
+        }
         reservedNames.insert(name)
+    }
+
+    // MARK: - Thumbnails (ADR-0047)
+
+    public func saveThumbnail(_ png: Data, for id: VirtualMachineID) async {
+        try? await store.saveThumbnail(png, for: id)
+    }
+
+    public func thumbnail(of id: VirtualMachineID) async -> MachineThumbnail? {
+        await store.thumbnail(of: id)
+    }
+
+    public nonisolated func console(of spec: VirtualMachineSpec) -> String {
+        store.console(of: spec)
     }
 
     // Writes the seed of a Linux machine again before a boot, with the current guest agent and name servers.
@@ -454,12 +651,31 @@ public actor MachineLibrary {
     }
 
     private func storing<Result: Sendable>(_ operation: () async throws -> Result) async throws -> Result {
+        try await mapping(operation, to: ServiceError.storageFailed)
+    }
+
+    // A handed file that cannot be read or copied.
+    private func examining<Result: Sendable>(_ operation: () async throws -> Result) async throws -> Result {
+        try await mapping(operation, to: ServiceError.mediaUnreadable)
+    }
+
+    private func fetching<Result: Sendable>(_ operation: () async throws -> Result) async throws -> Result {
+        try await mapping(operation, to: ServiceError.imageUnavailable)
+    }
+
+    // A cancelled creation stops as cancelled, not as failed.
+    private func mapping<Result: Sendable>(
+        _ operation: () async throws -> Result, to failure: (String) -> ServiceError
+    ) async throws -> Result {
         do {
             return try await operation()
         } catch let error as ServiceError {
             throw error
+        } catch let error as CancellationError {
+            throw error
         } catch {
-            throw ServiceError.storageFailed(String(describing: error))
+            if Task.isCancelled { throw CancellationError() }
+            throw failure(String(describing: error))
         }
     }
 }

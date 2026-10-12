@@ -193,7 +193,7 @@ import Testing
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }
         try await eventually { coordinator.reportedStates == [.running] }
 
-        let screenshot = try await runner.screenshot()
+        let screenshot = try await runner.screenshot(maxPixelSize: nil)
         try await runner.perform([.press(Keystroke(.return))])
 
         #expect(screenshot.width == 800)
@@ -231,7 +231,7 @@ import Testing
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }
         try await eventually { coordinator.reportedStates == [.running] }
 
-        await #expect(throws: ServiceError.self) { try await runner.screenshot() }
+        await #expect(throws: ServiceError.self) { try await runner.screenshot(maxPixelSize: nil) }
         engine.machines.first?.finish(with: .stopped)
         await run.value
     }
@@ -458,6 +458,48 @@ import Testing
     @Test func cannotBeControlledBeforeTheMachineRuns() async {
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
 
-        await #expect(throws: ServiceError.workerNotReady(spec.id)) { try await makeRunner(coordinator).screenshot() }
+        await #expect(throws: ServiceError.workerNotReady(spec.id)) {
+            try await makeRunner(coordinator).screenshot(maxPixelSize: nil)
+        }
+    }
+}
+
+// MARK: - Thumbnails and installation progress (ADR-0047)
+
+extension VirtualMachineRunnerTests {
+    @Test func servesScreenshotsAtTheAskedSize() async throws {
+        var spec = spec
+        spec.display = DisplaySpec(width: 2880, height: 1800)
+        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+        let runner = makeRunner(coordinator)
+        let run = Task { await runner.run(MachineAssignment(spec: spec)) }
+        try await eventually { coordinator.reportedStates == [.running] }
+
+        let thumbnail = try await runner.screenshot(maxPixelSize: 960)
+        let full = try await runner.screenshot(maxPixelSize: nil)
+
+        #expect(thumbnail.width == 960 && thumbnail.height == 600)
+        #expect(full.width == 2880 && full.height == 1800)
+        #expect(engine.machines.first?.screenshotSizes == [960, nil])
+        engine.machines.first?.finish(with: .stopped)
+        await run.value
+    }
+
+    @Test func reportsMacOSInstallFractions() async throws {
+        var spec = spec
+        spec.boot = .macOS(
+            MacOSBoot(
+                hardwareModel: URL(filePath: "/fake/hardware-model.bin"),
+                auxiliaryStorage: URL(filePath: "/fake/auxiliary-storage.bin"),
+                restoreImage: URL(filePath: "/fake/restore.ipsw")))
+        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+        let runner = makeRunner(coordinator)
+
+        await runner.run(MachineAssignment(spec: spec))
+
+        try await eventually { coordinator.progress == [0.5, 1] }
+        #expect(coordinator.reports.allSatisfy { $0.detail?.contains("%") != true }, "no fraction as text")
+        #expect(
+            coordinator.reports.last == FakeWorkerCoordinator.Report(state: .stopped, detail: "macOS is installed."))
     }
 }

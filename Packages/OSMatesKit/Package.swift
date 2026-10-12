@@ -22,6 +22,9 @@ let package = Package(
         .library(name: "OSMatesFUSE", targets: ["OSMatesFUSE"]),
         .library(name: "OSMatesTPM", targets: ["OSMatesTPM"]),
         .library(name: "OSMatesVision", targets: ["OSMatesVision"]),
+        .library(name: "OSMatesPresentation", targets: ["OSMatesPresentation"]),
+        // The fakes, and what the integration and UI tests read of the system's logs.
+        .library(name: "OSMatesTesting", targets: ["OSMatesTesting"]),
     ],
     targets: [
         .target(name: "OSMatesDomain"),
@@ -40,6 +43,7 @@ let package = Package(
         .target(name: "OSMatesFUSE", dependencies: ["OSMatesDomain"]),
         .target(name: "OSMatesTPM", dependencies: ["CLibTPMS"]),
         .target(name: "OSMatesVision", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
+        .target(name: "OSMatesPresentation", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         // libtpms and OpenSSL's libcrypto, which scripts/build-libtpms.sh builds (ADR-0022).
         .binaryTarget(name: "CLibTPMS", path: "Frameworks/CLibTPMS.xcframework"),
         .target(name: "OSMatesTesting", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
@@ -50,7 +54,8 @@ let package = Package(
         .testTarget(
             name: "OSMatesMCPTests", dependencies: ["OSMatesMCP", "OSMatesApplication", "OSMatesTesting"]),
         .testTarget(name: "OSMatesClientsTests", dependencies: ["OSMatesClients"]),
-        .testTarget(name: "OSMatesStorageTests", dependencies: ["OSMatesStorage", "OSMatesDomain"]),
+        .testTarget(
+            name: "OSMatesStorageTests", dependencies: ["OSMatesStorage", "OSMatesApplication", "OSMatesDomain"]),
         .testTarget(name: "OSMatesPlatformTests", dependencies: ["OSMatesPlatform", "OSMatesDomain"]),
         .testTarget(
             name: "OSMatesImagesTests", dependencies: ["OSMatesImages", "OSMatesDomain"],
@@ -60,8 +65,13 @@ let package = Package(
         .testTarget(name: "OSMatesTPMTests", dependencies: ["OSMatesTPM"]),
         .testTarget(name: "OSMatesVisionTests", dependencies: ["OSMatesVision", "OSMatesDomain"]),
         .testTarget(
+            name: "OSMatesPresentationTests",
+            dependencies: ["OSMatesPresentation", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
+        .testTarget(
             name: "OSMatesGuestAgentTests", dependencies: ["OSMatesGuestAgent", "OSMatesApplication", "OSMatesDomain"]),
+        .testTarget(name: "OSMatesTestingTests", dependencies: ["OSMatesTesting"]),
         // Skipped unless OSMATES_APP points at a signed build; `make integration` sets it.
-        .testTarget(name: "OSMatesIntegrationTests", dependencies: ["OSMatesDomain", "OSMatesImages"]),
+        .testTarget(
+            name: "OSMatesIntegrationTests", dependencies: ["OSMatesDomain", "OSMatesImages", "OSMatesTesting"]),
     ]
 )

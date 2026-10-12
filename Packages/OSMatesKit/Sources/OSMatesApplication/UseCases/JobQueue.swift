@@ -10,22 +10,27 @@ public actor JobQueue {
         var finishedAt: ContinuousClock.Instant?
     }
 
-    private let service: any VirtualMachineService
+    // Creations run only as jobs, through the supervisor's own call for them (ADR-0047).
+    private let service: VirtualMachineSupervisor
     private let output: any JobOutputStore
     private let host: any HostFileSystem
     private let retention: Duration
     private let startTimeout: Duration
+    // How often a creation's step is copied into its job's progress.
+    private let progressInterval: Duration
     private var entries: [JobID: Entry] = [:]
 
     public init(
-        service: any VirtualMachineService, output: any JobOutputStore, host: any HostFileSystem,
-        retention: Duration = .seconds(60 * 60), startTimeout: Duration = .seconds(180)
+        service: VirtualMachineSupervisor, output: any JobOutputStore, host: any HostFileSystem,
+        retention: Duration = .seconds(60 * 60), startTimeout: Duration = .seconds(180),
+        progressInterval: Duration = .seconds(1)
     ) {
         self.service = service
         self.output = output
         self.host = host
         self.retention = retention
         self.startTimeout = startTimeout
+        self.progressInterval = progressInterval
     }
 
     static let maximumWait = Duration.seconds(30)
@@ -61,10 +66,10 @@ public actor JobQueue {
         }
     }
 
-    private func execute(_ id: JobID, _ request: JobRequest) async {
+    private func execute(_ id: JobID, _ request: JobRequest, media: HandedFile?) async {
         let progress: FileTransfers.Progress = { [weak self] progress in await self?.setProgress(progress, of: id) }
         do {
-            let result = try await perform(request, id: id, progress: progress)
+            let result = try await perform(request, id: id, media: media, progress: progress)
             try Task.checkCancellation()
             finish(id, .succeeded, result: result)
         } catch is CancellationError {
@@ -74,17 +79,22 @@ public actor JobQueue {
         }
     }
 
-    private func perform(_ request: JobRequest, id: JobID, progress: @escaping FileTransfers.Progress) async throws
-        -> JobResult
-    {
+    private func perform(
+        _ request: JobRequest, id: JobID, media: HandedFile?, progress: @escaping FileTransfers.Progress
+    ) async throws -> JobResult {
         let write: DisposableRun.Output = { [weak self] stream, data in try await self?.write(data, to: stream, of: id)
         }
         switch request {
         case .createMachine(let machine):
-            await progress(JobProgress(message: "Creating \(machine.name) from \(machine.image)"))
-            let watcher = Task { await followDetail(of: machine.name, progress: progress) }
+            await progress(JobProgress(.preparing))
+            let watcher = Task { await followCreation(of: id, progress: progress) }
             defer { watcher.cancel() }
-            return .machine(try await service.createMachine(machine))
+            return .machine(try await service.createMachine(machine, media: media, job: id))
+        case .resumeCreation(let name):
+            await progress(JobProgress(.preparing))
+            let watcher = Task { await followCreation(of: id, progress: progress) }
+            defer { watcher.cancel() }
+            return .machine(try await service.resumeCreation(named: name, media: media, job: id))
         case .cloneMachine(let clone):
             await progress(JobProgress(message: "Cloning \(clone.source) as \(clone.name)"))
             return .machine(try await service.cloneMachine(clone))
@@ -135,17 +145,22 @@ public actor JobQueue {
         }
     }
 
-    // A machine being created shows how far its installation is in its status.
-    private func followDetail(of name: String, progress: FileTransfers.Progress) async {
-        var last: String?
+    // The creation's step, which the supervisor keeps, is the job's progress.
+    private func followCreation(of job: JobID, progress: FileTransfers.Progress) async {
+        var last: CreationStep?
         while !Task.isCancelled {
-            if let detail = try? await service.virtualMachines().first(where: { $0.name == name })?.detail,
-                detail != last
-            {
-                last = detail
-                await progress(JobProgress(message: detail))
+            if let step = await service.creationStep(of: job), step != last {
+                last = step
+                await progress(JobProgress(step))
             }
-            try? await Task.sleep(for: .seconds(1))
+            try? await Task.sleep(for: progressInterval)
+        }
+    }
+
+    // A restarted osmatesd goes on with the downloads its predecessor left, each as a job.
+    public func resumeCreations() async {
+        for name in await service.resumableCreations() {
+            _ = try? await startJob(.resumeCreation(name), media: nil)
         }
     }
 
@@ -209,12 +224,17 @@ public actor JobQueue {
 }
 
 extension JobQueue: JobService {
-    public func startJob(_ request: JobRequest) async throws -> JobStatus {
+    public func startJob(_ request: JobRequest, media: HandedFile?) async throws -> JobStatus {
+        switch request {
+        case .createMachine, .resumeCreation: break
+        default:
+            guard media == nil else { throw ServiceError.invalidInput("Only a creation takes an installation file.") }
+        }
         await prune()
         let id = JobID()
         let status = JobStatus(id: id, kind: request.kind, summary: request.summary, machine: request.machine)
         entries[id] = Entry(status: status)
-        entries[id]?.task = Task { await execute(id, request) }
+        entries[id]?.task = Task { await execute(id, request, media: media) }
         return status
     }
 

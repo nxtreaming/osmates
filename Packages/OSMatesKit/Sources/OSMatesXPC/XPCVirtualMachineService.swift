@@ -10,10 +10,12 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService {
         self.connection = connection
     }
 
-    private func send<Value>(_ request: DaemonRequest, _ operation: String, _ extract: (DaemonReply) -> Value?)
-        async throws -> Value
-    {
-        guard let value = extract(try await connection.send(request).reply) else {
+    private func send<Value>(
+        _ request: DaemonRequest, _ operation: String, attaching file: HandedFile? = nil,
+        _ extract: (DaemonReply) -> Value?
+    ) async throws -> Value {
+        let attachment = try file.map { XPCObject(try MessageEnvelope.attachment(for: $0)) }
+        guard let value = extract(try await connection.send(request, attachment: attachment).reply) else {
             throw XPCTransportError.unexpectedReply(operation)
         }
         return value
@@ -95,13 +97,41 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService {
         try await perform(.setPassword(password, machine: machine), "setPassword")
     }
 
-    public func images() async throws -> [GuestImage] {
-        try await send(.listImages, "listImages") { if case .images(let images) = $0 { images } else { nil } }
+    public func templates() async throws -> [MachineTemplate] {
+        try await send(.listTemplates, "listTemplates") {
+            if case .templates(let templates) = $0 { templates } else { nil }
+        }
     }
 
-    public func createMachine(_ request: MachineRequest) async throws -> MachineConfiguration {
-        try await send(.createMachine(request), "createMachine") {
-            if case .machine(let machine) = $0 { machine } else { nil }
+    public func latestRestoreImage() async throws -> RestoreImage {
+        try await send(.latestRestoreImage, "latestRestoreImage") {
+            if case .restoreImage(let image) = $0 { image } else { nil }
+        }
+    }
+
+    public func library() async throws -> LibraryListing {
+        try await send(.library, "library") { if case .library(let listing) = $0 { listing } else { nil } }
+    }
+
+    public func thumbnail(of machine: VirtualMachineID) async throws -> MachineThumbnail? {
+        try await send(.thumbnail(machine), "thumbnail") {
+            if case .thumbnail(let thumbnail) = $0 { .some(thumbnail) } else { nil }
+        }
+    }
+
+    public func inspectInstallationFile(_ file: HandedFile, for template: String) async throws
+        -> InstallationFileInfo
+    {
+        try await send(
+            .inspectInstallationFile(template: template, name: file.name), "inspectInstallationFile", attaching: file
+        ) { if case .installationFile(let info) = $0 { info } else { nil } }
+    }
+
+    public func storageEstimate(template: String, diskSize: UInt64, file: InstallationFileInfo?) async throws
+        -> StorageEstimate
+    {
+        try await send(.storageEstimate(template: template, diskSize: diskSize, file: file), "storageEstimate") {
+            if case .estimate(let estimate) = $0 { estimate } else { nil }
         }
     }
 
@@ -159,8 +189,10 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService {
         }
     }
 
-    public func startJob(_ request: JobRequest) async throws -> JobStatus {
-        try await send(.startJob(request), "startJob") { if case .job(let status) = $0 { status } else { nil } }
+    public func startJob(_ request: JobRequest, media: HandedFile?) async throws -> JobStatus {
+        try await send(.startJob(request, file: media?.name), "startJob", attaching: media) {
+            if case .job(let status) = $0 { status } else { nil }
+        }
     }
 
     public func job(_ id: JobID, waiting wait: Duration) async throws -> JobStatus {

@@ -9,12 +9,13 @@ public struct MachineRequest: Codable, Hashable, Sendable {
     public var display: DisplaySpec?
     public var user: String?
     public var authorizedKeys: [String]
-    // macOS only: an IPSW file instead of the newest restore image, and remote login.
-    public var restoreImageFile: URL?
-    // Windows only: the ISO image of Microsoft's installation media.
-    public var installationMedia: URL?
+    // The name of the installation file the client hands over with the request: an IPSW instead of the newest
+    // restore image for macOS, the ISO image of Microsoft's installation media for Windows. It names the file in
+    // messages; osmatesd reads the file only through the descriptor it is handed (ADR-0047).
+    public var installationFileName: String?
     // The password of the account of a macOS or Windows machine.
     public var password: String?
+    // macOS only.
     public var enablesRemoteLogin: Bool
     // Nil gives the machine ClipboardSharing.standard of its system.
     public var clipboard: ClipboardSharing?
@@ -28,8 +29,7 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         display: DisplaySpec? = nil,
         user: String? = nil,
         authorizedKeys: [String] = [],
-        restoreImageFile: URL? = nil,
-        installationMedia: URL? = nil,
+        installationFileName: String? = nil,
         password: String? = nil,
         enablesRemoteLogin: Bool = false,
         clipboard: ClipboardSharing? = nil
@@ -42,8 +42,7 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         self.display = display
         self.user = user
         self.authorizedKeys = authorizedKeys
-        self.restoreImageFile = restoreImageFile
-        self.installationMedia = installationMedia
+        self.installationFileName = installationFileName
         self.password = password
         self.enablesRemoteLogin = enablesRemoteLogin
         self.clipboard = clipboard

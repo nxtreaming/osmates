@@ -11,6 +11,20 @@ public actor VirtualMachineSupervisor {
         var isOrphaned = false
     }
 
+    // A creation this supervisor works on, by its job's task or by watching a worker that installs (ADR-0047).
+    private struct ActiveCreation {
+        var record: MachineCreation
+        var step: CreationStep
+        var job: JobID?
+        var task: Task<MachineConfiguration, any Error>?
+    }
+
+    private struct Thumbnail {
+        var thumbnail: MachineThumbnail
+        var taken: ContinuousClock.Instant
+        var saved: ContinuousClock.Instant?
+    }
+
     public struct Timing: Sendable {
         // How long the firmware has to start installation media, and how far apart the keys for it are pressed.
         public var mediaBootTimeout: Duration
@@ -20,13 +34,21 @@ public actor VirtualMachineSupervisor {
         public var signInSettle: Duration
         public var signInQuiet: Duration
         public var signInVerification: Duration
-        // How long a restarted daemon waits for workers to rejoin before it deletes ephemeral machines without one.
+        // How long a restarted daemon waits for workers to rejoin before it deletes ephemeral machines without one,
+        // and calls an installation without its worker interrupted.
         public var rejoinGrace: Duration
+        // How long a thumbnail is served again, and how often one is written into the bundle.
+        public var thumbnailReuse: Duration
+        public var thumbnailSaving: Duration
+        // How long the picture of a machine it stops may take.
+        public var finalThumbnail: Duration
 
         public init(
             mediaBootTimeout: Duration = .seconds(60), mediaKeyInterval: Duration = .seconds(1),
             signInSettle: Duration = .seconds(10), signInQuiet: Duration = .milliseconds(300),
-            signInVerification: Duration = .seconds(20), rejoinGrace: Duration = .seconds(60)
+            signInVerification: Duration = .seconds(20), rejoinGrace: Duration = .seconds(60),
+            thumbnailReuse: Duration = .seconds(2), thumbnailSaving: Duration = .seconds(30),
+            finalThumbnail: Duration = .seconds(2)
         ) {
             self.mediaBootTimeout = mediaBootTimeout
             self.mediaKeyInterval = mediaKeyInterval
@@ -34,6 +56,9 @@ public actor VirtualMachineSupervisor {
             self.signInQuiet = signInQuiet
             self.signInVerification = signInVerification
             self.rejoinGrace = rejoinGrace
+            self.thumbnailReuse = thumbnailReuse
+            self.thumbnailSaving = thumbnailSaving
+            self.finalThumbnail = finalThumbnail
         }
     }
 
@@ -48,6 +73,15 @@ public actor VirtualMachineSupervisor {
     private var lastSequence: UInt64 = 0
     // The machines a setting change is under way for, with the changes that wait their turn.
     private var changeWaiters: [VirtualMachineID: [CheckedContinuation<Void, Never>]] = [:]
+    private var activeCreations: [VirtualMachineID: ActiveCreation] = [:]
+    // Why recorded creations that nothing works on stopped.
+    private var interruptions: [VirtualMachineID: CreationInterruption] = [:]
+    // Installations a previous daemon left, whose workers may still rejoin.
+    private var pendingInstalls: Set<VirtualMachineID> = []
+    // Creations a resume has claimed, with its job, until their task runs.
+    private var claimedResumes: [VirtualMachineID: JobID?] = [:]
+    private var thumbnails: [VirtualMachineID: Thumbnail] = [:]
+    private var reporters: [VirtualMachineID: AsyncStream<CreationStep>.Continuation] = [:]
 
     static let retainedEvents = 2000
 
@@ -69,22 +103,57 @@ public actor VirtualMachineSupervisor {
         identity = (processIdentifier, version, startedAt)
     }
 
-    // Picks up what a previous daemon left: owners to watch, and ephemeral machines whose worker did not rejoin.
+    // Picks up what a previous daemon left: owners to watch, ephemeral machines whose worker did not rejoin, and
+    // creations. An installation goes on if its worker rejoins; a copy cut off needs its file again (ADR-0047).
     public func resume() async {
-        guard let machines = try? await library.machines() else { return }
+        let machines = (try? await library.machines()) ?? []
         for machine in machines {
             if let owner = machine.owner {
                 watch(owner, of: machine.id)
             }
         }
         let ephemeral = machines.filter(\.isEphemeral).map(\.id)
-        guard !ephemeral.isEmpty else { return }
+        // A creation that failed stays interrupted by its own failure.
+        for creation in (try? await library.creations()) ?? [] where creation.failure == nil {
+            if creation.needsInstallationFile {
+                interrupt(creation, .installationFileNeeded(creation.installationFile?.name ?? creation.name))
+            } else if creation.phase == .install, records[creation.id] == nil {
+                pendingInstalls.insert(creation.id)
+            }
+        }
+        guard !ephemeral.isEmpty || !pendingInstalls.isEmpty else { return }
         Task {
             try? await Task.sleep(for: timing.rejoinGrace)
             for id in ephemeral {
                 await removeIfEphemeral(id)
             }
+            await interruptStoppedInstalls()
         }
+    }
+
+    private func interruptStoppedInstalls() async {
+        let creations = (try? await library.creations()) ?? []
+        for id in pendingInstalls where activeCreations[id] == nil {
+            if let creation = creations.first(where: { $0.id == id }) {
+                interrupt(creation, .installerStopped)
+            }
+        }
+        pendingInstalls = []
+    }
+
+    private func interrupt(_ creation: MachineCreation, _ interruption: CreationInterruption) {
+        interruptions[creation.id] = interruption
+        append(.creationInterrupted(interruption), for: creation.id, name: creation.name)
+    }
+
+    // The creations a restarted daemon goes on with by itself: those downloading, verifying or unpacking.
+    public func resumableCreations() async -> [String] {
+        let creations = (try? await library.creations()) ?? []
+        return creations.filter { creation in
+            creation.phase != .install && !creation.needsInstallationFile && creation.failure == nil
+                && !isWorkedOn(creation.id) && interruptions[creation.id] == nil
+        }
+        .map(\.name)
     }
 
     private func update(_ id: VirtualMachineID, _ change: (inout VirtualMachineStatus) -> Void) {
@@ -177,6 +246,8 @@ public actor VirtualMachineSupervisor {
         else { return }
         try? await library.delete(machine)
         records[id] = nil
+        thumbnails[id] = nil
+        append(.deleted, for: id, name: machine.name)
     }
 }
 
@@ -186,7 +257,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             processIdentifier: identity.processIdentifier,
             startedAt: identity.startedAt,
             version: identity.version,
-            sharedNetworks: await networks.networkNames()
+            sharedNetworks: await networks.networkNames(),
+            host: library.host
         )
     }
 
@@ -219,6 +291,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         reapExitedWorkers()
         guard let record = records[id], !record.status.state.isFinal else { throw ServiceError.unknownMachine(id) }
         guard let worker = record.status.workerProcessIdentifier else { throw ServiceError.workerNotReady(id) }
+        // A stopped machine shows the screen it had last.
+        await keepFinalThumbnail(of: id)
         update(id) { $0.state = .stopping }
         await launcher.terminate(worker)
     }
@@ -337,7 +411,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     public func screenshot(of id: VirtualMachineID) async throws -> Screenshot {
-        try await controllableMachine(id).screenshot()
+        try await controllableMachine(id).screenshot(maxPixelSize: nil)
     }
 
     public func displayState(of id: VirtualMachineID) async throws -> DisplayState {
@@ -519,52 +593,303 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         try await library.setPassword(password, of: library.machine(named: name))
     }
 
-    public func images() async throws -> [GuestImage] {
-        library.catalog
+    // MARK: - Creations (ADR-0047)
+
+    public func templates() async throws -> [MachineTemplate] {
+        library.templates
     }
 
-    public func createMachine(_ request: MachineRequest) async throws -> MachineConfiguration {
-        switch request.image {
-        case RestoreImage.catalogID:
-            // A worker installs macOS into the staged bundle and stops.
-            let (machine, install) = try await library.stageMacOS(request)
-            try await self.install("macOS", in: machine, with: install)
+    public func latestRestoreImage() async throws -> RestoreImage {
+        try await library.latestRestoreImage()
+    }
+
+    public func inspectInstallationFile(_ file: HandedFile, for template: String) async throws
+        -> InstallationFileInfo
+    {
+        try await library.inspect(file, for: template)
+    }
+
+    public func storageEstimate(template: String, diskSize: UInt64, file: InstallationFileInfo?) async throws
+        -> StorageEstimate
+    {
+        try await library.estimate(template: template, diskSize: diskSize, file: file)
+    }
+
+    // Creations with their state, which `library()` lists.
+    public func creations() async throws -> [CreationStatus] {
+        try await library.creations().map(status(of:))
+    }
+
+    private func status(of creation: MachineCreation) -> CreationStatus {
+        if let active = activeCreations[creation.id] {
+            return CreationStatus(creation: active.record, state: .inProgress(step: active.step, job: active.job))
+        }
+        if let job = claimedResumes[creation.id] {
+            return CreationStatus(creation: creation, state: .inProgress(step: .preparing, job: job))
+        }
+        if let failure = creation.failure {
+            return CreationStatus(creation: creation, state: .interrupted(.failed(failure)))
+        }
+        if pendingInstalls.contains(creation.id) {
+            return CreationStatus(creation: creation, state: .inProgress(step: installing(creation), job: nil))
+        }
+        let interruption =
+            interruptions[creation.id]
+            ?? (creation.needsInstallationFile
+                ? .installationFileNeeded(creation.installationFile?.name ?? creation.name)
+                : creation.phase == .install ? .installerStopped : .failed("osmatesd stopped while it worked on it."))
+        return CreationStatus(creation: creation, state: .interrupted(interruption))
+    }
+
+    private func installing(_ creation: MachineCreation) -> CreationStep {
+        creation.request.image == RestoreImage.catalogID ? .installingMacOS(fraction: 0) : .installingWindows
+    }
+
+    // The library's machines, machines from spec files, and creations, with a worker that installs a system shown
+    // as its creation.
+    public func library() async throws -> LibraryListing {
+        reapExitedWorkers()
+        let creations = try await creations()
+        let creating = Set(creations.map(\.id))
+        let configurations = try await library.machines()
+        let known = Set(configurations.map(\.id))
+        var machines = configurations.map { configuration in
+            ListedMachine(
+                status: records[configuration.id]?.status
+                    ?? VirtualMachineStatus(
+                        id: configuration.id, name: configuration.name, state: .stopped, display: configuration.display),
+                configuration: configuration)
+        }
+        machines += records.values.filter { !known.contains($0.status.id) && !creating.contains($0.status.id) }
+            .map { ListedMachine(status: $0.status) }
+        machines.sort { $0.status.name.localizedStandardCompare($1.status.name) == .orderedAscending }
+        return LibraryListing(machines: machines, creations: creations)
+    }
+
+    // Runs a new creation to its machine; only JobQueue calls it, so that a creation is always a job.
+    public func createMachine(_ request: MachineRequest, media: HandedFile? = nil, job: JobID? = nil) async throws
+        -> MachineConfiguration
+    {
+        let creation = try await namingCreations { try await library.beginCreation(request, file: media) }
+        return try await run(creation, media: media, job: job)
+    }
+
+    private func isWorkedOn(_ id: VirtualMachineID) -> Bool {
+        activeCreations[id] != nil || pendingInstalls.contains(id) || claimedResumes[id] != nil
+    }
+
+    // The library knows a name is a creation's; whether that creation runs or waits for Resume or Delete is known here.
+    private func namingCreations<Result: Sendable>(_ operation: () async throws -> Result) async throws -> Result {
+        do {
+            return try await operation()
+        } catch ServiceError.creationExists(let name, _) {
+            let creation = try? await library.creation(named: name)
+            throw ServiceError.creationExists(name, interrupted: !(creation.map { isWorkedOn($0.id) } ?? false))
+        }
+    }
+
+    // Runs a recorded creation again: a download goes on from its partial file, an installation starts over, and a
+    // copy that was cut takes the file again.
+    public func resumeCreation(named name: String, media: HandedFile? = nil, job: JobID? = nil) async throws
+        -> MachineConfiguration
+    {
+        guard let creation = try await library.creation(named: name) else { throw ServiceError.noSuchMachine(name) }
+        guard !isWorkedOn(creation.id) else {
+            throw ServiceError.creationExists(creation.name, interrupted: false)
+        }
+        // Claimed before the first wait, so that a second resume finds it taken.
+        claimedResumes[creation.id] = job
+        var resumed = creation
+        do {
+            if creation.needsInstallationFile, media == nil {
+                throw ServiceError.installationFileNeeded(creation.installationFile?.name ?? creation.name)
+            }
+            try await library.checkSpace(for: creation)
+            resumed.failure = nil
+            try await library.update(resumed)
+        } catch {
+            claimedResumes[creation.id] = nil
+            throw error
+        }
+        interruptions[creation.id] = nil
+        return try await run(resumed, media: media, job: job, resuming: true)
+    }
+
+    // The creation's work runs in a task of its own, which a cancelled job and a deleted creation both cancel.
+    private func run(_ creation: MachineCreation, media: HandedFile?, job: JobID?, resuming: Bool = false)
+        async throws -> MachineConfiguration
+    {
+        let (steps, reporter) = AsyncStream.makeStream(of: CreationStep.self, bufferingPolicy: .bufferingNewest(16))
+        let task = Task {
+            try await self.perform(creation, media: media, resuming: resuming) { reporter.yield($0) }
+        }
+        activeCreations[creation.id] = ActiveCreation(record: creation, step: .preparing, job: job, task: task)
+        claimedResumes[creation.id] = nil
+        reporters[creation.id] = reporter
+        append(.creationStarted, for: creation.id, name: creation.name)
+        let following = Task {
+            for await step in steps {
+                self.setStep(step, of: creation.id)
+            }
+        }
+        defer {
+            reporter.finish()
+            following.cancel()
+            reporters[creation.id] = nil
+        }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    // What the creation a job runs does now, which the job's progress shows.
+    public func creationStep(of job: JobID) -> CreationStep? {
+        activeCreations.values.first { $0.job == job }?.step
+    }
+
+    private func setStep(_ step: CreationStep, of id: VirtualMachineID) {
+        activeCreations[id]?.step = step
+    }
+
+    private func setRecord(_ record: MachineCreation) {
+        activeCreations[record.id]?.record = record
+    }
+
+    private func perform(
+        _ creation: MachineCreation, media: HandedFile?, resuming: Bool, progress: @escaping ImageProgress
+    ) async throws -> MachineConfiguration {
+        let id = creation.id
+        do {
+            let machine = try await make(creation, media: media, resuming: resuming, progress: progress)
+            activeCreations[id] = nil
+            append(.created, for: id, name: machine.name)
             return machine
-        case WindowsInstallation.catalogID:
+        } catch {
+            await stopWorker(of: id)
+            records[id] = nil
+            activeCreations[id] = nil
+            if error is CancellationError || Task.isCancelled {
+                await library.discardCreation(id)
+                thumbnails[id] = nil
+                append(.deleted, for: id, name: creation.name)
+                throw CancellationError()
+            }
+            await fail(creation, error)
+            throw error
+        }
+    }
+
+    // The record keeps the failure, so that the creation stays interrupted after osmatesd restarts.
+    private func fail(_ creation: MachineCreation, _ error: any Error) async {
+        var failed = (try? await library.creations().first { $0.id == creation.id }) ?? creation
+        failed.failure = String(describing: error)
+        try? await library.update(failed)
+        interrupt(creation, .failed(String(describing: error)))
+    }
+
+    private func make(
+        _ creation: MachineCreation, media: HandedFile?, resuming: Bool, progress: @escaping ImageProgress
+    ) async throws -> MachineConfiguration {
+        var creation = creation
+        let template = try library.template(named: creation.request.image)
+        if resuming, creation.phase == .install {
+            try await library.restage(creation)
+        }
+        if let media {
+            // The descriptor goes once the file is staged, so that the volume it is on can be ejected.
+            defer { try? media.handle.close() }
+            if template.source != .cloudImage, !creation.mediaStaged {
+                creation = try await library.receiveInstallationFile(media, for: creation, progress: progress)
+                setRecord(creation)
+            }
+        }
+        switch template.system {
+        case .linux:
+            return try await library.finishLinuxCreation(creation, progress: progress)
+        case .macOS:
+            // A worker installs macOS into the staged bundle and stops.
+            let (staged, machine, install) = try await library.stageMacOS(creation, progress: progress)
+            setRecord(staged)
+            progress(.installingMacOS(fraction: 0))
+            try await self.install("macOS", in: machine, with: install, progress: progress)
+            return machine
+        case .windows:
             // Setup runs in the staged machine and shuts it down at the end, as the answer file has it do.
-            let (machine, install) = try await library.stageWindows(request)
-            try await self.install("Windows", in: machine, with: install) {
+            let (staged, machine, install) = try await library.stageWindows(creation)
+            setRecord(staged)
+            progress(.installingWindows)
+            try await self.install("Windows", in: machine, with: install, progress: progress) {
                 try await self.bootInstallationMedia(of: install)
             }
             return machine
-        default:
-            return try await library.create(request)
         }
     }
 
     // Runs `spec` until its machine stops; the staged bundle then joins the library.
     private func install(
         _ system: String, in machine: MachineConfiguration, with spec: VirtualMachineSpec,
-        afterStart: () async throws -> Void = {}
+        progress: ImageProgress, afterStart: () async throws -> Void = {}
     ) async throws {
+        _ = try await start(spec)
+        try await afterStart()
+        try await waitUntilInstalled(machine.id, system: system)
+        records[machine.id] = nil
+        progress(.finishing)
+        try await library.commitStaged(machine)
+    }
+
+    // Throws once the creation is cancelled, and when the guest stopped otherwise than by finishing.
+    private func waitUntilInstalled(_ id: VirtualMachineID, system: String) async throws {
+        let deadline = ContinuousClock.now + Self.installTimeout
+        while ContinuousClock.now < deadline {
+            reapExitedWorkers()
+            if let status = records[id]?.status, status.state.isFinal {
+                guard status.state == .stopped else {
+                    throw ServiceError.launchFailed(status.detail ?? "\(system) was not installed.")
+                }
+                return
+            }
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        throw ServiceError.launchFailed("\(system) was not installed in time.")
+    }
+
+    private func stopWorker(of id: VirtualMachineID) async {
+        guard let status = records[id]?.status, !status.state.isFinal, let worker = status.workerProcessIdentifier
+        else { return }
+        await launcher.terminate(worker)
+    }
+
+    // An install worker that rejoined a restarted daemon goes on; its machine joins the library when it stops.
+    private func adoptInstall(_ creation: MachineCreation) {
+        pendingInstalls.remove(creation.id)
+        interruptions[creation.id] = nil
+        let task = Task { try await self.finishAdoptedInstall(creation) }
+        activeCreations[creation.id] = ActiveCreation(record: creation, step: installing(creation), task: task)
+    }
+
+    private func finishAdoptedInstall(_ creation: MachineCreation) async throws -> MachineConfiguration {
+        let system = creation.request.image == RestoreImage.catalogID ? "macOS" : "Windows"
         do {
-            _ = try await start(spec)
-            try await afterStart()
-            let finished = await waitUntilFinal(machine.id, timeout: Self.installTimeout)
-            let status = records[machine.id]?.status
-            guard finished, status?.state == .stopped else {
-                throw ServiceError.launchFailed(status?.detail ?? "\(system) was not installed in time.")
-            }
-            records[machine.id] = nil
-            try await library.commitStaged(machine)
+            try await waitUntilInstalled(creation.id, system: system)
+            records[creation.id] = nil
+            setStep(.finishing, of: creation.id)
+            let machine = try await library.commitCreation(creation.id)
+            activeCreations[creation.id] = nil
+            append(.created, for: creation.id, name: machine.name)
+            return machine
         } catch {
-            if let status = records[machine.id]?.status, !status.state.isFinal,
-                let worker = status.workerProcessIdentifier
-            {
-                await launcher.terminate(worker)
+            await stopWorker(of: creation.id)
+            records[creation.id] = nil
+            activeCreations[creation.id] = nil
+            if error is CancellationError || Task.isCancelled {
+                await library.discardCreation(creation.id)
+                append(.deleted, for: creation.id, name: creation.name)
+                throw CancellationError()
             }
-            records[machine.id] = nil
-            await library.discardStaged(machine)
+            await fail(creation, error)
             throw error
         }
     }
@@ -603,10 +928,12 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let clone: MachineConfiguration
         if let name = request.snapshot {
             let snapshot = try await library.snapshot(named: name, of: source)
-            clone = try await library.clone(
-                source, files: library.snapshotFiles(snapshot, of: source), snapshot: snapshot.name, as: request.name,
-                isEphemeral: request.isEphemeral, owner: owner, clipboard: request.clipboard,
-                shares: request.shares)
+            clone = try await namingCreations {
+                try await library.clone(
+                    source, files: library.snapshotFiles(snapshot, of: source), snapshot: snapshot.name,
+                    as: request.name, isEphemeral: request.isEphemeral, owner: owner, clipboard: request.clipboard,
+                    shares: request.shares)
+            }
         } else if isActive(source.id) {
             // A running machine's disks are cloned as for a snapshot: once its agent, if it answers, has written the
             // guest's cached data to them, and while its vCPUs are paused.
@@ -617,22 +944,27 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             let files = library.stagedClone(of: source, staged)
             do {
                 _ = try await control.snapshot(into: files.url, includingMemory: false)
-                clone = try await library.clone(
-                    source, files: files, snapshot: nil, as: request.name, isEphemeral: request.isEphemeral,
-                    owner: owner, clipboard: request.clipboard, shares: request.shares)
+                clone = try await namingCreations {
+                    try await library.clone(
+                        source, files: files, snapshot: nil, as: request.name, isEphemeral: request.isEphemeral,
+                        owner: owner, clipboard: request.clipboard, shares: request.shares)
+                }
             } catch {
                 await library.discardStagedClone(of: source, staged)
                 throw error
             }
             await library.discardStagedClone(of: source, staged)
         } else {
-            clone = try await library.clone(
-                source, files: nil, snapshot: nil, as: request.name, isEphemeral: request.isEphemeral, owner: owner,
-                clipboard: request.clipboard, shares: request.shares)
+            clone = try await namingCreations {
+                try await library.clone(
+                    source, files: nil, snapshot: nil, as: request.name, isEphemeral: request.isEphemeral,
+                    owner: owner, clipboard: request.clipboard, shares: request.shares)
+            }
         }
         if let owner {
             watch(owner, of: clone.id)
         }
+        append(.created, for: clone.id, name: clone.name)
         return clone
     }
 
@@ -650,12 +982,46 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     public func deleteMachine(named name: String) async throws {
-        let machine = try await library.machine(named: name)
+        if let creation = try await library.creation(named: name) {
+            return try await delete(creation)
+        }
+        try await delete(library.machine(named: name))
+    }
+
+    private func delete(_ machine: MachineConfiguration) async throws {
         if isActive(machine.id) {
             throw ServiceError.machineRunning(machine.name)
         }
         try await library.delete(machine)
         records[machine.id] = nil
+        thumbnails[machine.id] = nil
+        append(.deleted, for: machine.id, name: machine.name)
+    }
+
+    // A creation stops first: its task ends as cancelled and discards it, or its install worker stops. One that
+    // joined the library before the delete reached it is a machine, which goes as the delete asked.
+    private func delete(_ creation: MachineCreation) async throws {
+        if let task = activeCreations[creation.id]?.task {
+            task.cancel()
+            if let machine = try? await task.value {
+                try await delete(machine)
+            }
+            return
+        }
+        await stopWorker(of: creation.id)
+        _ = await waitUntilFinal(creation.id, timeout: Self.stopTimeout)
+        records[creation.id] = nil
+        activeCreations[creation.id] = nil
+        interruptions[creation.id] = nil
+        pendingInstalls.remove(creation.id)
+        thumbnails[creation.id] = nil
+        guard await library.discardCreation(creation.id) else {
+            if let machine = try await library.machines().first(where: { $0.id == creation.id }) {
+                try await delete(machine)
+            }
+            return
+        }
+        append(.deleted, for: creation.id, name: creation.name)
     }
 
     public func createSnapshot(of name: String, named snapshotName: String?, includingMemory: Bool) async throws
@@ -727,6 +1093,61 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             try? await Task.sleep(for: .milliseconds(250))
         }
         return false
+    }
+
+    // MARK: - Thumbnails (ADR-0047)
+
+    // A running machine's comes from its worker, at most every `thumbnailReuse`; a stopped one's from its bundle.
+    public func thumbnail(of id: VirtualMachineID) async throws -> MachineThumbnail? {
+        reapExitedWorkers()
+        if let record = records[id], record.status.state == .running, record.spec.display != nil,
+            let control = record.control
+        {
+            if let kept = thumbnails[id], ContinuousClock.now - kept.taken < timing.thumbnailReuse {
+                return kept.thumbnail
+            }
+            if let taken = try? await takeThumbnail(of: id, with: control, saving: false) {
+                return taken
+            }
+        }
+        if let kept = thumbnails[id] {
+            return kept.thumbnail
+        }
+        return await library.thumbnail(of: id)
+    }
+
+    private func takeThumbnail(of id: VirtualMachineID, with control: any MachineControl, saving: Bool) async throws
+        -> MachineThumbnail
+    {
+        let screenshot = try await control.screenshot(maxPixelSize: MachineThumbnail.maximumPixelSize)
+        let thumbnail = MachineThumbnail(png: screenshot.png, takenAt: .now)
+        var kept = Thumbnail(thumbnail: thumbnail, taken: .now, saved: thumbnails[id]?.saved)
+        if saving || kept.saved.map({ ContinuousClock.now - $0 >= timing.thumbnailSaving }) ?? true {
+            kept.saved = .now
+            await library.saveThumbnail(screenshot.png, for: id)
+        }
+        thumbnails[id] = kept
+        return thumbnail
+    }
+
+    private func keepFinalThumbnail(of id: VirtualMachineID) async {
+        guard let record = records[id], record.status.state == .running, record.spec.display != nil,
+            let control = record.control
+        else { return }
+        // The capture is not joined: a worker that does not answer must not hold up its stop.
+        let (ended, end) = AsyncStream.makeStream(of: Void.self)
+        Task {
+            _ = try? await self.takeThumbnail(of: id, with: control, saving: true)
+            end.yield()
+        }
+        let limit = timing.finalThumbnail
+        let timer = Task {
+            try? await Task.sleep(for: limit)
+            end.yield()
+        }
+        for await _ in ended { break }
+        timer.cancel()
+        end.finish()
     }
 
     // MARK: - Logs and events (ADR-0035)
@@ -834,6 +1255,11 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         status.workerProcessIdentifier = worker
         records[spec.id] = Record(spec: spec, status: status, control: control)
         append(.state(state, detail: nil), for: spec.id, name: spec.name)
+        if let creation = try? await library.creations().first(where: { $0.id == spec.id }),
+            activeCreations[spec.id] == nil
+        {
+            adoptInstall(creation)
+        }
 
         // A network ends with the process that created it (ADR-0008), so a restarted supervisor makes a new one.
         if case .vmnet(let network, .daemon, _) = spec.network {
@@ -858,6 +1284,18 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         if state == .running, record.spec.provisioning != nil {
             records[id]?.spec.provisioning = nil
             await library.markProvisioned(id)
+        }
+    }
+
+    // Through the creation's own reporter when its task runs here, so that its steps keep their order.
+    public func reportProgress(_ fraction: Double, for id: VirtualMachineID) async throws {
+        guard records[id] != nil else { throw ServiceError.unknownMachine(id) }
+        guard fraction.isFinite else { throw ServiceError.invalidInput("A fraction of progress is a finite number.") }
+        let step = CreationStep.installingMacOS(fraction: min(max(fraction, 0), 1))
+        if let reporter = reporters[id] {
+            reporter.yield(step)
+        } else {
+            setStep(step, of: id)
         }
     }
 

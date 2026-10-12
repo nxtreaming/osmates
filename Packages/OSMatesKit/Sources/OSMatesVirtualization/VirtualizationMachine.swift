@@ -158,9 +158,19 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         eventContinuation.finish()
     }
 
-    // The display stream's newest frame, or a capture of the window before the stream has one.
-    func screenshot() async throws -> Screenshot {
+    // The display stream's newest frame, or a capture of the window before the stream has one. A thumbnail scales
+    // the frame of a stream that runs for someone else, and otherwise is one capture, which neither starts the
+    // stream nor keeps it running (ADR-0047).
+    func screenshot(maxPixelSize: Int?) async throws -> Screenshot {
         guard let displayView, let display, let displayStream else { throw VirtualizationError.displayUnavailable }
+        if let maxPixelSize {
+            if let frame = displayStream.newestFrame,
+                let image = DisplayCapture.scaled(frame, maxPixelSize: maxPixelSize)
+            {
+                return Screenshot(png: try DisplayCapture.png(image), width: image.width, height: image.height)
+            }
+            return try await DisplayCapture.capture(displayView, display: display, maxPixelSize: maxPixelSize)
+        }
         if let (image, frame) = try await displayStream.latest() {
             return Screenshot(
                 png: try DisplayCapture.png(image), width: image.width, height: image.height, frame: frame)

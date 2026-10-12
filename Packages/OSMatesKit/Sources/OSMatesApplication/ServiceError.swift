@@ -51,9 +51,20 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case invalidShare(String)
     // The worker could not open a share's folder.
     case shareUnavailable(String)
+    // Before a creation downloads or copies anything (ADR-0047).
+    case insufficientSpace(needed: UInt64, available: UInt64, volume: String)
+    // A creation holds the name: in progress, or interrupted and waiting for Resume or Delete.
+    case creationExists(String, interrupted: Bool)
+    // A creation whose copy of its installation file was cut needs the file again.
+    case installationFileNeeded(String)
+    case mediaUnreadable(String)
 }
 
 extension ServiceError: CustomStringConvertible {
+    private static func gigabytes(_ bytes: UInt64) -> String {
+        bytes.formatted(.byteCount(style: .file))
+    }
+
     public var description: String {
         switch self {
         case .invalidSpecification(let reason):
@@ -130,6 +141,18 @@ extension ServiceError: CustomStringConvertible {
             reason
         case .shareUnavailable(let reason):
             "The share is unavailable: \(reason)"
+        case .insufficientSpace(let needed, let available, let volume):
+            "\(volume) has \(Self.gigabytes(available)) free, and creating the machine takes about "
+                + "\(Self.gigabytes(needed)). Free \(Self.gigabytes(needed - min(needed, available))) and try again."
+        case .creationExists(let name, interrupted: true):
+            "\(name) was being created when it stopped. Resume it with `osmates vm create \(name) --resume`, or "
+                + "delete it with `osmates vm delete \(name)`."
+        case .creationExists(let name, interrupted: false):
+            "\(name) is being created. Wait for it, or delete it with `osmates vm delete \(name)`."
+        case .installationFileNeeded(let name):
+            "The copy of \(name) was cut off; hand the file over again to resume, with --iso or --ipsw."
+        case .mediaUnreadable(let reason):
+            "The installation file cannot be read: \(reason)"
         }
     }
 }

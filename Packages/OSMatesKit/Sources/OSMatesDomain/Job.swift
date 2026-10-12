@@ -34,6 +34,8 @@ public struct JobID: Hashable, Sendable, Codable, LosslessStringConvertible {
 
 public enum JobRequest: Codable, Hashable, Sendable {
     case createMachine(MachineRequest)
+    // Runs a recorded creation again (ADR-0047).
+    case resumeCreation(String)
     case cloneMachine(CloneRequest)
     case startMachine(name: String, readiness: MachineReadiness)
     case snapshot(machine: String, name: String?, includingMemory: Bool)
@@ -47,6 +49,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
     public var kind: JobKind {
         switch self {
         case .createMachine: .createMachine
+        case .resumeCreation: .resumeCreation
         case .cloneMachine: .cloneMachine
         case .startMachine: .startMachine
         case .snapshot: .snapshot
@@ -62,6 +65,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
     public var summary: String {
         switch self {
         case .createMachine(let request): "Create \(request.name) from \(request.image)"
+        case .resumeCreation(let name): "Resume creating \(name)"
         case .cloneMachine(let request): "Clone \(request.source) as \(request.name)"
         case .startMachine(let name, let readiness): "Start \(name) and wait until \(readiness.rawValue)"
         case .snapshot(let machine, let name, let memory):
@@ -88,6 +92,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
     public var machine: String {
         switch self {
         case .createMachine(let request): request.name
+        case .resumeCreation(let name): name
         case .cloneMachine(let request): request.name
         case .startMachine(let name, _), .snapshot(let name, _, _), .revert(let name, _), .execute(let name, _, _):
             name
@@ -106,6 +111,7 @@ extension GuestProcessRequest {
 
 public enum JobKind: String, Codable, Hashable, Sendable {
     case createMachine = "create"
+    case resumeCreation = "resume"
     case cloneMachine = "clone"
     case startMachine = "start"
     case snapshot
@@ -133,10 +139,17 @@ public struct JobProgress: Codable, Hashable, Sendable {
     // From 0 to 1, when the job knows how far it is.
     public var fraction: Double?
     public var message: String
+    // A creation's step, for clients that show it their own way (ADR-0047).
+    public var step: CreationStep?
 
-    public init(fraction: Double? = nil, message: String) {
+    public init(fraction: Double? = nil, message: String, step: CreationStep? = nil) {
         self.fraction = fraction
         self.message = message
+        self.step = step
+    }
+
+    public init(_ step: CreationStep) {
+        self.init(fraction: step.fraction, message: step.description, step: step)
     }
 }
 
@@ -186,7 +199,7 @@ public struct JobStatus: Codable, Hashable, Sendable, Identifiable {
 }
 
 // A failed job's error, as text: the error itself belongs to the application layer.
-public struct ServiceFailure: Codable, Hashable, Sendable, CustomStringConvertible {
+public struct ServiceFailure: Error, Codable, Hashable, Sendable, CustomStringConvertible {
     public var description: String
 
     public init(_ description: String) {

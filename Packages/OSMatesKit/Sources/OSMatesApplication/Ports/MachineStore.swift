@@ -4,8 +4,6 @@ import OSMatesDomain
 public protocol MachineStore: Sendable {
     var library: URL { get }
     func machines() async throws -> [MachineConfiguration]
-    func create(_ configuration: MachineConfiguration, rootDiskFrom baseImage: URL, seed: CloudInitSeed) async throws
-        -> MachineBundle
     // Replaces the seed of a stopped machine, so that it carries the current guest agent.
     func writeSeed(_ seed: CloudInitSeed, for id: VirtualMachineID) async throws
     func delete(_ id: VirtualMachineID) async throws
@@ -18,16 +16,37 @@ public protocol MachineStore: Sendable {
         seed: CloudInitSeed?
     ) async throws -> MachineBundle
 
-    // A machine whose system is installed into it starts in a staging bundle, which appears in the library once
-    // the installation succeeds.
+    // A new machine is made in a staging bundle that holds its creation's record, and appears in the library once
+    // it is whole (ADR-0047).
+    func stagingBundle(for id: VirtualMachineID) -> MachineBundle
+    func beginCreation(_ creation: MachineCreation) async throws
+    func updateCreation(_ creation: MachineCreation) async throws
+    func creations() async throws -> [MachineCreation]
+    // A Linux machine's root disk, cloned from the base image and grown, with its seed and configuration.
+    func stage(_ configuration: MachineConfiguration, rootDiskFrom baseImage: URL, seed: CloudInitSeed) async throws
+    // An empty disk and the configuration, for a system that installs into it.
     func stage(_ configuration: MachineConfiguration) async throws -> MachineBundle
-    // A staged Windows machine, with its firmware and what Setup reads: the installation media and the answer file.
-    func stageWindows(
-        _ configuration: MachineConfiguration, firmware: UEFIFirmware, installationMedia: URL,
-        answerFile: WindowsAnswerFile
-    ) async throws -> MachineBundle
+    // A Windows machine's firmware and the answer file Setup reads, beside the installation media it received.
+    func stageWindows(_ configuration: MachineConfiguration, firmware: UEFIFirmware, answerFile: WindowsAnswerFile)
+        async throws -> MachineBundle
+    // Removes what an installation wrote, so that it starts over from the staged files.
+    func restageInstall(_ id: VirtualMachineID) async throws
+    // The staging bundle joins the library, and then loses what only the installation read and the record.
     func commitStaged(_ id: VirtualMachineID) async throws
-    func discardStaged(_ id: VirtualMachineID) async
+    // True when a staging bundle with a creation's record went.
+    @discardableResult func discardStaged(_ id: VirtualMachineID) async -> Bool
+
+    // A handed file is read through its descriptor only, and copied from its start, with the bytes copied and the
+    // file's size reported as the copy goes. A clone would let the system check osmatesd against the file's folder
+    // (ADR-0047).
+    func size(of file: HandedFile) async throws -> UInt64
+    func receive(_ file: HandedFile, at destination: URL, progress: @escaping @Sendable (UInt64, UInt64) -> Void)
+        async throws
+    func libraryVolume() async throws -> LibraryVolume
+
+    // The newest picture of a machine's screen, in its bundle or its staging bundle.
+    func saveThumbnail(_ png: Data, for id: VirtualMachineID) async throws
+    func thumbnail(of id: VirtualMachineID) async -> MachineThumbnail?
     // What a machine has written to the serial console log that its spec names.
     func console(of spec: VirtualMachineSpec) -> String
 
@@ -39,12 +58,22 @@ public protocol MachineStore: Sendable {
     func revert(_ id: VirtualMachineID, to snapshot: UUID) async throws
 }
 
+public typealias ImageProgress = @Sendable (CreationStep) -> Void
+
 public protocol ImageProvider: Sendable {
     var directory: URL { get }
-    func baseImage(of image: GuestImage) async throws -> BaseImage
-    // A local file for the restore image, downloaded the first time when it is on the network.
-    func restoreImage(_ image: RestoreImage) async throws -> URL
+    // Reports downloading, verifying and unpacking; a cancelled download keeps what it fetched for the next attempt.
+    func baseImage(of image: GuestImage, progress: @escaping ImageProgress) async throws -> BaseImage
+    // A local file for the restore image, downloaded the first time.
+    func restoreImage(_ image: RestoreImage, progress: @escaping ImageProgress) async throws -> URL
     func firmware(_ package: FirmwarePackage) async throws -> UEFIFirmware
+    func isCached(_ image: GuestImage) async -> Bool
+    func isCached(_ image: RestoreImage) async -> Bool
+    // The bytes an earlier download kept for the next one, which it does not fetch again.
+    func downloadedPart(of image: GuestImage) async -> UInt64
+    func downloadedPart(of image: RestoreImage) async -> UInt64
+    // The size the server gives, without downloading.
+    func downloadSize(of url: URL) async -> UInt64?
 }
 
 public protocol RestoreImageCatalog: Sendable {
@@ -57,6 +86,17 @@ public protocol SecretStore: Sendable {
     func store(_ secret: String, for key: String) throws
     func secret(for key: String) throws -> String?
     func removeSecret(for key: String) throws
+}
+
+public struct LibraryVolume: Hashable, Sendable {
+    public var name: String
+    // Space for data a person asked to store.
+    public var available: UInt64
+
+    public init(name: String, available: UInt64) {
+        self.name = name
+        self.available = available
+    }
 }
 
 public struct BaseImage: Hashable, Sendable {

@@ -1,0 +1,128 @@
+import Foundation
+
+public struct MachineResources: Codable, Hashable, Sendable {
+    public var cpuCount: Int
+    public var memorySize: UInt64
+    public var diskSize: UInt64
+
+    public init(cpuCount: Int, memorySize: UInt64, diskSize: UInt64) {
+        self.cpuCount = cpuCount
+        self.memorySize = memorySize
+        self.diskSize = diskSize
+    }
+}
+
+// Where a template's system comes from.
+public enum MachineSource: String, Codable, Hashable, Sendable {
+    // A vendor's cloud image, downloaded into the image cache (ADR-0015).
+    case cloudImage
+    // Apple's newest restore image for this Mac, or an IPSW file the person hands over (ADR-0017).
+    case restoreImage
+    // An ISO image of installation media the person hands over (ADR-0024).
+    case installationMedia
+}
+
+// What a machine can be made from, with what a new one gets and what it needs at least (ADR-0047).
+public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
+    // The image a request names, such as `debian-13`, `macos` or `windows`.
+    public var id: String
+    public var title: String
+    public var system: GuestOperatingSystem
+    public var engine: VirtualMachineEngineKind
+    public var source: MachineSource
+    public var defaults: MachineResources
+    public var minimums: MachineResources
+    public var display: DisplaySpec?
+    // Estimates of the space a creation takes, used when the server gives no size: the download, the image unpacked
+    // into the cache, and what the system writes to its disk while it installs or first boots. The cloud images'
+    // downloads and unpacked sizes are measured; the installed sizes are round figures no install has measured yet.
+    public var downloadSize: UInt64
+    public var unpackedSize: UInt64
+    public var installedSize: UInt64
+
+    public init(
+        id: String, title: String, system: GuestOperatingSystem, engine: VirtualMachineEngineKind,
+        source: MachineSource, defaults: MachineResources, minimums: MachineResources, display: DisplaySpec?,
+        downloadSize: UInt64, unpackedSize: UInt64, installedSize: UInt64
+    ) {
+        self.id = id
+        self.title = title
+        self.system = system
+        self.engine = engine
+        self.source = source
+        self.defaults = defaults
+        self.minimums = minimums
+        self.display = display
+        self.downloadSize = downloadSize
+        self.unpackedSize = unpackedSize
+        self.installedSize = installedSize
+    }
+
+    public var needsInstallationFile: Bool {
+        source == .installationMedia
+    }
+
+    // Only Windows and macOS accounts have a password; Linux machines sign in with SSH keys.
+    public var takesPassword: Bool {
+        system != .linux
+    }
+
+    public var needsPassword: Bool {
+        system == .windows
+    }
+
+    public static func catalog(images: [GuestImage] = GuestImage.catalog) -> [MachineTemplate] {
+        images.map(cloudImage) + [macOS, windows]
+    }
+
+    public static func named(_ id: String, in catalog: [MachineTemplate] = catalog()) -> MachineTemplate? {
+        catalog.first { $0.id == id }
+    }
+
+    private static func cloudImage(_ image: GuestImage) -> MachineTemplate {
+        let figures = cloudImageFigures[image.id] ?? (download: 1 << 30, unpacked: 3 << 30, minimumDisk: 4 << 30)
+        return MachineTemplate(
+            id: image.id, title: image.title, system: .linux, engine: .virtualization, source: .cloudImage,
+            defaults: MachineResources(cpuCount: 4, memorySize: 4 << 30, diskSize: 32 << 30),
+            minimums: MachineResources(
+                cpuCount: 1, memorySize: 512 << 20,
+                diskSize: max(figures.minimumDisk, MachineConfiguration.minimumDiskSize)),
+            display: nil, downloadSize: figures.download, unpackedSize: figures.unpacked, installedSize: 1 << 30)
+    }
+
+    // Measured on this project's cache: the download, the unpacked image's allocated size, and the image's own size,
+    // which a root disk cannot be smaller than.
+    private static let cloudImageFigures: [String: (download: UInt64, unpacked: UInt64, minimumDisk: UInt64)] = [
+        "debian-13": (350 << 20, 1 << 30, 4 << 30),
+        "ubuntu-26.04": (650 << 20, 2560 << 20, 4 << 30),
+        "fedora-44": (600 << 20, 720 << 20, 5 << 30),
+    ]
+
+    // The newest macOS this Mac runs, or one from an IPSW; its restore image says the minimums it needs.
+    public static let macOS = MachineTemplate(
+        id: RestoreImage.catalogID, title: "macOS", system: .macOS, engine: .virtualization, source: .restoreImage,
+        defaults: MachineResources(cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30),
+        minimums: MachineResources(cpuCount: 2, memorySize: 4 << 30, diskSize: 32 << 30),
+        display: DisplaySpec(width: 1920, height: 1200), downloadSize: 18 << 30, unpackedSize: 0,
+        installedSize: 24 << 30)
+
+    // A Retina window of 1440 x 900 points, one guest pixel to a screen pixel, at 200% (ADR-0044).
+    public static let windows = MachineTemplate(
+        id: WindowsInstallation.catalogID, title: "Windows 11 for Arm", system: .windows, engine: .hypervisor,
+        source: .installationMedia,
+        defaults: MachineResources(cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30),
+        minimums: MachineResources(
+            cpuCount: WindowsInstallation.minimumCPUCount, memorySize: WindowsInstallation.minimumMemorySize,
+            diskSize: WindowsInstallation.minimumDiskSize),
+        display: DisplaySpec(width: 2880, height: 1800, scale: 2), downloadSize: 0, unpackedSize: 0,
+        installedSize: 24 << 30)
+}
+
+extension MachineRequest {
+    // A request for a machine with the template's defaults.
+    public init(template: MachineTemplate, name: String) {
+        self.init(
+            name: name, image: template.id, cpuCount: template.defaults.cpuCount,
+            memorySize: template.defaults.memorySize, diskSize: template.defaults.diskSize, display: template.display)
+    }
+}

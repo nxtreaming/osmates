@@ -3,6 +3,7 @@ import Darwin
 import Foundation
 import OSMatesMCP
 import OSMatesVision
+import OSMatesXPC
 
 struct MCPCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
@@ -25,7 +26,8 @@ struct MCPCommand: AsyncParsableCommand {
             let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
             let toolbox = VirtualMachineToolbox(
                 service: service, jobs: service, recognizer: VisionTextRecognizer(), profile: profile,
-                session: getpid())
+                session: getpid(),
+                openFile: { path in try HandedFiles.open(URL(filePath: (path as NSString).expandingTildeInPath)) })
             try await StdioTransport.serve { send in
                 MCPServer(
                     toolbox: toolbox, name: "osmates", version: version,

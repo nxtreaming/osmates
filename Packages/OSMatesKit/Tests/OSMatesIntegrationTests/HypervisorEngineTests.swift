@@ -406,7 +406,7 @@ extension IntegrationTests {
         ) async throws -> (VirtualMachineSpec, [URL]) {
             let environment = try #require(environment)
             let image = try #require(GuestImage.catalog.first { $0.id == "ubuntu-26.04" })
-            let base = try await ImageCache().baseImage(of: image)
+            let base = try await ImageCache().baseImage(of: image) { _ in }
             let unique = "\(name)-\(UUID().uuidString.prefix(8))"
             let disk = environment.workDirectory.appending(path: "\(unique).img")
             let seed = environment.workDirectory.appending(path: "\(unique)-seed", directoryHint: .isDirectory)
@@ -453,7 +453,7 @@ extension IntegrationTests {
             let environment = try #require(environment)
             let firmware = try await ImageCache().firmware(.edk2SecureBoot)
             let image = try #require(GuestImage.catalog.first { $0.id == "debian-13" })
-            let base = try await ImageCache().baseImage(of: image)
+            let base = try await ImageCache().baseImage(of: image) { _ in }
             let disk = environment.workDirectory.appending(path: "acpi-debian-\(UUID().uuidString.prefix(8)).img")
             try FileManager.default.copyItem(at: base.url, to: disk)
             defer { try? FileManager.default.removeItem(at: disk) }

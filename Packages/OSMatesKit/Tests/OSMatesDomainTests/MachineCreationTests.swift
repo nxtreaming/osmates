@@ -1,0 +1,67 @@
+import Foundation
+import OSMatesDomain
+import Testing
+
+struct MachineCreationTests {
+    @Test func recordRoundTripsWithoutThePassword() throws {
+        var request = MachineRequest(template: .windows, name: "win")
+        request.password = "secret"
+        request.installationFileName = "Win11_Arm64.iso"
+        let creation = MachineCreation(
+            request: request, phase: .copy, installationFile: InstallationFileRecord(name: "Win11_Arm64.iso", size: 7))
+
+        let data = try creation.encoded()
+
+        #expect(!String(decoding: data, as: UTF8.self).contains("secret"))
+        #expect(try MachineCreation.decode(data) == creation)
+        #expect(creation.request.password == nil)
+    }
+
+    @Test func stepsEncodeTheirBytesAndFractions() throws {
+        let steps: [CreationStep] = [
+            .preparing, .downloading(received: 50, total: 200), .downloading(received: 10, total: nil), .verifying,
+            .unpacking, .copyingInstallationFile(copied: 3, total: 4), .installingMacOS(fraction: 0.4),
+            .installingWindows, .finishing,
+        ]
+        let decoded = try JSONDecoder().decode([CreationStep].self, from: JSONEncoder().encode(steps))
+        #expect(decoded == steps)
+        #expect(steps.map(\.fraction) == [nil, 0.25, nil, nil, nil, 0.75, 0.4, nil, nil])
+        #expect(JobProgress(.downloading(received: 50, total: 200)).fraction == 0.25)
+        #expect(JobProgress(.installingWindows).step == .installingWindows)
+    }
+
+    @Test func aRecordWithoutACompleteCopyNeedsTheFile() {
+        var creation = MachineCreation(
+            request: MachineRequest(template: .windows, name: "win"), phase: .copy,
+            installationFile: InstallationFileRecord(name: "Win11_Arm64.iso", size: 7))
+        #expect(creation.needsInstallationFile)
+        creation.mediaStaged = true
+        #expect(!creation.needsInstallationFile)
+        #expect(!MachineCreation(request: MachineRequest(template: .macOS, name: "mac")).needsInstallationFile)
+    }
+
+    @Test func interruptionsSayWhy() {
+        #expect(CreationInterruption.installationFileNeeded("Win11.iso").description.contains("Win11.iso"))
+    }
+
+    // A worker can send any number; one that is not a fraction counts as none.
+    @Test func aStepWithoutAFiniteFractionHasNone() {
+        #expect(CreationStep.installingMacOS(fraction: .nan).fraction == nil)
+        #expect(CreationStep.installingMacOS(fraction: .infinity).description == "Installing macOS, 0%")
+        #expect(CreationStep.installingMacOS(fraction: 1.5).fraction == 1)
+    }
+}
+
+struct StorageEstimateTests {
+    @Test func neededAddsTheDownloadTheCopyAndTheSystem() {
+        let estimate = StorageEstimate(
+            volumeName: "Macintosh HD", available: 100, download: 10, mediaCopy: 20, system: 30, diskSize: 1000)
+        #expect(estimate.needed == 60 && estimate.isEnough)
+    }
+
+    @Test func shortWhenAvailableIsBelowNeeded() {
+        let estimate = StorageEstimate(
+            volumeName: "Macintosh HD", available: 59, download: 10, mediaCopy: 20, system: 30, diskSize: 1)
+        #expect(!estimate.isEnough)
+    }
+}

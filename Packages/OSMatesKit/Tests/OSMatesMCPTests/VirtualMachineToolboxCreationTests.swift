@@ -1,0 +1,88 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import OSMatesMCP
+import OSMatesTesting
+import Testing
+
+// vm_create takes the templates' defaults, hands files over and resumes; creations show in vm_list and go with
+// vm_delete (ADR-0047).
+@Suite(.timeLimit(.minutes(1))) struct VirtualMachineToolboxCreationTests {
+    let store = FakeMachineStore()
+    let harness: Harness
+
+    init() {
+        harness = Harness(store: store)
+    }
+
+    func text(_ result: JSONValue) -> String {
+        (result["content"]?.arrayValue ?? []).compactMap { $0["text"]?.stringValue }.joined(separator: "\n")
+    }
+
+    func interrupted(_ name: String = "dev") async -> MachineCreation {
+        let creation = MachineCreation(
+            request: MachineRequest(template: MachineTemplate.named("debian-13")!, name: name))
+        await store.record(creation)
+        return creation
+    }
+
+    @Test func vmCreateUsesTheTemplatesDefaults() async throws {
+        let result = try await harness.callTool("vm_create", ["name": "dev", "wait_seconds": 10])
+
+        let machine = try #require(await store.configurations.values.first)
+        #expect(machine.cpuCount == 4 && machine.memorySize == 4 << 30 && machine.diskSize == 32 << 30)
+        #expect(machine.display == nil && machine.clipboard == .off)
+        #expect(result["isError"] != true, "\(text(result))")
+    }
+
+    @Test func vmCreateHandsTheInstallationMedia() async throws {
+        let media = FileManager.default.temporaryDirectory.appending(path: "osmates-\(UUID().uuidString).iso")
+        try Data("ISO".utf8).write(to: media)
+        defer { try? FileManager.default.removeItem(at: media) }
+
+        _ = try await harness.callTool(
+            "vm_create",
+            [
+                "name": "win", "image": "windows", "password": "secret", "installation_media": .string(media.path),
+                "wait_seconds": 0,
+            ])
+
+        for _ in 0..<200 where await store.received.isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(await store.received.values.first == Data("ISO".utf8))
+        let creation = try #require(await store.records.values.first)
+        #expect(creation.installationFile?.name == media.lastPathComponent)
+        #expect(creation.request.memorySize == 8 << 30 && creation.request.diskSize == 64 << 30)
+        try await harness.supervisor.deleteMachine(named: "win")
+    }
+
+    @Test func vmCreateResumesACreation() async throws {
+        let creation = await interrupted()
+
+        let result = try await harness.callTool("vm_create", ["name": "dev", "resume": true, "wait_seconds": 10])
+
+        #expect(result["isError"] != true, "\(text(result))")
+        #expect(await store.configurations[creation.id]?.name == "dev")
+        #expect(try await harness.supervisor.creations().isEmpty)
+    }
+
+    @Test func vmDeleteDeletesACreation() async throws {
+        _ = await interrupted()
+
+        let result = try await harness.callTool("vm_delete", ["vm": "dev"])
+
+        #expect(text(result) == "Stopped creating dev and deleted what it had made.")
+        #expect(try await harness.supervisor.creations().isEmpty)
+    }
+
+    @Test func vmListListsCreations() async throws {
+        let creation = await interrupted()
+
+        let result = try await harness.callTool("vm_list", [:])
+
+        #expect(result["structuredContent"]?["creations"]?.arrayValue?.count == 1)
+        #expect(text(result).contains("dev (\(creation.id)): interrupted"))
+        #expect(text(result).contains("resume"))
+    }
+}

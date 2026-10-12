@@ -40,6 +40,12 @@ public final class XPCWorkerCoordinator: WorkerCoordinator {
         }
     }
 
+    public func reportProgress(_ fraction: Double, for id: VirtualMachineID) async throws {
+        guard case .done = try await connection.send(.reportProgress(fraction, machine: id)).reply else {
+            throw XPCTransportError.unexpectedReply("reportProgress")
+        }
+    }
+
     public func networkObject(for lease: NetworkLease) -> XPCObject? {
         networkObjects.withLock { $0[lease.id] }
     }
@@ -60,8 +66,8 @@ public final class XPCWorkerCoordinator: WorkerCoordinator {
         { request in
             do {
                 switch request {
-                case .screenshot:
-                    return .screenshot(try await control.screenshot())
+                case .screenshot(let maxPixelSize):
+                    return .screenshot(try await control.screenshot(maxPixelSize: maxPixelSize))
                 case .displayState:
                     return .displayState(try await control.displayState())
                 case .waitForDisplay(let condition, let timeout):

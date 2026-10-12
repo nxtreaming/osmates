@@ -115,6 +115,16 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
         self.state.withLock { $0.reports.append(Report(state: state, detail: detail)) }
     }
 
+    private let fractions = Mutex<[Double]>([])
+
+    public var progress: [Double] {
+        fractions.withLock { $0 }
+    }
+
+    public func reportProgress(_ fraction: Double, for id: VirtualMachineID) async throws {
+        fractions.withLock { $0.append(fraction) }
+    }
+
     public func record(_ event: VirtualMachineEvent.Kind, for id: VirtualMachineID) async throws {
         state.withLock { $0.events.append(event) }
     }

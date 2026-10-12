@@ -5,15 +5,30 @@ import OSMatesDomain
 extension VirtualMachineToolbox {
     func listMachines(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
         let includeStopped = arguments["include_stopped"]?.boolValue ?? false
-        let machines = try await service.virtualMachines().filter { includeStopped || !$0.state.isFinal }
-        let lines = machines.map { machine in
+        let listing = try await service.library()
+        let machines = listing.machines.map(\.status).filter { includeStopped || !$0.state.isFinal }
+        var lines = machines.map { machine in
             let display =
                 machine.display.map { ", display \($0.width) x \($0.height) at scale \($0.scale)" } ?? ", no display"
             return "\(machine.name) (\(machine.id)): \(machine.state.rawValue)\(display)"
         }
+        lines += listing.creations.map(Self.describe)
         return MCPToolResult(
             content: [.text(lines.isEmpty ? "No virtual machines." : lines.joined(separator: "\n"))],
-            structuredContent: ["machines": try JSONValue(encoding: machines)])
+            structuredContent: [
+                "machines": try JSONValue(encoding: machines), "creations": try JSONValue(encoding: listing.creations),
+            ])
+    }
+
+    public static func describe(_ creation: CreationStatus) -> String {
+        switch creation.state {
+        case .inProgress(let step, let job):
+            "\(creation.name) (\(creation.id)): creating, \(step.description.lowercased())"
+                + (job.map { ", job \($0)" } ?? "")
+        case .interrupted(let interruption):
+            "\(creation.name) (\(creation.id)): interrupted: \(interruption) Resume it with vm_create and resume, or "
+                + "delete it with vm_delete."
+        }
     }
 
     func machineInfo(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
@@ -157,30 +172,40 @@ extension VirtualMachineToolbox {
         reason.hasSuffix(".") ? String(reason.dropLast()) : reason
     }
 
-    func machineRequest(_ arguments: [String: JSONValue]) throws -> MachineRequest {
+    // A new machine has its template's defaults where the arguments say nothing; `resume` runs a recorded creation
+    // again instead (ADR-0047).
+    func createMachine(_ arguments: [String: JSONValue], _ context: MCPCallContext) async throws -> MCPToolOutcome {
         let name = try Self.string(arguments, "name")
-        var display: DisplaySpec?
+        let media = try arguments["installation_media"]?.stringValue.map(openFile)
+        if arguments["resume"]?.boolValue == true {
+            return try await runJob(.resumeCreation(name), arguments, context, media: media)
+        }
+        let image = arguments["image"]?.stringValue ?? "debian-13"
+        guard let template = try await service.templates().first(where: { $0.id == image }) else {
+            throw ServiceError.unknownImage(image)
+        }
+        var request = MachineRequest(template: template, name: name)
         if let size = arguments["display"] {
             guard let width = size["width"]?.intValue, let height = size["height"]?.intValue else {
                 throw ToolError("display needs width and height.")
             }
-            display = DisplaySpec(width: width, height: height, scale: size["scale"]?.intValue ?? 1)
+            request.display = DisplaySpec(width: width, height: height, scale: size["scale"]?.intValue ?? 1)
         }
-        let image = arguments["image"]?.stringValue ?? "debian-13"
-        let installs = [RestoreImage.catalogID, WindowsInstallation.catalogID].contains(image)
-        return MachineRequest(
-            name: name,
-            image: image,
-            cpuCount: arguments["cpus"]?.intValue ?? 4,
-            memorySize: UInt64(arguments["memory_gib"]?.intValue ?? (installs ? 8 : 4)) << 30,
-            diskSize: UInt64(arguments["disk_gib"]?.intValue ?? (installs ? 64 : 32)) << 30,
-            display: display,
-            installationMedia: arguments["installation_media"]?.stringValue.map { URL(filePath: $0) },
-            password: arguments["password"]?.stringValue,
-            enablesRemoteLogin: arguments["remote_login"]?.boolValue ?? false,
-            // An agent's machine shares nothing with the Mac until the person turns it on (ADR-0045).
-            clipboard: .off
-        )
+        if let cpus = arguments["cpus"]?.intValue {
+            request.cpuCount = cpus
+        }
+        if let memory = arguments["memory_gib"]?.intValue {
+            request.memorySize = UInt64(memory) << 30
+        }
+        if let disk = arguments["disk_gib"]?.intValue {
+            request.diskSize = UInt64(disk) << 30
+        }
+        request.installationFileName = media?.name
+        request.password = arguments["password"]?.stringValue
+        request.enablesRemoteLogin = arguments["remote_login"]?.boolValue ?? false
+        // An agent's machine shares nothing with the Mac until the person turns it on (ADR-0045).
+        request.clipboard = .off
+        return try await runJob(.createMachine(request), arguments, context, media: media)
     }
 
     func startRequest(_ arguments: [String: JSONValue]) throws -> JobRequest {
@@ -215,8 +240,17 @@ extension VirtualMachineToolbox {
 
     func deleteMachine(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
         let name = try Self.string(arguments, "vm")
+        let isCreation = try await service.library().creations.contains {
+            $0.name == name || $0.id.description.caseInsensitiveCompare(name) == .orderedSame
+        }
         try await service.deleteMachine(named: name)
-        return MCPToolResult(content: [.text("Deleted \(name) and its disk and snapshots.")])
+        return MCPToolResult(
+            content: [
+                .text(
+                    isCreation
+                        ? "Stopped creating \(name) and deleted what it had made."
+                        : "Deleted \(name) and its disk and snapshots.")
+            ])
     }
 
     func stopMachine(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {

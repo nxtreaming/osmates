@@ -130,3 +130,33 @@ import XPC
         #expect(decodedStatuses == statuses)
     }
 }
+
+// A file handed to osmatesd travels as a descriptor (ADR-0047).
+extension MessageEnvelopeTests {
+    @Test func carriesAFileDescriptorAttachment() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "osmates-handed-\(UUID().uuidString)")
+        try Data("installation media".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let file = HandedFile(handle: try FileHandle(forReadingFrom: url), name: "Win11_Arm64.iso")
+        let request = DaemonRequest.startJob(.resumeCreation("win"), file: file.name)
+
+        let decoded = try MessageEnvelope.decode(
+            DaemonRequest.self,
+            from: MessageEnvelope.encode(request, attachment: MessageEnvelope.attachment(for: file)))
+        let received = try MessageEnvelope.handedFile(from: decoded.attachment, name: "Win11_Arm64.iso")
+
+        #expect(received.handle.fileDescriptor != file.handle.fileDescriptor, "the receiver has a duplicate")
+        try received.handle.seek(toOffset: 0)
+        #expect(try received.handle.readToEnd() == Data("installation media".utf8))
+        #expect(received.name == "Win11_Arm64.iso")
+    }
+
+    @Test func refusesAnAttachmentOfAnotherType() throws {
+        #expect(throws: XPCTransportError.self) {
+            try MessageEnvelope.handedFile(from: xpc_string_create("not a file"), name: "Win11_Arm64.iso")
+        }
+        #expect(throws: XPCTransportError.self) {
+            try MessageEnvelope.handedFile(from: nil, name: "Win11_Arm64.iso")
+        }
+    }
+}

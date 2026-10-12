@@ -12,22 +12,121 @@ public actor ImageCache: ImageProvider {
     private static let attempts = 3
 
     public nonisolated let directory: URL
+    private let configuration: URLSessionConfiguration
+    // The fetch of each cache entry, which creations of one image share.
+    private var fetches: [URL: SharedFetch] = [:]
+    // The names of the partial files fetches write now.
+    private var writing: Set<String> = []
 
-    public init(directory: URL = ImageCache.defaultDirectory) {
+    // `configuration` is for every request, which tests point at a stub.
+    public init(directory: URL = ImageCache.defaultDirectory, configuration: URLSessionConfiguration = .ephemeral) {
         self.directory = directory
+        self.configuration = configuration
+    }
+
+    public func isCached(_ image: GuestImage) async -> Bool {
+        !cachedImages(of: image.id).isEmpty
+    }
+
+    public func isCached(_ image: RestoreImage) async -> Bool {
+        FileManager.default.fileExists(atPath: restoreImageEntry(image).appending(path: Self.restoreImageName).path)
+    }
+
+    public func downloadSize(of url: URL) async -> UInt64? {
+        await Download.contentLength(of: url, configuration: configuration)
+    }
+
+    // The newest partial file of the image, which its next download resumes.
+    public func downloadedPart(of image: GuestImage) async -> UInt64 {
+        let parts = partials(of: image.id).compactMap { part -> (size: Int, modified: Date)? in
+            guard let values = try? part.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) else {
+                return nil
+            }
+            return (values.fileSize ?? 0, values.contentModificationDate ?? .distantPast)
+        }
+        return UInt64(parts.max { $0.modified < $1.modified }?.size ?? 0)
+    }
+
+    public func downloadedPart(of image: RestoreImage) async -> UInt64 {
+        let part = partial(ofEntry: restoreImageEntry(image))
+        return UInt64((try? part.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+    }
+
+    // A partial file is named after its image, so that one of an older build or digest can be found.
+    private func partial(ofEntry entry: URL, image id: String? = nil) -> URL {
+        directory.appending(path: "\(id.map { "\($0)-" } ?? "")\(entry.lastPathComponent).download")
+    }
+
+    private func partials(of id: String) -> [URL] {
+        let entries =
+            (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        return entries.filter { $0.pathExtension == "download" && $0.lastPathComponent.hasPrefix("\(id)-") }
+    }
+
+    // The image's partial files of other builds or digests, which no download resumes, except one a fetch writes.
+    private func removePartials(of id: String, keeping current: URL) {
+        for part in partials(of: id)
+        where part.lastPathComponent != current.lastPathComponent && !writing.contains(part.lastPathComponent) {
+            try? FileManager.default.removeItem(at: part)
+        }
+    }
+
+    // Callers of one cache entry share its fetch (SharedFetch).
+    private func shared(
+        _ entry: URL, progress: @escaping ImageProgress,
+        _ work: @escaping @Sendable (@escaping ImageProgress) async throws -> Void
+    ) async throws {
+        while true {
+            if let fetch = fetches[entry] {
+                if let caller = fetch.join(progress) {
+                    return try await fetch.wait(caller)
+                }
+                // Every caller left it; it ends before a new fetch writes the same files.
+                await fetch.ended()
+                if fetches[entry] === fetch {
+                    fetches[entry] = nil
+                }
+                continue
+            }
+            let fetch = SharedFetch()
+            fetches[entry] = fetch
+            guard let caller = fetch.join(progress) else { continue }
+            fetch.start(work)
+            Task {
+                await fetch.ended()
+                if self.fetches[entry] === fetch {
+                    self.fetches[entry] = nil
+                }
+            }
+            return try await fetch.wait(caller)
+        }
+    }
+
+    private func restoreImageEntry(_ image: RestoreImage) -> URL {
+        directory.appending(path: "\(RestoreImage.catalogID)-\(image.build)", directoryHint: .isDirectory)
     }
 
     // Apple publishes no checksum for restore images; they come over HTTPS from Apple and the installer checks them.
-    public func restoreImage(_ image: RestoreImage) async throws -> URL {
-        if image.url.isFileURL { return image.url }
+    public func restoreImage(_ image: RestoreImage, progress: @escaping ImageProgress) async throws -> URL {
         guard image.url.scheme == "https" else { throw ImageError.insecureSource(image.url) }
-        let entry = directory.appending(path: "\(RestoreImage.catalogID)-\(image.build)", directoryHint: .isDirectory)
+        let entry = restoreImageEntry(image)
         let file = entry.appending(path: Self.restoreImageName)
         if FileManager.default.fileExists(atPath: file.path) { return file }
+        try await shared(entry, progress: progress) { report in
+            try await self.download(image, into: entry, progress: report)
+        }
+        return file
+    }
 
+    private func download(_ image: RestoreImage, into entry: URL, progress: @escaping ImageProgress) async throws {
+        guard !FileManager.default.fileExists(atPath: entry.appending(path: Self.restoreImageName).path) else { return }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let download = directory.appending(path: "\(entry.lastPathComponent).download")
-        let digest = try await fetch(image.url, to: download, algorithm: .sha256)
+        let download = partial(ofEntry: entry)
+        writing.insert(download.lastPathComponent)
+        defer { writing.remove(download.lastPathComponent) }
+        removePartials(of: RestoreImage.catalogID, keeping: download)
+        let digest = try await fetch(image.url, to: download, algorithm: .sha256, progress: progress)
+        progress(.finishing)
         let staging = directory.appending(path: "\(entry.lastPathComponent).unpacking", directoryHint: .isDirectory)
         try? FileManager.default.removeItem(at: staging)
         do {
@@ -42,7 +141,6 @@ public actor ImageCache: ImageProvider {
             try? FileManager.default.removeItem(at: staging)
             throw error
         }
-        return file
     }
 
     static let restoreImageName = "restore.ipsw"
@@ -51,7 +149,7 @@ public actor ImageCache: ImageProvider {
     public func firmware(_ firmware: FirmwarePackage) async throws -> UEFIFirmware {
         let release: Data
         do {
-            release = try await Self.small(firmware.release)
+            release = try await small(firmware.release)
         } catch {
             if let cached = cachedFirmware(firmware).first { return cached }
             throw error
@@ -175,10 +273,12 @@ public actor ImageCache: ImageProvider {
         if let missing = remaining.keys.first { throw ImageError.memberMissing(missing) }
     }
 
-    public func baseImage(of image: GuestImage) async throws -> BaseImage {
+    public func baseImage(of image: GuestImage, progress: @escaping ImageProgress) async throws -> BaseImage {
         let digest: FileDigest
         do {
             digest = try await publishedDigest(of: image)
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
             // Offline, the newest image already in the cache will do.
             if let cached = cachedImages(of: image.id).first {
@@ -190,22 +290,35 @@ public actor ImageCache: ImageProvider {
         }
         let entry = directory.appending(path: "\(digest.algorithm.rawValue)-\(digest.hex)", directoryHint: .isDirectory)
         let disk = entry.appending(path: Self.diskName)
-        if FileManager.default.fileExists(atPath: disk.path) {
-            return BaseImage(url: disk, digest: digest)
+        if !FileManager.default.fileExists(atPath: disk.path) {
+            try await shared(entry, progress: progress) { report in
+                try await self.download(image, digest: digest, into: entry, progress: report)
+            }
         }
+        return BaseImage(url: disk, digest: digest)
+    }
 
+    // The entry is assembled under another name and renamed into place.
+    private func download(
+        _ image: GuestImage, digest: FileDigest, into entry: URL, progress: @escaping ImageProgress
+    ) async throws {
+        guard !FileManager.default.fileExists(atPath: entry.appending(path: Self.diskName).path) else { return }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let download = directory.appending(path: "\(entry.lastPathComponent).download")
-        let actual = try await fetch(image.url, to: download, algorithm: digest.algorithm)
+        let download = partial(ofEntry: entry, image: image.id)
+        writing.insert(download.lastPathComponent)
+        defer { writing.remove(download.lastPathComponent) }
+        removePartials(of: image.id, keeping: download)
+        let actual = try await fetch(image.url, to: download, algorithm: digest.algorithm, progress: progress)
+        progress(.verifying)
         guard actual == digest else {
             try? FileManager.default.removeItem(at: download)
             throw ImageError.digestMismatch(expected: digest, actual: actual)
         }
 
-        // The entry is assembled under another name and renamed into place.
         let staging = directory.appending(path: "\(entry.lastPathComponent).unpacking", directoryHint: .isDirectory)
         try? FileManager.default.removeItem(at: staging)
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        progress(.unpacking)
         do {
             let unpacked = staging.appending(path: Self.diskName)
             try await Self.unpack(download, format: image.format, to: unpacked)
@@ -218,7 +331,6 @@ public actor ImageCache: ImageProvider {
             throw error
         }
         try? FileManager.default.removeItem(at: download)
-        return BaseImage(url: disk, digest: digest)
     }
 
     private func publishedDigest(of image: GuestImage) async throws -> FileDigest {
@@ -226,8 +338,8 @@ public actor ImageCache: ImageProvider {
         guard sources.allSatisfy({ ["https", "file"].contains($0.scheme) }) else {
             throw ImageError.checksumUnavailable("images, checksums and signatures must come over HTTPS")
         }
-        let checksums = try await Self.small(image.checksums)
-        let signature = try await image.signature.flatMap(\.url).asyncMap(Self.small)
+        let checksums = try await small(image.checksums)
+        let signature = try await image.signature.flatMap(\.url).asyncMap(small)
         let text = try Self.verifiedChecksums(checksums, of: image, detachedSignature: signature)
         guard let digest = FileDigest.find(image.fileName, in: text, algorithm: image.digestAlgorithm) else {
             throw ImageError.checksumUnavailable("\(image.checksums.absoluteString) does not list \(image.fileName)")
@@ -254,9 +366,11 @@ public actor ImageCache: ImageProvider {
         }
     }
 
-    private static func small(_ url: URL) async throws -> Data {
+    private func small(_ url: URL) async throws -> Data {
+        let session = URLSession(configuration: configuration)
+        defer { session.finishTasksAndInvalidate() }
         do {
-            let (body, response) = try await URLSession.shared.data(from: url)
+            let (body, response) = try await session.data(from: url)
             if let http = response as? HTTPURLResponse, http.statusCode != 200 {
                 throw ImageError.checksumUnavailable("HTTP \(http.statusCode) from \(url.absoluteString)")
             }
@@ -264,15 +378,25 @@ public actor ImageCache: ImageProvider {
         } catch let error as ImageError {
             throw error
         } catch {
+            if Task.isCancelled { throw CancellationError() }
             throw ImageError.checksumUnavailable(error.localizedDescription)
         }
     }
 
-    private func fetch(_ url: URL, to file: URL, algorithm: DigestAlgorithm) async throws -> FileDigest {
+    private func fetch(_ url: URL, to file: URL, algorithm: DigestAlgorithm, progress: ImageProgress? = nil)
+        async throws -> FileDigest
+    {
         var lastError: (any Error)?
+        var report: Download.Progress?
+        if let progress {
+            report = { received, expected in progress(.downloading(received: received, total: expected)) }
+        }
         for attempt in 1...Self.attempts {
             do {
-                return try await Download.fetch(url, to: file, algorithm: algorithm)
+                return try await Download.fetch(
+                    url, to: file, algorithm: algorithm, configuration: configuration, progress: report)
+            } catch is CancellationError {
+                throw CancellationError()
             } catch {
                 lastError = error
                 Self.logger.error("Download attempt \(attempt) failed: \(String(describing: error), privacy: .public)")
@@ -294,18 +418,24 @@ public actor ImageCache: ImageProvider {
         .map { BaseImage(url: $0.1, digest: $0.0.digest) }
     }
 
+    // A cancelled unpack stops at its next chunk.
     static func unpack(_ download: URL, format: ImageFormat, to disk: URL) async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-            DispatchQueue.global(qos: .utility).async {
-                continuation.resume(with: Result { try unpackNow(download, format: format, to: disk) })
+        let stop = StopSignal()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                DispatchQueue.global(qos: .utility).async {
+                    continuation.resume(with: Result { try unpackNow(download, format: format, to: disk, stop: stop) })
+                }
             }
+        } onCancel: {
+            stop.raise()
         }
     }
 
-    private static func unpackNow(_ download: URL, format: ImageFormat, to disk: URL) throws {
+    private static func unpackNow(_ download: URL, format: ImageFormat, to disk: URL, stop: StopSignal) throws {
         let input = try FileHandle(forReadingFrom: download)
         defer { try? input.close() }
-        let output = try SparseFileWriter(creating: disk)
+        let output = try SparseFileWriter(creating: disk, stop: stop)
         switch format {
         case .raw:
             var offset: UInt64 = 0

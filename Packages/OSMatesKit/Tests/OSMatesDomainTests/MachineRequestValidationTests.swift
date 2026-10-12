@@ -1,0 +1,157 @@
+import Foundation
+import OSMatesDomain
+import Testing
+
+struct MachineRequestValidationTests {
+    let host = HostCapacity(
+        processorCount: 10, memorySize: 32 << 30,
+        virtualization: EngineLimits(cpuCounts: 1...10, memorySizes: (128 << 20)...(28 << 30)))
+
+    func problems(
+        _ request: MachineRequest, template: MachineTemplate = .windows, freeSpace: UInt64? = nil,
+        takenNames: Set<String> = []
+    ) -> [MachineRequestProblem] {
+        request.problems(template: template, host: host, freeSpace: freeSpace, takenNames: takenNames)
+    }
+
+    func windows(_ name: String = "win") -> MachineRequest {
+        var request = MachineRequest(template: .windows, name: name)
+        request.password = "secret"
+        request.installationFileName = "Win11_Arm64.iso"
+        return request
+    }
+
+    func linux(_ name: String = "dev") -> MachineRequest {
+        MachineRequest(template: MachineTemplate.named("debian-13")!, name: name)
+    }
+
+    @Test func acceptsTheTemplateDefaults() {
+        #expect(problems(windows()).isEmpty)
+        #expect(problems(linux(), template: MachineTemplate.named("debian-13")!).isEmpty)
+        #expect(problems(MachineRequest(template: .macOS, name: "mac"), template: .macOS).isEmpty)
+    }
+
+    @Test func refusesNamesThatAreNotDNSLabels() {
+        for name in ["", "Dev", "dev_1", "-dev", "dev-", String(repeating: "a", count: 64)] {
+            #expect(
+                problems(linux(name), template: .named("debian-13")!) == [MachineRequestProblem(.name, .nameNotALabel)])
+        }
+        #expect(
+            problems(linux("dev"), template: .named("debian-13")!, takenNames: ["dev"])
+                == [MachineRequestProblem(.name, .nameTaken)])
+    }
+
+    @Test func refusesLongOrAllDigitWindowsNames() {
+        #expect(
+            problems(windows("a-name-too-long1")) == [MachineRequestProblem(.name, .windowsNameTooLong(maximum: 15))])
+        #expect(problems(windows("2026")) == [MachineRequestProblem(.name, .windowsNameAllDigits)])
+        #expect(problems(windows("a-name-of-fifte")).isEmpty)
+    }
+
+    @Test func requiresAWindowsPassword() {
+        for password in [nil, ""] {
+            var request = windows()
+            request.password = password
+            #expect(problems(request) == [MachineRequestProblem(.password, .passwordRequired)])
+        }
+        var mac = MachineRequest(template: .macOS, name: "mac")
+        mac.password = "abc"
+        #expect(problems(mac, template: .macOS) == [MachineRequestProblem(.password, .passwordTooShort(minimum: 4))])
+    }
+
+    @Test func refusesPasswordsAUSLayoutCannotType() {
+        var request = windows()
+        request.password = "mật khẩu"
+        #expect(problems(request) == [MachineRequestProblem(.password, .passwordNotTypeable)])
+    }
+
+    @Test func boundsCPUsAndMemoryByTheTemplatesEngine() {
+        var request = windows()
+        request.cpuCount = 1
+        request.memorySize = 2 << 30
+        #expect(
+            problems(request) == [
+                MachineRequestProblem(.cpuCount, .tooFewCPUs(minimum: 2)),
+                MachineRequestProblem(.memorySize, .tooLittleMemory(minimum: 4 << 30)),
+            ])
+        // The engine has the Mac's processors and memory.
+        request.cpuCount = 11
+        request.memorySize = 33 << 30
+        #expect(
+            problems(request) == [
+                MachineRequestProblem(.cpuCount, .tooManyCPUs(maximum: 10)),
+                MachineRequestProblem(.memorySize, .tooMuchMemory(maximum: 32 << 30)),
+            ])
+        // Virtualization.framework has its own ranges.
+        var mac = MachineRequest(template: .macOS, name: "mac")
+        mac.memorySize = 30 << 30
+        #expect(
+            problems(mac, template: .macOS) == [MachineRequestProblem(.memorySize, .tooMuchMemory(maximum: 28 << 30))])
+        let demanding = RestoreImage(
+            url: URL(filePath: "/restore.ipsw"), build: "27A1", version: "27.1", minimumCPUCount: 6,
+            minimumMemorySize: 12 << 30)
+        #expect(
+            MachineRequest(template: .macOS, name: "mac").problems(
+                template: .macOS, host: host, restoreImage: demanding)
+                == [
+                    MachineRequestProblem(.cpuCount, .tooFewCPUs(minimum: 6)),
+                    MachineRequestProblem(.memorySize, .tooLittleMemory(minimum: 12 << 30)),
+                ])
+    }
+
+    @Test func refusesDisksOutsideTheLimitsOrNotIn512ByteBlocks() {
+        var request = windows()
+        request.diskSize = 32 << 30
+        #expect(problems(request) == [MachineRequestProblem(.diskSize, .diskTooSmall(minimum: 64 << 30))])
+        request.diskSize = (64 << 30) + 100
+        #expect(problems(request) == [MachineRequestProblem(.diskSize, .diskNotInBlocks)])
+        request.diskSize = MachineConfiguration.maximumDiskSize + (1 << 30)
+        #expect(
+            problems(request) == [
+                MachineRequestProblem(.diskSize, .diskTooLarge(maximum: MachineConfiguration.maximumDiskSize))
+            ])
+        var fedora = MachineRequest(template: .named("fedora-44")!, name: "dev")
+        fedora.diskSize = 4 << 30
+        #expect(
+            problems(fedora, template: .named("fedora-44")!) == [
+                MachineRequestProblem(.diskSize, .diskTooSmall(minimum: 5 << 30))
+            ])
+    }
+
+    @Test func refusesADisplayOutsideTheRuleAndAMissingFile() {
+        var request = windows()
+        request.display = DisplaySpec(width: 1000, height: 700)
+        request.installationFileName = nil
+        let found = problems(request)
+        #expect(found.map(\.field) == [.display, .installationFile])
+        #expect(found.allSatisfy { $0.severity == .error })
+    }
+
+    @Test func warnsWhenMemoryLeavesTheMacLessThan4GiB() {
+        var request = windows()
+        request.memorySize = 30 << 30
+        let found = problems(request)
+        #expect(found == [MachineRequestProblem(.memorySize, .memoryLeavesTheMacLittle(left: 2 << 30))])
+        #expect(found.first?.severity == .warning)
+        request.memorySize = 28 << 30
+        #expect(problems(request).isEmpty)
+    }
+
+    @Test func warnsWhenTheDiskCanOutgrowTheVolume() {
+        let found = problems(windows(), freeSpace: 50 << 30)
+        #expect(found == [MachineRequestProblem(.diskSize, .diskLargerThanFreeSpace(available: 50 << 30))])
+        #expect(found.first?.severity == .warning)
+        #expect(problems(windows(), freeSpace: 64 << 30).isEmpty)
+    }
+
+    @Test func reportsEveryProblemWithItsFieldAndSeverity() {
+        var request = MachineRequest(template: .windows, name: "Not Valid")
+        request.cpuCount = 1
+        request.memorySize = 30 << 30
+        request.diskSize = 10 << 30
+        let found = problems(request)
+        #expect(found.map(\.field) == [.name, .password, .cpuCount, .memorySize, .diskSize, .installationFile])
+        #expect(found.map(\.severity) == [.error, .error, .error, .warning, .error, .error])
+        #expect(found.allSatisfy { !$0.description.isEmpty })
+    }
+}

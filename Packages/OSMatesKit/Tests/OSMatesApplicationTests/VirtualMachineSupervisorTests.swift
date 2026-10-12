@@ -9,22 +9,26 @@ import Testing
     let launcher = FakeWorkerLauncher()
     let control = FakeMachineControl()
     let store = FakeMachineStore()
+    let images = FakeImageProvider()
     let secrets = FakeSecretStore()
     let processes = FakeProcessMonitor(running: [4242])
     let library: MachineLibrary
 
     init() {
-        library = .fake(store: store, secrets: secrets)
+        library = .fake(store: store, images: images, secrets: secrets)
     }
 
-    func makeSupervisor(mediaBootTimeout: Duration = .seconds(10)) -> VirtualMachineSupervisor {
+    func makeSupervisor(
+        mediaBootTimeout: Duration = .seconds(10), rejoinGrace: Duration = .milliseconds(50),
+        thumbnailReuse: Duration = .seconds(2), finalThumbnail: Duration = .seconds(2)
+    ) -> VirtualMachineSupervisor {
         VirtualMachineSupervisor(
             networks: networks, launcher: launcher, library: library, processes: processes, processIdentifier: 100,
             version: "1.0",
             timing: VirtualMachineSupervisor.Timing(
                 mediaBootTimeout: mediaBootTimeout, mediaKeyInterval: .milliseconds(1),
                 signInSettle: .milliseconds(100), signInQuiet: .milliseconds(1), signInVerification: .seconds(1),
-                rejoinGrace: .milliseconds(50)))
+                rejoinGrace: rejoinGrace, thumbnailReuse: thumbnailReuse, finalThumbnail: finalThumbnail))
     }
 
     @Test func startLaunchesAWorkerAndReportsStarting() async throws {
@@ -570,8 +574,12 @@ extension VirtualMachineSupervisorTests {
         let assignment = try await supervisor.checkIn(id, worker: 9, control: control)
         guard case .macOS(let boot) = assignment.spec.boot else { throw TestFailure() }
         #expect(boot.restoreImage != nil)
-        try await supervisor.report(.starting, detail: "Installing macOS: 50%", for: id)
-        #expect(try await supervisor.virtualMachines().first?.detail == "Installing macOS: 50%")
+        try await supervisor.reportProgress(0.5, for: id)
+        try await until {
+            try await supervisor.creations().map(\.state) == [
+                .inProgress(step: .installingMacOS(fraction: 0.5), job: nil)
+            ]
+        }
         try await supervisor.report(.stopped, detail: "macOS is installed.", for: id)
         return try await creation.value
     }
@@ -586,7 +594,7 @@ extension VirtualMachineSupervisorTests {
         #expect(try await supervisor.virtualMachines().map(\.state) == [.stopped])
     }
 
-    @Test func discardsAMacOSMachineThatFailsToInstall() async throws {
+    @Test func keepsAMacOSCreationThatFailsToInstallForResume() async throws {
         let supervisor = makeSupervisor()
         let request = MachineRequest(
             name: "mac", image: RestoreImage.catalogID, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
@@ -597,18 +605,31 @@ extension VirtualMachineSupervisorTests {
         try await supervisor.report(.failed, detail: "The installer failed.", for: id)
 
         await #expect(throws: ServiceError.launchFailed("The installer failed.")) { try await creation.value }
-        #expect(await store.staged.isEmpty)
-        #expect(secrets.keys.isEmpty)
+        #expect(await store.records[id] != nil, "the record stays for Resume and Delete")
+        #expect(secrets.keys == [id.description])
         #expect(try await supervisor.virtualMachines().isEmpty)
+        #expect(
+            try await supervisor.creations().map(\.state) == [
+                .interrupted(.failed("The worker could not be launched: The installer failed."))
+            ])
     }
 
     static let windowsRequest = MachineRequest(
         name: "win", image: WindowsInstallation.catalogID, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
-        installationMedia: URL(filePath: "/isos/win11.iso"), password: "secret")
+        installationFileName: "Win11_Arm64.iso", password: "secret")
+
+    static func windowsMedia() throws -> HandedFile {
+        try FakeHandedFiles.make(Data("ISO".utf8), named: "Win11_Arm64.iso")
+    }
+
+    func createWindows(in supervisor: VirtualMachineSupervisor) throws -> Task<MachineConfiguration, any Error> {
+        let media = try Self.windowsMedia()
+        return Task { try await supervisor.createMachine(Self.windowsRequest, media: media) }
+    }
 
     @Test func installsWindowsFromItsMediaBeforeTheMachineJoinsTheLibrary() async throws {
         let supervisor = makeSupervisor()
-        let creation = Task { try await supervisor.createMachine(Self.windowsRequest) }
+        let creation = try createWindows(in: supervisor)
         let id = try await launchedWorker()
         let assignment = try await supervisor.checkIn(id, worker: 9, control: control)
         #expect(assignment.spec.disks.map(\.media) == [.disk, .opticalDisc, .opticalDisc])
@@ -632,9 +653,9 @@ extension VirtualMachineSupervisorTests {
         #expect(try await supervisor.virtualMachines().map(\.state) == [.stopped])
     }
 
-    @Test func discardsAWindowsMachineWhoseFirmwareNeverStartsTheMedia() async throws {
+    @Test func keepsAWindowsCreationWhoseFirmwareNeverStartsTheMedia() async throws {
         let supervisor = makeSupervisor(mediaBootTimeout: .milliseconds(200))
-        let creation = Task { try await supervisor.createMachine(Self.windowsRequest) }
+        let creation = try createWindows(in: supervisor)
         let id = try await launchedWorker()
         _ = try await supervisor.checkIn(id, worker: 9, control: control)
         try await supervisor.report(.running, detail: nil, for: id)
@@ -644,8 +665,12 @@ extension VirtualMachineSupervisorTests {
         }
         #expect(launcher.terminated == [9])
         #expect(control.performed.isEmpty)
-        #expect(await store.staged.isEmpty)
         #expect(try await supervisor.virtualMachines().isEmpty)
+        #expect(
+            try await supervisor.creations().map(\.state) == [
+                .interrupted(
+                    .failed("The worker could not be launched: The firmware did not start the installation media."))
+            ])
     }
 
     @Test func provisionsAMacOSMachineOnItsFirstBootOnly() async throws {
@@ -686,9 +711,12 @@ extension VirtualMachineSupervisorTests {
 
         let events = try await supervisor.events(after: nil, of: machine.id, waiting: .zero)
 
-        #expect(events.map(\.kind) == [.state(.starting, detail: nil), .state(.running, detail: nil), .loginScreen])
-        #expect(events.map(\.sequence) == [1, 2, 3])
-        #expect(try await supervisor.events(after: 3, of: nil, waiting: .milliseconds(50)).isEmpty)
+        #expect(
+            events.map(\.kind) == [
+                .creationStarted, .created, .state(.starting, detail: nil), .state(.running, detail: nil), .loginScreen,
+            ])
+        #expect(events.map(\.sequence) == [1, 2, 3, 4, 5])
+        #expect(try await supervisor.events(after: 5, of: nil, waiting: .milliseconds(50)).isEmpty)
         let log = try await supervisor.log(.events, of: "dev", limit: 4096)
         #expect(log.contains("the login screen shows"))
     }
@@ -698,7 +726,7 @@ extension VirtualMachineSupervisorTests {
         let machine = try await libraryMachine(supervisor)
         try await run(machine, in: supervisor)
 
-        let waiting = Task { try await supervisor.events(after: 2, of: machine.id, waiting: .seconds(5)) }
+        let waiting = Task { try await supervisor.events(after: 4, of: machine.id, waiting: .seconds(5)) }
         try await Task.sleep(for: .milliseconds(100))
         try await supervisor.record(.agentLost, for: machine.id)
 
@@ -803,7 +831,7 @@ extension VirtualMachineSupervisorTests {
     }
 
     func windowsMachine(_ supervisor: VirtualMachineSupervisor) async throws -> MachineConfiguration {
-        let creation = Task { try await supervisor.createMachine(Self.windowsRequest) }
+        let creation = try createWindows(in: supervisor)
         let id = try await launchedWorker()
         _ = try await supervisor.checkIn(id, worker: 9, control: control)
         try await supervisor.report(.running, detail: nil, for: id)

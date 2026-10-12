@@ -178,8 +178,19 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
         if let clipboardStatus {
             window.show(clipboardStatus)
         }
-        window.show()
+        window.show(activating: false)
         machineWindow = window
+    }
+
+    // The library's Show Window passes activation to this worker, and a click on its Dock icon reopens it; either
+    // brings back a window that was closed (ADR-0047).
+    func applicationDidBecomeActive(_ notification: Notification) {
+        machineWindow?.show(activating: true)
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        machineWindow?.show(activating: true)
+        return false
     }
 
     private func clipboard() -> MachineWindow.Clipboard? {

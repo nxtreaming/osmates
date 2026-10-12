@@ -8,8 +8,10 @@ import XPC
 struct XPCMachineControl: MachineControl {
     let session: XPCSession
 
-    func screenshot() async throws -> Screenshot {
-        try await send(.screenshot) { if case .screenshot(let image) = $0 { image } else { nil } }
+    func screenshot(maxPixelSize: Int?) async throws -> Screenshot {
+        try await send(.screenshot(maxPixelSize: maxPixelSize)) {
+            if case .screenshot(let image) = $0 { image } else { nil }
+        }
     }
 
     func displayState() async throws -> DisplayState {

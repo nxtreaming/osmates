@@ -125,6 +125,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     }
 
     public static let minimumDiskSize: UInt64 = 4 << 30
+    // The largest disk a new machine is given.
+    public static let maximumDiskSize: UInt64 = 2048 << 30
 
     public static func decode(_ data: Data) throws -> MachineConfiguration {
         struct Header: Decodable { var version: Int }
@@ -246,6 +248,12 @@ public struct MachineBundle: Hashable, Sendable {
     // In the bundle only while Windows installs.
     public var installationMedia: URL { url.appending(path: "install.iso") }
     public var answerFile: URL { url.appending(path: "unattend.iso") }
+    // In the bundle only while macOS installs from a handed IPSW.
+    public var restoreImage: URL { url.appending(path: "restore.ipsw") }
+    // A creation's record, in its staging bundle until the machine joins the library (ADR-0047).
+    public var creationRecord: URL { url.appending(path: "creation.json") }
+    // The newest picture of the machine's screen, which a stopped machine shows.
+    public var thumbnail: URL { url.appending(path: "thumbnail.png") }
 }
 
 // Machine names are also guest host names, so they follow the rules for a DNS label (RFC 1123).

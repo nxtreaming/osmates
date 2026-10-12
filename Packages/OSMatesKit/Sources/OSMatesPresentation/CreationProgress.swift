@@ -1,0 +1,39 @@
+import Foundation
+import OSMatesDomain
+
+// What a creation's progress view shows of its step: the phase, how far, and the bytes behind it. The app words it.
+public struct CreationProgress: Hashable, Sendable {
+    public enum Phase: Hashable, Sendable {
+        case preparing, downloading, verifying, unpacking, copying, installing, finishing
+    }
+
+    public var phase: Phase
+    // Nil when the step cannot tell, as Windows Setup cannot.
+    public var fraction: Double?
+    public var completed: UInt64?
+    public var total: UInt64?
+
+    public init(_ step: CreationStep) {
+        fraction = step.fraction
+        switch step {
+        case .preparing:
+            phase = .preparing
+        case .downloading(let received, let total):
+            phase = .downloading
+            completed = received
+            self.total = total
+        case .verifying:
+            phase = .verifying
+        case .unpacking:
+            phase = .unpacking
+        case .copyingInstallationFile(let copied, let total):
+            phase = .copying
+            completed = copied
+            self.total = total
+        case .installingMacOS, .installingWindows:
+            phase = .installing
+        case .finishing:
+            phase = .finishing
+        }
+    }
+}
