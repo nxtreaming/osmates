@@ -317,9 +317,18 @@ extension IntegrationEnvironment {
         _ = try? run(URL(filePath: "/usr/bin/pkill"), "-f", "OSMatesWorker --machine \(spec.id)")
     }
 
+    // Now, or at the test's end with OSMATES_KEEP_FAILED_MACHINES=1, which keeps it when the test failed.
+    func remove(_ name: String) {
+        if let machines = KeepsFailedMachinesTrait.current {
+            machines.removeAtEnd(name)
+        } else {
+            delete(name)
+        }
+    }
+
     // Stops a library machine and deletes it once it has stopped, or deletes a creation that did not finish. A worker
     // still running after a minute is killed.
-    func remove(_ name: String) {
+    func delete(_ name: String) {
         _ = try? run(cli, "vm", "stop", name)
         for second in 0..<90 {
             guard let machines = try? virtualMachines(), let machine = machines.first(where: { $0.name == name })
