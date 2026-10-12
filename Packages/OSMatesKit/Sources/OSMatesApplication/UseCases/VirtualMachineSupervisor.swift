@@ -359,7 +359,16 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // at a time, each checked against what the one before left.
     public func change(_ change: MachineSettingChange, of name: String) async throws -> MachineInfo {
         let (configuration, record) = try await lookUp(name)
-        guard let id = configuration?.id ?? record?.status.id else { throw ServiceError.noSuchMachine(name) }
+        guard let id = configuration?.id ?? record?.status.id else {
+            if let creation = try await library.creation(named: name) {
+                throw ServiceError.creationExists(creation.name, interrupted: !isWorkedOn(creation.id))
+            }
+            throw ServiceError.noSuchMachine(name)
+        }
+        // An install worker's machine joins the library from its staged configuration, which a change would miss.
+        guard !isWorkedOn(id) else {
+            throw ServiceError.creationExists(record?.status.name ?? name, interrupted: false)
+        }
         if changeWaiters[id] == nil {
             changeWaiters[id] = []
         } else {

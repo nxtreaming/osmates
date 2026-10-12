@@ -274,6 +274,33 @@ extension VirtualMachineSupervisorTests {
         #expect(events.map(\.machine) == [machine.id, machine.id, clone.id, clone.id])
     }
 
+    @Test func refusesASettingChangeWhileACreationInstalls() async throws {
+        let supervisor = makeSupervisor()
+        let creation = try createWindows(in: supervisor)
+        let id = try await launchedWorker()
+        _ = try await supervisor.checkIn(id, worker: 9, control: control)
+        try await supervisor.report(.running, detail: nil, for: id)
+
+        await #expect(throws: ServiceError.creationExists("win", interrupted: false)) {
+            _ = try await supervisor.change(.share(Self.work), of: "win")
+        }
+        await #expect(throws: ServiceError.creationExists("win", interrupted: false)) {
+            try await supervisor.requestChange(.clipboard(.both), for: id)
+        }
+        #expect(control.appliedChanges.isEmpty)
+        creation.cancel()
+        _ = try? await creation.value
+    }
+
+    @Test func refusesASettingChangeOnAnInterruptedCreation() async throws {
+        await store.record(MachineCreation(request: Self.windowsRequest, failure: "The network went away."))
+        let supervisor = makeSupervisor()
+
+        await #expect(throws: ServiceError.creationExists("win", interrupted: true)) {
+            _ = try await supervisor.change(.share(Self.work), of: "win")
+        }
+    }
+
     // MARK: - Thumbnails
 
     func runningMachineWithADisplay(_ supervisor: VirtualMachineSupervisor) async throws -> MachineConfiguration {
