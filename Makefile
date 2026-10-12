@@ -7,7 +7,8 @@ APP           := $(DERIVED_DATA)/Build/Products/$(CONFIGURATION)/OSMates.app
 PACKAGE       := Packages/OSMatesKit
 TEST_GUEST    := .cache/guest-images/test-guest
 LIBTPMS       := $(PACKAGE)/Frameworks/CLibTPMS.xcframework
-SWIFT_SOURCES := OSMates OSMatesWorker OSMatesDaemon OSMatesCLI $(PACKAGE)/Package.swift $(PACKAGE)/Sources $(PACKAGE)/Tests
+SWIFT_SOURCES := OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesUITests $(PACKAGE)/Package.swift \
+	$(PACKAGE)/Sources $(PACKAGE)/Tests
 AGENT         := osmates-agent
 AGENT_VARIANT := .build/agent-variant
 AGENT_TARGETS := aarch64-unknown-linux-musl aarch64-pc-windows-gnullvm aarch64-apple-darwin
@@ -18,7 +19,7 @@ XCODEBUILD_FLAGS ?= -allowProvisioningUpdates
 # The MCP clients `make contract` drives; each calls its model, and needs its command-line tool signed in.
 CLIENTS       ?= claude,codex,gemini,cursor
 
-.PHONY: all build build-tests agent agent-variant libtpms test integration contract format lint check clean
+.PHONY: all build build-tests agent agent-variant libtpms test integration uitest contract format lint check clean
 
 all: build
 
@@ -27,9 +28,13 @@ build: $(LIBTPMS)
 		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" \
 		$(XCODEBUILD_FLAGS) -quiet build
 
-## The unit tests as Xcode and its test tools build them, through the scheme's test plan (ADR-0038).
+## The unit tests as Xcode and its test tools build them, through the scheme's test plan (ADR-0038), and the UI tests
+## of its second plan, which CI compiles and does not run (ADR-0047).
 build-tests: $(LIBTPMS)
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration $(CONFIGURATION) \
+		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" \
+		$(XCODEBUILD_FLAGS) -quiet build-for-testing
+	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -testPlan UITests -configuration $(CONFIGURATION) \
 		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" \
 		$(XCODEBUILD_FLAGS) -quiet build-for-testing
 
@@ -71,6 +76,16 @@ integration: build agent-variant $(TEST_GUEST)/Image $(ARCH_PROBES)/arch-probe-a
 		OSMATES_AGENT_VARIANT="$(abspath $(AGENT_VARIANT))" \
 		OSMATES_ARCH_PROBES="$(abspath $(ARCH_PROBES))" \
 		swift test --package-path $(PACKAGE) --filter OSMatesIntegrationTests
+
+## The app's UI tests, against the build and the daemon registered from it (ADR-0047). They need Automation Mode;
+## OSMATES_WINDOWS_ISO and OSMATES_MACOS_IPSW, files in ~/Downloads, run the installs.
+uitest: build
+	"$(APP)/Contents/MacOS/OSMates" --register-daemon
+	launchctl kickstart -k gui/$$(id -u)/com.osmates.OSMates.Daemon
+	TEST_RUNNER_OSMATES_WINDOWS_ISO="$(OSMATES_WINDOWS_ISO)" TEST_RUNNER_OSMATES_MACOS_IPSW="$(OSMATES_MACOS_IPSW)" \
+		xcodebuild -project $(PROJECT) -scheme $(SCHEME) -testPlan UITests -configuration $(CONFIGURATION) \
+		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" $(XCODEBUILD_FLAGS) test; \
+		status=$$?; "$(APP)/Contents/MacOS/OSMates" --unregister-daemon; exit $$status
 
 contract: build $(TEST_GUEST)/Image
 	OSMATES_CONTRACT_CLIENTS="$(CLIENTS)" OSMATES_APP="$(abspath $(APP))" \

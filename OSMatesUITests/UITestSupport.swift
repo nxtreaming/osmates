@@ -1,0 +1,206 @@
+import AppKit
+import ApplicationServices
+import CoreGraphics
+import OSMatesDomain
+import OSMatesTesting
+import XCTest
+
+// What the UI tests share. They run against the build beside them and the daemon `make uitest` registers from it,
+// with the person's own library, so every machine they make has a name of its own and goes when they end. A worker
+// is reached by its process identifier, never through an application proxy: every worker has one bundle identifier,
+// windev's and macdev's too, and a proxy acts on any instance of it (ADR-0047).
+enum UITestSupport {
+    private final class Marker {}
+
+    // OSMatesUITests-Runner.app/Contents/PlugIns/OSMatesUITests.xctest, in the build's products.
+    static var products: URL {
+        Bundle(for: Marker.self).bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+    }
+
+    static var cli: URL {
+        products.appending(path: "OSMates.app/Contents/Helpers/osmates")
+    }
+
+    @MainActor
+    static func launch() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launch()
+        return app
+    }
+
+    static func uniqueName(_ prefix: String = "ui") -> String {
+        "\(prefix)-\(UUID().uuidString.prefix(8).lowercased())"
+    }
+
+    @discardableResult
+    static func osmates(_ arguments: String..., input: String? = nil) throws -> String {
+        try run(cli, arguments, input: input)
+    }
+
+    // A command that hangs is ended at `timeout`, so that it fails its test instead of holding up the run.
+    @discardableResult
+    static func run(
+        _ executable: URL, _ arguments: [String], input: String? = nil, timeout: TimeInterval = commandTimeout
+    ) throws -> String {
+        let command = ([executable.lastPathComponent] + arguments).joined(separator: " ")
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = arguments
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        let standardInput = Pipe()
+        process.standardInput = standardInput
+        let started = Date.now
+        try process.run()
+        let deadline = DispatchWorkItem { process.terminate() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: deadline)
+        defer { deadline.cancel() }
+        if let input {
+            standardInput.fileHandleForWriting.write(Data(input.utf8))
+        }
+        try standardInput.fileHandleForWriting.close()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        if process.terminationReason == .uncaughtSignal, Date.now.timeIntervalSince(started) >= timeout {
+            throw CommandFailure(command: command, reason: "did not end in \(Int(timeout)) seconds")
+        }
+        guard process.terminationStatus == 0 else {
+            throw CommandFailure(command: command, reason: "exited with \(process.terminationStatus)")
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    static let commandTimeout: TimeInterval = 600
+
+    struct CommandFailure: Error, CustomStringConvertible {
+        var command: String
+        var reason: String
+        var description: String { "\(command) \(reason)" }
+    }
+
+    // A command the test looks at while it runs, and ends if it is still running.
+    static func start(_ arguments: [String]) throws -> Process {
+        let process = Process()
+        process.executableURL = cli
+        process.arguments = arguments
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        return process
+    }
+
+    // The image's cache entries and partial downloads go, so that a creation downloads it again.
+    static func forget(_ image: String) {
+        let images = URL.cachesDirectory.appending(path: "OSMates/Images", directoryHint: .isDirectory)
+        let entries = (try? FileManager.default.contentsOfDirectory(at: images, includingPropertiesForKeys: nil)) ?? []
+        for entry in entries {
+            let isPartial = entry.pathExtension == "download" && entry.lastPathComponent.hasPrefix("\(image)-")
+            let record = (try? Data(contentsOf: entry.appending(path: "image.json"))).map {
+                String(decoding: $0, as: UTF8.self)
+            }
+            if isPartial || record?.contains("\"image\":\"\(image)\"") == true {
+                try? FileManager.default.removeItem(at: entry)
+            }
+        }
+    }
+
+    // A Debian machine made with the CLI, from the image cache once the first test has filled it.
+    static func createMachine(_ name: String, display: Bool = false) throws {
+        var arguments = ["vm", "create", name, "--memory", "1G", "--disk", "8G"]
+        if display {
+            arguments += ["--display", "1280x800"]
+        }
+        try run(cli, arguments)
+    }
+
+    static func listing() throws -> LibraryListing {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(LibraryListing.self, from: Data(osmates("vm", "list", "--json").utf8))
+    }
+
+    static func status(of name: String) -> VirtualMachineStatus? {
+        try? listing().machines.first { $0.status.name == name }?.status
+    }
+
+    static func isDownloading(_ name: String) -> Bool {
+        guard case .inProgress(.downloading, _)? = try? listing().creations.first(where: { $0.name == name })?.state
+        else { return false }
+        return true
+    }
+
+    // Stops a machine, waits for it, and deletes it or its creation.
+    static func remove(_ name: String) {
+        _ = try? osmates("vm", "stop", name)
+        _ = waitUntil(timeout: 60) { status(of: name)?.state.isFinal ?? true }
+        _ = try? osmates("vm", "delete", name)
+    }
+
+    static func waitUntil(timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
+        let deadline = Date.now.addingTimeInterval(timeout)
+        while Date.now < deadline {
+            if condition() { return true }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        return condition()
+    }
+
+    // The worker in front, and its windows on screen, from the window list's required keys, which need no Screen
+    // Recording permission.
+    static func frontmostProcess() -> pid_t? {
+        NSWorkspace.shared.frontmostApplication?.processIdentifier
+    }
+
+    static func windowsOnScreen(of process: pid_t) -> [CGRect] {
+        let windows =
+            CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] ?? []
+        return windows.compactMap { window in
+            guard (window[kCGWindowOwnerPID as String] as? pid_t) == process,
+                let bounds = window[kCGWindowBounds as String] as? NSDictionary
+            else { return nil }
+            return CGRect(dictionaryRepresentation: bounds)
+        }
+    }
+
+    // The window's close button of each of a process's windows, pressed as a person would; the runner needs
+    // Accessibility for it.
+    static func closeWindows(of process: pid_t) -> AXError {
+        var value: CFTypeRef?
+        let read = AXUIElementCopyAttributeValue(
+            AXUIElementCreateApplication(process), kAXWindowsAttribute as CFString, &value)
+        guard read == .success, let windows = value as? [AXUIElement] else { return read }
+        for window in windows {
+            var button: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(window, kAXCloseButtonAttribute as CFString, &button) == .success,
+                let button, CFGetTypeID(button) == AXUIElementGetTypeID()
+            else { continue }
+            let pressed = AXUIElementPerformAction(
+                unsafeDowncast(button, to: AXUIElement.self), kAXPressAction as CFString)
+            guard pressed == .success else { return pressed }
+        }
+        return .success
+    }
+
+    // OSMates' own Downloads decisions go, so that a request the tests cause shows; other apps' stay. osmatesd is a
+    // tool LaunchServices does not know, and never holds a decision of its own.
+    static func resetDownloadsDecisions() throws {
+        for identifier in ["com.osmates.OSMates", "com.osmates.OSMates.Worker"] {
+            try run(URL(filePath: "/usr/bin/tccutil"), ["reset", "SystemPolicyDownloadsFolder", identifier])
+        }
+    }
+
+    // What the privacy log says osmatesd or a worker asked for since `start`.
+    static func privacyRequests(since start: Date) throws -> [String] {
+        PrivacyLog.requests(in: try run(URL(filePath: "/usr/bin/log"), PrivacyLog.showArguments(since: start)))
+    }
+}
+
+extension XCUIElement {
+    // The library's row of a machine or a creation.
+    func row(_ name: String) -> XCUIElement {
+        descendants(matching: .any).matching(identifier: "machine.\(name)").firstMatch
+    }
+}

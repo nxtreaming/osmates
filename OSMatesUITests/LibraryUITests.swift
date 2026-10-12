@@ -1,0 +1,234 @@
+import OSMatesDomain
+import XCTest
+
+// The library window against the build's daemon (ADR-0047).
+final class LibraryUITests: XCTestCase {
+    private var app: XCUIApplication!
+    private var made: [String] = []
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+        app = await UITestSupport.launch()
+    }
+
+    override func tearDown() async throws {
+        for name in made {
+            UITestSupport.remove(name)
+        }
+        await app?.terminate()
+    }
+
+    @MainActor
+    private func machine(display: Bool = false) throws -> String {
+        let name = UITestSupport.uniqueName()
+        made.append(name)
+        try UITestSupport.createMachine(name, display: display)
+        return name
+    }
+
+    // osmatesd answered, so that what the CLI does next is what the app has to show.
+    @MainActor
+    private func waitForTheLibrary() {
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { self.app.buttons["toolbar.newMachine"].isEnabled })
+    }
+
+    // What remains of a second since `start`.
+    private func rest(ofASecondSince start: Date) -> TimeInterval {
+        max(0, 1 - Date.now.timeIntervalSince(start))
+    }
+
+    @MainActor
+    private func select(_ name: String) {
+        let row = app.row(name)
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.click()
+    }
+
+    @MainActor
+    func testShowsRegisterWhenTheServiceIsNotRegistered() throws {
+        app.terminate()
+        try UITestSupport.run(
+            UITestSupport.products.appending(path: "OSMates.app/Contents/MacOS/OSMates"), ["--unregister-daemon"])
+        app.launch()
+
+        let register = app.buttons["library.register"]
+        XCTAssertTrue(register.waitForExistence(timeout: 10))
+        register.click()
+        XCTAssertTrue(app.buttons["toolbar.newMachine"].waitForExistence(timeout: 30))
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { (try? UITestSupport.listing()) != nil })
+    }
+
+    // A clone joins the library without a creation, so its row comes from the machine itself.
+    @MainActor
+    func testShowsAMachineTheCLICreatedWithinOneSecond() throws {
+        let source = try machine()
+        XCTAssertTrue(app.row(source).waitForExistence(timeout: 10))
+        let name = UITestSupport.uniqueName()
+        made.append(name)
+
+        let started = Date.now
+        try UITestSupport.osmates("vm", "clone", source, name)
+
+        XCTAssertTrue(app.row(name).waitForExistence(timeout: rest(ofASecondSince: started)))
+    }
+
+    // An image the cache does not have, so that the creation is still downloading when the row shows.
+    @MainActor
+    func testShowsACreationTheCLIStartedWithinOneSecond() throws {
+        UITestSupport.forget("fedora-44")
+        let name = UITestSupport.uniqueName()
+        made.append(name)
+        waitForTheLibrary()
+
+        let started = Date.now
+        let creation = try UITestSupport.start(["vm", "create", name, "--image", "fedora-44", "--memory", "1G"])
+        defer { creation.terminate() }
+
+        let row = app.row(name)
+        XCTAssertTrue(row.waitForExistence(timeout: rest(ofASecondSince: started)))
+        XCTAssertTrue(row.label.contains("Preparing") || row.label.contains("Downloading"), row.label)
+    }
+
+    @MainActor
+    func testSearchFiltersTheSidebar() throws {
+        let first = try machine()
+        let second = try machine()
+        XCTAssertTrue(app.row(second).waitForExistence(timeout: 5))
+
+        let search = app.searchFields.firstMatch
+        search.click()
+        search.typeText(first)
+
+        XCTAssertTrue(app.row(first).waitForExistence(timeout: 2))
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 2) { !self.app.row(second).exists })
+    }
+
+    @MainActor
+    func testStartsAMachineAndShowsItsThumbnail() throws {
+        let name = try machine(display: true)
+        select(name)
+
+        app.buttons["toolbar.start"].click()
+
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { UITestSupport.status(of: name)?.state == .running })
+        XCTAssertTrue(app.images["Screen of \(name)"].firstMatch.waitForExistence(timeout: 30))
+    }
+
+    @MainActor
+    func testShowWindowBringsTheWorkersWindowForward() throws {
+        let name = try machine(display: true)
+        try UITestSupport.osmates("vm", "start", name)
+        let worker = try XCTUnwrap(
+            UITestSupport.waitUntil(timeout: 60) { UITestSupport.status(of: name)?.workerProcessIdentifier != nil }
+                ? UITestSupport.status(of: name)?.workerProcessIdentifier : nil)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { !UITestSupport.windowsOnScreen(of: worker).isEmpty })
+        XCTAssertEqual(UITestSupport.closeWindows(of: worker), .success, "the test runner needs Accessibility")
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { UITestSupport.windowsOnScreen(of: worker).isEmpty })
+        app.activate()
+        select(name)
+
+        app.buttons["toolbar.showWindow"].click()
+
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { UITestSupport.frontmostProcess() == worker })
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { !UITestSupport.windowsOnScreen(of: worker).isEmpty })
+    }
+
+    @MainActor
+    func testShowWindowIsDisabledWithoutADisplay() throws {
+        let name = try machine()
+        try UITestSupport.osmates("vm", "start", name)
+        select(name)
+
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { UITestSupport.status(of: name)?.state == .running })
+        XCTAssertTrue(app.buttons["toolbar.shutDown"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["toolbar.showWindow"].isEnabled)
+    }
+
+    @MainActor
+    func testShutDownLeavesAStoppedThumbnail() throws {
+        let name = try machine(display: true)
+        try UITestSupport.osmates("vm", "start", name)
+        select(name)
+        XCTAssertTrue(app.images["Screen of \(name)"].firstMatch.waitForExistence(timeout: 60))
+
+        app.buttons["toolbar.shutDown"].click()
+
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { UITestSupport.status(of: name)?.state == .stopped })
+        XCTAssertTrue(app.images["Screen of \(name)"].firstMatch.waitForExistence(timeout: 10))
+
+        // The picture comes from the bundle, also from an osmatesd that restarted to an app that loads anew.
+        app.terminate()
+        try UITestSupport.run(
+            URL(filePath: "/bin/launchctl"), ["kickstart", "-k", "gui/\(getuid())/com.osmates.OSMates.Daemon"])
+        app.launch()
+        select(name)
+        XCTAssertTrue(app.images["Screen of \(name)"].firstMatch.waitForExistence(timeout: 30))
+    }
+
+    @MainActor
+    func testDeleteAsksAndCancelKeepsTheMachine() throws {
+        let name = try machine()
+        select(name)
+
+        app.typeKey(.delete, modifierFlags: .command)
+        let alert = app.sheets.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        XCTAssertTrue(alert.staticTexts["Delete “\(name)”?"].exists)
+        alert.buttons["Cancel"].click()
+
+        XCTAssertTrue(app.row(name).exists)
+        XCTAssertNotNil(UITestSupport.status(of: name))
+    }
+
+    @MainActor
+    func testReturnInTheDeleteAlertDeletesNothing() throws {
+        let name = try machine()
+        select(name)
+
+        app.typeKey(.delete, modifierFlags: .command)
+        let alert = app.sheets.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        app.typeKey(.return, modifierFlags: [])
+
+        XCTAssertTrue(alert.exists, "no button is the default")
+        XCTAssertNotNil(UITestSupport.status(of: name))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { !alert.exists })
+        XCTAssertNotNil(UITestSupport.status(of: name))
+    }
+
+    @MainActor
+    func testDeleteRemovesTheMachine() throws {
+        let name = try machine()
+        select(name)
+
+        app.typeKey(.delete, modifierFlags: .command)
+        let alert = app.sheets.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["Delete"].click()
+
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { !self.app.row(name).exists })
+        XCTAssertNil(UITestSupport.status(of: name))
+    }
+
+    @MainActor
+    func testMenuCommandsFollowTheSelection() throws {
+        let name = try machine()
+        select(name)
+
+        let menu = app.menuBars.menuBarItems["Machine"]
+        menu.click()
+        XCTAssertTrue(menu.menuItems["Start"].isEnabled)
+        XCTAssertFalse(menu.menuItems["Shut Down"].isEnabled)
+        XCTAssertTrue(menu.menuItems["Delete…"].isEnabled)
+        app.typeKey(.escape, modifierFlags: [])
+    }
+
+    @MainActor
+    func testPassesTheAccessibilityAudit() throws {
+        let name = try machine()
+        select(name)
+
+        try app.performAccessibilityAudit()
+    }
+}
