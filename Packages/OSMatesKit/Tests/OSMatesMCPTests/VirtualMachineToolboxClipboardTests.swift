@@ -111,11 +111,14 @@ extension VirtualMachineToolboxTests {
         #expect(clone["structuredContent"]?["clipboard"] == "off")
         #expect(try await harness.supervisor.info(of: "scratch").configuration?.clipboard == .off)
 
+        let media = FileManager.default.temporaryDirectory.appending(path: "osmates-\(UUID().uuidString).iso")
+        try Data("ISO".utf8).write(to: media)
+        defer { try? FileManager.default.removeItem(at: media) }
         _ = try await harness.callTool(
             "vm_create",
             [
                 "name": "win", "image": .string(WindowsInstallation.catalogID), "password": "secret",
-                "installation_media": "/Users/dat/Downloads/Win11_Arm64.iso", "wait_seconds": 0,
+                "installation_media": .string(media.path), "wait_seconds": 0,
             ])
         let staged = { await store.staged.values.first { $0.name == "win" } }
         for _ in 0..<200 where await staged() == nil {

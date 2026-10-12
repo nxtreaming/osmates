@@ -1,31 +1,36 @@
 import Darwin
 import Foundation
+import Synchronization
 
-/// Writes a disk image so that zeros take no space. It writes only the blocks that hold data, and when it finishes
-/// it punches holes everywhere else: APFS keeps a gap between two writes as a hole only when the gap is large, and
-/// otherwise fills it with zeros on disk.
+// Writes a disk image so that zeros take no space. It writes only the blocks that hold data, and when it finishes it
+// punches holes everywhere else: APFS keeps a gap between two writes as a hole only when the gap is large, and
+// otherwise fills it with zeros on disk.
 final class SparseFileWriter {
     static let blockSize = 64 * 1024
-    /// The unit holes are punched in: APFS's block size.
+    // The unit holes are punched in: APFS's block size.
     static let holeAlignment: UInt64 = 4096
 
     private let descriptor: Int32
     let url: URL
-    /// The ranges written, merged when they touch, in write order.
+    // The ranges written, merged when they touch, in write order.
     private var dataRanges: [Range<UInt64>] = []
 
-    init(creating url: URL) throws {
+    private let stop: StopSignal?
+
+    init(creating url: URL, stop: StopSignal? = nil) throws {
         descriptor = open(url.path, O_RDWR | O_CREAT | O_TRUNC, 0o644)
         guard descriptor >= 0 else { throw ImageError.writeFailed(url.path, String(cString: strerror(errno))) }
         self.url = url
+        self.stop = stop
     }
 
     deinit {
         close(descriptor)
     }
 
-    /// Writes `data` at `offset`, skipping the blocks of it that are all zeros.
+    // Writes `data` at `offset`, skipping the blocks of it that are all zeros.
     func write(_ data: Data, at offset: UInt64) throws {
+        if stop?.isRaised == true { throw CancellationError() }
         try data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
             var start = 0
             while start < bytes.count {
@@ -57,7 +62,7 @@ final class SparseFileWriter {
         }
     }
 
-    /// Sets the file's size to `size`, punches holes where no data was written, and flushes it to storage.
+    // Sets the file's size to `size`, punches holes where no data was written, and flushes it to storage.
     func finish(size: UInt64) throws {
         guard ftruncate(descriptor, off_t(size)) == 0 else {
             throw ImageError.writeFailed(url.path, String(cString: strerror(errno)))
@@ -72,7 +77,7 @@ final class SparseFileWriter {
         }
     }
 
-    /// Frees the whole file-system blocks between `start` and `end`, which hold only zeros.
+    // Frees the whole file-system blocks between `start` and `end`, which hold only zeros.
     private func punchHole(from start: UInt64, to end: UInt64) throws {
         let alignedStart = (start + Self.holeAlignment - 1) / Self.holeAlignment * Self.holeAlignment
         let alignedEnd = end / Self.holeAlignment * Self.holeAlignment
@@ -82,5 +87,16 @@ final class SparseFileWriter {
         guard fcntl(descriptor, F_PUNCHHOLE, &hole) == 0 else {
             throw ImageError.writeFailed(url.path, "cannot punch a hole: \(String(cString: strerror(errno)))")
         }
+    }
+}
+
+// Raised from another thread to stop work that runs on its own.
+final class StopSignal: Sendable {
+    private let raised = Atomic<Bool>(false)
+
+    var isRaised: Bool { raised.load(ordering: .relaxed) }
+
+    func raise() {
+        raised.store(true, ordering: .relaxed)
     }
 }

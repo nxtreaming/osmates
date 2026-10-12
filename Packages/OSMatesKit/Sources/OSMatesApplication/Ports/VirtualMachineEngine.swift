@@ -23,7 +23,7 @@ public protocol RunningMachine: Sendable {
     func stop() async throws
     // The guest sees its link drop and come back, and renews its address.
     func reconnectNetwork(to sharedNetwork: NetworkLease?) async throws
-    func screenshot() async throws -> Screenshot
+    func screenshot(maxPixelSize: Int?) async throws -> Screenshot
     func displayState() async throws -> DisplayState
     func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait
     // Actions arrive already validated against the display; pasting is the runner's.

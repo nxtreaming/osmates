@@ -49,6 +49,11 @@ final class DisplayStream {
         return frames.latest
     }
 
+    // The newest frame of a stream that runs for someone else, without starting it or keeping it running.
+    var newestFrame: CGImage? {
+        stream == nil ? nil : frames.latest?.image
+    }
+
     func wait(for condition: DisplayCondition, timeout: Duration) async throws -> (frame: UInt64, isSatisfied: Bool) {
         try await ensureRunning()
         let deadline = ContinuousClock.now + timeout

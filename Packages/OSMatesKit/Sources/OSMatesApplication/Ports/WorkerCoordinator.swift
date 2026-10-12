@@ -2,8 +2,6 @@ import Foundation
 import OSMatesDomain
 
 // The conversation between a worker and the supervisor that launched it.
-//
-// `VirtualMachineSupervisor` implements it inside `osmatesd`; workers use an XPC adapter.
 public protocol WorkerCoordinator: Sendable {
     // Called once by a newly launched worker, which hands over `control` for the supervisor to reach the
     // machine. Returns the machine to run and, for a machine on a shared network, the lease on that network.
@@ -19,6 +17,8 @@ public protocol WorkerCoordinator: Sendable {
         control: any MachineControl
     ) async throws -> MachineAssignment
     func report(_ state: VirtualMachineState, detail: String?, for id: VirtualMachineID) async throws
+    // How far a macOS installation is, from 0 to 1.
+    func reportProgress(_ fraction: Double, for id: VirtualMachineID) async throws
     // What the worker saw of the guest: its agent coming and going, the login screen, prompts.
     func record(_ event: VirtualMachineEvent.Kind, for id: VirtualMachineID) async throws
     // A change the person made in the machine's window, which the supervisor applies and records as any other.

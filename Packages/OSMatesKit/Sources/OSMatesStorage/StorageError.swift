@@ -6,10 +6,13 @@ public enum StorageError: Error, Equatable, Sendable {
     case noBundle(VirtualMachineID)
     case noSnapshot(UUID)
     case diskCopyFailed(String, String)
-    /// The requested disk is smaller than the image it is made from.
+    // The requested disk is smaller than the image it is made from.
     case diskTooSmall(requested: UInt64, image: UInt64)
     case seedFailed(String)
     case writeFailed(String, String)
+    // A handed file that cannot be read through its descriptor, and why.
+    case handedFileUnreadable(String, String)
+    case shortCopy(String, expected: UInt64, copied: UInt64)
 }
 
 extension StorageError: CustomStringConvertible {
@@ -29,6 +32,10 @@ extension StorageError: CustomStringConvertible {
             "The cloud-init seed could not be written: \(reason)"
         case .writeFailed(let path, let reason):
             "\(path) could not be written: \(reason)"
+        case .handedFileUnreadable(let name, let reason):
+            "\(name) could not be read: \(reason)"
+        case .shortCopy(let name, let expected, let copied):
+            "The copy of \(name) has \(copied) of its \(expected) bytes."
         }
     }
 }

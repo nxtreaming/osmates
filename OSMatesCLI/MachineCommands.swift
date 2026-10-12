@@ -2,6 +2,7 @@ import ArgumentParser
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesXPC
 
 extension VirtualMachineCommand {
     struct Create: AsyncParsableCommand {
@@ -13,7 +14,9 @@ extension VirtualMachineCommand {
                 and installs it, which takes several minutes more. With --password-stdin, its first boot creates \
                 your account and logs in; without, Setup Assistant runs in its window. A Windows machine installs \
                 Windows 11 Pro from the ISO image that --iso names, which takes about 20 minutes, and needs \
-                --password-stdin for its account.
+                --password-stdin for its account. Resources left out take the image's defaults (`osmates vm \
+                images`). A creation that was interrupted goes on with --resume, or goes with `osmates vm delete`; \
+                Control-C stops a creation and deletes what it made, but keeps what it downloaded.
                 """
         )
 
@@ -23,13 +26,13 @@ extension VirtualMachineCommand {
         @Option(help: "The image to create the machine from; see `osmates vm images`.")
         var image = "debian-13"
 
-        @Option(help: "Number of virtual CPUs.")
-        var cpus = 4
+        @Option(help: "Number of virtual CPUs. Defaults to the image's, 4.")
+        var cpus: Int?
 
-        @Option(help: "Memory, such as 4G or 512M. Defaults to 4G, or 8G for macOS and Windows.")
+        @Option(help: "Memory, such as 4G or 512M. Defaults to the image's: 4G, or 8G for macOS and Windows.")
         var memory: ByteCount?
 
-        @Option(help: "Size of the root disk, such as 32G. Defaults to 32G, or 64G for macOS and Windows.")
+        @Option(help: "Size of the root disk, such as 32G. Defaults to the image's: 32G, or 64G for macOS and Windows.")
         var disk: ByteCount?
 
         @Option(help: "Give the machine a screen of this size, such as 1600x900, with a keyboard and pointer.")
@@ -59,33 +62,31 @@ extension VirtualMachineCommand {
         @Option(help: "How the clipboard meets the Mac's: off, to-guest, to-mac or both; both for Windows by default.")
         var clipboard: SharingArgument?
 
+        @Flag(help: "Go on with the interrupted creation of this name; with --iso or --ipsw when its copy was cut.")
+        var resume = false
+
         @OptionGroup var output: OutputOptions
 
         func validate() throws {
             if scale != nil, display == nil {
                 throw ValidationError("--scale goes with --display.")
             }
+            if iso != nil, ipsw != nil {
+                throw ValidationError("Name one installation file: --iso for Windows or --ipsw for macOS.")
+            }
         }
 
         func run() async throws {
-            let keys = try sshKeys.map { path in
-                try String(contentsOf: URL(filePath: (path as NSString).expandingTildeInPath), encoding: .utf8)
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-            // The systems that install into the machine, and are larger than a cloud image.
-            let installs = [RestoreImage.catalogID, WindowsInstallation.catalogID].contains(image)
-            let password = passwordStdin ? readLine(strippingNewline: true) ?? "" : nil
-            let file = { (path: String) in URL(filePath: (path as NSString).expandingTildeInPath) }
-            let request = MachineRequest(
-                name: name, image: image, cpuCount: cpus,
-                memorySize: memory?.bytes ?? (installs ? 8 << 30 : 4 << 30),
-                diskSize: disk?.bytes ?? (installs ? 64 << 30 : 32 << 30),
-                display: display.map { DisplaySpec(width: $0.spec.width, height: $0.spec.height, scale: scale ?? 1) },
-                user: user, authorizedKeys: keys,
-                restoreImageFile: ipsw.map(file), installationMedia: iso.map(file),
-                password: password, enablesRemoteLogin: remoteLogin, clipboard: clipboard?.sharing)
             let service = makeService()
-            let job = try await service.startJob(.createMachine(request))
+            // osmatesd reads the file through the descriptor the CLI hands it (ADR-0047).
+            let media = try (iso ?? ipsw).map { path in
+                try HandedFiles.open(URL(filePath: (path as NSString).expandingTildeInPath))
+            }
+            let request: JobRequest =
+                resume ? .resumeCreation(name) : .createMachine(try await machineRequest(from: service, media: media))
+            let job = try await service.startJob(request, media: media)
+            // osmatesd holds its own descriptor now; this one would keep the file's volume from ejecting.
+            try? media?.handle.close()
             guard case .machine(let machine) = try result(of: try await follow(job, in: service, quiet: output.json))
             else { return }
             if output.json {
@@ -95,6 +96,32 @@ extension VirtualMachineCommand {
             print(
                 "Created \(machine.name): \(machine.cpuCount) CPUs, \(ByteCount(machine.memorySize)) memory, "
                     + "\(ByteCount(machine.diskSize)) disk. Start it with `osmates vm start \(machine.name)`.")
+        }
+
+        // The image's defaults where the options say nothing.
+        private func machineRequest(from service: XPCVirtualMachineService, media: HandedFile?) async throws
+            -> MachineRequest
+        {
+            guard let template = try await service.templates().first(where: { $0.id == image }) else {
+                throw ServiceError.unknownImage(image)
+            }
+            var request = MachineRequest(template: template, name: name)
+            request.cpuCount = cpus ?? request.cpuCount
+            request.memorySize = memory?.bytes ?? request.memorySize
+            request.diskSize = disk?.bytes ?? request.diskSize
+            if let display {
+                request.display = DisplaySpec(width: display.spec.width, height: display.spec.height, scale: scale ?? 1)
+            }
+            request.user = user
+            request.authorizedKeys = try sshKeys.map { path in
+                try String(contentsOf: URL(filePath: (path as NSString).expandingTildeInPath), encoding: .utf8)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            request.installationFileName = media?.name
+            request.password = passwordStdin ? readLine(strippingNewline: true) ?? "" : nil
+            request.enablesRemoteLogin = remoteLogin
+            request.clipboard = clipboard?.sharing
+            return request
         }
     }
 
@@ -141,9 +168,10 @@ extension VirtualMachineCommand {
     }
 
     struct Delete: AsyncParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "Delete a stopped machine and its disk.")
+        static let configuration = CommandConfiguration(
+            abstract: "Delete a stopped machine and its disk, or stop and delete a creation.")
 
-        @Argument(help: "The machine's name or identifier.")
+        @Argument(help: "The machine's or the creation's name or identifier.")
         var machine: String
 
         func run() async throws {
@@ -153,24 +181,33 @@ extension VirtualMachineCommand {
     }
 
     struct Images: AsyncParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "List the images machines can be created from.")
+        static let configuration = CommandConfiguration(
+            abstract: "List the images machines can be created from, with their defaults.")
 
         @OptionGroup var output: OutputOptions
 
         func run() async throws {
-            let images = try await makeService().images()
+            let service = makeService()
+            let templates = try await service.templates()
             if output.json {
-                try output.printJSON(images)
+                try output.printJSON(templates)
                 return
             }
-            for image in images {
-                print("\(image.id.padding(toLength: 12, withPad: " ", startingAt: 0))  \(image.title)")
-            }
-            for (id, title) in [
-                (RestoreImage.catalogID, "The newest macOS this Mac runs"),
-                (WindowsInstallation.catalogID, "Windows 11 for Arm, from the ISO image that --iso names"),
-            ] {
-                print("\(id.padding(toLength: 12, withPad: " ", startingAt: 0))  \(title)")
+            let latest = try? await service.latestRestoreImage()
+            for template in templates {
+                let title =
+                    switch template.source {
+                    case .cloudImage: template.title
+                    case .restoreImage:
+                        "The newest macOS this Mac runs" + (latest.map { ", \($0.version) (\($0.build))" } ?? "")
+                            + ", or the IPSW that --ipsw names"
+                    case .installationMedia: "\(template.title), from the ISO image that --iso names"
+                    }
+                let defaults = template.defaults
+                print(
+                    "\(template.id.padding(toLength: 12, withPad: " ", startingAt: 0))  \(title). "
+                        + "\(defaults.cpuCount) CPUs, \(ByteCount(defaults.memorySize)) memory, "
+                        + "\(ByteCount(defaults.diskSize)) disk.")
             }
         }
     }

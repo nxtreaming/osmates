@@ -1,0 +1,138 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import Synchronization
+
+// osmatesd as a client sees it across a restart: the supervisor it reaches changes, and counts its requests.
+final class ForwardingService: VirtualMachineService {
+    private let state: Mutex<(service: any VirtualMachineService, calls: [String: Int])>
+
+    init(_ service: any VirtualMachineService) {
+        state = Mutex((service, [:]))
+    }
+
+    func restart(as service: any VirtualMachineService) {
+        state.withLock { $0.service = service }
+    }
+
+    func calls(_ name: String) -> Int {
+        state.withLock { $0.calls[name] ?? 0 }
+    }
+
+    private let inspections = Mutex<(holds: Bool, waiting: [CheckedContinuation<Void, Never>])>((false, []))
+
+    // Inspections of a chosen file wait until they are released, the newest first.
+    func holdInspections() {
+        inspections.withLock { $0.holds = true }
+    }
+
+    var heldInspections: Int {
+        inspections.withLock { $0.waiting.count }
+    }
+
+    func releaseNewestInspection() {
+        inspections.withLock { $0.waiting.popLast() }?.resume()
+    }
+
+    private func current(_ name: String) -> any VirtualMachineService {
+        state.withLock { state in
+            state.calls[name, default: 0] += 1
+            return state.service
+        }
+    }
+
+    func status() async throws -> ServiceStatus { try await current("status").status() }
+    func start(_ spec: VirtualMachineSpec) async throws -> VirtualMachineStatus {
+        try await current("start").start(spec)
+    }
+    func stop(_ id: VirtualMachineID) async throws { try await current("stop").stop(id) }
+    func virtualMachines() async throws -> [VirtualMachineStatus] {
+        try await current("virtualMachines").virtualMachines()
+    }
+    func info(of machine: String) async throws -> MachineInfo { try await current("info").info(of: machine) }
+    func change(_ change: MachineSettingChange, of machine: String) async throws -> MachineInfo {
+        try await current("change").change(change, of: machine)
+    }
+    func screenshot(of id: VirtualMachineID) async throws -> Screenshot {
+        try await current("screenshot").screenshot(of: id)
+    }
+    func displayState(of id: VirtualMachineID) async throws -> DisplayState {
+        try await current("displayState").displayState(of: id)
+    }
+    func waitForDisplay(of id: VirtualMachineID, until condition: DisplayCondition, timeout: Duration) async throws
+        -> DisplayWait
+    {
+        try await current("waitForDisplay").waitForDisplay(of: id, until: condition, timeout: timeout)
+    }
+    func perform(_ actions: [InputAction], on id: VirtualMachineID) async throws {
+        try await current("perform").perform(actions, on: id)
+    }
+    func resizeDisplay(of machine: String, width: Int, height: Int, scale: Int?) async throws
+        -> DisplayResizeResult
+    {
+        try await current("resizeDisplay").resizeDisplay(of: machine, width: width, height: height, scale: scale)
+    }
+    func guest(_ request: GuestRequest, in id: VirtualMachineID) async throws -> GuestReply {
+        try await current("guest").guest(request, in: id)
+    }
+    func signIn(_ machine: String, assumingLocked: Bool) async throws -> Verification {
+        try await current("signIn").signIn(machine, assumingLocked: assumingLocked)
+    }
+    func setPassword(_ password: String, of machine: String) async throws {
+        try await current("setPassword").setPassword(password, of: machine)
+    }
+    func templates() async throws -> [MachineTemplate] { try await current("templates").templates() }
+    func latestRestoreImage() async throws -> RestoreImage {
+        try await current("latestRestoreImage").latestRestoreImage()
+    }
+    func library() async throws -> LibraryListing { try await current("library").library() }
+    func thumbnail(of machine: VirtualMachineID) async throws -> MachineThumbnail? {
+        try await current("thumbnail").thumbnail(of: machine)
+    }
+    func inspectInstallationFile(_ file: HandedFile, for template: String) async throws -> InstallationFileInfo {
+        await withCheckedContinuation { continuation in
+            let waits = inspections.withLock { inspections in
+                if inspections.holds { inspections.waiting.append(continuation) }
+                return inspections.holds
+            }
+            if !waits { continuation.resume() }
+        }
+        return try await current("inspectInstallationFile").inspectInstallationFile(file, for: template)
+    }
+    func storageEstimate(template: String, diskSize: UInt64, file: InstallationFileInfo?) async throws
+        -> StorageEstimate
+    {
+        try await current("storageEstimate").storageEstimate(template: template, diskSize: diskSize, file: file)
+    }
+    func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {
+        try await current("cloneMachine").cloneMachine(request)
+    }
+    func startMachine(named name: String) async throws -> VirtualMachineStatus {
+        try await current("startMachine").startMachine(named: name)
+    }
+    func deleteMachine(named name: String) async throws {
+        try await current("deleteMachine").deleteMachine(named: name)
+    }
+    func createSnapshot(of machine: String, named name: String?, includingMemory: Bool) async throws
+        -> SnapshotRecord
+    {
+        try await current("createSnapshot").createSnapshot(of: machine, named: name, includingMemory: includingMemory)
+    }
+    func snapshots(of machine: String) async throws -> [SnapshotRecord] {
+        try await current("snapshots").snapshots(of: machine)
+    }
+    func revert(_ machine: String, to snapshot: String) async throws -> VirtualMachineStatus {
+        try await current("revert").revert(machine, to: snapshot)
+    }
+    func deleteSnapshot(_ snapshot: String, of machine: String) async throws {
+        try await current("deleteSnapshot").deleteSnapshot(snapshot, of: machine)
+    }
+    func log(_ source: MachineLogSource, of machine: String, limit: Int) async throws -> String {
+        try await current("log").log(source, of: machine, limit: limit)
+    }
+    func events(after sequence: UInt64?, of machine: VirtualMachineID?, waiting wait: Duration) async throws
+        -> [VirtualMachineEvent]
+    {
+        try await current("events").events(after: sequence, of: machine, waiting: wait)
+    }
+}

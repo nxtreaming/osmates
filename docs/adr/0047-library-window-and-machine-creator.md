@@ -1,0 +1,277 @@
+# ADR-0047: The app is a library of machines over osmatesd, and a new machine is a creation the daemon keeps
+
+- Status: accepted. Amends [ADR-0010](0010-workers-rejoin-a-restarted-daemon.md) for install workers,
+  [ADR-0014](0014-machine-bundles.md) point 2, [ADR-0017](0017-macos-machines.md) points 1 and 2,
+  [ADR-0024](0024-windows-machines.md) points 1, 4 and 5 and its consequence on Downloads,
+  [ADR-0031](0031-jobs.md) points 1 (a resume job, and a creation's step as its progress) and 9,
+  [ADR-0035](0035-frames-events-and-input.md) point 7 and [ADR-0038](0038-xcode-test-plan.md) points 2, 4 (testing
+  with the UI plan builds the app), 5 and 7 (CI builds both plans). Records a grey area under
+  [ADR-0002](0002-public-apis-only.md).
+- Date: 2026-10-12
+- Evidence: `MachineTemplateTests`, `MachineRequestValidationTests`, `StorageEstimateTests`, `MachineCreationTests`,
+  `DisplayPresetTests`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueCreationTests`,
+  `VirtualMachineRunnerTests`, `LibraryModelTests`, `MachineCreatorModelTests`, `CreationProgressTests`,
+  `FileMachineStoreTests` (a handed file copied on the library's volume and from an attached APFS disk image),
+  `ImageDownloadTests`, `MessageEnvelopeTests`, `MachineDisplayTests`, `VirtualMachineToolboxCreationTests`,
+  `PrivacyLogTests`; `IntegrationTests.Library` (`handsInstallationFilesWithoutAPrivacyRequest`,
+  `resumesADownloadAfterTheDaemonRestarts`, `cancellingACreationKeepsTheDownloadedPart`,
+  `keepsTheThumbnailOfAStoppedMachine`, `tellsClientsOfCreationsAndMachines`) and `OSMatesUITests` (`LibraryUITests`,
+  `CreatorUITests`, and `InstallUITests` with Microsoft's ISO and an IPSW in Downloads), which run in
+  `make integration` and `make uitest`
+
+## Context
+
+The app showed the daemon's registration and the names of machines in a form that polled every 2 seconds. Everything
+else needed the CLI. M3 asks that a person who does not use the CLI creates, runs, uses and snapshots machines. UI-01
+and UI-02 come first, and UI-03 to UI-16 build on what they set.
+
+What the app ran into:
+
+- `vm create` for macOS and Windows is a job that waits in the supervisor until the installation ends. Its progress
+  was the status detail as text, polled once a second. Downloads reported nothing. Cancelling the job stopped neither
+  a download, whose continuation had no cancellation handler, nor an installation, whose wait ignored cancellation,
+  before its 2-hour timeout.
+- Jobs live in the daemon's memory ([ADR-0031](0031-jobs.md)). A daemon that restarted left the staged bundle
+  behind, and adopted an install worker that rejoined it as an ordinary machine, whose bundle was never committed.
+  A Linux creation wrote nothing until its image was there, and a macOS creation's password reached the Keychain only
+  after the 17 GB download.
+- The daemon read the ISO and the IPSW by path, and the macOS install worker read the IPSW itself. macOS asks
+  before either reads Downloads, the Desktop or Documents ([ADR-0024](0024-windows-machines.md)), where a person's
+  downloads are, and the worker's question can stay behind other windows.
+- The CLI and MCP each carried a new machine's defaults, and the CLI the macOS and Windows lines of `vm images`.
+- No event said that a machine was created or deleted, and a stopped machine had no picture. On
+  Virtualization.framework, both the screenshot and the display's frame count start a 30 frames a second stream of
+  the window that runs for a minute after the last request.
+- A worker hid its window when it was closed and had no way to show it again.
+
+Apple documents what this uses:
+
+- SwiftUI: `Window`, whose closing quits an app that has it as its primary scene; `NavigationSplitView`,
+  `searchable(placement: .sidebar)`, `focusedSceneValue`, `contextMenu(forSelectionType:menu:primaryAction:)`,
+  `fileImporter` and `Settings`.
+- AppKit: cooperative activation (`yieldActivation(to:)`, then `activate(from:options:)`),
+  `applicationShouldHandleReopen(_:hasVisibleWindows:)`, and `NSAlert` with `hasDestructiveAction`.
+- Privacy: a person who picks a file in an app's Open panel implicitly grants that app access to it. XPC's
+  `xpc_fd_create` does the equivalent of dup(2), and `xpc_fd_dup` gives the receiver an equivalent descriptor. No
+  document says how privacy checks treat a descriptor handed to another process. On macOS 27.0 (26A428),
+  `fclonefileat` of a handed descriptor of a file in Downloads has the system check the folder against the app that
+  `osmatesd` belongs to, which asks the person, and the clone waits for the answer; `fcopyfile` from the same
+  descriptor is not checked.
+- Foundation: `volumeAvailableCapacityForImportantUsageKey`, for data a person asked to store.
+- copyfile(3): `fcopyfile`, which does not reset the seek position.
+- Virtualization: the configuration's allowed CPU and memory ranges; `VZMacOSRestoreImage` loads only a local file
+  URL, and needs the virtualization entitlement.
+- ImageIO: `CGImageSourceCreateThumbnailAtIndex`.
+- XCTest and XCUIAutomation for UI tests. An application proxy acts on any running instance of its bundle identifier.
+
+The Human Interface Guidelines ask for:
+
+- a Cancel button beside a destructive action, no primary role for a destructive button, and no default button when
+  people should read an alert;
+- a sheet for a scoped task;
+- a determinate progress indicator that can be cancelled, with a confirmation when cancelling loses work;
+- the standard shortcuts: ⌘N, ⌘, (Settings), ⌘. to cancel an operation.
+
+## Decision
+
+1. **Processes.** The app is a client of `osmatesd` and owns no machine ([ADR-0005](0005-process-model.md)).
+   Quitting it stops nothing. A machine's window stays its worker's.
+2. **Presentation.** `OSMatesPresentation`, an adapter module that imports Foundation, Observation, Application and
+   Domain, holds the app's `@MainActor @Observable` models. They call `VirtualMachineService` and `JobService` only,
+   return typed values rather than text, and are tested with the supervisor and the job queue wired with fakes. An
+   error stays the error osmatesd or the connection gave; the app shows it in the service's own words, as the CLI and
+   MCP do, except where those name a command of the CLI: a creation that holds the name, a cut copy, an unknown
+   image, a missing password and a guest's screen, which the app words itself. A search matches a state or a
+   creation's step as the app words it. The library's model builds the creator's with its own ports.
+   Views, their text, the AppKit glue and the LaunchAgent registration stay in the app target, since one adapter
+   does not import another.
+3. **Scenes.**
+   - A unique `Window` for the library. It is the primary scene, so closing it quits the app.
+   - `Settings` with panes, General first, which has the background service: what the old window showed. Later items
+     add their panes beside it.
+   - Later items join these. Snapshots are a section of a machine (UI-04). A machine's settings are the library's
+     inspector, toggled by `InspectorCommands` (UI-05). Agents are a sidebar section (UI-06). Onboarding is a sheet
+     on the library (UI-07). A menu bar extra reads the same model, once UI-08 revisits the primary scene.
+4. **Navigation.** A two-column `NavigationSplitView`.
+   - The sidebar lists machines by name, with creations among them. Its search field matches the name, the system,
+     and the state or step the row shows; Find (⌘F) goes to it. The detail shows the selection.
+   - Commands act on the selection through `focusedSceneValue`: New Machine… (⌘N), Start (⌘R), Shut Down (⇧⌘R),
+     Show Window, Delete… (⌘⌫). Return and a double-click show a running machine and start a stopped one. Show Window
+     needs a display.
+   - When the background service is not registered, the library offers to register it.
+5. **Data flow.** One library model per app.
+   - It loads the daemon's `library()` listing, in which the daemon folds an install worker into its creation, so
+     the app, `vm list` and `vm_list` agree. A machine from a spec file is listed with its record, as
+     `virtualMachines()` lists it until FX-02; the library shows one while it runs.
+   - It then follows the daemon's events with the wait [ADR-0035](0035-frames-events-and-input.md) allows, and
+     loads the listing again for each batch. `created`, `deleted`, `creationStarted` and `creationInterrupted` join
+     the events.
+   - It polls the listing once a second while a creation runs, and thumbnails every 5 seconds while the library is
+     active.
+   - It asks for the selected machine's `info(of:)` when the selection or its state changes and when an event names
+     it, such as its agent connecting after boot, and while it runs every 5 seconds with the thumbnails, since no
+     event says that the guest got an address.
+   - When the XPC session ends or the daemon's start time changes, it loads everything again.
+6. **Library.**
+   - A row has a thumbnail, the name, the system and the state. A temporary clone has a badge. A machine from a
+     spec file shows while it runs. The paused state of WE-04 joins the rows when it lands.
+   - The detail has the system, resources, display, account, addresses, origin and creation date. Until the guest's
+     agent answers, it says the agent is not connected rather than why a connection failed.
+   - Start, Shut Down (the guest is asked, then the machine is forced off after 30 seconds) and Show Window.
+   - Delete… is for a stopped or failed machine and an interrupted creation. Its alert names what goes. Delete is
+     destructive and not the default, so Return deletes nothing; Cancel answers Esc and Command-Period. The delete
+     is permanent, as in the CLI. The alert is an `NSAlert` with Delete's key equivalent cleared, since SwiftUI does
+     not document which button of its alert answers Return. It is a sheet on the library window, also while another
+     app is active, as after a context menu in the inactive window.
+   - Show in Finder and a package type for bundles wait for ST-02, which moves libraries and machines.
+7. **Thumbnails.**
+   - The screenshot a worker serves takes an optional maximum size, which `MachineThumbnail` turns into a picture's
+     size. With one, the Virtualization engine scales the display stream's newest frame with Core Graphics when the
+     stream already runs, and otherwise takes one capture at that size, without starting the stream. The engine
+     scales its framebuffer.
+   - The daemon serves a thumbnail it took less than 2 seconds ago, and writes the newest into the bundle as
+     `thumbnail.png` at most every 30 seconds and just before it stops a machine, waiting at most 2 seconds for a
+     worker's answer. A stopped machine shows that file.
+   - Diagnostics leave it out.
+8. **A machine's window.** Show Window yields activation to the worker and asks it to activate. A worker that
+   becomes active, or is reopened from the Dock, shows its hidden window. A Start from the library shows the window
+   once the machine runs, if OSMates is still the active app.
+9. **Catalog and rules.**
+   - `MachineTemplate` lists what a machine can be made from: the cloud images, macOS from Apple or an IPSW, and
+     Windows 11 from an ISO, each with its engine, defaults, minimums and estimated sizes: the cloud images' downloads
+     and unpacked sizes are measured, the installed sizes are round figures until an install measures them. The CLI,
+     MCP and the app take defaults from it.
+   - `MachineRequest.problems(template:host:)` checks a request against its template and the limits of its engine:
+     Virtualization.framework's allowed ranges, read in `osmatesd`, or the Mac's processors and memory for the
+     engine, and a disk of at most 2 TiB. It returns every problem with its field, as an error or a warning. A
+     password a US keyboard layout cannot type is an error; memory that leaves the Mac less than 4 GiB is a warning.
+   - The library refuses a request with the first error; the creator shows them all.
+10. **Creator.** New Machine… opens a sheet on the library window in two steps.
+    - First, choose a system.
+    - Then a form: the name, the installation file, CPUs, memory, disk, display, the account, and where the
+      machine is saved with the space it needs, or why it could not be measured, with Try Again. The account is a
+      password typed twice for Windows and, optionally, macOS, or SSH keys for Linux.
+    - Create starts the job and closes the sheet, and the new machine's row shows its progress.
+11. **Installation files.**
+    - The client opens the ISO or IPSW it names and hands `osmatesd` the descriptor with the request, as an XPC
+      attachment. The request carries only the file's name, so the daemon has no path to open, and the listener
+      refuses any other attachment.
+    - The daemon copies the file into the staging bundle with `fcopyfile`, from offset 0, and checks the size. It
+      never clones it: a clone of a file in Downloads asks the person for `osmatesd`'s app, and waits.
+    - An IPSW's version and requirements are checked once the creation has copied it, before anything installs:
+      `VZMacOSRestoreImage` loads a path, and `osmatesd` has none to the person's file before then. The form shows the
+      file's size and uses macOS's minimums; the library shows the version once it is known.
+    - A macOS machine installs from its copy, `restore.ipsw`, which goes when the machine joins the library, as
+      Windows' `install.iso` does.
+    - The app, the CLI and MCP hand files the same way. `osmatesd` closes its descriptor once the file is staged, and
+      the CLI its own once the job starts, so that the file's volume can be ejected.
+12. **A grey area.** Handing a descriptor delegates a file the person chose, with public API, but Apple does not
+    document how privacy checks treat it. Under [ADR-0002](0002-public-apis-only.md):
+    - the canary `IntegrationTests.Library.handsInstallationFilesWithoutAPrivacyRequest` resets the app's and the
+      workers' Downloads decisions (`osmatesd` is a tool, which holds none), hands files from Downloads and from
+      another volume, and fails when a copy waits, or when the privacy log has a request for a folder or a volume,
+      or the Full Disk Access check that comes before one, from `osmatesd` or a worker, joined from tccd's lines by
+      their message;
+    - the reset also forgets the workers' answer for a share in Downloads ([ADR-0043](0043-shared-folders.md)), so
+      the canary and `InstallUITests` refuse to start while a machine with shares runs, whose worker would ask
+      again;
+    - the fallback is the path again: `osmatesd` reads the file, and macOS asks it once.
+13. **Space.**
+    - Before it downloads or copies, the daemon compares what the creation writes with the library volume's space
+      for important use, and refuses with the shortfall. What it writes is the download unless cached, the copy of a
+      handed file, the unpacked image and the installed system.
+    - The creator gets the same numbers, from the template, the disk's size and the file, and Create waits for them.
+    - A download counts only what an earlier attempt did not keep. A resume counts what its record still needs: no
+      download for a file it was handed, and the restore image it began for a download from Apple.
+    - A disk larger than what remains gets a warning, not a refusal: disks are sparse.
+14. **Progress and cancel.**
+    - A creation runs only as a job. Job progress gains a step: downloading or copying (bytes), verifying, unpacking,
+      installing macOS (a fraction from the installer), installing Windows (no fraction, with the machine's live
+      thumbnail), finishing. The creation's record is the one source.
+    - Cancelling stops a download, which keeps what it fetched for next time, or stops the install worker and
+      discards the staged machine. The app asks first when an installation would be lost.
+    - Creations of one image share its download, which stops when no creation waits for it. A partial download of a
+      digest or a build no longer published goes when the image is fetched again.
+15. **Creations are recorded.**
+    - Before anything else, a creation writes `creation.json` into its staging bundle, its request without the
+      password, and puts the password in the Keychain. Linux creations too.
+    - The library lists creations, in progress with their step, or interrupted with why. Their names stay reserved.
+    - A setting change, from `vm set` or the install worker's Clipboard menu, is refused for a creation: the machine
+      joins the library from its staged configuration, which the change would miss
+      ([ADR-0043](0043-shared-folders.md), [ADR-0045](0045-clipboard.md)).
+    - A creation that fails stays, interrupted with its reason, so that Resume goes on from what it made.
+    - Deleting a creation by name, from any client, cancels it and removes it and its password. One that joined the
+      library before the delete reached it goes as a machine.
+    - When `osmatesd` starts, an install worker that rejoins goes on installing, and its machine is committed when
+      the guest stops. A download, verification or unpacking resumes by itself, as a job. An installation whose
+      worker is gone, after a Mac restart, and a copy of a handed file that was cut, are interrupted.
+    - Resume runs a creation again from its record: a download continues with an HTTP range request, and a partial
+      file the server says is whole is used as it is; an installation starts over on fresh disks from the staged
+      files, and a cut copy needs the file handed again. A resume claims its creation first, so that a second one is
+      refused. The record goes only once the machine is in the library.
+    - A refusal before the creation runs, for its name or its space, leaves no record; the app follows the job until
+      the creation runs, and shows such a refusal.
+    - `vm list`, `vm create --resume`, `vm delete`, `vm_create` with `resume` and `vm_delete` do the same.
+16. **UI tests.**
+    - `OSMatesUITests`, written with XCTest as Apple advises for UI tests, runs in a second plan,
+      `UITests.xctestplan`. QA-06 extends it.
+    - `make uitest` runs it against the signed build and the daemon it registers.
+    - Tests reach a machine's worker by its process identifier, never through an application proxy, since every
+      worker shares one bundle identifier with machines the tests must not touch.
+    - The plan turns test timeouts on, 20 minutes a test and 2 hours an install, and a command a test runs ends after
+      10 minutes.
+    - The unit plan stays the scheme's default. CI compiles the UI tests with `make build-tests` and does not run
+      them.
+
+Not chosen:
+
+- Models in the app target: `make test` would not run their tests.
+- The machine's display inside the app: the window belongs to the process that owns the machine.
+- Polling statuses on a timer: events say what changed.
+- Reading the person's file by path in the daemon and the worker: macOS asks each of them, and a worker's question
+  can stay unseen.
+- Copying the file in the app first: quitting the app would stop a copy of 17 GB.
+- Loading the IPSW in the app: it would give the app the virtualization entitlement and make it a second reader of
+  the file.
+- Cloning a handed file on the library's volume, and loading an IPSW from a clone to show its version in the form:
+  macOS 27 checks a clone's source folder against `osmatesd`'s app and asks, and the clone waits on a person who may
+  not be at the Mac. A copy costs the file's size until the machine joins the library, and some seconds for an
+  IPSW.
+- A direct create request beside the job: two paths with their own progress.
+- A thumbnail request of its own in the worker, or the display's frame count as the cache key: a second capture
+  path, and a stream kept running for every machine.
+- Discarding a creation that fails: a network error 15 GB into a download, or Setup failing, would start it all over.
+- Moving a deleted machine to the Trash: its space stays used until the Trash is emptied, and its Keychain password
+  and the library would disagree.
+- A separate window for the creator: a sheet keeps a scoped task with the library it adds to.
+- Choosing another volume in the creator, and Show in Finder: that is ST-02, with bookmarks, offline volumes, a
+  document type and a rule for copied bundles.
+
+## Consequences
+
+- A person creates, starts, shuts down and deletes machines of the three systems without the CLI, and a machine or a
+  creation that the CLI or an agent starts shows in the app within a second.
+- Quitting the app stops nothing. A restart of `osmatesd` lets an installation go on and resumes downloads by itself.
+  A copy cut by that restart, and an installation cut by a Mac restart, wait for Resume or Delete.
+- A failed `vm create` leaves its creation in `vm list`, which `vm create --resume` or `vm delete` ends; a new
+  `vm create` of that name says so.
+- Neither `osmatesd` nor a worker opens a person's installation file by path, so neither is asked about Downloads,
+  the Desktop or Documents. The CLI, or the app that hosts an MCP client, opens the file itself and may be asked
+  once.
+- A handed file takes its size again on the library's volume until the machine joins the library, and an IPSW's
+  version shows only once it is copied: one this Mac cannot run stops the creation after the copy.
+- If a macOS update changes how privacy checks treat a handed descriptor, the canary fails, clients send paths
+  again, and `osmatesd` is asked once.
+- A thumbnail costs one capture or one scale every 5 seconds for each running machine while the library is active,
+  and a PNG in each bundle.
+- A stopped machine shows the newest thumbnail, which can be 30 seconds old, or show Windows shutting down when the
+  guest stopped itself.
+- A creation's record and staged files, the answer disc and the Keychain password included, stay until the machine
+  joins the library or the creation is deleted.
+- `vm images` lists the templates with their defaults; the macOS line has a version only when Apple answers.
+- `make uitest` needs Automation Mode on the Mac, and Accessibility for its test runner, which closes a worker's
+  window as a person would.
+- An engine machine is bounded by the Mac's processors and memory; the engine's own limits still show when the
+  worker starts it.
+- The templates' estimated sizes drift with OS releases, the installed sizes are not measured yet, and some servers
+  give no size: estimates can be off by gigabytes, and a full disk during a creation still ends as a storage error.

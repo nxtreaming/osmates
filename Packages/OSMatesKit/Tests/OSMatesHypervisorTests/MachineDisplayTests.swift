@@ -236,3 +236,25 @@ import Testing
         #expect(stable.isSatisfied && stable.frame == first + 2)
     }
 }
+
+// Thumbnails for the library (ADR-0047).
+extension MachineDisplayTests {
+    @Test func scalesTheShownFrameToAThumbnail() throws {
+        present(width: 2880, height: 1800)
+
+        let thumbnail = try #require(display.png(maxPixelSize: 960))
+        let full = try #require(display.png())
+
+        #expect(thumbnail.width == 960 && thumbnail.height == 600)
+        #expect(full.width == 2880 && full.height == 1800)
+    }
+
+    @Test func keepsTheAspectRatio() throws {
+        present(width: 1024, height: 2048)
+        let tall = try #require(display.png(maxPixelSize: 960))
+        #expect(tall.width == 480 && tall.height == 960)
+        present(width: 640, height: 480)
+        let small = try #require(display.png(maxPixelSize: 960))
+        #expect(small.width == 640 && small.height == 480, "a small screen is not scaled up")
+    }
+}

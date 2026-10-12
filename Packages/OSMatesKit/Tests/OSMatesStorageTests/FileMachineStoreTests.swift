@@ -1,10 +1,22 @@
 import Foundation
+import OSMatesApplication
 import OSMatesDomain
 import OSMatesStorage
 import Security
 import Testing
 
-@Suite final class FileMachineStoreTests {
+extension FileMachineStore {
+    // A Linux machine in the library, as a finished creation leaves it.
+    func create(_ configuration: MachineConfiguration, rootDiskFrom baseImage: URL, seed: CloudInitSeed)
+        async throws -> MachineBundle
+    {
+        try await stage(configuration, rootDiskFrom: baseImage, seed: seed)
+        try await commitStaged(configuration.id)
+        return bundle(for: configuration.id)
+    }
+}
+
+@Suite(.timeLimit(.minutes(1))) final class FileMachineStoreTests {
     let root: URL
     let library: URL
     let baseImage: URL
@@ -182,9 +194,17 @@ extension FileMachineStoreTests {
         let virtioLicense = Data("virtio-win's recognisable license".utf8)
         try virtioLicense.write(to: drivers.appending(path: FileMachineStore.windowsDriversLicense))
         let store = FileMachineStore(library: library, windowsGuestAgent: agent, windowsDrivers: drivers)
+        try await store.beginCreation(
+            MachineCreation(
+                id: machine.id,
+                request: MachineRequest(
+                    name: "win", image: "windows", cpuCount: 2, memorySize: 4 << 30, diskSize: 8 << 30)))
+        try await store.receive(
+            HandedFile(handle: FileHandle(forReadingFrom: baseImage), name: "Win11_Arm64.iso"),
+            at: store.stagingBundle(for: machine.id).installationMedia
+        ) { _, _ in }
 
-        let staging = try await store.stageWindows(
-            machine, firmware: firmware, installationMedia: baseImage, answerFile: answers)
+        let staging = try await store.stageWindows(machine, firmware: firmware, answerFile: answers)
 
         #expect(try await store.machines().isEmpty, "not in the library yet")
         #expect(try Data(contentsOf: staging.firmwareCode) == Data("CODE".utf8))
@@ -215,7 +235,7 @@ extension FileMachineStoreTests {
         try await store.commitStaged(machine.id)
         let bundle = store.bundle(for: machine.id)
         #expect(try await store.machines() == [machine])
-        #expect(!exists(bundle.installationMedia) && !exists(bundle.answerFile))
+        #expect(!exists(bundle.installationMedia) && !exists(bundle.answerFile) && !exists(bundle.creationRecord))
         #expect(exists(bundle.firmwareCode) && exists(bundle.variableStore) && exists(bundle.rootDisk))
         #expect(!exists(staging.url))
     }
@@ -243,7 +263,7 @@ extension FileMachineStoreTests {
 
         await #expect(throws: StorageError.self) {
             try await store.stageWindows(
-                machine, firmware: firmware, installationMedia: root.appending(path: "missing.iso"),
+                machine, firmware: firmware,
                 answerFile: WindowsAnswerFile(computerName: "WIN", user: "dat", password: "secret", scale: 2))
         }
         #expect((try? FileManager.default.contentsOfDirectory(atPath: library.path))?.isEmpty ?? true)

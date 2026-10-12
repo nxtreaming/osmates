@@ -39,17 +39,70 @@ public final class FakeMachineControl: MachineControl {
         state.withLock { $0.screenshots }
     }
 
-    public func screenshot() async throws -> Screenshot {
+    private let pictures = Mutex<(sizes: [Int?], displayStates: Int, failure: (any Error)?)>(([], 0, nil))
+
+    // The maximum sizes screenshots were asked at, nil for a full-size one.
+    public var screenshotSizes: [Int?] {
+        pictures.withLock { $0.sizes }
+    }
+
+    public var displayStateReads: Int {
+        pictures.withLock { $0.displayStates }
+    }
+
+    public func failScreenshots(with error: (any Error)?) {
+        pictures.withLock { $0.failure = error }
+    }
+
+    private let held = Mutex<(holds: Bool, waiting: [CheckedContinuation<Void, Never>])>((false, []))
+
+    // Screenshots wait until `releaseScreenshots()`, cancelled or not, as a worker that does not answer leaves them.
+    public func holdScreenshots() {
+        held.withLock { $0.holds = true }
+    }
+
+    public func releaseScreenshots() {
+        let waiting = held.withLock { held in
+            held.holds = false
+            defer { held.waiting = [] }
+            return held.waiting
+        }
+        for continuation in waiting {
+            continuation.resume()
+        }
+    }
+
+    // A sized screenshot keeps the display's proportions within the size.
+    public func screenshot(maxPixelSize: Int?) async throws -> Screenshot {
+        await withCheckedContinuation { continuation in
+            let waits = held.withLock { held in
+                if held.holds { held.waiting.append(continuation) }
+                return held.holds
+            }
+            if !waits { continuation.resume() }
+        }
+        try pictures.withLock { pictures in
+            if let failure = pictures.failure { throw failure }
+            pictures.sizes.append(maxPixelSize)
+        }
         let frame = state.withLock { state in
             state.screenshots += 1
             return state.frame
         }
         let display = display.withLock { $0 }
-        return image ?? Screenshot(png: Data(), width: display.width, height: display.height, frame: frame)
+        if let image { return image }
+        let size: (width: Int, height: Int) =
+            maxPixelSize.map { MachineThumbnail.fitted(width: display.width, height: display.height, maxPixelSize: $0) }
+            ?? (display.width, display.height)
+        return Screenshot(png: Self.png, width: size.width, height: size.height, frame: frame)
     }
+
+    // The bytes of a PNG's signature, which is all a fake picture needs to be told from none.
+    public static let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
 
     // What the display shows: the size of the last resize the display showed.
     public func displayState() async throws -> DisplayState {
+        pictures.withLock { $0.displayStates += 1 }
         let display = display.withLock { $0 }
         return DisplayState(frame: state.withLock { $0.frame }, width: display.width, height: display.height)
     }

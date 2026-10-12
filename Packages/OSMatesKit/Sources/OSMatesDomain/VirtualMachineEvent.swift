@@ -23,6 +23,12 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         case displayChanged(width: Int, height: Int)
         // The worker could not open a share's folder, and the guest does not see the share (ADR-0043).
         case shareUnavailable(name: String, reason: String)
+        // A machine joined the library, made or cloned; or left it (ADR-0047).
+        case created
+        case deleted
+        // A creation started or was resumed, which `creations()` then lists with its progress.
+        case creationStarted
+        case creationInterrupted(CreationInterruption)
     }
 
     public var sequence: UInt64
@@ -59,6 +65,10 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible {
         case .dialogClosed(let dialog): "the system prompt closed: \(dialog.rawValue)"
         case .displayChanged(let width, let height): "the display shows \(width) x \(height)"
         case .shareUnavailable(let name, let reason): "the guest does not see share \(name): \(reason)"
+        case .created: "created"
+        case .deleted: "deleted"
+        case .creationStarted: "creating"
+        case .creationInterrupted(let interruption): "creation interrupted: \(interruption)"
         }
     }
 }

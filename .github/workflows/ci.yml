@@ -73,5 +73,6 @@ jobs:
         run: make build XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO
 
       # Xcode and its MCP test tools reach the unit tests only through the OSMates scheme's test plan (ADR-0038).
+      # The UI tests' plan is compiled too, and runs only with `make uitest` (ADR-0047).
       - name: Build tests for Xcode
         run: make build-tests XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO

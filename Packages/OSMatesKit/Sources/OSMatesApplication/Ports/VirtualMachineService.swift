@@ -26,10 +26,21 @@ public protocol VirtualMachineService: Sendable {
     func signIn(_ machine: String, assumingLocked: Bool) async throws -> Verification
     func setPassword(_ password: String, of machine: String) async throws
 
-    func images() async throws -> [GuestImage]
-    func createMachine(_ request: MachineRequest) async throws -> MachineConfiguration
+    // What machines can be made from; a creation runs as a job (ADR-0047).
+    func templates() async throws -> [MachineTemplate]
+    // The newest macOS this Mac runs, from Apple.
+    func latestRestoreImage() async throws -> RestoreImage
+    func library() async throws -> LibraryListing
+    // Nil for a machine without a display, or with no picture yet.
+    func thumbnail(of machine: VirtualMachineID) async throws -> MachineThumbnail?
+    // What osmatesd sees of a file handed over for the template, before a creation copies it.
+    func inspectInstallationFile(_ file: HandedFile, for template: String) async throws -> InstallationFileInfo
+    // The space a machine of the template with a disk of `diskSize` needs, the file handed for it included.
+    func storageEstimate(template: String, diskSize: UInt64, file: InstallationFileInfo?) async throws
+        -> StorageEstimate
     func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration
     func startMachine(named name: String) async throws -> VirtualMachineStatus
+    // Deletes a machine, or a creation, which stops first.
     func deleteMachine(named name: String) async throws
 
     // Memory can be included only while the machine runs.
@@ -47,7 +58,8 @@ public protocol VirtualMachineService: Sendable {
 }
 
 public protocol JobService: Sendable {
-    func startJob(_ request: JobRequest) async throws -> JobStatus
+    // `media` is the installation file of a creation, or of a creation resumed after its copy was cut.
+    func startJob(_ request: JobRequest, media: HandedFile?) async throws -> JobStatus
     // Returns once the job ends or `wait` passes.
     func job(_ id: JobID, waiting wait: Duration) async throws -> JobStatus
     // Unlike a guest process's, a job's output stays readable from any offset while the job is kept.
@@ -57,16 +69,26 @@ public protocol JobService: Sendable {
     func jobs() async throws -> [JobStatus]
 }
 
+extension JobService {
+    public func startJob(_ request: JobRequest) async throws -> JobStatus {
+        try await startJob(request, media: nil)
+    }
+}
+
 public struct ServiceStatus: Codable, Hashable, Sendable {
     public var processIdentifier: Int32
     public var startedAt: Date
     public var version: String
     public var sharedNetworks: [String]
+    public var host: HostCapacity
 
-    public init(processIdentifier: Int32, startedAt: Date, version: String, sharedNetworks: [String]) {
+    public init(
+        processIdentifier: Int32, startedAt: Date, version: String, sharedNetworks: [String], host: HostCapacity
+    ) {
         self.processIdentifier = processIdentifier
         self.startedAt = startedAt
         self.version = version
         self.sharedNetworks = sharedNetworks
+        self.host = host
     }
 }

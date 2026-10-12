@@ -23,6 +23,7 @@ make build          # builds and signs .build/xcode/Build/Products/Debug/OSMates
 make test           # unit tests of the shared modules and the guest agent
 make build-tests    # builds the unit tests as Xcode does, through the OSMates scheme's test plan
 make integration    # end-to-end tests with real VMs (builds the app, an agent variant and the Linux test guest)
+make uitest         # the app's UI tests, with Automation Mode on; OSMATES_WINDOWS_ISO and OSMATES_MACOS_IPSW add installs
 make contract       # real MCP clients against a machine; they call models (CLIENTS=claude,codex,gemini,cursor)
 make agent          # builds only the guest agents, into .build/agent
 make libtpms        # builds libtpms and OpenSSL's libcrypto for the TPM; build, build-tests and test do it first
@@ -32,11 +33,28 @@ make check          # lint and unit tests
 ```
 
 `make integration` registers the `osmatesd` LaunchAgent for the duration of the run and unregisters it
-afterwards. The first run downloads Alpine Linux into `.cache/` to build the test guest.
+afterwards. The first run downloads Alpine Linux into `.cache/` to build the test guest. `make uitest` does the
+same for the UI tests, which use your library with machines of their own.
 
 In Xcode, Product > Test on the `OSMates` scheme runs the Swift unit tests through `UnitTests.xctestplan`, and so do
 the test tools of Xcode's MCP server. Run `make libtpms` once first, and again after `scripts/build-libtpms.sh`
 changes.
+
+## Using the app
+
+The app is a library of your machines: each with its system, state and the newest picture of its screen, which a
+stopped machine keeps. Search the sidebar by name, system or state. Start (⌘R), Shut Down (⇧⌘R), Show Window and
+Delete… (⌘⌫) act on the selected machine, from the Machine menu, the toolbar or its context menu; Return or a
+double-click starts a stopped machine and brings a running one's window forward. A machine's window belongs to its
+own process, and comes back from the Dock when it was closed. New Machine… (⌘N) chooses a system: Debian, Ubuntu or
+Fedora, macOS from Apple or from an IPSW file, or Windows 11 for Arm from Microsoft's ISO image. Its form takes the
+name, CPUs, memory, disk, display and account, says what is wrong as you type, and shows the space the machine needs
+on the library's volume. The installation file can stay in Downloads: the app hands it to the background service,
+which copies it without asking for access to the folder. The new machine's row shows its progress; quitting the app
+stops nothing, and a download goes on by itself after the background service restarts. Settings shows the background
+service ([ADR-0047](docs/adr/0047-library-window-and-machine-creator.md)).
+
+## Using a build by hand
 
 To use a build by hand:
 
@@ -45,11 +63,11 @@ APP=.build/xcode/Build/Products/Debug/OSMates.app
 "$APP/Contents/MacOS/OSMates" --register-daemon    # or open the app and choose Register
 OSMATES="$APP/Contents/Helpers/osmates"
 "$OSMATES" status
-"$OSMATES" vm images                                     # images machines can be made from
+"$OSMATES" vm images                                     # what machines can be made from, with defaults
 "$OSMATES" vm create dev --memory 4G --disk 32G --ssh-key ~/.ssh/id_ed25519.pub
 "$OSMATES" vm start dev --wait agent                     # or a spec file: vm start <spec.json>
 "$OSMATES" vm info dev                                   # state, system, agent, addresses, screen, snapshots
-"$OSMATES" vm list
+"$OSMATES" vm list                                       # machines, and creations with their progress
 "$OSMATES" vm events dev --follow                        # the agent, the login screen, prompts, state changes
 "$OSMATES" vm logs dev --source console                  # or worker, or events
 "$OSMATES" vm screenshot <machine> --output screen.png
@@ -72,7 +90,8 @@ tar c src | "$OSMATES" vm exec -i dev -- tar x -C /srv   # input and output stre
 "$OSMATES" snapshot list dev
 "$OSMATES" snapshot revert dev clean
 "$OSMATES" vm stop dev
-"$OSMATES" vm delete dev
+"$OSMATES" vm delete dev                                 # also stops and deletes a creation
+"$OSMATES" vm create dev --resume                        # goes on with an interrupted creation
 echo "$PASSWORD" | "$OSMATES" vm create mac --image macos --password-stdin   # installs the newest macOS
 "$OSMATES" vm start mac
 echo "$PASSWORD" | "$OSMATES" vm create win --image windows --iso Win11_Arm64.iso --password-stdin
@@ -83,6 +102,12 @@ echo "$PASSWORD" | "$OSMATES" vm create win --image windows --iso Win11_Arm64.is
 "$OSMATES" vm clipboard read win                         # the guest's clipboard; --image, --files <folder>
 echo hello | "$OSMATES" vm clipboard write win           # or --text, --image, --files <paths>
 ```
+
+`vm create` records the creation before it downloads or copies anything. Control-C stops it and deletes what it
+made, but keeps what it downloaded for next time; a creation that fails, or that a restart of the Mac cut, waits in
+`vm list` for `vm create <name> --resume`, with `--iso` or `--ipsw` again when its copy of the file was cut, or for
+`vm delete`. The CLI opens the file `--iso` or `--ipsw` names and hands it to `osmatesd`
+([ADR-0047](docs/adr/0047-library-window-and-machine-creator.md)).
 
 `vm create --image macos` downloads Apple's newest restore image for this Mac, or installs the one `--ipsw` names,
 and its first boot creates your account and logs in ([ADR-0017](docs/adr/0017-macos-machines.md)). Install
@@ -151,7 +176,8 @@ a keyboard and a pointer. Coordinates are guest pixels from the top-left corner,
 
 | Path | Contents |
 |---|---|
-| `OSMates/` | the app |
+| `OSMates/` | the app: the library, the creator and Settings |
+| `OSMatesUITests/` | the app's UI tests |
 | `OSMatesWorker/` | the worker app; one instance runs one VM |
 | `OSMatesDaemon/` | `osmatesd`, the per-user LaunchAgent |
 | `OSMatesCLI/` | `osmates`, the command-line tool |

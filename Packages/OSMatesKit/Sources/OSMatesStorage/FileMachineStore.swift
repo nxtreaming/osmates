@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
@@ -42,30 +43,6 @@ public struct FileMachineStore: MachineStore {
                 }
             }
             .sorted { $0.name < $1.name }
-    }
-
-    public func create(_ configuration: MachineConfiguration, rootDiskFrom baseImage: URL, seed: CloudInitSeed)
-        async throws -> MachineBundle
-    {
-        let bundle = bundle(for: configuration.id)
-        guard !FileManager.default.fileExists(atPath: bundle.url.path) else {
-            throw StorageError.bundleExists(bundle.url.path)
-        }
-        // The bundle is assembled under a hidden name and renamed into place, so it appears whole or not at all.
-        let staging = stagingBundle(configuration.id)
-        do {
-            try? FileManager.default.removeItem(at: staging.url)
-            try FileManager.default.createDirectory(at: staging.url, withIntermediateDirectories: true)
-            try DiskImageFile.clone(baseImage, to: staging.rootDisk, size: configuration.diskSize)
-            try SeedImage.write(seed, guestAgent: guestAgent, to: staging.seed)
-            try configuration.encoded().write(to: staging.configuration, options: .atomic)
-            try FileManager.default.moveItem(at: staging.url, to: bundle.url)
-        } catch {
-            try? FileManager.default.removeItem(at: staging.url)
-            if let error = error as? StorageError { throw error }
-            throw StorageError.writeFailed(bundle.url.path, error.localizedDescription)
-        }
-        return bundle
     }
 
     public func writeSeed(_ seed: CloudInitSeed, for id: VirtualMachineID) async throws {
@@ -117,7 +94,7 @@ public struct FileMachineStore: MachineStore {
     ) async throws -> MachineBundle {
         let original = bundle(for: source)
         let bundle = bundle(for: configuration.id)
-        let staging = stagingBundle(configuration.id)
+        let staging = stagingBundle(for: configuration.id)
         do {
             try? FileManager.default.removeItem(at: staging.url)
             try FileManager.default.createDirectory(at: staging.url, withIntermediateDirectories: true)
@@ -148,30 +125,129 @@ public struct FileMachineStore: MachineStore {
         return bundle
     }
 
-    public func stage(_ configuration: MachineConfiguration) async throws -> MachineBundle {
-        guard !FileManager.default.fileExists(atPath: bundle(for: configuration.id).url.path) else {
-            throw StorageError.bundleExists(bundle(for: configuration.id).url.path)
+    // MARK: - Creations (ADR-0047)
+
+    public func stagingBundle(for id: VirtualMachineID) -> MachineBundle {
+        MachineBundle(url: library.appending(path: ".\(id).creating", directoryHint: .isDirectory))
+    }
+
+    public func beginCreation(_ creation: MachineCreation) async throws {
+        let staging = stagingBundle(for: creation.id)
+        guard !exists(bundle(for: creation.id).url) else {
+            throw StorageError.bundleExists(bundle(for: creation.id).url.path)
         }
-        let staging = stagingBundle(configuration.id)
         do {
             try? FileManager.default.removeItem(at: staging.url)
             try FileManager.default.createDirectory(at: staging.url, withIntermediateDirectories: true)
+            try creation.encoded().write(to: staging.creationRecord, options: .atomic)
+        } catch {
+            try? FileManager.default.removeItem(at: staging.url)
+            throw StorageError.writeFailed(staging.url.path, error.localizedDescription)
+        }
+    }
+
+    public func updateCreation(_ creation: MachineCreation) async throws {
+        let staging = stagingBundle(for: creation.id)
+        guard exists(staging.creationRecord) else { throw StorageError.noBundle(creation.id) }
+        do {
+            try creation.encoded().write(to: staging.creationRecord, options: .atomic)
+        } catch {
+            throw StorageError.writeFailed(staging.creationRecord.path, error.localizedDescription)
+        }
+    }
+
+    public func creations() async throws -> [MachineCreation] {
+        let entries = (try? FileManager.default.contentsOfDirectory(at: library, includingPropertiesForKeys: nil)) ?? []
+        return entries.filter { $0.lastPathComponent.hasPrefix(".") && $0.pathExtension == "creating" }
+            .compactMap { url -> MachineCreation? in
+                let record = MachineBundle(url: url).creationRecord
+                guard exists(record) else { return nil }
+                do {
+                    return try MachineCreation.decode(Data(contentsOf: record))
+                } catch {
+                    Self.logger.error(
+                        "Skipping \(record.path, privacy: .public): \(String(describing: error), privacy: .public)")
+                    return nil
+                }
+            }
+            .sorted { $0.startedAt < $1.startedAt }
+    }
+
+    public func stage(_ configuration: MachineConfiguration, rootDiskFrom baseImage: URL, seed: CloudInitSeed)
+        async throws
+    {
+        let staging = try prepareStaging(for: configuration)
+        let written = [staging.rootDisk, staging.seed, staging.configuration]
+        do {
+            for file in written {
+                try? FileManager.default.removeItem(at: file)
+            }
+            try DiskImageFile.clone(baseImage, to: staging.rootDisk, size: configuration.diskSize)
+            try SeedImage.write(seed, guestAgent: guestAgent, to: staging.seed)
+            try configuration.encoded().write(to: staging.configuration, options: .atomic)
+        } catch {
+            abandon(staging, written: written)
+            if let error = error as? StorageError { throw error }
+            throw StorageError.writeFailed(staging.url.path, error.localizedDescription)
+        }
+    }
+
+    public func stage(_ configuration: MachineConfiguration) async throws -> MachineBundle {
+        let staging = try prepareStaging(for: configuration)
+        do {
+            try? FileManager.default.removeItem(at: staging.rootDisk)
             try DiskImageFile.create(staging.rootDisk, size: configuration.diskSize)
             try configuration.encoded().write(to: staging.configuration, options: .atomic)
         } catch {
-            try? FileManager.default.removeItem(at: staging.url)
+            abandon(staging, written: [staging.rootDisk, staging.configuration])
             if let error = error as? StorageError { throw error }
             throw StorageError.writeFailed(staging.url.path, error.localizedDescription)
         }
         return staging
     }
 
-    public func stageWindows(
-        _ configuration: MachineConfiguration, firmware: UEFIFirmware, installationMedia: URL,
-        answerFile: WindowsAnswerFile
-    ) async throws -> MachineBundle {
-        let staging = try await stage(configuration)
+    private func prepareStaging(for configuration: MachineConfiguration) throws -> MachineBundle {
+        guard !exists(bundle(for: configuration.id).url) else {
+            throw StorageError.bundleExists(bundle(for: configuration.id).url.path)
+        }
+        let staging = stagingBundle(for: configuration.id)
         do {
+            try FileManager.default.createDirectory(at: staging.url, withIntermediateDirectories: true)
+        } catch {
+            throw StorageError.writeFailed(staging.url.path, error.localizedDescription)
+        }
+        return staging
+    }
+
+    // A creation keeps its record and what it was handed, for Resume; a staging bundle without a record goes.
+    private func abandon(_ staging: MachineBundle, written: [URL]) {
+        guard exists(staging.creationRecord) else {
+            try? FileManager.default.removeItem(at: staging.url)
+            return
+        }
+        for file in written {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    public func stageWindows(
+        _ configuration: MachineConfiguration, firmware: UEFIFirmware, answerFile: WindowsAnswerFile
+    )
+        async throws -> MachineBundle
+    {
+        let staging = try await stage(configuration)
+        let written = [
+            staging.rootDisk, staging.configuration, staging.firmwareCode, staging.variableStore, staging.tpmState,
+            staging.answerFile,
+        ]
+        guard exists(staging.installationMedia) else {
+            abandon(staging, written: written)
+            throw StorageError.writeFailed(staging.installationMedia.path, "the installation media was not received")
+        }
+        do {
+            for file in written.dropFirst(2) {
+                try? FileManager.default.removeItem(at: file)
+            }
             try DiskImageFile.copy(firmware.code, to: staging.firmwareCode)
             // Secure Boot trusts the machine's own platform key and Microsoft's certificates (ADR-0025).
             var variables = try FirmwareVariableStore(image: Data(contentsOf: firmware.variables))
@@ -179,7 +255,6 @@ public struct FileMachineStore: MachineStore {
                 platformKey: try PlatformKey.certificate(commonName: "OSMates Platform Key \(configuration.id)"))
             try variables.image().write(to: staging.variableStore)
             try FileManager.default.createDirectory(at: staging.tpmState, withIntermediateDirectories: true)
-            try DiskImageFile.copy(installationMedia, to: staging.installationMedia)
             let (agent, drivers) = (windowsGuestAgent, windowsDrivers)
             try DiscImage.write(to: staging.answerFile, volumeName: WindowsAnswerFile.volumeName) { folder in
                 try Data(answerFile.text.utf8).write(to: folder.appending(path: WindowsAnswerFile.fileName))
@@ -197,7 +272,7 @@ public struct FileMachineStore: MachineStore {
                 }
             }
         } catch {
-            try? FileManager.default.removeItem(at: staging.url)
+            abandon(staging, written: written)
             if let error = error as? StorageError { throw error }
             let reason: String
             switch error {
@@ -211,21 +286,39 @@ public struct FileMachineStore: MachineStore {
         return staging
     }
 
-    public func commitStaged(_ id: VirtualMachineID) async throws {
-        let staging = stagingBundle(id)
-        // What only the installation read stays out of the library, the answer file's password with it.
-        for file in [staging.installationMedia, staging.answerFile] {
+    // The record, the configuration and the files the creation was handed stay.
+    public func restageInstall(_ id: VirtualMachineID) async throws {
+        let staging = stagingBundle(for: id)
+        guard exists(staging.creationRecord) else { throw StorageError.noBundle(id) }
+        for file in [
+            staging.rootDisk, staging.auxiliaryStorage, staging.hardwareModel, staging.machineIdentifier,
+            staging.variableStore, staging.firmwareCode, staging.tpmState, staging.answerFile, staging.serialLog,
+            staging.thumbnail,
+        ] {
             try? FileManager.default.removeItem(at: file)
-        }
-        do {
-            try FileManager.default.moveItem(at: staging.url, to: bundle(for: id).url)
-        } catch {
-            throw StorageError.writeFailed(bundle(for: id).url.path, error.localizedDescription)
         }
     }
 
-    public func discardStaged(_ id: VirtualMachineID) async {
-        try? FileManager.default.removeItem(at: stagingBundle(id).url)
+    // The record goes only once the machine is in the library, so that a creation cut before that stays listed.
+    public func commitStaged(_ id: VirtualMachineID) async throws {
+        let bundle = bundle(for: id)
+        do {
+            try FileManager.default.moveItem(at: stagingBundle(for: id).url, to: bundle.url)
+        } catch {
+            throw StorageError.writeFailed(bundle.url.path, error.localizedDescription)
+        }
+        // What only the installation read stays out of the library, the answer file's password with it.
+        for file in [bundle.installationMedia, bundle.answerFile, bundle.restoreImage, bundle.creationRecord] {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    @discardableResult
+    public func discardStaged(_ id: VirtualMachineID) async -> Bool {
+        let staging = stagingBundle(for: id)
+        let hadRecord = exists(staging.creationRecord)
+        try? FileManager.default.removeItem(at: staging.url)
+        return hadRecord
     }
 
     public func console(of spec: VirtualMachineSpec) -> String {
@@ -233,8 +326,61 @@ public struct FileMachineStore: MachineStore {
         return String(decoding: contents, as: UTF8.self)
     }
 
-    private func stagingBundle(_ id: VirtualMachineID) -> MachineBundle {
-        MachineBundle(url: library.appending(path: ".\(id).creating", directoryHint: .isDirectory))
+    // MARK: - Handed files (ADR-0047)
+
+    public func size(of file: HandedFile) async throws -> UInt64 {
+        UInt64(max(try DiskImageFile.status(of: file.handle.fileDescriptor, name: file.name).st_size, 0))
+    }
+
+    // osmatesd has no path to the person's file. A clone of the descriptor makes macOS 27 check the file's folder
+    // against osmatesd's app and ask; reading through it does not.
+    public func receive(
+        _ file: HandedFile, at destination: URL, progress: @escaping @Sendable (UInt64, UInt64) -> Void
+    ) async throws {
+        try? FileManager.default.removeItem(at: destination)
+        try await DiskImageFile.copy(file.handle.fileDescriptor, name: file.name, to: destination, progress: progress)
+    }
+
+    public func libraryVolume() async throws -> LibraryVolume {
+        do {
+            try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+            let values = try library.resourceValues(forKeys: [
+                .volumeAvailableCapacityForImportantUsageKey, .volumeLocalizedNameKey,
+            ])
+            return LibraryVolume(
+                name: values.volumeLocalizedName ?? library.path,
+                available: UInt64(max(values.volumeAvailableCapacityForImportantUsage ?? 0, 0)))
+        } catch {
+            throw StorageError.writeFailed(library.path, error.localizedDescription)
+        }
+    }
+
+    // MARK: - Thumbnails (ADR-0047)
+
+    public func saveThumbnail(_ png: Data, for id: VirtualMachineID) async throws {
+        guard let folder = [bundle(for: id), stagingBundle(for: id)].first(where: { exists($0.url) }) else {
+            throw StorageError.noBundle(id)
+        }
+        do {
+            try png.write(to: folder.thumbnail, options: .atomic)
+        } catch {
+            throw StorageError.writeFailed(folder.thumbnail.path, error.localizedDescription)
+        }
+    }
+
+    public func thumbnail(of id: VirtualMachineID) async -> MachineThumbnail? {
+        for folder in [bundle(for: id), stagingBundle(for: id)] {
+            guard let png = try? Data(contentsOf: folder.thumbnail) else { continue }
+            let date =
+                (try? FileManager.default.attributesOfItem(atPath: folder.thumbnail.path)[.modificationDate] as? Date)
+                ?? .distantPast
+            return MachineThumbnail(png: png, takenAt: date)
+        }
+        return nil
+    }
+
+    private func exists(_ url: URL) -> Bool {
+        FileManager.default.fileExists(atPath: url.path)
     }
 
     // MARK: - Snapshots

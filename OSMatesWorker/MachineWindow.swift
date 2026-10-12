@@ -63,9 +63,13 @@ final class MachineWindow: NSWindowController, NSWindowDelegate, NSToolbarDelega
         nil
     }
 
-    // Without taking the focus from the app the person is using.
-    func show() {
-        window?.orderFront(nil)
+    // Without `activating`, the window comes forward without taking the focus from the app the person is using.
+    func show(activating: Bool) {
+        if activating {
+            window?.makeKeyAndOrderFront(nil)
+        } else {
+            window?.orderFront(nil)
+        }
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {

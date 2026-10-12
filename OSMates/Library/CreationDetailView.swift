@@ -1,0 +1,113 @@
+import OSMatesApplication
+import OSMatesDomain
+import OSMatesPresentation
+import OSMatesXPC
+import SwiftUI
+import UniformTypeIdentifiers
+
+// A machine being made: what it does now, and Stop, Resume and Delete.
+struct CreationDetailView: View {
+    @Environment(LibraryModel.self) private var model
+    let item: LibraryEntry
+    @State private var choosesFile = false
+
+    var body: some View {
+        Form {
+            Section {
+                if item.showsLiveScreen {
+                    ThumbnailView(item: item, thumbnail: model.thumbnails[item.id], maxPixelSize: 960)
+                        .frame(maxWidth: 560)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                }
+                LabeledContent("System", value: item.systemTitle ?? CreationText.system(item.system))
+                if let progress = item.progress {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let fraction = progress.fraction {
+                            ProgressView(value: fraction)
+                        } else {
+                            ProgressView()
+                                .progressViewStyle(.linear)
+                        }
+                        Text(CreationText.progress(progress, system: item.system))
+                            .foregroundStyle(.secondary)
+                        if let started = item.creation?.startedAt {
+                            Text("Started \(started, style: .relative) ago")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("creation.progress")
+                }
+                if case .interrupted(let interruption) = item.state {
+                    Label(CreationText.interruption(interruption), systemImage: "exclamationmark.triangle")
+                        .accessibilityIdentifier("creation.interruption")
+                }
+            }
+            if let request = item.creation?.request {
+                Section("Resources") {
+                    LabeledContent("CPUs", value: request.cpuCount.formatted())
+                    LabeledContent("Memory", value: CreationText.size(request.memorySize))
+                    LabeledContent("Disk", value: CreationText.size(request.diskSize))
+                    LabeledContent("Display", value: CreationText.display(item.display))
+                    if let file = item.creation?.installationFile {
+                        LabeledContent("Installation File", value: file.name)
+                    }
+                }
+            }
+            Section {
+                HStack {
+                    if item.canCancel {
+                        Button("Stop Creating") { Task { await Confirmation.cancel(item, in: model) } }
+                            .accessibilityIdentifier("creation.stop")
+                    }
+                    if item.canResume {
+                        Button(item.needsInstallationFile ? "Choose the File and Resume…" : "Resume") {
+                            if item.needsInstallationFile {
+                                choosesFile = true
+                            } else {
+                                Task { await model.resume(item) }
+                            }
+                        }
+                        .accessibilityIdentifier("creation.resume")
+                    }
+                    Spacer()
+                    if item.canDelete {
+                        Button("Delete…") { Task { await Confirmation.delete(item, in: model) } }
+                            .accessibilityIdentifier("creation.delete")
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle(item.name)
+        .fileImporter(isPresented: $choosesFile, allowedContentTypes: [fileType]) { result in
+            guard case .success(let url) = result else { return }
+            do {
+                let file = try ChosenFiles.open(url)
+                Task { await model.resume(item, media: file) }
+            } catch {
+                model.report(.resume, machine: item.name, error: error)
+            }
+        }
+    }
+
+    private var fileType: UTType {
+        item.system == .windows ? ChosenFiles.iso : ChosenFiles.ipsw
+    }
+}
+
+// A file chosen in an open panel, opened for osmatesd, which reads it through the descriptor (ADR-0047).
+enum ChosenFiles {
+    static let iso = UTType(filenameExtension: "iso") ?? .diskImage
+    static let ipsw = UTType(filenameExtension: "ipsw") ?? .data
+
+    static func open(_ url: URL) throws -> HandedFile {
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessing { url.stopAccessingSecurityScopedResource() }
+        }
+        return try HandedFiles.open(url)
+    }
+}

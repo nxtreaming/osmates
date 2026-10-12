@@ -1,0 +1,31 @@
+{
+  "configurations" : [
+    {
+      "id" : "5C9E0B5F-7A0A-4F7B-9C3E-2C8E6B7D9A41",
+      "name" : "Configuration 1",
+      "options" : {
+
+      }
+    }
+  ],
+  "defaultOptions" : {
+    "codeCoverage" : false,
+    "defaultTestExecutionTimeAllowance" : 1200,
+    "targetForVariableExpansion" : {
+      "containerPath" : "container:OSMates.xcodeproj",
+      "identifier" : "0C0000000000000000000001",
+      "name" : "OSMates"
+    },
+    "testTimeoutsEnabled" : true
+  },
+  "testTargets" : [
+    {
+      "target" : {
+        "containerPath" : "container:OSMates.xcodeproj",
+        "identifier" : "100000000000000000000001",
+        "name" : "OSMatesUITests"
+      }
+    }
+  ],
+  "version" : 1
+}

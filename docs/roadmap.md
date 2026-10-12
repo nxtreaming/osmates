@@ -40,7 +40,7 @@
 | macOS (VZ) | Cài từ IPSW, provisioning lần boot đầu, agent qua `.pkg`, snapshot | Danh mục phiên bản, cài agent tự động, clipboard, kéo thả, resize đĩa, USB |
 | Windows (engine riêng) | Bàn phím và tablet USB, NVMe, DVD, mạng virtio-net, cổng serial cho agent, TPM 2.0, Secure Boot 2011 và 2023, ACPI, SMBIOS, nút nguồn, snapshot đĩa, virtio GPU 2D đổi kích thước theo cửa sổ và `vm resize`, scale 200%, clipboard hai chiều với Mac (text, ảnh, file), share thư mục Mac qua virtio-fs, con trỏ của người dùng trong cửa sổ, kéo file giữa Mac và guest hai chiều | Snapshot RAM và suspend, bàn phím trong cửa sổ, âm thanh, USB passthrough, hiệu năng đĩa, 3D |
 | MCP | 30 tool: lifecycle, clone, chạy dùng-một-lần, exec nền và stream, file và thư mục, snapshot, screenshot có frame, chờ màn hình, OCR, input theo từ vựng của Anthropic, OpenAI và Gemini, gõ và dán text, đọc và ghi clipboard của guest, đăng nhập, sự kiện, log, job; resource, profile; đăng ký 13 client; plugin Claude Code | A11y tree, port forward, lease, duyệt, egress, audit |
-| App GUI | Form trạng thái daemon và danh sách VM | Gần như toàn bộ |
+| App GUI | Cửa sổ thư viện (tìm kiếm, ảnh thu nhỏ, start, shut down, xóa), trình tạo máy Linux, macOS và Windows có tiến độ và hủy, Settings | Cửa sổ VM, snapshot, cài đặt theo máy, mục Agents, onboarding, menu bar, thông báo |
 | Phát hành | Không có | Notarize, Sparkle, license, website, tài liệu, ID đăng ký, pháp lý |
 
 Đã kiểm chứng hôm nay, trước M1:
@@ -291,9 +291,18 @@ Windows guest:
 - [ ] **UI-01** (P0, L) Cửa sổ thư viện:
   - Danh sách, trạng thái, ảnh thu nhỏ từ screenshot gần nhất, tìm kiếm.
   - Tạo, start, stop, xóa có xác nhận.
+  - Xong khi: từ app, không dùng CLI: thấy mọi máy với hệ điều hành, trạng thái và ảnh màn hình gần nhất, tìm theo tên, start, shut down, mở lại cửa sổ và xóa có xác nhận; máy hay việc tạo máy bắt đầu từ CLI hiện trong app trong 1 giây.
+  - Đã làm ([ADR-0047](adr/0047-library-window-and-machine-creator.md)): `Window` thư viện là scene chính với `NavigationSplitView`, sidebar có tìm kiếm theo tên, hệ điều hành và trạng thái; Start ⌘R, Shut Down ⇧⌘R, Show Window, Delete… ⌘⌫ qua menu Machine, toolbar và context menu; Return hay double-click start hoặc mở cửa sổ; alert xóa là `NSAlert` không có nút mặc định; Settings dạng tab với pane General; module `OSMatesPresentation` (`LibraryModel` theo sự kiện của daemon, thêm `created`, `deleted`, `creationStarted`, `creationInterrupted`); `library()` gộp worker cài đặt vào việc tạo máy; thumbnail tối đa 960 px từ frame của stream đang chạy hoặc một lần chụp, daemon ghi `thumbnail.png` vào bundle; worker hiện lại cửa sổ khi được nhường activation hay bấm Dock; icon app `OSMates.icon` (Icon Composer) chờ chủ dự án duyệt.
+  - Kết quả: `make test` pass 1025 test Swift và 125 test của agent; plan UnitTests qua Xcode MCP có 1222 test, 1219 pass, 3 bỏ qua; `IntegrationTests.Library` pass cả 5 test trên macOS 27.0 (26A428), trước khi rebase lên WG-02.
+  - Còn lại, chặn UI-01: `make uitest` chưa chạy được test nào ("The test runner hung before establishing connection"): Automation Mode tắt, testmanagerd không mở control session, màn hình khóa. Chủ dự án khởi động lại testmanagerd (hay log out), bật Automation Mode, mở khóa màn hình, rồi chạy `make uitest` cho `LibraryUITests` và audit accessibility.
+  - Còn lại: chạy lại `IntegrationTests.Library` và `IntegrationTests.HypervisorEngine` trên bản đã rebase lên WG-02; `make build-tests` cho plan UITests; đo chi phí thumbnail (một lần chụp 960 px và một lần scale frame của stream trên máy Virtualization.framework) khi app active trên màn hình mở khóa; bước tay trên windev và macdev; VoiceOver và Full Keyboard Access.
 - [ ] **UI-02** (P0, L) Trình tạo máy:
   - Chọn OS, danh mục image, chọn ISO/IPSW, CPU, RAM, đĩa, màn hình, tài khoản (mật khẩu vào Keychain), vị trí lưu.
   - Kiểm dung lượng trống; tiến độ có hủy; tải tiếp sau khi thoát.
+  - Xong khi: từ app, không dùng CLI: tạo máy Debian, Ubuntu, Fedora, macOS từ Apple và từ IPSW, Windows từ ISO nằm trong Downloads mà osmatesd và worker không hỏi quyền; form từ chối giá trị sai và thiếu chỗ trước khi tải; tiến độ có hủy; việc tạo tiếp tục sau khi thoát app, và việc tải tự chạy tiếp sau khi daemon khởi động lại.
+  - Đã làm ([ADR-0047](adr/0047-library-window-and-machine-creator.md)): sheet hai bước; `MachineTemplate` và luật `MachineRequest.problems` trong domain, CLI và MCP dùng chung; giới hạn CPU, RAM theo engine (`HostCapacity`); file cài đặt client mở rồi trao descriptor qua XPC, daemon copy bằng `fcopyfile`, không clone vì trên macOS 27 `fclonefileat` file trong Downloads làm hệ thống hỏi quyền cho app của osmatesd và đứng chờ (vùng xám ADR-0002 có canary `IntegrationTests.Library` và fallback gửi lại path); IPSW được kiểm phiên bản và yêu cầu sau khi copy, form dùng mức tối thiểu của template; kiểm chỗ bằng `volumeAvailableCapacityForImportantUsage` trước khi tải hay copy; tiến độ theo bước, hủy dừng thật việc tải và việc cài; việc tạo được ghi `creation.json` cùng mật khẩu trong Keychain từ đầu, daemon khởi động lại thì tải tự chạy tiếp và worker cài đặt nối lại; `vm create --resume`, `vm delete` cho việc tạo, `vm_create` với `resume`.
+  - Kết quả: canary `handsInstallationFilesWithoutAPrivacyRequest` pass: osmatesd copy qua descriptor file trong Downloads (IPSW và ISO) và trên ổ APFS gắn vào, mỗi lần dưới 30 giây, log TCC không có request nào của osmatesd hay worker. Bản trước clone bằng `fclonefileat` thì macOS hỏi quyền Downloads cho app và osmatesd đứng chờ.
+  - Còn lại: `make uitest` cho `CreatorUITests` và `InstallUITests` (cùng chặn như UI-01). Chưa kiểm: macOS từ Apple và từ IPSW (không có IPSW trong Downloads; máy còn khoảng 27 GiB, cần 60 GB trở lên cho IPSW 18 GiB và bản cài 24 GiB), `IntegrationTests.MacOS`, Windows từ ISO trong Downloads qua app. Đo dung lượng cài thật của Windows và macOS cho template trong lần cài đó.
 - [ ] **UI-03** (P0, L) Cửa sổ VM:
   - Toolbar start/stop/pause/snapshot/Keys/clipboard; full screen ẩn menu bar và che notch.
   - Đổi cỡ thì đổi độ phân giải; bắt và nhả bàn phím (con trỏ đã vào guest từ WG-02, [ADR-0043](adr/0043-shared-folders.md)); tiêu đề và icon Dock riêng mỗi VM.
@@ -308,7 +317,7 @@ Windows guest:
   - Đăng ký daemon; VM đầu tiên trong một cú click.
 - [ ] **UI-08** (P1, S) Menu bar extra: VM đang chạy, thao tác nhanh.
 - [ ] **UI-09** (P1, S) Thông báo: cài xong, agent xin duyệt, đĩa sắp đầy, guest treo.
-- [ ] **UI-10** (P1, M) "Thu thập chẩn đoán": log, panic report, phiên bản; không screenshot.
+- [ ] **UI-10** (P1, M) "Thu thập chẩn đoán": log, panic report, phiên bản; không screenshot, kể cả `thumbnail.png` trong bundle (ADR-0047).
 - [ ] **UI-11** (P1, S) Cmd-Q hỏi trước khi dừng VM đang chạy; tùy chọn suspend khi thoát.
 - [ ] **UI-12** (P1, M) Lỗi có hướng xử lý: giới hạn 2 macOS VM (xếp hàng), thiếu đĩa, ISO sai, `vmnet` lỗi sau nâng cấp macOS.
 - [ ] **UI-13** (P1, M) Xem trực tiếp VM của agent và giành quyền: người dùng chạm vào thì lease của agent tạm dừng.
@@ -411,6 +420,7 @@ Chung:
 
 - [ ] **ST-01** (P0, M) Resize đĩa cho cả ba OS: tăng image, agent nới phân vùng (`diskutil apfs resizeContainer`, `growpart`, `Resize-Partition`), kiểm dung lượng sau đó.
 - [ ] **ST-02** (P1, M) Thư viện trên volume bất kỳ, có bookmark, trạng thái "volume offline"; di chuyển VM.
+  - Thêm Show in Finder và kiểu package `com.osmates.machine` cho bundle, với luật cho bundle bị Finder nhân đôi (chuyển từ UI-01, ADR-0047); chọn volume trong form của trình tạo máy.
 - [ ] **ST-03** (P1, S) Chọn định dạng đĩa theo OS. ASIF không trả dung lượng trong guest macOS, RAW thì có; đo trước khi chọn.
 - [ ] **ST-04** (P1, S) Không khóa độc quyền đĩa của VM đang chạy chỉ để liệt kê.
 - [ ] **ST-05** (P2, M) Import và export: VMDK, `.hds`, `.pvm`, `.utm`; xuất RAW và qcow2.
@@ -465,6 +475,7 @@ Chung:
 - [ ] **QA-04** (P1, M) Stress host: đĩa gần đầy, thiếu RAM, nóng máy, ngủ/thức, gập máy, đổi màn hình ngoài.
 - [ ] **QA-05** (P1, M) Công bố benchmark (boot, fio, iperf3, độ trễ screenshot, snapshot).
 - [ ] **QA-06** (P1, M) UI test XCUITest cho các luồng chính; kiểm a11y của app.
+  - Mở rộng target `OSMatesUITests`, `UITests.xctestplan` và `make uitest` mà UI-01 tạo (ADR-0047).
 - [ ] **QA-07** (P1, S) Panic report của host vào bundle chẩn đoán; gửi FB cho Apple.
 
 ### M9. GPU

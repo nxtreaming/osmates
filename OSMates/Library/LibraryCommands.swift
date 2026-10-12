@@ -1,0 +1,61 @@
+import OSMatesPresentation
+import SwiftUI
+
+// What the menus act on: the library window's selection, while that window is focused.
+struct LibraryFocus {
+    var model: LibraryModel
+    var newMachine: () -> Void
+    var find: () -> Void
+}
+
+extension FocusedValues {
+    @Entry var library: LibraryFocus?
+}
+
+// File > New Machine… replaces New Window, Edit > Find goes to the sidebar's search field, and the Machine menu acts
+// on the selection.
+struct LibraryCommands: Commands {
+    @FocusedValue(\.library) private var library
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("New Machine…") { library?.newMachine() }
+                .keyboardShortcut("n")
+                .disabled(library == nil || library?.model.status == nil)
+        }
+        CommandGroup(after: .textEditing) {
+            Button("Find") { library?.find() }
+                .keyboardShortcut("f")
+                .disabled(library == nil)
+        }
+        CommandMenu("Machine") {
+            Button("Start") { act { await $0.start($1) } }
+                .keyboardShortcut("r")
+                .disabled(selected?.canStart != true)
+            Button("Shut Down") { act { await $0.shutDown($1) } }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .disabled(selected?.canShutDown != true)
+            Button("Show Window") {
+                if let library, let selected { library.model.showWindow(of: selected) }
+            }
+            .disabled(selected?.canShowWindow != true)
+            Divider()
+            Button("Delete…") {
+                if let library, let selected {
+                    Task { await Confirmation.delete(selected, in: library.model) }
+                }
+            }
+            .keyboardShortcut(.delete)
+            .disabled(selected?.canDelete != true)
+        }
+    }
+
+    private var selected: LibraryEntry? {
+        library?.model.selectedItem
+    }
+
+    private func act(_ action: @escaping (LibraryModel, LibraryEntry) async -> Void) {
+        guard let library, let selected else { return }
+        Task { await action(library.model, selected) }
+    }
+}

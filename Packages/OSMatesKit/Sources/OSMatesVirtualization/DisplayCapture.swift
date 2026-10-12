@@ -9,7 +9,8 @@ import UniformTypeIdentifiers
 // hidden, minimised or covered.
 @MainActor
 enum DisplayCapture {
-    static func capture(_ view: NSView, display: DisplaySpec) async throws -> Screenshot {
+    // With `maxPixelSize`, an image at most that many pixels on its long side, for a thumbnail (ADR-0047).
+    static func capture(_ view: NSView, display: DisplaySpec, maxPixelSize: Int? = nil) async throws -> Screenshot {
         guard let window = view.window else { throw VirtualizationError.displayUnavailable }
         let content = try await SCShareableContent.currentProcess
         guard let shareable = content.windows.first(where: { $0.windowID == CGWindowID(window.windowNumber) }) else {
@@ -22,8 +23,11 @@ enum DisplayCapture {
             x: frame.minX, y: window.frame.height - frame.maxY, width: frame.width, height: frame.height)
         // One image pixel per guest pixel, whatever the window's size and scale. Without scalesToFit the output
         // only scales down, so a window with fewer pixels than the guest display filled only part of the image.
-        configuration.width = display.width
-        configuration.height = display.height
+        let size: (width: Int, height: Int) =
+            maxPixelSize.map { MachineThumbnail.fitted(width: display.width, height: display.height, maxPixelSize: $0) }
+            ?? (display.width, display.height)
+        configuration.width = size.width
+        configuration.height = size.height
         configuration.scalesToFit = true
         configuration.showsCursor = false
         configuration.ignoreShadowsSingleWindow = true
@@ -32,6 +36,20 @@ enum DisplayCapture {
             configuration: configuration
         )
         return Screenshot(png: try png(image), width: image.width, height: image.height)
+    }
+
+    static func scaled(_ image: CGImage, maxPixelSize: Int) -> CGImage? {
+        let size = MachineThumbnail.fitted(width: image.width, height: image.height, maxPixelSize: maxPixelSize)
+        guard size.width != image.width || size.height != image.height else { return image }
+        guard
+            let context = CGContext(
+                data: nil, width: size.width, height: size.height, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: size.width, height: size.height))
+        return context.makeImage()
     }
 
     static func png(_ image: CGImage) throws -> Data {

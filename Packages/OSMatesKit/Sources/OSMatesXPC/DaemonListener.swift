@@ -59,8 +59,9 @@ private struct Router: Sendable {
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "xpc")
 
     func handle(_ pending: PendingReply, from peer: Peer) {
-        let request: Result<DaemonRequest, any Error> = Result {
-            try MessageEnvelope.decode(DaemonRequest.self, from: pending.message).body
+        let request: Result<(DaemonRequest, HandedFile?), any Error> = Result {
+            let (body, attachment) = try MessageEnvelope.decode(DaemonRequest.self, from: pending.message)
+            return (body, try Self.handedFile(for: body, attachment: attachment))
         }
         Task {
             let (reply, attachment) = await respond(to: request, from: peer)
@@ -72,12 +73,26 @@ private struct Router: Sendable {
         }
     }
 
+    // Only a request that names a file carries one, as a descriptor (ADR-0047).
+    private static func handedFile(for request: DaemonRequest, attachment: xpc_object_t?) throws -> HandedFile? {
+        switch request {
+        case .startJob(_, let name?), .inspectInstallationFile(_, let name):
+            return try MessageEnvelope.handedFile(from: attachment, name: name)
+        default:
+            guard attachment == nil else {
+                throw XPCTransportError.malformedMessage("the request carries an attachment it does not take")
+            }
+            return nil
+        }
+    }
+
     private func respond(
-        to request: Result<DaemonRequest, any Error>,
+        to request: Result<(DaemonRequest, HandedFile?), any Error>,
         from peer: Peer
     ) async -> (DaemonReply, xpc_object_t?) {
         do {
-            switch try request.get() {
+            let (request, file) = try request.get()
+            switch request {
             case .status:
                 return (.status(try await service.status()), nil)
             case .start(let spec):
@@ -110,10 +125,20 @@ private struct Router: Sendable {
             case .setPassword(let password, let machine):
                 try await service.setPassword(password, of: machine)
                 return (.done, nil)
-            case .listImages:
-                return (.images(try await service.images()), nil)
-            case .createMachine(let request):
-                return (.machine(try await service.createMachine(request)), nil)
+            case .listTemplates:
+                return (.templates(try await service.templates()), nil)
+            case .latestRestoreImage:
+                return (.restoreImage(try await service.latestRestoreImage()), nil)
+            case .library:
+                return (.library(try await service.library()), nil)
+            case .thumbnail(let id):
+                return (.thumbnail(try await service.thumbnail(of: id)), nil)
+            case .inspectInstallationFile(let template, _):
+                guard let file else { throw XPCTransportError.malformedMessage("the request carries no file") }
+                return (.installationFile(try await service.inspectInstallationFile(file, for: template)), nil)
+            case .storageEstimate(let template, let diskSize, let info):
+                let estimate = try await service.storageEstimate(template: template, diskSize: diskSize, file: info)
+                return (.estimate(estimate), nil)
             case .cloneMachine(let request):
                 return (.machine(try await service.cloneMachine(request)), nil)
             case .startMachine(let name):
@@ -136,8 +161,8 @@ private struct Router: Sendable {
                 return (.log(try await service.log(source, of: machine, limit: limit)), nil)
             case .events(let sequence, let machine, let wait):
                 return (.events(try await service.events(after: sequence, of: machine, waiting: wait)), nil)
-            case .startJob(let request):
-                return (.job(try await jobs.startJob(request)), nil)
+            case .startJob(let request, _):
+                return (.job(try await jobs.startJob(request, media: file)), nil)
             case .job(let id, let wait):
                 return (.job(try await jobs.job(id, waiting: wait)), nil)
             case .jobOutput(let id, let stream, let offset, let length, let wait):
@@ -157,6 +182,9 @@ private struct Router: Sendable {
                 return (.assignment(renewed), renewed.sharedNetwork.flatMap(networkObject))
             case .report(let state, let detail, let id):
                 try await coordinator.report(state, detail: detail, for: id)
+                return (.done, nil)
+            case .reportProgress(let fraction, let id):
+                try await coordinator.reportProgress(fraction, for: id)
                 return (.done, nil)
             case .record(let event, let id):
                 try await coordinator.record(event, for: id)

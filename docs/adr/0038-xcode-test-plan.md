@@ -1,6 +1,9 @@
 # ADR-0038: Xcode runs the package's unit tests through a test plan
 
 - Status: accepted. Amends [ADR-0006](0006-project-structure-and-tooling.md): project file, automation, tests and CI.
+  Points 2, 4, 5 and 7 are amended by [ADR-0047](0047-library-window-and-machine-creator.md): a second plan,
+  `UITests.xctestplan`, has the app's UI tests, which `make uitest` runs; testing with it builds the app; CI builds
+  both plans.
 - Date: 2026-10-09
 - Evidence: `make build-tests`; `GetTestList` and `RunAllTests` on the `OSMates` scheme (445 tests in 11 targets, as
   `make test`); `xcodebuild -list` lists `OSMates` alone

@@ -16,7 +16,7 @@ public struct DisplaySpec: Codable, Hashable, Sendable {
     public static let scales = 1...2
 
     // The sizes a display may have on an engine for a system.
-    public struct Limits: Hashable, Sendable, CustomStringConvertible {
+    public struct Limits: Codable, Hashable, Sendable, CustomStringConvertible {
         public var widths: ClosedRange<Int>
         public var heights: ClosedRange<Int>
         // Widths are multiples of it.
@@ -171,7 +171,7 @@ public struct DisplayWait: Codable, Hashable, Sendable {
     }
 }
 
-public enum DisplayError: Error, Hashable, Sendable {
+public enum DisplayError: Error, Codable, Hashable, Sendable {
     case unsupportedSize(width: Int, height: Int, limits: DisplaySpec.Limits)
     case unsupportedScale(Int)
     case scaleNeedsWindows(Int)
@@ -310,5 +310,65 @@ public struct ScreenText: Codable, Hashable, Sendable {
         self.y = y
         self.width = width
         self.height = height
+    }
+}
+
+// A display a new machine can be given; nil is none, which a Linux machine from a cloud image starts with.
+public struct DisplayPreset: Hashable, Sendable {
+    public var display: DisplaySpec?
+
+    public init(_ display: DisplaySpec?) {
+        self.display = display
+    }
+
+    // The presets of a template that its system's rule takes, the template's own display first (ADR-0044).
+    public static func presets(for template: MachineTemplate) -> [DisplayPreset] {
+        let sizes: [DisplaySpec?] =
+            switch template.system {
+            case .linux: [nil, DisplaySpec(width: 1280, height: 800), DisplaySpec(width: 1920, height: 1200)]
+            case .macOS: [DisplaySpec(width: 1920, height: 1200), DisplaySpec(width: 2560, height: 1600)]
+            case .windows: [DisplaySpec(width: 2880, height: 1800, scale: 2), DisplaySpec(width: 1920, height: 1200)]
+            }
+        return sizes.filter { size in
+            size.map { (try? $0.validate(engine: template.engine, system: template.system)) != nil } ?? true
+        }
+        .map(DisplayPreset.init)
+    }
+
+    // A display that fills a screen of `width` by `height` points at `backingScale` pixels a point: Windows draws at
+    // the screen's scale, other systems at one pixel a point. Nil when the rule takes no such size.
+    public static func screen(
+        width: Int, height: Int, backingScale: Int, for template: MachineTemplate
+    ) -> DisplayPreset? {
+        let scale = template.system == .windows ? min(max(backingScale, 1), DisplaySpec.scales.upperBound) : 1
+        let display = DisplaySpec.fitted(
+            width: width * scale, height: height * scale, scale: scale, engine: template.engine,
+            system: template.system)
+        guard (try? display.validate(engine: template.engine, system: template.system)) != nil else { return nil }
+        return DisplayPreset(display)
+    }
+}
+
+// A small picture of a machine's screen for the library, at most `maximumPixelSize` on its long side.
+public struct MachineThumbnail: Codable, Hashable, Sendable {
+    public static let maximumPixelSize = 960
+
+    public var png: Data
+    public var takenAt: Date
+
+    public init(png: Data, takenAt: Date) {
+        self.png = png
+        self.takenAt = takenAt
+    }
+
+    // The size a picture of `width` by `height` pixels is scaled to: its aspect ratio stays, and a picture already
+    // small enough keeps its size.
+    public static func fitted(width: Int, height: Int, maxPixelSize: Int = maximumPixelSize) -> (
+        width: Int, height: Int
+    ) {
+        let longSide = max(width, height)
+        guard maxPixelSize > 0, longSide > maxPixelSize else { return (width, height) }
+        let scale = Double(maxPixelSize) / Double(longSide)
+        return (max(1, Int((Double(width) * scale).rounded())), max(1, Int((Double(height) * scale).rounded())))
     }
 }

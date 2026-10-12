@@ -9,6 +9,7 @@ import OSMatesPlatform
 import OSMatesStorage
 import OSMatesVmnet
 import OSMatesXPC
+import Virtualization
 import os
 
 let logger = Logger(subsystem: "com.osmates.OSMates", category: "daemon")
@@ -43,14 +44,23 @@ for driver in WindowsDriver.all.map(\.folder) + [WindowsInstaller.winFsp.folder]
     }
 }
 
+// Virtualization.framework says what it allows; the engine has the Mac's processors and memory (ADR-0047).
+let allowed = VZVirtualMachineConfiguration.self
+let host = HostCapacity(
+    processorCount: ProcessInfo.processInfo.processorCount, memorySize: ProcessInfo.processInfo.physicalMemory,
+    virtualization: EngineLimits(
+        cpuCounts: allowed.minimumAllowedCPUCount...allowed.maximumAllowedCPUCount,
+        memorySizes: allowed.minimumAllowedMemorySize...allowed.maximumAllowedMemorySize))
 let networks = VmnetNetworkProvider()
+let store = FileMachineStore(
+    guestAgent: guestAgents[.linux], windowsGuestAgent: guestAgents[.windows], windowsDrivers: windowsDrivers)
 let library = MachineLibrary(
-    store: FileMachineStore(
-        guestAgent: guestAgents[.linux], windowsGuestAgent: guestAgents[.windows], windowsDrivers: windowsDrivers),
+    store: store,
     images: ImageCache(),
     restoreImages: RestoreImages(),
     secrets: KeychainSecretStore(),
     resolvers: SystemResolvers(),
+    host: host,
     defaultUser: GuestUserName.suggested(from: NSUserName()),
     hostBuild: ProcessInfo.processInfo.operatingSystemVersionString
 )
@@ -63,7 +73,11 @@ let supervisor = VirtualMachineSupervisor(
     version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
 )
 let jobs = JobQueue(service: supervisor, output: FileJobOutputStore(), host: HostFiles())
-Task { await supervisor.resume() }
+// Downloads an earlier osmatesd left go on by themselves; an installation goes on once its worker rejoins.
+Task {
+    await supervisor.resume()
+    await jobs.resumeCreations()
+}
 
 do {
     let listener = try DaemonListener(

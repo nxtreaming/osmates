@@ -4,12 +4,12 @@ import Testing
 
 @testable import OSMatesImages
 
-/// Unpacks real vendor images when they are provided, and compares the disks with a reference. Set
-/// OSMATES_VENDOR_IMAGES to a folder with any of:
-///
-/// - `debian-13-genericcloud-arm64.tar.xz`, Debian's `SHA512SUMS`, and `debian.raw` as `tar` extracts it;
-/// - `ubuntu-26.04-server-cloudimg-arm64.img`, Ubuntu's `SHA256SUMS` and `SHA256SUMS.gpg`, and `ubuntu.raw` as
-///   `qemu-img convert -O raw` writes it.
+// Unpacks real vendor images when they are provided, and compares the disks with a reference. Set
+// OSMATES_VENDOR_IMAGES to a folder with any of:
+//
+// - `debian-13-genericcloud-arm64.tar.xz`, Debian's `SHA512SUMS`, and `debian.raw` as `tar` extracts it;
+// - `ubuntu-26.04-server-cloudimg-arm64.img`, Ubuntu's `SHA256SUMS` and `SHA256SUMS.gpg`, and `ubuntu.raw` as
+//   `qemu-img convert -O raw` writes it.
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["OSMATES_VENDOR_IMAGES"] != nil))
 struct VendorImageTests {
     let vendor = URL(
@@ -47,7 +47,7 @@ struct VendorImageTests {
         defer { try? FileManager.default.removeItem(at: cache.directory) }
 
         let started = ContinuousClock.now
-        let base = try await cache.baseImage(of: image)
+        let base = try await cache.baseImage(of: image) { _ in }
         let elapsed = ContinuousClock.now - started
 
         let expected = vendor.appending(path: reference).resolvingSymlinksInPath()

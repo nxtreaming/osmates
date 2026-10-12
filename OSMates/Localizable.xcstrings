@@ -1,0 +1,575 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@ could not be created" : {
+
+    },
+    "%@ could not be deleted" : {
+
+    },
+    "%@ could not shut down" : {
+
+    },
+    "%@ could not start" : {
+
+    },
+    "%@ from an ISO File…" : {
+
+    },
+    "%@ of %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ of %2$@"
+          }
+        }
+      }
+    },
+    "%@ × %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ × %2$@"
+          }
+        }
+      }
+    },
+    "%@ × %@ at %lld%%" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ × %2$@ at %3$lld%%"
+          }
+        }
+      }
+    },
+    "%@, %@ available" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, %2$@ available"
+          }
+        }
+      }
+    },
+    "%@, copied first." : {
+
+    },
+    "%@, copied first. OSMates checks that this Mac can run it before it installs." : {
+
+    },
+    "%@’s screen in the machine is locked." : {
+
+    },
+    "A Windows machine's name has at most %lld characters." : {
+
+    },
+    "A Windows machine's name needs a letter or a hyphen." : {
+
+    },
+    "A machine or a creation has this name." : {
+
+    },
+    "A new machine's disk has at most %@." : {
+
+    },
+    "A restore image you downloaded" : {
+
+    },
+    "Account" : {
+
+    },
+    "Add Key…" : {
+
+    },
+    "Addresses" : {
+
+    },
+    "Allow OSMates in Login Items, so that it can run your machines in the background." : {
+
+    },
+    "Apple did not answer: %@" : {
+
+    },
+    "Ask the guest to shut down; it is stopped after 30 seconds" : {
+
+    },
+    "Asking Apple for the newest macOS…" : {
+
+    },
+    "Background Service" : {
+
+    },
+    "Bring the machine's window forward" : {
+
+    },
+    "CPUs" : {
+
+    },
+    "Cancel" : {
+
+    },
+    "Checking the file…" : {
+
+    },
+    "Choose a System" : {
+
+    },
+    "Choose the File and Resume…" : {
+
+    },
+    "Choose the installation file." : {
+
+    },
+    "Choose…" : {
+
+    },
+    "Cloned From" : {
+
+    },
+    "Confirm Password" : {
+
+    },
+    "Continue" : {
+
+    },
+    "Copying the installation file, %@" : {
+
+    },
+    "Create" : {
+
+    },
+    "Create a machine" : {
+
+    },
+    "Create a machine with Linux, macOS or Windows." : {
+
+    },
+    "Created" : {
+
+    },
+    "Creating" : {
+
+    },
+    "Delete" : {
+
+    },
+    "Delete “%@”?" : {
+
+    },
+    "Delete…" : {
+
+    },
+    "Disk" : {
+
+    },
+    "Display" : {
+
+    },
+    "Downloaded" : {
+
+    },
+    "Downloading" : {
+
+    },
+    "Downloading, %@" : {
+
+    },
+    "Downloads %@" : {
+
+    },
+    "Failed" : {
+
+    },
+    "Find" : {
+
+    },
+    "Finishing" : {
+
+    },
+    "Free %@ to create this machine." : {
+
+    },
+    "General" : {
+
+    },
+    "Guest" : {
+
+    },
+    "Guest Agent" : {
+
+    },
+    "Host Name" : {
+
+    },
+    "Installation File" : {
+
+    },
+    "Installing Windows" : {
+
+    },
+    "Installing macOS" : {
+
+    },
+    "Interrupted" : {
+
+    },
+    "Its disk and its %lld snapshots are deleted. You can’t undo this." : {
+
+    },
+    "Its disk and its saved password are deleted. You can’t undo this." : {
+
+    },
+    "Its disk and its snapshot are deleted. You can’t undo this." : {
+
+    },
+    "Its disk is deleted. You can’t undo this." : {
+
+    },
+    "Its disk, its %lld snapshots and its saved password are deleted. You can’t undo this." : {
+
+    },
+    "Its disk, its snapshot and its saved password are deleted. You can’t undo this." : {
+
+    },
+    "Linux" : {
+
+    },
+    "Lowercase letters, digits and hyphens" : {
+
+    },
+    "Machine" : {
+
+    },
+    "Machines" : {
+
+    },
+    "Machines on “%@”" : {
+
+    },
+    "Measuring the space it needs…" : {
+
+    },
+    "Memory" : {
+
+    },
+    "Missing from the app" : {
+
+    },
+    "Name" : {
+
+    },
+    "New Machine" : {
+
+    },
+    "New Machine…" : {
+
+    },
+    "No Machine Selected" : {
+
+    },
+    "No Machines" : {
+
+    },
+    "Nobody is signed in at the machine’s screen." : {
+
+    },
+    "None" : {
+
+    },
+    "None yet" : {
+
+    },
+    "Not connected" : {
+
+    },
+    "Not in Library" : {
+
+    },
+    "Not registered" : {
+
+    },
+    "OK" : {
+
+    },
+    "OSMates" : {
+
+    },
+    "OSMates Is Not Running" : {
+
+    },
+    "OSMates could not measure the space it needs: %@" : {
+
+    },
+    "OSMates has no image named “%@”." : {
+
+    },
+    "OSMates keeps the password in your Keychain, and types it to sign in." : {
+
+    },
+    "OSMates restarted while it copied %@. Resume, and choose the file again." : {
+
+    },
+    "Open Login Items Settings" : {
+
+    },
+    "Optional. With a password, macOS creates your account and signs in; without, Setup Assistant runs in the machine's window." : {
+
+    },
+    "Password" : {
+
+    },
+    "Preparing" : {
+
+    },
+    "Previous" : {
+
+    },
+    "Process" : {
+
+    },
+    "Quitting OSMates stops no machine: the background service keeps them running." : {
+
+    },
+    "Register" : {
+
+    },
+    "Register OSMates' background service, which runs your machines while this window is closed." : {
+
+    },
+    "Remote Login (SSH)" : {
+
+    },
+    "Resources" : {
+
+    },
+    "Resume" : {
+
+    },
+    "Running" : {
+
+    },
+    "Saved In" : {
+
+    },
+    "Screen of %@" : {
+
+    },
+    "Search" : {
+
+    },
+    "Shared Networks" : {
+
+    },
+    "Show Window" : {
+
+    },
+    "Shut Down" : {
+
+    },
+    "Shutting Down" : {
+
+    },
+    "Snapshots" : {
+
+    },
+    "Space Needed" : {
+
+    },
+    "Start" : {
+
+    },
+    "Start the machine" : {
+
+    },
+    "Start with a lowercase letter, then use lowercase letters, digits, - and _." : {
+
+    },
+    "Started %@ ago" : {
+
+    },
+    "Started from a spec file; it is not in the library, and shows while it runs." : {
+
+    },
+    "Starting" : {
+
+    },
+    "State" : {
+
+    },
+    "Stop Creating" : {
+
+    },
+    "Stop Installing" : {
+
+    },
+    "Stop installing Windows?" : {
+
+    },
+    "Stop installing macOS?" : {
+
+    },
+    "Stopped" : {
+
+    },
+    "Storage" : {
+
+    },
+    "System" : {
+
+    },
+    "Temporary" : {
+
+    },
+    "Temporary: deleted when it stops." : {
+
+    },
+    "The ISO image of Windows 11 for Arm, from Microsoft" : {
+
+    },
+    "The account cannot be root." : {
+
+    },
+    "The account signs in with these SSH keys; it has no password." : {
+
+    },
+    "The background service does not answer yet." : {
+
+    },
+    "The copy of %@ was cut off. Resume, and choose the file again." : {
+
+    },
+    "The creation of %@ could not resume" : {
+
+    },
+    "The creation of %@ could not stop" : {
+
+    },
+    "The disk can grow past the %@ free on the volume." : {
+
+    },
+    "The installation stopped, as when the Mac restarts. Resume starts it over." : {
+
+    },
+    "The machine could not be created" : {
+
+    },
+    "The machine is deleted." : {
+
+    },
+    "The newest macOS this Mac runs: %@ (%@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The newest macOS this Mac runs: %1$@ (%2$@)"
+          }
+        }
+      }
+    },
+    "The passwords differ." : {
+
+    },
+    "This Mac gives a machine at most %@ of memory." : {
+
+    },
+    "This Mac gives a machine at most %lld CPUs." : {
+
+    },
+    "This leaves the Mac %@ while the machine runs; it may become slow." : {
+
+    },
+    "This machine has no display; reach it with SSH or `osmates vm exec`" : {
+
+    },
+    "This system cannot show that display." : {
+
+    },
+    "This system needs a disk of at least %@." : {
+
+    },
+    "This system needs at least %@ of memory." : {
+
+    },
+    "This system needs at least %lld CPUs." : {
+
+    },
+    "Try Again" : {
+
+    },
+    "Unknown system" : {
+
+    },
+    "Unpacking the image" : {
+
+    },
+    "Unregister" : {
+
+    },
+    "Updating to %@" : {
+
+    },
+    "Use a whole number of 512-byte blocks." : {
+
+    },
+    "Use at least %lld characters." : {
+
+    },
+    "Use characters a US keyboard has: OSMates types the password to sign in." : {
+
+    },
+    "Use lowercase letters, digits and hyphens, not at the start or the end." : {
+
+    },
+    "User" : {
+
+    },
+    "User Name" : {
+
+    },
+    "Verifying the image" : {
+
+    },
+    "Version" : {
+
+    },
+    "Waiting for approval in Login Items" : {
+
+    },
+    "What it made so far is deleted. You can’t undo this." : {
+
+    },
+    "Windows" : {
+
+    },
+    "Windows needs a password for its account." : {
+
+    },
+    "Your Keychain has no password for %@." : {
+
+    },
+    "macOS" : {
+
+    },
+    "macOS from Apple" : {
+
+    },
+    "macOS from an IPSW File…" : {
+
+    },
+    "osmatesd" : {
+
+    },
+    "“%@” is being created. Select it in the library to follow or stop it." : {
+
+    },
+    "“%@” stopped while it was being created. Select it in the library to resume or delete it." : {
+
+    }
+  },
+  "version" : "1.0"
+}

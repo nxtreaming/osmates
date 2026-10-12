@@ -208,8 +208,11 @@ final class MachineDisplay: Sendable {
         }
     }
 
-    func png() -> (data: Data, width: Int, height: Int)? {
-        guard let image = image() else { return nil }
+    // With a size, the image scaled down to at most that many pixels on its long side, for a thumbnail (ADR-0047).
+    func png(maxPixelSize: Int? = nil) -> (data: Data, width: Int, height: Int)? {
+        guard let shown = image(), let image = maxPixelSize.map({ Self.scaled(shown, to: $0) }) ?? shown else {
+            return nil
+        }
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else {
             return nil
@@ -217,5 +220,20 @@ final class MachineDisplay: Sendable {
         CGImageDestinationAddImage(destination, image, nil)
         guard CGImageDestinationFinalize(destination) else { return nil }
         return (data as Data, image.width, image.height)
+    }
+
+    static func scaled(_ image: CGImage, to maxPixelSize: Int) -> CGImage? {
+        let (width, height) = MachineThumbnail.fitted(
+            width: image.width, height: image.height, maxPixelSize: maxPixelSize)
+        guard width != image.width || height != image.height else { return image }
+        guard
+            let context = CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage()
     }
 }

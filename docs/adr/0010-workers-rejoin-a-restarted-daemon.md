@@ -1,6 +1,7 @@
 # ADR-0010: Workers rejoin a restarted daemon and move to its shared networks
 
-- Status: accepted. Amends ADR-0008, points 2 and 4.
+- Status: accepted. Amends ADR-0008, points 2 and 4. Amended by [ADR-0047](0047-library-window-and-machine-creator.md):
+  an install worker that rejoins goes on, and its machine joins the library when the guest stops.
 - Date: 2026-10-07
 - Evidence: [spike S3b](../spikes/2026-10-07-s3b-daemon-restart.md), `IntegrationTests.DaemonRestart`
 

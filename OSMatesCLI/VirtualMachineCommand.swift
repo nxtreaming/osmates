@@ -64,19 +64,29 @@ struct VirtualMachineCommand: AsyncParsableCommand {
     }
 
     struct List: AsyncParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "List virtual machines.")
+        static let configuration = CommandConfiguration(
+            abstract: "List virtual machines, and the machines being created with their progress or why they stopped.")
 
         @OptionGroup var output: OutputOptions
 
         func run() async throws {
-            let statuses = try await makeService().virtualMachines()
+            let listing = try await makeService().library()
             if output.json {
-                try output.printJSON(statuses)
+                try output.printJSON(listing)
                 return
             }
-            for status in statuses {
-                let state = status.state.rawValue.padding(toLength: 8, withPad: " ", startingAt: 0)
+            for machine in listing.machines {
+                let status = machine.status
+                let state = status.state.rawValue.padding(toLength: 11, withPad: " ", startingAt: 0)
                 print("\(status.id)  \(state)  \(status.name)")
+            }
+            for creation in listing.creations {
+                switch creation.state {
+                case .inProgress(let step, _):
+                    print("\(creation.id)  creating     \(creation.name): \(step)")
+                case .interrupted(let interruption):
+                    print("\(creation.id)  interrupted  \(creation.name): \(interruption)")
+                }
             }
         }
     }

@@ -1,0 +1,43 @@
+import Foundation
+
+public struct EngineLimits: Codable, Hashable, Sendable {
+    public var cpuCounts: ClosedRange<Int>
+    public var memorySizes: ClosedRange<UInt64>
+
+    public init(cpuCounts: ClosedRange<Int>, memorySizes: ClosedRange<UInt64>) {
+        self.cpuCounts = cpuCounts
+        self.memorySizes = memorySizes
+    }
+}
+
+// What this Mac can give machines: its processors and memory, and what each engine allows.
+public struct HostCapacity: Codable, Hashable, Sendable {
+    public var processorCount: Int
+    public var memorySize: UInt64
+    // Virtualization.framework's allowed ranges, which osmatesd reads from it.
+    public var virtualization: EngineLimits
+    // The engine's: the Mac's processors and memory, since only a worker may ask Hypervisor.framework.
+    public var hypervisor: EngineLimits
+
+    public init(processorCount: Int, memorySize: UInt64, virtualization: EngineLimits, hypervisor: EngineLimits? = nil)
+    {
+        self.processorCount = processorCount
+        self.memorySize = memorySize
+        self.virtualization = virtualization
+        let least = VirtualMachineSpec.minimumMemorySize
+        self.hypervisor =
+            hypervisor
+            ?? EngineLimits(cpuCounts: 1...max(processorCount, 1), memorySizes: least...max(memorySize, least))
+    }
+
+    public func limits(for engine: VirtualMachineEngineKind) -> EngineLimits {
+        switch engine {
+        case .virtualization: virtualization
+        case .hypervisor: hypervisor
+        }
+    }
+
+    // A guest's memory is reserved when it starts, and one that uses it all pushes the Mac into swap below this; a
+    // heuristic of OSMates', not an Apple figure.
+    public static let memoryKeptForTheMac: UInt64 = 4 << 30
+}

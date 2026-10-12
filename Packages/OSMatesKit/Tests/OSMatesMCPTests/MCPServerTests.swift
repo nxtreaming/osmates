@@ -52,7 +52,12 @@ struct Harness {
         jobs = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem())
         server = MCPServer(
             toolbox: VirtualMachineToolbox(
-                service: supervisor, jobs: jobs, recognizer: recognizer, profile: profile, session: 99),
+                service: supervisor, jobs: jobs, recognizer: recognizer, profile: profile, session: 99,
+                openFile: { path in
+                    HandedFile(
+                        handle: try FileHandle(forReadingFrom: URL(filePath: path)),
+                        name: URL(filePath: path).lastPathComponent)
+                }),
             name: "osmates", version: "1.0", instructions: "Test server.", send: { await client.send($0) })
     }
 

@@ -2,7 +2,9 @@ import Foundation
 import OSMatesDomain
 
 public protocol MachineControl: Sendable {
-    func screenshot() async throws -> Screenshot
+    // With a size, a picture at most that many pixels on its long side, taken without starting the display's frame
+    // stream (ADR-0047); without, one image pixel per guest pixel.
+    func screenshot(maxPixelSize: Int?) async throws -> Screenshot
     func displayState() async throws -> DisplayState
     func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait
     // Points are guest pixels of what the display shows when the actions run.

@@ -1,0 +1,139 @@
+import Foundation
+import OSMatesDomain
+
+// What the library shows of a machine or a creation, with what can be done to it (ADR-0047).
+public struct LibraryEntry: Identifiable, Hashable, Sendable {
+    public enum State: Hashable, Sendable {
+        case starting, running, stopping, stopped
+        case failed(String?)
+        case creating(CreationStep, job: JobID?)
+        case interrupted(CreationInterruption)
+    }
+
+    public enum PrimaryAction: Hashable, Sendable {
+        case start, showWindow
+    }
+
+    // A creation's identifier is its machine's, so a selection stays on the machine when it joins the library.
+    public var id: VirtualMachineID
+    public var name: String
+    // Nil for a machine from a spec file, whose system osmatesd does not know.
+    public var system: GuestOperatingSystem?
+    public var systemTitle: String?
+    // A macOS machine's build.
+    public var build: String?
+    public var state: State
+    public var display: DisplaySpec?
+    public var worker: Int32?
+    public var configuration: MachineConfiguration?
+    public var creation: MachineCreation?
+    // False for a machine started from a spec file.
+    public var isInLibrary: Bool
+
+    public var isCreation: Bool { creation != nil }
+    public var isTemporary: Bool { configuration?.isEphemeral == true }
+    public var hasDisplay: Bool { display != nil }
+
+    public var canStart: Bool {
+        guard isInLibrary, !isCreation else { return false }
+        switch state {
+        case .stopped, .failed: return true
+        default: return false
+        }
+    }
+
+    public var canShutDown: Bool { state == .running && worker != nil }
+    public var canShowWindow: Bool { state == .running && hasDisplay && worker != nil }
+
+    public var canDelete: Bool {
+        switch state {
+        case .stopped, .failed: isInLibrary && !isCreation
+        case .interrupted: true
+        default: false
+        }
+    }
+
+    public var canCancel: Bool {
+        if case .creating = state { true } else { false }
+    }
+
+    public var canResume: Bool {
+        if case .interrupted = state { true } else { false }
+    }
+
+    // Resume takes the file again when its copy was cut.
+    public var needsInstallationFile: Bool { canResume && creation?.needsInstallationFile == true }
+
+    // Cancelling then loses an installation that ran for minutes, which the person confirms first.
+    public var cancellingLosesAnInstallation: Bool {
+        switch state {
+        case .creating(.installingMacOS, _), .creating(.installingWindows, _): true
+        default: false
+        }
+    }
+
+    // A running machine's screen, and the screen of a system installing.
+    public var showsLiveScreen: Bool {
+        hasDisplay && (state == .running || cancellingLosesAnInstallation)
+    }
+
+    // Return and a double-click show a running machine's window, and start a stopped one.
+    public var primaryAction: PrimaryAction? {
+        if canShowWindow { return .showWindow }
+        if canStart { return .start }
+        return nil
+    }
+
+    public var progress: CreationProgress? {
+        if case .creating(let step, _) = state { CreationProgress(step) } else { nil }
+    }
+
+    // A search matches the name, the system, and the state or step as the app words them.
+    public func matches(_ search: String, statusText: (LibraryEntry) -> String) -> Bool {
+        let words = search.split(whereSeparator: \.isWhitespace)
+        guard !words.isEmpty else { return true }
+        let fields = [name, systemTitle ?? "", statusText(self)]
+        return words.allSatisfy { word in fields.contains { $0.localizedStandardContains(word) } }
+    }
+
+    // A machine from a spec file shows while it runs.
+    public static func items(from listing: LibraryListing, templates: [MachineTemplate]) -> [LibraryEntry] {
+        let machines = listing.machines.compactMap { item(for: $0, templates: templates) }
+        let creations = listing.creations.map { item(for: $0, templates: templates) }
+        return (machines + creations).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    static func item(for machine: ListedMachine, templates: [MachineTemplate]) -> LibraryEntry? {
+        let status = machine.status
+        let configuration = machine.configuration
+        guard configuration != nil || !status.state.isFinal else { return nil }
+        let template = configuration?.source.flatMap { source in templates.first { $0.id == source.image } }
+        let state: State =
+            switch status.state {
+            case .starting: .starting
+            case .running: .running
+            case .stopping: .stopping
+            case .stopped: .stopped
+            case .failed: .failed(status.detail)
+            }
+        return LibraryEntry(
+            id: status.id, name: status.name, system: configuration?.operatingSystem, systemTitle: template?.title,
+            build: configuration?.source?.build, state: state, display: status.display ?? configuration?.display,
+            worker: status.state.isFinal ? nil : status.workerProcessIdentifier, configuration: configuration,
+            creation: nil, isInLibrary: configuration != nil)
+    }
+
+    static func item(for creation: CreationStatus, templates: [MachineTemplate]) -> LibraryEntry {
+        let request = creation.creation.request
+        let template = templates.first { $0.id == request.image }
+        let state: State =
+            switch creation.state {
+            case .inProgress(let step, let job): .creating(step, job: job)
+            case .interrupted(let interruption): .interrupted(interruption)
+            }
+        return LibraryEntry(
+            id: creation.id, name: creation.name, system: template?.system, systemTitle: template?.title,
+            build: creation.creation.restoreImage?.build, state: state, display: request.display ?? template?.display,
+            worker: nil, configuration: nil, creation: creation.creation, isInLibrary: true)
+    }
+}
