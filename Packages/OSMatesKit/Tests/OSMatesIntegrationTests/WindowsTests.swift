@@ -431,7 +431,8 @@ extension IntegrationTests {
             #expect(try screenProbe(name, in: environment).hasPrefix("192 "))
         }
 
-        // The firmware adds boot options for the network device, which stay behind Windows Boot Manager (ADR-0042).
+        // The firmware adds boot options for the network device and, through VirtioFsDxe, the virtio-fs device, which
+        // stay behind Windows Boot Manager (ADR-0042, ADR-0043).
         func checksTheBootOrder(_ spec: VirtualMachineSpec, in environment: IntegrationEnvironment) {
             let boots = environment.console(of: spec).split(separator: "\n").filter {
                 $0.contains("BdsDxe: ") || $0.contains(">>Start")
@@ -527,8 +528,13 @@ extension IntegrationTests {
             // The agent that the answer file installed runs commands, tells the guest's address, and moves files.
             let version = try environment.run(environment.cli, "vm", "exec", name, "--", "cmd.exe", "/c", "ver")
             #expect(version.contains("Microsoft Windows"), "\(version)")
-            let info = try environment.run(environment.cli, "vm", "info", name)
-            #expect(info.contains(/Windows 11 Pro/) && info.contains(/192\.168\.\d+\.\d+/), "\(info)")
+            // The first start after Setup binds NetKVM, whose address can come after the desktop.
+            var info = ""
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    info = try environment.run(environment.cli, "vm", "info", name)
+                    return info.contains(/Windows 11 Pro/) && info.contains(/192\.168\.\d+\.\d+/)
+                }, "\(info)")
             try checksTheNetwork(name, macAddress: try #require(machine.network?.macAddress), in: environment)
 
             // WE-01: Windows sees the machine's identifier as its UUID, and the serial number made from it.
@@ -588,8 +594,11 @@ extension IntegrationTests {
                 #expect(try environment.guestOutput(name, "cmd.exe", "/c", "ver").contains("Microsoft Windows"))
             }
 
-            // Windows shuts down when its power button is pressed, before the worker would stop the machine. From
-            // the second start on, it asks for the password.
+            // Windows shuts down when its power button is pressed, before the worker would stop the machine, and the
+            // next start boots it again rather than resuming it: the first logon turned Fast Startup off (ADR-0043).
+            // From the second start on, it asks for the password.
+            let lastBoot = "(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToFileTimeUtc()"
+            let booted = try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", lastBoot)
             try environment.run(environment.cli, "vm", "stop", name)
             #expect(
                 try await environment.eventually(timeout: .seconds(28)) {
@@ -602,6 +611,9 @@ extension IntegrationTests {
                 try await environment.eventually(timeout: .seconds(300)) {
                     try environment.run(environment.cli, "vm", "info", name).contains("Screen: the login screen shows")
                 }, "the login screen")
+            #expect(
+                try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", lastBoot) != booted,
+                "resumed from a hibernation")
             // WG-03: a desktop program is refused while nobody is signed in.
             expectsNotSignedIn(name, in: environment)
             let signedIn = try environment.run(environment.cli, "vm", "sign-in", name)
@@ -631,6 +643,9 @@ extension IntegrationTests {
 
             // WG-01: the guest's clipboard through the CLI, with nothing on the Mac's pasteboard.
             try await checksTheClipboard(name, in: environment)
+
+            // WG-02: shares through virtio-fs, viofs and WinFsp.
+            try await checksTheShares(name, in: environment)
 
             // AG-07: a click shows in a new frame within 200 ms.
             let session = try MCPSession(cli: environment.cli)
@@ -667,9 +682,15 @@ extension IntegrationTests {
             try await checksLockAndSignOut(name, in: environment)
 
             // A snapshot of the running machine's disk, which the agent flushes Windows' cache for first; returning
-            // to it boots the disk as it was, without the file written after it.
+            // to it boots the disk as it was, without the file written after it. The flush leaves the shares' drive
+            // alone, whose service a flush of its volume would end (ADR-0043).
+            let sharesService = "(Get-CimInstance Win32_Service -Filter \"Name='VirtioFsSvc'\").ProcessId"
+            let serving = try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", sharesService)
             let snapshot = try environment.run(environment.cli, "snapshot", "create", name, "--name", "copied")
             #expect(!snapshot.contains("power cut"), "\(snapshot)")
+            #expect(
+                try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", sharesService)
+                    == serving && serving != "0", "\(serving)")
             let marker = "C:\\Users\\Public\\after-snapshot.txt"
             try environment.run(environment.cli, "vm", "exec", name, "--", "cmd.exe", "/c", "echo after>\(marker)")
             try environment.run(environment.cli, "snapshot", "revert", name, "copied")

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import OSMatesDomain
 import OSMatesImages
@@ -86,23 +87,25 @@ extension IntegrationTests {
                     return text.contains("/NVMe(") && text.hasSuffix("Shell> ")
                 }, "\(Self.text(of: environment.console(of: spec)).suffix(2000))")
 
-            // The typed lines hold %OSMATESKEY%, so only the file reads usb-typed.
-            for line in ["set OSMATESKEY usb", "echo %OSMATESKEY%-typed >a fs0:\\typed.txt", "type fs0:\\typed.txt"] {
+            // The typed lines hold %OSMATESKEY%, so only the file reads USB-typed. The text recognition read a lowercase
+            // usb as ush on the shell's screen, below the virtio-fs device's mapping.
+            for line in ["set OSMATESKEY USB", "echo %OSMATESKEY%-typed >a fs0:\\typed.txt", "type fs0:\\typed.txt"] {
                 try environment.run(environment.cli, "vm", "type", spec.name, line + "\n")
             }
             #expect(
                 try await environment.eventually(timeout: .seconds(30)) {
-                    Self.text(of: environment.console(of: spec)).contains("\nusb-typed")
+                    Self.text(of: environment.console(of: spec)).contains("\nUSB-typed")
                 }, "\(Self.text(of: environment.console(of: spec)).suffix(500))")
 
-            #expect(try environment.screenText(of: spec.name).contains("usb-typed"))
+            let shown = try environment.screenText(of: spec.name)
+            #expect(shown.contains("USB-typed"), "\(shown)")
 
             try environment.run(environment.cli, "vm", "stop", spec.name)
             #expect(
                 try await environment.eventually(timeout: .seconds(60)) {
                     try environment.status(of: spec)?.state == .stopped
                 })
-            #expect(try Data(contentsOf: disk).firstRange(of: Data("usb-typed".utf8)) != nil)
+            #expect(try Data(contentsOf: disk).firstRange(of: Data("USB-typed".utf8)) != nil)
         }
 
         // The firmware reads a file from a UDF disc in the USB DVD-ROM drive, which is on the fourth root hub port:
@@ -319,11 +322,88 @@ extension IntegrationTests {
                 try environment.status(of: spec)?.detail == "Joined a new shared network after osmatesd restarted.")
         }
 
+        // Ubuntu mounts the virtio-fs device with its own client, which sends what virtiofs.exe does and BATCH_FORGET
+        // and FSYNC besides: one folder per share under the root, a file round trips, a read-only share refuses a
+        // write, a link to a Mac folder outside the shares shows as a link whose target the guest resolves in its own
+        // file system, where the Mac's path leads nowhere, and a share added while it runs appears (ADR-0043).
+        @Test(.timeLimit(.minutes(15)))
+        func servesSharesThroughVirtioFS() async throws {
+            let environment = try #require(environment)
+            let folders = environment.workDirectory.appending(
+                path: "shares-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+            let (work, docs, live, outside) = (
+                folders.appending(path: "work"), folders.appending(path: "docs"), folders.appending(path: "live"),
+                folders.appending(path: "outside")
+            )
+            for folder in [work, docs, live, outside] {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            }
+            defer { remove([folders]) }
+            try Data("from the Mac\n".utf8).write(to: work.appending(path: "hello.txt"))
+            try Data("read only\n".utf8).write(to: docs.appending(path: "kept.txt"))
+            try Data("live\n".utf8).write(to: live.appending(path: "marker.txt"))
+            try Data("host only\n".utf8).write(to: outside.appending(path: "secret.txt"))
+            try FileManager.default.createSymbolicLink(
+                atPath: work.appending(path: "out").path(percentEncoded: false),
+                withDestinationPath: outside.path(percentEncoded: false))
+            let probe = """
+                {
+                modprobe virtiofs
+                mkdir -p /mnt/shares
+                mount -t virtiofs osmates /mnt/shares && echo mounted
+                echo SHAREPROBE-BEGIN
+                echo root=$(ls /mnt/shares | tr '\\n' ' ')
+                echo hello=$(cat /mnt/shares/work/hello.txt)
+                head -c 67108864 /dev/urandom > /mnt/shares/work/written.bin && sync
+                echo written=$(sha256sum /mnt/shares/work/written.bin | cut -d ' ' -f 1)
+                mv /mnt/shares/work/written.bin /mnt/shares/work/moved.bin && echo renamed
+                echo x > /mnt/shares/docs/no.txt || echo read-only-refused
+                echo link=$(stat -c %F /mnt/shares/work/out):$(readlink /mnt/shares/work/out)
+                cat /mnt/shares/work/out/secret.txt > /dev/null 2>&1 || echo link-not-followed
+                for second in $(seq 1 120); do
+                  if [ -f /mnt/shares/live/marker.txt ]; then echo live=$(cat /mnt/shares/live/marker.txt); break; fi
+                  sleep 1
+                done
+                echo SHAREPROBE-END
+                } 2>&1 | while IFS= read -r line; do printf '%s\\n' "$line" > /dev/ttyAMA0; done
+                """
+            let (spec, files) = try await startUbuntu(
+                named: "uefi-shares", running: probe, network: .nat(macAddress: .randomLocallyAdministered()),
+                shares: [
+                    SharedFolder(name: "work", folder: work), SharedFolder(name: "docs", folder: docs, readOnly: true),
+                ])
+            defer { remove(files) }
+            defer { environment.stop(spec) }
+
+            #expect(
+                try await environment.eventually(timeout: .seconds(300)) {
+                    environment.console(of: spec).contains("SHAREPROBE-BEGIN")
+                }, "\(Self.text(of: environment.console(of: spec)).suffix(2000))")
+            try environment.run(
+                environment.cli, "vm", "set", spec.name, "--share", "live=\(live.path(percentEncoded: false))")
+            #expect(
+                try await environment.eventually(timeout: .seconds(180)) {
+                    environment.console(of: spec).contains("SHAREPROBE-END")
+                }, "\(Self.text(of: environment.console(of: spec)).suffix(2000))")
+            let console = Self.text(of: environment.console(of: spec))
+            let report = console.split(separator: "SHAREPROBE-BEGIN").last.map(String.init) ?? ""
+            #expect(report.contains("root=docs work"), "\(report)")
+            #expect(report.contains("hello=from the Mac"), "\(report)")
+            let written = try #require(report.firstMatch(of: /written=([0-9a-f]{64})/), "\(report)")
+            let moved = try Data(contentsOf: work.appending(path: "moved.bin"))
+            #expect(SHA256.hash(data: moved).map { String(format: "%02x", $0) }.joined() == String(written.1))
+            #expect(report.contains("renamed") && report.contains("read-only-refused"), "\(report)")
+            #expect(!FileManager.default.fileExists(atPath: docs.appending(path: "no.txt").path(percentEncoded: false)))
+            #expect(report.contains("link=symbolic link:\(outside.path(percentEncoded: false))"), "\(report)")
+            #expect(report.contains("link-not-followed"), "\(report)")
+            #expect(report.contains("live=live"), "\(report)")
+        }
+
         // Starts an Ubuntu machine on the engine whose cloud-init seed runs `script` as a service at its first boot;
         // returns the files to remove afterwards.
-        private func startUbuntu(named name: String, running script: String, network: NetworkAttachment) async throws
-            -> (VirtualMachineSpec, [URL])
-        {
+        private func startUbuntu(
+            named name: String, running script: String, network: NetworkAttachment, shares: [SharedFolder] = []
+        ) async throws -> (VirtualMachineSpec, [URL]) {
             let environment = try #require(environment)
             let image = try #require(GuestImage.catalog.first { $0.id == "ubuntu-26.04" })
             let base = try await ImageCache().baseImage(of: image)
@@ -355,7 +435,7 @@ extension IntegrationTests {
                 "-default-volume-name", "cidata", "-o", disc.path, seed.path)
             let (spec, work) = try await makeMachine(
                 named: name, in: environment, disks: [DiskSpec(image: disk), DiskSpec(image: disc, readOnly: true)],
-                network: network)
+                network: network, shares: shares)
             try environment.run(environment.cli, "vm", "start", work.appending(path: "spec.json").path)
             return (spec, [disk, seed, disc, work])
         }
@@ -413,7 +493,8 @@ extension IntegrationTests {
 
         private func makeMachine(
             named name: String, in environment: IntegrationEnvironment, firmware package: FirmwarePackage = .edk2,
-            disks: [DiskSpec] = [], network: NetworkAttachment? = nil, display: DisplaySpec? = nil, tpm: Bool = false
+            disks: [DiskSpec] = [], network: NetworkAttachment? = nil, display: DisplaySpec? = nil, tpm: Bool = false,
+            shares: [SharedFolder] = []
         ) async throws -> (VirtualMachineSpec, URL) {
             let firmware = try await ImageCache().firmware(package)
             let work = environment.workDirectory.appending(
@@ -429,7 +510,7 @@ extension IntegrationTests {
                         code: firmware.code, variables: variables,
                         tpmState: tpm ? work.appending(path: "tpm", directoryHint: .isDirectory) : nil)),
                 disks: disks, network: network,
-                display: display, serialConsoleLog: work.appending(path: "serial.log"))
+                display: display, serialConsoleLog: work.appending(path: "serial.log"), shares: shares)
             try JSONEncoder().encode(spec).write(to: work.appending(path: "spec.json"))
             return (spec, work)
         }
