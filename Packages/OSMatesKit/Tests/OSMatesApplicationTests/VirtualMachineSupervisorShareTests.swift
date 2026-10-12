@@ -1,0 +1,128 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import OSMatesTesting
+import Testing
+
+// Shares change through the path of every live setting: osmatesd checks, the worker applies, osmatesd records
+// (ADR-0043, ADR-0045).
+extension VirtualMachineSupervisorTests {
+    static let work = SharedFolder(name: "work", folder: URL(filePath: "/Users/dat/work"))
+
+    @Test func addsAndRemovesSharesOfAStoppedMachine() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        #expect(machine.shares.isEmpty)
+
+        _ = try await supervisor.change(.share(Self.work), of: machine.name)
+        #expect(try await library.machine(named: machine.name).shares == [Self.work])
+        #expect(control.appliedChanges.isEmpty, "no worker runs it")
+
+        let info = try await supervisor.change(.unshare(name: "WORK"), of: machine.name)
+        #expect(info.configuration?.shares == [])
+        await #expect(throws: ServiceError.invalidShare(SharedFolderError.noSuchShare("work").description)) {
+            _ = try await supervisor.change(.unshare(name: "work"), of: machine.name)
+        }
+    }
+
+    @Test func aRunningMachinesWorkerAppliesAShareFirst() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor)
+
+        control.settingRefusal = .shareUnavailable("the worker cannot open /Users/dat/work")
+        await #expect(throws: ServiceError.shareUnavailable("the worker cannot open /Users/dat/work")) {
+            _ = try await supervisor.change(.share(Self.work), of: machine.name)
+        }
+        #expect(try await library.machine(named: machine.name).shares.isEmpty, "the record is as it was")
+
+        let info = try await supervisor.change(.share(Self.work), of: machine.name)
+        #expect(control.appliedChanges == [.share(Self.work)])
+        #expect(try await library.machine(named: machine.name).shares == [Self.work])
+        #expect(info.shares == [ShareStatus(share: Self.work)], "what the worker serves")
+    }
+
+    // A second change waits for the first, and is checked against the shares it left.
+    @Test func changesAMachineOneChangeAtATime() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor)
+        control.settingDelay = .milliseconds(200)
+        let inner = SharedFolder(name: "inner", folder: URL(filePath: "/Users/dat/work/inner"))
+
+        let first = Task { try await supervisor.change(.share(Self.work), of: machine.name) }
+        for _ in 0..<1000 where control.requestedChanges.isEmpty {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        await #expect(throws: ServiceError.invalidShare(SharedFolderError.overlapping("work", "inner").description)) {
+            _ = try await supervisor.change(.share(inner), of: machine.name)
+        }
+
+        _ = try await first.value
+        #expect(control.appliedChanges == [.share(Self.work)])
+        #expect(try await library.machine(named: machine.name).shares == [Self.work])
+    }
+
+    // The worker keeps out of shares what osmatesd does.
+    @Test func givesTheWorkerTheFoldersSharesStayOutOf() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        _ = try await supervisor.startMachine(named: machine.name)
+        let assignment = try await supervisor.checkIn(machine.id, worker: 7, control: control)
+        #expect(assignment.protectedFolders == [store.library, FakeImageProvider().directory])
+    }
+
+    @Test func refusesSharesThatTheMachineCannotHave() async throws {
+        let supervisor = makeSupervisor()
+        let windows = try await windowsMachine(supervisor)
+        let invalid = SharedFolder(name: "CON", folder: URL(filePath: "/Users/dat/con"))
+        await #expect(throws: ServiceError.invalidShare(SharedFolderError.invalidName("CON").description)) {
+            _ = try await supervisor.change(.share(invalid), of: windows.name)
+        }
+        _ = try await supervisor.change(.share(Self.work), of: windows.name)
+        let inner = SharedFolder(name: "inner", folder: URL(filePath: "/Users/dat/work/inner"))
+        await #expect(throws: ServiceError.invalidShare(SharedFolderError.overlapping("work", "inner").description)) {
+            _ = try await supervisor.change(.share(inner), of: windows.name)
+        }
+        // The guest must not reach every machine's disks, its own among them.
+        let library = SharedFolder(name: "machines", folder: URL(filePath: "/fake/Machines/one.osmate"))
+        await #expect {
+            _ = try await supervisor.change(.share(library), of: windows.name)
+        } throws: { error in
+            if case .invalidShare(let reason) = error as? ServiceError {
+                reason.contains("machine library")
+            } else {
+                false
+            }
+        }
+        let home = SharedFolder(name: "home", folder: URL(filePath: "/fake"))
+        await #expect(throws: ServiceError.self) {
+            _ = try await supervisor.change(.share(home), of: windows.name)
+        }
+        #expect(try await self.library.machine(named: windows.name).shares == [Self.work])
+    }
+
+    // Machines on Virtualization.framework, the library's Linux and macOS ones, have no shares until DV-02.
+    @Test func refusesSharesOnVirtualizationMachines() async throws {
+        let supervisor = makeSupervisor()
+        let linux = try await libraryMachine(supervisor)
+        await #expect(throws: ServiceError.invalidShare(SharedFolderError.notOnThisEngine.description)) {
+            _ = try await supervisor.change(.share(Self.work), of: linux.name)
+        }
+        var spec = Fixtures.spec(name: "from-a-file")
+        spec.shares = [Self.work]
+        await #expect(throws: ServiceError.self) { _ = try await supervisor.start(spec) }
+    }
+
+    @Test func clonesKeepTheirSourcesSharesAndRunsHaveNone() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        _ = try await supervisor.change(.share(Self.work), of: machine.name)
+
+        let clone = try await supervisor.cloneMachine(CloneRequest(source: machine.name, name: "copy"))
+        #expect(clone.shares == [Self.work])
+        let throwaway = try await supervisor.cloneMachine(
+            CloneRequest(source: machine.name, name: "run", isEphemeral: true, clipboard: .off, shares: []))
+        #expect(throwaway.shares.isEmpty)
+    }
+}

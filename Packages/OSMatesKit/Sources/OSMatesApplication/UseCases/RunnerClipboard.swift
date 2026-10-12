@@ -51,7 +51,8 @@ extension VirtualMachineRunner {
                 guard let self else { throw CancellationError() }
                 return try await self.agentClipboard()
             },
-            pressPaste: { [weak self] in try await self?.pressPasteShortcut() })
+            pressPaste: { [weak self] in try await self?.pressPasteShortcut() },
+            shares: { [weak self] agent in await self?.sharePaths(with: agent) })
         clipboard.sync = sync
         return sync
     }

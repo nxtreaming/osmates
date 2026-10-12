@@ -5,6 +5,25 @@ import Testing
 @testable import OSMatesPlatform
 
 @Suite(.timeLimit(.minutes(1))) struct HostFilesTests {
+    // A folder of a file dragged off a guest's window moves to where the person dropped it, and never over another.
+    @Test func movesAFolderToWhereNothingIs() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "osmates-host-files-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(
+            at: root.appending(path: ".x.partial/b"), withIntermediateDirectories: true)
+        try Data("c".utf8).write(to: root.appending(path: ".x.partial/b/c.txt"))
+        try FileManager.default.createDirectory(at: root.appending(path: "taken"), withIntermediateDirectories: true)
+        let files = HostFiles()
+
+        try files.move(root.appending(path: ".x.partial/b").path, to: root.appending(path: "b").path)
+
+        #expect(try Data(contentsOf: root.appending(path: "b/c.txt")) == Data("c".utf8))
+        #expect(try files.contents(of: root.appending(path: ".x.partial").path).isEmpty)
+        #expect(throws: HostFileError.self) {
+            try files.move(root.appending(path: "b").path, to: root.appending(path: "taken").path)
+        }
+    }
+
     @Test func archivesSeveralItemsUnderAFolder() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "osmates-host-files-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -85,5 +104,47 @@ import Testing
 
         try manager.linkItem(at: root.appending(path: "b.txt"), to: root.appending(path: "c.txt"))
         #expect(throws: (any Error).self) { try files.checkPlainItems(["c.txt"], in: root.path) }
+    }
+
+    // A share's path the guest named reaches its file through folders only, and the Mac gets the names its folders hold
+    // (ADR-0043).
+    @Test func findsPathsThatFoldersLeadTo() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "osmates-host-files-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let manager = FileManager.default
+        try manager.createDirectory(at: root.appending(path: "share/folder/inner"), withIntermediateDirectories: true)
+        try manager.createDirectory(at: root.appending(path: "outside"), withIntermediateDirectories: true)
+        try Data("a".utf8).write(to: root.appending(path: "share/folder/a.txt"))
+        try Data("b".utf8).write(to: root.appending(path: "outside/b.txt"))
+        try manager.createSymbolicLink(
+            atPath: root.appending(path: "share/linked").path, withDestinationPath: root.appending(path: "outside").path
+        )
+        try manager.createSymbolicLink(
+            atPath: root.appending(path: "share/folder/last").path,
+            withDestinationPath: root.appending(path: "outside/b.txt").path)
+        #expect(mkfifo(root.appending(path: "share/fifo").path, 0o644) == 0)
+        let files = HostFiles()
+        let share = root.appending(path: "share").path
+
+        #expect(files.plainPath(share + "/folder/a.txt", inside: share) == share + "/folder/a.txt")
+        #expect(files.plainPath(share + "/folder/inner", inside: share) == share + "/folder/inner")
+        #expect(files.plainPath(share, inside: share) == share)
+        #expect(
+            files.plainPath(share.uppercased() + "/folder/a.txt", inside: share) == share + "/folder/a.txt",
+            "the share's folder in any case")
+        // Explorer gives the names of a share's folders in capitals.
+        let ignoresCase =
+            try root.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
+            .volumeSupportsCaseSensitiveNames == false
+        #expect(
+            files.plainPath(share + "/FOLDER/A.TXT", inside: share) == (ignoresCase ? share + "/folder/a.txt" : nil),
+            "the names the folder holds")
+        #expect(files.plainPath(share + "/linked/b.txt", inside: share) == nil, "through a link")
+        #expect(files.plainPath(share + "/folder/last", inside: share) == nil, "a link at the end")
+        #expect(files.plainPath(share + "/fifo", inside: share) == nil)
+        #expect(files.plainPath(share + "/folder/missing.txt", inside: share) == nil)
+        #expect(files.plainPath(share + "/folder/a.txt/x", inside: share) == nil, "a file on the way")
+        #expect(files.plainPath(root.appending(path: "outside/b.txt").path, inside: share) == nil)
+        #expect(files.plainPath(share + "/folder/../../outside/b.txt", inside: share) == nil)
     }
 }

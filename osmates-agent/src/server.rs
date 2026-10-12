@@ -10,11 +10,11 @@ use serde_json::{Value, json};
 use crate::process::PROCESSES;
 use crate::protocol::{self, Request, RpcError};
 use crate::update::{HangUp, Updates};
-use crate::{clipboard, clock, disks, display, files, info, session};
+use crate::{clipboard, clock, disks, display, dragdrop, files, info, session};
 
 pub const MAX_IN_FLIGHT: usize = 64;
 
-const METHODS: [&str; 21] = [
+const METHODS: [&str; 23] = [
     "process/start",
     "process/input",
     "process/output",
@@ -34,6 +34,8 @@ const METHODS: [&str; 21] = [
     "clipboard/write",
     "clipboard/set",
     "display/set",
+    "drop/files",
+    "drag/files",
     "update/write",
     "update/apply",
 ];
@@ -254,6 +256,8 @@ fn dispatch(method: &str, params: Value, data: &[u8], connection: u64) -> Answer
         )),
         "clipboard/set" => answer(clipboard::set(connection, serde_json::from_value(params)?)),
         "display/set" => answer(display::set(serde_json::from_value(params)?)),
+        "drop/files" => answer(dragdrop::files(serde_json::from_value(params)?)),
+        "drag/files" => answer(dragdrop::take(serde_json::from_value(params)?)),
         _ => Err(RpcError::new(
             RpcError::METHOD_NOT_FOUND,
             format!("there is no method \"{method}\""),
@@ -424,6 +428,11 @@ mod tests {
             ("clipboard/write", json!({ "stage": "next" })),
             ("clipboard/set", json!({ "origin": 1 })),
             ("display/set", json!({ "width": "wide" })),
+            (
+                "drop/files",
+                json!({ "paths": [r"C:\a"], "x": 1, "y": 1, "button": 1 }),
+            ),
+            ("drag/files", json!({ "x": 1, "y": 1, "button": 1 })),
         ];
         assert_eq!(calls.len(), METHODS.len() - 2);
         for (method, mut params) in calls {

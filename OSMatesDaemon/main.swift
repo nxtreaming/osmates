@@ -20,7 +20,7 @@ guard let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() else
 }
 let workerApplication = executable.deletingLastPathComponent().appending(path: "OSMatesWorker.app")
 // A build without the agents or Windows' drivers still makes machines; they just lack them (ADR-0016, ADR-0028,
-// ADR-0030, ADR-0042). GuestAgents.json names the agents (ADR-0040).
+// ADR-0030, ADR-0042, ADR-0043). GuestAgents.json names the agents (ADR-0040).
 let resources = executable.deletingLastPathComponent().deletingLastPathComponent().appending(path: "Resources")
 var guestAgents: [GuestOperatingSystem: URL] = [:]
 do {
@@ -36,8 +36,8 @@ do {
     logger.error("The guest agents are missing: \(String(describing: error), privacy: .public)")
 }
 let windowsDrivers = resources.appending(path: "WindowsDrivers", directoryHint: .isDirectory)
-for driver in WindowsDriver.all {
-    let folder = windowsDrivers.appending(path: driver.folder)
+for driver in WindowsDriver.all.map(\.folder) + [WindowsInstaller.winFsp.folder] {
+    let folder = windowsDrivers.appending(path: driver)
     if !FileManager.default.fileExists(atPath: folder.path) {
         logger.error("The Windows driver \(folder.path, privacy: .public) is missing")
     }

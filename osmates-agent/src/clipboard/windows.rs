@@ -818,6 +818,15 @@ fn dropped_files() -> Option<Vec<OsString>> {
         if drop.is_null() {
             return None;
         }
+        let paths = hdrop_paths(drop);
+        (!paths.is_empty()).then_some(paths)
+    }
+}
+
+// SAFETY: `drop` is an HDROP, of the clipboard or of a drag (ADR-0043).
+pub(crate) unsafe fn hdrop_paths(drop: HDROP) -> Vec<OsString> {
+    // SAFETY: as above.
+    unsafe {
         let count = DragQueryFileW(drop, u32::MAX, ptr::null_mut(), 0);
         let mut paths = Vec::with_capacity(count as usize);
         for index in 0..count {
@@ -827,8 +836,20 @@ fn dropped_files() -> Option<Vec<OsString>> {
             path.truncate(copied as usize);
             paths.push(OsString::from_wide(&path));
         }
-        (!paths.is_empty()).then_some(paths)
+        paths
     }
+}
+
+// A file or folder of a drag, measured as the clipboard's files are (ADR-0043): whether it is a folder, then the
+// count and the bytes of the walk.
+pub(crate) fn measure(path: &OsString) -> (bool, u64, u64) {
+    let folder = find(Path::new(path)).is_some_and(|data| {
+        let link = data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
+            && formats::is_name_surrogate(data.dwReserved0);
+        data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0 && !link
+    });
+    let files = walk(std::slice::from_ref(path));
+    (folder, files.count, files.bytes)
 }
 
 // Memory that the clipboard owns once SetClipboardData takes it, and that is freed otherwise.

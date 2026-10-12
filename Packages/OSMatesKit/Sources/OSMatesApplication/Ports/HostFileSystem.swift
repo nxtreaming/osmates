@@ -16,10 +16,16 @@ public protocol HostFileSystem: Sendable {
     // Throws unless each of `names` in `folder` is a file or a folder, and so is everything such a folder holds: no
     // symbolic link, file with another hard link, device, pipe or socket.
     func checkPlainItems(_ names: [String], in folder: String) throws
+    // `path` with the names below `folder` as the folder holds them, when it is `folder`, or a file or a folder below
+    // it that folders lead to: no symbolic link on the way, which would take a program given the path out of the
+    // folder (ADR-0043). Nil otherwise.
+    func plainPath(_ path: String, inside folder: String) -> String?
     // The names of what a folder holds, or none when it does not exist.
     func contents(of folder: String) throws -> [String]
     // A file, or a folder with what it holds; a symbolic link itself, not what it names.
     func remove(_ path: String) throws
+    // To a path where nothing is yet, on any volume.
+    func move(_ path: String, to destination: String) throws
 }
 
 public struct HostItem: Hashable, Sendable {

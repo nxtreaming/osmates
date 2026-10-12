@@ -38,7 +38,7 @@
 | Kiến trúc | App, `osmatesd`, một worker mỗi VM, CLI, MCP stdio hai thế hệ; XPC có xác thực; daemon khởi động lại không mất VM; job trong daemon; agent protocol 2 | API ổn định có tài liệu |
 | Linux (VZ) | Debian 13, Ubuntu 26.04, Fedora 44 từ cloud image có kiểm chữ ký; cloud-init; agent vsock; snapshot đĩa và RAM | Image tùy ý, cài từ ISO, desktop image, Rosetta, share, clipboard, port forward, GPU, Secure Boot |
 | macOS (VZ) | Cài từ IPSW, provisioning lần boot đầu, agent qua `.pkg`, snapshot | Danh mục phiên bản, cài agent tự động, clipboard, kéo thả, resize đĩa, USB |
-| Windows (engine riêng) | Bàn phím và tablet USB, NVMe, DVD, mạng virtio-net, cổng serial cho agent, TPM 2.0, Secure Boot 2011 và 2023, ACPI, SMBIOS, nút nguồn, snapshot đĩa, virtio GPU 2D đổi kích thước theo cửa sổ và `vm resize`, scale 200%, clipboard hai chiều với Mac (text, ảnh, file) | Snapshot RAM và suspend, share, âm thanh, USB passthrough, hiệu năng đĩa, 3D |
+| Windows (engine riêng) | Bàn phím và tablet USB, NVMe, DVD, mạng virtio-net, cổng serial cho agent, TPM 2.0, Secure Boot 2011 và 2023, ACPI, SMBIOS, nút nguồn, snapshot đĩa, virtio GPU 2D đổi kích thước theo cửa sổ và `vm resize`, scale 200%, clipboard hai chiều với Mac (text, ảnh, file), share thư mục Mac qua virtio-fs, con trỏ của người dùng trong cửa sổ, kéo file giữa Mac và guest hai chiều | Snapshot RAM và suspend, bàn phím trong cửa sổ, âm thanh, USB passthrough, hiệu năng đĩa, 3D |
 | MCP | 30 tool: lifecycle, clone, chạy dùng-một-lần, exec nền và stream, file và thư mục, snapshot, screenshot có frame, chờ màn hình, OCR, input theo từ vựng của Anthropic, OpenAI và Gemini, gõ và dán text, đọc và ghi clipboard của guest, đăng nhập, sự kiện, log, job; resource, profile; đăng ký 13 client; plugin Claude Code | A11y tree, port forward, lease, duyệt, egress, audit |
 | App GUI | Form trạng thái daemon và danh sách VM | Gần như toàn bộ |
 | Phát hành | Không có | Notarize, Sparkle, license, website, tài liệu, ID đăng ký, pháp lý |
@@ -251,9 +251,16 @@ Windows guest:
   - Shared folder chuẩn như QEMU: thiết bị virtio-fs trong engine, driver `viofs` của virtio-win và WinFsp (ngoại lệ FLOSS áp dụng cho MIT).
   - Spike trước: `viofs` ARM64 có chữ ký Microsoft trong virtio-win không.
   - Kết quả spike S8: có, ký attestation như `netkvm`. `virtiofs.exe` cần WinFsp; driver ARM64 của WinFsp 2.1 cũng ký attestation ([báo cáo](spikes/2026-10-09-s8-virtio-win-arm64.md)).
-  - Thiết kế chờ chủ dự án quyết: dùng driver ký attestation cho share, cách đưa WinFsp vào guest, share trên máy Virtualization.framework.
   - Không dùng WebDAV: giới hạn cỡ file và lỗi khóa.
   - Đường dẫn trong share cho kéo thả và clipboard, theo ổ đĩa của share; share thêm và bớt qua `MachineSettingChange` và `osmates vm set` ([ADR-0045](adr/0045-clipboard.md)).
+  - Đã làm ([ADR-0043](adr/0043-shared-folders.md)): mỗi máy engine có thiết bị virtio-fs tag `osmates` (slot sau virtio-net, tối đa 27 đĩa); `OSMatesFUSE` phục vụ FUSE 7.31 trong worker, gốc chỉ đọc mỗi share một thư mục, node theo parent, tên và inode, không theo link, chỉ mở file thường và thư mục, share chỉ đọc trả `EACCES` và không hiện quyền ghi. `osmates vm set --share tên=thư mục [--read-only] --unshare tên` đổi lúc chạy (worker áp dụng trước, `osmatesd` ghi sau), không có tool MCP, clone giữ share, `vm_run` và `osmates run` không có; máy VZ từ chối tới DV-02; thư mục không được chứa hay nằm trong thư viện máy hoặc cache image. First logon cài `viofs`, WinFsp 2.1 (MSI nguyên bản, ngoại lệ FLOSS) và service `VirtioFsSvc` start=auto như upstream, có failure action khởi động lại sau 5 giây như service của agent, và tắt hibernation (`powercfg /hibernate off`, kéo theo Fast Startup). Kéo file từ Finder vào cửa sổ máy Windows: file trong share đi bằng đường dẫn trên ổ của share, file khác copy vào guest rồi agent thả bằng OLE (`drop/files`) đúng điểm thả; clipboard của cửa sổ cũng đưa file trong share bằng đường dẫn cả hai chiều, còn `vm clipboard read --files` và `write --files` luôn copy.
+  - Đã làm: cửa sổ máy engine chuyển con trỏ của người dùng vào tablet USB của guest khi cửa sổ đang key (di chuyển, năm nút, bánh xe; một dòng của chuột hay 40 điểm của trackpad là một nấc), con trỏ Mac ẩn trên khung vì guest tự vẽ con trỏ; bàn phím, kể cả phím bổ trợ, chờ UI-03. Kéo file trong Windows ra khỏi cửa sổ: runner giữ lượt input và gọi `drag/files` `{x, y}`; helper mở cửa sổ phủ mọi màn hình, topmost, không nhận focus, alpha 1, đăng ký OLE drop target, nhích con trỏ một pixel để OLE đưa cuộc kéo tới, đọc `CF_HDROP` trong `DragEnter`, luôn trả `DROPEFFECT_NONE` rồi nhả nút bằng `SendInput` nên cuộc kéo trong guest kết thúc mà không thả gì. File trong share sang Mac bằng đường dẫn của nó; file khác thành file promise, trong giới hạn của clipboard, copy bằng `archive` của agent lúc người dùng thả, giải nén vào thư mục ẩn cạnh chỗ thả rồi chuyển vào.
+  - `virtiofs.exe` mở gốc ổ bằng `LOOKUP .`, và xóa file lúc đóng handle nên WinFsp bỏ mất lỗi: server nhận `.` và `..` chỉ ở `LOOKUP`, share chỉ đọc không hiện quyền ghi để WinFsp từ chối xóa.
+  - `virtiofs.exe` chết (access violation ở `Flush`, +0x28cc) khi cả volume bị flush, vì WinFsp gọi `Flush` không có file. Windows flush mọi volume trước khi hibernate, và Fast Startup hibernate kernel lúc shutdown: sau `vm stop` và `vm start` (resume, không boot lại) `VirtioFsSvc` dừng, mất ổ share. `disk/flush` của agent trước snapshot cũng flush mọi ổ fixed. Sửa: first logon tắt hibernation, agent chỉ flush volume có extent trên đĩa, và service tự khởi động lại khi chết.
+  - Đã kiểm bằng tay trên windev (Windows 11 24H2, Secure Boot bật), chạy đúng các lệnh first logon: `viofs` và driver WinFsp nạp, không có lỗi Code Integrity; `VirtioFsSvc` tự chạy khi boot; `Z:` nhãn `osmates` cho cả LocalSystem và desktop người dùng; file 1 GiB khớp SHA-256 sau khi đọc, copy và đổi tên trong guest; tên tiếng Việt và khác hoa thường đều mở được; share chỉ đọc từ chối ghi và xóa (Access denied); link và pipe lỗi ngay; share thêm và bớt bằng `vm set` hiện ở lần liệt kê kế tiếp; test `drops_files_on_the_window_at_the_point` của agent chạy như user. Trên macdev `vm set --share` bị từ chối và nêu DV-02.
+  - `IntegrationTests.HypervisorEngine` (`servesSharesThroughVirtioFS`, client virtiofs của Ubuntu) pass.
+  - Đã kiểm trên windev với build này: `FlushFileBuffers` trên `\\.\Z:` làm `virtiofs.exe` chết đúng offset +0x28cc như lần `vm stop` trong suite; có failure action thì service chạy lại sau 5 giây; `powercfg /hibernate off` bỏ cả Hibernate và Fast Startup, `vm stop` rồi `vm start` boot lại (LastBootUpTime đổi), service chạy và đọc được share; `snapshot create` giữ nguyên PID của service. Test Windows của agent: `takes_the_files_of_a_drag_at_the_pointer` và `drops_files_on_the_window_at_the_point` như user trên desktop (5 lần liền pass), `tells_the_guests_volumes_from_the_shares` như LocalSystem. `IntegrationTests.HypervisorEngine` pass cả suite.
+  - Còn lại: `IntegrationTests.Windows` từ ISO (`checksTheShares`, cùng kiểm boot mới sau `vm stop` và service còn chạy sau snapshot). Chủ dự án kiểm bằng tay với chuột thật trên windev: kéo một file trong share và một file ngoài share từ Finder vào cửa sổ, xem subtitle và Explorer; kéo một file trong share và một file trên desktop của Windows ra một cửa sổ Finder, xem file trong share sang bằng đường dẫn của nó và file kia được copy; một share trong ~/Documents, cho phép một lần và từ chối một lần ở hộp thoại quyền của macOS, rồi `vm info` nêu share bị bỏ ra.
 - [x] **WG-03** (P0, M) Chạy trong phiên người dùng:
   - Exec chạy trong desktop của người đang đăng nhập (`WTSQueryUserToken`, `CreateProcessAsUser`), bên cạnh LocalSystem.
   - Chọn kiến trúc arm64/x64.
@@ -289,7 +296,7 @@ Windows guest:
   - Kiểm dung lượng trống; tiến độ có hủy; tải tiếp sau khi thoát.
 - [ ] **UI-03** (P0, L) Cửa sổ VM:
   - Toolbar start/stop/pause/snapshot/Keys/clipboard; full screen ẩn menu bar và che notch.
-  - Đổi cỡ thì đổi độ phân giải; bắt và nhả bàn phím, chuột; tiêu đề và icon Dock riêng mỗi VM.
+  - Đổi cỡ thì đổi độ phân giải; bắt và nhả bàn phím (con trỏ đã vào guest từ WG-02, [ADR-0043](adr/0043-shared-folders.md)); tiêu đề và icon Dock riêng mỗi VM.
   - Cửa sổ Windows đã có toolbar với menu Clipboard và Edit > Paste ([ADR-0045](adr/0045-clipboard.md)); khi bắt bàn phím phải để ⌘V cho menu lúc setting mang sang guest, và Win+V của hồ sơ PC vào menu Keys.
 - [ ] **UI-04** (P0, M) Snapshot: danh sách có ảnh, tạo, revert, xóa, snapshot tự động, "Hoàn tác phiên agent".
 - [ ] **UI-05** (P0, M) Cài đặt theo máy: CPU, RAM, resize đĩa, màn hình, mạng, share, clipboard, USB, quyền agent.
@@ -315,7 +322,8 @@ Windows guest:
   - Scope `observe`, `input`, `exec_user`, `exec_admin`, `guest_files`, `host_transfer`, `snapshots`, `lifecycle`, `network`.
   - Cấp theo client: client có chữ ký được "luôn", còn lại 24 giờ.
 - [ ] **SF-02** (P0, M) Duyệt ở host bằng sheet native cho thao tác phá hủy và vượt ranh giới host.
-  - Thêm elicitation ở client có hỗ trợ và `_meta["anthropic/requiresUserInteraction"]`.
+  - Cấp share cho agent là một lần duyệt; tới lúc đó agent có shell vẫn dùng được `osmates vm set --share` ([ADR-0043](adr/0043-shared-folders.md)).
+  - Thêm elicitation ở client có hỗ trợ; không tool nào đặt `_meta["anthropic/requiresUserInteraction"]`.
 - [ ] **SF-03** (P0, M) Lease:
   - `control_acquire` và `control_release`, mỗi VM một người lái, có hạn.
   - Người dùng chạm vào thì agent dừng; có dấu hiệu trên màn hình.
@@ -345,7 +353,7 @@ Windows guest:
   - Có trên CLI và MCP.
 - [ ] **DV-02** (P0, L) Sync workspace:
   - Copy vào, lấy diff ra, hiểu git.
-  - Share VirtioFS cho guest VZ có thao tác remount; test với workload git nặng.
+  - Share VirtioFS cho guest VZ có thao tác remount; test với workload git nặng. Tới lúc đó máy VZ (Linux, macOS) từ chối share ([ADR-0043](adr/0043-shared-folders.md)).
   - Agent phát lại sự kiện FSEvents của host vào guest cho đường dẫn đang theo dõi, vì share không có inotify.
 - [ ] **DV-03** (P1, M) Runner CI:
   - GitHub Actions self-hosted và GitLab executor, mỗi job một VM dùng-một-lần: win-arm64, linux-arm64, macOS.
@@ -432,6 +440,7 @@ Chung:
   - Câu đầu trang nói rõ: engine riêng trên Virtualization.framework và Hypervisor.framework, không QEMU.
 - [ ] **RL-05** (P0, S) Tracker công khai và nhịp phát hành; phản hồi trong ngày ở tuần đầu.
 - [ ] **RL-06** (P0, M) Màn hình notice mã nguồn mở, SBOM SPDX mỗi bản; kèm license EDK2, libtpms, OpenSSL, virtio-win, Sparkle.
+  - WinFsp: "WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos" với link repo trong UI và tài liệu, mã nguồn 2.1 kèm mỗi bản (ngoại lệ FLOSS, [ADR-0043](adr/0043-shared-folders.md)).
 - [ ] **RL-07** (P0, M) ID thiết bị của OSMates:
   - USB: PID của pid.codes khi repo public, chuyển bàn phím, tablet, DVD, serial khỏi dải test.
   - PCI: vendor ID riêng thay cho `1B36` của QEMU.

@@ -37,17 +37,32 @@ import Testing
         #expect(try values("//*[local-name()='Password']/*[local-name()='Value']") == ["p<&>\"'word", "p<&>\"'word"])
         #expect(try values("//*[local-name()='AutoLogon']/*[local-name()='LogonCount']") == ["1"])
         // The boot manager's documented options for the firmware's highest display mode, and for starting Windows after
-        // a failed boot as Microsoft sets virtual machines up for Azure; the drivers of the virtio GPU and network
-        // device, and the agent, from the disc the answer file is on; the GPU's display alone at the machine's scale;
-        // then the shutdown.
+        // a failed boot as Microsoft sets virtual machines up for Azure; no hibernation, so no Fast Startup; the drivers
+        // of the virtio GPU, network device and file system, WinFsp and the shares' service as upstream sets it up,
+        // with no trigger and restarted when it fails, and the agent, from the disc the answer file is on; the GPU's
+        // display alone at the machine's scale; then the shutdown.
         #expect(
             try values("//*[local-name()='SynchronousCommand']/*[local-name()='CommandLine']") == [
                 "bcdedit.exe /set {globalsettings} highestmode on",
                 "bcdedit.exe /set {default} bootstatuspolicy IgnoreAllFailures",
                 "bcdedit.exe /set {default} recoveryenabled Off",
+                "powercfg.exe /hibernate off",
                 Self.onItsDisc(
                     "viogpudo\\viogpudo.inf", "pnputil.exe /add-driver %d:\\viogpudo\\viogpudo.inf /install"),
                 Self.onItsDisc("netkvm\\netkvm.inf", "pnputil.exe /add-driver %d:\\netkvm\\netkvm.inf /install"),
+                Self.onItsDisc("viofs\\viofs.inf", "pnputil.exe /add-driver %d:\\viofs\\viofs.inf /install"),
+                Self.onItsDisc(
+                    "winfsp\\winfsp-2.1.25156.msi",
+                    "start \"\" /wait msiexec.exe /i %d:\\winfsp\\winfsp-2.1.25156.msi /qn /norestart"),
+                "cmd.exe /c if not exist \"C:\\Program Files\\OSMates\" mkdir \"C:\\Program Files\\OSMates\"",
+                Self.onItsDisc(
+                    "viofs\\virtiofs.exe",
+                    "copy /y %d:\\viofs\\virtiofs.exe \"C:\\Program Files\\OSMates\\virtiofs.exe\""),
+                "reg.exe add HKLM\\Software\\VirtIO-FS /v CaseInsensitive /t REG_DWORD /d 1 /f",
+                "reg.exe add HKLM\\Software\\VirtIO-FS /v FileSystemName /t REG_SZ /d NTFS /f",
+                "sc.exe create VirtioFsSvc binPath= \"\\\"C:\\Program Files\\OSMates\\virtiofs.exe\\\"\" start= auto "
+                    + "depend= VirtioFsDrv DisplayName= \"VirtIO-FS Service\"",
+                "sc.exe failure VirtioFsSvc reset= 86400 actions= restart/5000/restart/5000/restart/5000",
                 Self.onItsDisc("osmates-agent.exe", "%d:\\osmates-agent.exe install"),
                 Self.onItsDisc("osmates-agent.exe", "%d:\\osmates-agent.exe display --scale 2"),
                 "shutdown.exe /s /t 0",
@@ -65,6 +80,10 @@ import Testing
 
     static func onItsDisc(_ file: String, _ command: String) -> String {
         "cmd.exe /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\\\(file) \(command)"
+    }
+
+    @Test func startsTheSharesServiceWithoutATrigger() {
+        #expect(!answers.text.contains("triggerinfo"))
     }
 
     @Test func passesOverNoHardwareRequirement() {

@@ -9,11 +9,13 @@ public struct FileMachineStore: MachineStore {
     }
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "storage")
+    // virtio-win's license, beside its drivers.
+    public static let windowsDriversLicense = "virtio-win-LICENSE.txt"
 
     public let library: URL
     public let guestAgent: URL?
     public let windowsGuestAgent: URL?
-    // The folder with a folder for each of `WindowsDriver.all`.
+    // The folder with a folder for each of `WindowsDriver.all` and WinFsp's, and virtio-win's license.
     public let windowsDrivers: URL?
 
     public init(
@@ -185,11 +187,13 @@ public struct FileMachineStore: MachineStore {
                     try FileManager.default.copyItem(
                         at: agent, to: folder.appending(path: WindowsAnswerFile.agentFileName))
                 }
-                for driver in WindowsDriver.all {
-                    guard let source = drivers?.appending(path: driver.folder, directoryHint: .isDirectory),
+                let items =
+                    WindowsDriver.all.map(\.folder) + [WindowsInstaller.winFsp.folder, Self.windowsDriversLicense]
+                for item in items {
+                    guard let source = drivers?.appending(path: item),
                         FileManager.default.fileExists(atPath: source.path)
                     else { continue }
-                    try FileManager.default.copyItem(at: source, to: folder.appending(path: driver.folder))
+                    try FileManager.default.copyItem(at: source, to: folder.appending(path: item))
                 }
             }
         } catch {

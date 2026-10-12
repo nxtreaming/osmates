@@ -363,8 +363,9 @@ final class PCIMemoryWindow: MMIODevice {
 // (ADR-0042).
 struct PCISlots {
     static let usb = 1
-    // Bus 0 has 32 device numbers: the host bridge, the USB controller, the disks, the display and the network.
-    static let diskLimit = 28
+    // Bus 0 has 32 device numbers: the host bridge, the USB controller, the disks, the display, the network and the
+    // file system, which came last so that the others kept their numbers (ADR-0043).
+    static let diskLimit = 27
     let diskCount: Int
 
     // Nil for more disks than the bus has room for.
@@ -376,6 +377,7 @@ struct PCISlots {
     func disk(_ index: Int) -> Int { 2 + index }
     var display: Int { 2 + diskCount }
     var network: Int { 3 + diskCount }
+    var fileSystem: Int { 4 + diskCount }
 }
 
 // The legacy interrupt of the device in `slot`, swizzled onto four GIC lines as QEMU's virt machine does.

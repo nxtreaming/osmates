@@ -1,7 +1,8 @@
 # ADR-0033: Clones get a new identity, may be ephemeral and owned, and serve throwaway runs
 
 - Status: accepted. Its third consequence is amended by [ADR-0039](0039-hypervisor-smbios.md), point 7 by
-  [ADR-0041](0041-programs-on-the-users-desktop.md), and points 3 and 7 by [ADR-0045](0045-clipboard.md).
+  [ADR-0041](0041-programs-on-the-users-desktop.md), and points 3 and 7 by [ADR-0045](0045-clipboard.md) and by
+  [ADR-0043](0043-shared-folders.md): a clone keeps its source's shares, and a throwaway run has none.
 - Date: 2026-10-08
 - Evidence: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`,
   `IntegrationTests.AgentCore` (`clonesRunningMachines`, `runsInAThrowawayClone`)

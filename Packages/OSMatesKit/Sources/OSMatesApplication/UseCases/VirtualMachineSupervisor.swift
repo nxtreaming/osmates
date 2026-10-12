@@ -46,6 +46,8 @@ public actor VirtualMachineSupervisor {
     private var records: [VirtualMachineID: Record] = [:]
     private var events: [VirtualMachineEvent] = []
     private var lastSequence: UInt64 = 0
+    // The machines a setting change is under way for, with the changes that wait their turn.
+    private var changeWaiters: [VirtualMachineID: [CheckedContinuation<Void, Never>]] = [:]
 
     static let retainedEvents = 2000
 
@@ -194,6 +196,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         } catch {
             throw ServiceError.invalidSpecification(String(describing: error))
         }
+        try library.checkShares(spec.shares ?? [])
         if isActive(spec.id) {
             throw ServiceError.alreadyRunning(spec.id)
         }
@@ -260,6 +263,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 info.display = try? await control.displayState()
             }
             info.agent = await control.agentStatus()
+            info.shares = try? await control.shares()
             do {
                 info.clipboard = try await control.clipboardStatus()
             } catch {
@@ -277,16 +281,45 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // MARK: - Settings that change while a machine runs (ADR-0045)
 
-    // The worker applies the change first, so a change it refuses is not recorded either.
+    // The worker applies the change first, so a change it refuses is not recorded either. A machine's changes go one
+    // at a time, each checked against what the one before left.
     public func change(_ change: MachineSettingChange, of name: String) async throws -> MachineInfo {
+        let (configuration, record) = try await lookUp(name)
+        guard let id = configuration?.id ?? record?.status.id else { throw ServiceError.noSuchMachine(name) }
+        if changeWaiters[id] == nil {
+            changeWaiters[id] = []
+        } else {
+            await withCheckedContinuation { changeWaiters[id, default: []].append($0) }
+        }
+        defer {
+            if let next = changeWaiters[id]?.first {
+                changeWaiters[id]?.removeFirst()
+                next.resume()
+            } else {
+                changeWaiters[id] = nil
+            }
+        }
+        try await apply(change, of: name)
+        return try await info(of: name)
+    }
+
+    private func apply(_ change: MachineSettingChange, of name: String) async throws {
         let (configuration, record) = try await lookUp(name)
         guard configuration != nil || record?.status.state.isFinal == false else {
             throw ServiceError.noSuchMachine(name)
         }
+        guard let current = configuration.map(library.spec(for:)) ?? record?.spec else {
+            throw ServiceError.noSuchMachine(name)
+        }
         do {
-            try change.validate(for: configuration?.operatingSystem ?? record?.spec.guestSystem)
+            try change.validate(for: current)
         } catch let error as ClipboardError {
             throw ServiceError.clipboardNotOnThisGuest(error.description)
+        } catch let error as SharedFolderError {
+            throw ServiceError.invalidShare(error.description)
+        }
+        if case .share(let share) = change {
+            try library.checkShares([share])
         }
         if let record, !record.status.state.isFinal {
             guard record.status.state == .running, let control = record.control else {
@@ -301,7 +334,6 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if let configuration {
             try await library.record(change, for: configuration)
         }
-        return try await info(of: name)
     }
 
     public func screenshot(of id: VirtualMachineID) async throws -> Screenshot {
@@ -573,7 +605,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             let snapshot = try await library.snapshot(named: name, of: source)
             clone = try await library.clone(
                 source, files: library.snapshotFiles(snapshot, of: source), snapshot: snapshot.name, as: request.name,
-                isEphemeral: request.isEphemeral, owner: owner, clipboard: request.clipboard)
+                isEphemeral: request.isEphemeral, owner: owner, clipboard: request.clipboard,
+                shares: request.shares)
         } else if isActive(source.id) {
             // A running machine's disks are cloned as for a snapshot: once its agent, if it answers, has written the
             // guest's cached data to them, and while its vCPUs are paused.
@@ -586,7 +619,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 _ = try await control.snapshot(into: files.url, includingMemory: false)
                 clone = try await library.clone(
                     source, files: files, snapshot: nil, as: request.name, isEphemeral: request.isEphemeral,
-                    owner: owner, clipboard: request.clipboard)
+                    owner: owner, clipboard: request.clipboard, shares: request.shares)
             } catch {
                 await library.discardStagedClone(of: source, staged)
                 throw error
@@ -595,7 +628,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         } else {
             clone = try await library.clone(
                 source, files: nil, snapshot: nil, as: request.name, isEphemeral: request.isEphemeral, owner: owner,
-                clipboard: request.clipboard)
+                clipboard: request.clipboard, shares: request.shares)
         }
         if let owner {
             watch(owner, of: clone.id)
@@ -770,7 +803,8 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
             }
             records[id]?.sharedNetwork = sharedNetwork
         }
-        return MachineAssignment(spec: record.spec, sharedNetwork: sharedNetwork)
+        return MachineAssignment(
+            spec: record.spec, sharedNetwork: sharedNetwork, protectedFolders: library.protectedFolders)
     }
 
     public func rejoin(
@@ -787,7 +821,8 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
                 status.workerProcessIdentifier = worker
             }
             records[spec.id]?.control = control
-            return MachineAssignment(spec: record.spec, sharedNetwork: record.sharedNetwork)
+            return MachineAssignment(
+                spec: record.spec, sharedNetwork: record.sharedNetwork, protectedFolders: library.protectedFolders)
         }
 
         do {
@@ -809,9 +844,9 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
                 throw ServiceError.networkUnavailable(String(describing: error))
             }
             records[spec.id]?.sharedNetwork = lease
-            return MachineAssignment(spec: spec, sharedNetwork: lease)
+            return MachineAssignment(spec: spec, sharedNetwork: lease, protectedFolders: library.protectedFolders)
         }
-        return MachineAssignment(spec: spec)
+        return MachineAssignment(spec: spec, protectedFolders: library.protectedFolders)
     }
 
     public func report(_ state: VirtualMachineState, detail: String?, for id: VirtualMachineID) async throws {

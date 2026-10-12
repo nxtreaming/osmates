@@ -108,6 +108,48 @@ public struct HostFiles: HostFileSystem {
         return type
     }
 
+    // The folder's names ignoring case, as SharePaths reads them. Below it, a name the guest gave in another case is
+    // found on a volume that ignores case, and given as the folder holds it.
+    public func plainPath(_ path: String, inside folder: String) -> String? {
+        guard let base = SharedFolder.components(of: folder), let target = SharedFolder.components(of: path),
+            target.count >= base.count,
+            target.prefix(base.count).map({ $0.lowercased() }) == base.map({ $0.lowercased() })
+        else { return nil }
+        var current = URL(filePath: folder)
+        for (index, component) in target.dropFirst(base.count).enumerated() {
+            guard let entry = Self.entry(current.appending(path: component).path(percentEncoded: false)) else {
+                return nil
+            }
+            let isLast = index == target.count - base.count - 1
+            guard entry.type == VDIR.rawValue || (isLast && entry.type == VREG.rawValue) else { return nil }
+            current = current.appending(path: entry.name)
+        }
+        return current.path(percentEncoded: false)
+    }
+
+    // An item's type and its name as its folder holds it; a link itself, not what it names.
+    private static func entry(_ path: String) -> (type: fsobj_type_t, name: String)? {
+        var request = attrlist()
+        request.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
+        request.commonattr = attrgroup_t(bitPattern: ATTR_CMN_NAME | ATTR_CMN_OBJTYPE)
+        // getattrlist(2) packs the length, the name's reference and the type, then the name: NAME_MAX letters of up
+        // to three bytes and a NUL.
+        let referenceOffset = MemoryLayout<UInt32>.size
+        let typeOffset = referenceOffset + MemoryLayout<attrreference_t>.size
+        let size = typeOffset + MemoryLayout<fsobj_type_t>.size + Int(NAME_MAX) * 3 + 1
+        return withUnsafeTemporaryAllocation(byteCount: size, alignment: 8) { buffer in
+            guard let start = buffer.baseAddress,
+                getattrlist(path, &request, start, size, UInt32(FSOPT_NOFOLLOW)) == 0
+            else { return nil }
+            let name = start.loadUnaligned(fromByteOffset: referenceOffset, as: attrreference_t.self)
+            let offset = referenceOffset + Int(name.attr_dataoffset)
+            guard name.attr_length > 1, offset >= typeOffset, offset + Int(name.attr_length) <= size else { return nil }
+            let bytes = UnsafeRawBufferPointer(start: start.advanced(by: offset), count: Int(name.attr_length) - 1)
+            let type = start.loadUnaligned(fromByteOffset: typeOffset, as: fsobj_type_t.self)
+            return (type, String(decoding: bytes, as: UTF8.self))
+        }
+    }
+
     public func contents(of folder: String) throws -> [String] {
         guard FileManager.default.fileExists(atPath: folder) else { return [] }
         do {
@@ -122,6 +164,14 @@ public struct HostFiles: HostFileSystem {
             try FileManager.default.removeItem(atPath: path)
         } catch {
             throw HostFileError.unwritable(path, error.localizedDescription)
+        }
+    }
+
+    public func move(_ path: String, to destination: String) throws {
+        do {
+            try FileManager.default.moveItem(atPath: path, toPath: destination)
+        } catch {
+            throw HostFileError.unwritable(destination, error.localizedDescription)
         }
     }
 

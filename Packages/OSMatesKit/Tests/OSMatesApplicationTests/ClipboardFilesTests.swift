@@ -126,4 +126,62 @@ import Testing
         let long = (0..<400).map { "C:\\Users\\dat\\\(String(repeating: "n", count: 100))\($0)" }
         #expect(throws: ServiceError.self) { try ClipboardFiles.packing(long) }
     }
+
+    // A file in a share crosses as its path on the share's drive, without a copy (ADR-0043).
+    @Test func namesFilesInASharesOnTheGuestsDrive() async throws {
+        let shares = SharePaths(
+            shares: [SharedFolder(name: "work", folder: URL(filePath: "/Users/dat/work"))], guestRoot: "Z:\\")
+        host[file: "/Users/dat/elsewhere.txt"] = Data("e".utf8)
+        host[file: "/Users/dat/work/a.txt"] = Data("a".utf8)
+        host.addFolder("/Users/dat/work/sub")
+
+        // A folder's file URL ends with a slash.
+        let (inShare, _) = try await files.put(
+            ["/Users/dat/work/a.txt", "/Users/dat/work/sub/"], shares: shares, origin: .mac, concealed: false
+        ) { _ in }
+        #expect(inShare.paths == ["Z:\\work\\a.txt", "Z:\\work\\sub"] && inShare.bytes == 0)
+        #expect(guest.commands.isEmpty, "nothing is copied")
+        #expect(guest.clipboardSets.map(\.content) == [ClipboardContent(files: inShare.paths)])
+
+        let (mixed, _) = try await files.put(
+            ["/Users/dat/work/a.txt", "/Users/dat/elsewhere.txt"], shares: shares, origin: .mac, concealed: false
+        ) { _ in }
+        #expect(mixed.paths.first == "Z:\\work\\a.txt")
+        #expect(mixed.paths.last?.hasPrefix(folder) == true && mixed.paths.last?.hasSuffix("\\elsewhere.txt") == true)
+        #expect(guest.commands.count == 1)
+    }
+
+    // The guest cannot follow a link, nor open a Windows device's name: such a file in a share is copied.
+    @Test func copiesAShareFileTheGuestCouldNotOpenThere() async throws {
+        let shares = SharePaths(
+            shares: [SharedFolder(name: "work", folder: URL(filePath: "/Users/dat/work"))], guestRoot: "Z:\\")
+        host.addLink("/Users/dat/work/linked")
+        host[file: "/Users/dat/work/linked/a.txt"] = Data("a".utf8)
+        host[file: "/Users/dat/work/con/b.txt"] = Data("b".utf8)
+
+        let copy = try await files.copyIntoGuest(
+            ["/Users/dat/work/linked/a.txt", "/Users/dat/work/con/b.txt"], shares: shares
+        ) { _ in }
+
+        #expect(copy.paths.count == 2 && copy.paths.allSatisfy { $0.hasPrefix(folder) })
+        #expect(guest.commands.count == 1)
+    }
+
+    // By the names its folders hold, which Explorer gives in capitals.
+    @Test func givesTheMacTheSharesOwnPathOfAGuestFileInIt() async throws {
+        let shares = SharePaths(
+            shares: [SharedFolder(name: "work", folder: URL(filePath: "/Users/dat/work"))], guestRoot: "Z:\\")
+        host[file: "/Users/dat/work/Sub/a.txt"] = Data("a".utf8)
+        guest.copyInGuest(
+            ClipboardContent(files: ["Z:\\WORK\\SUB\\a.txt", "Z:\\work\\link", "C:\\Users\\dat\\b.txt"]),
+            fileBytes: 3)
+        let clipboard = AgentGuestClipboard(agent: guest, system: .windows)
+
+        let copy = try await files.copyToMac(try await clipboard.state(), into: "/tmp/copy", shares: shares) { _ in }
+
+        // What the host cannot reach through folders only, such as a link, is copied as any other file.
+        #expect(copy.paths == ["/Users/dat/work/Sub/a.txt", "/tmp/copy/link", "/tmp/copy/b.txt"])
+        let tar = try #require(guest.commands.last)
+        #expect(!tar.arguments.contains("a.txt") && tar.arguments.contains("link") && tar.arguments.contains("b.txt"))
+    }
 }

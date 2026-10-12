@@ -85,6 +85,8 @@ public final class XPCWorkerCoordinator: WorkerCoordinator {
                     return .done
                 case .clipboardStatus:
                     return .clipboardStatus(try await control.clipboardStatus())
+                case .shares:
+                    return .shares(try await control.shares())
                 }
             } catch let error as ServiceError {
                 return .failure(error)

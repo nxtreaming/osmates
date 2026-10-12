@@ -173,7 +173,9 @@ import Testing
         let assignment = try await supervisor.rejoin(
             MachineAssignment(spec: spec), state: .running, worker: 4242, control: control)
 
-        #expect(assignment == MachineAssignment(spec: spec))
+        #expect(
+            assignment
+                == MachineAssignment(spec: spec, protectedFolders: [store.library, FakeImageProvider().directory]))
         let status = try #require(try await supervisor.virtualMachines().first)
         #expect(status.id == spec.id)
         #expect(status.state == .running)

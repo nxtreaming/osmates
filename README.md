@@ -79,6 +79,7 @@ echo "$PASSWORD" | "$OSMATES" vm create win --image windows --iso Win11_Arm64.is
 "$OSMATES" vm start win
 "$OSMATES" vm sign-in win                                # types the password from the Keychain
 "$OSMATES" vm set win --clipboard to-guest               # or off, to-mac, both; at once while it runs
+"$OSMATES" vm set win --share code=$HOME/Projects/code    # Z:\code in the guest; --read-only, --unshare code
 "$OSMATES" vm clipboard read win                         # the guest's clipboard; --image, --files <folder>
 echo hello | "$OSMATES" vm clipboard write win           # or --text, --image, --files <paths>
 ```
@@ -105,7 +106,15 @@ desktop and draws at it from the next sign-in ([ADR-0044](docs/adr/0044-display-
 clipboard meets the Mac's pasteboard: text, images and files go to the guest on Edit > Paste (⌘V) in its window, and
 to the Mac when they change in the guest while its window is in front. `--clipboard` on `vm create`, `vm clone` and
 `vm set` chooses the way: both by default for a Windows machine `vm create` makes, and a clone keeps its source's.
-Machines that agents make or clone share nothing with the Mac ([ADR-0045](docs/adr/0045-clipboard.md)).
+Machines that agents make or clone do not share the clipboard with the Mac ([ADR-0045](docs/adr/0045-clipboard.md)).
+`vm set --share name=folder` gives the machine a folder of the Mac, at once while it runs: Windows shows it under a
+drive labelled `osmates`, `Z:` unless that letter is taken, through virtio-win's `viofs` and WinFsp, which the first
+logon installs. `--read-only` keeps the guest from changing it, and `vm info` lists the shares. A clone keeps its
+source's shares; `osmates run` and `vm_run` get none, and no agent tool adds one. Files dragged from Finder onto the
+machine's window drop where they land in Windows: a file in a share as its path there, others copied in first. The
+window passes the pointer to Windows, and files dragged in Windows off the window go on as a drag on the Mac: a file in
+a share as the Mac's own, others copied once dropped. Machines on Virtualization.framework, the library's Linux and
+macOS ones, have no shares until DV-02 ([ADR-0043](docs/adr/0043-shared-folders.md)).
 
 `vm create` makes a Linux machine from a vendor cloud image (Debian 13, Ubuntu 26.04 or Fedora 44), configured by
 cloud-init: an account named after you, with sudo and the SSH keys you pass. The first machine from an image
@@ -162,3 +171,9 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md).
 ## License
 
 OSMates is released under the [MIT License](LICENSE).
+
+The app carries, unchanged, virtio-win's drivers for Windows guests (BSD 3-Clause, in
+[`ThirdParty/virtio-win`](ThirdParty/virtio-win)) and the installer of WinFsp - Windows File System Proxy, Copyright (C)
+Bill Zissimopoulos, <https://github.com/winfsp/winfsp> (GPLv3 with its exception for free and open source software,
+in [`ThirdParty/winfsp`](ThirdParty/winfsp)), whose source for the release the app carries is
+<https://github.com/winfsp/winfsp/tree/v2.1>.

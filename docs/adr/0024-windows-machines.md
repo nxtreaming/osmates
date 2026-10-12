@@ -1,7 +1,9 @@
 # ADR-0024: Windows machines install from the user's ISO image with an answer file
 
 - Status: accepted. Points 2 and 3 are amended by [ADR-0042](0042-virtio-net.md): the network is a virtio-net
-  device with virtio-win's NetKVM, which the first logon installs.
+  device with virtio-win's NetKVM, which the first logon installs. Point 3 is amended by
+  [ADR-0043](0043-shared-folders.md): the first logon installs `viofs`, WinFsp and the shares' service too, and turns
+  hibernation off.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.Windows` (opt-in), `MachineLibraryTests`, `VirtualMachineSupervisorTests`,
   `FileMachineStoreTests`, `WindowsAnswerFileTests`; spike S6

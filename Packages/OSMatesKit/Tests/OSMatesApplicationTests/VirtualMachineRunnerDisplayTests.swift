@@ -319,6 +319,104 @@ import Testing
         await stop(run)
     }
 
+    // The person's pointer on the window goes as any caller's input, so a resize puts it back where the window left it
+    // (ADR-0043).
+    @Test func placesThePointerWhereTheWindowsInputPutIt() async throws {
+        let (runner, coordinator, run) = try await running()
+        try await settled(coordinator)
+        let machine = try machine
+        let drag: [InputAction] = [
+            .buttonDown(.left, at: DisplayPoint(x: 1700, y: 1000)), .move(to: DisplayPoint(x: 1800, y: 1100)),
+            .buttonUp(.left, at: DisplayPoint(x: 1800, y: 1100)),
+        ]
+        for action in drag {
+            machine.windowInput(action)
+        }
+        try await eventually { machine.performed == drag }
+
+        let result = try await runner.resizeDisplay(DisplaySpec(width: 1280, height: 800))
+
+        #expect(result.outcome == .shown)
+        #expect(machine.performed.last == .move(to: DisplayPoint(x: 1279, y: 799)))
+        #expect(try await runner.displayState().pointer == DisplayPoint(x: 1279, y: 799))
+        await stop(run)
+    }
+
+    @Test func sendsTheWindowsInputAfterAPasteAndThePointersPlace() async throws {
+        let (runner, coordinator, run) = try await running()
+        try await settled(coordinator)
+        let machine = try machine
+        let move = InputAction.move(to: DisplayPoint(x: 1800, y: 1100))
+        machine.windowInput(move)
+        try await eventually { machine.performed == [move] }
+        let (paste, release) = await pasteHoldingTheInputTurn(of: runner)
+        _ = try await runner.resizeDisplay(DisplaySpec(width: 1280, height: 800))
+        let click: [InputAction] = [
+            .buttonDown(.left, at: DisplayPoint(x: 10, y: 10)), .buttonUp(.left, at: DisplayPoint(x: 10, y: 10)),
+        ]
+
+        for action in click {
+            machine.windowInput(action)
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(machine.performed == [move], "the paste holds the input turn")
+        release.finish()
+        await paste.value
+
+        try await eventually { machine.performed.count == 4 }
+        #expect(machine.performed == [move, .move(to: DisplayPoint(x: 1279, y: 799))] + click)
+        #expect(try await runner.displayState().pointer == DisplayPoint(x: 10, y: 10))
+        await stop(run)
+    }
+
+    // A drop can hold the input turn for seconds: what the person did meanwhile goes as the last move, and the scrolls
+    // as one, so that the guest neither replays the way the pointer went nor loses a click.
+    @Test func mergesTheWindowsMovesAndScrollsThatWait() async throws {
+        let (runner, coordinator, run) = try await running()
+        try await settled(coordinator)
+        let machine = try machine
+        let (paste, release) = await pasteHoldingTheInputTurn(of: runner)
+        let point = DisplayPoint(x: 10, y: 10)
+        let click: [InputAction] = [.buttonDown(.left, at: point), .buttonUp(.left, at: point)]
+
+        for step in 0..<2000 {
+            machine.windowInput(.move(to: DisplayPoint(x: step % 1920, y: step % 1200)))
+        }
+        for action in click {
+            machine.windowInput(action)
+        }
+        for _ in 0..<3 {
+            machine.windowInput(.scroll(at: point, deltaX: 0, deltaY: -1, modifiers: []))
+        }
+        let waiting =
+            [.move(to: DisplayPoint(x: 79, y: 799))] + click
+            + [.scroll(at: point, deltaX: 0, deltaY: -3, modifiers: [])]
+        try await eventually { await runner.windowInputs == waiting }
+        release.finish()
+        await paste.value
+
+        try await eventually { machine.performed == waiting }
+        await stop(run)
+    }
+
+    // The view has let the button go, so the guest's goes up too, at the edge of a display that shrank meanwhile.
+    @Test func letsTheWindowsButtonGoAtTheEdgeOfADisplayThatShrank() async throws {
+        let (runner, coordinator, run) = try await running()
+        try await settled(coordinator)
+        let machine = try machine
+        let down = InputAction.buttonDown(.left, at: DisplayPoint(x: 1700, y: 1000))
+        machine.windowInput(down)
+        try await eventually { machine.performed == [down] }
+        _ = try await runner.resizeDisplay(DisplaySpec(width: 1280, height: 800))
+
+        machine.windowInput(.buttonUp(.left, at: DisplayPoint(x: 1700, y: 1000)))
+
+        let edge = DisplayPoint(x: 1279, y: 799)
+        try await eventually { machine.performed.count == 3 }
+        #expect(machine.performed == [down, .move(to: edge), .buttonUp(.left, at: edge)])
+        await stop(run)
+    }
+
     @Test func reportsAScaleThatWaitsForASignIn() async throws {
         let (runner, coordinator, run) = try await running(Self.spec(display: DisplaySpec(width: 2880, height: 1800)))
         try await settled(coordinator)

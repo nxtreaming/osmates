@@ -14,8 +14,11 @@ public final class FakeMachineControl: MachineControl {
         (requests: [DisplaySpec], outcomes: [DisplayResizeResult.Outcome], guest: GuestDisplayState?)
     >(([], [], nil))
     private let settings = Mutex<
-        (applied: [MachineSettingChange], refusal: ServiceError?, stage: ClipboardStage?, statusFailure: ServiceError?)
-    >(([], nil, nil, nil))
+        (
+            applied: [MachineSettingChange], refusal: ServiceError?, stage: ClipboardStage?,
+            statusFailure: ServiceError?, delay: Duration, requested: [MachineSettingChange]
+        )
+    >(([], nil, nil, nil, .zero, []))
     public let guest: FakeGuestAgent
 
     public init(
@@ -222,7 +225,23 @@ public final class FakeMachineControl: MachineControl {
         set { settings.withLock { $0.refusal = newValue } }
     }
 
+    // How long the worker takes to apply a change.
+    public var settingDelay: Duration {
+        get { settings.withLock { $0.delay } }
+        set { settings.withLock { $0.delay = newValue } }
+    }
+
+    // The changes the worker was asked for, applied yet or not.
+    public var requestedChanges: [MachineSettingChange] {
+        settings.withLock { $0.requested }
+    }
+
     public func apply(_ change: MachineSettingChange) async throws {
+        let delay = settings.withLock { settings in
+            settings.requested.append(change)
+            return settings.delay
+        }
+        try await Task.sleep(for: delay)
         try settings.withLock { settings in
             if let refusal = settings.refusal {
                 settings.refusal = nil
@@ -241,11 +260,14 @@ public final class FakeMachineControl: MachineControl {
     public func clipboardStatus() async throws -> ClipboardStatus {
         if let failure = clipboardStatusFailure { throw failure }
         let sharing =
-            appliedChanges.reversed().lazy.map { change in
-                switch change {
-                case .clipboard(let sharing): sharing
-                }
+            appliedChanges.reversed().lazy.compactMap { change in
+                if case .clipboard(let sharing) = change { sharing } else { nil }
             }.first ?? .off
         return ClipboardStatus(sharing: sharing, channel: sharing == .off ? .off : .ready(user: "dat"))
+    }
+
+    // The shares the changes applied so far leave the machine.
+    public func shares() async throws -> [ShareStatus] {
+        appliedChanges.reduce([SharedFolder]()) { $1.applied(to: $0) }.map { ShareStatus(share: $0) }
     }
 }

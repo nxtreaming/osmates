@@ -748,13 +748,13 @@ import Testing
         #expect(PCISlots.usb == 1)
         #expect(slots.disk(0) == 2)
         // The display's slot is the one installation gives it, which runs without a network, and the network's does
-        // not depend on a display.
-        #expect(slots.display == 3 && slots.network == 4)
+        // not depend on a display. The file system came after them, so that they kept theirs (ADR-0043).
+        #expect(slots.display == 3 && slots.network == 4 && slots.fileSystem == 5)
         #expect(PCISlots(diskCount: 2)?.network == 5)
-        // The bus has 32 device numbers, so 28 disks at most.
-        let full = try #require(PCISlots(diskCount: 28))
-        #expect(full.disk(27) == 29 && full.display == 30 && full.network == 31)
-        #expect(PCISlots(diskCount: 29) == nil)
+        // The bus has 32 device numbers, so 27 disks at most.
+        let full = try #require(PCISlots(diskCount: 27))
+        #expect(full.disk(26) == 28 && full.display == 29 && full.network == 30 && full.fileSystem == 31)
+        #expect(PCISlots(diskCount: 28) == nil)
     }
 
     @Test func answersAtTheDeviceNumbersItWasGiven() {

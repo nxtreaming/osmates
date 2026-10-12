@@ -4,6 +4,7 @@ mod clipboard;
 mod clock;
 mod disks;
 mod display;
+mod dragdrop;
 mod files;
 #[cfg(any(windows, test))]
 mod helper;

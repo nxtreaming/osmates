@@ -12,6 +12,8 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     static let linkDownInterval = Duration.seconds(2)
 
     nonisolated let events: AsyncStream<MachineEvent>
+    // VZVirtualMachineView hands the person's input to the guest itself.
+    nonisolated let windowInputs = AsyncStream<InputAction> { $0.finish() }
 
     private let virtualMachine: VZVirtualMachine
     private let eventContinuation: AsyncStream<MachineEvent>.Continuation
@@ -194,6 +196,12 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     // automaticallyReconfiguresDisplay off.
     func resizeDisplay(to display: DisplaySpec) async throws -> DisplayDeviceResult {
         throw ServiceError.displayResizeUnavailable("a Virtualization.framework display keeps its size until UI-03.")
+    }
+
+    // Shares come to Virtualization.framework with DV-02; validation keeps them from these machines until then.
+    func setShares(_ shares: [SharedFolder], outside protected: [URL]) async throws -> [ShareStatus] {
+        guard shares.isEmpty else { throw VirtualizationError.sharesUnavailable }
+        return []
     }
 
     func connectGuestAgent() async throws -> GuestAgentConnection {

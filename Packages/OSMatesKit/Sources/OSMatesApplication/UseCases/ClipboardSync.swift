@@ -20,6 +20,8 @@ public actor ClipboardSync {
     public typealias Guest = @Sendable () async throws -> AgentGuestClipboard
     // Within the paste's input turn, which the runner holds (ADR-0035).
     public typealias PressPaste = @Sendable () async throws -> Void
+    // The machine's shares as the guest sees them now, whose files cross as their paths (ADR-0043).
+    public typealias Shares = @Sendable (any GuestAgent) async -> SharePaths?
 
     public struct Timing: Sendable {
         // How long one watch of the guest's clipboard waits, and how long after a failure the next starts.
@@ -35,6 +37,7 @@ public actor ClipboardSync {
     private let host: ClipboardHost
     private let guest: Guest
     private let pressPaste: PressPaste
+    private let shares: Shares
     private let timing: Timing
 
     private var sharing: ClipboardSharing
@@ -59,12 +62,13 @@ public actor ClipboardSync {
 
     public init(
         sharing: ClipboardSharing, host: ClipboardHost, guest: @escaping Guest, pressPaste: @escaping PressPaste,
-        timing: Timing = Timing()
+        shares: @escaping Shares = { _ in nil }, timing: Timing = Timing()
     ) {
         self.sharing = sharing
         self.host = host
         self.guest = guest
         self.pressPaste = pressPaste
+        self.shares = shares
         self.timing = timing
     }
 
@@ -175,7 +179,7 @@ public actor ClipboardSync {
             if let files = content.files, !files.isEmpty {
                 do {
                     let put = try await ClipboardFiles(clipboard: clipboard, host: host.files).put(
-                        files, origin: .mac, concealed: pasted.isConcealed
+                        files, shares: await shares(clipboard.agent), origin: .mac, concealed: pasted.isConcealed
                     ) { fraction in
                         await self.report(copying: .toGuest, fraction)
                     }
@@ -308,7 +312,7 @@ public actor ClipboardSync {
             report(copying: .toMac, 0)
             let cleared = await host.pasteboard.clear()
             let copy = try await ClipboardFiles(clipboard: clipboard, host: host.files).copyToMac(
-                current, into: folder
+                current, into: folder, shares: await shares(clipboard.agent)
             ) { fraction in
                 await self.report(copying: .toMac, fraction)
             }

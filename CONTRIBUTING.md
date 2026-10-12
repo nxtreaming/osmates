@@ -25,7 +25,9 @@ The agent's Windows tests need a Windows guest with a user signed in, and LocalS
 process in that job cannot start one in the user's session. Build them with
 `cargo test --no-run --target aarch64-pc-windows-gnullvm`, copy the test executable into one folder of the guest
 beside the agent's `osmates-agent.exe`, which the tests start as the session helper, and start it with
-`Invoke-CimMethod -ClassName Win32_Process -MethodName Create` from `vm exec`, its output redirected to a file.
+`Invoke-CimMethod -ClassName Win32_Process -MethodName Create` from `vm exec`, its output redirected to a file. The
+tests marked `#[ignore]` need the user's desktop, where Windows delivers a drop and a drag: run them with `--ignored`
+from `vm exec --desktop`.
 
 `make contract` runs the clients that `CLIENTS` names (`claude,codex,gemini,cursor` by default), each through its
 own command-line tool, which must be installed and signed in. The first `screen_text` or `vm text` of a new build

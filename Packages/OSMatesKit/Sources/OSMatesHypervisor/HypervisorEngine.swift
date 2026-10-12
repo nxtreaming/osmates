@@ -8,6 +8,24 @@ public struct HypervisorEngine: VirtualMachineEngine {
     // Shows a machine's display in a window, which belongs to the app; the window opens as the sizing says and has no
     // fixed aspect ratio, as the view sizes it (ADR-0044).
     public typealias DisplayPresenter = @MainActor (NSView, VirtualMachineSpec, DisplayWindowSizing) -> Void
+    // Files the person dropped on a Windows machine's display, at a pixel of it (ADR-0043).
+    public typealias DropHandler = @MainActor ([URL], DisplayPoint) -> Void
+
+    // Files the person drags off a Windows machine's display to the Mac (ADR-0043). `take` has the guest hand over the
+    // files of its drag at a pixel of the display's edge, none when nothing drags files there or it failed; `copy`
+    // puts a file of the guest at a path of the Mac once the person drops it.
+    public struct DragOut: Sendable {
+        public var take: @MainActor (DisplayPoint) async -> [DraggedFile]
+        public var copy: @Sendable (GuestDraggedFile, URL) async throws -> Void
+
+        public init(
+            take: @escaping @MainActor (DisplayPoint) async -> [DraggedFile],
+            copy: @escaping @Sendable (GuestDraggedFile, URL) async throws -> Void
+        ) {
+            self.take = take
+            self.copy = copy
+        }
+    }
 
     // A machine's link to its network for the whole run, which carries the Ethernet frames of its virtio-net device
     // (ADR-0042). Frames are plain Ethernet, without a virtio header or a frame check sequence.
@@ -36,6 +54,33 @@ public struct HypervisorEngine: VirtualMachineEngine {
         }
     }
 
+    // The file server behind a machine's virtio-fs device, for its whole run (ADR-0043), which another adapter has.
+    public struct FileServer: Sendable {
+        // The largest request it reads and the largest reply it writes, in bytes.
+        public var maximumRequest: Int
+        public var maximumReply: Int
+        // Answers one FUSE request into the room the driver left, and returns the reply's length: 0 for none.
+        public var handle: @Sendable (UnsafeRawBufferPointer, UnsafeMutableRawBufferPointer) -> Int
+        // The driver reset the device, or the machine stopped: the guest's nodes and open files go.
+        public var endSession: @Sendable () -> Void
+        // The folders the guest sees from now on, none of which may hold or be inside the protected ones, each with
+        // why it is left out when it is. It may wait on macOS asking the person for a folder.
+        public var setShares: @Sendable (_ shares: [SharedFolder], _ protected: [URL]) -> [ShareStatus]
+
+        public init(
+            maximumRequest: Int, maximumReply: Int,
+            handle: @escaping @Sendable (UnsafeRawBufferPointer, UnsafeMutableRawBufferPointer) -> Int,
+            endSession: @escaping @Sendable () -> Void,
+            setShares: @escaping @Sendable (_ shares: [SharedFolder], _ protected: [URL]) -> [ShareStatus]
+        ) {
+            self.maximumRequest = maximumRequest
+            self.maximumReply = maximumReply
+            self.handle = handle
+            self.endSession = endSession
+            self.setShares = setShares
+        }
+    }
+
     // Supplied by the composition root: the network comes from vmnet, or from the daemon.
     public typealias NetworkBinder = @Sendable (NetworkAttachment, NetworkLease?) async throws -> NetworkLink
     // Speaks the agent's protocol over a connection to the guest's serial port, which another adapter owns.
@@ -44,14 +89,21 @@ public struct HypervisorEngine: VirtualMachineEngine {
     private let presentDisplay: DisplayPresenter
     private let bindNetwork: NetworkBinder
     private let connectGuestAgent: GuestAgentConnector
+    private let makeFileServer: @Sendable () -> FileServer
+    private let dropFiles: DropHandler
+    private let dragOut: DragOut
 
     public init(
         presentDisplay: @escaping DisplayPresenter, bindNetwork: @escaping NetworkBinder,
-        connectGuestAgent: @escaping GuestAgentConnector
+        connectGuestAgent: @escaping GuestAgentConnector, makeFileServer: @escaping @Sendable () -> FileServer,
+        dropFiles: @escaping DropHandler, dragOut: DragOut
     ) {
         self.presentDisplay = presentDisplay
         self.bindNetwork = bindNetwork
         self.connectGuestAgent = connectGuestAgent
+        self.makeFileServer = makeFileServer
+        self.dropFiles = dropFiles
+        self.dragOut = dragOut
     }
 
     public func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?) async throws
@@ -68,11 +120,17 @@ public struct HypervisorEngine: VirtualMachineEngine {
                 rebind: { lease in try await bindNetwork(attachment, lease) })
         }
         let machine = try HypervisorMachine(
-            spec: spec, boot: boot, network: network, connectGuestAgent: connectGuestAgent)
+            spec: spec, boot: boot, network: network, fileServer: makeFileServer(),
+            connectGuestAgent: connectGuestAgent)
         if let display = machine.display, let size = spec.display {
             let sizing = DisplayWindowSizing(display: size, system: spec.guestSystem)
+            let isWindows = spec.guestSystem == .windows
+            let (dropFiles, dragOut) = (isWindows ? dropFiles : nil, isWindows ? dragOut : nil)
             await MainActor.run {
-                let view = FramebufferView(display: display, sizing: sizing) { [weak machine] width, height in
+                let view = FramebufferView(
+                    display: display, sizing: sizing, input: { [weak machine] in machine?.windowInput($0) },
+                    dropFiles: dropFiles, dragOut: dragOut
+                ) { [weak machine] width, height in
                     machine?.windowAsks(width: width, height: height)
                 }
                 presentDisplay(view, spec, sizing)

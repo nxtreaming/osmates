@@ -135,7 +135,11 @@ public final class GuestAgentClient: GuestAgent {
     }
 
     public func info() async throws -> GuestInfo {
-        try await channel.call("guest/info", Empty())
+        let info: GuestInfo = try await channel.call("guest/info", Empty())
+        if let root = info.sharesRoot, !SharePaths.isDriveRoot(root) {
+            throw channel.violation("The agent named \(root.debugDescription) as the shares' drive.")
+        }
+        return info
     }
 
     public func sessionState() async throws -> GuestSessionState {
@@ -314,6 +318,33 @@ public final class GuestAgentClient: GuestAgent {
                     + "\(shown.dpi) DPI.")
         }
         return state
+    }
+
+    // The helper ends a drag nothing answers after 5 seconds, within its 10.
+    public func dropFiles(_ paths: [String], at point: DisplayPoint) async throws -> DropEffect {
+        let dropped: Dropped = try await channel.call(
+            "drop/files", DropParams(paths: paths, x: point.x, y: point.y), timeout: .seconds(20))
+        return dropped.effect
+    }
+
+    // The guest is untrusted: absolute paths of files and folders, not drives, of distinct names, as many as a drop
+    // takes. The helper waits a second for the drag and a few for it to end, within its 10.
+    public func takeDraggedFiles(at point: DisplayPoint) async throws -> [GuestDraggedFile] {
+        let taken: Taken = try await channel.call(
+            "drag/files", TakeParams(x: point.x, y: point.y), timeout: .seconds(20))
+        guard taken.files.count <= ClipboardLimits.maximumFiles else {
+            throw channel.violation("The agent took \(taken.files.count) dragged files.")
+        }
+        var names = Set<String>()
+        for file in taken.files {
+            let name = GuestFile.lastComponent(of: file.path)
+            guard GuestFile.isWindowsPath(file.path), !file.path.contains("\0"), !["", ".", ".."].contains(name),
+                !name.contains(":"), names.insert(name.lowercased()).inserted, file.count >= 1
+            else { throw channel.violation("The agent took a dragged file \(file.path.debugDescription).") }
+        }
+        return taken.files.map {
+            GuestDraggedFile(path: $0.path, isFolder: $0.folder, count: $0.count, bytes: $0.bytes)
+        }
     }
 
     private static func milliseconds(_ duration: Duration) -> Int64 {
@@ -504,6 +535,32 @@ private struct DisplayParams: Encodable {
     let width: Int
     let height: Int
     let scale: Int
+}
+
+private struct DropParams: Encodable {
+    let paths: [String]
+    let x: Int
+    let y: Int
+}
+
+private struct Dropped: Decodable {
+    let effect: DropEffect
+}
+
+private struct TakeParams: Encodable {
+    let x: Int
+    let y: Int
+}
+
+private struct Taken: Decodable {
+    struct File: Decodable {
+        let path: String
+        let folder: Bool
+        let count: Int
+        let bytes: UInt64
+    }
+
+    let files: [File]
 }
 
 private struct DisplayReply: Decodable {

@@ -16,6 +16,30 @@ struct SharingArgument: ExpressibleByArgument {
     static var allValueStrings: [String] { ClipboardSharing.allCases.map(\.rawValue) }
 }
 
+// A share as --share takes it: its name, then = and the folder, which may start with ~ or be relative to the current
+// directory. `.` and `..` go by their names, as the shell's `cd` has them, without looking at the disk.
+struct ShareArgument: ExpressibleByArgument {
+    var name: String
+    var folder: URL
+
+    init?(argument: String) {
+        guard let separator = argument.firstIndex(of: "="), separator != argument.startIndex else { return nil }
+        let path = (String(argument[argument.index(after: separator)...]) as NSString).expandingTildeInPath
+        guard !path.isEmpty else { return nil }
+        name = String(argument[..<separator])
+        let absolute = path.hasPrefix("/") ? path : FileManager.default.currentDirectoryPath + "/" + path
+        var names: [Substring] = []
+        for name in absolute.split(separator: "/") where name != "." {
+            if name == ".." {
+                _ = names.popLast()
+            } else {
+                names.append(name)
+            }
+        }
+        folder = URL(filePath: "/" + names.joined(separator: "/"))
+    }
+}
+
 extension VirtualMachineCommand {
     struct Settings: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
@@ -24,7 +48,14 @@ extension VirtualMachineCommand {
             discussion: """
                 --clipboard says how a Windows machine's clipboard meets the Mac's pasteboard: off, to-guest (the \
                 Mac's content on Edit > Paste in the machine's window), to-mac (what changes in the guest while its \
-                window is in front) or both. A machine from a spec file changes while it runs only.
+                window is in front) or both.
+
+                --share gives a machine a folder of the Mac, which Windows shows under its share drive, such as \
+                Z:\\name. A share of the same name is replaced. --read-only keeps the guest from changing the shares \
+                the command gives. --unshare takes one away. Machines on Virtualization.framework, the library's \
+                Linux and macOS ones, have no shares until DV-02.
+
+                A machine from a spec file changes while it runs only.
                 """)
 
         @Argument(help: "The machine's name or identifier.")
@@ -33,16 +64,47 @@ extension VirtualMachineCommand {
         @Option(help: "off, to-guest, to-mac or both.")
         var clipboard: SharingArgument?
 
+        @Option(help: ArgumentHelp("A share's name and its folder on the Mac.", valueName: "name=folder"))
+        var share: [ShareArgument] = []
+
+        @Flag(help: "The guest only reads the shares this command gives.")
+        var readOnly = false
+
+        @Option(help: ArgumentHelp("The name of a share to take away.", valueName: "name"))
+        var unshare: [String] = []
+
         @OptionGroup var output: OutputOptions
 
+        func validate() throws {
+            guard clipboard != nil || !share.isEmpty || !unshare.isEmpty else {
+                throw ValidationError("Name a setting to change, such as --clipboard or --share.")
+            }
+            guard !readOnly || !share.isEmpty else { throw ValidationError("--read-only goes with --share.") }
+        }
+
         func run() async throws {
-            guard let clipboard else { throw ValidationError("Name a setting to change, such as --clipboard.") }
-            let info = try await makeService().change(.clipboard(clipboard.sharing), of: machine)
+            let changes =
+                unshare.map { MachineSettingChange.unshare(name: $0) }
+                + share.map { .share(SharedFolder(name: $0.name, folder: $0.folder, readOnly: readOnly)) }
+                + [clipboard.map { MachineSettingChange.clipboard($0.sharing) }].compactMap(\.self)
+            let service = makeService()
+            var info: MachineInfo?
+            for change in changes {
+                info = try await service.change(change, of: machine)
+            }
+            guard let info else { return }
             if output.json {
                 try output.printJSON(info)
                 return
             }
-            print(info.clipboard.map(VirtualMachineToolbox.describe) ?? "Changed \(machine).")
+            var lines: [String] = []
+            if clipboard != nil, let status = info.clipboard {
+                lines.append(VirtualMachineToolbox.describe(status))
+            }
+            if !share.isEmpty || !unshare.isEmpty {
+                lines.append(VirtualMachineToolbox.describeShares(info))
+            }
+            print(lines.isEmpty ? "Changed \(machine)." : lines.joined(separator: "\n"))
         }
     }
 }

@@ -17,6 +17,7 @@ public enum VirtualizationError: Error, Sendable, Equatable {
     case guestAgentUnreachable(String)
     case macPlatformUnavailable(String)
     case installationFailed(String)
+    case sharesUnavailable
 }
 
 extension VirtualizationError: CustomStringConvertible {
@@ -54,6 +55,8 @@ extension VirtualizationError: CustomStringConvertible {
             "The Mac platform cannot be configured: \(reason)"
         case .installationFailed(let reason):
             "macOS could not be installed: \(reason)"
+        case .sharesUnavailable:
+            SharedFolderError.notOnThisEngine.description
         }
     }
 }

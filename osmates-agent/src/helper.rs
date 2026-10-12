@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::display;
+use crate::dragdrop;
 use crate::protocol::{MAX_MESSAGE, RpcError};
 
 // Agent to a helper that serves one request.
@@ -14,6 +15,8 @@ use crate::protocol::{MAX_MESSAGE, RpcError};
 pub enum Request {
     Start(StartRequest),
     Display(display::Params),
+    Drop(dragdrop::Params),
+    Drag(dragdrop::TakeParams),
     // Sent after the agent has taken the program's handles, so the helper may exit and leave the job running.
     Done,
 }
@@ -114,6 +117,39 @@ fn display_reply(json: &[u8], params: &display::Params) -> Result<display::Shown
         ));
     }
     Ok(shown)
+}
+
+fn drop_reply(json: &[u8]) -> Result<dragdrop::Dropped, RpcError> {
+    let result = reply(json)?.ok_or_else(|| {
+        RpcError::new(
+            RpcError::INTERNAL_ERROR,
+            "the session helper sent no result",
+        )
+    })?;
+    serde_json::from_value(result).map_err(RpcError::from)
+}
+
+// Absolute paths, as many as a drop takes.
+fn drag_reply(json: &[u8]) -> Result<dragdrop::Taken, RpcError> {
+    let result = reply(json)?.ok_or_else(|| {
+        RpcError::new(
+            RpcError::INTERNAL_ERROR,
+            "the session helper sent no result",
+        )
+    })?;
+    let taken: dragdrop::Taken = serde_json::from_value(result)?;
+    if taken.files.len() > dragdrop::MAX_PATHS
+        || taken
+            .files
+            .iter()
+            .any(|file| !dragdrop::is_absolute(&file.path))
+    {
+        return Err(RpcError::new(
+            RpcError::INTERNAL_ERROR,
+            "the session helper took what is not a drag's files",
+        ));
+    }
+    Ok(taken)
 }
 
 fn start_reply(json: &[u8]) -> Result<StartReply, RpcError> {
@@ -310,11 +346,12 @@ mod windows {
 
     use super::{
         Answer, Calls, Inbox, Request, StartReply, StartRequest, call_frames, display_reply,
-        start_reply,
+        drag_reply, drop_reply, start_reply,
     };
     use crate::clipboard::windows::Service;
     use crate::clipboard::{ReadParams, SetParams, WatchParams};
     use crate::display;
+    use crate::dragdrop;
     use crate::process::windows::create;
     use crate::protocol::{MAX_MESSAGE, RpcError};
     use crate::service::wide;
@@ -634,6 +671,18 @@ mod windows {
             self.send(&Request::Display(params))?;
             let json = self.receive()?;
             display_reply(&json, &params)
+        }
+
+        pub fn drop(mut self, params: dragdrop::Params) -> Result<dragdrop::Dropped, RpcError> {
+            self.send(&Request::Drop(params))?;
+            let json = self.receive()?;
+            drop_reply(&json)
+        }
+
+        pub fn drag(mut self, params: dragdrop::TakeParams) -> Result<dragdrop::Taken, RpcError> {
+            self.send(&Request::Drag(params))?;
+            let json = self.receive()?;
+            drag_reply(&json)
         }
 
         #[expect(clippy::too_many_arguments)]
@@ -1164,7 +1213,7 @@ mod windows {
         frame
     }
 
-    // A helper for one request, a start or the display, then exit.
+    // A helper for one request, a start, the display, a drop or a drag, then exit.
     pub fn serve(name: &str) -> io::Result<()> {
         let mut channel = Channel {
             pipe: open_pipe(name, 0)?,
@@ -1181,6 +1230,17 @@ mod windows {
             Request::Display(params) => {
                 let outcome = display::apply(params)
                     .map(|shown| serde_json::to_value(shown).expect("a reply always serialises"));
+                channel.answer(&outcome)
+            }
+            Request::Drop(params) => {
+                let outcome = dragdrop::apply(params).map(|dropped| {
+                    serde_json::to_value(dropped).expect("a reply always serialises")
+                });
+                channel.answer(&outcome)
+            }
+            Request::Drag(params) => {
+                let outcome = dragdrop::take_here(params)
+                    .map(|taken| serde_json::to_value(taken).expect("a reply always serialises"));
                 channel.answer(&outcome)
             }
             Request::Start(request) => channel.start(request),
@@ -1680,6 +1740,68 @@ mod tests {
             serde_json::from_value::<Request>(serde_json::json!({ "method": "clipboard" }))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn a_drop_round_trips_and_its_reply_is_checked() {
+        let params = crate::dragdrop::Params {
+            paths: vec![r"Z:\work\a.txt".to_string()],
+            x: 10,
+            y: 20,
+        };
+        let json = serde_json::to_value(Request::Drop(params.clone())).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({ "method": "drop", "params": { "paths": [r"Z:\work\a.txt"], "x": 10, "y": 20 } })
+        );
+        assert_eq!(
+            serde_json::from_value::<Request>(json).unwrap(),
+            Request::Drop(params)
+        );
+        let value = |json: serde_json::Value| serde_json::to_vec(&json).unwrap();
+        let dropped = drop_reply(&value(
+            serde_json::json!({ "result": { "effect": "link" } }),
+        ))
+        .unwrap();
+        assert_eq!(dropped.effect, crate::dragdrop::Effect::Link);
+        for wrong in [
+            serde_json::json!({ "result": { "effect": "delete" } }),
+            serde_json::json!({ "result": { "effect": "copy", "files": 2 } }),
+            serde_json::json!({}),
+        ] {
+            assert!(drop_reply(&value(wrong)).is_err());
+        }
+    }
+
+    #[test]
+    fn a_drag_round_trips_and_its_reply_is_checked() {
+        let params = crate::dragdrop::TakeParams { x: 1599, y: 400 };
+        let json = serde_json::to_value(Request::Drag(params)).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({ "method": "drag", "params": { "x": 1599, "y": 400 } })
+        );
+        assert_eq!(
+            serde_json::from_value::<Request>(json).unwrap(),
+            Request::Drag(params)
+        );
+        let file = |path: &str| serde_json::json!({ "path": path, "folder": false, "count": 1, "bytes": 7 });
+        let taken = drag_reply(&value(
+            serde_json::json!({ "result": { "files": [file(r"C:\Users\dat\a.txt")] } }),
+        ))
+        .unwrap();
+        assert_eq!(taken.files[0].path, r"C:\Users\dat\a.txt");
+        assert_eq!(taken.files[0].bytes, 7);
+        let many = vec![file(r"C:\a"); crate::dragdrop::MAX_PATHS + 1];
+        for wrong in [
+            serde_json::json!({ "result": { "files": [file("a.txt")] } }),
+            serde_json::json!({ "result": { "files": [file("/Users/dat/a.txt")] } }),
+            serde_json::json!({ "result": { "files": many } }),
+            serde_json::json!({ "result": { "files": [{ "path": r"C:\a", "folder": false, "count": 1, "bytes": 1, "link": true }] } }),
+            serde_json::json!({ "result": null }),
+        ] {
+            assert!(drag_reply(&value(wrong)).is_err());
+        }
     }
 
     #[test]

@@ -106,7 +106,9 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
             }
             return recorded.replacementNetwork
         }
-        return MachineAssignment(spec: assignment.spec, sharedNetwork: replacement ?? assignment.sharedNetwork)
+        return MachineAssignment(
+            spec: assignment.spec, sharedNetwork: replacement ?? assignment.sharedNetwork,
+            protectedFolders: assignment.protectedFolders)
     }
 
     public func report(_ state: VirtualMachineState, detail: String?, for id: VirtualMachineID) async throws {

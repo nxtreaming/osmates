@@ -11,7 +11,9 @@ public final class FakeHostFileSystem: HostFileSystem {
         var folders: [String: HostItem] = [:]
         var extracted: [String: Data] = [:]
         var removed: [String] = []
+        var moved: [(from: String, to: String)] = []
         var unpackedLink: String?
+        var links: Set<String> = []
     }
 
     private let state = Mutex(State())
@@ -27,8 +29,17 @@ public final class FakeHostFileSystem: HostFileSystem {
         state.withLock { $0.folders[path] = HostItem(kind: .folder, size: size, count: count) }
     }
 
+    // A symbolic link at `path`, which what is below it is reached through.
+    public func addLink(_ path: String) {
+        state.withLock { _ = $0.links.insert(path) }
+    }
+
     public var removed: [String] {
         state.withLock { $0.removed }
+    }
+
+    public var moved: [(from: String, to: String)] {
+        state.withLock { $0.moved }
     }
 
     // A name that what tar unpacks holds as a symbolic link, as a guest's archive may.
@@ -84,12 +95,34 @@ public final class FakeHostFileSystem: HostFileSystem {
         }
     }
 
+    public func move(_ path: String, to destination: String) throws {
+        state.withLock { state in
+            state.moved.append((path, destination))
+            if let file = state.files.removeValue(forKey: path) { state.files[destination] = file }
+            if let folder = state.folders.removeValue(forKey: path) { state.folders[destination] = folder }
+        }
+    }
+
     public func createFile(_ path: String) throws -> any HostByteSink {
         Sink { [weak self] data in self?[file: path] = data }
     }
 
     public func extract(into folder: String) throws -> any HostByteSink {
         Sink { [weak self] data in self?.state.withLock { $0.extracted[folder] = data } }
+    }
+
+    // Files and folders it holds below the folder, through no link, named in any case as on the Mac's default volumes.
+    public func plainPath(_ path: String, inside folder: String) -> String? {
+        guard path == folder || path.hasPrefix(folder + "/") else { return nil }
+        return state.withLock { state in
+            let held = (Array(state.files.keys) + Array(state.folders.keys)).first {
+                $0.lowercased() == path.lowercased()
+            }
+            guard let held, !state.links.contains(where: { held == $0 || held.hasPrefix($0 + "/") }) else {
+                return nil
+            }
+            return held
+        }
     }
 
     public func checkPlainItems(_ names: [String], in folder: String) throws {
