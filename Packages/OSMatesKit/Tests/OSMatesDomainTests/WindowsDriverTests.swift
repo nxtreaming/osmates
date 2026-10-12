@@ -21,4 +21,20 @@ import Testing
             }
         }
     }
+
+    // WinFsp's exception covers only its unmodified installer, as its project released it (ADR-0043).
+    @Test func carriesWinFspsInstallerUnchanged() throws {
+        let repository = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let package = WindowsInstaller.winFsp
+        let folder = repository.appending(path: "ThirdParty/\(package.folder)")
+        #expect(
+            try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+                == (package.files.keys + ["README.md"]).sorted())
+        #expect(package.files[package.installer] != nil)
+        for (name, digest) in package.files {
+            let hash = SHA256.hash(data: try Data(contentsOf: folder.appending(path: name)))
+            #expect(hash.map { String(format: "%02x", $0) }.joined() == digest, "\(name)")
+        }
+    }
 }

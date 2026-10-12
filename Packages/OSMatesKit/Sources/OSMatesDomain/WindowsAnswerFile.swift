@@ -38,7 +38,17 @@ public struct WindowsDriver: Hashable, Sendable {
             "netkvm.sys": "118e6c7cad6f09b406f2b58dc9592ccbe1e803e751e5577b66ac180dbeacaabb",
             "netkvmp.exe": "6abd66a785e0edd00ce91c09b207d3e67f5567d32cadd44c7d3363a9b1381a37",
         ])
-    public static let all = [display, network]
+    // viofs, the virtio file system device's driver, with virtiofs.exe, the service that mounts the shares through
+    // WinFsp and which the setup file does not install (ADR-0043).
+    public static let fileSystem = WindowsDriver(
+        folder: "viofs", setupFile: "viofs.inf",
+        files: [
+            "viofs.inf": "9b646634cf37a6b1cd38fc8d8267e9a82a1120878336e3da035440499f1de023",
+            "viofs.cat": "92be34e83b6316927f6607a8b4b34318182e4d4bc4c4926a537bb17e4e6034ec",
+            "viofs.sys": "41fdaad7f69f2fd62be0fd150ea67d0668a6159c22d13c4878805e486ff01377",
+            "virtiofs.exe": "48310721b46bd58a14c91ecb2b4100bebc9ee3ef1cdf4f2b9157a4a37a6443d7",
+        ])
+    public static let all = [display, network, fileSystem]
 
     // The command that adds it to the driver store, and installs it on its device if the machine has one.
     var installation: String {
@@ -47,12 +57,34 @@ public struct WindowsDriver: Hashable, Sendable {
     }
 }
 
+// WinFsp's installer, unchanged, which virtiofs.exe runs on: OSMates hands it on under WinFsp's exception for free
+// software (ADR-0043). The app carries it in ThirdParty/winfsp and `WindowsDrivers/winfsp`, with its license.
+public struct WindowsInstaller: Hashable, Sendable {
+    public var folder: String
+    public var installer: String
+    // Each file's name and SHA-256.
+    public var files: [String: String]
+
+    public static let winFsp = WindowsInstaller(
+        folder: "winfsp", installer: "winfsp-2.1.25156.msi",
+        files: [
+            "winfsp-2.1.25156.msi": "073a70e00f77423e34bed98b86e600def93393ba5822204fac57a29324db9f7a",
+            "License.txt": "68ae2fa9d8e6110ebdc9a236beecf118e279f8a26530daf09c9e682c231f7879",
+        ])
+
+    // Quietly, without a restart: the first logon shuts the machine down itself.
+    var installation: String {
+        let path = "\(folder)\\\(installer)"
+        return WindowsAnswerFile.onItsDisc(path, "start \"\" /wait msiexec.exe /i %d:\\\(path) /qn /norestart")
+    }
+}
+
 // The answer file Windows Setup takes from a disc: settings of Microsoft's Unattended Windows Setup Reference only,
 // none of which passes over a hardware requirement. It installs to the first disk and creates one administrator. At
-// that account's first logon it sets the boot manager up, installs the drivers of the virtio GPU and network device
-// and the guest agent from the disc it is on, has Windows show the GPU's display alone at the machine's scale, and
-// shuts the machine down, which is how the host knows Setup is done. Setup runs without a network, so Windows binds
-// the network driver at the next start.
+// that account's first logon it sets the boot manager up, turns hibernation off, installs the drivers of the virtio
+// GPU, network device and file system, WinFsp and the shares' service, and the guest agent from the disc it is on, has
+// Windows show the GPU's display alone at the machine's scale, and shuts the machine down, which is how the host knows
+// Setup is done. Setup runs without a network, so Windows binds the network driver at the next start.
 public struct WindowsAnswerFile: Hashable, Sendable {
     public static let fileName = "autounattend.xml"
     public static let volumeName = "UNATTEND"
@@ -172,6 +204,27 @@ public struct WindowsAnswerFile: Hashable, Sendable {
 
     static let installAgent = onItsDisc(agentFileName, "%d:\\\(agentFileName) install")
 
+    // Where virtiofs.exe goes, beside the agent.
+    static let programFolder = "C:\\Program Files\\OSMates"
+
+    // As upstream sets it up: started with Windows, it waits for the device itself; a trigger's argument stops it.
+    // Names that differ only in case are one, and the file system calls itself NTFS, which elevation needs (ADR-0043).
+    static let shareService: [String] = {
+        let program = "\(programFolder)\\virtiofs.exe"
+        let key = "HKLM\\Software\\VirtIO-FS"
+        return [
+            "cmd.exe /c if not exist \"\(programFolder)\" mkdir \"\(programFolder)\"",
+            onItsDisc("viofs\\virtiofs.exe", "copy /y %d:\\viofs\\virtiofs.exe \"\(program)\""),
+            "reg.exe add \(key) /v CaseInsensitive /t REG_DWORD /d 1 /f",
+            "reg.exe add \(key) /v FileSystemName /t REG_SZ /d NTFS /f",
+            // Quoted inside, so that Windows does not look for C:\Program.exe.
+            "sc.exe create VirtioFsSvc binPath= \"\\\"\(program)\\\"\" start= auto depend= VirtioFsDrv "
+                + "DisplayName= \"VirtIO-FS Service\"",
+            // Restarted as the agent's service is: virtiofs.exe ends when a program flushes its volume.
+            "sc.exe failure VirtioFsSvc reset= 86400 actions= restart/5000/restart/5000/restart/5000",
+        ]
+    }()
+
     // The GPU's display beside the firmware's framebuffer, which Windows would otherwise keep as a monitor too.
     var showDisplay: String {
         Self.onItsDisc(Self.agentFileName, "%d:\\\(Self.agentFileName) display --scale \(scale)")
@@ -183,7 +236,11 @@ public struct WindowsAnswerFile: Hashable, Sendable {
                 "bcdedit.exe /set {globalsettings} highestmode on",
                 "bcdedit.exe /set {default} bootstatuspolicy IgnoreAllFailures",
                 "bcdedit.exe /set {default} recoveryenabled Off",
-            ] + WindowsDriver.all.map(\.installation) + [Self.installAgent, showDisplay, "shutdown.exe /s /t 0"]
+                // The power button shuts Windows down instead of hibernating it for Fast Startup, which flushes the
+                // shares' volume and would resume their service with a session the host no longer has (ADR-0043).
+                "powercfg.exe /hibernate off",
+            ] + WindowsDriver.all.map(\.installation) + [WindowsInstaller.winFsp.installation] + Self.shareService
+            + [Self.installAgent, showDisplay, "shutdown.exe /s /t 0"]
         return commands.enumerated().map { index, command in
             """
             <SynchronousCommand wcm:action="add">

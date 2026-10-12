@@ -170,6 +170,17 @@ extension FileMachineStoreTests {
             try setupFile.write(to: folder.appending(path: driver.setupFile))
             setupFiles.append(setupFile)
         }
+        // virtiofs.exe, WinFsp's installer and both licenses (ADR-0043).
+        let virtiofs = Data("MZ the shares' service".utf8)
+        try virtiofs.write(to: drivers.appending(path: "viofs/virtiofs.exe"))
+        let winFsp = drivers.appending(path: WindowsInstaller.winFsp.folder, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: winFsp, withIntermediateDirectories: true)
+        let installer = Data("the recognisable WinFsp installer".utf8)
+        try installer.write(to: winFsp.appending(path: WindowsInstaller.winFsp.installer))
+        let winFspLicense = Data("WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos".utf8)
+        try winFspLicense.write(to: winFsp.appending(path: "License.txt"))
+        let virtioLicense = Data("virtio-win's recognisable license".utf8)
+        try virtioLicense.write(to: drivers.appending(path: FileMachineStore.windowsDriversLicense))
         let store = FileMachineStore(library: library, windowsGuestAgent: agent, windowsDrivers: drivers)
 
         let staging = try await store.stageWindows(
@@ -192,7 +203,10 @@ extension FileMachineStoreTests {
         #expect(disc.range(of: Data("<ComputerName>WIN</ComputerName>".utf8)) != nil)
         #expect(disc.range(of: executable) != nil, "the guest agent, which the answer file installs")
         for setupFile in setupFiles {
-            #expect(disc.range(of: setupFile) != nil, "the display and network drivers, which it installs too")
+            #expect(disc.range(of: setupFile) != nil, "the display, network and file system drivers")
+        }
+        for file in [virtiofs, installer, winFspLicense, virtioLicense] {
+            #expect(disc.range(of: file) != nil)
         }
 
         try Data("BdsDxe: starting Boot0001".utf8).write(to: staging.serialLog)
