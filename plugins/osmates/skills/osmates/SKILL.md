@@ -11,7 +11,7 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
 ## Pick a machine
 
 - `vm_list` shows running machines; `include_stopped` shows all. `vm_info` describes one: guest agent, addresses,
-  screen, snapshots.
+  screen, snapshots, and the folders of the Mac a Windows machine shares, with their drive in the guest.
 - `vm_create` makes a Linux machine from a cloud image in about a minute. `macos` downloads about 17 GB, and
   `windows` needs the path of an ISO image the user has and installs for 20 minutes, so ask before creating those.
 - `vm_start` with `wait_for: agent` returns once commands can run.
@@ -35,6 +35,9 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
 - `vm_read_file` and `vm_write_file` for small files; `vm_push` and `vm_pull` for big files and folders.
 - `vm_read_clipboard` and `vm_write_clipboard` use the clipboard of the user at a Windows guest's screen, never the
   Mac's. Sharing it with the Mac is the user's setting, and what they pasted from the Mac is withheld from you.
+- A share's files are the user's files on the Mac: what you change there changes on the Mac, and `vm_revert` does not
+  undo it. A clone keeps its source's shares. Shares are the user's setting; ask them for one rather than copying a
+  project in and out.
 
 ## Use the screen
 

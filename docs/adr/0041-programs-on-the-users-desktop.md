@@ -7,7 +7,8 @@
   [ADR-0044](0044-display-follows-the-window.md): the session helper also serves `display`, `-32008` also answers a
   desktop Windows cannot start a program on yet, `guestNotSignedIn` keeps the agent's message for logs, and a session
   the console has left, or that a sign-out left unlocked, shows no login screen. Points 4, 9 and 12 and the
-  consequence on the session helper's lifetime are amended by [ADR-0045](0045-clipboard.md).
+  consequence on the session helper's lifetime are amended by [ADR-0045](0045-clipboard.md). Point 4 is amended by
+  [ADR-0043](0043-shared-folders.md): a helper for one request also drops files, and takes those of a drag.
 - Date: 2026-10-10
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`: `every_method_refuses_unknown_fields`,
   `the_bootstrap_ignores_unknown_fields`, `refuses_malformed_start_fields`, `a_start_holds_a_slot_not_the_lock`,

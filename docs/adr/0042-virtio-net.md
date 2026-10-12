@@ -3,7 +3,9 @@
 - Status: accepted. Supersedes [ADR-0026](0026-hypervisor-network.md) but for its link (point 5) and Setup without a
   network (point 7), which points 4 and 8 restate. Amends [ADR-0020](0020-hypervisor-devices.md) point 5,
   [ADR-0023](0023-optical-discs.md) point 1, [ADR-0024](0024-windows-machines.md) points 2 and 3,
-  [ADR-0028](0028-windows-guest-agent.md) point 1 and [ADR-0030](0030-virtio-gpu.md) points 1 and 2.
+  [ADR-0028](0028-windows-guest-agent.md) point 1 and [ADR-0030](0030-virtio-gpu.md) points 1 and 2. Point 2 is
+  amended by [ADR-0043](0043-shared-folders.md): the file system takes the slot after the network device, and a
+  machine has 27 disks at most.
 - Date: 2026-10-10
 - Evidence: `VirtqueueTests`, `VirtioPCITests`, `VirtioNetTests`, `PCISlotsTests`, `EthernetFramesTests`,
   `VirtioGPUTests`, `WindowsDriverTests`, `WindowsAnswerFileTests`, `FileMachineStoreTests`,
