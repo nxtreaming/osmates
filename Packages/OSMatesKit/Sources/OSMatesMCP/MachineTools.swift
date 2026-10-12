@@ -10,7 +10,8 @@ extension VirtualMachineToolbox {
         var lines = machines.map { machine in
             let display =
                 machine.display.map { ", display \($0.width) x \($0.height) at scale \($0.scale)" } ?? ", no display"
-            return "\(machine.name) (\(machine.id)): \(machine.state.rawValue)\(display)"
+            let reason = machine.state == .paused ? machine.detail.map { " (\($0))" } ?? "" : ""
+            return "\(machine.name) (\(machine.id)): \(machine.state.rawValue)\(reason)\(display)"
         }
         lines += listing.creations.map(Self.describe)
         return MCPToolResult(

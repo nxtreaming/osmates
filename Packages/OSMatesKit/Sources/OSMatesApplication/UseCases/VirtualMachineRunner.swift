@@ -79,8 +79,14 @@ public actor VirtualMachineRunner {
     // The agent the events last said connected. An update clears it, so the agent after it is announced even when
     // it is the build that served before.
     private var announcedAgent: GuestAgentBuild?
-    // A machine restored from memory has a clock that stood still while it was saved.
+    // A machine restored from memory, or resumed from a pause, has a clock that stood still meanwhile.
     private var needsClock = false
+    // Pauses that have ended. A clock set that an agent answers only after another pause leaves the clock behind.
+    private var resumes = 0
+    private var clockStep: Task<Void, Never>?
+    // Why the machine is paused, while it is; reported again to a restarted supervisor.
+    private var pauseReason: String?
+    private var isShuttingDown = false
     private var monitor: Task<Void, Never>?
     private(set) var assignment: MachineAssignment?
     // Reported again to a restarted supervisor on rejoin().
@@ -161,10 +167,21 @@ public actor VirtualMachineRunner {
                     await resizing?.windowAsks(width: width, height: height)
                 case .displayChanged(let width, let height):
                     await displayShows(width: width, height: height)
+                case .paused(let reason):
+                    pauseReason = reason
+                    if !isShuttingDown { await report(.paused, detail: reason) }
+                case .resumed:
+                    pauseReason = nil
+                    guard !isShuttingDown else { continue }
+                    resumes += 1
+                    needsClock = true
+                    await report(.running)
+                    startClockStep()
                 }
             }
             monitor?.cancel()
             connectStep?.cancel()
+            clockStep?.cancel()
         } catch {
             await report(.failed, detail: String(describing: error))
         }
@@ -185,6 +202,9 @@ public actor VirtualMachineRunner {
                     try await machine.reconnectNetwork(to: renewed.sharedNetwork)
                     await report(state, detail: "Joined a new shared network after osmatesd restarted.")
                 }
+                if let pauseReason, !isShuttingDown {
+                    await report(.paused, detail: pauseReason)
+                }
                 assignment = renewed
                 failedAttempts = 0
             } catch {
@@ -197,11 +217,15 @@ public actor VirtualMachineRunner {
 
     public func shutDown(timeout: Duration = .seconds(30)) async {
         guard let machine, await machine.isRunning else { return }
+        isShuttingDown = true
         await report(.stopping)
-        try? await machine.requestStop()
-        let deadline = ContinuousClock.now + timeout
-        while await machine.isRunning, ContinuousClock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(100))
+        // A paused guest cannot answer the power button, so it stops at once, as from a power cut.
+        if pauseReason == nil {
+            try? await machine.requestStop()
+            let deadline = ContinuousClock.now + timeout
+            while pauseReason == nil, await machine.isRunning, ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
         }
         if await machine.isRunning {
             try? await machine.stop()
@@ -243,6 +267,34 @@ public actor VirtualMachineRunner {
 
     func record(_ event: VirtualMachineEvent.Kind) async {
         try? await coordinator.record(event, for: id)
+    }
+
+    // Off the event loop, so that a pause while the agent answers is reported at once.
+    private func startClockStep() {
+        guard needsClock, pauseReason == nil, clockStep == nil else { return }
+        guard case .ready(let agent, _) = agent, agent.isConnected else { return startConnectStep() }
+        clockStep = Task {
+            let answered = await setClock(with: agent)
+            clockStep = nil
+            if answered { startClockStep() }
+        }
+    }
+
+    // True when the agent answered.
+    private func setClock(with agent: any GuestAgent) async -> Bool {
+        let resumes = self.resumes
+        do {
+            try await agent.setClock(to: .now)
+        } catch {
+            return false
+        }
+        if resumes == self.resumes { needsClock = false }
+        return true
+    }
+
+    // What waits for the guest to answer, or for its screen, fails at once while it is held.
+    private func refuseWhilePaused() throws {
+        if let pauseReason { throw ServiceError.machinePaused(id, pauseReason) }
     }
 
     private func delay(afterFailedAttempts attempts: Int) -> Duration {
@@ -498,8 +550,7 @@ public actor VirtualMachineRunner {
             return true
         }
         if needsClock {
-            needsClock = false
-            try? await agent.setClock(to: .now)
+            _ = await setClock(with: agent)
         }
         guard agent.isConnected else { return false }
         // Before the agent is ready, so that whoever waits for it finds the event.
@@ -639,10 +690,15 @@ public actor VirtualMachineRunner {
         var reportedUnresponsive = false
     }
 
-    // An update, or an agent refused while it runs, is not silence.
+    // An update, an agent refused while it runs, or a paused guest is not silence.
     private func monitorGuest() async {
         var observation = Observation()
         while !Task.isCancelled, let machine, await machine.isRunning {
+            if pauseReason != nil {
+                observation.silentSince = nil
+                try? await Task.sleep(for: timing.heartbeatInterval)
+                continue
+            }
             switch agent {
             case .ready(let agent, let identity) where agent.isConnected:
                 let timeout = timing.heartbeatTimeout
@@ -651,6 +707,7 @@ public actor VirtualMachineRunner {
                     if observation.reportedLost {
                         await record(.agentConnected(agent: identity.description))
                     }
+                    startClockStep()
                     observation.connected = true
                     observation.silentSince = nil
                     observation.reportedLost = false
@@ -757,7 +814,8 @@ extension VirtualMachineRunner: MachineControl {
     }
 
     public func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait {
-        try await withRunningMachine { try await $0.waitForDisplay(condition, timeout: timeout) }
+        try refuseWhilePaused()
+        return try await withRunningMachine { try await $0.waitForDisplay(condition, timeout: timeout) }
     }
 
     // One caller's actions at a time, in the order the callers came: a click of one must not land between another's
@@ -786,6 +844,7 @@ extension VirtualMachineRunner: MachineControl {
 
     // Pasting goes through the guest agent; everything else to the machine's keyboard and pointer.
     public func perform(_ actions: [InputAction]) async throws {
+        try refuseWhilePaused()
         try await withInputTurn { try await perform(inTurn: actions) }
     }
 
@@ -967,6 +1026,7 @@ extension VirtualMachineRunner: MachineControl {
     }
 
     public func snapshot(into directory: URL, includingMemory: Bool) async throws -> Bool {
+        try refuseWhilePaused()
         // Without its memory, a snapshot lacks what the guest has not written to its disks yet.
         let isWhole = includingMemory ? true : await flushGuestDisks()
         try await withRunningMachine { try await $0.snapshot(into: directory, includingMemory: includingMemory) }
@@ -1023,6 +1083,11 @@ extension VirtualMachineRunner: MachineControl {
 
     public func agentStatus() async -> GuestAgentStatus {
         guard let machine, await machine.isRunning else { return GuestAgentStatus(problem: "The machine is off.") }
+        if let pauseReason {
+            var identity: GuestAgentIdentity?
+            if case .ready(_, let ready) = agent { identity = ready }
+            return GuestAgentStatus(identity: identity, problem: "The machine is paused: \(pauseReason).")
+        }
         switch agent {
         case .ready(let agent, let identity) where agent.isConnected:
             let timeout = timing.heartbeatTimeout

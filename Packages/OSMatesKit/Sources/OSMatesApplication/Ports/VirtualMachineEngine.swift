@@ -43,6 +43,9 @@ public enum MachineEvent: Sendable, Equatable {
     case stopped
     case failed(String)
     case networkLost(String)
+    // The machine holds its guest until what the reason names goes away, then resumes it (ADR-0046).
+    case paused(String)
+    case resumed
     // The machine's window asks for a display of this many guest pixels.
     case displayRequested(width: Int, height: Int)
     // The display shows a size of the engine's rule; the guest or a request chose it.

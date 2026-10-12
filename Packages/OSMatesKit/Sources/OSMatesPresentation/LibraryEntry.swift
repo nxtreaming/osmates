@@ -5,6 +5,8 @@ import OSMatesDomain
 public struct LibraryEntry: Identifiable, Hashable, Sendable {
     public enum State: Hashable, Sendable {
         case starting, running, stopping, stopped
+        // Why the machine waits, such as a full host volume (ADR-0046).
+        case paused(String?)
         case failed(String?)
         case creating(CreationStep, job: JobID?)
         case interrupted(CreationInterruption)
@@ -112,6 +114,7 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
             switch status.state {
             case .starting: .starting
             case .running: .running
+            case .paused: .paused(status.detail)
             case .stopping: .stopping
             case .stopped: .stopped
             case .failed: .failed(status.detail)

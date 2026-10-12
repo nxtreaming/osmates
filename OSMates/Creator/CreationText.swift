@@ -38,6 +38,7 @@ enum CreationText {
         switch state {
         case .starting: String(localized: "Starting")
         case .running: String(localized: "Running")
+        case .paused: String(localized: "Paused")
         case .stopping: String(localized: "Shutting Down")
         case .stopped: String(localized: "Stopped")
         case .failed: String(localized: "Failed")

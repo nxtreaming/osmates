@@ -63,7 +63,10 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var files: [String: Data] = [:]
         var owners: [String: String] = [:]
         var clockSettings: [ClockSetting] = []
+        var holdsClockSettings = false
+        var refusedClockSettings = 0
         var diskFlushes = 0
+        var holdsDiskFlushes = false
         var clipboard = FakeClipboard()
         var displays: [DisplaySpec] = []
         var shownDisplay: (width: Int, height: Int)?
@@ -722,8 +725,17 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         }
     }
 
+    // While set, a flush waits, as in a guest whose vCPUs are held.
+    public var holdsDiskFlushes: Bool {
+        get { state.withLock { $0.holdsDiskFlushes } }
+        set { state.withLock { $0.holdsDiskFlushes = newValue } }
+    }
+
     public func flushDisks() async throws {
         try checkConnected()
+        while holdsDiskFlushes {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         state.withLock { $0.diskFlushes += 1 }
     }
 
@@ -758,9 +770,27 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         }
     }
 
+    // While set, a clock setting waits, as in a guest whose vCPUs are held.
+    public var holdsClockSettings: Bool {
+        get { state.withLock { $0.holdsClockSettings } }
+        set { state.withLock { $0.holdsClockSettings = newValue } }
+    }
+
+    // The next `count` clock settings fail, as when the agent does not answer in time.
+    public func refuseClockSettings(_ count: Int) {
+        state.withLock { $0.refusedClockSettings = count }
+    }
+
     public func setClock(to date: Date) async throws {
         try checkConnected()
-        state.withLock { state in
+        while holdsClockSettings {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try state.withLock { state in
+            if state.refusedClockSettings > 0 {
+                state.refusedClockSettings -= 1
+                throw ServiceError.guestAgentUnavailable("The agent did not answer.")
+            }
             state.clockSettings.append(
                 ClockSetting(date: date, build: state.identity?.build, commandsBefore: state.commands.count))
         }

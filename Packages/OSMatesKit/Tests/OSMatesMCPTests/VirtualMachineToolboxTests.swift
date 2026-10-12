@@ -56,6 +56,16 @@ import Testing
         #expect(result["structuredContent"]?["machines"]?.arrayValue?.first?["display"]?["width"] == 1024)
     }
 
+    @Test func listsWhyAMachineIsPaused() async throws {
+        try await startMachine()
+        let id = try #require(try await harness.supervisor.virtualMachines().first?.id)
+        try await harness.supervisor.report(.paused, detail: "the volume holding /disk.img is full", for: id)
+
+        let result = try await harness.callTool("vm_list", [:])
+
+        #expect(text(result).contains("paused (the volume holding /disk.img is full)"), "\(text(result))")
+    }
+
     // MARK: - Input vocabulary (AG-08)
 
     @Test func takesAnthropicsActions() async throws {

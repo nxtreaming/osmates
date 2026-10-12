@@ -78,7 +78,8 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             for machine in listing.machines {
                 let status = machine.status
                 let state = status.state.rawValue.padding(toLength: 11, withPad: " ", startingAt: 0)
-                print("\(status.id)  \(state)  \(status.name)")
+                let reason = status.state == .paused ? status.detail.map { "  (\($0))" } ?? "" : ""
+                print("\(status.id)  \(state)  \(status.name)\(reason)")
             }
             for creation in listing.creations {
                 switch creation.state {
