@@ -13,10 +13,18 @@ protocol Resettable: AnyObject {
 
 struct MMIOBus: Sendable {
     let devices: [any MMIODevice]
+    // The devices' ranges, so that finding one on every exit reads plain numbers.
+    private let ranges: [(base: UInt64, size: UInt64)]
+
+    init(devices: [any MMIODevice]) {
+        self.devices = devices
+        ranges = devices.map { ($0.base, $0.size) }
+    }
 
     func device(at address: UInt64) -> (device: any MMIODevice, offset: UInt64)? {
-        for device in devices where address >= device.base && address - device.base < device.size {
-            return (device, address - device.base)
+        for index in ranges.indices
+        where address >= ranges[index].base && address - ranges[index].base < ranges[index].size {
+            return (devices[index], address - ranges[index].base)
         }
         return nil
     }

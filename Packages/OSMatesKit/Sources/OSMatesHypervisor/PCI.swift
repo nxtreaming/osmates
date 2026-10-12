@@ -27,6 +27,9 @@ class PCIFunction: @unchecked Sendable {
     }
 
     let lock = NSLock()
+    // Copies of Bus Master Enable and MSI-X Enable, so that doorbells never wait for the lock.
+    private let busMaster = Atomic(false)
+    private let messagesOn = Atomic(false)
     private var configuration = [UInt8](repeating: 0, count: 4096)
     private var initialConfiguration: [UInt8] = []
     private var bars: [Int: BAR]
@@ -84,7 +87,8 @@ class PCIFunction: @unchecked Sendable {
     }
 
     var memoryEnabled: Bool { lock.withLock { configuration[0x04] & 0b10 != 0 } }
-    var busMasterEnabled: Bool { lock.withLock { configuration[0x04] & 0b100 != 0 } }
+    var busMasterEnabled: Bool { busMaster.load(ordering: .acquiring) }
+    var messageSignaledInterruptsEnabled: Bool { messagesOn.load(ordering: .acquiring) }
 
     // A conventional reset: the configuration space as at power-on, unassigned BARs, masked messages, then the
     // device's own state.
@@ -94,6 +98,7 @@ class PCIFunction: @unchecked Sendable {
             for index in bars.keys { bars[index]?.address = 0 }
             messages = [Message](repeating: Message(), count: messages.count)
             pendingMessages = 0
+            publishFlags()
         }
         interruptLine(false)
         resetDevice()
@@ -112,23 +117,29 @@ class PCIFunction: @unchecked Sendable {
     }
 
     // With `lock` held.
-    var messageSignaledInterruptsEnabled: Bool { messagesEnabled }
+    private func publishFlags() {
+        busMaster.store(configuration[0x04] & 0b100 != 0, ordering: .releasing)
+        messagesOn.store(messagesEnabled, ordering: .releasing)
+    }
 
     private var messagesMasked: Bool {
         configuration[Self.messageCapability + 3] & 0x40 != 0
     }
 
-    // Sends the vector's message, or marks it pending while masked; false when MSI-X is off.
+    // False when MSI-X is off. The message goes out after the lock, so that nothing waits for another's send.
     func signal(vector: Int) -> Bool {
-        lock.withLock {
-            guard messagesEnabled, messages.indices.contains(vector) else { return false }
-            if messagesMasked || messages[vector].masked {
+        let outcome = lock.withLock { () -> (enabled: Bool, message: Message?) in
+            guard messagesEnabled, messages.indices.contains(vector) else { return (false, nil) }
+            guard !messagesMasked, !messages[vector].masked else {
                 pendingMessages |= 1 << vector
-            } else {
-                sendMessage(messages[vector].address, messages[vector].data)
+                return (true, nil)
             }
-            return true
+            return (true, messages[vector])
         }
+        if let message = outcome.message {
+            sendMessage(message.address, message.data)
+        }
+        return outcome.enabled
     }
 
     // Sends what became pending while masked, once nothing masks it any more.
@@ -140,9 +151,9 @@ class PCIFunction: @unchecked Sendable {
         }
     }
 
-    // The table and pending bits, or nil for any other offset of the BAR.
+    // Nil for any other offset of the BAR, without the lock: a device's doorbells are there.
     func readMessageTable(_ index: Int, at offset: UInt64, width: Int) -> UInt64? {
-        guard let messageTable, index == messageTable.bar else { return nil }
+        guard let messageTable, index == messageTable.bar, isInMessageTable(offset) else { return nil }
         return lock.withLock {
             let tableSize = UInt64(messageTable.vectors * 16)
             if offset >= messageTable.table, offset - messageTable.table < tableSize {
@@ -165,7 +176,7 @@ class PCIFunction: @unchecked Sendable {
 
     // Applies a write to the table; false for any other offset of the BAR.
     func writeMessageTable(_ index: Int, _ value: UInt64, at offset: UInt64, width: Int) -> Bool {
-        guard let messageTable, index == messageTable.bar else { return false }
+        guard let messageTable, index == messageTable.bar, isInMessageTable(offset) else { return false }
         return lock.withLock {
             let tableSize = UInt64(messageTable.vectors * 16)
             if offset >= messageTable.pending, offset - messageTable.pending < 8 { return true }
@@ -188,15 +199,22 @@ class PCIFunction: @unchecked Sendable {
         }
     }
 
-    // The BAR and offset that `address` falls in, while memory decoding is on.
-    func bar(at address: UInt64) -> (index: Int, offset: UInt64)? {
+    private func isInMessageTable(_ offset: UInt64) -> Bool {
+        guard let messageTable else { return false }
+        return (offset >= messageTable.table && offset - messageTable.table < UInt64(messageTable.vectors * 16))
+            || (offset >= messageTable.pending && offset - messageTable.pending < 8)
+    }
+
+    // Every BAR the function has, which a reset or the driver never changes.
+    var barSizes: [(index: Int, size: UInt64)] {
+        lock.withLock { bars.map { ($0.key, $0.value.size) } }
+    }
+
+    // The BARs the function decodes: none while memory decoding is off.
+    var decodedBARs: [(index: Int, address: UInt64, size: UInt64)] {
         lock.withLock {
-            guard configuration[0x04] & 0b10 != 0 else { return nil }
-            for (index, bar) in bars
-            where bar.address != 0 && address >= bar.address && address - bar.address < bar.size {
-                return (index, address - bar.address)
-            }
-            return nil
+            guard configuration[0x04] & 0b10 != 0 else { return [] }
+            return bars.compactMap { index, bar in bar.address == 0 ? nil : (index, bar.address, bar.size) }
         }
     }
 
@@ -240,6 +258,7 @@ class PCIFunction: @unchecked Sendable {
             if (0x10..<0x28).contains(offset) {
                 updateBARs()
             }
+            publishFlags()
         }
     }
 
@@ -301,16 +320,62 @@ final class PCIHost: MMIODevice, Resettable, @unchecked Sendable {
     let base = MemoryMap.pciConfiguration
     let size = MemoryMap.pciConfigurationSize
     let functions: [Int: PCIFunction]
+    // Where each BAR decodes, read without a lock, so that doorbells of different queues never wait for each other.
+    private let windows: [Window]
+    // Serializes `decode`, so that the last of two concurrent configuration writes stores what both left.
+    private let decoding = Mutex(())
+
+    private final class Window: Sendable {
+        let function: PCIFunction
+        let index: Int
+        let size: UInt64
+        // 0 while the BAR does not decode.
+        let address = Atomic<UInt64>(0)
+
+        init(function: PCIFunction, index: Int, size: UInt64) {
+            self.function = function
+            self.index = index
+            self.size = size
+        }
+    }
 
     // Functions by device number on bus 0, from 1 on; device 0 is the host bridge.
     init(devices: [Int: PCIFunction]) {
         precondition(devices.keys.allSatisfy { (1..<32).contains($0) })
         functions = devices.merging([0: PCIFunction(vendor: 0x1B36, device: 0x0008, classCode: 0x06_0000)]) { $1 }
+        windows = functions.values.flatMap { function in
+            function.barSizes.map { Window(function: function, index: $0.index, size: $0.size) }
+        }
     }
 
     func reset() {
         for function in functions.values {
             function.reset()
+        }
+        decode()
+    }
+
+    // The function and BAR that `address` falls in.
+    func target(_ address: UInt64) -> (PCIFunction, (index: Int, offset: UInt64))? {
+        for window in windows {
+            let base = window.address.load(ordering: .acquiring)
+            if base != 0, address >= base, address - base < window.size {
+                return (window.function, (window.index, address - base))
+            }
+        }
+        return nil
+    }
+
+    // The order is `decoding`, then a function's lock: nothing takes them the other way.
+    private func decode() {
+        decoding.withLock { _ in
+            for function in functions.values {
+                let decoded = function.decodedBARs
+                for window in windows where window.function === function {
+                    let address = decoded.first { $0.index == window.index }?.address ?? 0
+                    window.address.store(address, ordering: .releasing)
+                }
+            }
         }
     }
 
@@ -320,7 +385,9 @@ final class PCIHost: MMIODevice, Resettable, @unchecked Sendable {
     }
 
     func write(_ value: UInt64, at offset: UInt64, width: Int) {
-        function(at: offset).map { $0.0.writeConfiguration(value, at: $0.1, width: width) }
+        guard let (function, register) = function(at: offset) else { return }
+        function.writeConfiguration(value, at: register, width: width)
+        decode()
     }
 
     private func function(at offset: UInt64) -> (PCIFunction, Int)? {
@@ -343,18 +410,11 @@ final class PCIMemoryWindow: MMIODevice {
     }
 
     func read(at offset: UInt64, width: Int) -> UInt64 {
-        target(base + offset).map { $0.0.readBAR($0.1.index, at: $0.1.offset, width: width) } ?? 0
+        host.target(base + offset).map { $0.0.readBAR($0.1.index, at: $0.1.offset, width: width) } ?? 0
     }
 
     func write(_ value: UInt64, at offset: UInt64, width: Int) {
-        target(base + offset).map { $0.0.writeBAR($0.1.index, value, at: $0.1.offset, width: width) }
-    }
-
-    private func target(_ address: UInt64) -> (PCIFunction, (index: Int, offset: UInt64))? {
-        for function in host.functions.values {
-            if let bar = function.bar(at: address) { return (function, bar) }
-        }
-        return nil
+        host.target(base + offset).map { $0.0.writeBAR($0.1.index, value, at: $0.1.offset, width: width) }
     }
 }
 

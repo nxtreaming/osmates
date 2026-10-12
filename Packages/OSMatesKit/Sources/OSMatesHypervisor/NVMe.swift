@@ -1,60 +1,150 @@
 import Darwin
 import Foundation
+import Synchronization
+import os
 
-// An NVMe controller (NVM Express Base 1.4) with one namespace backed by a disk image.
+// NVM Express Base 1.4, whose section numbers these are, with one namespace on a disk image (ADR-0046).
 final class NVMeController: PCIFunction, @unchecked Sendable {
-    // Queue and register state is guarded by `queues`.
-    private struct Queue {
-        var base: UInt64
-        var size: Int
-        var head = 0
-        var tail = 0
-        var phase = true
-        var completionQueue = 0
-        var interrupts = true
-        var vector = 0
-    }
-
-    private struct State {
+    // `registers` guards the registers, features, queue tables and flags; `progress`, what waits for room.
+    private struct Registers {
         var configuration: UInt32 = 0
         var status: UInt32 = 0
         var adminAttributes: UInt32 = 0
         var adminSubmission: UInt64 = 0
         var adminCompletion: UInt64 = 0
         var interruptMask: UInt32 = 0
-        var writeCache = true
-        // Asynchronous Event Requests, which complete only when an event happens, and none ever does.
-        var eventRequests: [UInt16] = []
-        var submission: [Int: Queue] = [:]
-        var completion: [Int: Queue] = [:]
     }
 
-    private let queues = NSLock()
-    private var state = State()
+    // What a reset clears along with the queues.
+    private struct Features {
+        // Number of Queues, fixed by the first Set Features after a reset (5.21.1.7).
+        var queueAllocation: (submission: Int, completion: Int)?
+        var hasCreatedQueues = false
+        var coalescing: UInt32 = 0
+        var vectorConfiguration: [Int: UInt32] = [:]
+        // Asynchronous Event Requests, which complete only when an event happens, and none ever does.
+        var eventRequests: [UInt16] = []
+    }
+
+    // A command taken from a queue, and the generation that took it.
+    private struct Fetched: Sendable {
+        var queue: NVMeSubmissionQueue
+        var identifier: UInt16
+        var generation: Int
+    }
+
+    private struct Transfer: Sendable {
+        var isWrite: Bool
+        var ranges: GuestRanges
+        var offset: UInt64
+        var forceUnitAccess: Bool
+        // A write that completes only after a sync: FUA, or the cache off.
+        var synchronizes: Bool
+
+        func advanced(by count: Int) -> Self {
+            var next = self
+            next.ranges = ranges.dropping(count)
+            next.offset += UInt64(count)
+            return next
+        }
+    }
+
+    private enum Work: Sendable {
+        case transfer(Transfer)
+        case flush
+        case complete(UInt16)
+    }
+
+    // Something that waits for a sync.
+    private struct Waiter: Sendable {
+        var generation: Int
+        // A command's, which a quiesce waits for unless it is held.
+        var isCommand: Bool
+        var resume: @Sendable (SyncResult) -> Void
+    }
+
+    // What the volume had no room for, tried again in order.
+    private enum Held: Sendable {
+        case write(Fetched, Transfer)
+        case sync([Waiter])
+
+        var commands: Int {
+            switch self {
+            case .write: 1
+            case .sync(let waiters): waiters.count(where: \.isCommand)
+            }
+        }
+    }
+
     private let memory: GuestMemory
-    private let disk: Int32
+    private let storage: any BlockStorage
     private let blocks: UInt64
-    private let readOnly: Bool
     private let serial: String
     private let namespaceUUID: UUID
+    private let adminQueue: DispatchQueue
+    // Where every completion queue signals and posts what it held.
+    private let interruptQueue: DispatchQueue
+    private let notices: DispatchQueue
+    private let pool: BlockIOThreads
+    let group: SynchronizationGroup
+    private let retryInterval: DispatchTimeInterval
+    private let stalled: @Sendable (String) -> Void
+    private let recovered: @Sendable () -> Void
+    private let generation = Atomic(0)
+    private let writeCache = Atomic(true)
+
+    private let registers = NSLock()
+    private var state = Registers()
+    private var features = Features()
+    private var submissionQueues: [Int: NVMeSubmissionQueue] = [:]
+    private var completionQueues: [Int: NVMeCompletionQueue] = [:]
+    // CC.EN went to 0, and CSTS.RDY waits for the transfers in flight.
+    private var isSettling = false
+    private var isQuiesced = false
+    private var isClosed = false
+
+    private let progress = NSCondition()
+    private var held: [Held] = []
+    private var heldCommands = 0
+    // I/O commands taken and not completed, held ones too; a quiesce waits for those not held.
+    private let active = Atomic(0)
+    private let quiesces = Atomic(0)
+    private var isStalled = false
+    private var isRetryScheduled = false
+
     static let blockSize = 512
     // A vector for the admin queue and one for each of up to 31 I/O completion queues.
     static let vectors = 32
-    private static let pageSize = 4096
+    static let pageSize = 4096
+    static let largestQueue = 1024
+    static let queueLimit = 64
+    static let threads = 32
+    // MDTS: 2^5 pages.
+    static let largestTransfer = 32 * pageSize
+    // AERL in the controller's identity, plus one.
+    private static let eventRequestLimit = 4
+    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
 
+    // `recovered` follows `stalled` once what waited for room has gone through.
     init(
-        memory: GuestMemory, disk url: URL, readOnly: Bool, serial: String, namespaceUUID: UUID,
-        interruptLine: @escaping @Sendable (Bool) -> Void, sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void
-    )
-        throws
-    {
-        disk = open(url.path, readOnly ? O_RDONLY : O_RDWR)
-        guard disk >= 0 else { throw HypervisorError.diskUnavailable(url.path, String(cString: strerror(errno))) }
-        blocks = UInt64(max(0, lseek(disk, 0, SEEK_END))) / UInt64(Self.blockSize)
+        memory: GuestMemory, storage: any BlockStorage, serial: String, namespaceUUID: UUID,
+        interruptLine: @escaping @Sendable (Bool) -> Void, sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void,
+        retryInterval: DispatchTimeInterval = .seconds(2),
+        stalled: @escaping @Sendable (String) -> Void = { _ in }, recovered: @escaping @Sendable () -> Void = {}
+    ) {
         self.memory = memory
-        self.readOnly = readOnly
+        self.storage = storage
+        blocks = storage.size / UInt64(Self.blockSize)
         self.serial = serial
         self.namespaceUUID = namespaceUUID
+        adminQueue = DispatchQueue(label: "com.osmates.hypervisor.nvme.\(serial)")
+        interruptQueue = DispatchQueue(label: "com.osmates.hypervisor.nvme.\(serial).interrupts")
+        notices = DispatchQueue(label: "com.osmates.hypervisor.nvme.\(serial).notices")
+        pool = BlockIOThreads(name: "NVMe \(serial)", count: Self.threads)
+        group = SynchronizationGroup(storage: storage, label: "com.osmates.hypervisor.nvme.\(serial).sync")
+        self.retryInterval = retryInterval
+        self.stalled = stalled
+        self.recovered = recovered
         super.init(
             vendor: 0x1B36, device: 0x0010, classCode: 0x01_0802,
             bars: [0: BAR(size: 0x4000, is64Bit: true)],
@@ -62,20 +152,64 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
             interruptLine: interruptLine, sendMessage: sendMessage)
     }
 
-    deinit {
-        close(disk)
+    var path: String { storage.path }
+    var isReadOnly: Bool { storage.isReadOnly }
+
+    // A controller fresh from power-on: disabled, without queues, once the transfers in flight have ended.
+    override func resetDevice() {
+        registers.withLock {
+            state = Registers()
+            isSettling = false
+            resetQueues(notifying: true)
+        }
+        adminQueue.sync { pool.drain() }
     }
 
-    // A controller fresh from power-on: disabled, without queues.
-    override func resetDevice() {
-        queues.withLock { state = State() }
+    // Once this returns, no guest memory is touched and no interrupt raised; what waits for room is dropped.
+    func close() {
+        registers.withLock {
+            isClosed = true
+            resetQueues(notifying: false)
+        }
+        adminQueue.sync {}
+        pool.stop()
+        group.drain()
+        interruptQueue.sync {}
+    }
+
+    // With `registers` held: a new generation, without queues or what waits for room.
+    @discardableResult
+    private func resetQueues(notifying: Bool) -> Int {
+        let next = generation.wrappingAdd(1, ordering: .sequentiallyConsistent).newValue
+        for queue in submissionQueues.values {
+            queue.deactivate()
+        }
+        for queue in completionQueues.values {
+            queue.deactivate()
+        }
+        submissionQueues = [:]
+        completionQueues = [:]
+        features = Features()
+        writeCache.store(true, ordering: .relaxed)
+        progress.withLock {
+            active.subtract(heldCommands, ordering: .sequentiallyConsistent)
+            heldCommands = 0
+            held = []
+            if notifying {
+                markStalled(false)
+            } else {
+                isStalled = false
+            }
+            progress.broadcast()
+        }
+        return next
     }
 
     // MARK: - Registers
 
     override func readBAR(_ index: Int, at offset: UInt64, width: Int) -> UInt64 {
         if let value = readMessageTable(index, at: offset, width: width) { return value }
-        return queues.withLock {
+        return registers.withLock {
             switch offset {
             case 0x00:
                 // 1024 entries a queue, contiguous queues, a timeout of 2 seconds, the NVM command set, 4 KiB pages.
@@ -98,255 +232,763 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
 
     override func writeBAR(_ index: Int, _ value: UInt64, at offset: UInt64, width: Int) {
         if writeMessageTable(index, value, at: offset, width: width) { return }
-        // The line follows the registers under the lock, so that two vCPUs cannot set it out of order.
-        queues.withLock {
+        if offset >= 0x1000 {
+            ring(Int(offset - 0x1000) / 4, Int(value & 0xFFFF))
+            return
+        }
+        let work = registers.withLock { () -> ConfigurationWork in
             switch offset {
             case 0x0C: state.interruptMask |= UInt32(truncatingIfNeeded: value)
             case 0x10: state.interruptMask &= ~UInt32(truncatingIfNeeded: value)
-            case 0x14: configure(UInt32(truncatingIfNeeded: value))
+            case 0x14: return configure(UInt32(truncatingIfNeeded: value))
             case 0x24: state.adminAttributes = UInt32(truncatingIfNeeded: value)
             case 0x28: state.adminSubmission = width == 8 ? value : (state.adminSubmission & ~0xFFFF_FFFF) | value
             case 0x2C: state.adminSubmission = (state.adminSubmission & 0xFFFF_FFFF) | value << 32
             case 0x30: state.adminCompletion = width == 8 ? value : (state.adminCompletion & ~0xFFFF_FFFF) | value
             case 0x34: state.adminCompletion = (state.adminCompletion & 0xFFFF_FFFF) | value << 32
-            case 0x1000...:
-                let doorbell = Int(offset - 0x1000) / 4
-                let queue = doorbell / 2
-                if doorbell % 2 == 0 {
-                    state.submission[queue]?.tail = Int(value & 0xFFFF)
-                    process(queue)
-                } else {
-                    state.completion[queue]?.head = Int(value & 0xFFFF)
-                }
             default: break
             }
-            raiseInterrupt(pendingInterrupt)
+            return .none
         }
+        switch work {
+        case .none: break
+        case .settle(let generation): adminQueue.async { [self] in settle(generation) }
+        case .shutDown(let generation): adminQueue.async { [self] in shutDown(generation) }
+        }
+        updatePin()
     }
 
-    // Enabling creates the admin queues; disabling resets the controller; a shutdown request completes at once.
-    private func configure(_ value: UInt32) {
-        let enabling = value & 1 != 0 && state.configuration & 1 == 0
-        let disabling = value & 1 == 0 && state.configuration & 1 != 0
+    private enum ConfigurationWork {
+        case none
+        case settle(Int)
+        case shutDown(Int)
+    }
+
+    // CC (3.1.5), with `registers` held. CSTS.RDY clears once the transfers in flight have ended (3.1.6).
+    private func configure(_ value: UInt32) -> ConfigurationWork {
+        let wasEnabled = state.configuration & 1 != 0
+        let notified = state.configuration >> 14 & 0b11 != 0
         state.configuration = value
-        if enabling {
-            state.submission = [
-                0: Queue(base: state.adminSubmission, size: Int(state.adminAttributes & 0xFFF) + 1)
-            ]
-            state.completion = [
-                0: Queue(base: state.adminCompletion, size: Int(state.adminAttributes >> 16 & 0xFFF) + 1)
-            ]
-            state.status = 1
-        } else if disabling {
-            state.submission = [:]
-            state.completion = [:]
-            state.eventRequests = []
+        if wasEnabled, value & 1 == 0 {
+            isSettling = true
+            return .settle(resetQueues(notifying: true))
+        }
+        if !wasEnabled, value & 1 != 0, !isSettling {
+            enable()
+        }
+        if !notified, value >> 14 & 0b11 != 0, state.status & 1 != 0 {
+            state.status = state.status & ~0b1100 | 0b0100
+            return .shutDown(generation.load(ordering: .relaxed))
+        }
+        return .none
+    }
+
+    // With `registers` held. Admin queues outside memory are a fatal controller status.
+    private func enable() {
+        let completionSize = Int(state.adminAttributes >> 16 & 0xFFF) + 1
+        let submissionSize = Int(state.adminAttributes & 0xFFF) + 1
+        guard completionSize >= 2, submissionSize >= 2,
+            let completion = makeCompletionQueue(
+                id: 0, size: completionSize, base: state.adminCompletion, vector: 0, interrupts: true),
+            let entries = queueMemory(state.adminSubmission, size: submissionSize * 64)
+        else {
+            state.status |= 0b10
+            return
+        }
+        completionQueues[0] = completion
+        submissionQueues[0] = NVMeSubmissionQueue(
+            id: 0, size: submissionSize, generation: generation.load(ordering: .relaxed), entries: entries,
+            completion: completion, fetching: !isQuiesced)
+        state.status = 1
+    }
+
+    // On the admin queue, after CC.EN went to 0.
+    private func settle(_ generation: Int) {
+        pool.drain()
+        registers.withLock {
+            guard !isClosed, self.generation.load(ordering: .relaxed) == generation else { return }
+            isSettling = false
             state.status = 0
-        }
-        if value >> 14 & 0b11 != 0 {
-            state.status = (state.status & ~0b1100) | 0b1000
+            if state.configuration & 1 != 0 { enable() }
         }
     }
 
-    // INTMS bit 0 masks the pin-based interrupt (3.1.3, 3.1.4).
-    private var pendingInterrupt: Bool {
-        state.interruptMask & 1 == 0 && state.completion.values.contains { $0.interrupts && $0.head != $0.tail }
-    }
-
-    // MARK: - Commands
-
-    private func process(_ queueID: Int) {
-        guard busMasterEnabled, var queue = state.submission[queueID] else { return }
-        while queue.head != queue.tail {
-            guard let command = memory.read(queue.base + UInt64(queue.head * 64), count: 64) else { break }
-            queue.head = (queue.head + 1) % queue.size
-            state.submission[queueID] = queue
-            let words = command.withUnsafeBytes { bytes in
-                (0..<16).map { UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: $0 * 4, as: UInt32.self)) }
-            }
-            guard let (status, result) = queueID == 0 ? administer(words) : execute(words) else { continue }
-            complete(
-                queue: queue.completionQueue, submission: queueID, head: queue.head, id: UInt16(words[0] >> 16),
-                status: status, result: result)
-        }
-    }
-
-    private func complete(queue: Int, submission: Int, head: Int, id: UInt16, status: UInt16, result: UInt32) {
-        guard var completion = state.completion[queue] else { return }
-        var entry = Data(count: 16)
-        entry.withUnsafeMutableBytes { bytes in
-            bytes.storeBytes(of: result, toByteOffset: 0, as: UInt32.self)
-            bytes.storeBytes(of: UInt32(head) | UInt32(submission) << 16, toByteOffset: 8, as: UInt32.self)
-            bytes.storeBytes(
-                of: UInt32(id) | (completion.phase ? 1 << 16 : 0) | UInt32(status) << 17, toByteOffset: 12,
-                as: UInt32.self)
-        }
-        memory.write(entry, at: completion.base + UInt64(completion.tail * 16))
-        completion.tail += 1
-        if completion.tail == completion.size {
-            completion.tail = 0
-            completion.phase.toggle()
-        }
-        state.completion[queue] = completion
-        if completion.interrupts {
-            _ = signal(vector: completion.vector)
-        }
-    }
-
-    private static let success: UInt16 = 0
-    private static let invalidOpcode: UInt16 = 0x01
-    private static let invalidField: UInt16 = 0x02
-    private static let dataTransferError: UInt16 = 0x04
-    private static let invalidQueue: UInt16 = 0x101
-    private static let eventRequestLimitExceeded: UInt16 = 0x105
-    private static let invalidLogPage: UInt16 = 0x109
-    // AERL in the controller's identity, plus one.
-    private static let eventRequestLimit = 4
-
-    // The status and result of an admin command, or nil while it stays outstanding.
-    private func administer(_ words: [UInt32]) -> (UInt16, UInt32)? {
-        let prp1 = UInt64(words[6]) | UInt64(words[7]) << 32
-        let prp2 = UInt64(words[8]) | UInt64(words[9]) << 32
-        switch words[0] & 0xFF {
-        case 0x06:
-            guard let data = identify(words[10] & 0xFF, namespace: words[1]) else { return (Self.invalidField, 0) }
-            return transfer(data, toGuest: true, prp1: prp1, prp2: prp2)
-                ? (Self.success, 0) : (Self.dataTransferError, 0)
-        case 0x05:
-            let id = Int(words[10] & 0xFFFF)
-            guard id > 0, words[11] & 1 != 0 else { return (Self.invalidQueue, 0) }
-            state.completion[id] = Queue(
-                base: prp1, size: Int(words[10] >> 16) + 1, interrupts: words[11] & 0b10 != 0,
-                vector: Int(words[11] >> 16))
-            return (Self.success, 0)
-        case 0x01:
-            let id = Int(words[10] & 0xFFFF)
-            let completion = Int(words[11] >> 16)
-            guard id > 0, words[11] & 1 != 0, state.completion[completion] != nil else { return (Self.invalidQueue, 0) }
-            state.submission[id] = Queue(base: prp1, size: Int(words[10] >> 16) + 1, completionQueue: completion)
-            return (Self.success, 0)
-        case 0x00:
-            state.submission[Int(words[10] & 0xFFFF)] = nil
-            return (Self.success, 0)
-        case 0x04:
-            state.completion[Int(words[10] & 0xFFFF)] = nil
-            return (Self.success, 0)
-        case 0x09, 0x0A:
-            let isSet = words[0] & 0xFF == 0x09
-            switch words[10] & 0xFF {
-            case 0x06:
-                if isSet { state.writeCache = words[11] & 1 != 0 }
-                return (Self.success, state.writeCache ? 1 : 0)
-            // Number of queues: 64 submission and 64 completion queues, counted from zero.
-            case 0x07: return (Self.success, 63 << 16 | 63)
-            default: return (Self.success, 0)
-            }
-        case 0x02:
-            guard let page = logPage(UInt8(words[10] & 0xFF)) else { return (Self.invalidLogPage, 0) }
-            let length = ((Int(words[11] & 0xFFFF) << 16 | Int(words[10] >> 16)) + 1) * 4
-            let offset = Int(UInt64(words[12]) | UInt64(words[13]) << 32)
-            guard offset % 4 == 0, offset <= page.count else { return (Self.invalidField, 0) }
-            var data = page.dropFirst(offset).prefix(length)
-            data.append(Data(count: length - data.count))
-            return transfer(Data(data), toGuest: true, prp1: prp1, prp2: prp2)
-                ? (Self.success, 0) : (Self.dataTransferError, 0)
-        case 0x0C:
-            guard state.eventRequests.count < Self.eventRequestLimit else {
-                return (Self.eventRequestLimitExceeded, 0)
-            }
-            state.eventRequests.append(UInt16(words[0] >> 16))
-            return nil
-        default:
-            return (Self.invalidOpcode, 0)
-        }
-    }
-
-    private func execute(_ words: [UInt32]) -> (UInt16, UInt32)? {
-        let prp1 = UInt64(words[6]) | UInt64(words[7]) << 32
-        let prp2 = UInt64(words[8]) | UInt64(words[9]) << 32
-        let start = UInt64(words[10]) | UInt64(words[11]) << 32
-        let count = UInt64(words[12] & 0xFFFF) + 1
-        switch words[0] & 0xFF {
-        case 0x00:
-            return fsync(disk) == 0 ? (Self.success, 0) : (Self.dataTransferError, 0)
-        case 0x01, 0x02:
-            guard words[1] == 1, start + count <= blocks else { return (0x80, 0) }
-            let isWrite = words[0] & 0xFF == 0x01
-            if isWrite, readOnly { return (0x280, 0) }
-            let length = Int(count) * Self.blockSize
-            let offset = off_t(start) * off_t(Self.blockSize)
-            if isWrite {
-                guard let data = gather(length, prp1: prp1, prp2: prp2),
-                    data.withUnsafeBytes({ pwrite(disk, $0.baseAddress, length, offset) }) == length,
-                    state.writeCache || fsync(disk) == 0
-                else { return (Self.dataTransferError, 0) }
-            } else {
-                var data = Data(count: length)
-                guard data.withUnsafeMutableBytes({ pread(disk, $0.baseAddress, length, offset) }) == length,
-                    transfer(data, toGuest: true, prp1: prp1, prp2: prp2)
-                else { return (Self.dataTransferError, 0) }
-            }
-            return (Self.success, 0)
-        case 0x09:
-            return (Self.success, 0)
-        default:
-            return (Self.invalidOpcode, 0)
-        }
-    }
-
-    // MARK: - Data
-
-    // PRP1, then PRP2 or the PRP list it points to, chained through the last entry of each full list page.
-    private func pages(_ length: Int, prp1: UInt64, prp2: UInt64) -> [(UInt64, Int)]? {
-        var pages: [(UInt64, Int)] = []
-        let first = min(length, Self.pageSize - Int(prp1 % UInt64(Self.pageSize)))
-        pages.append((prp1, first))
-        var left = length - first
-        if left == 0 { return pages }
-        if left <= Self.pageSize {
-            pages.append((prp2, left))
-            return pages
-        }
-        var list = prp2
-        while left > 0 {
-            let entries = (Self.pageSize - Int(list % UInt64(Self.pageSize))) / 8
-            guard let data = memory.read(list, count: entries * 8) else { return nil }
-            for index in 0..<entries where left > 0 {
-                let entry = data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: index * 8, as: UInt64.self) }
-                if index == entries - 1, left > Self.pageSize {
-                    list = entry
-                    break
+    // On the admin queue: CSTS.SHST is 01b until what was written is on permanent storage, then 10b (7.6.2).
+    private func shutDown(_ generation: Int) {
+        pool.drain()
+        synchronize(
+            Waiter(generation: generation, isCommand: false) { [self] result in
+                if case .failed(let error) = result {
+                    Self.logger.error(
+                        "NVMe \(self.serial, privacy: .public) could not sync at shutdown: \(String(cString: strerror(error)), privacy: .public)"
+                    )
                 }
-                let count = min(left, Self.pageSize)
-                pages.append((entry, count))
-                left -= count
+                registers.withLock {
+                    guard self.generation.load(ordering: .relaxed) == generation else { return }
+                    state.status = state.status & ~0b1100 | 0b1000
+                }
+            })
+    }
+
+    // INTMS bit 0 masks the pin (3.1.3). Under `registers`, so that two threads cannot set it out of order.
+    private func updatePin() {
+        registers.withLock {
+            guard !isClosed else { return }
+            let pending = state.interruptMask & 1 == 0 && completionQueues.values.contains { $0.hasEntries }
+            raiseInterrupt(pending)
+        }
+    }
+
+    // MARK: - Doorbells
+
+    // A value outside its queue, or for a queue that does not exist, is ignored.
+    private func ring(_ doorbell: Int, _ value: Int) {
+        let queueID = doorbell / 2
+        if doorbell % 2 == 0 {
+            guard let queue = registers.withLock({ submissionQueues[queueID] }), queue.ring(value) else { return }
+            startPass(queue)
+        } else {
+            guard let queue = registers.withLock({ completionQueues[queueID] }) else { return }
+            let (postsHeld, signals) = queue.release(head: value)
+            if postsHeld {
+                queue.dispatch.async { queue.postHeld() }
+            }
+            if signals { queue.signal() }
+            if !messageSignaledInterruptsEnabled { updatePin() }
+        }
+    }
+
+    // A pass takes one command and starts the next pass on another thread, so a command waits for one thread, not two.
+    private func startPass(_ queue: NVMeSubmissionQueue) {
+        if queue.id == 0 {
+            adminQueue.async { [self] in administerPass(queue) }
+        } else if !pool.submit({ [self] in pass(queue) }) {
+            queue.endPass()
+        }
+    }
+
+    private func administerPass(_ queue: NVMeSubmissionQueue) {
+        guard busMasterEnabled else { return queue.endPass() }
+        while let (command, continues) = queue.next(counting: false, { $0 }) {
+            administer(command, Fetched(queue: queue, identifier: command.identifier, generation: queue.generation))
+            if !continues { return }
+        }
+    }
+
+    // Its commands belong to the generation that created the queue.
+    private func pass(_ queue: NVMeSubmissionQueue) {
+        guard busMasterEnabled else { return queue.endPass() }
+        let next = queue.next(counting: true) { command in
+            active.add(1, ordering: .sequentiallyConsistent)
+            return (command.identifier, prepare(command))
+        }
+        guard let ((identifier, work), continues) = next else { return }
+        if continues { startPass(queue) }
+        start(work, Fetched(queue: queue, identifier: identifier, generation: queue.generation))
+    }
+
+    // MARK: - I/O commands
+
+    // What an I/O command asks for, checked against the namespace and its PRPs walked, with the queue's lock held.
+    private func prepare(_ command: NVMeCommand) -> Work {
+        guard !command.usesSGLs else { return .complete(Status.invalidField) }
+        switch command.opcode {
+        case 0x00:
+            guard command.namespace == 1 || command.namespace == 0xFFFF_FFFF else {
+                return .complete(Status.invalidNamespace)
+            }
+            return .flush
+        case 0x01, 0x02:
+            guard command.namespace == 1 else { return .complete(Status.invalidNamespace) }
+            let isWrite = command.opcode == 0x01
+            let start = UInt64(command[10]) | UInt64(command[11]) << 32
+            let count = UInt64(command[12] & 0xFFFF) + 1
+            guard start < blocks, count <= blocks - start else { return .complete(Status.lbaOutOfRange) }
+            let length = Int(count) * Self.blockSize
+            guard length <= Self.largestTransfer else { return .complete(Status.invalidField) }
+            if isWrite, storage.isReadOnly { return .complete(Status.writeFault) }
+            let forceUnitAccess = command[12] & 1 << 30 != 0
+            switch Self.ranges(length: length, prp1: command.prp1, prp2: command.prp2, in: memory) {
+            case .failure(let failure):
+                return .complete(failure.status)
+            case .success(let ranges):
+                return .transfer(
+                    Transfer(
+                        isWrite: isWrite, ranges: ranges, offset: start * UInt64(Self.blockSize),
+                        forceUnitAccess: forceUnitAccess,
+                        synchronizes: isWrite && (forceUnitAccess || !writeCache.load(ordering: .relaxed))))
+            }
+        case 0x09:
+            // Dataset Management, which needs nothing done until TRIM (WE-06).
+            return .complete(Status.success)
+        default:
+            return .complete(Status.invalidOpcode)
+        }
+    }
+
+    // On the queue's pass, on an I/O thread.
+    private func start(_ work: Work, _ fetched: Fetched) {
+        switch work {
+        case .complete(let status):
+            complete(fetched, status)
+        case .flush:
+            synchronize(
+                Waiter(generation: fetched.generation, isCommand: true) { [self] result in
+                    complete(fetched, result == .done ? Status.success : Status.writeFault)
+                })
+        case .transfer(let transfer) where !transfer.isWrite && transfer.forceUnitAccess:
+            // A read with FUA reads what is on permanent storage, so a sync comes first.
+            synchronize(
+                Waiter(generation: fetched.generation, isCommand: true) { [self] result in
+                    guard result == .done else { return complete(fetched, Status.internalError) }
+                    submit(transfer, fetched)
+                })
+        case .transfer(let transfer):
+            perform(transfer, fetched)
+        }
+    }
+
+    private func submit(_ transfer: Transfer, _ fetched: Fetched) {
+        guard pool.submit({ [self] in perform(transfer, fetched) }) else { return finish(fetched) }
+    }
+
+    // On an I/O thread. A transfer of an earlier generation never starts: its memory may be the driver's again.
+    private func perform(_ transfer: Transfer, _ fetched: Fetched) {
+        guard isCurrent(fetched.generation) else { return finish(fetched) }
+        guard transfer.isWrite else {
+            switch storage.read(into: transfer.ranges, at: transfer.offset) {
+            case .done: complete(fetched, Status.success)
+            case .failed(EIO): complete(fetched, Status.unrecoveredReadError)
+            case .failed, .full: complete(fetched, Status.internalError)
+            }
+            return
+        }
+        switch storage.write(from: transfer.ranges, at: transfer.offset) {
+        case .done:
+            wrote(transfer, fetched)
+        case .full(let transferred):
+            hold(.write(fetched, transfer.advanced(by: transferred)))
+        case .failed(let error):
+            complete(fetched, error == EIO ? Status.writeFault : Status.internalError)
+        }
+    }
+
+    private func wrote(_ transfer: Transfer, _ fetched: Fetched) {
+        guard transfer.synchronizes else { return complete(fetched, Status.success) }
+        synchronize(
+            Waiter(generation: fetched.generation, isCommand: true) { [self] result in
+                complete(fetched, result == .done ? Status.success : Status.writeFault)
+            })
+    }
+
+    // Posts the command's completion, which a queue gone with a reset or a deletion drops.
+    private func complete(_ fetched: Fetched, _ status: UInt16, result: UInt32 = 0) {
+        fetched.queue.completion.post(
+            NVMeCompletion(result: result, submission: fetched.queue, identifier: fetched.identifier, status: status))
+        if fetched.queue.id != 0 { finish(fetched) }
+    }
+
+    private func finish(_ fetched: Fetched) {
+        fetched.queue.finish()
+        active.subtract(1, ordering: .sequentiallyConsistent)
+        if quiesces.load(ordering: .sequentiallyConsistent) > 0 {
+            progress.withLock { progress.broadcast() }
+        }
+    }
+
+    private func isCurrent(_ generation: Int) -> Bool {
+        self.generation.load(ordering: .acquiring) == generation
+    }
+
+    // MARK: - Syncs and a full volume (FX-09)
+
+    // A sync that starts from now on; one that finds the volume full holds the waiter until there is room.
+    private func synchronize(_ waiter: Waiter) {
+        group.synchronize { [self] result in
+            guard result == .full else { return waiter.resume(result) }
+            hold(.sync([waiter]))
+        }
+    }
+
+    // After what waits already. What an earlier generation took is dropped: a reset dropped its command.
+    private func hold(_ item: Held) {
+        let dropped = progress.withLock { () -> Held? in
+            let current = generation.load(ordering: .acquiring)
+            switch item {
+            case .write(let fetched, _) where fetched.generation != current:
+                return item
+            case .sync(let waiters) where waiters.contains(where: { $0.generation != current }):
+                return item
+            case .sync(let waiters):
+                if case .sync(let waiting)? = held.last {
+                    held[held.count - 1] = .sync(waiting + waiters)
+                } else {
+                    held.append(item)
+                }
+            case .write:
+                held.append(item)
+            }
+            heldCommands += item.commands
+            progress.broadcast()
+            markStalled(true)
+            scheduleRetry()
+            return nil
+        }
+        switch dropped {
+        case .write(let fetched, _)?: complete(fetched, Status.internalError)
+        case .sync(let waiters)?:
+            for waiter in waiters {
+                waiter.resume(.failed(ECANCELED))
+            }
+        case nil: break
+        }
+    }
+
+    // With `progress` held. The machine hears of it in order, from one queue.
+    private func markStalled(_ stalls: Bool) {
+        guard stalls != isStalled else { return }
+        isStalled = stalls
+        let (stalled, recovered, path) = (self.stalled, self.recovered, storage.path)
+        notices.async { stalls ? stalled(path) : recovered() }
+    }
+
+    // With `progress` held.
+    private func scheduleRetry() {
+        guard !isRetryScheduled else { return }
+        isRetryScheduled = true
+        notices.asyncAfter(deadline: .now() + retryInterval) { [self] in
+            guard pool.submit({ [self] in retry() }) else {
+                return progress.withLock { isRetryScheduled = false }
             }
         }
-        return pages
     }
 
-    private func transfer(_ data: Data, toGuest: Bool, prp1: UInt64, prp2: UInt64) -> Bool {
-        guard let pages = pages(data.count, prp1: prp1, prp2: prp2) else { return false }
-        var offset = 0
-        for (address, count) in pages {
-            guard memory.write(data.subdata(in: offset..<offset + count), at: address) else { return false }
-            offset += count
+    // In order: the first that still finds no room waits for the next try.
+    private func retry() {
+        while true {
+            let taken = progress.withLock { () -> Held? in
+                guard !held.isEmpty else {
+                    isRetryScheduled = false
+                    markStalled(false)
+                    return nil
+                }
+                let item = held.removeFirst()
+                heldCommands -= item.commands
+                return item
+            }
+            guard let taken else { return }
+            let left: Held?
+            switch taken {
+            case .write(let fetched, let transfer):
+                guard isCurrent(fetched.generation) else {
+                    finish(fetched)
+                    continue
+                }
+                switch storage.write(from: transfer.ranges, at: transfer.offset) {
+                case .done:
+                    left = nil
+                    wroteHeld(transfer, fetched)
+                case .full(let transferred):
+                    left = .write(fetched, transfer.advanced(by: transferred))
+                case .failed(let error):
+                    left = nil
+                    complete(fetched, error == EIO ? Status.writeFault : Status.internalError)
+                }
+            case .sync(let waiters):
+                switch storage.synchronize() {
+                case .full:
+                    left = taken
+                case let result:
+                    left = nil
+                    for waiter in waiters {
+                        waiter.resume(result)
+                    }
+                }
+            }
+            guard let left else { continue }
+            let kept = progress.withLock { () -> Bool in
+                isRetryScheduled = false
+                defer { if !held.isEmpty { scheduleRetry() } }
+                let isCurrent: Bool
+                switch left {
+                case .write(let fetched, _): isCurrent = self.isCurrent(fetched.generation)
+                case .sync(let waiters): isCurrent = waiters.allSatisfy { self.isCurrent($0.generation) }
+                }
+                guard isCurrent else { return false }
+                held.insert(left, at: 0)
+                heldCommands += left.commands
+                // A quiesce that began while the item was out waits for it to be held again.
+                progress.broadcast()
+                return true
+            }
+            if !kept {
+                switch left {
+                case .write(let fetched, _): finish(fetched)
+                case .sync(let waiters):
+                    for waiter in waiters {
+                        waiter.resume(.failed(ECANCELED))
+                    }
+                }
+            }
+            return
         }
-        return true
     }
 
-    private func gather(_ length: Int, prp1: UInt64, prp2: UInt64) -> Data? {
-        guard let pages = pages(length, prp1: prp1, prp2: prp2) else { return nil }
-        var data = Data(capacity: length)
-        for (address, count) in pages {
-            guard let chunk = memory.read(address, count: count) else { return nil }
-            data.append(chunk)
+    // A held write that went through waits for its sync after what is held, as a sync that starts after it.
+    private func wroteHeld(_ transfer: Transfer, _ fetched: Fetched) {
+        guard transfer.synchronizes else { return complete(fetched, Status.success) }
+        hold(
+            .sync([
+                Waiter(generation: fetched.generation, isCommand: true) { [self] result in
+                    complete(fetched, result == .done ? Status.success : Status.writeFault)
+                }
+            ]))
+    }
+
+    // MARK: - Snapshots
+
+    // For a snapshot (ADR-0029): stops taking commands, waits for those taken, and syncs the image.
+    func quiesce() -> SyncResult {
+        let queues = registers.withLock {
+            isQuiesced = true
+            return Array(submissionQueues.values)
         }
-        return data
+        for queue in queues {
+            _ = queue.setFetching(false)
+        }
+        // An admin command may be under way; I/O commands count as active from the moment they are taken.
+        adminQueue.sync {}
+        let current = generation.load(ordering: .acquiring)
+        quiesces.add(1, ordering: .sequentiallyConsistent)
+        let isHeld = progress.withLock { () -> Bool in
+            while active.load(ordering: .sequentiallyConsistent) > heldCommands, isCurrent(current) {
+                progress.wait()
+            }
+            return !held.isEmpty
+        }
+        quiesces.subtract(1, ordering: .sequentiallyConsistent)
+        guard !isHeld else { return .full }
+        switch storage.synchronize() {
+        case .done:
+            return .done
+        case .full:
+            hold(.sync([Waiter(generation: current, isCommand: false) { _ in }]))
+            return .full
+        case .failed(let error):
+            return .failed(error)
+        }
+    }
+
+    // Takes commands again, those rung meanwhile first.
+    func resume() {
+        let queues = registers.withLock {
+            isQuiesced = false
+            return Array(submissionQueues.values)
+        }
+        for queue in queues where queue.setFetching(true) {
+            startPass(queue)
+        }
+    }
+
+    // MARK: - Admin commands
+
+    private func administer(_ command: NVMeCommand, _ fetched: Fetched) {
+        guard !command.usesSGLs else { return complete(fetched, Status.invalidField) }
+        var result: UInt32 = 0
+        let status: UInt16
+        switch command.opcode {
+        case 0x00:
+            return deleteSubmissionQueue(command, fetched)
+        case 0x01:
+            status = createSubmissionQueue(command)
+        case 0x02:
+            status = logPage(command)
+        case 0x04:
+            status = deleteCompletionQueue(command)
+        case 0x05:
+            status = createCompletionQueue(command)
+        case 0x06:
+            guard let data = identify(command[10] & 0xFF, namespace: command.namespace) else {
+                return complete(fetched, Status.invalidField)
+            }
+            status = send(data, command)
+        case 0x08:
+            // Abort is best effort (5.1): the command was not aborted.
+            (status, result) = (Status.success, 1)
+        case 0x09, 0x0A:
+            (status, result) = setOrGetFeature(command, isSet: command.opcode == 0x09)
+        case 0x0C:
+            let accepted = registers.withLock { () -> Bool in
+                guard features.eventRequests.count < Self.eventRequestLimit else { return false }
+                features.eventRequests.append(command.identifier)
+                return true
+            }
+            guard !accepted else { return }
+            status = Status.eventRequestLimitExceeded
+        default:
+            status = Status.invalidOpcode
+        }
+        complete(fetched, status, result: result)
+    }
+
+    // Completes once the queue's commands have (5.6).
+    private func deleteSubmissionQueue(_ command: NVMeCommand, _ fetched: Fetched) {
+        let id = Int(command[10] & 0xFFFF)
+        let queue = registers.withLock { id == 0 ? nil : submissionQueues.removeValue(forKey: id) }
+        guard let queue else { return complete(fetched, Status.invalidQueueIdentifier) }
+        queue.deactivate { [self] in
+            queue.completion.discard(from: queue)
+            complete(fetched, Status.success)
+        }
+    }
+
+    private func createSubmissionQueue(_ command: NVMeCommand) -> UInt16 {
+        let id = Int(command[10] & 0xFFFF)
+        let size = Int(command[10] >> 16) + 1
+        let completionID = Int(command[11] >> 16)
+        return registers.withLock {
+            let allocated = features.queueAllocation?.submission ?? Self.queueLimit
+            guard id > 0, id <= allocated, submissionQueues[id] == nil else { return Status.invalidQueueIdentifier }
+            guard (2...Self.largestQueue).contains(size) else { return Status.invalidQueueSize }
+            guard command[11] & 1 != 0 else { return Status.invalidField }
+            // Figure 155 tells an invalid ID from one in range without a queue.
+            let completions = features.queueAllocation?.completion ?? Self.queueLimit
+            guard completionID != 0, completionID <= completions else { return Status.invalidQueueIdentifier }
+            guard let completion = completionQueues[completionID] else { return Status.completionQueueInvalid }
+            guard command.prp1 % UInt64(Self.pageSize) == 0 else { return Status.prpOffsetInvalid }
+            guard let entries = queueMemory(command.prp1, size: size * 64) else { return Status.invalidField }
+            submissionQueues[id] = NVMeSubmissionQueue(
+                id: id, size: size, generation: generation.load(ordering: .relaxed), entries: entries,
+                completion: completion, fetching: !isQuiesced)
+            features.hasCreatedQueues = true
+            Self.logger.notice(
+                "NVMe \(self.serial, privacy: .public) created I/O submission queue \(id) of \(size) on completion queue \(completionID)"
+            )
+            return Status.success
+        }
+    }
+
+    private func createCompletionQueue(_ command: NVMeCommand) -> UInt16 {
+        let id = Int(command[10] & 0xFFFF)
+        let size = Int(command[10] >> 16) + 1
+        let vector = Int(command[11] >> 16)
+        return registers.withLock {
+            let allocated = features.queueAllocation?.completion ?? Self.queueLimit
+            guard id > 0, id <= allocated, completionQueues[id] == nil else { return Status.invalidQueueIdentifier }
+            guard (2...Self.largestQueue).contains(size) else { return Status.invalidQueueSize }
+            guard command[11] & 1 != 0 else { return Status.invalidField }
+            guard vector < Self.vectors else { return Status.invalidInterruptVector }
+            guard command.prp1 % UInt64(Self.pageSize) == 0 else { return Status.prpOffsetInvalid }
+            guard
+                let queue = makeCompletionQueue(
+                    id: id, size: size, base: command.prp1, vector: vector, interrupts: command[11] & 0b10 != 0)
+            else { return Status.invalidField }
+            completionQueues[id] = queue
+            features.hasCreatedQueues = true
+            Self.logger.notice(
+                "NVMe \(self.serial, privacy: .public) created I/O completion queue \(id) of \(size) on vector \(vector)"
+            )
+            return Status.success
+        }
+    }
+
+    private func deleteCompletionQueue(_ command: NVMeCommand) -> UInt16 {
+        let id = Int(command[10] & 0xFFFF)
+        return registers.withLock {
+            guard id != 0, let queue = completionQueues[id] else { return Status.invalidQueueIdentifier }
+            guard !submissionQueues.values.contains(where: { $0.completion === queue }) else {
+                return Status.invalidQueueDeletion
+            }
+            completionQueues[id] = nil
+            queue.deactivate()
+            return Status.success
+        }
+    }
+
+    // With `registers` held.
+    private func makeCompletionQueue(id: Int, size: Int, base: UInt64, vector: Int, interrupts: Bool)
+        -> NVMeCompletionQueue?
+    {
+        guard queueMemory(base, size: size * 16) != nil else { return nil }
+        return NVMeCompletionQueue(
+            id: id, size: size, base: base, vector: vector, interrupts: interrupts, memory: memory,
+            dispatch: interruptQueue,
+            sendMessage: { [weak self] vector in self?.signal(vector: vector) ?? true },
+            updatePin: { [weak self] in self?.updatePin() })
+    }
+
+    // A queue's memory, page aligned and inside guest RAM.
+    private func queueMemory(_ base: UInt64, size: Int) -> UnsafeMutableRawPointer? {
+        guard base % UInt64(Self.pageSize) == 0 else { return nil }
+        return memory.host(base, count: size)
+    }
+
+    private func setOrGetFeature(_ command: NVMeCommand, isSet: Bool) -> (UInt16, UInt32) {
+        let value = command[11]
+        let feature = command[10] & 0xFF
+        return registers.withLock {
+            switch feature {
+            case 0x06:
+                if isSet { writeCache.store(value & 1 != 0, ordering: .relaxed) }
+                return (Status.success, writeCache.load(ordering: .relaxed) ? 1 : 0)
+            case 0x07:
+                if isSet {
+                    guard !features.hasCreatedQueues else { return (Status.commandSequenceError, 0) }
+                    let submissions = Int(value & 0xFFFF) + 1
+                    let completions = Int(value >> 16) + 1
+                    guard submissions <= 0xFFFF, completions <= 0xFFFF else { return (Status.invalidField, 0) }
+                    if features.queueAllocation == nil {
+                        features.queueAllocation = (
+                            min(submissions, Self.queueLimit), min(completions, Self.queueLimit)
+                        )
+                    }
+                    Self.logger.notice(
+                        "NVMe \(self.serial, privacy: .public) Set Features 07h \(String(value, radix: 16), privacy: .public)"
+                    )
+                }
+                let allocation = features.queueAllocation ?? (Self.queueLimit, Self.queueLimit)
+                return (Status.success, UInt32(allocation.completion - 1) << 16 | UInt32(allocation.submission - 1))
+            case 0x08:
+                // TIME and THR are recommendations (5.21.1.8): natural batching serves, so they are kept, not applied.
+                if isSet {
+                    features.coalescing = value & 0xFFFF
+                    Self.logger.notice(
+                        "NVMe \(self.serial, privacy: .public) Set Features 08h \(String(value, radix: 16), privacy: .public)"
+                    )
+                }
+                return (Status.success, features.coalescing)
+            case 0x09:
+                let vector = Int(value & 0xFFFF)
+                guard completionQueues.values.contains(where: { $0.id != 0 && $0.vector == vector }) else {
+                    return (Status.invalidField, 0)
+                }
+                if isSet {
+                    features.vectorConfiguration[vector] = value & 0x1_0000
+                    Self.logger.notice(
+                        "NVMe \(self.serial, privacy: .public) Set Features 09h \(String(value, radix: 16), privacy: .public)"
+                    )
+                }
+                return (Status.success, UInt32(vector) | (features.vectorConfiguration[vector] ?? 0))
+            default:
+                return (Status.success, 0)
+            }
+        }
     }
 
     // The log pages every controller has (5.14.1): no errors, a healthy device, and one firmware slot.
-    private func logPage(_ identifier: UInt8) -> Data? {
+    private func logPage(_ command: NVMeCommand) -> UInt16 {
+        guard let page = Self.logPage(UInt8(command[10] & 0xFF)) else { return Status.invalidLogPage }
+        let length = ((Int(command[11] & 0xFFFF) << 16 | Int(command[10] >> 16)) + 1) * 4
+        let offset = UInt64(command[12]) | UInt64(command[13]) << 32
+        guard length <= Self.largestTransfer, offset % 4 == 0, offset <= UInt64(page.count) else {
+            return Status.invalidField
+        }
+        var data = page.dropFirst(Int(offset)).prefix(length)
+        data.append(Data(count: length - data.count))
+        return send(Data(data), command)
+    }
+
+    // Copies `data` into the buffers the command's PRPs name.
+    private func send(_ data: Data, _ command: NVMeCommand) -> UInt16 {
+        switch Self.ranges(length: data.count, prp1: command.prp1, prp2: command.prp2, in: memory) {
+        case .failure(let failure):
+            return failure.status
+        case .success(let ranges):
+            data.withUnsafeBytes { bytes in
+                var offset = 0
+                for vector in ranges.vectors {
+                    guard let target = vector.iov_base, let source = bytes.baseAddress else { continue }
+                    target.copyMemory(from: source.advanced(by: offset), byteCount: vector.iov_len)
+                    offset += vector.iov_len
+                }
+            }
+            return Status.success
+        }
+    }
+
+    // MARK: - PRPs (4.3)
+
+    struct CommandFailure: Error {
+        var status: UInt16
+    }
+
+    // Ends once the command's pages are covered, so a list that points back at itself ends too.
+    static func ranges(length: Int, prp1: UInt64, prp2: UInt64, in memory: GuestMemory)
+        -> Result<GuestRanges, CommandFailure>
+    {
+        let page = UInt64(pageSize)
+        var ranges = GuestRanges()
+        func add(_ address: UInt64, _ count: Int) -> Bool {
+            guard let host = memory.host(address, count: count) else { return false }
+            ranges.append(host, count: count)
+            return true
+        }
+        guard prp1 & 0b11 == 0 else { return .failure(CommandFailure(status: Status.prpOffsetInvalid)) }
+        let first = min(length, pageSize - Int(prp1 % page))
+        guard add(prp1, first) else { return .failure(CommandFailure(status: Status.dataTransferError)) }
+        var left = length - first
+        guard left > 0 else { return .success(ranges) }
+        if left <= pageSize {
+            guard prp2 % page == 0 else { return .failure(CommandFailure(status: Status.prpOffsetInvalid)) }
+            guard add(prp2, left) else { return .failure(CommandFailure(status: Status.dataTransferError)) }
+            return .success(ranges)
+        }
+        guard prp2 & 0b111 == 0 else { return .failure(CommandFailure(status: Status.prpOffsetInvalid)) }
+        var list = prp2
+        while left > 0 {
+            let slots = (pageSize - Int(list % page)) / 8
+            let needed = (left + pageSize - 1) / pageSize
+            let chains = needed > slots
+            let count = chains ? slots - 1 : needed
+            guard let entries = memory.read(list, count: (count + (chains ? 1 : 0)) * 8) else {
+                return .failure(CommandFailure(status: Status.dataTransferError))
+            }
+            for index in 0..<count {
+                let entry = UInt64(
+                    littleEndian: entries.withUnsafeBytes {
+                        $0.loadUnaligned(fromByteOffset: index * 8, as: UInt64.self)
+                    })
+                guard entry % page == 0 else { return .failure(CommandFailure(status: Status.prpOffsetInvalid)) }
+                let part = min(left, pageSize)
+                guard add(entry, part) else { return .failure(CommandFailure(status: Status.dataTransferError)) }
+                left -= part
+            }
+            if chains {
+                let next = UInt64(
+                    littleEndian: entries.withUnsafeBytes {
+                        $0.loadUnaligned(fromByteOffset: count * 8, as: UInt64.self)
+                    })
+                guard next % page == 0 else { return .failure(CommandFailure(status: Status.prpOffsetInvalid)) }
+                list = next
+            }
+        }
+        return .success(ranges)
+    }
+
+    // MARK: - Identity
+
+    enum Status {
+        static let success: UInt16 = 0x00
+        static let invalidOpcode: UInt16 = 0x01
+        static let invalidField: UInt16 = 0x02
+        static let dataTransferError: UInt16 = 0x04
+        static let internalError: UInt16 = 0x06
+        static let invalidNamespace: UInt16 = 0x0B
+        static let commandSequenceError: UInt16 = 0x0C
+        static let prpOffsetInvalid: UInt16 = 0x13
+        static let lbaOutOfRange: UInt16 = 0x80
+        static let completionQueueInvalid: UInt16 = 0x100
+        static let invalidQueueIdentifier: UInt16 = 0x101
+        static let invalidQueueSize: UInt16 = 0x102
+        static let eventRequestLimitExceeded: UInt16 = 0x105
+        static let invalidInterruptVector: UInt16 = 0x108
+        static let invalidLogPage: UInt16 = 0x109
+        static let invalidQueueDeletion: UInt16 = 0x10C
+        static let writeFault: UInt16 = 0x280
+        static let unrecoveredReadError: UInt16 = 0x281
+    }
+
+    private static func logPage(_ identifier: UInt8) -> Data? {
         switch identifier {
         case 0x01: return Data(count: 64)
         case 0x02: return Data(count: 512)
@@ -384,16 +1026,18 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
             put("OSMates NVMe", at: 24, length: 40)
             put("1.0", at: 64, length: 8)
             data[72] = 6
-            // 2^5 pages, 128 KiB, a transfer at most.
             data[77] = 5
             put(UInt32(0x0001_0400), at: 80)
-            // AERL: four Asynchronous Event Requests outstanding at most.
+            // An I/O controller: 1.4 reserves 0h.
+            data[111] = 1
             data[259] = UInt8(Self.eventRequestLimit - 1)
+            // One firmware slot, read only, as log page 03h shows it.
+            data[260] = 0b0011
             data[512] = 0x66
             data[513] = 0x44
             put(UInt32(1), at: 516)
-            // A volatile write cache, which the flush command empties.
-            data[525] = 1
+            // A volatile write cache, and Flush with the broadcast namespace (6.8): 1.4 rules out 00b in bits 2:1.
+            data[525] = 0b111
             // The NQN a controller without one of its own reports (NVM Express Base 1.4, 7.9).
             let qualifiedName =
                 String(format: "nqn.2014-08.org.nvmexpress:%04x%04x", 0x1B36, 0x1B36)

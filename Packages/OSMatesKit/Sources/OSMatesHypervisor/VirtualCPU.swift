@@ -20,6 +20,8 @@ final class VirtualCPU: @unchecked Sendable {
     private var initialRegisters: [(hv_sys_reg_t, UInt64)] = []
     private var kicked = false
     private var timerInjected = false
+    // The machine's frozen ticks this vCPU's counter has caught up with.
+    private var frozenTicks: UInt64 = 0
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
 
@@ -146,8 +148,9 @@ final class VirtualCPU: @unchecked Sendable {
         guard let exit else { return }
         while !machine.isStopping, machine.resets == generation {
             // A pause waits for the guest's instructions and what they started in the devices to finish.
-            guard machine.enterGuest() else { return }
+            guard let frozen = machine.enterGuest() else { return }
             defer { machine.leaveGuest() }
+            try freezeCounter(until: frozen)
             try updateTimer()
             try check(hv_vcpu_run(handle), "hv_vcpu_run")
             switch exit.pointee.reason {
@@ -316,6 +319,15 @@ final class VirtualCPU: @unchecked Sendable {
         return control & 0b11 == 0b01 ? compare : nil
     }
 
+    // Hypervisor.framework sets the offset only on the vCPU's own thread (ADR-0046).
+    private func freezeCounter(until frozen: UInt64) throws {
+        guard frozen != frozenTicks else { return }
+        var offset: UInt64 = 0
+        try check(hv_vcpu_get_vtimer_offset(handle, &offset), "hv_vcpu_get_vtimer_offset")
+        try check(hv_vcpu_set_vtimer_offset(handle, offset &+ (frozen &- frozenTicks)), "hv_vcpu_set_vtimer_offset")
+        frozenTicks = frozen
+    }
+
     private func virtualCount() throws -> UInt64 {
         var offset: UInt64 = 0
         try check(hv_vcpu_get_vtimer_offset(handle, &offset), "hv_vcpu_get_vtimer_offset")
@@ -382,8 +394,8 @@ final class VirtualCPU: @unchecked Sendable {
 protocol MachineContext: AnyObject, Sendable {
     var bus: MMIOBus { get }
     var isStopping: Bool { get }
-    // Brackets a vCPU's turn in the guest and the exit it handles; false when the machine is stopping.
-    func enterGuest() -> Bool
+    // The ticks the guest's counter has stood still so far, nil when the machine is stopping.
+    func enterGuest() -> UInt64?
     func leaveGuest()
     // How many times the machine has reset.
     var resets: Int { get }

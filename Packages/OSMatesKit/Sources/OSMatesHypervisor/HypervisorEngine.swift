@@ -83,8 +83,9 @@ public struct HypervisorEngine: VirtualMachineEngine {
 
     // Supplied by the composition root: the network comes from vmnet, or from the daemon.
     public typealias NetworkBinder = @Sendable (NetworkAttachment, NetworkLease?) async throws -> NetworkLink
-    // Speaks the agent's protocol over a connection to the guest's serial port, which another adapter owns.
-    public typealias GuestAgentConnector = @Sendable (FileHandle) async throws -> GuestAgentConnection
+    // Over the guest's serial port, which another adapter owns; `frozenTime` is how long the guest's clock stood still.
+    public typealias GuestAgentConnector =
+        @Sendable (FileHandle, _ frozenTime: @escaping @Sendable () -> Duration) async throws -> GuestAgentConnection
 
     private let presentDisplay: DisplayPresenter
     private let bindNetwork: NetworkBinder

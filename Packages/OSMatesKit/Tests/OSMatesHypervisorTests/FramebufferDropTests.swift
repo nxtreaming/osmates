@@ -20,7 +20,7 @@ import UniformTypeIdentifiers
         let engine = HypervisorEngine(
             presentDisplay: { view, _, _ in presented.view = view as? FramebufferView },
             bindNetwork: { _, _ in throw HypervisorError.unsupported("a network") },
-            connectGuestAgent: { _ in throw HypervisorError.unsupported("a guest agent") },
+            connectGuestAgent: { _, _ in throw HypervisorError.unsupported("a guest agent") },
             makeFileServer: {
                 HypervisorEngine.FileServer(
                     maximumRequest: 1 << 16, maximumReply: 1 << 16, handle: { _, _ in 0 }, endSession: {},
