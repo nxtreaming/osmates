@@ -7,7 +7,7 @@ import Synchronization
 // What every build of the agent keeps from the first release on (ADR-0040): the frame and the JSON-RPC envelope of
 // ADR-0032, hello with the agent's identity, and update/write and update/apply. osmates-agent/tests/fixtures/
 // bootstrap.json holds these messages, which GuestAgentChannelTests and the agent's own tests read.
-// The guest is untrusted: a bad reply closes the connection, and every request has a deadline.
+// The guest is untrusted: a bad reply closes the connection, and every request has a deadline on the guest's clock.
 public final class GuestAgentChannel: GuestAgentUpdater {
     // Only root can listen on a vsock port below 1024 in a Linux guest.
     public static let port: UInt32 = 1023
@@ -35,15 +35,20 @@ public final class GuestAgentChannel: GuestAgentUpdater {
 
     private let connection: FileHandle
     private let replyTimeout: Duration
+    private let frozenTime: @Sendable () -> Duration
     private let state = Mutex(State())
     private let writes = DispatchQueue(label: "com.osmates.OSMates.guest-agent.writes")
 
-    private init(connection: FileHandle, replyTimeout: Duration) {
+    private init(connection: FileHandle, replyTimeout: Duration, frozenTime: @escaping @Sendable () -> Duration) {
         self.connection = connection
         self.replyTimeout = replyTimeout
+        self.frozenTime = frozenTime
     }
 
-    static func open(over connection: FileHandle, replyTimeout: Duration) throws -> GuestAgentChannel {
+    static func open(
+        over connection: FileHandle, replyTimeout: Duration,
+        frozenTime: @escaping @Sendable () -> Duration = { .zero }
+    ) throws -> GuestAgentChannel {
         // Without this, a write after the guest hangs up raises SIGPIPE and ends the worker and its machine.
         var on: Int32 = 1
         guard
@@ -54,7 +59,7 @@ public final class GuestAgentChannel: GuestAgentUpdater {
             try? connection.close()
             throw ServiceError.guestAgentUnavailable("The connection cannot be configured: \(reason)")
         }
-        let channel = GuestAgentChannel(connection: connection, replyTimeout: replyTimeout)
+        let channel = GuestAgentChannel(connection: connection, replyTimeout: replyTimeout, frozenTime: frozenTime)
         connection.readabilityHandler = { [weak channel] handle in
             channel?.receive(handle.availableData)
         }
@@ -184,8 +189,22 @@ public final class GuestAgentChannel: GuestAgentUpdater {
             throw ServiceError.invalidGuestRequest("The request is larger than \(Self.maximumMessage) bytes.")
         }
         let limit = timeout ?? replyTimeout
-        let deadline = Task { [weak self] in
-            try await Task.sleep(for: limit)
+        // A machine waiting for disk space holds its guest for minutes (ADR-0046), and a request in flight waits.
+        let deadline = Task { [weak self, frozenTime] in
+            let start = ContinuousClock.now
+            let frozen = frozenTime()
+            var lastFrozen = frozen
+            var remaining = limit
+            repeat {
+                try await Task.sleep(for: remaining)
+                let nowFrozen = frozenTime()
+                remaining = limit - (ContinuousClock.now - start - (nowFrozen - frozen))
+                // The deadline stands still with the guest, so the next look waits a while.
+                if nowFrozen > lastFrozen {
+                    remaining = max(remaining, min(limit, .seconds(1)))
+                }
+                lastFrozen = nowFrozen
+            } while remaining > .zero
             self?.abandon(
                 id, with: ServiceError.guestAgentUnavailable("The agent did not answer \(method) within \(limit)."))
         }

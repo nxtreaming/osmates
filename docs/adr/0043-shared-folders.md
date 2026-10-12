@@ -5,7 +5,8 @@
   [ADR-0033](0033-clones-and-runs.md) (what a clone and a throwaway run get), point 4 of
   [ADR-0041](0041-programs-on-the-users-desktop.md) (what a helper for one request serves), point 5 of
   [ADR-0032](0032-agent-protocol-2.md) (the volumes `disk/flush` writes) and point 5 of [ADR-0045](0045-clipboard.md)
-  (files in a share). Uses the virtio transport of ADR-0042.
+  (files in a share). Uses the virtio transport of ADR-0042. [ADR-0046](0046-hypervisor-disk-io.md) point 10 says
+  what a paused machine does with shares, drops, drags and the window's input.
 - Date: 2026-10-11
 - Evidence: `FUSEServerTests`, `VirtioFileSystemTests`, `FramebufferDropTests`, `PCISlotsTests`, `SharedFolderTests`,
   `MachineSettingChangeTests`, `WindowsAnswerFileTests`, `WindowsDriverTests`, `FileMachineStoreTests`,

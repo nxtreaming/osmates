@@ -27,6 +27,74 @@ struct IntegrationEnvironment: Sendable {
 
     // The Windows architecture probes `make .cache/arch-probes/arch-probe-arm64x.exe` builds (ADR-0041).
     static let archProbes = ProcessInfo.processInfo.environment["OSMATES_ARCH_PROBES"].map { URL(filePath: $0) }
+
+    // fio's Windows installer, which `make integration` downloads and checks (ADR-0046).
+    static let fioInstaller = ProcessInfo.processInfo.environment["OSMATES_FIO_MSI"].map { URL(filePath: $0) }
+}
+
+// What fio's JSON output says of a job's reads (fio's HOWTO, "JSON output").
+struct FioReport: Decodable {
+    struct Job: Decodable {
+        var read: Direction
+    }
+
+    struct Direction: Decodable {
+        var bandwidth: Double
+        var iops: Double
+
+        enum CodingKeys: String, CodingKey {
+            case bandwidth = "bw_bytes"
+            case iops
+        }
+    }
+
+    var jobs: [Job]
+}
+
+// A small APFS volume on a disk image, which a test can fill without touching the host's own volume.
+struct ImageVolume {
+    let image: URL
+    let mountPoint: URL
+
+    static func attach(size: String, named name: String, at image: URL) throws -> ImageVolume {
+        let diskutil = URL(filePath: "/usr/sbin/diskutil")
+        try IntegrationEnvironment.run(
+            diskutil, ["image", "create", "blank", "--fs", "APFS", "--size", size, "--volumeName", name, image.path])
+        let attached = try IntegrationEnvironment.run(diskutil, ["image", "attach", image.path])
+        guard let line = attached.split(separator: "\n").last(where: { $0.contains("/Volumes/") }),
+            let start = line.range(of: "/Volumes/")
+        else { throw CommandFailure(command: "diskutil image attach", output: attached) }
+        let mountPoint = String(line[start.lowerBound...]).trimmingCharacters(in: .whitespaces)
+        return ImageVolume(image: image, mountPoint: URL(filePath: mountPoint))
+    }
+
+    // `diskutil image` has no detach verb.
+    func eject() {
+        _ = try? IntegrationEnvironment.run(URL(filePath: "/usr/sbin/diskutil"), ["eject", mountPoint.path])
+        try? FileManager.default.removeItem(at: image)
+    }
+
+    var freeSpace: Int {
+        var status = statfs()
+        guard statfs(mountPoint.path, &status) == 0 else { return 0 }
+        return Int(status.f_bavail) * Int(status.f_bsize)
+    }
+
+    // A file of `count` bytes that take room on the volume: written, not sparse.
+    func fill(_ name: String, bytes count: Int) throws -> URL {
+        let url = mountPoint.appending(path: name)
+        FileManager.default.createFile(atPath: url.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: url)
+        defer { try? handle.close() }
+        let chunk = Data(repeating: 0xA5, count: 1 << 20)
+        var left = count
+        while left > 0 {
+            try handle.write(contentsOf: chunk.prefix(left))
+            left -= min(left, chunk.count)
+        }
+        try handle.synchronize()
+        return url
+    }
 }
 
 extension IntegrationEnvironment {
@@ -249,9 +317,18 @@ extension IntegrationEnvironment {
         _ = try? run(URL(filePath: "/usr/bin/pkill"), "-f", "OSMatesWorker --machine \(spec.id)")
     }
 
+    // Now, or at the test's end with OSMATES_KEEP_FAILED_MACHINES=1, which keeps it when the test failed.
+    func remove(_ name: String) {
+        if let machines = KeepsFailedMachinesTrait.current {
+            machines.removeAtEnd(name)
+        } else {
+            delete(name)
+        }
+    }
+
     // Stops a library machine and deletes it once it has stopped, or deletes a creation that did not finish. A worker
     // still running after a minute is killed.
-    func remove(_ name: String) {
+    func delete(_ name: String) {
         _ = try? run(cli, "vm", "stop", name)
         for second in 0..<90 {
             guard let machines = try? virtualMachines(), let machine = machines.first(where: { $0.name == name })

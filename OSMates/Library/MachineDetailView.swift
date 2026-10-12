@@ -19,6 +19,9 @@ struct MachineDetailView: View {
                 if case .failed(let detail?) = item.state {
                     Label(detail, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.secondary)
+                } else if case .paused(let reason?) = item.state {
+                    Label(reason, systemImage: "pause.circle")
+                        .foregroundStyle(.secondary)
                 }
             }
             if let machine = item.configuration {

@@ -141,6 +141,10 @@ window passes the pointer to Windows, and files dragged in Windows off the windo
 a share as the Mac's own, others copied once dropped. Machines on Virtualization.framework, the library's Linux and
 macOS ones, have no shares until DV-02 ([ADR-0043](docs/adr/0043-shared-folders.md)).
 
+When the volume that holds a Windows machine's disk fills, the machine pauses: `vm list` and `vm info` show it
+`paused` and why, new requests to the guest are refused until there is room again, and it goes on by itself with
+the programs it was running ([ADR-0046](docs/adr/0046-hypervisor-disk-io.md)).
+
 `vm create` makes a Linux machine from a vendor cloud image (Debian 13, Ubuntu 26.04 or Fedora 44), configured by
 cloud-init: an account named after you, with sudo and the SSH keys you pass. The first machine from an image
 downloads it. Machines live in `~/Library/Application Support/OSMates/Machines`, and images in

@@ -8,7 +8,7 @@ import Synchronization
 
 // A machine on Hypervisor.framework (ADR-0018). A process has at most one, so it lives in its own worker.
 public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked Sendable {
-    // The stored properties are set before vCPU 0 first powers on and read-only after it; `state` guards the rest.
+    // The stored properties are set before vCPU 0 first powers on and read-only after it; `running` guards the rest.
     public let events: AsyncStream<MachineEvent>
     private let continuation: AsyncStream<MachineEvent>.Continuation
     public let windowInputs: AsyncStream<InputAction>
@@ -16,7 +16,10 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private let spec: VirtualMachineSpec
     private let boot: FirmwareBoot
     private let console: Console
-    private let state = Mutex<(running: Bool, stopping: Bool, resets: Int)>((false, false, 0))
+    private let running = Mutex(false)
+    // Every vCPU reads these on every exit.
+    private let stopping = Atomic(false)
+    private let resetCount = Atomic(0)
     // Not .global(), which starts nothing while every cooperative thread is busy.
     private let queue = DispatchQueue(label: "com.osmates.hypervisor.machine")
     private var cpus: [VirtualCPU] = []
@@ -27,10 +30,11 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private var resettable: [any Resettable] = []
     private var deviceTree = Data()
     private var firstSPI: UInt32 = 0
-    // While paused no vCPU runs the guest; `inGuest` counts those that do.
+    // While anything holds the vCPUs none runs the guest; `inGuest` counts those that do.
     private let gate = NSCondition()
-    private var paused = false
+    private var holds = MachineHolds()
     private var inGuest = 0
+    private var disks: [NVMeController] = []
     let ram: GuestMemory
     private let identity: MachineIdentity
     // The display, when the spec has one: a ramfb for the firmware and a virtio GPU for the OS.
@@ -38,7 +42,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     let display: MachineDisplay?
     private var gpu: VirtioGPU?
     let input = USBInput()
-    // After `start`, `network` changes only under `state`'s lock.
+    // After `start`, `network` changes only under `running`'s lock.
     private var network: Network?
     private var networkDevice: VirtioNet?
     // The shares' file server, from creation on, and its device (ADR-0043).
@@ -88,15 +92,15 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     }
 
     public var isRunning: Bool {
-        get async { state.withLock { $0.running } }
+        get async { running.withLock { $0 } }
     }
 
     var isStopping: Bool {
-        state.withLock { $0.stopping }
+        stopping.load(ordering: .sequentiallyConsistent)
     }
 
     var resets: Int {
-        state.withLock { $0.resets }
+        resetCount.load(ordering: .sequentiallyConsistent)
     }
 
     public func start() async throws {
@@ -139,11 +143,14 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         }
         var functions: [Int: PCIFunction] = [PCISlots.usb: usb]
         for (index, disk) in diskSpecs.enumerated() {
-            functions[slots.disk(index)] = try NVMeController(
-                memory: ram, disk: disk.image, readOnly: disk.readOnly, serial: "OSMATES\(index + 1)",
-                namespaceUUID: identity.uuid(of: "disk/\(index)"),
-                interruptLine: interruptLine(forSlot: slots.disk(index)),
-                sendMessage: sendMessage)
+            let controller = NVMeController(
+                memory: ram, storage: try FileBlockStorage(url: disk.image, readOnly: disk.readOnly),
+                serial: "OSMATES\(index + 1)", namespaceUUID: identity.uuid(of: "disk/\(index)"),
+                interruptLine: interruptLine(forSlot: slots.disk(index)), sendMessage: sendMessage,
+                stalled: { [weak self] path in self?.holdForStorage(path) },
+                recovered: { [weak self] in self?.releaseStorage(disk.image.path) })
+            disks.append(controller)
+            functions[slots.disk(index)] = controller
         }
         if let display, let size = spec.display {
             let gpu = VirtioGPU(
@@ -179,7 +186,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         ram.write(deviceTree, at: MemoryMap.ram)
 
         cpus = (0..<spec.cpuCount).map { VirtualCPU(index: $0, machine: self) }
-        state.withLock { $0.running = true }
+        running.withLock { $0 = true }
         try await startThreads()
         // SMBIOS needs vCPU 0's MIDR_EL1, which only a created vCPU has. Nothing below throws: the vCPUs wait for
         // vCPU 0 to power on.
@@ -247,11 +254,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     // PSCI SYSTEM_RESET: every vCPU leaves the guest, the interrupt controller and the devices start over, and the
     // firmware runs again on vCPU 0. Guest memory keeps its contents, as in a warm reset.
     func reset() {
-        let (generation, stopping) = state.withLock { state in
-            state.resets += 1
-            return (state.resets, state.stopping)
-        }
-        guard !stopping else { return }
+        let generation = resetCount.wrappingAdd(1, ordering: .sequentiallyConsistent).newValue
+        guard !isStopping else { return }
         let thread = Thread { [self] in restart(generation: generation) }
         thread.name = "Reset"
         thread.start()
@@ -286,46 +290,71 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         stopThreads()
     }
 
-    func enterGuest() -> Bool {
+    func enterGuest() -> UInt64? {
         gate.withLock {
-            while paused, !isStopping {
+            while !holds.allowsGuest, !isStopping {
                 gate.wait()
             }
-            guard !isStopping else { return false }
+            guard !isStopping else { return nil }
             inGuest += 1
-            return true
+            return holds.frozenTicks
         }
     }
 
+    // Only a hold waits for the last vCPU to leave.
     func leaveGuest() {
         gate.withLock {
             inGuest -= 1
+            guard inGuest == 0, !holds.allowsGuest else { return }
+            holds.guestStopped(at: mach_absolute_time())
             gate.broadcast()
         }
     }
 
-    // Holds every vCPU out of the guest, and so the disks and the TPM, which only the guest's accesses change.
+    // Without a vCPU in the guest, the TPM and the disks get no new work; returns once none runs it.
     private func pause() {
-        gate.withLock { paused = true }
+        gate.withLock { holds.holdForSnapshot() }
         var handles = cpus.map(\.handle)
         while gate.withLock({ inGuest > 0 }), !isStopping {
-            for cpu in cpus {
-                cpu.wake()
-            }
-            hv_vcpus_exit(&handles, UInt32(handles.count))
+            kickCPUs(&handles)
             gate.withLock { _ = gate.wait(until: Date.now.addingTimeInterval(0.01)) }
         }
     }
 
     private func resume() {
         gate.withLock {
-            paused = false
+            holds.releaseSnapshot()
+            gate.broadcast()
+        }
+    }
+
+    private func kickCPUs(_ handles: inout [hv_vcpu_t]) {
+        for cpu in cpus {
+            cpu.wake()
+        }
+        hv_vcpus_exit(&handles, UInt32(handles.count))
+    }
+
+    // Each disk calls from a queue of its own, so the events go out under `gate`, in the order the holds changed.
+    private func holdForStorage(_ path: String) {
+        gate.withLock {
+            let event = holds.fill(path)
+            if inGuest == 0 { holds.guestStopped(at: mach_absolute_time()) }
+            if let event { continuation.yield(event) }
+        }
+        var handles = cpus.map(\.handle)
+        kickCPUs(&handles)
+    }
+
+    private func releaseStorage(_ path: String) {
+        gate.withLock {
+            if let event = holds.free(path, at: mach_absolute_time()) { continuation.yield(event) }
             gate.broadcast()
         }
     }
 
     private func stopThreads() {
-        state.withLock { $0.stopping = true }
+        stopping.store(true, ordering: .sequentiallyConsistent)
         gate.withLock { gate.broadcast() }
         for cpu in cpus {
             cpu.wake()
@@ -335,14 +364,17 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     }
 
     private func finish() {
-        // The GPU, the network device and the file system work off the vCPU threads, on guest memory that goes with the
-        // machine.
+        // The disks, the GPU, the network device and the file system work off the vCPU threads, on guest memory that goes
+        // with the machine.
+        for disk in disks {
+            disk.close()
+        }
         gpu?.stop()
         networkDevice?.stop()
         fileSystem?.stop()
-        state.withLock { _ in network?.link }?.stop()
+        running.withLock { _ in network?.link }?.stop()
         hv_vm_destroy()
-        state.withLock { $0.running = false }
+        running.withLock { $0 = false }
         continuation.yield(.stopped)
         continuation.finish()
         windowInputContinuation.finish()
@@ -350,7 +382,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
 
     // A press of the power button, which the OS answers by shutting down; the firmware ignores it.
     public func requestStop() async throws {
-        guard state.withLock({ $0.running && !$0.stopping }) else { return }
+        guard running.withLock({ $0 }), !isStopping else { return }
         let line = firstSPI + MemoryMap.powerButtonInterrupt
         hv_gic_set_spi(line, true)
         hv_gic_set_spi(line, false)
@@ -366,10 +398,10 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
 
     // A shared network ends with the daemon that owned it; the device moves to the one that replaced it.
     public func reconnectNetwork(to sharedNetwork: NetworkLease?) async throws {
-        guard let networkDevice, let rebind = state.withLock({ _ in network?.rebind }) else { return }
+        guard let networkDevice, let rebind = running.withLock({ _ in network?.rebind }) else { return }
         let link = try await rebind(sharedNetwork)
         networkDevice.replaceLink(link)
-        let previous = state.withLock { _ in
+        let previous = running.withLock { _ in
             defer { network?.link = link }
             return network?.link
         }
@@ -462,18 +494,36 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         continuation.yield(.displayChanged(width: width, height: height))
     }
 
-    // The writable disks, the variable store and the TPM's state, as they are with every vCPU held out of the guest
-    // (ADR-0013); returning to it is a cold boot.
+    // With every vCPU held and each disk's commands done and synced (ADR-0013, ADR-0046); a revert is a cold boot.
     public func snapshot(into directory: URL, includingMemory: Bool) async throws {
         guard !includingMemory else { throw HypervisorError.unsupported("snapshots with memory") }
-        let files = spec.disks.filter { !$0.readOnly && $0.media == .disk }.map(\.image) + [boot.variables]
+        if let full = gate.withLock({ holds.fullDisks.first }) {
+            throw HypervisorError.snapshotFailed(MachineHolds.fullVolume(holding: full))
+        }
+        let writable = disks.filter { !$0.isReadOnly }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         pause()
         defer { resume() }
-        for file in files {
-            try Self.flush(file)
-            try Self.clone(file, into: directory)
+        defer {
+            for disk in writable {
+                disk.resume()
+            }
         }
+        for disk in writable {
+            switch disk.quiesce() {
+            case .done:
+                break
+            case .full:
+                throw HypervisorError.snapshotFailed(MachineHolds.fullVolume(holding: disk.path))
+            case .failed(let error):
+                throw HypervisorError.snapshotFailed("cannot flush \(disk.path): \(String(cString: strerror(error)))")
+            }
+        }
+        for disk in writable {
+            try Self.clone(URL(filePath: disk.path), into: directory)
+        }
+        try Self.flush(boot.variables)
+        try Self.clone(boot.variables, into: directory)
         if let tpmState = boot.tpmState {
             try Self.clone(tpmState, into: directory)
         }
@@ -508,7 +558,16 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
 
     public func connectGuestAgent() async throws -> GuestAgentConnection {
         guard let guestAgent, await isRunning else { throw HypervisorError.guestAgentUnreachable("the machine is off") }
-        return try await guestAgent(serialPort.open())
+        return try await guestAgent(serialPort.open()) { [weak self] in self?.frozenTime ?? .zero }
+    }
+
+    // How long the guest's counter has stood still so far.
+    private var frozenTime: Duration {
+        let ticks = gate.withLock { holds.frozenTicks(at: mach_absolute_time()) }
+        var timebase = mach_timebase_info_data_t()
+        mach_timebase_info(&timebase)
+        let product = ticks.multipliedFullWidth(by: UInt64(timebase.numer))
+        return .nanoseconds(UInt64(timebase.denom).dividingFullWidth(product).quotient)
     }
 
     // MARK: - Memory
@@ -546,7 +605,8 @@ final class Console: Sendable {
         handle = try FileHandle(forWritingTo: log)
     }
 
+    // On a vCPU thread: what cannot be written, as on a full volume, is dropped.
     func write(_ byte: UInt8) {
-        handle?.write(Data([byte]))
+        try? handle?.write(contentsOf: Data([byte]))
     }
 }

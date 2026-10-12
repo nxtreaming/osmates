@@ -116,7 +116,11 @@ struct LibraryView: View {
                 } label: {
                     Label("Shut Down", systemImage: "power")
                 }
-                .help("Ask the guest to shut down; it is stopped after 30 seconds")
+                .help(
+                    item.isPaused
+                        ? Text("Stop the machine at once: its guest is paused")
+                        : Text("Ask the guest to shut down; it is stopped after 30 seconds")
+                )
                 .accessibilityIdentifier("toolbar.shutDown")
             } else {
                 Button {
@@ -135,7 +139,7 @@ struct LibraryView: View {
             }
             .disabled(item?.canShowWindow != true)
             .help(
-                item.map { $0.hasDisplay || $0.state != .running } == false
+                item.map { $0.hasDisplay || !$0.canShutDown } == false
                     ? Text("This machine has no display; reach it with SSH or `osmates vm exec`")
                     : Text("Bring the machine's window forward")
             )
@@ -178,7 +182,7 @@ struct ItemActions: View {
         if item.canShutDown {
             Button("Shut Down") { Task { await model.shutDown(item) } }
         }
-        if item.state == .running {
+        if item.state == .running || item.isPaused {
             Button("Show Window") { model.showWindow(of: item) }
                 .disabled(!item.canShowWindow)
         }

@@ -42,13 +42,15 @@ public actor VirtualMachineSupervisor {
         public var thumbnailSaving: Duration
         // How long the picture of a machine it stops may take.
         public var finalThumbnail: Duration
+        // How long an installation may run, not counting the time its machine waits for room (ADR-0046).
+        public var installTimeout: Duration
 
         public init(
             mediaBootTimeout: Duration = .seconds(60), mediaKeyInterval: Duration = .seconds(1),
             signInSettle: Duration = .seconds(10), signInQuiet: Duration = .milliseconds(300),
             signInVerification: Duration = .seconds(20), rejoinGrace: Duration = .seconds(60),
             thumbnailReuse: Duration = .seconds(2), thumbnailSaving: Duration = .seconds(30),
-            finalThumbnail: Duration = .seconds(2)
+            finalThumbnail: Duration = .seconds(2), installTimeout: Duration = .seconds(2 * 60 * 60)
         ) {
             self.mediaBootTimeout = mediaBootTimeout
             self.mediaKeyInterval = mediaKeyInterval
@@ -59,6 +61,7 @@ public actor VirtualMachineSupervisor {
             self.thumbnailReuse = thumbnailReuse
             self.thumbnailSaving = thumbnailSaving
             self.finalThumbnail = finalThumbnail
+            self.installTimeout = installTimeout
         }
     }
 
@@ -179,29 +182,37 @@ public actor VirtualMachineSupervisor {
         }
     }
 
-    private func runningMachine(_ id: VirtualMachineID) throws -> any MachineControl {
+    // A paused machine shows its screen, but whatever needs its guest to answer is refused with the reason.
+    private func runningMachine(_ id: VirtualMachineID, allowingPaused: Bool = false) throws -> any MachineControl {
         reapExitedWorkers()
         guard let record = records[id], !record.status.state.isFinal else { throw ServiceError.unknownMachine(id) }
-        guard record.status.state == .running, let control = record.control else {
+        if record.status.state == .paused, !allowingPaused {
+            throw ServiceError.machinePaused(id, record.status.detail ?? "it waits for its host")
+        }
+        guard record.status.state == .running || record.status.state == .paused, let control = record.control else {
             throw ServiceError.workerNotReady(id)
         }
         return control
     }
 
     // Waits while the machine starts, as it does right after a start or a revert.
-    private func startedMachine(_ id: VirtualMachineID) async throws -> any MachineControl {
+    private func startedMachine(_ id: VirtualMachineID, allowingPaused: Bool = false) async throws
+        -> any MachineControl
+    {
         let deadline = ContinuousClock.now + Self.startTimeout
         while records[id]?.status.state == .starting, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(100))
             reapExitedWorkers()
         }
-        return try runningMachine(id)
+        return try runningMachine(id, allowingPaused: allowingPaused)
     }
 
     static let startTimeout = Duration.seconds(30)
 
-    private func controllableMachine(_ id: VirtualMachineID) async throws -> any MachineControl {
-        let control = try await startedMachine(id)
+    private func controllableMachine(_ id: VirtualMachineID, allowingPaused: Bool = false) async throws
+        -> any MachineControl
+    {
+        let control = try await startedMachine(id, allowingPaused: allowingPaused)
         guard records[id]?.spec.display != nil else { throw ServiceError.displayUnavailable(id) }
         return control
     }
@@ -332,7 +343,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if let configuration {
             info.snapshots = try await library.snapshots(of: configuration)
         }
-        if let record, record.status.state == .running, let control = record.control {
+        if let record, record.status.state == .running || record.status.state == .paused, let control = record.control {
             if record.spec.display != nil {
                 info.display = try? await control.displayState()
             }
@@ -404,10 +415,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if case .share(let share) = change {
             try library.checkShares([share])
         }
+        // A paused machine's worker takes the change at once, and its guest sees it once it runs (ADR-0046).
         if let record, !record.status.state.isFinal {
-            guard record.status.state == .running, let control = record.control else {
-                throw ServiceError.workerNotReady(record.status.id)
-            }
+            guard record.status.state == .running || record.status.state == .paused, let control = record.control
+            else { throw ServiceError.workerNotReady(record.status.id) }
             try await control.apply(change)
             if var spec = records[record.status.id]?.spec {
                 change.apply(to: &spec)
@@ -420,11 +431,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     public func screenshot(of id: VirtualMachineID) async throws -> Screenshot {
-        try await controllableMachine(id).screenshot(maxPixelSize: nil)
+        try await controllableMachine(id, allowingPaused: true).screenshot(maxPixelSize: nil)
     }
 
     public func displayState(of id: VirtualMachineID) async throws -> DisplayState {
-        try await controllableMachine(id).displayState()
+        try await controllableMachine(id, allowingPaused: true).displayState()
     }
 
     public func waitForDisplay(of id: VirtualMachineID, until condition: DisplayCondition, timeout: Duration)
@@ -524,7 +535,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         } catch {
             throw ServiceError.invalidGuestRequest(String(describing: error))
         }
-        return try await startedMachine(id).guest(request)
+        return try await startedMachine(id, allowingPaused: request.continuesAProcess).guest(request)
     }
 
     // MARK: - Signing in (ADR-0034)
@@ -630,6 +641,20 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     private func status(of creation: MachineCreation) -> CreationStatus {
+        var status = recordedStatus(of: creation)
+        if case .inProgress = status.state {
+            status.pauseReason = installationPause(of: creation.id)
+        }
+        return status
+    }
+
+    // An installation whose machine waits for room on the host's volume says so, and goes on with it (ADR-0046).
+    private func installationPause(of id: VirtualMachineID) -> String? {
+        guard let status = records[id]?.status, status.state == .paused else { return nil }
+        return status.detail
+    }
+
+    private func recordedStatus(of creation: MachineCreation) -> CreationStatus {
         if let active = activeCreations[creation.id] {
             return CreationStatus(creation: active.record, state: .inProgress(step: active.step, job: active.job))
         }
@@ -753,9 +778,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
     }
 
-    // What the creation a job runs does now, which the job's progress shows.
-    public func creationStep(of job: JobID) -> CreationStep? {
-        activeCreations.values.first { $0.job == job }?.step
+    // What the creation a job runs does now, and why its machine is paused, which the job's progress shows.
+    public func creationProgress(of job: JobID) -> JobProgress? {
+        guard let active = activeCreations.values.first(where: { $0.job == job }) else { return nil }
+        return JobProgress(active.step, pauseReason: installationPause(of: active.record.id))
     }
 
     private func setStep(_ step: CreationStep, of id: VirtualMachineID) {
@@ -851,18 +877,27 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // Throws once the creation is cancelled, and when the guest stopped otherwise than by finishing.
     private func waitUntilInstalled(_ id: VirtualMachineID, system: String) async throws {
-        let deadline = ContinuousClock.now + Self.installTimeout
-        while ContinuousClock.now < deadline {
+        var installing = Duration.zero
+        var checked = ContinuousClock.now
+        while true {
             reapExitedWorkers()
-            if let status = records[id]?.status, status.state.isFinal {
+            let status = records[id]?.status
+            if let status, status.state.isFinal {
                 guard status.state == .stopped else {
                     throw ServiceError.launchFailed(status.detail ?? "\(system) was not installed.")
                 }
                 return
             }
+            let now = ContinuousClock.now
+            if status?.state != .paused {
+                installing += now - checked
+            }
+            checked = now
+            guard installing < timing.installTimeout else {
+                throw ServiceError.launchFailed("\(system) was not installed in time.")
+            }
             try await Task.sleep(for: .milliseconds(250))
         }
-        throw ServiceError.launchFailed("\(system) was not installed in time.")
     }
 
     private func stopWorker(of id: VirtualMachineID) async {
@@ -902,8 +937,6 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw error
         }
     }
-
-    static let installTimeout = Duration.seconds(2 * 60 * 60)
 
     // Microsoft's media boots only when a key is pressed in the five seconds after the firmware starts it. The
     // firmware says on its console when it starts the disc in the DVD-ROM drive.
@@ -946,9 +979,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         } else if isActive(source.id) {
             // A running machine's disks are cloned as for a snapshot: once its agent, if it answers, has written the
             // guest's cached data to them, and while its vCPUs are paused.
-            guard records[source.id]?.status.state == .running, let control = records[source.id]?.control else {
-                throw ServiceError.workerNotReady(source.id)
-            }
+            let control = try runningMachine(source.id)
             let staged = UUID()
             let files = library.stagedClone(of: source, staged)
             do {
@@ -1039,9 +1070,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let machine = try await library.machine(named: name)
         var snapshot = try await library.newSnapshot(named: snapshotName, includingMemory: includingMemory)
         if isActive(machine.id) {
-            guard records[machine.id]?.status.state == .running, let control = records[machine.id]?.control else {
-                throw ServiceError.workerNotReady(machine.id)
-            }
+            let control = try runningMachine(machine.id)
             do {
                 snapshot.isCrashConsistent = try await !control.snapshot(
                     into: library.stagedSnapshot(snapshot, of: machine), includingMemory: includingMemory)
@@ -1106,10 +1135,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // MARK: - Thumbnails (ADR-0047)
 
-    // A running machine's comes from its worker, at most every `thumbnailReuse`; a stopped one's from its bundle.
+    // A running or paused machine's comes from its worker, at most every `thumbnailReuse`; a stopped one's from its
+    // bundle. A paused machine's screen still shows (ADR-0046).
     public func thumbnail(of id: VirtualMachineID) async throws -> MachineThumbnail? {
         reapExitedWorkers()
-        if let record = records[id], record.status.state == .running, record.spec.display != nil,
+        if let record = records[id], record.status.state.showsScreen, record.spec.display != nil,
             let control = record.control
         {
             if let kept = thumbnails[id], ContinuousClock.now - kept.taken < timing.thumbnailReuse {
@@ -1140,7 +1170,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     private func keepFinalThumbnail(of id: VirtualMachineID) async {
-        guard let record = records[id], record.status.state == .running, record.spec.display != nil,
+        guard let record = records[id], record.status.state.showsScreen, record.spec.display != nil,
             let control = record.control
         else { return }
         // The capture is not joined: a worker that does not answer must not hold up its stop.
@@ -1319,4 +1349,9 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
     public func requestChange(_ change: MachineSettingChange, for id: VirtualMachineID) async throws {
         _ = try await self.change(change, of: id.description)
     }
+}
+
+extension VirtualMachineState {
+    // A paused machine's guest is held, and its screen still shows (ADR-0046).
+    fileprivate var showsScreen: Bool { self == .running || self == .paused }
 }

@@ -148,8 +148,11 @@ public struct JobProgress: Codable, Hashable, Sendable {
         self.step = step
     }
 
-    public init(_ step: CreationStep) {
-        self.init(fraction: step.fraction, message: step.description, step: step)
+    // With why the creation's machine is paused, while it waits for room on the host's volume (ADR-0046).
+    public init(_ step: CreationStep, pauseReason: String? = nil) {
+        self.init(
+            fraction: step.fraction, message: step.description + (pauseReason.map { ", paused: \($0)" } ?? ""),
+            step: step)
     }
 }
 

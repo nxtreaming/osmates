@@ -95,7 +95,9 @@ final class ByteServer: Sendable {
         var head = Data()
         var byte: UInt8 = 0
         while !head.suffix(4).elementsEqual([13, 10, 13, 10]), head.count < 16384 {
-            guard read(connection, &byte, 1) == 1 else { return }
+            let count = read(connection, &byte, 1)
+            if count < 0, errno == EINTR { continue }
+            guard count == 1 else { return }
             head.append(byte)
         }
         let lines = String(decoding: head, as: UTF8.self).lowercased().components(separatedBy: "\r\n")
@@ -114,6 +116,7 @@ final class ByteServer: Sendable {
                     if count > 0 { hash.update(bufferPointer: UnsafeRawBufferPointer(rebasing: buffer[0..<count])) }
                     return count
                 }
+                if count < 0, errno == EINTR { continue }
                 guard count > 0 else { break }
                 remaining -= count
             }
@@ -131,6 +134,7 @@ final class ByteServer: Sendable {
             while sent < count {
                 let start = sent % block.count
                 let written = write(connection, base + start, min(block.count - start, count - sent))
+                if written < 0, errno == EINTR { continue }
                 guard written > 0 else { return }
                 sent += written
             }

@@ -243,7 +243,8 @@ extension IntegrationTests {
                 echo download=$(curl -s -o /dev/null -w '%{size_download} %{speed_download}' http://$gateway:\(server.port)/)
                 echo frames=$(cat /sys/class/net/$interface/statistics/rx_bytes) \
                 $(cat /sys/class/net/$interface/statistics/rx_packets)
-                echo received=$(curl -s http://$gateway:\(server.port)/ | sha256sum | cut -d ' ' -f 1)
+                echo received=$(curl -s -w '%{stderr}%{size_download} %{exitcode}' http://$gateway:\(server.port)/ \\
+                  2> /tmp/received | sha256sum | cut -d ' ' -f 1) $(cat /tmp/received)
                 head -c 268435456 /dev/urandom > /tmp/upload
                 echo sent=$(sha256sum /tmp/upload | cut -d ' ' -f 1)
                 curl -s -T /tmp/upload http://$gateway:\(server.port)/
@@ -271,7 +272,10 @@ extension IntegrationTests {
             let frames = try #require(report.firstMatch(of: /frames=(\d+) (\d+)/), "\(report)")
             let (bytes, count) = (Int(frames.1) ?? 0, max(Int(frames.2) ?? 1, 1))
             #expect(bytes / count > 1514, "\(bytes) bytes in \(count) frames")
-            let received = try #require(report.firstMatch(of: /received=([0-9a-f]{64})/), "\(report)")
+            // A short transfer and a changed byte both change the hash; the length and curl's exit code tell which.
+            let received = try #require(report.firstMatch(of: /received=([0-9a-f]{64}) (\d+) (\d+)/), "\(report)")
+            #expect(
+                Int(received.2) == server.size && received.3 == "0", "\(received.2) bytes, curl exited \(received.3)")
             #expect(String(received.1) == ByteServer.sha256(ofFirst: server.size))
             let sent = try #require(report.firstMatch(of: /sent=([0-9a-f]{64})/), "\(report)")
             #expect(server.uploads.withLock { $0 } == [ByteServer.Upload(length: 256 << 20, sha256: String(sent.1))])
@@ -399,10 +403,140 @@ extension IntegrationTests {
             #expect(report.contains("live=live"), "\(report)")
         }
 
+        // The machine pauses twice past Linux's I/O timeout as its volume fills, and goes on intact (FX-09, ADR-0046).
+        @Test(.timeLimit(.minutes(10)))
+        func pausesWhileTheHostDiskIsFull() async throws {
+            let environment = try #require(environment)
+            let unique = UUID().uuidString.prefix(8).lowercased()
+            let volume = try ImageVolume.attach(
+                size: "2g", named: "osmates-full-\(unique)",
+                at: environment.workDirectory.appending(path: "full-\(unique).dmg"))
+            defer { volume.eject() }
+            let files = volume.mountPoint.appending(path: "machine", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
+            let region = 64 << 20
+            // 2 GiB, sparse but for 256 MiB of pattern A that the host wrote and synced, and a clone of it.
+            let base = volume.mountPoint.appending(path: "base.img")
+            FileManager.default.createFile(atPath: base.path, contents: nil)
+            let handle = try FileHandle(forWritingTo: base)
+            try handle.truncate(atOffset: 2 << 30)
+            // truncate(atOffset:) leaves the file pointer at the new end.
+            try handle.seek(toOffset: 0)
+            for _ in 0..<(4 * region >> 20) {
+                try handle.write(contentsOf: Data(repeating: 0x41, count: 1 << 20))
+            }
+            try handle.synchronize()
+            try handle.close()
+            let data = volume.mountPoint.appending(path: "data.img")
+            #expect(copyfile(base.path, data.path, nil, copyfile_flags_t(COPYFILE_CLONE_FORCE)) == 0)
+            // Four CPUs overwrite the cloned blocks of the data disk, OSMATES2, then one writes into holes at 1 GiB.
+            let probe = """
+                for controller in /sys/class/nvme/nvme*; do
+                  [ "$(tr -d ' ' < $controller/serial)" = OSMATES2 ] && disk=$(basename $controller)
+                done
+                {
+                echo FULLPROBE-BEGIN $disk
+                dmesg | grep "$disk: .*default/read/poll queues"
+                echo UPTIME-BEGIN $(cut -d' ' -f1 /proc/uptime)
+                for i in 0 1 2 3; do
+                  taskset -c $i sh -c "yes osmates-$i | head -c 64M | dd of=/dev/${disk}n1 bs=1M seek=$((i * 64)) \\
+                    iflag=fullblock oflag=direct conv=fsync status=none" &
+                done
+                wait
+                echo REGIONS $(cut -d' ' -f1 /proc/uptime)
+                yes osmates-tail | head -c 512M | dd of=/dev/${disk}n1 bs=1M seek=1024 iflag=fullblock oflag=direct \\
+                  conv=fsync status=none
+                echo timeouts=$(dmesg | grep -c 'nvme.*timeout')
+                echo DONE
+                } 2>&1 | while IFS= read -r line; do printf '%s\\n' "$line" > /dev/ttyAMA0; done
+                """
+            let (spec, removable) = try await startUbuntu(
+                named: "uefi-full", running: probe, network: .nat(macAddress: .randomLocallyAdministered()),
+                cpuCount: 4,
+                files: files,
+                dataDisks: [DiskSpec(image: data)]
+            ) {
+                // Room for the boot, and little more: 300 MiB here, 100 MiB left.
+                let first = try volume.fill("filler1", bytes: 300 << 20)
+                let second = try volume.fill("filler2", bytes: max(0, volume.freeSpace - (100 << 20)))
+                return [first, second]
+            }
+            defer { remove(removable) }
+            defer { environment.stop(spec) }
+            let fillers = removable.suffix(2)
+            func console() -> String { Self.text(of: environment.console(of: spec)) }
+            func state() -> VirtualMachineState? { try? environment.status(of: spec)?.state }
+
+            #expect(
+                try await environment.eventually(timeout: .seconds(300)) { console().contains("UPTIME-BEGIN") },
+                "\(console().suffix(2000))")
+            let begun = ContinuousClock.now
+            #expect(
+                try await environment.eventually(timeout: .seconds(120)) { state() == .paused },
+                "\(console().suffix(2000))")
+            let detail = try environment.status(of: spec)?.detail ?? ""
+            #expect(detail.contains(data.path) && detail.contains("is full"), "\(detail)")
+            try await Task.sleep(for: .seconds(40))
+            #expect(state() == .paused)
+            #expect(!console().contains("REGIONS"))
+            try FileManager.default.removeItem(at: fillers[fillers.startIndex])
+            #expect(
+                try await environment.eventually(timeout: .seconds(120)) { console().contains("REGIONS") },
+                "\(console().suffix(2000))")
+            let host = ContinuousClock.now - begun
+            #expect(
+                try await environment.eventually(timeout: .seconds(120)) { state() == .paused },
+                "the writes into holes")
+            try FileManager.default.removeItem(at: fillers[fillers.startIndex + 1])
+            #expect(
+                try await environment.eventually(timeout: .seconds(180)) { console().contains("DONE") },
+                "\(console().suffix(2000))")
+            #expect(state() == .running)
+
+            let report = console().split(separator: "FULLPROBE-BEGIN").last.map(String.init) ?? ""
+            #expect(report.contains("4/0/0 default/read/poll queues"), "\(report)")
+            #expect(report.contains("timeouts=0"), "\(report)")
+            // The console is read once a second, so the host's time is within a second or two of the guest's lines.
+            let start = report.firstMatch(of: /UPTIME-BEGIN ([0-9.]+)/).flatMap { Double($0.1) }
+            let end = report.firstMatch(of: /REGIONS ([0-9.]+)/).flatMap { Double($0.1) }
+            let guest = try #require(end) - (try #require(start))
+            #expect(
+                host - .seconds(guest) >= .seconds(30),
+                "the guest counted \(guest) s of the host's \(host) across a pause of 40 s or more")
+            #expect(try !environment.events(of: spec.id.description).contains { $0.contains("failed") })
+            for index in 0..<4 {
+                #expect(
+                    try Self.file(data, holds: "osmates-\(index)\n", at: index * region, count: region),
+                    "region \(index)")
+            }
+            #expect(try Self.file(data, holds: "osmates-tail\n", at: 1 << 30, count: 512 << 20))
+            #expect(try Self.file(base, holds: "A", at: 0, count: 4 * region), "the clone's source is unchanged")
+        }
+
+        // Whether `count` bytes from `offset` repeat `pattern`, from its start.
+        private static func file(_ url: URL, holds pattern: String, at offset: Int, count: Int) throws -> Bool {
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            try handle.seek(toOffset: UInt64(offset))
+            let unit = Array(pattern.utf8)
+            var position = 0
+            while position < count {
+                guard let chunk = try handle.read(upToCount: min(1 << 20, count - position)), !chunk.isEmpty else {
+                    return false
+                }
+                for (index, byte) in chunk.enumerated() where byte != unit[(position + index) % unit.count] {
+                    return false
+                }
+                position += chunk.count
+            }
+            return true
+        }
+
         // Starts an Ubuntu machine on the engine whose cloud-init seed runs `script` as a service at its first boot;
         // returns the files to remove afterwards.
         private func startUbuntu(
-            named name: String, running script: String, network: NetworkAttachment, shares: [SharedFolder] = []
+            named name: String, running script: String, network: NetworkAttachment, shares: [SharedFolder] = [],
+            cpuCount: Int = 2, files: URL? = nil, dataDisks: [DiskSpec] = [], prepare: () throws -> [URL] = { [] }
         ) async throws -> (VirtualMachineSpec, [URL]) {
             let environment = try #require(environment)
             let image = try #require(GuestImage.catalog.first { $0.id == "ubuntu-26.04" })
@@ -434,10 +568,12 @@ extension IntegrationTests {
                 URL(filePath: "/usr/bin/hdiutil"), "makehybrid", "-quiet", "-ov", "-iso", "-joliet",
                 "-default-volume-name", "cidata", "-o", disc.path, seed.path)
             let (spec, work) = try await makeMachine(
-                named: name, in: environment, disks: [DiskSpec(image: disk), DiskSpec(image: disc, readOnly: true)],
-                network: network, shares: shares)
+                named: name, in: environment,
+                disks: [DiskSpec(image: disk)] + dataDisks + [DiskSpec(image: disc, readOnly: true)], network: network,
+                shares: shares, cpuCount: cpuCount, directory: files)
+            let prepared = try prepare()
             try environment.run(environment.cli, "vm", "start", work.appending(path: "spec.json").path)
-            return (spec, [disk, seed, disc, work])
+            return (spec, [disk, seed, disc, work] + prepared)
         }
 
         private func remove(_ files: [URL]) {
@@ -491,20 +627,23 @@ extension IntegrationTests {
             #expect(Self.text(of: environment.console(of: spec)).contains("reboot: Power down"))
         }
 
+        // The machine's spec, variables and serial log go in `directory`, a new folder of the work directory by default.
         private func makeMachine(
             named name: String, in environment: IntegrationEnvironment, firmware package: FirmwarePackage = .edk2,
             disks: [DiskSpec] = [], network: NetworkAttachment? = nil, display: DisplaySpec? = nil, tpm: Bool = false,
-            shares: [SharedFolder] = []
+            shares: [SharedFolder] = [], cpuCount: Int = 2, directory: URL? = nil
         ) async throws -> (VirtualMachineSpec, URL) {
             let firmware = try await ImageCache().firmware(package)
-            let work = environment.workDirectory.appending(
-                path: "\(name)-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+            let work =
+                directory
+                ?? environment.workDirectory.appending(
+                    path: "\(name)-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
             let variables = work.appending(path: "variables.fd")
             try FileManager.default.copyItem(at: firmware.variables, to: variables)
             try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: variables.path)
             let spec = VirtualMachineSpec(
-                name: name, cpuCount: 2, memorySize: 1 << 30,
+                name: name, cpuCount: cpuCount, memorySize: 1 << 30,
                 boot: .firmware(
                     FirmwareBoot(
                         code: firmware.code, variables: variables,

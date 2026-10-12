@@ -17,6 +17,8 @@ final class MachineWindow: NSWindowController, NSWindowDelegate, NSToolbarDelega
     private var clipboard: Clipboard?
     private var clipboardItem: ClipboardToolbarItem?
     private var clipboardStatus: ClipboardStatus?
+    private var pauseStatus: String?
+    private var dropStatus: String?
 
     // With `sizing`, an engine machine's window opens as it says and its view sizes it (ADR-0044); without it, a
     // Virtualization.framework window keeps the display's proportions, as its view maps its bounds onto the whole
@@ -72,6 +74,13 @@ final class MachineWindow: NSWindowController, NSWindowDelegate, NSToolbarDelega
         }
     }
 
+    // Why the machine waits, such as a full host volume (ADR-0046), under its name before a drop's progress; nil
+    // clears it.
+    func showStatus(_ status: String?) {
+        pauseStatus = status
+        window?.subtitle = pauseStatus ?? dropStatus ?? ""
+    }
+
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         sender.orderOut(nil)
         return false
@@ -84,7 +93,8 @@ final class MachineWindow: NSWindowController, NSWindowDelegate, NSToolbarDelega
 
     // Under the title, while files dropped on the window or dragged off it copy, and after a drop nothing took.
     func showDrop(_ text: String?) {
-        window?.subtitle = text ?? ""
+        dropStatus = text
+        window?.subtitle = pauseStatus ?? dropStatus ?? ""
     }
 
     func alert(_ message: String, _ information: String) {

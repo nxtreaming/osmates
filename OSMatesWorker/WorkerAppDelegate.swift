@@ -46,7 +46,9 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
             .virtualization: virtualization,
             .hypervisor: HypervisorEngine(
                 presentDisplay: presentSizedDisplay, bindNetwork: NetworkBinder(coordinator: coordinator).link,
-                connectGuestAgent: { connection in try await GuestAgentClient.connect(over: connection) },
+                connectGuestAgent: { connection, frozenTime in
+                    try await GuestAgentClient.connect(over: connection, frozenTime: frozenTime)
+                },
                 makeFileServer: Self.makeFileServer,
                 dropFiles: { [weak self] files, point in self?.drop(files, at: point) },
                 dragOut: HypervisorEngine.DragOut(
@@ -63,8 +65,9 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate {
         let clipboard = ClipboardHost(
             pasteboard: pasteboard, files: HostFiles(),
             folder: FileManager.default.temporaryDirectory.appending(path: "OSMates Clipboard/\(id)").path)
+        let status = StatusCoordinator(coordinator: coordinator) { [weak self] in self?.machineWindow?.showStatus($0) }
         let runner = VirtualMachineRunner(
-            id: id, worker: getpid(), coordinator: coordinator, engine: engine, guestAgents: guestAgents,
+            id: id, worker: getpid(), coordinator: status, engine: engine, guestAgents: guestAgents,
             workerLog: { try ProcessLog.entries() }, log: { logger.notice("\($0, privacy: .public)") },
             clipboardHost: clipboard)
         self.runner = runner

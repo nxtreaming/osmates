@@ -5,7 +5,8 @@
   coordinates refer to on the engine; point 1 of [ADR-0036](0036-mcp-surface.md) for `vm_resize`; points 4, 9, 12 and
   14 of [ADR-0041](0041-programs-on-the-users-desktop.md) for what the session helper serves, `-32008`, the agent's
   message the host keeps with it, and when a login screen shows. Uses the virtio transport of
-  [ADR-0042](0042-virtio-net.md).
+  [ADR-0042](0042-virtio-net.md). [ADR-0046](0046-hypervisor-disk-io.md) point 10 says what a paused machine does
+  with its display.
 - Date: 2026-10-11
 - Evidence: `EDIDTests`, `VirtioGPUTests`, `MachineDisplayTests`, `USBInputTests`, `DisplayWindowSizingTests`,
   `DisplayTests`, `InputActionTests`, `MachineConfigurationTests`, `WindowsAnswerFileTests`, `MachineLibraryTests`,

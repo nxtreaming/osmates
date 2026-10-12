@@ -6,6 +6,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case alreadyRunning(VirtualMachineID)
     case unknownMachine(VirtualMachineID)
     case workerNotReady(VirtualMachineID)
+    // The guest is held, for the reason given, and answers nothing until it resumes.
+    case machinePaused(VirtualMachineID, String)
     case networkUnavailable(String)
     case launchFailed(String)
     case displayUnavailable(VirtualMachineID)
@@ -75,6 +77,8 @@ extension ServiceError: CustomStringConvertible {
             "There is no virtual machine \(id)."
         case .workerNotReady(let id):
             "Virtual machine \(id) is still starting; try again in a moment."
+        case .machinePaused(let id, let reason):
+            "Virtual machine \(id) is paused: \(reason)."
         case .networkUnavailable(let reason):
             "The network is unavailable: \(reason)"
         case .launchFailed(let reason):

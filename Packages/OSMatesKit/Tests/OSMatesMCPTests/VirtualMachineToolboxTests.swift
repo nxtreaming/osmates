@@ -56,6 +56,28 @@ import Testing
         #expect(result["structuredContent"]?["machines"]?.arrayValue?.first?["display"]?["width"] == 1024)
     }
 
+    @Test func listsWhyAMachineIsPaused() async throws {
+        try await startMachine()
+        let id = try #require(try await harness.supervisor.virtualMachines().first?.id)
+        try await harness.supervisor.report(.paused, detail: "the volume holding /disk.img is full", for: id)
+
+        let result = try await harness.callTool("vm_list", [:])
+
+        #expect(text(result).contains("paused (the volume holding /disk.img is full)"), "\(text(result))")
+    }
+
+    @Test func describesAPausedInstallation() {
+        let request = MachineRequest(
+            name: "win", image: "windows-11", cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30)
+        let status = CreationStatus(
+            creation: MachineCreation(request: request), state: .inProgress(step: .installingWindows, job: nil),
+            pauseReason: "the volume holding /disk.img is full")
+
+        let line = VirtualMachineToolbox.describe(status)
+
+        #expect(line.contains("creating, installing windows, paused: the volume holding /disk.img is full"), "\(line)")
+    }
+
     // MARK: - Input vocabulary (AG-08)
 
     @Test func takesAnthropicsActions() async throws {

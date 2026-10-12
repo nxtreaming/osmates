@@ -112,7 +112,7 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
     // The vector a configuration change goes to, when the driver turned MSI-X on and gave it one; with `deviceLock`
     // held.
     var configurationMessageVector: UInt16? {
-        configurationVector != Self.noVector && messagesAreEnabled ? configurationVector : nil
+        configurationVector != Self.noVector && messageSignaledInterruptsEnabled ? configurationVector : nil
     }
 
     // Returns a chain to the driver and notifies it unless it asked not to be (2.7.7.2, 4.1.5.3), with `deviceLock`
@@ -143,14 +143,10 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
     private func notify(vector: UInt16, status bit: UInt8) {
         if vector != Self.noVector, signal(vector: Int(vector)) { return }
         // With MSI-X off, the ISR status and INTx (4.1.4.5).
-        if !messagesAreEnabled {
+        if !messageSignaledInterruptsEnabled {
             interruptStatus |= bit
             raiseInterrupt(true)
         }
-    }
-
-    private var messagesAreEnabled: Bool {
-        lock.withLock { messageSignaledInterruptsEnabled }
     }
 
     // MARK: - Reset

@@ -190,7 +190,9 @@ public final class LibraryModel {
         let selectedBefore = selectedItem
         items = LibraryEntry.items(from: listing, templates: templates)
         for item in items {
-            if let previous = before[item.id], previous.state != item.state {
+            if let previous = before[item.id],
+                previous.state != item.state || previous.installationPause != item.installationPause
+            {
                 thumbnailsShown[item.id] = nil
             }
             if windowsToShow.contains(item.id), item.canShowWindow, let worker = item.worker {

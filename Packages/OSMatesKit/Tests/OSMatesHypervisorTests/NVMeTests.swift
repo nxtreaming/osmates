@@ -4,48 +4,111 @@ import Testing
 
 @testable import OSMatesHypervisor
 
-// Drives the controller as a driver does, with queues and buffers in a block of host memory posing as guest RAM.
-@Suite final class NVMeTests {
+// Commands run off the thread that rings, so every check of guest memory waits for them, a few seconds at most.
+@Suite(.timeLimit(.minutes(1))) final class NVMeTests {
     let memory: GuestMemory
-    let disk: URL
-    let controller: NVMeController
+    let storage: ScriptedBlockStorage
+    private(set) var controller: NVMeController
     let signals = Signals()
+    let stalls = Stalls()
+    // Commands placed in each submission queue, entries read from each completion queue, and their sizes.
+    private var placed: [Int: Int] = [:]
+    private var read: [Int: Int] = [:]
+    private var sizes: [Int: (submission: Int, completion: Int)] = [0: (16, 16)]
+    private var nextIdentifier: UInt32 = 1
 
-    final class Signals: Sendable {
-        let line = Mutex(false)
-        let messages = Mutex<[(UInt64, UInt32)]>([])
+    // The pin's level and the messages sent; while `holdsMessages`, a message waits before it is sent.
+    final class Signals: @unchecked Sendable {
+        // Everything is guarded by `condition`.
+        private let condition = NSCondition()
+        private var level = false
+        private var sent: [(address: UInt64, data: UInt32)] = []
+        private var holds = false
+
+        var line: Bool { condition.withLock { level } }
+        var messages: [(address: UInt64, data: UInt32)] { condition.withLock { sent } }
+
+        var holdsMessages: Bool {
+            get { condition.withLock { holds } }
+            set {
+                condition.withLock {
+                    holds = newValue
+                    condition.broadcast()
+                }
+            }
+        }
+
+        func setLine(_ level: Bool) {
+            condition.withLock { self.level = level }
+        }
+
+        func send(_ address: UInt64, _ data: UInt32) {
+            condition.withLock {
+                let deadline = Date.now.addingTimeInterval(5)
+                while holds, condition.wait(until: deadline) {}
+                sent.append((address, data))
+            }
+        }
     }
+
+    final class Stalls: Sendable {
+        let paths = Mutex<[String]>([])
+        let recoveries = Mutex(0)
+    }
+
     static let base: UInt64 = 0x4000_0000
+    static let memorySize = 2 << 20
     static let adminSubmission = base + 0x1000
     static let adminCompletion = base + 0x2000
-    static let ioSubmission = base + 0x3000
-    static let ioCompletion = base + 0x4000
-    static let buffer = base + 0x10000
-    static let namespace = UUID(uuidString: "2ED6657D-E927-568B-95E1-2665A8AEA6A2")!
+    static let buffer = base + 0x10_0000
+    static let lists = base + 0x0C_0000
+    static let namespace = UUID(uuidString: "2ED6657D-E927-568B-95E1-2665A8AEA6A2") ?? UUID()
 
-    init() throws {
-        let pointer = UnsafeMutableRawPointer.allocate(byteCount: 1 << 20, alignment: 4096)
-        pointer.initializeMemory(as: UInt8.self, repeating: 0, count: 1 << 20)
-        memory = GuestMemory(base: Self.base, size: 1 << 20, pointer: pointer)
-        disk = FileManager.default.temporaryDirectory.appending(path: "osmates-nvme-\(UUID().uuidString)")
-        var contents = Data(count: 1 << 20)
-        contents.replaceSubrange(512..<517, with: Data("BLOCK".utf8))
-        try contents.write(to: disk)
-        let signals = signals
-        controller = try NVMeController(
-            memory: memory, disk: disk, readOnly: false, serial: "TEST", namespaceUUID: Self.namespace,
-            interruptLine: { level in signals.line.withLock { $0 = level } },
-            sendMessage: { address, data in signals.messages.withLock { $0.append((address, data)) } })
-        controller.writeConfiguration(0b110, at: 0x04, width: 2)
+    static func submissionBase(_ queue: Int) -> UInt64 {
+        queue == 0 ? adminSubmission : base + 0x1_0000 + UInt64(queue) * 0x4000
+    }
+
+    static func completionBase(_ queue: Int) -> UInt64 {
+        queue == 0 ? adminCompletion : base + 0x1_2000 + UInt64(queue) * 0x4000
+    }
+
+    init() {
+        let pointer = UnsafeMutableRawPointer.allocate(byteCount: Self.memorySize, alignment: 4096)
+        pointer.initializeMemory(as: UInt8.self, repeating: 0, count: Self.memorySize)
+        memory = GuestMemory(base: Self.base, size: UInt64(Self.memorySize), pointer: pointer)
+        let storage = ScriptedBlockStorage()
+        storage.store(Array("BLOCK".utf8), at: 512)
+        self.storage = storage
+        controller = Self.makeController(memory: memory, storage: storage, signals: signals, stalls: stalls)
     }
 
     deinit {
-        try? FileManager.default.removeItem(at: disk)
+        storage.openEverything()
+        controller.close()
+        memory.pointer.deallocate()
     }
+
+    static func makeController(
+        memory: GuestMemory, storage: any BlockStorage, signals: Signals, stalls: Stalls
+    ) -> NVMeController {
+        let controller = NVMeController(
+            memory: memory, storage: storage, serial: "TEST", namespaceUUID: namespace,
+            interruptLine: { signals.setLine($0) }, sendMessage: { signals.send($0, $1) },
+            retryInterval: .milliseconds(10),
+            stalled: { path in stalls.paths.withLock { $0.append(path) } },
+            recovered: { stalls.recoveries.withLock { $0 += 1 } })
+        // Memory decoding and bus mastering.
+        controller.writeConfiguration(0b110, at: 0x04, width: 2)
+        return controller
+    }
+
+    // MARK: - Driver
 
     func register(_ offset: UInt64, _ value: UInt64, width: Int = 4) {
         controller.writeBAR(0, value, at: offset, width: width)
     }
+
+    var status: UInt64 { controller.readBAR(0, at: 0x1C, width: 4) }
 
     func enable() {
         register(0x24, 15 << 16 | 15)
@@ -54,61 +117,234 @@ import Testing
         register(0x14, 1 | 6 << 16 | 4 << 20)
     }
 
-    // Puts a command in a submission queue, rings its doorbell and returns the completion's status.
-    func submit(_ words: [UInt32], queue: Int = 0, slot: Int, completion entry: Int? = nil) -> UInt16 {
-        place(words, queue: queue, slot: slot)
-        register(0x1000 + UInt64(queue * 2 * 4), UInt64(slot + 1))
-        let status = completionWord(queue: queue, entry: entry ?? slot)
-        #expect(status & 0x1_0000 != 0, "the completion has the phase bit of the first pass")
-        return UInt16(status >> 17)
+    // Clears CC.EN, waits for CSTS.RDY to follow, and starts over with fresh queues.
+    func resetAndEnable() {
+        register(0x14, 0)
+        #expect(eventually { status & 1 == 0 })
+        placed = [:]
+        read = [:]
+        sizes = [0: (16, 16)]
+        memory.write(Data(count: 0x2_0000), at: Self.adminSubmission)
+        enable()
     }
 
-    func place(_ words: [UInt32], queue: Int = 0, slot: Int) {
+    func eventually(_ condition: () -> Bool) -> Bool {
+        let deadline = Date.now.addingTimeInterval(5)
+        while !condition() {
+            guard Date.now < deadline else { return false }
+            Thread.sleep(forTimeInterval: 0.001)
+        }
+        return true
+    }
+
+    // Lets work that was scheduled run before checking that it did nothing.
+    func settle() {
+        Thread.sleep(forTimeInterval: 0.05)
+    }
+
+    func command(
+        _ opcode: UInt32, namespace: UInt32 = 0, prp1: UInt64 = 0, prp2: UInt64 = 0, _ rest: [UInt32] = []
+    ) -> [UInt32] {
+        var words = [UInt32](repeating: 0, count: 16)
+        words[0] = opcode | nextIdentifier << 16
+        nextIdentifier += 1
+        words[1] = namespace
+        words[6] = UInt32(truncatingIfNeeded: prp1)
+        words[7] = UInt32(truncatingIfNeeded: prp1 >> 32)
+        words[8] = UInt32(truncatingIfNeeded: prp2)
+        words[9] = UInt32(truncatingIfNeeded: prp2 >> 32)
+        for (index, word) in rest.enumerated() { words[10 + index] = word }
+        return words
+    }
+
+    // A read (02h) or write (01h) of `count` blocks from `block`.
+    func io(
+        _ opcode: UInt32, block: UInt64, count: Int = 1, prp1: UInt64 = buffer, prp2: UInt64 = 0,
+        forceUnitAccess: Bool = false
+    ) -> [UInt32] {
+        command(
+            opcode, namespace: 1, prp1: prp1, prp2: prp2,
+            [
+                UInt32(truncatingIfNeeded: block), UInt32(truncatingIfNeeded: block >> 32),
+                UInt32(count - 1) | (forceUnitAccess ? 1 << 30 : 0),
+            ])
+    }
+
+    // Puts a command in the queue's next slot without ringing.
+    func place(_ words: [UInt32], queue: Int = 0) {
         var command = Data(count: 64)
         command.withUnsafeMutableBytes { bytes in
             for (index, word) in words.enumerated() {
                 bytes.storeBytes(of: word, toByteOffset: index * 4, as: UInt32.self)
             }
         }
-        let submission = queue == 0 ? Self.adminSubmission : Self.ioSubmission
-        memory.write(command, at: submission + UInt64(slot * 64))
+        let slot = placed[queue, default: 0]
+        memory.write(
+            command, at: Self.submissionBase(queue) + UInt64(slot % sizes[queue, default: (16, 16)].submission * 64))
+        placed[queue] = slot + 1
     }
 
-    // The last Dword of a completion entry: its command identifier, phase and status.
-    func completionWord(queue: Int = 0, entry: Int) -> UInt32 {
-        let completion = queue == 0 ? Self.adminCompletion : Self.ioCompletion
-        let data = memory.read(completion + UInt64(entry * 16), count: 16) ?? Data(count: 16)
-        return data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 12, as: UInt32.self) }
+    func ring(_ queue: Int = 0) {
+        register(
+            0x1000 + UInt64(queue * 8), UInt64(placed[queue, default: 0] % sizes[queue, default: (16, 16)].submission))
     }
 
-    func command(_ opcode: UInt32, id: UInt32, namespace: UInt32 = 0, prp1: UInt64 = 0, _ rest: [UInt32] = [])
-        -> [UInt32]
-    {
-        var words = [UInt32](repeating: 0, count: 16)
-        words[0] = opcode | id << 16
-        words[1] = namespace
-        words[6] = UInt32(truncatingIfNeeded: prp1)
-        words[7] = UInt32(truncatingIfNeeded: prp1 >> 32)
-        for (index, word) in rest.enumerated() { words[10 + index] = word }
-        return words
+    struct Completion: Equatable {
+        var result: UInt32
+        var head: Int
+        var submission: Int
+        var identifier: UInt16
+        var status: UInt16
     }
+
+    // The completion queue's entry at `index`, if its phase tag is the one of pass `pass`.
+    func entry(_ queue: Int, at index: Int, pass: Int = 0) -> Completion? {
+        let address = Self.completionBase(queue) + UInt64(index * 16)
+        guard let words = memory.read(address, count: 16) else { return nil }
+        let word = { (offset: Int) in
+            words.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: UInt32.self) }
+        }
+        guard (word(12) >> 16 & 1 == 1) == pass.isMultiple(of: 2) else { return nil }
+        return Completion(
+            result: word(0), head: Int(word(8) & 0xFFFF), submission: Int(word(8) >> 16),
+            identifier: UInt16(truncatingIfNeeded: word(12)), status: UInt16(word(12) >> 17))
+    }
+
+    // Waits for the queue's next entry; `releasing` writes its head doorbell after, as a driver does.
+    func next(_ queue: Int = 0, releasing: Bool = true) -> Completion? {
+        let count = read[queue, default: 0]
+        let size = sizes[queue, default: (16, 16)].completion
+        var found: Completion?
+        guard
+            eventually({
+                found = entry(queue, at: count % size, pass: count / size)
+                return found != nil
+            })
+        else { return nil }
+        read[queue] = count + 1
+        if releasing { releaseHead(queue) }
+        return found
+    }
+
+    func releaseHead(_ queue: Int = 0) {
+        let size = sizes[queue, default: (16, 16)].completion
+        register(0x1000 + UInt64(queue * 8 + 4), UInt64(read[queue, default: 0] % size))
+    }
+
+    // Places, rings and waits for the completion.
+    func submit(_ words: [UInt32], queue: Int = 0) -> Completion? {
+        place(words, queue: queue)
+        ring(queue)
+        return next(queue)
+    }
+
+    func run(_ words: [UInt32], queue: Int = 0) -> UInt16? {
+        submit(words, queue: queue)?.status
+    }
+
+    func admin(_ words: [UInt32]) -> UInt16? {
+        run(words)
+    }
+
+    func result(_ words: [UInt32]) -> UInt32? {
+        submit(words)?.result
+    }
+
+    // A call with side effects stays out of the expectation, which may evaluate its parts more than once.
+    func expectResult(
+        _ words: [UInt32], _ expected: UInt32, _ comment: Comment? = nil,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        let answer = result(words)
+        #expect(answer == expected, comment, sourceLocation: sourceLocation)
+    }
+
+    func nextStatus(_ queue: Int = 0, releasing: Bool = true) -> UInt16? {
+        next(queue, releasing: releasing)?.status
+    }
+
+    func createQueues(
+        _ id: Int, submissionSize: Int = 16, completionSize: Int = 16, vector: Int = 1, interrupts: Bool = true
+    ) {
+        let flags: UInt32 = 1 | (interrupts ? 0b10 : 0) | UInt32(vector) << 16
+        #expect(
+            admin(command(0x05, prp1: Self.completionBase(id), [UInt32(id) | UInt32(completionSize - 1) << 16, flags]))
+                == 0)
+        #expect(
+            admin(
+                command(
+                    0x01, prp1: Self.submissionBase(id),
+                    [UInt32(id) | UInt32(submissionSize - 1) << 16, 1 | UInt32(id) << 16]))
+                == 0)
+        sizes[id] = (submissionSize, completionSize)
+    }
+
+    func bytes(at address: UInt64, count: Int) -> [UInt8] {
+        Array(memory.read(address, count: count) ?? Data())
+    }
+
+    // Storage bytes that tell their offset apart.
+    func pattern(_ count: Int) -> [UInt8] {
+        (0..<count).map { UInt8(truncatingIfNeeded: $0 * 7 + $0 / 251) }
+    }
+
+    func writeEntries(_ entries: [UInt64], at address: UInt64) {
+        var data = Data()
+        for entry in entries {
+            withUnsafeBytes(of: entry.littleEndian) { data.append(contentsOf: $0) }
+        }
+        memory.write(data, at: address)
+    }
+
+    func waitForStatus(_ value: UInt64, mask: UInt64) -> Bool {
+        eventually { status & mask == value }
+    }
+
+    // Turns MSI-X on, with `vector` unmasked and its data 0x60 plus the vector; vector 0 stays masked.
+    func useVector(_ vector: Int) {
+        controller.writeConfiguration(0x8000, at: 0x42, width: 2)
+        let entry = 0x2000 + UInt64(vector) * 16
+        controller.writeBAR(0, 0x0802_0040, at: entry, width: 8)
+        controller.writeBAR(0, 0x60 + UInt64(vector), at: entry + 8, width: 4)
+        controller.writeBAR(0, 0, at: entry + 12, width: 4)
+    }
+
+    func messages(of vector: Int) -> Int {
+        signals.messages.filter { $0.data == 0x60 + UInt32(vector) }.count
+    }
+
+    // Closes the controller on a thread of its own, which leaves the group once that returned.
+    func closeOnAThread() -> DispatchGroup {
+        let closing = DispatchGroup()
+        closing.enter()
+        let controller = controller
+        Thread {
+            controller.close()
+            closing.leave()
+        }.start()
+        return closing
+    }
+
+    // MARK: - Identity and registers
 
     @Test func becomesReadyAndIdentifiesItself() {
         enable()
-        #expect(controller.readBAR(0, at: 0x1C, width: 4) & 1 == 1)
+        #expect(status & 1 == 1)
 
-        #expect(submit(command(0x06, id: 1, prp1: Self.buffer, [1]), slot: 0) == 0)
+        #expect(admin(command(0x06, prp1: Self.buffer, [1])) == 0)
         let identity = memory.read(Self.buffer, count: 4096) ?? Data()
         #expect(String(decoding: identity[24..<36], as: UTF8.self) == "OSMates NVMe")
-
         #expect(String(decoding: identity[768..<795], as: UTF8.self) == "nqn.2014-08.org.nvmexpress:")
+        #expect(identity[525] == 0b111, "a volatile write cache, flushed for the broadcast namespace too")
+        #expect(identity[111] == 1, "an I/O controller")
+        #expect(identity[260] == 0b0011, "one firmware slot, read only")
 
-        #expect(submit(command(0x06, id: 2, namespace: 1, prp1: Self.buffer, [0]), slot: 1) == 0)
+        #expect(admin(command(0x06, namespace: 1, prp1: Self.buffer, [0])) == 0)
         let size = memory.read(Self.buffer, count: 8)?.withUnsafeBytes { $0.loadUnaligned(as: UInt64.self) }
         #expect(size == 2048)
 
         // The Namespace Identification Descriptor list holds the namespace's UUID.
-        #expect(submit(command(0x06, id: 3, namespace: 1, prp1: Self.buffer, [3]), slot: 2) == 0)
+        #expect(admin(command(0x06, namespace: 1, prp1: Self.buffer, [3])) == 0)
         let descriptors = memory.read(Self.buffer, count: 20) ?? Data()
         #expect(descriptors[0] == 3 && descriptors[1] == 16)
         #expect(descriptors[4..<20] == Data(withUnsafeBytes(of: Self.namespace.uuid, Array.init)))
@@ -125,31 +361,34 @@ import Testing
         enable()
 
         // Vector 0 starts masked, so the completion's message waits in the pending bits.
-        #expect(submit(command(0x06, id: 1, prp1: Self.buffer, [1]), slot: 0) == 0)
-        #expect(signals.messages.withLock { $0.isEmpty })
-        #expect(controller.readBAR(0, at: 0x3000, width: 8) == 1)
+        #expect(admin(command(0x06, prp1: Self.buffer, [1])) == 0)
+        #expect(eventually { controller.readBAR(0, at: 0x3000, width: 8) == 1 })
+        #expect(signals.messages.isEmpty)
         controller.writeBAR(0, 0, at: 0x200C, width: 4)
-        #expect(signals.messages.withLock { $0.map(\.0) } == [0x0802_0040])
-        #expect(signals.messages.withLock { $0.map(\.1) } == [0x60])
+        #expect(signals.messages.map(\.address) == [0x0802_0040])
+        #expect(signals.messages.map(\.data) == [0x60])
         #expect(controller.readBAR(0, at: 0x3000, width: 8) == 0)
 
-        #expect(submit(command(0x06, id: 2, prp1: Self.buffer, [1]), slot: 1) == 0)
-        #expect(signals.messages.withLock { $0.count } == 2)
-        #expect(!signals.line.withLock { $0 }, "the pin stays quiet")
+        #expect(admin(command(0x06, prp1: Self.buffer, [1])) == 0)
+        #expect(eventually { signals.messages.count == 2 })
+        #expect(!signals.line, "the pin stays quiet")
     }
 
     @Test func keepsAsynchronousEventRequestsOutstanding() {
         enable()
-        for slot in 0..<4 {
-            place(command(0x0C, id: UInt32(slot)), slot: slot)
+        for _ in 0..<4 {
+            place(command(0x0C))
         }
-        register(0x1000, 4)
-        #expect(completionWord(entry: 0) == 0, "no event, so no completion")
-        // A fifth request is one more than AERL allows.
-        #expect(submit(command(0x0C, id: 4), slot: 4, completion: 0) == 0x105)
+        // A fifth request is one more than AERL allows; it is the first to complete.
+        place(command(0x0C))
+        ring()
+        #expect(nextStatus() == 0x105)
+        #expect(entry(0, at: 1) == nil, "no event, so no completion")
         // Log page 0 does not exist; 2, the health log, does.
-        #expect(submit(command(0x02, id: 5, prp1: Self.buffer, [0x7F << 16]), slot: 5, completion: 1) == 0x109)
-        #expect(submit(command(0x02, id: 6, prp1: Self.buffer, [0x7F << 16 | 2]), slot: 6, completion: 2) == 0)
+        #expect(admin(command(0x02, prp1: Self.buffer, [0x7F << 16])) == 0x109)
+        #expect(admin(command(0x02, prp1: Self.buffer, [0x7F << 16 | 2])) == 0)
+        // A log page larger than a transfer may be is refused, not allocated.
+        #expect(admin(command(0x02, prp1: Self.buffer, [0xFFFF_0002, 0xFFFF])) == 0x02)
     }
 
     @Test func hardwiresTheBARsItLacksToZero() {
@@ -159,26 +398,693 @@ import Testing
         #expect(controller.readConfiguration(at: 0x10, width: 4) == 0xFFFF_C004)
     }
 
-    @Test func namesUUIDsAsRFC9562Does() {
-        let dns = UUID(uuidString: "6BA7B810-9DAD-11D1-80B4-00C04FD430C8")!
+    @Test func namesUUIDsAsRFC9562Does() throws {
+        let dns = try #require(UUID(uuidString: "6BA7B810-9DAD-11D1-80B4-00C04FD430C8"))
         #expect(UUID(name: "www.example.com", namespace: dns) == Self.namespace)
     }
 
-    @Test func readsAndWritesBlocksThroughAnIOQueue() throws {
+    @Test func ignoresInvalidDoorbellValues() {
         enable()
-        #expect(submit(command(0x05, id: 1, prp1: Self.ioCompletion, [1 | 15 << 16, 1]), slot: 0) == 0)
-        #expect(submit(command(0x01, id: 2, prp1: Self.ioSubmission, [1 | 15 << 16, 1 | 1 << 16]), slot: 1) == 0)
+        place(command(0x06, prp1: Self.buffer, [1]))
+        register(0x1000, 16)
+        register(0x1000 + 5 * 8, 1)
+        register(0x1004, 16)
+        settle()
+        #expect(entry(0, at: 0) == nil, "a tail of the queue's size takes nothing")
+        // A head past the posted entries would make the empty queue look full, and hold the next entry.
+        register(0x1004, 1)
+        ring()
+        #expect(nextStatus() == 0)
+    }
 
-        #expect(submit(command(0x02, id: 3, namespace: 1, prp1: Self.buffer, [1, 0, 0]), queue: 1, slot: 0) == 0)
+    // MARK: - Transfers
+
+    // End to end, on an image file.
+    @Test func readsAndWritesBlocksThroughAnIOQueue() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "osmates-nvme-\(UUID().uuidString)")
+        var contents = Data(count: 1 << 20)
+        contents.replaceSubrange(512..<517, with: Data("BLOCK".utf8))
+        try contents.write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        controller.close()
+        controller = Self.makeController(
+            memory: memory, storage: try FileBlockStorage(url: file, readOnly: false), signals: signals,
+            stalls: stalls)
+        enable()
+        createQueues(1)
+
+        #expect(run(io(0x02, block: 1), queue: 1) == 0)
         #expect(memory.read(Self.buffer, count: 5) == Data("BLOCK".utf8))
 
         memory.write(Data("WRITTEN".utf8), at: Self.buffer)
-        #expect(submit(command(0x01, id: 4, namespace: 1, prp1: Self.buffer, [3, 0, 0]), queue: 1, slot: 1) == 0)
-        let written = try FileHandle(forReadingFrom: disk)
+        #expect(run(io(0x01, block: 3), queue: 1) == 0)
+        let written = try FileHandle(forReadingFrom: file)
         try written.seek(toOffset: 3 * 512)
         #expect(try written.read(upToCount: 7) == Data("WRITTEN".utf8))
+        #expect(run(command(0x00, namespace: 1), queue: 1) == 0)
         // A read past the namespace's end fails.
-        #expect(submit(command(0x02, id: 5, namespace: 1, prp1: Self.buffer, [2048, 0, 0]), queue: 1, slot: 2) != 0)
+        #expect(run(io(0x02, block: 2048), queue: 1) == 0x80)
+    }
+
+    @Test func processesCommandsOffTheDoorbellThread() {
+        enable()
+        createQueues(1)
+        storage.hold(offset: 512)
+        place(io(0x02, block: 1), queue: 1)
+        ring(1)
+        // The doorbell returned while the read waits at its gate.
+        #expect(storage.waitForGate { $0 == .read(offset: 512, vectors: 1) })
+        #expect(entry(1, at: 0) == nil)
+        storage.open(offset: 512)
+        #expect(nextStatus(1) == 0)
+        #expect(memory.read(Self.buffer, count: 5) == Data("BLOCK".utf8))
+    }
+
+    @Test func runsQueuesInParallel() {
+        enable()
+        createQueues(1)
+        createQueues(2, vector: 2)
+        storage.hold(offset: 512)
+        place(io(0x02, block: 1), queue: 1)
+        ring(1)
+        #expect(storage.waitForGate { $0 == .read(offset: 512, vectors: 1) })
+        #expect(run(io(0x02, block: 2, prp1: Self.buffer + 0x1000), queue: 2) == 0)
+        #expect(entry(1, at: 0) == nil)
+        storage.open(offset: 512)
+        #expect(nextStatus(1) == 0)
+    }
+
+    @Test func completesOutOfOrderWithinAQueue() {
+        enable()
+        createQueues(1)
+        storage.hold(offset: 512)
+        let first = io(0x02, block: 1)
+        let second = io(0x02, block: 2, prp1: Self.buffer + 0x1000)
+        place(first, queue: 1)
+        place(second, queue: 1)
+        ring(1)
+        let early = next(1, releasing: false)
+        #expect(early?.identifier == UInt16(second[0] >> 16))
+        #expect(early?.head == 2 && early?.submission == 1)
+        storage.open(offset: 512)
+        let late = next(1)
+        #expect(late?.identifier == UInt16(first[0] >> 16))
+        #expect(late?.head == 2, "SQHD never goes back")
+    }
+
+    @Test func togglesThePhaseOnEachPass() {
+        enable()
+        createQueues(1, submissionSize: 2, completionSize: 2)
+        for pass in 0..<3 {
+            #expect(run(io(0x02, block: UInt64(pass)), queue: 1) == 0, "pass \(pass)")
+        }
+        // The third entry went to slot 0 again, with the phase tag of the second pass.
+        #expect(entry(1, at: 0, pass: 1) != nil)
+    }
+
+    // Each entry posted after a head doorbell gets its own message.
+    @Test func holdsCompletionsWhileTheCompletionQueueIsFull() {
+        useVector(1)
+        enable()
+        createQueues(1, submissionSize: 4, completionSize: 2)
+        for block in 1...3 {
+            place(io(0x02, block: UInt64(block), prp1: Self.buffer + UInt64(block) * 0x1000), queue: 1)
+        }
+        ring(1)
+        #expect(nextStatus(1, releasing: false) == 0)
+        #expect(storage.waitForOperations(3))
+        settle()
+        #expect(entry(1, at: 1) == nil, "a queue of two holds one entry")
+        #expect(messages(of: 1) == 1)
+        releaseHead(1)
+        #expect(next(1, releasing: false) != nil)
+        #expect(eventually { messages(of: 1) == 2 })
+        settle()
+        #expect(entry(1, at: 0, pass: 1) == nil)
+        releaseHead(1)
+        #expect(next(1) != nil, "the third after the second head doorbell")
+        #expect(eventually { messages(of: 1) == 3 })
+    }
+
+    @Test func signalsOnceForABatch() {
+        useVector(1)
+        enable()
+        createQueues(1, vector: 1)
+        for block in 1...8 {
+            storage.hold(offset: UInt64(block) * 512)
+            place(io(0x02, block: UInt64(block), prp1: Self.buffer + UInt64(block) * 0x1000), queue: 1)
+        }
+        ring(1)
+        #expect(storage.waitForGate({ if case .read = $0 { true } else { false } }, count: 8))
+        signals.holdsMessages = true
+        for block in 1...8 {
+            storage.open(offset: UInt64(block) * 512)
+        }
+        #expect(eventually { (0..<8).allSatisfy { entry(1, at: $0) != nil } })
+        signals.holdsMessages = false
+        #expect(eventually { !signals.messages.isEmpty })
+        settle()
+        #expect(messages(of: 1) == 1, "the seven that came while it was sent wait for the driver's head doorbell")
+    }
+
+    // Until the driver writes the head doorbell it is taking entries, so later ones send no interrupt (5.21.1.8).
+    @Test func waitsForTheHeadDoorbellBeforeTheNextInterrupt() {
+        useVector(1)
+        enable()
+        createQueues(1, vector: 1)
+        place(io(0x02, block: 1), queue: 1)
+        ring(1)
+        #expect(nextStatus(1, releasing: false) == 0)
+        #expect(eventually { messages(of: 1) == 1 })
+        place(io(0x02, block: 2), queue: 1)
+        ring(1)
+        #expect(nextStatus(1, releasing: false) == 0)
+        settle()
+        #expect(messages(of: 1) == 1)
+
+        register(0x100C, 1)
+        #expect(eventually { messages(of: 1) == 2 }, "the second entry is past the head the driver wrote")
+        releaseHead(1)
+        settle()
+        #expect(messages(of: 1) == 2)
+        #expect(run(io(0x02, block: 3), queue: 1) == 0)
+        #expect(eventually { messages(of: 1) == 3 })
+    }
+
+    // NVMe recommends not delaying the interrupts of commands that fail (5.21.1.8).
+    @Test func signalsAFailureAtOnce() {
+        useVector(1)
+        enable()
+        createQueues(1, vector: 1)
+        place(io(0x02, block: 1), queue: 1)
+        ring(1)
+        #expect(nextStatus(1, releasing: false) == 0)
+        place(command(0x02, namespace: 2), queue: 1)
+        ring(1)
+        #expect(nextStatus(1, releasing: false) == 0x0B)
+        #expect(eventually { messages(of: 1) == 2 })
+    }
+
+    @Test func keepsInterruptCoalescingValues() {
+        enable()
+        #expect(admin(command(0x09, [0x08, 2 << 8 | 3])) == 0)
+        expectResult(command(0x0A, [0x08]), 2 << 8 | 3)
+        #expect(admin(command(0x09, [0x09, 5])) == 0x02, "no I/O completion queue has vector 5")
+        createQueues(1, vector: 1)
+        #expect(admin(command(0x09, [0x09, 1 << 16 | 1])) == 0)
+        expectResult(command(0x0A, [0x09, 1]), 1 << 16 | 1)
+
+        resetAndEnable()
+        expectResult(command(0x0A, [0x08]), 0)
+        createQueues(1, vector: 1)
+        expectResult(command(0x0A, [0x09, 1]), 1)
+    }
+
+    // MARK: - Durability
+
+    @Test func flushesWithFullSynchronization() {
+        enable()
+        createQueues(1)
+        storage.holdSyncs(true)
+        place(command(0x00, namespace: 0xFFFF_FFFF), queue: 1)
+        ring(1)
+        #expect(storage.waitForGate { $0 == .sync })
+        #expect(entry(1, at: 0) == nil)
+        storage.holdSyncs(false)
+        #expect(nextStatus(1) == 0)
+        #expect(storage.syncs == 1)
+        #expect(run(command(0x00, namespace: 2), queue: 1) == 0x0B)
+    }
+
+    @Test func groupsConcurrentFlushes() {
+        enable()
+        createQueues(1)
+        storage.holdSyncs(true)
+        place(command(0x00, namespace: 1), queue: 1)
+        ring(1)
+        #expect(storage.waitForGate { $0 == .sync })
+        place(command(0x00, namespace: 1), queue: 1)
+        place(command(0x00, namespace: 1), queue: 1)
+        ring(1)
+        #expect(eventually { controller.group.waiting == 2 })
+        storage.holdSyncs(false)
+        for _ in 0..<3 {
+            #expect(nextStatus(1) == 0)
+        }
+        #expect(storage.syncs == 2, "one for the first flush, one shared by the two that came while it ran")
+    }
+
+    @Test func synchronizesForceUnitAccess() {
+        enable()
+        createQueues(1)
+        #expect(run(io(0x01, block: 1, forceUnitAccess: true), queue: 1) == 0)
+        #expect(storage.operations == [.write(offset: 512, vectors: 1), .sync])
+        #expect(run(io(0x01, block: 2), queue: 1) == 0)
+        #expect(storage.operations.last == .write(offset: 1024, vectors: 1), "a plain write is not synced")
+        #expect(run(io(0x02, block: 3, forceUnitAccess: true), queue: 1) == 0)
+        #expect(storage.operations.suffix(2) == [.sync, .read(offset: 1536, vectors: 1)])
+    }
+
+    @Test func synchronizesEveryWriteWithTheCacheOff() {
+        enable()
+        createQueues(1)
+        #expect(admin(command(0x09, [0x06, 0])) == 0)
+        expectResult(command(0x0A, [0x06]), 0)
+        #expect(run(io(0x01, block: 1), queue: 1) == 0)
+        #expect(storage.operations == [.write(offset: 512, vectors: 1), .sync])
+    }
+
+    @Test func reportsMediaErrors() {
+        enable()
+        createQueues(1)
+        storage.failNext("read", with: EIO)
+        #expect(run(io(0x02, block: 1), queue: 1) == 0x281)
+        storage.failNext("write", with: EIO)
+        #expect(run(io(0x01, block: 1), queue: 1) == 0x280)
+        storage.failNext("sync", with: EIO)
+        #expect(run(command(0x00, namespace: 1), queue: 1) == 0x280)
+    }
+
+    // MARK: - Checks
+
+    @Test func refusesLBARangesThatOverflow() {
+        enable()
+        createQueues(1)
+        #expect(run(io(0x02, block: 0xFFFF_FFFF_FFFF_FFF0, count: 32), queue: 1) == 0x80)
+        #expect(run(io(0x02, block: 2047, count: 2), queue: 1) == 0x80)
+        #expect(run(io(0x02, block: 2047), queue: 1) == 0)
+        #expect(run(io(0x02, block: 0, count: 257), queue: 1) == 0x02, "more than MDTS")
+    }
+
+    @Test func acceptsAListPointerWithAnOffset() {
+        enable()
+        createQueues(1)
+        storage.store(pattern(12288), at: 0)
+        let pages: [UInt64] = [Self.buffer, Self.buffer + 0x3000, Self.buffer + 0x6000]
+        writeEntries(Array(pages.dropFirst()), at: Self.lists + 256)
+        #expect(run(io(0x02, block: 0, count: 24, prp1: pages[0], prp2: Self.lists + 256), queue: 1) == 0)
+        let data = pages.flatMap { bytes(at: $0, count: 4096) }
+        #expect(data == pattern(12288))
+    }
+
+    @Test func chainsAListThatStartsAtAnOffset() {
+        enable()
+        createQueues(1)
+        let length = 128 << 10
+        storage.store(pattern(length), at: 0)
+        // A first page from offset 512, then 32 pages, every other one, through two list pages.
+        let first = Self.buffer + 0x200
+        let pages = (1...32).map { Self.buffer + UInt64($0) * 0x2000 }
+        let second = Self.lists + 0x2000
+        writeEntries(Array(pages.prefix(30)) + [second], at: Self.lists + 3848)
+        writeEntries(Array(pages.suffix(2)), at: second)
+        let status = run(io(0x02, block: 0, count: 256, prp1: first, prp2: Self.lists + 3848), queue: 1)
+        #expect(status == 0)
+        var data = bytes(at: first, count: 4096 - 0x200)
+        for page in pages {
+            data += bytes(at: page, count: min(4096, length - data.count))
+        }
+        #expect(data == pattern(length))
+    }
+
+    @Test func refusesPRPOffsetsWhereTheSpecForbidsThem() {
+        enable()
+        createQueues(1)
+        writeEntries([Self.buffer + 0x1010, Self.buffer + 0x2000], at: Self.lists)
+        #expect(
+            run(io(0x02, block: 0, count: 24, prp1: Self.buffer, prp2: Self.lists), queue: 1) == 0x13,
+            "a list entry with an offset")
+        writeEntries([Self.lists + 0x1008], at: Self.lists + 4088)
+        #expect(
+            run(io(0x02, block: 0, count: 24, prp1: Self.buffer, prp2: Self.lists + 4088), queue: 1)
+                == 0x13, "a pointer to the next list with an offset")
+        #expect(
+            run(io(0x02, block: 0, count: 16, prp1: Self.buffer, prp2: Self.buffer + 0x1200), queue: 1)
+                == 0x13, "PRP2 as data with an offset")
+        #expect(
+            run(io(0x02, block: 0, count: 16, prp1: Self.buffer, prp2: 0x1000), queue: 1) == 0x04,
+            "PRP2 outside memory")
+        #expect(run(io(0x02, block: 0, prp1: Self.buffer + 2), queue: 1) == 0x13, "PRP1 not dword aligned")
+    }
+
+    @Test func endsListsThatPointBackAtThemselves() {
+        enable()
+        createQueues(1)
+        storage.store(pattern(12288), at: 0)
+        // The list's only slot points at the start of its own page, which holds the two data pages.
+        writeEntries([Self.lists], at: Self.lists + 4088)
+        writeEntries([Self.buffer + 0x2000, Self.buffer + 0x4000], at: Self.lists)
+        #expect(run(io(0x02, block: 0, count: 24, prp1: Self.buffer, prp2: Self.lists + 4088), queue: 1) == 0)
+        let data = [Self.buffer, Self.buffer + 0x2000, Self.buffer + 0x4000].flatMap { bytes(at: $0, count: 4096) }
+        #expect(data == pattern(12288))
+    }
+
+    @Test func mergesAdjacentPages() {
+        enable()
+        createQueues(1)
+        writeEntries((1..<32).map { Self.buffer + UInt64($0) * 0x1000 }, at: Self.lists)
+        #expect(run(io(0x02, block: 0, count: 256, prp1: Self.buffer, prp2: Self.lists), queue: 1) == 0)
+        #expect(storage.operations == [.read(offset: 0, vectors: 1)])
+    }
+
+    @Test func validatesQueueCreation() {
+        enable()
+        func createCompletion(_ id: UInt32, size: UInt32 = 16, flags: UInt32 = 0b11, base: UInt64? = nil) -> UInt16? {
+            admin(command(0x05, prp1: base ?? Self.completionBase(Int(id)), [id | (size - 1) << 16, flags]))
+        }
+        #expect(createCompletion(1, size: 1) == 0x102)
+        #expect(createCompletion(1, size: 1025) == 0x102)
+        #expect(createCompletion(65) == 0x101)
+        #expect(createCompletion(0) == 0x101)
+        #expect(createCompletion(1, flags: 0b11 | 32 << 16) == 0x108)
+        #expect(createCompletion(1, flags: 0b10) == 0x02, "queues are contiguous")
+        #expect(createCompletion(1, base: Self.completionBase(1) + 0x200) == 0x13)
+        #expect(createCompletion(1, base: 0x1000) == 0x02, "outside memory")
+        #expect(createCompletion(1) == 0)
+        #expect(createCompletion(1) == 0x101, "in use")
+        #expect(admin(command(0x01, prp1: Self.submissionBase(1), [1 | 15 << 16, 1 | 2 << 16])) == 0x100)
+        #expect(admin(command(0x01, prp1: Self.submissionBase(1), [1 | 15 << 16, 1])) == 0x101, "the admin queue")
+        #expect(admin(command(0x01, prp1: Self.submissionBase(1), [1 | 15 << 16, 1 | 65 << 16])) == 0x101)
+        #expect(admin(command(0x01, prp1: Self.submissionBase(1), [0 | 15 << 16, 1 | 1 << 16])) == 0x101)
+        #expect(admin(command(0x01, prp1: Self.submissionBase(1), [1 | 15 << 16, 1 | 1 << 16])) == 0)
+    }
+
+    @Test func refusesDeletingACompletionQueueInUse() {
+        enable()
+        createQueues(1)
+        #expect(admin(command(0x04, [1])) == 0x10C)
+        #expect(admin(command(0x00, [1])) == 0)
+        #expect(admin(command(0x04, [1])) == 0)
+        #expect(admin(command(0x04, [1])) == 0x101)
+    }
+
+    @Test func deletesASubmissionQueueAfterItsCommands() {
+        enable()
+        createQueues(1)
+        storage.hold(offset: 512)
+        place(io(0x02, block: 1), queue: 1)
+        ring(1)
+        #expect(storage.waitForGate { $0 == .read(offset: 512, vectors: 1) })
+        place(command(0x00, [1]))
+        ring()
+        settle()
+        #expect(entry(0, at: read[0, default: 0]) == nil, "the deletion waits for the read")
+        storage.open(offset: 512)
+        #expect(nextStatus() == 0)
+        #expect(entry(1, at: 0)?.status == 0, "the read completed first")
+    }
+
+    @Test func dropsTheHeldEntriesOfADeletedSubmissionQueue() {
+        enable()
+        createQueues(1, submissionSize: 4, completionSize: 2)
+        place(io(0x02, block: 1), queue: 1)
+        place(io(0x02, block: 2, prp1: Self.buffer + 0x1000), queue: 1)
+        ring(1)
+        #expect(nextStatus(1, releasing: false) == 0)
+        #expect(storage.waitForOperations(2))
+        settle()
+        #expect(admin(command(0x00, [1])) == 0)
+        releaseHead(1)
+        settle()
+        #expect(entry(1, at: 1) == nil, "the entry that waited for room went with its queue")
+    }
+
+    @Test func answersAbortAsNotAborted() {
+        enable()
+        let answer = submit(command(0x08, [1 << 16]))
+        #expect(answer?.status == 0 && answer?.result == 1)
+    }
+
+    @Test func allocatesTheQueuesAsked() {
+        enable()
+        #expect(admin(command(0x09, [0x07, 0xFFFF])) == 0x02)
+        expectResult(command(0x09, [0x07, 3 << 16 | 3]), 3 << 16 | 3)
+        expectResult(command(0x09, [0x07, 9 << 16 | 9]), 3 << 16 | 3, "fixed until a reset")
+        expectResult(command(0x0A, [0x07]), 3 << 16 | 3)
+        #expect(admin(command(0x05, prp1: Self.completionBase(5), [5 | 15 << 16, 0b11])) == 0x101)
+        createQueues(1)
+        #expect(admin(command(0x09, [0x07, 3 << 16 | 3])) == 0x0C)
+
+        resetAndEnable()
+        expectResult(command(0x0A, [0x07]), 63 << 16 | 63)
+    }
+
+    // EDK2 creates two queue pairs of two entries, polled, without setting their number.
+    @Test func createsQueuesWithoutSettingTheirNumber() {
+        enable()
+        createQueues(1, submissionSize: 2, completionSize: 2, vector: 0, interrupts: false)
+        createQueues(2, submissionSize: 2, completionSize: 2, vector: 0, interrupts: false)
+        #expect(run(io(0x02, block: 1), queue: 1) == 0)
+        #expect(memory.read(Self.buffer, count: 5) == Data("BLOCK".utf8))
+        #expect(signals.messages.isEmpty)
+    }
+
+    // MARK: - Reset and shutdown
+
+    @Test func clearsReadyOnlyAfterTransfersEnd() {
+        enable()
+        createQueues(1)
+        storage.hold(offset: 512)
+        place(io(0x02, block: 1), queue: 1)
+        ring(1)
+        #expect(storage.waitForGate { $0 == .read(offset: 512, vectors: 1) })
+        register(0x14, 0)
+        settle()
+        #expect(status & 1 == 1, "ready while the read runs")
+        storage.open(offset: 512)
+        #expect(waitForStatus(0, mask: 1))
+        settle()
+        #expect(entry(1, at: 0) == nil, "nothing written to the old queue")
+    }
+
+    @Test func dropsCompletionsFromBeforeAReset() {
+        enable()
+        createQueues(1)
+        storage.hold(offset: 512)
+        place(io(0x02, block: 1), queue: 1)
+        ring(1)
+        #expect(storage.waitForGate { $0 == .read(offset: 512, vectors: 1) })
+        let done = Mutex(false)
+        let controller = controller
+        Thread {
+            controller.reset()
+            done.withLock { $0 = true }
+        }.start()
+        settle()
+        #expect(!done.withLock { $0 }, "the reset waits for the read")
+        storage.open(offset: 512)
+        #expect(eventually { done.withLock { $0 } })
+        settle()
+        #expect(entry(1, at: 0) == nil)
+        #expect(status == 0)
+    }
+
+    // A read with FUA waits for a sync, not a thread, so CSTS.RDY clears first and the read must never start.
+    @Test func dropsAReadWhoseSyncOutlastsAReset() {
+        enable()
+        createQueues(1)
+        storage.holdSyncs(true)
+        place(io(0x02, block: 1, forceUnitAccess: true), queue: 1)
+        ring(1)
+        #expect(storage.waitForGate { $0 == .sync })
+        register(0x14, 0)
+        #expect(waitForStatus(0, mask: 1))
+        storage.holdSyncs(false)
+        settle()
+        #expect(storage.operations == [.sync])
+        #expect(bytes(at: Self.buffer, count: 5) == [0, 0, 0, 0, 0], "guest memory the driver took back")
+        #expect(entry(1, at: 0) == nil)
+    }
+
+    @Test func finishesShutdownAfterDrainingAndSynchronizing() {
+        enable()
+        createQueues(1)
+        storage.hold(offset: 512)
+        place(io(0x01, block: 1), queue: 1)
+        ring(1)
+        #expect(storage.waitForGate { $0 == .write(offset: 512, vectors: 1) })
+        register(0x14, 1 | 6 << 16 | 4 << 20 | 1 << 14)
+        #expect(status & 0b1100 == 0b0100)
+        settle()
+        #expect(status & 0b1100 == 0b0100, "the write still runs")
+        storage.open(offset: 512)
+        #expect(waitForStatus(0b1000, mask: 0b1100))
+        #expect(storage.operations == [.write(offset: 512, vectors: 1), .sync])
+    }
+
+    @Test func keepsShuttingDownWhileTheHostDiskIsFull() {
+        enable()
+        storage.fill(writes: false, syncs: true)
+        register(0x14, 1 | 6 << 16 | 4 << 20 | 1 << 14)
+        #expect(eventually { stalls.paths.withLock { $0 } == [storage.path] })
+        #expect(eventually { storage.syncs >= 3 }, "tried again")
+        #expect(status & 0b1100 == 0b0100)
+        storage.fill(writes: false, syncs: false)
+        #expect(waitForStatus(0b1000, mask: 0b1100))
+        #expect(eventually { stalls.recoveries.withLock { $0 } == 1 })
+    }
+
+    // MARK: - A full volume (FX-09)
+
+    @Test func holdsWritesWhileTheHostDiskIsFull() {
+        enable()
+        createQueues(1)
+        storage.fill(writes: true, syncs: true)
+        memory.write(Data("HELD".utf8), at: Self.buffer)
+        place(io(0x01, block: 4), queue: 1)
+        ring(1)
+        #expect(eventually { stalls.paths.withLock { $0 } == [storage.path] })
+        #expect(eventually { storage.operations.count >= 3 }, "tried again")
+        #expect(entry(1, at: 0) == nil)
+        storage.fill(writes: false, syncs: false)
+        #expect(nextStatus(1) == 0)
+        #expect(storage.contents(at: 2048, count: 4) == Array("HELD".utf8))
+        #expect(eventually { stalls.recoveries.withLock { $0 } == 1 })
+    }
+
+    @Test func holdsFlushesWhileTheHostDiskIsFull() {
+        enable()
+        createQueues(1)
+        storage.fill(writes: false, syncs: true)
+        place(command(0x00, namespace: 1), queue: 1)
+        place(io(0x01, block: 1, forceUnitAccess: true), queue: 1)
+        ring(1)
+        #expect(eventually { storage.syncs >= 3 })
+        #expect(entry(1, at: 0) == nil)
+        #expect(stalls.paths.withLock { $0 } == [storage.path], "one pause for the disk")
+        storage.fill(writes: false, syncs: false)
+        #expect(nextStatus(1) == 0)
+        #expect(nextStatus(1) == 0)
+        #expect(eventually { stalls.recoveries.withLock { $0 } == 1 })
+    }
+
+    @Test func continuesAShortWrite() {
+        enable()
+        createQueues(1)
+        let data = pattern(1024)
+        memory.write(Data(data), at: Self.buffer)
+        storage.stopNextWrite(after: 512)
+        #expect(run(io(0x01, block: 4, count: 2), queue: 1) == 0)
+        #expect(
+            Array(storage.operations.prefix(2)) == [.write(offset: 2048, vectors: 1), .write(offset: 2560, vectors: 1)])
+        #expect(storage.contents(at: 2048, count: 1024) == data)
+        #expect(eventually { stalls.recoveries.withLock { $0 } == 1 })
+    }
+
+    // MARK: - Snapshots
+
+    @Test func quiescesForASnapshot() {
+        enable()
+        createQueues(1)
+        storage.hold(offset: 512)
+        place(io(0x01, block: 1), queue: 1)
+        ring(1)
+        #expect(storage.waitForGate { $0 == .write(offset: 512, vectors: 1) })
+        let result = Mutex<SyncResult?>(nil)
+        let controller = controller
+        Thread {
+            let answer = controller.quiesce()
+            result.withLock { $0 = answer }
+        }.start()
+        settle()
+        #expect(result.withLock { $0 } == nil, "the quiesce waits for the write")
+        storage.open(offset: 512)
+        #expect(eventually { result.withLock { $0 } == .done })
+        #expect(storage.operations == [.write(offset: 512, vectors: 1), .sync])
+        #expect(nextStatus(1) == 0)
+
+        place(io(0x02, block: 1), queue: 1)
+        ring(1)
+        settle()
+        #expect(storage.operations.count == 2, "nothing taken while quiet")
+        controller.resume()
+        #expect(nextStatus(1) == 0)
+    }
+
+    @Test func reportsAFullDiskWhileQuiescing() {
+        enable()
+        createQueues(1)
+        storage.fill(writes: true, syncs: true)
+        storage.hold(offset: 512)
+        place(io(0x01, block: 1), queue: 1)
+        ring(1)
+        #expect(storage.waitForGate { $0 == .write(offset: 512, vectors: 1) })
+        let result = Mutex<SyncResult?>(nil)
+        let controller = controller
+        Thread {
+            let answer = controller.quiesce()
+            result.withLock { $0 = answer }
+        }.start()
+        storage.open(offset: 512)
+        #expect(eventually { result.withLock { $0 } == .full })
+        #expect(stalls.paths.withLock { $0 } == [storage.path])
+        #expect(entry(1, at: 0) == nil, "the write stays held")
+        controller.resume()
+        storage.fill(writes: false, syncs: false)
+        #expect(nextStatus(1) == 0)
+    }
+
+    // The quiesce begins while the held write is out for a retry that finds no room either.
+    @Test func reportsAFullDiskToAQuiesceThatBeganDuringARetry() {
+        enable()
+        createQueues(1)
+        storage.fill(writes: true, syncs: true)
+        place(io(0x01, block: 1), queue: 1)
+        ring(1)
+        #expect(eventually { stalls.paths.withLock { $0 } == [storage.path] })
+        storage.hold(offset: 512)
+        #expect(storage.waitForGate { $0 == .write(offset: 512, vectors: 1) })
+        let result = Mutex<SyncResult?>(nil)
+        let controller = controller
+        Thread {
+            let answer = controller.quiesce()
+            result.withLock { $0 = answer }
+        }.start()
+        settle()
+        #expect(result.withLock { $0 } == nil, "the quiesce waits for the write being retried")
+        storage.open(offset: 512)
+        #expect(eventually { result.withLock { $0 } == .full })
+        controller.resume()
+        storage.fill(writes: false, syncs: false)
+        #expect(nextStatus(1) == 0)
+    }
+
+    // MARK: - Stop
+
+    // What waits for room is dropped, and nothing reaches the image, the queues or the interrupt controller after.
+    @Test func closesWhileAWriteIsHeld() {
+        useVector(1)
+        enable()
+        createQueues(1)
+        storage.fill(writes: true, syncs: true)
+        place(io(0x01, block: 1), queue: 1)
+        ring(1)
+        #expect(eventually { stalls.paths.withLock { $0 } == [storage.path] })
+        #expect(closeOnAThread().wait(timeout: .now() + 5) == .success)
+        let operations = storage.operations.count
+        let sent = signals.messages.count
+        storage.fill(writes: false, syncs: false)
+        settle()
+        #expect(storage.operations.count == operations, "no retry after the close")
+        #expect(entry(1, at: 0) == nil)
+        #expect(signals.messages.count == sent)
+        #expect(stalls.recoveries.withLock { $0 } == 0)
+    }
+
+    @Test func closesOnceTheTransferInFlightEnds() {
+        enable()
+        createQueues(1)
+        storage.hold(offset: 512)
+        place(io(0x02, block: 1), queue: 1)
+        ring(1)
+        #expect(storage.waitForGate { $0 == .read(offset: 512, vectors: 1) })
+        let closing = closeOnAThread()
+        settle()
+        #expect(closing.wait(timeout: .now()) == .timedOut, "the close waits for the read")
+        storage.open(offset: 512)
+        #expect(closing.wait(timeout: .now() + 5) == .success)
+        settle()
+        #expect(entry(1, at: 0) == nil)
     }
 }
 

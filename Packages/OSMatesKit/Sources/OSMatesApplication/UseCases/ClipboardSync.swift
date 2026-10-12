@@ -45,6 +45,8 @@ public actor ClipboardSync {
     private var agentIsReady = false
     private var user: String?
     private var isLocked = false
+    // Why the machine holds its guest, while it does: nothing new is asked of the guest meanwhile (ADR-0046).
+    private var pauseReason: String?
     // An answer of the agent that holds until the setting or the agent changes, or a failure until the next carry.
     private var problem: ClipboardChannel?
     private var copying: (direction: ClipboardDirection, fraction: Double?)?
@@ -78,6 +80,7 @@ public actor ClipboardSync {
 
     private var channel: ClipboardChannel {
         if sharing == .off { return .off }
+        if let pauseReason { return .unavailable("the machine is paused: \(pauseReason)") }
         if let copying { return .copying(copying.direction, fraction: copying.fraction) }
         if let problem { return problem }
         guard agentIsReady else { return .connecting }
@@ -136,6 +139,18 @@ public actor ClipboardSync {
         publish()
     }
 
+    // Nil once the guest runs again. A copy already under way goes on after the pause, and files the guest copied
+    // before it cross once it is over.
+    public func observePause(_ reason: String?) {
+        guard reason != pauseReason else { return }
+        pauseReason = reason
+        followWindow()
+        publish()
+        if reason == nil, !isKey {
+            copyPendingFiles()
+        }
+    }
+
     public func windowBecameKey() {
         isKey = true
         followWindow()
@@ -145,14 +160,18 @@ public actor ClipboardSync {
     public func windowResignedKey() {
         isKey = false
         followWindow()
-        guard sharing.carriesToMac, let files = pendingFiles else { return }
+        copyPendingFiles()
+    }
+
+    private func copyPendingFiles() {
+        guard sharing.carriesToMac, pauseReason == nil, let files = pendingFiles else { return }
         pendingFiles = nil
         fileCopy?.cancel()
         fileCopy = Task { await copyFilesToMac(files) }
     }
 
     private func followWindow() {
-        let watches = isKey && sharing.carriesToMac && agentIsReady && user != nil && !isLocked
+        let watches = isKey && sharing.carriesToMac && agentIsReady && user != nil && !isLocked && pauseReason == nil
         if watches, watcher == nil {
             watcher = Task { await watchGuest() }
         } else if !watches {
@@ -165,7 +184,7 @@ public actor ClipboardSync {
 
     // The person pasted in the machine's window, whose paste action read the pasteboard.
     public func paste(_ pasted: PastedContent) async {
-        guard sharing.carriesToGuest else { return }
+        guard sharing.carriesToGuest, pauseReason == nil else { return }
         do {
             let clipboard = try await guest()
             if try await guestStillHolds(pasted, on: clipboard) {

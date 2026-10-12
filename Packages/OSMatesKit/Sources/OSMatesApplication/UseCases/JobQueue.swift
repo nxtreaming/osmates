@@ -147,11 +147,11 @@ public actor JobQueue {
 
     // The creation's step, which the supervisor keeps, is the job's progress.
     private func followCreation(of job: JobID, progress: FileTransfers.Progress) async {
-        var last: CreationStep?
+        var last: JobProgress?
         while !Task.isCancelled {
-            if let step = await service.creationStep(of: job), step != last {
-                last = step
-                await progress(JobProgress(step))
+            if let current = await service.creationProgress(of: job), current != last {
+                last = current
+                await progress(current)
             }
             try? await Task.sleep(for: progressInterval)
         }

@@ -2,9 +2,75 @@ import Darwin
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import Synchronization
 import Testing
 
 @testable import OSMatesGuestAgent
+
+// The guest's clock, which a test stops and starts as a machine waiting for disk space does.
+final class FrozenClock: Sendable {
+    private struct State {
+        var since: ContinuousClock.Instant?
+        var total = Duration.zero
+    }
+
+    private let state = Mutex(State())
+
+    func freeze() {
+        state.withLock { $0.since = .now }
+    }
+
+    func thaw() {
+        state.withLock { state in
+            guard let since = state.since else { return }
+            state.total += .now - since
+            state.since = nil
+        }
+    }
+
+    var frozenTime: @Sendable () -> Duration {
+        { [self] in state.withLock { $0.total + ($0.since.map { .now - $0 } ?? .zero) } }
+    }
+}
+
+// A guest held from shortly before a request's deadline, once armed: the request's first look at the guest's clock
+// marks its start, and the hold begins 20 ms before its limit and never ends.
+final class HoldNearTheDeadline: Sendable {
+    private struct State {
+        var isArmed = false
+        var start: ContinuousClock.Instant?
+        var looks = 0
+    }
+
+    private let limit: Duration
+    private let state = Mutex(State())
+
+    init(limit: Duration) {
+        self.limit = limit
+    }
+
+    func arm() {
+        state.withLock { $0.isArmed = true }
+    }
+
+    var looks: Int {
+        state.withLock { $0.looks }
+    }
+
+    var frozenTime: @Sendable () -> Duration {
+        { [self] in
+            state.withLock { state in
+                guard state.isArmed else { return .zero }
+                state.looks += 1
+                guard let start = state.start else {
+                    state.start = ContinuousClock.now
+                    return .zero
+                }
+                return max(.zero, ContinuousClock.now - (start + limit - .milliseconds(20)))
+            }
+        }
+    }
+}
 
 // The guest's end of a connection, which answers as a test says.
 final class ScriptedAgent: Sendable {
@@ -87,12 +153,16 @@ final class ScriptedAgent: Sendable {
         }.start()
     }
 
-    func connection(replyTimeout: Duration = .seconds(5)) async throws -> GuestAgentConnection {
-        try await GuestAgentClient.connect(over: host, replyTimeout: replyTimeout)
+    func connection(
+        replyTimeout: Duration = .seconds(5), frozenTime: @escaping @Sendable () -> Duration = { .zero }
+    ) async throws -> GuestAgentConnection {
+        try await GuestAgentClient.connect(over: host, replyTimeout: replyTimeout, frozenTime: frozenTime)
     }
 
-    func connect(replyTimeout: Duration = .seconds(5)) async throws -> any GuestAgent {
-        try #require(try await connection(replyTimeout: replyTimeout).agent)
+    func connect(
+        replyTimeout: Duration = .seconds(5), frozenTime: @escaping @Sendable () -> Duration = { .zero }
+    ) async throws -> any GuestAgent {
+        try #require(try await connection(replyTimeout: replyTimeout, frozenTime: frozenTime).agent)
     }
 
     static func result(_ id: Int, _ result: Any, data: Data = Data()) -> Message {

@@ -105,6 +105,25 @@ import Testing
         _ = try await jobs.job(job.id, waiting: .seconds(10))
     }
 
+    // `vm create` and `vm_create`, which follow the job, say why the installation stands still (ADR-0046).
+    @Test func jobProgressShowsThePauseOfAnInstallation() async throws {
+        let fullVolume = "the volume holding /m/disk.img is full; the machine continues once there is room"
+        let job = try await jobs.startJob(.createMachine(windows), media: try media())
+        let id = try await launchedWorker()
+        _ = try await supervisor.checkIn(id, worker: 9, control: control)
+        try await supervisor.report(.running, detail: nil, for: id)
+        try await until { try await progress(of: job)?.step == .installingWindows }
+
+        try await supervisor.report(.paused, detail: fullVolume, for: id)
+
+        try await until { try await progress(of: job)?.message == "Installing Windows, paused: \(fullVolume)" }
+        #expect(try await progress(of: job)?.step == .installingWindows)
+        try await supervisor.report(.running, detail: nil, for: id)
+        try await until { try await progress(of: job)?.message == "Installing Windows" }
+        try await jobs.cancelJob(job.id)
+        _ = try await jobs.job(job.id, waiting: .seconds(10))
+    }
+
     @Test func resumeCreationFinishesAnInterruptedCreation() async throws {
         let recorded = MachineCreation(request: linux)
         await store.record(recorded)

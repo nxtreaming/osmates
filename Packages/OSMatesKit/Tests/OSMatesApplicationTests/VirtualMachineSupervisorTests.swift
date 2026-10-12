@@ -20,7 +20,8 @@ import Testing
 
     func makeSupervisor(
         mediaBootTimeout: Duration = .seconds(10), rejoinGrace: Duration = .milliseconds(50),
-        thumbnailReuse: Duration = .seconds(2), finalThumbnail: Duration = .seconds(2)
+        thumbnailReuse: Duration = .seconds(2), finalThumbnail: Duration = .seconds(2),
+        installTimeout: Duration = .seconds(2 * 60 * 60)
     ) -> VirtualMachineSupervisor {
         VirtualMachineSupervisor(
             networks: networks, launcher: launcher, library: library, processes: processes, processIdentifier: 100,
@@ -28,7 +29,8 @@ import Testing
             timing: VirtualMachineSupervisor.Timing(
                 mediaBootTimeout: mediaBootTimeout, mediaKeyInterval: .milliseconds(1),
                 signInSettle: .milliseconds(100), signInQuiet: .milliseconds(1), signInVerification: .seconds(1),
-                rejoinGrace: rejoinGrace, thumbnailReuse: thumbnailReuse, finalThumbnail: finalThumbnail))
+                rejoinGrace: rejoinGrace, thumbnailReuse: thumbnailReuse, finalThumbnail: finalThumbnail,
+                installTimeout: installTimeout))
     }
 
     @Test func startLaunchesAWorkerAndReportsStarting() async throws {
@@ -1118,6 +1120,94 @@ extension VirtualMachineSupervisorTests {
             _ = try await resize(supervisor, "dev", to: 1600, 1000)
         } catch ServiceError.displayResizeUnavailable(let reason) {
             #expect(reason.contains("UI-03"))
+        }
+    }
+
+    // MARK: - Paused for disk space (ADR-0046)
+
+    static let fullVolume =
+        "the volume holding /Volumes/Full/disk.img is full; the machine continues once there is room"
+
+    @Test func stopsAPausedMachine() async throws {
+        let supervisor = makeSupervisor()
+        let spec = try await runningMachine(supervisor)
+        try await supervisor.report(.paused, detail: Self.fullVolume, for: spec.id)
+
+        try await supervisor.stop(spec.id)
+
+        #expect(launcher.terminated == [4242])
+        #expect(try await supervisor.virtualMachines().first?.state == .stopping)
+    }
+
+    @Test func showsWhyAMachineIsPaused() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await libraryMachine(supervisor)
+        try await run(machine, in: supervisor)
+        try await supervisor.report(.paused, detail: Self.fullVolume, for: machine.id)
+
+        let listed = try #require(try await supervisor.virtualMachines().first)
+        #expect(listed.state == .paused && listed.detail == Self.fullVolume)
+        let info = try await supervisor.info(of: "dev")
+        #expect(info.status.state == .paused && info.status.detail == Self.fullVolume)
+        #expect(info.agent != nil)
+        let events = try await supervisor.events(after: nil, of: machine.id, waiting: .zero).map(\.kind)
+        #expect(events.contains(.state(.paused, detail: Self.fullVolume)))
+        #expect(try await supervisor.log(.worker, of: "dev", limit: 100) == "worker log")
+    }
+
+    @Test func showsTheScreenOfAPausedMachine() async throws {
+        let supervisor = makeSupervisor()
+        let spec = try await runningMachineWithDisplay(supervisor)
+        try await supervisor.report(.paused, detail: Self.fullVolume, for: spec.id)
+
+        #expect(try await supervisor.screenshot(of: spec.id).width == 1024)
+        #expect(try await supervisor.displayState(of: spec.id).width == 1024)
+        let paused = ServiceError.machinePaused(spec.id, Self.fullVolume)
+        await #expect(throws: paused) { try await supervisor.perform([.type("a")], on: spec.id) }
+        await #expect(throws: paused) {
+            try await supervisor.waitForDisplay(
+                of: spec.id, until: .stable(quiet: .milliseconds(10)), timeout: .seconds(1))
+        }
+        #expect(control.performed.isEmpty && control.displayWaits.isEmpty)
+    }
+
+    @Test func refusesGuestCommandsWhilePaused() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await libraryMachine(supervisor)
+        try await run(machine, in: supervisor)
+        try await supervisor.report(.paused, detail: Self.fullVolume, for: machine.id)
+        let paused = ServiceError.machinePaused(machine.id, Self.fullVolume)
+
+        await #expect(throws: paused) { try await supervisor.guest(.run(GuestCommand(["true"])), in: machine.id) }
+        await #expect(throws: paused) {
+            try await supervisor.createSnapshot(of: "dev", named: nil, includingMemory: false)
+        }
+        await #expect(throws: paused) { try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy")) }
+        #expect(control.guest.commands.isEmpty && control.snapshots.isEmpty)
+        #expect(try await supervisor.snapshots(of: "dev").isEmpty)
+        #expect(await store.clones.isEmpty)
+        #expect(paused.description.contains(Self.fullVolume))
+    }
+
+    // Its output and its end come once the machine continues.
+    @Test func letsAProcessThatRunsWaitForTheGuest() async throws {
+        let supervisor = makeSupervisor()
+        let spec = try await runningMachine(supervisor)
+        control.guest.endless = ["cat"]
+        let process = try await supervisor.startProcess(GuestProcessRequest(["cat"], takesInput: true), in: spec.id)
+        try await supervisor.report(.paused, detail: Self.fullVolume, for: spec.id)
+
+        #expect(try await supervisor.writeInput(Data("a".utf8), closing: false, to: process, waiting: .zero) == 1)
+        let output = try await supervisor.readOutput(
+            .standardOutput, of: process, at: 0, length: 16, waiting: .zero)
+        #expect(output.data.isEmpty && !output.isEnd)
+        #expect(try await supervisor.waitForProcess(process, upTo: .zero).isRunning)
+        try await supervisor.signalProcess(process, with: .terminate)
+        #expect(control.guest.signals(of: process.process) == [.terminate])
+        try await supervisor.releaseProcess(process)
+        #expect(control.guest.releasedProcesses == [process.process])
+        await #expect(throws: ServiceError.machinePaused(spec.id, Self.fullVolume)) {
+            try await supervisor.startProcess(GuestProcessRequest(["true"]), in: spec.id)
         }
     }
 }

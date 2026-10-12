@@ -62,6 +62,10 @@ actor DisplayResizing {
     private var lastSignIn: ContinuousClock.Instant?
     private var queued: (work: Work, waiters: [CheckedContinuation<DisplayResizeResult, Never>])?
     private var isWorking = false
+    // While the machine holds its guest neither its driver nor its agent answers, so a change waits as for the agent
+    // and goes on once the guest runs (ADR-0046). `pauses` tells a step the pause cut from one that failed.
+    private var isPaused = false
+    private var pauses = 0
 
     init(
         machine: any RunningMachine, display: DisplaySpec, engine: VirtualMachineEngineKind,
@@ -114,6 +118,16 @@ actor DisplayResizing {
         guard devicePending != nil || guestWaits != nil else { return }
         if case .change? = queued?.work { return }
         enqueue(.change(target), waiter: nil)
+    }
+
+    func guestPaused() {
+        isPaused = true
+        pauses += 1
+    }
+
+    func guestResumed() {
+        isPaused = false
+        agentConnected()
     }
 
     // The session shows a user's desktop, as after a sign-in's welcome, an unlock or a prompt that closed.
@@ -188,7 +202,12 @@ actor DisplayResizing {
     }
 
     private func deviceAndGuest(_ display: DisplaySpec) async -> DisplayResizeResult {
+        guard !isPaused else {
+            guestWaits = .noAgent
+            return finish(display, .pending(reason: .noAgent), steps: ["the guest is paused"])
+        }
         let started = ContinuousClock.now
+        let pauses = self.pauses
         let before = try? await machine.displayState()
         let device: DisplayDeviceResult
         do {
@@ -202,6 +221,11 @@ actor DisplayResizing {
         case .failed(let reason):
             devicePending = nil
             return finish(display, .failed(reason: reason), steps: [deviceStep])
+        case .pending where pauses != self.pauses:
+            // A held guest's driver reads nothing; the change goes on once the guest runs.
+            devicePending = nil
+            guestWaits = .noAgent
+            return finish(display, .pending(reason: .noAgent), steps: [deviceStep, "the guest is paused"])
         case .pending(let reason):
             // Windows cannot show a mode its driver does not list yet; the agent step waits for the driver's start.
             devicePending = reason
@@ -245,7 +269,15 @@ actor DisplayResizing {
             return finish(display, .failed(reason: reason), steps: steps)
         }
         let shownStarted = ContinuousClock.now
-        guard let shown = await shownInstead(of: display) else {
+        let pauses = self.pauses
+        let other = await shownInstead(of: display)
+        if other != nil, pauses != self.pauses {
+            // The guest was held before its display showed the size; the change goes on once it runs.
+            guestWaits = .noAgent
+            steps.append("the guest is paused")
+            return finish(display, .pending(reason: .noAgent), steps: steps)
+        }
+        guard let shown = other else {
             steps.append("shown in \(Self.elapsed(since: shownStarted))")
             // Windows moves its pointer when its mode changes, after the GPU shows the size.
             if before.map({ ($0.width, $0.height) != (display.width, display.height) }) ?? true {
@@ -284,10 +316,11 @@ actor DisplayResizing {
     }
 
     private func setDisplay(_ display: DisplaySpec) async -> GuestStep {
-        guard let agent = await agent() else {
+        guard !isPaused, let agent = await agent() else {
             guestWaits = .noAgent
             return .waits(.noAgent)
         }
+        let pauses = self.pauses
         do {
             let state = try await VirtualMachineRunner.withTimeout(timing.guestStep) {
                 try await agent.setDisplay(display)
@@ -301,7 +334,7 @@ actor DisplayResizing {
         } catch ServiceError.guestNotSignedIn(_, let reason) {
             guestWaits = .noDesktop
             return .waits(.noDesktop, agentSays: reason)
-        } catch ServiceError.guestAgentUnavailable(let reason) where agent.isConnected {
+        } catch ServiceError.guestAgentUnavailable(let reason) where agent.isConnected && pauses == self.pauses {
             // The agent is there and did not answer in time; a wait for an agent would never end.
             guestWaits = nil
             return .failed(reason)

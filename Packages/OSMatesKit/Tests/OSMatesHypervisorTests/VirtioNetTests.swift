@@ -764,6 +764,48 @@ import Testing
         #expect(host.read(at: 4 << 15, width: 4) == 0x1041_1AF4)
         #expect(host.read(at: 3 << 15, width: 4) == 0xFFFF_FFFF, "nothing in slot 3")
     }
+
+    // A function whose BAR 0 answers a read with 0xB000 plus the offset, and keeps what is written to it.
+    final class BARFunction: PCIFunction, @unchecked Sendable {
+        let written = Mutex<[UInt64]>([])
+
+        init() {
+            super.init(
+                vendor: 0x1B36, device: 0x0010, classCode: 0x01_0802, bars: [0: BAR(size: 0x4000, is64Bit: false)])
+        }
+
+        override func readBAR(_ index: Int, at offset: UInt64, width: Int) -> UInt64 { 0xB000 | offset }
+
+        override func writeBAR(_ index: Int, _ value: UInt64, at offset: UInt64, width: Int) {
+            written.withLock { $0.append(value) }
+        }
+    }
+
+    // The window finds a BAR where the last configuration write or reset left it.
+    @Test func routesTheMemoryWindowToTheBARs() {
+        let function = BARFunction()
+        let host = PCIHost(devices: [2: function])
+        let window = PCIMemoryWindow(host: host)
+        let header: UInt64 = 2 << 15
+        host.write(MemoryMap.pciMemory + 0x4000, at: header + 0x10, width: 4)
+        #expect(window.read(at: 0x4010, width: 4) == 0, "memory decoding is off")
+        host.write(0b10, at: header + 0x04, width: 2)
+        #expect(window.read(at: 0x4010, width: 4) == 0xB010)
+        window.write(5, at: 0x4020, width: 4)
+        #expect(function.written.withLock { $0 } == [5])
+
+        host.write(MemoryMap.pciMemory + 0x8000, at: header + 0x10, width: 4)
+        #expect(window.read(at: 0x4010, width: 4) == 0, "the BAR moved")
+        #expect(window.read(at: 0x8010, width: 4) == 0xB010)
+        host.write(0, at: header + 0x04, width: 2)
+        #expect(window.read(at: 0x8010, width: 4) == 0)
+
+        host.write(0b10, at: header + 0x04, width: 2)
+        host.reset()
+        #expect(window.read(at: 0x8010, width: 4) == 0, "a reset unassigns the BAR")
+        window.write(6, at: 0x8020, width: 4)
+        #expect(function.written.withLock { $0 } == [5])
+    }
 }
 
 // The Internet checksum against RFC 1071's example, and TCP segmentation's headers.

@@ -22,6 +22,16 @@ public enum GuestRequest: Codable, Hashable, Sendable {
     case stageClipboard(stage: UInt64, offset: UInt64, total: UInt64, data: Data)
     case setClipboard(ClipboardSet)
 
+    // A process the guest ran before a pause goes on after it, so requests about it wait for the guest while the
+    // machine is paused; every other request needs the guest now and is refused (ADR-0046).
+    public var continuesAProcess: Bool {
+        switch self {
+        case .writeInput, .readOutput, .waitForProcess, .signalProcess, .releaseProcess: true
+        case .run, .startProcess, .readFile, .writeFile, .fileStatus, .fileDigest, .info, .sessionState: false
+        case .clipboardState, .readClipboard, .stageClipboard, .setClipboard: false
+        }
+    }
+
     public func validate() throws {
         switch self {
         case .run(let command):

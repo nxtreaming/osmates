@@ -26,6 +26,11 @@ tests. `IntegrationTests.Library` resets the app's and the workers' Downloads de
 privacy log for a request from `osmatesd` or a worker; allow Terminal or Xcode to write into Downloads if macOS asks.
 The reset also forgets the answer for a share in Downloads ([ADR-0043](docs/adr/0043-shared-folders.md)), which
 macOS asks again at the machine's next start; the test fails while a machine with shares runs.
+`make integration` downloads fio 3.43 for Windows into `.cache/test-tools` and checks its SHA-256: the Windows suite
+measures the disk with it. fio is GPLv2 and only for the tests; it is not committed or put in the app. Its thresholds
+need a quiet host with memory to spare, since the disk image goes through the host's page cache.
+`OSMATES_KEEP_FAILED_MACHINES=1 make integration` keeps the library machines of a test that failed as they are, so
+that a guest's crash dump, such as a Windows bugcheck's, can be read; delete them with `osmates vm delete`.
 
 `make uitest` builds and signs the app, registers its daemon, runs `UITests.xctestplan` and unregisters the daemon.
 UI tests drive the app, which needs Automation Mode: authenticate when Xcode asks at the first run, or run

@@ -10,7 +10,8 @@ extension VirtualMachineToolbox {
         var lines = machines.map { machine in
             let display =
                 machine.display.map { ", display \($0.width) x \($0.height) at scale \($0.scale)" } ?? ", no display"
-            return "\(machine.name) (\(machine.id)): \(machine.state.rawValue)\(display)"
+            let reason = machine.state == .paused ? machine.detail.map { " (\($0))" } ?? "" : ""
+            return "\(machine.name) (\(machine.id)): \(machine.state.rawValue)\(reason)\(display)"
         }
         lines += listing.creations.map(Self.describe)
         return MCPToolResult(
@@ -24,7 +25,7 @@ extension VirtualMachineToolbox {
         switch creation.state {
         case .inProgress(let step, let job):
             "\(creation.name) (\(creation.id)): creating, \(step.description.lowercased())"
-                + (job.map { ", job \($0)" } ?? "")
+                + (creation.pauseReason.map { ", paused: \($0)" } ?? "") + (job.map { ", job \($0)" } ?? "")
         case .interrupted(let interruption):
             "\(creation.name) (\(creation.id)): interrupted: \(interruption) Resume it with vm_create and resume, or "
                 + "delete it with vm_delete."

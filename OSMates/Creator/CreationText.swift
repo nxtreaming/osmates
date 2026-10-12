@@ -38,6 +38,7 @@ enum CreationText {
         switch state {
         case .starting: String(localized: "Starting")
         case .running: String(localized: "Running")
+        case .paused: String(localized: "Paused")
         case .stopping: String(localized: "Shutting Down")
         case .stopped: String(localized: "Stopped")
         case .failed: String(localized: "Failed")
@@ -48,7 +49,9 @@ enum CreationText {
 
     // A row's word for a machine's state, or a creation's step, which a search matches.
     static func status(_ item: LibraryEntry) -> String {
-        item.progress.map { progress($0, system: item.system) } ?? state(item.state)
+        guard let progress = item.progress else { return state(item.state) }
+        let text = self.progress(progress, system: item.system)
+        return item.installationPause == nil ? text : String(localized: "\(text), paused")
     }
 
     static func progress(_ progress: CreationProgress, system: GuestOperatingSystem?) -> String {
