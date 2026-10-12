@@ -224,11 +224,12 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "vm_events", title: "List virtual machine events",
             description: """
-                Lists what happened to machines, oldest first, each with a number: state changes, the guest agent \
-                connecting, being updated to the app's build, failing to update or no longer answering, an \
-                unresponsive guest, the login screen, sign-ins, locking, system prompts such as User Account \
-                Control, and the display showing a new size, after which coordinates are of that size. Pass after \
-                to get only newer events, and wait_seconds to wait for one.
+                Lists what happened to machines, oldest first, each with a number: a creation starting, being \
+                interrupted or ending in a machine, a machine deleted, state changes, the guest agent connecting, \
+                being updated to the app's build, failing to update or no longer answering, an unresponsive guest, \
+                the login screen, sign-ins, locking, system prompts such as User Account Control, a share the guest \
+                does not see, and the display showing a new size, after which coordinates are of that size. Pass \
+                after to get only newer events, and wait_seconds to wait for one.
                 """,
             inputSchema: object(
                 [
