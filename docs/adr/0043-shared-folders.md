@@ -9,8 +9,8 @@
 - Date: 2026-10-11
 - Evidence: `FUSEServerTests`, `VirtioFileSystemTests`, `FramebufferDropTests`, `PCISlotsTests`, `SharedFolderTests`,
   `MachineSettingChangeTests`, `WindowsAnswerFileTests`, `WindowsDriverTests`, `FileMachineStoreTests`,
-  `HostFilesTests`, `GuestAgentClientTests`, `VirtualMachineRunnerTests`, `VirtualMachineSupervisorTests`,
-  `JobQueueTests`, `ClipboardFilesTests`, `ClipboardSyncTests`, `MessageEnvelopeTests`,
+  `HostFilesTests`, `GuestAgentClientTests`, `VirtualMachineRunnerTests`, `VirtualMachineRunnerDisplayTests`,
+  `VirtualMachineSupervisorTests`, `JobQueueTests`, `ClipboardFilesTests`, `ClipboardSyncTests`, `MessageEnvelopeTests`,
   `VirtualMachineToolboxShareTests`; the agent's tests (`cargo test`:
   `takes_absolute_windows_paths_on_the_display`, `refuses_what_is_not_a_drop`, `names_the_effect_as_the_host_reads_it`,
   `a_drop_round_trips_and_its_reply_is_checked`, `takes_a_point_on_the_display`,
@@ -208,9 +208,10 @@ leaves, and `NSFilePromiseProvider` hands the receiver a file that is written on
     person's pointer to the guest's USB tablet, in order: moves over the frame, the five buttons, and the wheel, a
     mouse's line or a trackpad's 40 points to a notch. A press takes a button down at the pixel under it; while a
     button is down, a pointer off the frame keeps the guest's at the nearest pixel of the display's edge. The view
-    hands it to the runner through the machine's events, and the runner sends it in the input turn as any caller's
-    input, so the pointer a resize puts back is where the person left it (ADR-0044). The Mac's pointer hides over
-    the frame, where the guest draws its own. Keys, modifiers among them, wait for UI-03.
+    hands it to the runner through a stream of the machine's own, apart from its events, and the runner sends it in
+    the input turn as any caller's input, so the pointer a resize puts back is where the person left it (ADR-0044).
+    After a drop the tablet goes to the drop's pixel, where the agent left Windows' pointer. The Mac's pointer hides
+    over the frame, where the guest draws its own. Keys, modifiers among them, wait for UI-03.
 12. **Drag and drop, guest to Mac.** When a drag of the left button leaves the view, the runner holds the input turn
     and asks the agent once: `drag/files` `{x, y}` answers `{files}`, each `{path, folder, count, bytes}` measured as
     the clipboard's files are, none when nothing drags files. A helper for that one request opens a window over every
@@ -287,7 +288,8 @@ leaves, and `NSFilePromiseProvider` hands the receiver a file that is written on
 - A drop presses the guest's left button for the moment of the drag, at the drop's point.
 - The person's pointer and an agent's input reach the guest's tablet together, as they reach a Virtualization.framework
   machine; UI-13 is to let the person take over from an agent. The person's pointer waits while a paste, a drop or a
-  drag off the window holds the input turn.
+  drag off the window holds the input turn. Then the moves that waited in a row go as the last of them and the
+  scrolls as one, and a button let go of on the Mac goes up, at the display's edge if the display shrank meanwhile.
 - Selecting several files with Shift or Control waits for UI-03's keyboard; a rubber-band selection works.
 - A file dragged to the Mac from outside the shares copies when it is dropped, and the receiver waits for it.
 - A drag carried off the window ends in the guest even when the person brings it back; a drag without files, of text
