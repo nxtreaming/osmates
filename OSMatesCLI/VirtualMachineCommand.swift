@@ -84,7 +84,8 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             for creation in listing.creations {
                 switch creation.state {
                 case .inProgress(let step, _):
-                    print("\(creation.id)  creating     \(creation.name): \(step)")
+                    let pause = creation.pauseReason.map { "  (paused: \($0))" } ?? ""
+                    print("\(creation.id)  creating     \(creation.name): \(step)\(pause)")
                 case .interrupted(let interruption):
                     print("\(creation.id)  interrupted  \(creation.name): \(interruption)")
                 }

@@ -6,7 +6,8 @@
   [ADR-0031](0031-jobs.md) points 1 (a resume job, and a creation's step as its progress) and 9,
   [ADR-0035](0035-frames-events-and-input.md) point 7 and [ADR-0038](0038-xcode-test-plan.md) points 2, 4 (testing
   with the UI plan builds the app), 5 and 7 (CI builds both plans). Records a grey area under
-  [ADR-0002](0002-public-apis-only.md).
+  [ADR-0002](0002-public-apis-only.md). [ADR-0046](0046-hypervisor-disk-io.md) point 10 adds the paused state to
+  the rows, thumbnails and creations of points 6, 7 and 15.
 - Date: 2026-10-12
 - Evidence: `MachineTemplateTests`, `MachineRequestValidationTests`, `StorageEstimateTests`, `MachineCreationTests`,
   `DisplayPresetTests`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueCreationTests`,

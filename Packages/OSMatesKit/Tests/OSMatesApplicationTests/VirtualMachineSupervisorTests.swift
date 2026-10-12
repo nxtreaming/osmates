@@ -20,7 +20,8 @@ import Testing
 
     func makeSupervisor(
         mediaBootTimeout: Duration = .seconds(10), rejoinGrace: Duration = .milliseconds(50),
-        thumbnailReuse: Duration = .seconds(2), finalThumbnail: Duration = .seconds(2)
+        thumbnailReuse: Duration = .seconds(2), finalThumbnail: Duration = .seconds(2),
+        installTimeout: Duration = .seconds(2 * 60 * 60)
     ) -> VirtualMachineSupervisor {
         VirtualMachineSupervisor(
             networks: networks, launcher: launcher, library: library, processes: processes, processIdentifier: 100,
@@ -28,7 +29,8 @@ import Testing
             timing: VirtualMachineSupervisor.Timing(
                 mediaBootTimeout: mediaBootTimeout, mediaKeyInterval: .milliseconds(1),
                 signInSettle: .milliseconds(100), signInQuiet: .milliseconds(1), signInVerification: .seconds(1),
-                rejoinGrace: rejoinGrace, thumbnailReuse: thumbnailReuse, finalThumbnail: finalThumbnail))
+                rejoinGrace: rejoinGrace, thumbnailReuse: thumbnailReuse, finalThumbnail: finalThumbnail,
+                installTimeout: installTimeout))
     }
 
     @Test func startLaunchesAWorkerAndReportsStarting() async throws {

@@ -193,10 +193,17 @@ public final class GuestAgentChannel: GuestAgentUpdater {
         let deadline = Task { [weak self, frozenTime] in
             let start = ContinuousClock.now
             let frozen = frozenTime()
+            var lastFrozen = frozen
             var remaining = limit
             repeat {
                 try await Task.sleep(for: remaining)
-                remaining = limit - (ContinuousClock.now - start - (frozenTime() - frozen))
+                let nowFrozen = frozenTime()
+                remaining = limit - (ContinuousClock.now - start - (nowFrozen - frozen))
+                // The deadline stands still with the guest, so the next look waits a while.
+                if nowFrozen > lastFrozen {
+                    remaining = max(remaining, min(limit, .seconds(1)))
+                }
+                lastFrozen = nowFrozen
             } while remaining > .zero
             self?.abandon(
                 id, with: ServiceError.guestAgentUnavailable("The agent did not answer \(method) within \(limit)."))

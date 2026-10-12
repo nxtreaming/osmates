@@ -442,6 +442,82 @@ import Testing
         #expect(await images.cancelledDownloads == 1)
         running.cancel()
     }
+
+    // MARK: - Paused for disk space (ADR-0046)
+
+    static let fullVolume = "the volume holding /m/disk.img is full; the machine continues once there is room"
+
+    // Its screen stands still, so its thumbnail is asked for once; its window and Shut Down, which stops it at once,
+    // stay offered.
+    @Test func thumbnailsPausedMachines() async throws {
+        let desk = try await machine("desk", display: DisplaySpec(width: 1280, height: 800))
+        try await runMachine(desk)
+        let model = makeModel()
+        let running = try await run(model)
+        model.isActive = true
+        try await until { model.thumbnails[desk.id] != nil }
+        model.isActive = false
+
+        try await supervisor.report(.paused, detail: Self.fullVolume, for: desk.id)
+        try await until { item(model, "desk")?.state == .paused(Self.fullVolume) }
+        let calls = service.calls("thumbnail")
+        model.isActive = true
+        try await until { service.calls("thumbnail") == calls + 1 }
+        try await Task.sleep(for: .milliseconds(150))
+
+        #expect(service.calls("thumbnail") == calls + 1, "one since it paused")
+        #expect(model.thumbnails[desk.id] != nil)
+        let paused = try #require(item(model, "desk"))
+        #expect(paused.canShutDown && paused.canShowWindow && paused.primaryAction == .showWindow)
+        #expect(!paused.canStart && !paused.canDelete)
+        running.cancel()
+    }
+
+    @Test func showsAPausedInstallation() throws {
+        let request = MachineRequest(
+            name: "win", image: "windows-11", cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30)
+        let creation = MachineCreation(request: request)
+        let status = CreationStatus(
+            creation: creation, state: .inProgress(step: .installingWindows, job: nil), pauseReason: Self.fullVolume)
+
+        let item = try #require(
+            LibraryEntry.items(from: LibraryListing(machines: [], creations: [status]), templates: []).first)
+
+        #expect(item.installationPause == Self.fullVolume)
+        #expect(item.state == .creating(.installingWindows, job: nil) && item.canCancel)
+    }
+
+    // An installation's screen stands still while its machine is paused, as a paused machine's does.
+    @Test func thumbnailsAPausedInstallationOnce() async throws {
+        let media = try FakeHandedFiles.make(Data("ISO".utf8), named: "Win11_Arm64.iso")
+        let request = MachineRequest(
+            name: "win", image: WindowsInstallation.catalogID, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
+            installationFileName: "Win11_Arm64.iso", password: "secret")
+        let creating = Task { try await supervisor.createMachine(request, media: media) }
+        for _ in 0..<300 where launcher.launched.isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let id = try #require(launcher.launched.last)
+        _ = try await supervisor.checkIn(id, worker: 9, control: control)
+        try await supervisor.report(.running, detail: nil, for: id)
+        let model = makeModel()
+        let running = try await run(model)
+        model.isActive = true
+        try await until { model.thumbnails[id] != nil }
+        model.isActive = false
+
+        try await supervisor.report(.paused, detail: Self.fullVolume, for: id)
+        try await until { item(model, "win")?.installationPause == Self.fullVolume }
+        let calls = service.calls("thumbnail")
+        model.isActive = true
+        try await until { service.calls("thumbnail") == calls + 1 }
+        try await Task.sleep(for: .milliseconds(150))
+
+        #expect(service.calls("thumbnail") == calls + 1, "one since it paused")
+        running.cancel()
+        creating.cancel()
+        _ = try? await creating.value
+    }
 }
 
 struct TestFailure: Error, CustomStringConvertible {

@@ -34,6 +34,7 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
         var failingRejoins = 0
         var replacementNetwork: NetworkLease?
         var requestedChanges: [MachineSettingChange] = []
+        var holdsReports = false
     }
 
     private let assignment: MachineAssignment
@@ -111,8 +112,17 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
             protectedFolders: assignment.protectedFolders)
     }
 
+    // While set, a report is recorded and then waits, as one to a supervisor that is slow to answer.
+    public var holdsReports: Bool {
+        get { state.withLock { $0.holdsReports } }
+        set { state.withLock { $0.holdsReports = newValue } }
+    }
+
     public func report(_ state: VirtualMachineState, detail: String?, for id: VirtualMachineID) async throws {
         self.state.withLock { $0.reports.append(Report(state: state, detail: detail)) }
+        while holdsReports {
+            try await Task.sleep(for: .milliseconds(10))
+        }
     }
 
     private let fractions = Mutex<[Double]>([])

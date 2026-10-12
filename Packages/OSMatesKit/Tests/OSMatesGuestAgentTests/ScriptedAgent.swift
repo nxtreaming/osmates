@@ -33,6 +33,45 @@ final class FrozenClock: Sendable {
     }
 }
 
+// A guest held from shortly before a request's deadline, once armed: the request's first look at the guest's clock
+// marks its start, and the hold begins 20 ms before its limit and never ends.
+final class HoldNearTheDeadline: Sendable {
+    private struct State {
+        var isArmed = false
+        var start: ContinuousClock.Instant?
+        var looks = 0
+    }
+
+    private let limit: Duration
+    private let state = Mutex(State())
+
+    init(limit: Duration) {
+        self.limit = limit
+    }
+
+    func arm() {
+        state.withLock { $0.isArmed = true }
+    }
+
+    var looks: Int {
+        state.withLock { $0.looks }
+    }
+
+    var frozenTime: @Sendable () -> Duration {
+        { [self] in
+            state.withLock { state in
+                guard state.isArmed else { return .zero }
+                state.looks += 1
+                guard let start = state.start else {
+                    state.start = ContinuousClock.now
+                    return .zero
+                }
+                return max(.zero, ContinuousClock.now - (start + limit - .milliseconds(20)))
+            }
+        }
+    }
+}
+
 // The guest's end of a connection, which answers as a test says.
 final class ScriptedAgent: Sendable {
     typealias Message = GuestAgentChannel.Message

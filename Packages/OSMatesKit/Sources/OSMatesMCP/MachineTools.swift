@@ -25,7 +25,7 @@ extension VirtualMachineToolbox {
         switch creation.state {
         case .inProgress(let step, let job):
             "\(creation.name) (\(creation.id)): creating, \(step.description.lowercased())"
-                + (job.map { ", job \($0)" } ?? "")
+                + (creation.pauseReason.map { ", paused: \($0)" } ?? "") + (job.map { ", job \($0)" } ?? "")
         case .interrupted(let interruption):
             "\(creation.name) (\(creation.id)): interrupted: \(interruption) Resume it with vm_create and resume, or "
                 + "delete it with vm_delete."

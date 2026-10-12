@@ -84,6 +84,8 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var dropEffect = DropEffect.copy
         var dragged: [GuestDraggedFile] = []
         var takes: [DisplayPoint] = []
+        var holdsDrops = false
+        var heldDrops = 0
     }
 
     private let state: Mutex<State>
@@ -601,8 +603,24 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         state.withLock { $0.drops }
     }
 
+    // While set, a drop waits, as in a guest whose vCPUs are held; `heldDrops` counts those that came meanwhile.
+    public var holdsDrops: Bool {
+        get { state.withLock { $0.holdsDrops } }
+        set { state.withLock { $0.holdsDrops = newValue } }
+    }
+
+    public var heldDrops: Int {
+        state.withLock { $0.heldDrops }
+    }
+
     public func dropFiles(_ paths: [String], at point: DisplayPoint) async throws -> DropEffect {
         try checkConnected()
+        if holdsDrops {
+            state.withLock { $0.heldDrops += 1 }
+            while holdsDrops {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
         return try state.withLock { state in
             _ = try Self.clipboardUser(of: state.session)
             state.drops.append((paths, point))

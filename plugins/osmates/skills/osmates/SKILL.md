@@ -13,8 +13,9 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
 - `vm_list` shows running machines and machines being created; `include_stopped` shows all. `vm_info` describes
   one: guest agent, addresses, screen, snapshots, and the folders of the Mac a Windows machine shares, with their
   drive in the guest.
-- A machine in state `paused` waits for room on the host's disk, as its detail says; new guest commands fail until
-  then, and one already running finishes after it. Tell the user to free space there, or stop the machine.
+- A machine in state `paused` waits for room on the host's disk, as its detail says, and so does a creation whose
+  installation says paused; new guest commands, clipboard reads and writes and resizes fail until then, and one
+  already running finishes after it. Tell the user to free space there, or stop the machine.
 - `vm_create` makes a Linux machine from a cloud image in about a minute. `macos` downloads about 17 GB, and
   `windows` needs the path of an ISO image the user has and installs for 20 minutes, so ask before creating those.
   An interrupted creation goes on with `resume`, or goes with `vm_delete`.

@@ -29,12 +29,21 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     public var worker: Int32?
     public var configuration: MachineConfiguration?
     public var creation: MachineCreation?
+    // Why a creation's installing machine is paused, while it is (ADR-0046).
+    public var installationPause: String?
     // False for a machine started from a spec file.
     public var isInLibrary: Bool
 
     public var isCreation: Bool { creation != nil }
     public var isTemporary: Bool { configuration?.isEphemeral == true }
     public var hasDisplay: Bool { display != nil }
+
+    public var isPaused: Bool {
+        if case .paused = state { true } else { false }
+    }
+
+    // A paused machine's worker runs and its window shows the reason; Shut Down stops it at once (ADR-0046).
+    var hasRunningWorker: Bool { (state == .running || isPaused) && worker != nil }
 
     public var canStart: Bool {
         guard isInLibrary, !isCreation else { return false }
@@ -44,8 +53,8 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
         }
     }
 
-    public var canShutDown: Bool { state == .running && worker != nil }
-    public var canShowWindow: Bool { state == .running && hasDisplay && worker != nil }
+    public var canShutDown: Bool { hasRunningWorker }
+    public var canShowWindow: Bool { hasRunningWorker && hasDisplay }
 
     public var canDelete: Bool {
         switch state {
@@ -74,9 +83,9 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
         }
     }
 
-    // A running machine's screen, and the screen of a system installing.
+    // A running machine's screen, and the screen of a system installing, unless its machine is paused (ADR-0046).
     public var showsLiveScreen: Bool {
-        hasDisplay && (state == .running || cancellingLosesAnInstallation)
+        hasDisplay && (state == .running || cancellingLosesAnInstallation) && installationPause == nil
     }
 
     // Return and a double-click show a running machine's window, and start a stopped one.
@@ -137,6 +146,7 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
         return LibraryEntry(
             id: creation.id, name: creation.name, system: template?.system, systemTitle: template?.title,
             build: creation.creation.restoreImage?.build, state: state, display: request.display ?? template?.display,
-            worker: nil, configuration: nil, creation: creation.creation, isInLibrary: true)
+            worker: nil, configuration: nil, creation: creation.creation, installationPause: creation.pauseReason,
+            isInLibrary: true)
     }
 }

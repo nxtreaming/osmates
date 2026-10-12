@@ -396,6 +396,29 @@ import Testing
         #expect(ContinuousClock.now - started >= .milliseconds(600))
     }
 
+    // A hold that starts as the deadline nearly runs out keeps it nearly out; meanwhile the deadline is not looked at
+    // over and over.
+    @Test func looksAtTheDeadlineRarelyDuringAHold() async throws {
+        let agent = try ScriptedAgent { id, method, _, _ in
+            method == "file/stat"
+                ? .late(ScriptedAgent.result(id, ["kind": "file", "size": 1]), after: .seconds(2)) : .silence
+        }
+        let clock = HoldNearTheDeadline(limit: .milliseconds(300))
+        let client = try await agent.connect(replyTimeout: .milliseconds(300), frozenTime: clock.frozenTime)
+        clock.arm()
+
+        let status = Task { try await client.status(ofFile: "/x") }
+        for _ in 0..<200 where clock.looks < 2 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let before = clock.looks
+        try await Task.sleep(for: .seconds(1))
+        let during = clock.looks - before
+
+        #expect(try await status.value.size == 1)
+        #expect(during <= 5, "\(during) looks in a second")
+    }
+
     @Test func aRequestOfACancelledTaskIsNotSent() async throws {
         let agent = try ScriptedAgent { _, _, _, _ in
             Issue.record("the request reached the agent")

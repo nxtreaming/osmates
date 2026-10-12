@@ -6,7 +6,8 @@
   [ADR-0035](0035-frames-events-and-input.md), point 1 of [ADR-0036](0036-mcp-surface.md), points 4, 9 and 12 of
   [ADR-0041](0041-programs-on-the-users-desktop.md) and its consequence on the session helper's lifetime, and the
   consequence of [ADR-0040](0040-guest-agent-updates-itself.md) on the clipboard helper. Point 5 is amended by
-  [ADR-0043](0043-shared-folders.md): a file in a share crosses as its path.
+  [ADR-0043](0043-shared-folders.md): a file in a share crosses as its path. [ADR-0046](0046-hypervisor-disk-io.md)
+  point 10 says what a paused machine does with the clipboard.
 - Date: 2026-10-10
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`: `clipboard_methods_refuse_unknown_fields`,
   `every_method_refuses_unknown_fields`, `a_stage_fills_ranges_in_any_order`, `a_stage_stops_at_its_limit`,

@@ -85,7 +85,10 @@ public actor VirtualMachineRunner {
     private var resumes = 0
     private var clockStep: Task<Void, Never>?
     // Why the machine is paused, while it is; reported again to a restarted supervisor.
-    private var pauseReason: String?
+    private(set) var pauseReason: String?
+    // The window's last request for a size, and the GPU's last size shown, while paused: both wait for the guest.
+    private var heldWindowSize: (width: Int, height: Int)?
+    private var heldShownSize: (width: Int, height: Int)?
     private var isShuttingDown = false
     private var monitor: Task<Void, Never>?
     private(set) var assignment: MachineAssignment?
@@ -164,19 +167,34 @@ public actor VirtualMachineRunner {
                 case .networkLost(let reason):
                     await report(.running, detail: "Network connection lost: \(reason)")
                 case .displayRequested(let width, let height):
-                    await resizing?.windowAsks(width: width, height: height)
+                    if pauseReason != nil {
+                        heldWindowSize = (width, height)
+                    } else {
+                        await resizing?.windowAsks(width: width, height: height)
+                    }
                 case .displayChanged(let width, let height):
-                    await displayShows(width: width, height: height)
+                    if pauseReason != nil {
+                        heldShownSize = (width, height)
+                    } else {
+                        await displayShows(width: width, height: height)
+                    }
                 case .paused(let reason):
+                    // The clipboard and the display hear of it before osmatesd, so that a request meanwhile finds
+                    // them in step.
                     pauseReason = reason
+                    await clipboard.sync?.observePause(reason)
+                    await resizing?.guestPaused()
                     if !isShuttingDown { await report(.paused, detail: reason) }
                 case .resumed:
                     pauseReason = nil
+                    await clipboard.sync?.observePause(nil)
                     guard !isShuttingDown else { continue }
+                    await resizing?.guestResumed()
                     resumes += 1
                     needsClock = true
                     await report(.running)
                     startClockStep()
+                    await takeUpHeldDisplay()
                 }
             }
             monitor?.cancel()
@@ -292,8 +310,20 @@ public actor VirtualMachineRunner {
         return true
     }
 
+    // What the display did while the guest was held is taken up now that it runs again.
+    private func takeUpHeldDisplay() async {
+        if let shown = heldShownSize {
+            heldShownSize = nil
+            await displayShows(width: shown.width, height: shown.height)
+        }
+        if let asked = heldWindowSize {
+            heldWindowSize = nil
+            await resizing?.windowAsks(width: asked.width, height: asked.height)
+        }
+    }
+
     // What waits for the guest to answer, or for its screen, fails at once while it is held.
-    private func refuseWhilePaused() throws {
+    func refuseWhilePaused() throws {
         if let pauseReason { throw ServiceError.machinePaused(id, pauseReason) }
     }
 
@@ -842,10 +872,18 @@ extension VirtualMachineRunner: MachineControl {
         return try await body()
     }
 
+    // A pause that began while the caller waited for its turn refuses it too (ADR-0046).
+    func withInputTurnWhileRunning<Result: Sendable>(_ body: () async throws -> Result) async throws -> Result {
+        try refuseWhilePaused()
+        return try await withInputTurn {
+            try refuseWhilePaused()
+            return try await body()
+        }
+    }
+
     // Pasting goes through the guest agent; everything else to the machine's keyboard and pointer.
     public func perform(_ actions: [InputAction]) async throws {
-        try refuseWhilePaused()
-        try await withInputTurn { try await perform(inTurn: actions) }
+        try await withInputTurnWhileRunning { try await perform(inTurn: actions) }
     }
 
     private func perform(inTurn actions: [InputAction]) async throws {
@@ -901,7 +939,21 @@ extension VirtualMachineRunner: MachineControl {
     // As any caller's input, so that the pointer it moves is where a resize puts it back (ADR-0044); each turn takes
     // what came while it waited, which a drop can make seconds of: moves in a row as the last of them, and scrolls in a
     // row as one. A point the display left behind as it changed size is dropped.
+    // A paused guest takes none of it, and no error says so; a release still goes, so that nothing stays pressed once
+    // the guest runs again, a button's where the pointer was before the pause, so that a drag ends there (ADR-0046).
     private func windowInput(_ action: InputAction) {
+        var action = action
+        if pauseReason != nil {
+            switch action {
+            case .keyUp:
+                break
+            case .buttonUp(let button, let point):
+                let seen = windowInputs.last(where: { !$0.points.isEmpty })?.points.last ?? pointer
+                action = .buttonUp(button, at: seen ?? point)
+            default:
+                return
+            }
+        }
         switch (windowInputs.last, action) {
         case (.move?, .move):
             windowInputs[windowInputs.count - 1] = action
@@ -1006,6 +1058,7 @@ extension VirtualMachineRunner: MachineControl {
 
     public func resizeDisplay(_ requested: DisplaySpec) async throws -> DisplayResizeResult {
         guard let machine, await machine.isRunning else { throw ServiceError.workerNotReady(id) }
+        try refuseWhilePaused()
         guard let resizing else {
             guard assignment?.spec.display != nil else { throw ServiceError.displayUnavailable(id) }
             throw ServiceError.displayResizeUnavailable(
@@ -1045,7 +1098,10 @@ extension VirtualMachineRunner: MachineControl {
     }
 
     public func guest(_ request: GuestRequest) async throws -> GuestReply {
-        try await withGuestAgent(throughUpdates: true) { agent in
+        if !request.continuesAProcess {
+            try refuseWhilePaused()
+        }
+        return try await withGuestAgent(throughUpdates: true) { agent in
             switch request {
             case .run(let command):
                 return .commandResult(try await agent.run(command))

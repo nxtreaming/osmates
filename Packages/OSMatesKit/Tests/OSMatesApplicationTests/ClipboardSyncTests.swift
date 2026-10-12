@@ -342,6 +342,55 @@ final class Hook: Sendable {
         #expect(files.removed.filter { $0.hasPrefix(folder + "/") }.count == 2, "the copies are gone")
     }
 
+    // MARK: - Paused (ADR-0046)
+
+    static let fullVolume = "the volume holding /m/disk.img is full; the machine continues once there is room"
+
+    // Files the guest copied before the pause cross once the guest runs again, as the window was left meanwhile.
+    @Test func copiesFilesPendingBeforeAPauseOnceItEnds() async throws {
+        let sync = await makeSync()
+        await sync.windowBecameKey()
+        try await settle()
+        guest.copyInGuest(ClipboardContent(files: ["C:\\Users\\dat\\a.txt"]), fileBytes: 1)
+        try await settle()
+
+        await sync.observePause(Self.fullVolume)
+        await sync.windowResignedKey()
+        try await settle()
+        #expect(guest.commands.isEmpty && pasteboard.writes.isEmpty)
+        #expect(await sync.status.channel == .unavailable("the machine is paused: \(Self.fullVolume)"))
+
+        await sync.observePause(nil)
+        try await eventually { pasteboard.writes.count == 1 }
+        try await settle()
+        #expect(guest.commands.count == 1, "one copy")
+        #expect(await sync.status.channel == .ready(user: "dat"))
+    }
+
+    // A copy the guest's archive was making when the pause came lands once it is done.
+    @Test func letsACopyUnderWayGoOnThroughAPause() async throws {
+        let hook = Hook()
+        let guest = FakeGuestAgent { command in
+            hook.run()
+            return GuestCommandResult(exitCode: 0, standardOutput: Data("archive".utf8))
+        }
+        let sync = await makeSync(guest: guest)
+        await sync.windowBecameKey()
+        try await settle()
+        guest.copyInGuest(ClipboardContent(files: ["C:\\Users\\dat\\a.txt"]), fileBytes: 1)
+        try await settle()
+        hook.set {
+            Task { await sync.observePause(Self.fullVolume) }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+
+        await sync.windowResignedKey()
+
+        try await eventually { pasteboard.writes.count == 1 }
+        #expect(guest.commands.count == 1)
+        #expect(await sync.status.channel == .unavailable("the machine is paused: \(Self.fullVolume)"))
+    }
+
     // Files the guest copied while the window was key stay there once the sharing stops carrying to the Mac.
     @Test func forgetsPendingFilesWhenTheSharingChanges() async throws {
         let sync = await makeSync()

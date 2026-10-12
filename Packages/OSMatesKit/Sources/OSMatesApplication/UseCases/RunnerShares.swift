@@ -66,7 +66,7 @@ extension VirtualMachineRunner {
             throw ServiceError.guestFeatureUnavailable("only a Windows guest takes files dropped on its window")
         }
         guard !files.isEmpty else { throw ServiceError.invalidInput("Nothing was dropped.") }
-        return try await withInputTurn {
+        return try await withInputTurnWhileRunning {
             let shown = try await withRunningMachine { try await $0.displayState() }
             guard (0..<shown.width).contains(point.x), (0..<shown.height).contains(point.y) else {
                 throw ServiceError.invalidInput("\(point) is outside the display, \(shown.width) x \(shown.height).")
@@ -96,12 +96,15 @@ extension VirtualMachineRunner {
     // The files of the person's drag in the guest, which the agent ends at a pixel of the display's edge: those in a
     // share as the Mac's own files, the others to copy once the person drops them, within the clipboard's limits.
     // None when nothing drags files. It holds the machine's input turn while the agent lets the guest's button go.
+    // None while the machine is paused either, since its guest takes no input then (ADR-0046).
     public func dragOut(at point: DisplayPoint) async throws -> [DraggedFile] {
         guard let host = clipboardHost?.files, assignment?.spec.guestSystem == .windows else {
             throw ServiceError.guestFeatureUnavailable("only a Windows guest gives files dragged off its window")
         }
+        guard pauseReason == nil else { return [] }
         return try await withInputTurn {
-            try await withGuestAgent(waiting: timing.pasteWait) { agent in
+            guard pauseReason == nil else { return [] }
+            return try await withGuestAgent(waiting: timing.pasteWait) { agent in
                 let taken = try await agent.takeDraggedFiles(at: point)
                 guard !taken.isEmpty else { return [] }
                 let shares = await sharePaths(with: agent)
@@ -139,6 +142,7 @@ extension VirtualMachineRunner {
         guard let host = clipboardHost?.files, assignment?.spec.guestSystem == .windows else {
             throw ServiceError.guestFeatureUnavailable("only a Windows guest gives files dragged off its window")
         }
+        try refuseWhilePaused()
         let folder = URL(filePath: destination).deletingLastPathComponent()
             .appending(path: ".\(ClipboardFiles.folderName()).partial").path
         let system = assignment?.spec.guestSystem

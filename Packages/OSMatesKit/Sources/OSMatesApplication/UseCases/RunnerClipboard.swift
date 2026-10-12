@@ -26,10 +26,14 @@ extension VirtualMachineRunner {
     }
 
     // Inside the person's paste, which read the pasteboard. Like a paste of the host's tools (ADR-0035), it holds the
-    // input turn from its look at the guest's clipboard to the shortcut.
+    // input turn from its look at the guest's clipboard to the shortcut. A paused guest takes none, as it takes no
+    // input; the clipboard's status says why (ADR-0046).
     public func paste(_ pasted: PastedContent) async {
-        guard let sync = clipboardSync() else { return }
-        await withInputTurn { await sync.paste(pasted) }
+        guard pauseReason == nil, let sync = clipboardSync() else { return }
+        await withInputTurn {
+            guard pauseReason == nil else { return }
+            await sync.paste(pasted)
+        }
     }
 
     public func clipboardUpdates() async -> AsyncStream<ClipboardStatus> {

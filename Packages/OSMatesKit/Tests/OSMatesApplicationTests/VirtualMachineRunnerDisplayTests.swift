@@ -31,7 +31,8 @@ import Testing
     // A running machine whose agent answers, and the runner.
     func running(
         _ spec: VirtualMachineSpec = spec(), guestStep: Duration = .seconds(2),
-        heartbeat: Duration = .milliseconds(20), prepare: @escaping @Sendable (FakeGuestAgent) -> Void = { _ in }
+        shownWithin: Duration = .milliseconds(300), heartbeat: Duration = .milliseconds(20),
+        prepare: @escaping @Sendable (FakeGuestAgent) -> Void = { _ in }
     ) async throws -> (runner: VirtualMachineRunner, coordinator: FakeWorkerCoordinator, run: Task<Void, Never>) {
         let system = spec.guestSystem ?? .linux
         engine.prepareGuest = { guest in
@@ -45,7 +46,7 @@ import Testing
             timing: VirtualMachineRunner.Timing(
                 guestAgentWait: .seconds(5), heartbeatInterval: heartbeat, heartbeatTimeout: .milliseconds(200),
                 agentLostAfter: .seconds(10), unresponsiveAfter: .seconds(20), displayGuestStep: guestStep,
-                displayShownWithin: .milliseconds(300)),
+                displayShownWithin: shownWithin),
             guestAgents: .success(FakeGuestAgent.packages), log: { line in log.lines.withLock { $0.append(line) } })
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }
         try await eventually { coordinator.reportedStates == [.running] }
@@ -471,7 +472,12 @@ import Testing
 
         #expect(guest.displays == [DisplaySpec(width: 1920, height: 1200)])
         #expect(ContinuousClock.now - signedIn < .milliseconds(1500), "the session polls every 3 seconds")
-        let line = try #require(log.lines.withLock { $0 }.last { $0.contains("display/set in") })
+        // The change logs once the display shows the size, a moment after display/set.
+        let logged = { log.lines.withLock { $0 }.last { $0.contains("display/set in") } }
+        for _ in 0..<200 where logged() == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let line = try #require(logged())
         #expect(line.contains("3 tries (refused: \(FakeGuestAgent.secureDesktop))"))
         await stop(run)
     }
@@ -745,6 +751,161 @@ import Testing
         await #expect(throws: ServiceError.self) {
             try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000))
         }
+        await stop(run)
+    }
+
+    // MARK: - Paused for disk space (ADR-0046)
+
+    static let fullVolume = "the volume holding /win/disk.img is full; the machine continues once there is room"
+
+    func pause(_ coordinator: FakeWorkerCoordinator) async throws {
+        try machine.emit(.paused(Self.fullVolume))
+        try await eventually { coordinator.reportedStates.last == .paused }
+    }
+
+    // Neither the driver nor the agent of a held guest answers.
+    @Test func refusesAResizeWhilePaused() async throws {
+        let spec = Self.spec()
+        let (runner, coordinator, run) = try await running(spec)
+        try await settled(coordinator)
+        try await pause(coordinator)
+
+        await #expect(throws: ServiceError.machinePaused(spec.id, Self.fullVolume)) {
+            try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000))
+        }
+        #expect(try machine.resizes.isEmpty)
+        await stop(run)
+    }
+
+    // The window's last size waits for the guest, and no error shows.
+    @Test func asksForTheWindowsSizeOnceResumed() async throws {
+        let (_, coordinator, run) = try await running()
+        try await settled(coordinator)
+        let machine = try machine
+        try await pause(coordinator)
+
+        machine.emit(.displayRequested(width: 1680, height: 1050))
+        machine.emit(.displayRequested(width: 1600, height: 1000))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(machine.resizes.isEmpty)
+        machine.emit(.resumed)
+
+        try await eventually { machine.guest.displays.last == DisplaySpec(width: 1600, height: 1000) }
+        #expect(machine.resizes == [DisplaySpec(width: 1600, height: 1000)])
+        await stop(run)
+    }
+
+    // Whether a user is at the screen is asked once the guest runs again.
+    @Test func takesTheSizeShownDuringAPauseOnceResumed() async throws {
+        let (_, coordinator, run) = try await running()
+        try await settled(coordinator)
+        let machine = try machine
+        try await pause(coordinator)
+
+        machine.emit(.displayChanged(width: 1680, height: 1050))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!coordinator.events.contains(.displayChanged(width: 1680, height: 1050)))
+        machine.emit(.resumed)
+
+        try await eventually { coordinator.events.contains(.displayChanged(width: 1680, height: 1050)) }
+        await stop(run)
+    }
+
+    // A display/set the pause cut waits as for the agent, and runs again once the guest does.
+    @Test func setsTheDisplayAgainAfterAPauseCutItsGuestStep() async throws {
+        let (runner, coordinator, run) = try await running(guestStep: .milliseconds(300))
+        try await settled(coordinator)
+        let machine = try machine
+        machine.guest.displaySetHangs = true
+
+        let resize = Task { try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000)) }
+        try await eventually { machine.resizes.count == 1 }
+        try await pause(coordinator)
+        let result = try await resize.value
+
+        #expect(result.outcome == .pending(reason: .noAgent))
+        machine.guest.displaySetHangs = false
+        machine.emit(.resumed)
+        try await eventually { machine.guest.displays.last == DisplaySpec(width: 1600, height: 1000) }
+        await stop(run)
+    }
+
+    // The driver of a held guest reads nothing: the change waits for the guest, not for a driver's start.
+    @Test func waitsForTheGuestWhenAPauseCutsTheDeviceStep() async throws {
+        let (runner, coordinator, run) = try await running()
+        try await settled(coordinator)
+        let machine = try machine
+        machine.holdDisplayResizes()
+        let resize = Task { try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000)) }
+        try await eventually { machine.resizes.count == 1 }
+        machine.deviceResults = [.pending("no display driver read it within a second")]
+
+        try await pause(coordinator)
+        machine.releaseDisplayResizes()
+
+        #expect(try await resize.value.outcome == .pending(reason: .noAgent))
+        machine.emit(.resumed)
+        try await eventually { machine.guest.displays.last == DisplaySpec(width: 1600, height: 1000) }
+        #expect(machine.resizes.count == 2)
+        await stop(run)
+    }
+
+    // Windows set the mode, and the guest was held before the display showed it.
+    @Test func waitsForTheGuestWhenAPauseComesBeforeTheSizeShows() async throws {
+        let (runner, coordinator, run) = try await running(shownWithin: .seconds(2))
+        try await settled(coordinator)
+        let machine = try machine
+        machine.guest.displayKeepsItsSize = true
+        let asked = machine.guest.displays.count
+        let resize = Task { try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000)) }
+        try await eventually { machine.guest.displays.count == asked + 1 }
+
+        try await pause(coordinator)
+
+        #expect(try await resize.value.outcome == .pending(reason: .noAgent))
+        machine.guest.displayKeepsItsSize = false
+        machine.emit(.resumed)
+        try await eventually { try await runner.displayState().width == 1600 }
+        #expect(machine.guest.displays.count == asked + 2, "display/set runs again")
+        await stop(run)
+    }
+
+    // A change that waited behind another leaves the device alone until the guest runs.
+    @Test func leavesTheDeviceAloneForAChangeQueuedThroughAPause() async throws {
+        let (_, coordinator, run) = try await running()
+        try await settled(coordinator)
+        let machine = try machine
+        machine.holdDisplayResizes()
+        machine.emit(.displayRequested(width: 1600, height: 1000))
+        try await eventually { machine.resizes.count == 1 }
+        machine.emit(.displayRequested(width: 1280, height: 800))
+        try await Task.sleep(for: .milliseconds(50))
+
+        try await pause(coordinator)
+        machine.releaseDisplayResizes()
+        try await Task.sleep(for: .milliseconds(100))
+
+        #expect(machine.resizes == [DisplaySpec(width: 1600, height: 1000)])
+        machine.emit(.resumed)
+        try await eventually { machine.guest.displays.last == DisplaySpec(width: 1280, height: 800) }
+        #expect(machine.resizes.last == DisplaySpec(width: 1280, height: 800))
+        await stop(run)
+    }
+
+    // The display goes on before osmatesd hears that the machine runs, so a resize then is not told to wait.
+    @Test func resizesOnceResumedBeforeOsmatesdHears() async throws {
+        let (runner, coordinator, run) = try await running()
+        try await settled(coordinator)
+        let machine = try machine
+        try await pause(coordinator)
+        coordinator.holdsReports = true
+
+        machine.emit(.resumed)
+        try await eventually { coordinator.reportedStates.last == .running }
+        let result = try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000))
+
+        #expect(result.outcome == .shown)
+        coordinator.holdsReports = false
         await stop(run)
     }
 }

@@ -40,6 +40,10 @@ struct CreationDetailView: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("creation.progress")
                 }
+                if let reason = item.installationPause {
+                    Label(reason, systemImage: "pause.circle")
+                        .foregroundStyle(.secondary)
+                }
                 if case .interrupted(let interruption) = item.state {
                     Label(CreationText.interruption(interruption), systemImage: "exclamationmark.triangle")
                         .accessibilityIdentifier("creation.interruption")

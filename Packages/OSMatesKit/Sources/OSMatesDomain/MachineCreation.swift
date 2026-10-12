@@ -145,10 +145,13 @@ public enum CreationState: Codable, Hashable, Sendable {
 public struct CreationStatus: Codable, Hashable, Sendable, Identifiable {
     public var creation: MachineCreation
     public var state: CreationState
+    // Why the installing machine is paused, such as a full host volume, while it is; it goes on by itself (ADR-0046).
+    public var pauseReason: String?
 
-    public init(creation: MachineCreation, state: CreationState) {
+    public init(creation: MachineCreation, state: CreationState, pauseReason: String? = nil) {
         self.creation = creation
         self.state = state
+        self.pauseReason = pauseReason
     }
 
     public var id: VirtualMachineID { creation.id }
