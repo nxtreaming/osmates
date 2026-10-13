@@ -12,7 +12,7 @@ extension VirtualMachineRunnerTests {
     @Test(.timeLimit(.minutes(1))) func refusesThePersonsPasteWhilePaused() async throws {
         let (runner, machine, run, _) = try await clipboardMachine()
         try await eventually { await runner.clipboardStatus().channel == .ready(user: "dat") }
-        machine.emit(.paused(Self.fullVolume))
+        machine.emit(.paused(Self.noRoom))
         try await eventually { await runner.clipboardStatus().channel == Self.pausedChannel }
 
         await runner.paste(PastedContent(content: ClipboardContent(text: "a"), isConcealed: false, changeCount: 3))
@@ -34,7 +34,7 @@ extension VirtualMachineRunnerTests {
         await runner.windowBecameKey()
         try await eventually { machine.guest.clipboardWatches > 0 }
 
-        machine.emit(.paused(Self.fullVolume))
+        machine.emit(.paused(Self.noRoom))
         try await eventually { await runner.clipboardStatus().channel == Self.pausedChannel }
         let watches = machine.guest.clipboardWatches
         try await Task.sleep(for: .milliseconds(100))
@@ -55,7 +55,7 @@ extension VirtualMachineRunnerTests {
         guard case .process(let process) = try await runner.guest(.startProcess(GuestProcessRequest(["cat"]))) else {
             throw ServiceError.controlFailed("no process")
         }
-        machine.emit(.paused(Self.fullVolume))
+        machine.emit(.paused(Self.noRoom))
         try await eventually { coordinator.reportedStates.last == .paused }
         let paused = ServiceError.machinePaused(spec.id, Self.fullVolume)
 
@@ -79,7 +79,7 @@ extension VirtualMachineRunnerTests {
     // once it runs.
     @Test(.timeLimit(.minutes(1))) func appliesSettingChangesWhilePaused() async throws {
         let (runner, machine, run, coordinator) = try await shareMachine(shares: [Self.work])
-        machine.emit(.paused(Self.fullVolume))
+        machine.emit(.paused(Self.noRoom))
         try await eventually { coordinator.reportedStates.last == .paused }
 
         try await runner.apply(.share(Self.docs))
@@ -99,7 +99,7 @@ extension VirtualMachineRunnerTests {
         files[file: "/Users/dat/a.txt"] = Data("a".utf8)
         let (runner, machine, run, coordinator) = try await shareMachine(shares: [Self.work], files: files)
         try await eventually { await runner.agentStatus().guest != nil }
-        machine.emit(.paused(Self.fullVolume))
+        machine.emit(.paused(Self.noRoom))
         try await eventually { coordinator.reportedStates.last == .paused }
         let paused = ServiceError.machinePaused(spec.id, Self.fullVolume)
         let report = GuestDraggedFile(path: "C:\\report.pdf", isFolder: false, count: 1, bytes: 3)
@@ -136,7 +136,7 @@ extension VirtualMachineRunnerTests {
         }
         let input = Task { try await runner.perform([.paste("b")]) }
         try await Task.sleep(for: .milliseconds(100))
-        machine.emit(.paused(Self.fullVolume))
+        machine.emit(.paused(Self.noRoom))
         try await eventually { await runner.clipboardStatus().channel == Self.pausedChannel }
 
         release.finish()
@@ -162,7 +162,7 @@ extension VirtualMachineRunnerTests {
         let drop = Task { try await runner.drop(["/Users/dat/work/a.txt"], at: point) { _ in } }
         try await eventually { machine.guest.heldDrops == 1 }
 
-        machine.emit(.paused(Self.fullVolume))
+        machine.emit(.paused(Self.noRoom))
         try await eventually { coordinator.reportedStates.last == .paused }
         machine.emit(.resumed)
         try await eventually { coordinator.reportedStates.last == .running }
@@ -184,7 +184,7 @@ extension VirtualMachineRunnerTests {
         let point = DisplayPoint(x: 10, y: 10)
         machine.windowInput(.buttonDown(.left, at: point))
         try await eventually { machine.performed == [.buttonDown(.left, at: point)] }
-        machine.emit(.paused(Self.fullVolume))
+        machine.emit(.paused(Self.noRoom))
         try await eventually { coordinator.reportedStates.last == .paused }
 
         machine.windowInput(.move(to: DisplayPoint(x: 20, y: 20)))

@@ -9,6 +9,7 @@ public final class FakeEngine: VirtualMachineEngine {
 
     private let preparation = Mutex<@Sendable (FakeGuestAgent) -> Void>({ _ in })
     private let unopenable = Mutex<Set<URL>>([])
+    private let startsHeld = Mutex(false)
 
     public init() {}
 
@@ -16,6 +17,12 @@ public final class FakeEngine: VirtualMachineEngine {
     public var unopenableFolders: Set<URL> {
         get { unopenable.withLock { $0 } }
         set { unopenable.withLock { $0 = newValue } }
+    }
+
+    // New machines start and restore only once each is released with `releaseStart()`.
+    public var holdsStarts: Bool {
+        get { startsHeld.withLock { $0 } }
+        set { startsHeld.withLock { $0 = newValue } }
     }
 
     // Runs on each new machine's agent before the machine starts.
@@ -57,6 +64,9 @@ public final class FakeEngine: VirtualMachineEngine {
         }
         prepareGuest(machine.guest)
         machine.unopenableFolders = unopenableFolders
+        if holdsStarts {
+            machine.holdStart()
+        }
         return machine
     }
 }
@@ -89,6 +99,8 @@ public final class FakeMachine: RunningMachine {
         var heldResizes: [CheckedContinuation<Void, Never>] = []
         var holdsInput = false
         var heldInput: [CheckedContinuation<Void, Never>] = []
+        var holdsStart = false
+        var heldStart: CheckedContinuation<Void, Never>?
         var shareChanges: [[SharedFolder]] = []
         var protectedFolders: [URL] = []
         var unopenableFolders: Set<URL> = []
@@ -104,6 +116,7 @@ public final class FakeMachine: RunningMachine {
         self.sharedNetwork = sharedNetwork
         (events, continuation) = AsyncStream.makeStream(of: MachineEvent.self)
         (windowInputs, windowInputContinuation) = AsyncStream.makeStream(of: InputAction.self)
+        guest.whenPoweredOff = { [weak self] in self?.finish(with: .stopped) }
     }
 
     public var stopRequests: Int {
@@ -142,10 +155,12 @@ public final class FakeMachine: RunningMachine {
     }
 
     public func start() async throws {
+        await waitForStart()
         state.withLock { $0.running = true }
     }
 
     public func restore(from savedState: URL) async throws {
+        await waitForStart()
         state.withLock { state in
             state.running = true
             state.restoredFrom = savedState
@@ -154,6 +169,34 @@ public final class FakeMachine: RunningMachine {
 
     public var restoredFrom: URL? {
         state.withLock { $0.restoredFrom }
+    }
+
+    // Start and restore wait, as a restore from a saved state takes its time, until released.
+    public func holdStart() {
+        state.withLock { $0.holdsStart = true }
+    }
+
+    public func releaseStart() {
+        let held = state.withLock { state in
+            state.holdsStart = false
+            defer { state.heldStart = nil }
+            return state.heldStart
+        }
+        held?.resume()
+    }
+
+    private func waitForStart() async {
+        await withCheckedContinuation { continuation in
+            let holds = state.withLock { state in
+                if state.holdsStart {
+                    state.heldStart = continuation
+                }
+                return state.holdsStart
+            }
+            if !holds {
+                continuation.resume()
+            }
+        }
     }
 
     public var snapshots: [(directory: URL, includingMemory: Bool)] {

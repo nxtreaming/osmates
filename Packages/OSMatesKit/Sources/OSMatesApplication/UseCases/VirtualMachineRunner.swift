@@ -5,7 +5,8 @@ public actor VirtualMachineRunner {
     public struct Timing: Sendable {
         // How long a request waits for the agent of a guest that is still booting.
         public var guestAgentWait: Duration
-        // How often the guest monitor asks the agent what the screen shows, and how long it waits for an answer.
+        // How often the guest monitor asks the agent what the screen shows, and how long it waits for an answer; a
+        // shutdown waits as long for the agent's answer to power/off (ADR-0049).
         public var heartbeatInterval: Duration
         public var heartbeatTimeout: Duration
         // An agent silent this long is lost; a guest whose agent is lost and whose screen is still this long is
@@ -84,12 +85,18 @@ public actor VirtualMachineRunner {
     // Pauses that have ended. A clock set that an agent answers only after another pause leaves the clock behind.
     private var resumes = 0
     private var clockStep: Task<Void, Never>?
-    // Why the machine is paused, while it is; reported again to a restarted supervisor.
-    private(set) var pauseReason: String?
+    // What holds the guest while the machine is paused, as the engine names it.
+    private var pauseCause: String?
+    // The paused state's detail, also reported again to a restarted supervisor (ADR-0046).
+    var pauseReason: String? { pauseCause.map { "\($0); the machine continues once there is room" } }
     // The window's last request for a size, and the GPU's last size shown, while paused: both wait for the guest.
     private var heldWindowSize: (width: Int, height: Int)?
     private var heldShownSize: (width: Int, height: Int)?
-    private var isShuttingDown = false
+    // The worker's one shutdown, which later requests wait for (ADR-0049).
+    private var shutdown: Task<Void, Never>?
+    // Why a shutdown turned the machine off, which the run loop reports with the machine's stop.
+    private var forcedOff: String?
+    private var runEnded = false
     private var monitor: Task<Void, Never>?
     private(set) var assignment: MachineAssignment?
     // Reported again to a restarted supervisor on rejoin().
@@ -126,6 +133,7 @@ public actor VirtualMachineRunner {
     }
 
     public func run(_ assignment: MachineAssignment) async {
+        defer { runEnded = true }
         self.assignment = assignment
         await startClipboard(assignment.spec.clipboard ?? .off)
         if case .macOS(let boot) = assignment.spec.boot, boot.restoreImage != nil {
@@ -157,11 +165,13 @@ public actor VirtualMachineRunner {
                 try await machine.start()
             }
             await report(.running)
-            monitor = Task { await monitorGuest() }
+            if shutdown == nil {
+                monitor = Task { await monitorGuest() }
+            }
             for await event in machine.events {
                 switch event {
                 case .stopped:
-                    await report(.stopped)
+                    await report(.stopped, detail: forcedOff)
                 case .failed(let reason):
                     await report(.failed, detail: reason)
                 case .networkLost(let reason):
@@ -178,17 +188,17 @@ public actor VirtualMachineRunner {
                     } else {
                         await displayShows(width: width, height: height)
                     }
-                case .paused(let reason):
+                case .paused(let cause):
                     // The clipboard and the display hear of it before osmatesd, so that a request meanwhile finds
                     // them in step.
-                    pauseReason = reason
-                    await clipboard.sync?.observePause(reason)
+                    pauseCause = cause
+                    await clipboard.sync?.observePause(pauseReason)
                     await resizing?.guestPaused()
-                    if !isShuttingDown { await report(.paused, detail: reason) }
+                    await report(.paused, detail: pauseReason)
                 case .resumed:
-                    pauseReason = nil
+                    pauseCause = nil
                     await clipboard.sync?.observePause(nil)
-                    guard !isShuttingDown else { continue }
+                    guard shutdown == nil else { continue }
                     await resizing?.guestResumed()
                     resumes += 1
                     needsClock = true
@@ -220,7 +230,7 @@ public actor VirtualMachineRunner {
                     try await machine.reconnectNetwork(to: renewed.sharedNetwork)
                     await report(state, detail: "Joined a new shared network after osmatesd restarted.")
                 }
-                if let pauseReason, !isShuttingDown {
+                if let pauseReason {
                     await report(.paused, detail: pauseReason)
                 }
                 assignment = renewed
@@ -233,22 +243,120 @@ public actor VirtualMachineRunner {
         }
     }
 
+    // The worker exits once this returns, so it waits for the run loop to report the final state, up to 5 seconds
+    // after the machine was let go.
     public func shutDown(timeout: Duration = .seconds(30)) async {
-        guard let machine, await machine.isRunning else { return }
-        isShuttingDown = true
-        await report(.stopping)
-        // A paused guest cannot answer the power button, so it stops at once, as from a power cut.
-        if pauseReason == nil {
-            try? await machine.requestStop()
-            let deadline = ContinuousClock.now + timeout
-            while pauseReason == nil, await machine.isRunning, ContinuousClock.now < deadline {
+        if shutdown == nil {
+            shutdown = Task { await stopMachine(timeout: timeout) }
+        }
+        await shutdown?.value
+    }
+
+    // A machine that does not run yet, or not for a moment, as while it starts, restores or takes a snapshot, is
+    // asked once it runs. A paused guest answers neither the agent nor the power button, so it is turned off at once,
+    // also when the pause comes during the shutdown (ADR-0046, ADR-0049).
+    private func stopMachine(timeout: Duration) async {
+        guard let machine else { return }
+        monitor?.cancel()
+        let deadline = ContinuousClock.now + timeout
+        if pauseCause != nil {
+            await report(.stopping, detail: "Turning the paused machine off.")
+        }
+        var asked = false
+        while !hasLetGo, pauseCause == nil, ContinuousClock.now < deadline {
+            if !asked, await machine.isRunning {
+                asked = true
+                await askToShutDown(machine)
+            } else {
                 try? await Task.sleep(for: .milliseconds(100))
             }
         }
-        if await machine.isRunning {
+        if !hasLetGo {
+            let reason =
+                if let pauseCause {
+                    "The machine was paused, so it was turned off as by a power cut: \(pauseCause)."
+                } else if asked {
+                    "The guest did not shut down within \(Self.spoken(timeout)), so the machine was turned off as by "
+                        + "a power cut."
+                } else {
+                    "The machine was still starting, restoring or taking a snapshot after \(Self.spoken(timeout)), "
+                        + "so it was turned off as by a power cut."
+                }
+            forcedOff = reason
+            log(reason)
             try? await machine.stop()
         }
-        await report(.stopped)
+        let ended = ContinuousClock.now + .seconds(5)
+        while !runEnded, ContinuousClock.now < ended {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        if !hasLetGo {
+            await report(.stopped, detail: forcedOff)
+        }
+    }
+
+    // The run loop has reported the machine's final state, or is reporting it.
+    private var hasLetGo: Bool { runEnded || state.isFinal }
+
+    // The agent of the app's build first, and the power button when none is ready or it does not say yes in time.
+    // After its yes nothing more is sent, and a pause meanwhile ends the wait.
+    private func askToShutDown(_ machine: any RunningMachine) async {
+        var press = "Pressing the power button."
+        if let agent = readyAgent() {
+            await report(.stopping, detail: "Asking the guest agent to shut the guest down.")
+            switch await askToPowerOff(agent) {
+            case .accepted, .paused:
+                return
+            case .declined:
+                break
+            case .failed(let reason):
+                press =
+                    "Pressing the power button; the guest agent could not shut the guest down: "
+                    + GuestText.printable(reason)
+            }
+        }
+        await report(.stopping, detail: press)
+        try? await machine.requestStop()
+    }
+
+    private enum PowerOffAnswer: Sendable {
+        case accepted
+        // Agents for Linux and macOS leave the shutdown to the power button (-32007).
+        case declined
+        case failed(String)
+        case paused
+    }
+
+    private func askToPowerOff(_ agent: any GuestAgent) async -> PowerOffAnswer {
+        let timeout = timing.heartbeatTimeout
+        return await withTaskGroup(of: PowerOffAnswer.self) { group in
+            group.addTask {
+                do {
+                    try await Self.withTimeout(timeout) { try await agent.powerOff() }
+                    return .accepted
+                } catch ServiceError.guestFeatureUnavailable {
+                    return .declined
+                } catch ServiceError.guestRequestFailed(let reason), ServiceError.guestAgentUnavailable(let reason),
+                    ServiceError.guestAgentBusy(let reason)
+                {
+                    return .failed(reason)
+                } catch {
+                    return .failed(String(describing: error))
+                }
+            }
+            group.addTask {
+                await self.waitForPause()
+                return .paused
+            }
+            defer { group.cancelAll() }
+            return await group.next() ?? .paused
+        }
+    }
+
+    private func waitForPause() async {
+        while pauseCause == nil, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
     }
 
     private var reportedProgress = -1
@@ -278,6 +386,9 @@ public actor VirtualMachineRunner {
     }
 
     private func report(_ state: VirtualMachineState, detail: String? = nil) async {
+        // A lost network's, a rejoin's or a pause's report would show a machine that is stopping as running or paused
+        // again.
+        if !state.isFinal, self.state.isFinal || (shutdown != nil && state != .stopping) { return }
         self.state = state
         // The machine keeps running when the supervisor is unreachable; rejoin() reports the state later.
         try? await coordinator.report(state, detail: detail, for: id)
@@ -654,7 +765,7 @@ public actor VirtualMachineRunner {
         _ pair: UpdatePair, _ identity: GuestAgentIdentity, _ connection: (any GuestAgentUpdater)?,
         _ package: GuestAgentPackage, _ reason: String, isTheAgents: Bool
     ) async {
-        let reason = GuestAgentFailedUpdate.printable(reason)
+        let reason = GuestText.printable(reason)
         failedUpdates[pair] = FailedUpdate(reason: reason, isTheAgents: isTheAgents)
         await record(.agentUpdateFailed(reason: reason))
         setAgent(.refused(refusal(of: identity, updatingTo: package, connection: connection)))

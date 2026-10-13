@@ -135,6 +135,10 @@ public final class GuestAgentClient: GuestAgent {
         let _: Empty = try await channel.call("clock/set", params)
     }
 
+    public func powerOff() async throws {
+        let _: Empty = try await channel.call("power/off", Empty())
+    }
+
     public func info() async throws -> GuestInfo {
         let info: GuestInfo = try await channel.call("guest/info", Empty())
         if let root = info.sharesRoot, !SharePaths.isDriveRoot(root) {

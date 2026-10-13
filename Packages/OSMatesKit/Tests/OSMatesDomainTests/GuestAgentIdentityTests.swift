@@ -42,8 +42,8 @@ import Testing
             reason: "Access is denied.\r\n\u{1B}[31m" + String(repeating: "é", count: 600))
 
         #expect(failed.reason.hasPrefix("Access is denied.  [31m"))
-        #expect(failed.reason.utf8.count <= GuestAgentFailedUpdate.maximumReason)
-        #expect(failed.reason.utf8.count > GuestAgentFailedUpdate.maximumReason - 2)
+        #expect(failed.reason.utf8.count <= GuestText.maximumLength)
+        #expect(failed.reason.utf8.count > GuestText.maximumLength - 2)
         #expect(failed.reason.hasSuffix("é"))
     }
 
