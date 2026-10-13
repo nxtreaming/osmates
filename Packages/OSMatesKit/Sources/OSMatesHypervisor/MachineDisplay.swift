@@ -31,6 +31,9 @@ final class MachineDisplay: Sendable {
     let ramfb: Ramfb
     private let now: @Sendable () -> ContinuousClock.Instant
     private let state: Mutex<State>
+    // A frame the view has not drawn yet, which wakes it once (FX-07).
+    private let woken = Atomic(false)
+    private let wake = Mutex<(@Sendable () -> Void)?>(nil)
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
 
@@ -81,6 +84,21 @@ final class MachineDisplay: Sendable {
     var scale: Int {
         get { state.withLock { $0.scale } }
         set { state.withLock { $0.scale = newValue } }
+    }
+
+    // `handler` runs once per wake, on the GPU's thread, for each new frame or cursor move after the view took the last.
+    func onChange(_ handler: (@Sendable () -> Void)?) {
+        wake.withLock { $0 = handler }
+    }
+
+    func changed() {
+        guard !woken.exchange(true, ordering: .acquiringAndReleasing) else { return }
+        wake.withLock { $0 }?()
+    }
+
+    // Whether a frame came since the last call.
+    func takeWake() -> Bool {
+        woken.exchange(false, ordering: .acquiringAndReleasing)
     }
 
     // The GPU's driver set a scanout of this size or flushed to it. The size is shown once the guest drew on it, or at

@@ -1041,7 +1041,7 @@ extension VirtualMachineSupervisorTests {
         _ = try await resize(supervisor, to: 2560, 1600)
         #expect(
             try await supervisor.virtualMachines().first?.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
-        try await supervisor.record(.displayChanged(width: 2560, height: 1600), for: machine.id)
+        try await supervisor.record(.displayChanged(DisplaySpec(width: 2560, height: 1600, scale: 2)), for: machine.id)
 
         #expect(
             try await supervisor.virtualMachines().first?.display == DisplaySpec(width: 2560, height: 1600, scale: 2))
@@ -1090,12 +1090,12 @@ extension VirtualMachineSupervisorTests {
         let machine = try await windowsMachine(supervisor)
         try await run(machine, in: supervisor, worker: 11)
 
-        try await supervisor.record(.displayChanged(width: 2560, height: 1600), for: machine.id)
+        try await supervisor.record(.displayChanged(DisplaySpec(width: 2560, height: 1600, scale: 2)), for: machine.id)
 
         #expect(try await configuration(of: machine).display == DisplaySpec(width: 2560, height: 1600, scale: 2))
         #expect(try await supervisor.info(of: "win").status.display == DisplaySpec(width: 2560, height: 1600, scale: 2))
         let events = try await supervisor.events(after: nil, of: machine.id, waiting: .zero)
-        #expect(events.last?.kind == .displayChanged(width: 2560, height: 1600))
+        #expect(events.last?.kind == .displayChanged(DisplaySpec(width: 2560, height: 1600, scale: 2)))
     }
 
     @Test func ignoresGuestSizesBelowTheWindowsFloor() async throws {
@@ -1103,23 +1103,54 @@ extension VirtualMachineSupervisorTests {
         let machine = try await windowsMachine(supervisor)
         try await run(machine, in: supervisor, worker: 11)
 
-        try await supervisor.record(.displayChanged(width: 1920, height: 1200), for: machine.id)
+        try await supervisor.record(.displayChanged(DisplaySpec(width: 1920, height: 1200, scale: 2)), for: machine.id)
 
         #expect(try await configuration(of: machine).display == DisplaySpec(width: 2880, height: 1800, scale: 2))
     }
 
-    @Test func refusesResizeOfVirtualizationMachines() async throws {
+    // A Virtualization.framework display changes size like any other; its window owns its scale (ADR-0048).
+    @Test func resizesVirtualizationMachinesWithoutAScale() async throws {
         let supervisor = makeSupervisor()
         var request = MachineRequest(
             name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30)
         request.display = DisplaySpec(width: 1280, height: 800)
         _ = try await supervisor.createMachine(request)
 
-        await #expect(throws: ServiceError.self) { try await resize(supervisor, "dev", to: 1600, 1000) }
-        do {
-            _ = try await resize(supervisor, "dev", to: 1600, 1000)
-        } catch ServiceError.displayResizeUnavailable(let reason) {
-            #expect(reason.contains("UI-03"))
+        let stopped = try await resize(supervisor, "dev", to: 1600, 1000)
+
+        #expect(stopped.outcome == .pending(reason: .machineStopped))
+        #expect(try await supervisor.info(of: "dev").configuration?.display == DisplaySpec(width: 1600, height: 1000))
+    }
+
+    // The window made the Mac display for its screen; `vm resize` keeps that density.
+    @Test func resizesAMacDisplayAtItsDensity() async throws {
+        let supervisor = makeSupervisor()
+        let spec = VirtualMachineSpec(
+            name: "mac", cpuCount: 4, memorySize: 8 << 30,
+            boot: .macOS(MacOSBoot(hardwareModel: URL(filePath: "/m/hw"), auxiliaryStorage: URL(filePath: "/m/aux"))),
+            disks: [DiskSpec(image: URL(filePath: "/m/disk.img"))],
+            display: DisplaySpec(width: 2880, height: 1800, scale: 2, pixelsPerInch: 220), guestSystem: .macOS)
+        _ = try await supervisor.start(spec)
+        _ = try await supervisor.checkIn(spec.id, worker: 4242, control: control)
+        try await supervisor.report(.running, detail: nil, for: spec.id)
+
+        _ = try await resize(supervisor, "mac", to: 2560, 1600)
+
+        #expect(control.displayResizes == [DisplaySpec(width: 2560, height: 1600, scale: 2, pixelsPerInch: 220)])
+    }
+
+    @Test func refusesAScaleForAVirtualizationMachine() async throws {
+        let supervisor = makeSupervisor()
+        var request = MachineRequest(
+            name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30)
+        request.display = DisplaySpec(width: 1280, height: 800)
+        _ = try await supervisor.createMachine(request)
+
+        await #expect(
+            throws: ServiceError.invalidInput(
+                "dev runs on Virtualization.framework, whose window sets its scale; resize it without a scale.")
+        ) {
+            try await resize(supervisor, "dev", to: 1600, 1000, scale: 2)
         }
     }
 
@@ -1179,6 +1210,8 @@ extension VirtualMachineSupervisorTests {
         let paused = ServiceError.machinePaused(machine.id, Self.fullVolume)
 
         await #expect(throws: paused) { try await supervisor.guest(.run(GuestCommand(["true"])), in: machine.id) }
+        // The worker refuses a snapshot while its host holds the guest.
+        control.snapshotRefusal = paused
         await #expect(throws: paused) {
             try await supervisor.createSnapshot(of: "dev", named: nil, includingMemory: false)
         }
@@ -1187,6 +1220,62 @@ extension VirtualMachineSupervisorTests {
         #expect(try await supervisor.snapshots(of: "dev").isEmpty)
         #expect(await store.clones.isEmpty)
         #expect(paused.description.contains(Self.fullVolume))
+    }
+
+    // MARK: - The person's pause (ADR-0048)
+
+    @Test func forwardsPauseAndResume() async throws {
+        let supervisor = makeSupervisor()
+        let spec = try await runningMachine(supervisor)
+
+        try await supervisor.pause(spec.id)
+        try await supervisor.report(.paused, detail: PauseReason.person.description, for: spec.id)
+        try await supervisor.resume(spec.id)
+
+        #expect(control.pauseCalls == ["pause", "resume"])
+    }
+
+    @Test func refusesPauseOfAMachineThatIsNotRunning() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await libraryMachine(supervisor)
+
+        await #expect(throws: ServiceError.unknownMachine(machine.id)) { try await supervisor.pause(machine.id) }
+        #expect(control.pauseCalls.isEmpty)
+    }
+
+    @Test func refusesResumeOfARunningMachine() async throws {
+        let supervisor = makeSupervisor()
+        let spec = try await runningMachine(supervisor)
+
+        await #expect(throws: ServiceError.notPaused(spec.id)) { try await supervisor.resume(spec.id) }
+        #expect(control.pauseCalls.isEmpty)
+    }
+
+    // The worker knows the reason, and refuses to lift the host's hold.
+    @Test func forwardsResumeOfAPausedMachine() async throws {
+        let supervisor = makeSupervisor()
+        let spec = try await runningMachine(supervisor)
+        try await supervisor.report(.paused, detail: Self.fullVolume, for: spec.id)
+        control.pauseRefusal = ServiceError.notPausedByPerson(spec.id, Self.fullVolume)
+
+        await #expect(throws: ServiceError.notPausedByPerson(spec.id, Self.fullVolume)) {
+            try await supervisor.resume(spec.id)
+        }
+        #expect(control.pauseCalls == ["resume"])
+    }
+
+    // A guest the person paused cannot write what it holds; the worker says the snapshot is crash-consistent.
+    @Test func snapshotsAMachineThePersonPaused() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await libraryMachine(supervisor)
+        try await run(machine, in: supervisor)
+        try await supervisor.report(.paused, detail: PauseReason.person.description, for: machine.id)
+
+        let snapshot = try await supervisor.createSnapshot(of: "dev", named: "paused", includingMemory: false)
+
+        #expect(control.snapshots.count == 1)
+        #expect(try await supervisor.snapshots(of: "dev").map(\.name) == ["paused"])
+        #expect(snapshot.name == "paused")
     }
 
     // Its output and its end come once the machine continues.

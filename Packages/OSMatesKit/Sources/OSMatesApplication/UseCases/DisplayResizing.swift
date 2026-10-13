@@ -4,7 +4,9 @@ import OSMatesDomain
 // Changes a running machine's display one change at a time (ADR-0044). The display device announces the size and
 // waits for the guest's driver to read it, the guest agent has Windows show it at the machine's scale, and then the
 // display shows it. A request replaces one that waits, and one for what the machine already shows does nothing. What
-// the driver or Windows cannot take yet waits: for the driver's next start, for the agent, or for a user's desktop.
+// the driver or Windows cannot take yet waits: for the driver's next start, for the agent, or for a user's desktop. A
+// Virtualization.framework display has no driver to wait for and no agent step: what it shows within the time is the
+// outcome (ADR-0048).
 actor DisplayResizing {
     struct Timing: Sendable {
         // How long Windows gets to set the mode and scale, and the display to show it after.
@@ -60,7 +62,12 @@ actor DisplayResizing {
     private var devicePending: String?
     private var guestWaits: DisplayResizePending?
     private var lastSignIn: ContinuousClock.Instant?
-    private var queued: (work: Work, waiters: [CheckedContinuation<DisplayResizeResult, Never>])?
+    private enum Outcome {
+        case done(DisplayResizeResult)
+        case replaced(by: DisplaySpec)
+    }
+
+    private var queued: (work: Work, waiters: [CheckedContinuation<Outcome, Never>])?
     private var isWorking = false
     // While the machine holds its guest neither its driver nor its agent answers, so a change waits as for the agent
     // and goes on once the guest runs (ADR-0046). `pauses` tells a step the pause cut from one that failed.
@@ -91,21 +98,38 @@ actor DisplayResizing {
     // A caller's request, of the display rule.
     func resize(to display: DisplaySpec) async -> DisplayResizeResult {
         if let result = await unchanged(display) { return result }
-        return await withCheckedContinuation { enqueue(.change(display), waiter: $0) }
+        switch await withCheckedContinuation({ enqueue(.change(display), waiter: $0) }) {
+        case .done(let result):
+            return result
+        case .replaced(let later):
+            return DisplayResizeResult(
+                display: display,
+                outcome: .failed(reason: "A later request for \(later.width) x \(later.height) replaced it."),
+                guest: guestDisplay)
+        }
     }
 
-    // The window's request, at the machine's scale; nobody waits for it.
-    func windowAsks(width: Int, height: Int) async {
-        let display = DisplaySpec.fitted(
-            width: width, height: height, scale: target.scale, engine: engine, system: system)
-        guard await unchanged(display) == nil else { return }
-        enqueue(.change(display), waiter: nil)
+    // The window's request, brought inside the rule at its scale: nil when nothing changes or a later request replaced
+    // it. A Mac display's request has no density, which the window's screen gives it (ADR-0048).
+    func windowAsks(_ request: DisplaySpec) async -> DisplayResizeResult? {
+        var display = DisplaySpec.fitted(
+            width: request.width, height: request.height, scale: request.scale, engine: engine, system: system)
+        display.pixelsPerInch = request.pixelsPerInch
+        if display.sameSize(as: target), await unchanged(target) != nil { return nil }
+        guard case .done(let result) = await withCheckedContinuation({ enqueue(.change(display), waiter: $0) }) else {
+            return nil
+        }
+        return result
     }
 
     // Whether a size of the rule that the display shows is the machine's: Windows owns the size it shows, the host its
-    // scale. While a change works or waits, a size Windows shows on its own, as when a session starts, is not chosen.
+    // scale. While a change works or waits, a size Windows shows on its own, as when a session starts, is not chosen. A
+    // Mac display's density is the one it shows.
     func guestShows(_ display: DisplaySpec) -> Bool {
-        guard display != target else { return true }
+        if display.sameSize(as: target) {
+            target.pixelsPerInch = display.pixelsPerInch ?? target.pixelsPerInch
+            return true
+        }
         guard !isWorking, queued == nil, guestWaits == nil, devicePending == nil else { return false }
         log("The guest chose a display of \(display.width) x \(display.height).")
         target = display
@@ -150,16 +174,13 @@ actor DisplayResizing {
         return DisplayResizeResult(display: display, outcome: .shown, guest: guestDisplay)
     }
 
-    private func enqueue(_ work: Work, waiter: CheckedContinuation<DisplayResizeResult, Never>?) {
+    private func enqueue(_ work: Work, waiter: CheckedContinuation<Outcome, Never>?) {
         var waiters = waiter.map { [$0] } ?? []
         if let queued {
             switch (queued.work, work) {
-            case (.change(let earlier), .change(let later)):
-                let replaced = DisplayResizeResult(
-                    display: earlier,
-                    outcome: .failed(reason: "A later request for \(later.width) x \(later.height) replaced it."))
+            case (.change, .change(let later)):
                 for waiter in queued.waiters {
-                    waiter.resume(returning: replaced)
+                    waiter.resume(returning: .replaced(by: later))
                 }
             case (.change, .guestStep):
                 // The change that waits takes the guest step too.
@@ -184,7 +205,7 @@ actor DisplayResizing {
                 }
             lastOutcome = result.outcome
             for waiter in next.waiters {
-                waiter.resume(returning: result)
+                waiter.resume(returning: .done(result))
             }
         }
         isWorking = false
@@ -315,7 +336,12 @@ actor DisplayResizing {
         }
     }
 
+    // Only Windows has display/set; Linux and macOS choose their modes from the display's.
     private func setDisplay(_ display: DisplaySpec) async -> GuestStep {
+        guard system == .windows else {
+            guestWaits = nil
+            return .notNeeded
+        }
         guard !isPaused, let agent = await agent() else {
             guestWaits = .noAgent
             return .waits(.noAgent)

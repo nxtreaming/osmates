@@ -99,7 +99,7 @@ extension VirtualMachineRunnerTests {
 
     @Test func appliesSettingChangesLive() async throws {
         let pasteboard = FakeHostPasteboard()
-        let (runner, machine, run, coordinator) = try await clipboardMachine(sharing: .off, pasteboard: pasteboard)
+        let (runner, machine, run, _) = try await clipboardMachine(sharing: .off, pasteboard: pasteboard)
         #expect(await runner.clipboardStatus() == ClipboardStatus(sharing: .off, channel: .off))
 
         try await runner.apply(.clipboard(.toMac))
@@ -109,8 +109,6 @@ extension VirtualMachineRunnerTests {
 
         try await eventually { pasteboard.writes.count == 1 }
         #expect(await runner.clipboardStatus().sharing == .toMac)
-        try await runner.requestClipboardSharing(.both)
-        #expect(coordinator.requestedChanges == [.clipboard(.both)])
         machine.finish(with: .stopped)
         await run.value
     }

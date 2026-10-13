@@ -182,7 +182,14 @@ public final class FakeMachineControl: MachineControl {
         state.withLock { $0.snapshots }
     }
 
+    // What the worker answers the next snapshot with, as for a machine its host holds (ADR-0046).
+    public var snapshotRefusal: ServiceError? {
+        get { pauses.withLock { $0.snapshotRefusal } }
+        set { pauses.withLock { $0.snapshotRefusal = newValue } }
+    }
+
     public func snapshot(into directory: URL, includingMemory: Bool) async throws -> Bool {
+        if let refusal = pauses.withLock({ $0.snapshotRefusal }) { throw refusal }
         state.withLock { $0.snapshots.append(directory) }
         guard !includingMemory else { return true }
         return (try? await guest.flushDisks()) != nil
@@ -322,5 +329,37 @@ public final class FakeMachineControl: MachineControl {
     // The shares the changes applied so far leave the machine.
     public func shares() async throws -> [ShareStatus] {
         appliedChanges.reduce([SharedFolder]()) { $1.applied(to: $0) }.map { ShareStatus(share: $0) }
+    }
+
+    private let pauses = Mutex<(calls: [String], refusal: ServiceError?, snapshotRefusal: ServiceError?)>(
+        ([], nil, nil))
+
+    // "pause" and "resume", in the order the worker was asked.
+    public var pauseCalls: [String] {
+        pauses.withLock { $0.calls }
+    }
+
+    // What the worker answers the next pause or resume with, as a resume of the host's hold.
+    public var pauseRefusal: ServiceError? {
+        get { pauses.withLock { $0.refusal } }
+        set { pauses.withLock { $0.refusal = newValue } }
+    }
+
+    public func pause() async throws {
+        try recordPause("pause")
+    }
+
+    public func resume() async throws {
+        try recordPause("resume")
+    }
+
+    private func recordPause(_ call: String) throws {
+        try pauses.withLock { pauses in
+            pauses.calls.append(call)
+            if let refusal = pauses.refusal {
+                pauses.refusal = nil
+                throw refusal
+            }
+        }
     }
 }

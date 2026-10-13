@@ -5,9 +5,8 @@ import OSMatesDomain
 
 // `VirtualMachineEngine` on Hypervisor.framework, for machines that boot UEFI firmware (ADR-0018).
 public struct HypervisorEngine: VirtualMachineEngine {
-    // Shows a machine's display in a window, which belongs to the app; the window opens as the sizing says and has no
-    // fixed aspect ratio, as the view sizes it (ADR-0044).
-    public typealias DisplayPresenter = @MainActor (NSView, VirtualMachineSpec, DisplayWindowSizing) -> Void
+    // Shows a machine's display in a window, which belongs to the app and sizes the display (ADR-0044, ADR-0048).
+    public typealias DisplayPresenter = @MainActor (NSView, VirtualMachineSpec) -> Void
     // Files the person dropped on a Windows machine's display, at a pixel of it (ADR-0043).
     public typealias DropHandler = @MainActor ([URL], DisplayPoint) -> Void
 
@@ -123,18 +122,14 @@ public struct HypervisorEngine: VirtualMachineEngine {
         let machine = try HypervisorMachine(
             spec: spec, boot: boot, network: network, fileServer: makeFileServer(),
             connectGuestAgent: connectGuestAgent)
-        if let display = machine.display, let size = spec.display {
-            let sizing = DisplayWindowSizing(display: size, system: spec.guestSystem)
+        if let display = machine.display, spec.display != nil {
             let isWindows = spec.guestSystem == .windows
             let (dropFiles, dragOut) = (isWindows ? dropFiles : nil, isWindows ? dragOut : nil)
             await MainActor.run {
                 let view = FramebufferView(
-                    display: display, sizing: sizing, input: { [weak machine] in machine?.windowInput($0) },
-                    dropFiles: dropFiles, dragOut: dragOut
-                ) { [weak machine] width, height in
-                    machine?.windowAsks(width: width, height: height)
-                }
-                presentDisplay(view, spec, sizing)
+                    display: display, input: { [weak machine] in machine?.windowInput($0) }, dropFiles: dropFiles,
+                    dragOut: dragOut)
+                presentDisplay(view, spec)
             }
         }
         return machine

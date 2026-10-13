@@ -19,8 +19,9 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         case unlocked
         case dialogShown(GuestDialog)
         case dialogClosed(GuestDialog)
-        // The engine's GPU shows a size of the machine's display rule, which the guest or a request chose (ADR-0044).
-        case displayChanged(width: Int, height: Int)
+        // The display shows a size of the machine's display rule, which the guest or a request chose (ADR-0044), at the
+        // scale and, for a Mac display, the density it was asked for (ADR-0048).
+        case displayChanged(DisplaySpec)
         // The worker could not open a share's folder, and the guest does not see the share (ADR-0043).
         case shareUnavailable(name: String, reason: String)
         // A machine joined the library, made or cloned; or left it (ADR-0047).
@@ -63,7 +64,9 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible {
         case .unlocked: "the screen is unlocked"
         case .dialogShown(let dialog): "a system prompt shows: \(dialog.rawValue)"
         case .dialogClosed(let dialog): "the system prompt closed: \(dialog.rawValue)"
-        case .displayChanged(let width, let height): "the display shows \(width) x \(height)"
+        case .displayChanged(let display):
+            "the display shows \(display.width) x \(display.height)"
+                + (display.scale == 1 ? "" : " at scale \(display.scale)")
         case .shareUnavailable(let name, let reason): "the guest does not see share \(name): \(reason)"
         case .created: "created"
         case .deleted: "deleted"

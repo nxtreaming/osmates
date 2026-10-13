@@ -36,16 +36,6 @@ extension VirtualMachineRunner {
         }
     }
 
-    public func clipboardUpdates() async -> AsyncStream<ClipboardStatus> {
-        guard let sync = clipboardSync() else { return AsyncStream { $0.finish() } }
-        return await sync.updates()
-    }
-
-    // A choice in the machine's window, which osmatesd applies and records as any other change.
-    public func requestClipboardSharing(_ sharing: ClipboardSharing) async throws {
-        try await coordinator.requestChange(.clipboard(sharing), for: id)
-    }
-
     func clipboardSync() -> ClipboardSync? {
         if let sync = clipboard.sync { return sync }
         guard let clipboardHost else { return nil }
@@ -58,6 +48,7 @@ extension VirtualMachineRunner {
             pressPaste: { [weak self] in try await self?.pressPasteShortcut() },
             shares: { [weak self] agent in await self?.sharePaths(with: agent) })
         clipboard.sync = sync
+        follow(sync)
         return sync
     }
 

@@ -49,6 +49,7 @@ final class VirtioGPU: VirtioPCIFunction, @unchecked Sendable {
     private var change: Change?
     private var changes = 0
     private let presented: @Sendable (_ width: Int, _ height: Int, _ isDrawn: Bool) -> Void
+    private let changed: @Sendable () -> Void
     private let work = DispatchQueue(label: "com.osmates.hypervisor.virtio-gpu")
     private let isScheduled = Mutex(false)
     private var resources: [UInt32: Resource] = [:]
@@ -57,7 +58,9 @@ final class VirtioGPU: VirtioPCIFunction, @unchecked Sendable {
     private var scanoutDrawn = false
     private var cursor: Cursor?
     // Counts the flushes, so that a view knows when there is something new to show.
-    private(set) var frames = 0
+    private(set) var frames = 0 {
+        didSet { changed() }
+    }
 
     private struct Resource {
         var format: UInt32
@@ -154,14 +157,16 @@ final class VirtioGPU: VirtioPCIFunction, @unchecked Sendable {
 
     // `width` and `height` are the scanout's preferred size, which the guest learns from GET_DISPLAY_INFO and the
     // EDID. `presented` gets the scanout's size, and whether the guest drew on it, when the driver sets it up or
-    // flushes to it, with `deviceLock` held.
+    // flushes to it, and `changed` each new frame, the cursor's too, both with `deviceLock` held.
     init(
         memory: GuestMemory, width: Int, height: Int,
         presented: @escaping @Sendable (_ width: Int, _ height: Int, _ isDrawn: Bool) -> Void = { _, _, _ in },
+        changed: @escaping @Sendable () -> Void = {},
         interruptLine: @escaping @Sendable (Bool) -> Void, sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void
     ) {
         preferred = (width, height)
         self.presented = presented
+        self.changed = changed
         super.init(
             memory: memory, deviceType: 16, classCode: 0x03_8000, features: Self.edidFeature, queueSizes: [256, 256],
             barSize: Self.barSize, interruptLine: interruptLine, sendMessage: sendMessage)

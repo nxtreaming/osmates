@@ -1,0 +1,172 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import Observation
+
+// The runner serves what the worker does itself; osmatesd, on the worker's own connection, what it owns (ADR-0048).
+@MainActor
+@Observable
+public final class MachineWindowModel {
+    public struct Timing: Sendable {
+        // How long one request for the machine's events waits, and how long a start waits for the new worker.
+        public var eventWait: Duration
+        public var startWait: Duration
+
+        public init(eventWait: Duration = .seconds(30), startWait: Duration = .seconds(120)) {
+            self.eventWait = eventWait
+            self.startWait = startWait
+        }
+    }
+
+    public private(set) var report: MachineReport
+    public private(set) var traits: MachineTraits
+    // A Start from this window that waits for the machine to run in a new worker.
+    public private(set) var isStarting = false
+
+    public let spec: VirtualMachineSpec
+    private let runner: VirtualMachineRunner
+    private let service: any VirtualMachineService
+    private let worker: Int32
+    private let timing: Timing
+
+    public init(
+        spec: VirtualMachineSpec, runner: VirtualMachineRunner, service: any VirtualMachineService, worker: Int32,
+        timing: Timing = Timing()
+    ) {
+        self.spec = spec
+        self.runner = runner
+        self.service = service
+        self.worker = worker
+        self.timing = timing
+        report = MachineReport(state: .starting, display: spec.display)
+        traits = MachineTraits(engine: spec.boot.engine, system: spec.guestSystem)
+    }
+
+    public var commands: MachineCommands {
+        MachineCommands(report, traits: traits)
+    }
+
+    // Returns once the machine has stopped and its last report is in.
+    public func follow() async {
+        for await report in await runner.reports() {
+            self.report = report
+        }
+    }
+
+    // Whether the machine is the library's, and a throwaway clone, from osmatesd until it has said once.
+    @discardableResult
+    public func learnTraits() async throws -> MachineTraits.Origin {
+        if let origin = traits.origin { return origin }
+        let info = try await service.info(of: spec.id.description)
+        let origin = info.configuration.map { MachineTraits.Origin.library(isEphemeral: $0.isEphemeral) } ?? .specFile
+        traits.origin = origin
+        return origin
+    }
+
+    public func pause() async throws {
+        try await runner.pause()
+    }
+
+    // A size the window asks for: nil when nothing changes or a later request replaced it.
+    public func windowAsks(for display: DisplaySpec) async -> DisplayResizeResult? {
+        await runner.windowAsksForDisplay(display)
+    }
+
+    // The clipboard carries the guest's changes to the Mac while the window is key (ADR-0045).
+    public func windowBecameKey() async {
+        await runner.windowBecameKey()
+    }
+
+    public func windowResignedKey() async {
+        await runner.windowResignedKey()
+    }
+
+    // Inside the person's Edit > Paste, which read the Mac's pasteboard.
+    public func paste(_ content: PastedContent) async {
+        await runner.paste(content)
+    }
+
+    // Once the window shows none of the stopped machine's views.
+    public func releaseMachine() async {
+        await runner.releaseMachine()
+    }
+
+    public func resume() async throws {
+        try await runner.resume()
+    }
+
+    public func shutDown() async throws {
+        try await runner.requestShutDown()
+    }
+
+    public func forceStop() async {
+        await runner.forceStop()
+    }
+
+    public func send(_ keys: SendKeys) async throws {
+        try await runner.perform([.press(keys.keystroke)])
+    }
+
+    // osmatesd checks the change, the worker applies it, then osmatesd records it, as for `osmates vm set` (ADR-0045).
+    public func setClipboard(_ sharing: ClipboardSharing) async throws {
+        _ = try await service.change(.clipboard(sharing), of: spec.id.description)
+    }
+
+    // Without a memory, a snapshot of a machine the person paused is crash-consistent.
+    public func takeSnapshot(named name: String?, includingMemory: Bool) async throws -> SnapshotRecord {
+        try await service.createSnapshot(of: spec.id.description, named: name, includingMemory: includingMemory)
+    }
+
+    public var isPausedByPerson: Bool {
+        report.state == .paused && report.pauseReason == .person
+    }
+
+    // Starts the stopped machine in a new worker and returns that worker once the machine runs in it.
+    public func start() async throws -> Int32 {
+        isStarting = true
+        defer { isStarting = false }
+        let since = try await latestEvent()
+        switch try await learnTraits() {
+        case .library(isEphemeral: false):
+            _ = try await service.startMachine(named: spec.id.description)
+        case .library(isEphemeral: true):
+            throw ServiceError.noSuchMachine(spec.name)
+        case .specFile:
+            var spec = spec
+            spec.savedState = nil
+            _ = try await service.start(spec)
+        }
+        return try await runsElsewhere(after: since, within: timing.startWait)
+    }
+
+    // Returns the worker that runs the machine once one other than this worker does, as after a start from the CLI.
+    public func runsElsewhere() async throws -> Int32 {
+        try await runsElsewhere(after: try await latestEvent(), within: nil)
+    }
+
+    private func latestEvent() async throws -> UInt64? {
+        try await service.events(after: nil, of: spec.id, waiting: .zero).last?.sequence
+    }
+
+    private func runsElsewhere(after sequence: UInt64?, within limit: Duration?) async throws -> Int32 {
+        let deadline = limit.map { ContinuousClock.now + $0 }
+        var sequence = sequence
+        while true {
+            let status = try await service.virtualMachines().first { $0.id == spec.id }
+            if let status, let pid = status.workerProcessIdentifier, pid != worker {
+                switch status.state {
+                case .running, .paused: return pid
+                case .failed: throw ServiceError.launchFailed(status.detail ?? "The machine failed to start.")
+                case .starting, .stopping, .stopped: break
+                }
+            }
+            if let deadline, ContinuousClock.now >= deadline {
+                throw ServiceError.launchFailed("The machine did not start within \(limit ?? .zero).")
+            }
+            let wait = deadline.map { min(timing.eventWait, max(.zero, $0 - .now)) } ?? timing.eventWait
+            let events = try await service.events(after: sequence, of: spec.id, waiting: wait)
+            sequence = events.last?.sequence ?? sequence
+            try Task.checkCancellation()
+        }
+    }
+}

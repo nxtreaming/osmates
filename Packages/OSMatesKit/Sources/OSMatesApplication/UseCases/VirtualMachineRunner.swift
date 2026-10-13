@@ -21,13 +21,15 @@ public actor VirtualMachineRunner {
         // How long Windows gets to set a display's mode and scale, and the display to show the size then (ADR-0044).
         public var displayGuestStep: Duration
         public var displayShownWithin: Duration
+        // How long the window says the guest was asked to shut down, which it may decline (ADR-0048).
+        public var shutDownRequestShown: Duration
 
         public init(
             guestAgentWait: Duration = .seconds(60), heartbeatInterval: Duration = .seconds(2),
             heartbeatTimeout: Duration = .seconds(5), agentLostAfter: Duration = .seconds(10),
             unresponsiveAfter: Duration = .seconds(30), agentUpdateWait: Duration = .seconds(180),
             pasteWait: Duration = .seconds(10), displayGuestStep: Duration = .seconds(10),
-            displayShownWithin: Duration = .seconds(5)
+            displayShownWithin: Duration = .seconds(5), shutDownRequestShown: Duration = .seconds(120)
         ) {
             self.guestAgentWait = guestAgentWait
             self.heartbeatInterval = heartbeatInterval
@@ -38,6 +40,7 @@ public actor VirtualMachineRunner {
             self.pasteWait = pasteWait
             self.displayGuestStep = displayGuestStep
             self.displayShownWithin = displayShownWithin
+            self.shutDownRequestShown = shutDownRequestShown
         }
     }
 
@@ -68,10 +71,14 @@ public actor VirtualMachineRunner {
     private var isSendingWindowInput = false
     private var isApplyingChange = false
     private var changeWaiters: [CheckedContinuation<Void, Never>] = []
+    private var isChangingLifecycle = false
+    private var lifecycleWaiters: [CheckedContinuation<Void, Never>] = []
+    // A person's pause past its checks, which a shutdown waits for and lifts.
+    private var isPausing = false
     private(set) var machine: (any RunningMachine)?
     private var resizing: DisplayResizing?
-    // The size the machine last took as shown, from the display it starts with.
-    private var shownSize: (width: Int, height: Int)?
+    // The display the machine last took as shown, from the one it starts with.
+    private var recordedDisplay: DisplaySpec?
     private var agent = AgentState.unavailable(problem: nil)
     private var connectStep: Task<Void, Never>?
     private var finishedConnectSteps = 0
@@ -85,18 +92,23 @@ public actor VirtualMachineRunner {
     // Pauses that have ended. A clock set that an agent answers only after another pause leaves the clock behind.
     private var resumes = 0
     private var clockStep: Task<Void, Never>?
-    // What holds the guest while the machine is paused, as the engine names it.
-    private var pauseCause: String?
-    // The paused state's detail, also reported again to a restarted supervisor (ADR-0046).
-    var pauseReason: String? { pauseCause.map { "\($0); the machine continues once there is room" } }
-    // The window's last request for a size, and the GPU's last size shown, while paused: both wait for the guest.
-    private var heldWindowSize: (width: Int, height: Int)?
-    private var heldShownSize: (width: Int, height: Int)?
+    // Why the machine is paused, while it is; reported again to a restarted supervisor.
+    private(set) var pauseReason: PauseReason?
+    // The window's last request for a display, and the last display shown, while paused: both wait for the guest.
+    private var heldWindowRequest: DisplaySpec?
+    private var heldShownDisplay: DisplaySpec?
     // The worker's one shutdown, which later requests wait for (ADR-0049).
     private var shutdown: Task<Void, Never>?
+    // The window's Force Stop, which turns the machine off at once, also during a shutdown (ADR-0048).
+    private var isForcingStop = false
     // Why a shutdown turned the machine off, which the run loop reports with the machine's stop.
     private var forcedOff: String?
     private var runEnded = false
+    // A shut down the window asked the guest for, which ends the notice when the time is up (ADR-0048).
+    private var shutDownRequest: Task<Void, Never>?
+    private var reportListeners: [UUID: AsyncStream<MachineReport>.Continuation] = [:]
+    private var currentReport = MachineReport(state: .starting)
+    private var clipboardReports: Task<Void, Never>?
     private var monitor: Task<Void, Never>?
     private(set) var assignment: MachineAssignment?
     // Reported again to a restarted supervisor on rejoin().
@@ -132,10 +144,13 @@ public actor VirtualMachineRunner {
         try await coordinator.checkIn(id, worker: worker, control: self)
     }
 
+    // Ends with the machine, which it lets go, with the window's reports.
     public func run(_ assignment: MachineAssignment) async {
         defer { runEnded = true }
         self.assignment = assignment
+        publish { $0.display = assignment.spec.display }
         await startClipboard(assignment.spec.clipboard ?? .off)
+        defer { finishReports() }
         if case .macOS(let boot) = assignment.spec.boot, boot.restoreImage != nil {
             await install(assignment.spec)
             return
@@ -147,8 +162,8 @@ public actor VirtualMachineRunner {
             let windowInputReader = Task { await readWindowInputs(from: machine) }
             defer { windowInputReader.cancel() }
             await startShares(assignment.spec.shares ?? [], outside: assignment.protectedFolders, on: machine)
-            if let display = assignment.spec.display, assignment.spec.boot.engine == .hypervisor {
-                shownSize = (display.width, display.height)
+            if let display = assignment.spec.display {
+                recordedDisplay = display
                 resizing = DisplayResizing(
                     machine: machine, display: display, engine: assignment.spec.boot.engine,
                     system: assignment.spec.guestSystem,
@@ -165,7 +180,7 @@ public actor VirtualMachineRunner {
                 try await machine.start()
             }
             await report(.running)
-            if shutdown == nil {
+            if !isShuttingDown {
                 monitor = Task { await monitorGuest() }
             }
             for await event in machine.events {
@@ -175,44 +190,66 @@ public actor VirtualMachineRunner {
                 case .failed(let reason):
                     await report(.failed, detail: reason)
                 case .networkLost(let reason):
-                    await report(.running, detail: "Network connection lost: \(reason)")
-                case .displayRequested(let width, let height):
-                    if pauseReason != nil {
-                        heldWindowSize = (width, height)
+                    let lost = "Network connection lost: \(reason)"
+                    if let pauseReason {
+                        await report(.paused, detail: "\(pauseReason.description). \(lost)")
                     } else {
-                        await resizing?.windowAsks(width: width, height: height)
+                        await report(.running, detail: lost)
                     }
-                case .displayChanged(let width, let height):
+                case .displayChanged(let display):
+                    publish { $0.display = display }
                     if pauseReason != nil {
-                        heldShownSize = (width, height)
+                        heldShownDisplay = display
                     } else {
-                        await displayShows(width: width, height: height)
+                        await displayShows(display)
                     }
-                case .paused(let cause):
-                    // The clipboard and the display hear of it before osmatesd, so that a request meanwhile finds
-                    // them in step.
-                    pauseCause = cause
-                    await clipboard.sync?.observePause(pauseReason)
-                    await resizing?.guestPaused()
-                    await report(.paused, detail: pauseReason)
+                case .paused(let reason):
+                    await enterPause(reason)
                 case .resumed:
-                    pauseCause = nil
-                    await clipboard.sync?.observePause(nil)
-                    guard shutdown == nil else { continue }
-                    await resizing?.guestResumed()
-                    resumes += 1
-                    needsClock = true
-                    await report(.running)
-                    startClockStep()
-                    await takeUpHeldDisplay()
+                    await leavePause()
                 }
             }
             monitor?.cancel()
             connectStep?.cancel()
             clockStep?.cancel()
+            shutDownRequest?.cancel()
         } catch {
             await report(.failed, detail: String(describing: error))
         }
+    }
+
+    // A stopped machine's memory and objects go, once its window shows none of them, so that a window kept after the
+    // stop holds neither, nor counts against the system's limit of macOS machines (ADR-0048).
+    public func releaseMachine() async {
+        guard let machine, await !machine.isRunning else { return }
+        resizing = nil
+        self.machine = nil
+    }
+
+    // The clipboard and the display hear of it before osmatesd, so that a request meanwhile finds them in step. A
+    // change of reason, as when the host's volume fills while the person paused, is reported too.
+    private func enterPause(_ reason: PauseReason) async {
+        guard reason != pauseReason else { return }
+        let wasRunning = pauseReason == nil
+        pauseReason = reason
+        await clipboard.sync?.observePause(reason.description)
+        if wasRunning {
+            await resizing?.guestPaused()
+        }
+        await report(.paused, detail: reason.description)
+    }
+
+    private func leavePause() async {
+        guard pauseReason != nil else { return }
+        pauseReason = nil
+        await clipboard.sync?.observePause(nil)
+        guard !isShuttingDown else { return }
+        await resizing?.guestResumed()
+        resumes += 1
+        needsClock = true
+        await report(.running, detail: shutDownRequest == nil ? nil : Self.shutDownRequested)
+        startClockStep()
+        await takeUpHeldDisplay()
     }
 
     public func rejoin() async {
@@ -231,7 +268,7 @@ public actor VirtualMachineRunner {
                     await report(state, detail: "Joined a new shared network after osmatesd restarted.")
                 }
                 if let pauseReason {
-                    await report(.paused, detail: pauseReason)
+                    await report(.paused, detail: pauseReason.description)
                 }
                 assignment = renewed
                 failedAttempts = 0
@@ -252,19 +289,28 @@ public actor VirtualMachineRunner {
         await shutdown?.value
     }
 
-    // A machine that does not run yet, or not for a moment, as while it starts, restores or takes a snapshot, is
-    // asked once it runs. A paused guest answers neither the agent nor the power button, so it is turned off at once,
-    // also when the pause comes during the shutdown (ADR-0046, ADR-0049).
+    // Once a shutdown starts or Force Stop turns the machine off, the runner reports only stopping and final states.
+    private var isShuttingDown: Bool { shutdown != nil || isForcingStop }
+
+    // A machine that cannot be asked yet, or not for a moment, as while it starts, restores or takes a snapshot, is
+    // asked once it can be. The person's pause ends first, also one in flight, so that the guest is asked (ADR-0048).
+    // A guest the host holds answers neither the agent nor the power button, so it is turned off at once, also when
+    // the hold comes during the shutdown (ADR-0046, ADR-0049).
     private func stopMachine(timeout: Duration) async {
         guard let machine else { return }
         monitor?.cancel()
+        shutDownRequest?.cancel()
         let deadline = ContinuousClock.now + timeout
-        if pauseCause != nil {
+        var isHeldPastTheGrace = false
+        if pauseReason == .person || isPausing {
+            isHeldPastTheGrace = await !liftPersonsPause(before: deadline)
+        }
+        if pauseReason != nil, !isHeldPastTheGrace {
             await report(.stopping, detail: "Turning the paused machine off.")
         }
         var asked = false
-        while !hasLetGo, pauseCause == nil, ContinuousClock.now < deadline {
-            if !asked, await machine.isRunning {
+        while !hasLetGo, pauseReason == nil, ContinuousClock.now < deadline {
+            if !asked, await machine.canRequestStop {
                 asked = true
                 await askToShutDown(machine)
             } else {
@@ -273,8 +319,8 @@ public actor VirtualMachineRunner {
         }
         if !hasLetGo {
             let reason =
-                if let pauseCause {
-                    "The machine was paused, so it was turned off as by a power cut: \(pauseCause)."
+                if let pauseReason, !isHeldPastTheGrace {
+                    "The machine was paused, so it was turned off as by a power cut: \(pauseReason.cause)."
                 } else if asked {
                     "The guest did not shut down within \(Self.spoken(timeout)), so the machine was turned off as by "
                         + "a power cut."
@@ -298,6 +344,31 @@ public actor VirtualMachineRunner {
     // The run loop has reported the machine's final state, or is reporting it.
     private var hasLetGo: Bool { runEnded || state.isFinal }
 
+    // A pause in flight holds the lifecycle turn, and so does a snapshot, which can hold it past the grace: false then,
+    // and the machine stays paused.
+    private func liftPersonsPause(before deadline: ContinuousClock.Instant) async -> Bool {
+        let (turns, turn) = AsyncStream.makeStream(of: Bool.self)
+        Task {
+            let isInTime = await withLifecycleTurn {
+                guard ContinuousClock.now < deadline else { return false }
+                if !hasLetGo, pauseReason == .person {
+                    try? await liftPersonsPause()
+                }
+                return true
+            }
+            turn.yield(isInTime)
+        }
+        let grace = Task {
+            try await Task.sleep(until: deadline, clock: .continuous)
+            turn.yield(false)
+        }
+        defer { grace.cancel() }
+        for await isInTime in turns {
+            return isInTime
+        }
+        return false
+    }
+
     // The agent of the app's build first, and the power button when none is ready or it does not say yes in time.
     // After its yes nothing more is sent, and a pause meanwhile ends the wait.
     private func askToShutDown(_ machine: any RunningMachine) async {
@@ -310,6 +381,8 @@ public actor VirtualMachineRunner {
             case .declined:
                 break
             case .failed(let reason):
+                // The guest closes the agent's connection as it powers off, before the run loop hears of the stop.
+                guard await machine.isRunning else { return }
                 press =
                     "Pressing the power button; the guest agent could not shut the guest down: "
                     + GuestText.printable(reason)
@@ -354,7 +427,7 @@ public actor VirtualMachineRunner {
     }
 
     private func waitForPause() async {
-        while pauseCause == nil, !Task.isCancelled {
+        while pauseReason == nil, !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(100))
         }
     }
@@ -388,10 +461,112 @@ public actor VirtualMachineRunner {
     private func report(_ state: VirtualMachineState, detail: String? = nil) async {
         // A lost network's, a rejoin's or a pause's report would show a machine that is stopping as running or paused
         // again.
-        if !state.isFinal, self.state.isFinal || (shutdown != nil && state != .stopping) { return }
+        if !state.isFinal, self.state.isFinal || (isShuttingDown && state != .stopping) { return }
         self.state = state
+        let pauseReason = state == .paused ? pauseReason : nil
+        publish { report in
+            report.state = state
+            report.detail = detail
+            report.pauseReason = pauseReason
+            report.isShutDownRequested = state == .running && shutDownRequest != nil
+        }
         // The machine keeps running when the supervisor is unreachable; rejoin() reports the state later.
-        try? await coordinator.report(state, detail: detail, for: id)
+        try? await coordinator.report(state, detail: detail, pauseReason: pauseReason, for: id)
+    }
+
+    // MARK: - The machine's window (ADR-0048)
+
+    // The newest report at once, then each change, until the machine has stopped.
+    public func reports() -> AsyncStream<MachineReport> {
+        let (stream, continuation) = AsyncStream<MachineReport>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let listener = UUID()
+        reportListeners[listener] = continuation
+        continuation.onTermination = { _ in Task { await self.forgetReportListener(listener) } }
+        continuation.yield(currentReport)
+        return stream
+    }
+
+    private func forgetReportListener(_ listener: UUID) {
+        reportListeners[listener] = nil
+    }
+
+    private func publish(_ change: (inout MachineReport) -> Void) {
+        var report = currentReport
+        change(&report)
+        guard report != currentReport else { return }
+        currentReport = report
+        for listener in reportListeners.values {
+            listener.yield(report)
+        }
+    }
+
+    private func finishReports() {
+        clipboardReports?.cancel()
+        for listener in reportListeners.values {
+            listener.finish()
+        }
+        reportListeners = [:]
+    }
+
+    func follow(_ sync: ClipboardSync) {
+        clipboardReports?.cancel()
+        clipboardReports = Task { [weak self] in
+            for await status in await sync.updates() {
+                await self?.publish { $0.clipboard = status }
+            }
+        }
+    }
+
+    static let shutDownRequested = "The guest was asked to shut down."
+
+    // The window's Shut Down: the guest is asked, and may decline, as for unsaved work; the machine runs on, and says
+    // so for a while. A person's pause ends first; the host's refuses it, and Force Stop is left.
+    public func requestShutDown() async throws {
+        guard let machine, await machine.isRunning, !isShuttingDown else { throw ServiceError.workerNotReady(id) }
+        if let pauseReason, pauseReason != .person {
+            throw ServiceError.machinePaused(id, pauseReason.description)
+        }
+        if pauseReason == .person {
+            try await resume()
+        }
+        try await withRunningMachine { try await $0.requestStop() }
+        guard await machine.isRunning, !isShuttingDown else { return }
+        shutDownRequest?.cancel()
+        let shown = timing.shutDownRequestShown
+        shutDownRequest = Task { [weak self] in
+            try? await Task.sleep(for: shown)
+            guard !Task.isCancelled else { return }
+            await self?.endShutDownRequest()
+        }
+        if pauseReason == nil {
+            await report(.running, detail: Self.shutDownRequested)
+        }
+    }
+
+    private func endShutDownRequest() async {
+        shutDownRequest = nil
+        guard state == .running, let machine, await machine.isRunning else { return }
+        await report(.running)
+    }
+
+    // The window's Force Stop, as from a power cut.
+    public func forceStop() async {
+        guard let machine, await machine.isRunning else { return }
+        isForcingStop = true
+        shutDownRequest?.cancel()
+        await report(.stopping)
+        try? await machine.stop()
+    }
+
+    // A size the window asks for: nil when a later request replaced it or nothing changes. While the guest is held it
+    // waits for the guest.
+    public func windowAsksForDisplay(_ request: DisplaySpec) async -> DisplayResizeResult? {
+        guard let resizing else { return nil }
+        guard pauseReason == nil else {
+            heldWindowRequest = request
+            return nil
+        }
+        return await resizing.windowAsks(request)
     }
 
     func record(_ event: VirtualMachineEvent.Kind) async {
@@ -423,19 +598,19 @@ public actor VirtualMachineRunner {
 
     // What the display did while the guest was held is taken up now that it runs again.
     private func takeUpHeldDisplay() async {
-        if let shown = heldShownSize {
-            heldShownSize = nil
-            await displayShows(width: shown.width, height: shown.height)
+        if let shown = heldShownDisplay {
+            heldShownDisplay = nil
+            await displayShows(shown)
         }
-        if let asked = heldWindowSize {
-            heldWindowSize = nil
-            await resizing?.windowAsks(width: asked.width, height: asked.height)
+        if let asked = heldWindowRequest {
+            heldWindowRequest = nil
+            _ = await resizing?.windowAsks(asked)
         }
     }
 
     // What waits for the guest to answer, or for its screen, fails at once while it is held.
     func refuseWhilePaused() throws {
-        if let pauseReason { throw ServiceError.machinePaused(id, pauseReason) }
+        if let pauseReason { throw ServiceError.machinePaused(id, pauseReason.description) }
     }
 
     private func delay(afterFailedAttempts attempts: Int) -> Duration {
@@ -444,16 +619,19 @@ public actor VirtualMachineRunner {
 
     // MARK: - Display (ADR-0044)
 
-    // A size the GPU shows that the machine's rule takes is the machine's from now on, when it is the one asked for or
-    // the guest's own while a user is signed in and no change works or waits: the firmware's console and Windows'
+    // A size the display shows that the machine's rule takes is the machine's from now on, when it is the one asked for
+    // or the guest's own while a user is signed in and no change works or waits: the firmware's console and Windows'
     // login screen show sizes of their own, before the agent answers or after, and so does Windows while a session
     // starts. Once the agent answers, a size outside the rule is a fault. The scale is the one the machine changes to,
-    // as a change that lowers it shows its size first.
-    private func displayShows(width: Int, height: Int) async {
+    // as a change that lowers it shows its size first; a Mac display keeps the density it shows (ADR-0048).
+    private func displayShows(_ display: DisplaySpec) async {
         guard let spec = assignment?.spec, let resizing else { return }
+        let (width, height) = (display.width, display.height)
         let target = await resizing.target
-        let shown = DisplaySpec(width: width, height: height, scale: target.scale)
-        guard target == shown || readyAgent() != nil else {
+        let shown = DisplaySpec(
+            width: width, height: height, scale: target.scale,
+            pixelsPerInch: display.pixelsPerInch ?? target.pixelsPerInch)
+        guard target.sameSize(as: shown) || readyAgent() != nil else {
             log("The guest shows \(width) x \(height) before its agent answers; the machine keeps its display.")
             return
         }
@@ -463,7 +641,7 @@ public actor VirtualMachineRunner {
             log("The guest shows a display the machine does not take: \(error)")
             return
         }
-        if target != shown, await !userAtScreen() {
+        if !target.sameSize(as: shown), await !userAtScreen() {
             log("The guest shows \(width) x \(height) while nobody is signed in; the machine keeps its display.")
             return
         }
@@ -473,10 +651,10 @@ public actor VirtualMachineRunner {
                     + "the machine keeps its display.")
             return
         }
-        guard shownSize.map({ $0 != (width, height) }) ?? true else { return }
-        shownSize = (width, height)
+        guard recordedDisplay != shown else { return }
+        recordedDisplay = shown
         assignment?.spec.display = shown
-        await record(.displayChanged(width: width, height: height))
+        await record(.displayChanged(shown))
     }
 
     private func follow(_ event: VirtualMachineEvent.Kind) async {
@@ -1170,11 +1348,7 @@ extension VirtualMachineRunner: MachineControl {
     public func resizeDisplay(_ requested: DisplaySpec) async throws -> DisplayResizeResult {
         guard let machine, await machine.isRunning else { throw ServiceError.workerNotReady(id) }
         try refuseWhilePaused()
-        guard let resizing else {
-            guard assignment?.spec.display != nil else { throw ServiceError.displayUnavailable(id) }
-            throw ServiceError.displayResizeUnavailable(
-                "a Virtualization.framework display keeps the size it starts with until its window resizes it (UI-03).")
-        }
+        guard let resizing else { throw ServiceError.displayUnavailable(id) }
         do {
             try await resizing.validate(requested)
         } catch {
@@ -1189,12 +1363,66 @@ extension VirtualMachineRunner: MachineControl {
         return result
     }
 
+    // A guest the person paused writes nothing, so its snapshot without memory is crash-consistent (ADR-0048).
     public func snapshot(into directory: URL, includingMemory: Bool) async throws -> Bool {
-        try refuseWhilePaused()
-        // Without its memory, a snapshot lacks what the guest has not written to its disks yet.
-        let isWhole = includingMemory ? true : await flushGuestDisks()
-        try await withRunningMachine { try await $0.snapshot(into: directory, includingMemory: includingMemory) }
-        return isWhole
+        try await withLifecycleTurn {
+            if let pauseReason, pauseReason != .person {
+                throw ServiceError.machinePaused(id, pauseReason.description)
+            }
+            let isWhole = includingMemory ? true : pauseReason == nil ? await flushGuestDisks() : false
+            try await withRunningMachine { try await $0.snapshot(into: directory, includingMemory: includingMemory) }
+            return isWhole
+        }
+    }
+
+    // The machine reports the pause before this returns, so that no input lands after it.
+    public func pause() async throws {
+        try await withLifecycleTurn {
+            guard let machine, await machine.isRunning, !isShuttingDown else { throw ServiceError.workerNotReady(id) }
+            guard pauseReason != .person else { return }
+            isPausing = true
+            defer { isPausing = false }
+            try await withRunningMachine { try await $0.pause() }
+            if pauseReason == nil {
+                await enterPause(.person)
+            }
+        }
+    }
+
+    public func resume() async throws {
+        try await withLifecycleTurn {
+            guard !isShuttingDown else { throw ServiceError.workerNotReady(id) }
+            try await liftPersonsPause()
+        }
+    }
+
+    // Inside a lifecycle turn: the host's hold stays.
+    private func liftPersonsPause() async throws {
+        guard let machine, await machine.isRunning else { throw ServiceError.workerNotReady(id) }
+        guard let reason = pauseReason else { throw ServiceError.notPaused(id) }
+        guard reason == .person else { throw ServiceError.notPausedByPerson(id, reason.description) }
+        try await withRunningMachine { try await $0.resume() }
+        if pauseReason == .person {
+            await leavePause()
+        }
+    }
+
+    // Snapshots, pauses and resumes one at a time: a resume during a snapshot that saves a paused machine would find
+    // nothing to resume.
+    private func withLifecycleTurn<Result: Sendable>(_ body: () async throws -> Result) async rethrows -> Result {
+        if isChangingLifecycle {
+            await withCheckedContinuation { lifecycleWaiters.append($0) }
+        } else {
+            isChangingLifecycle = true
+        }
+        defer {
+            if lifecycleWaiters.isEmpty {
+                isChangingLifecycle = false
+            } else {
+                lifecycleWaiters.removeFirst().resume()
+            }
+        }
+        return try await body()
     }
 
     // At once: a guest whose agent is not connected, or is being updated, gets a crash-consistent snapshot.
@@ -1253,7 +1481,7 @@ extension VirtualMachineRunner: MachineControl {
         if let pauseReason {
             var identity: GuestAgentIdentity?
             if case .ready(_, let ready) = agent { identity = ready }
-            return GuestAgentStatus(identity: identity, problem: "The machine is paused: \(pauseReason).")
+            return GuestAgentStatus(identity: identity, problem: "The machine is paused: \(pauseReason.description).")
         }
         switch agent {
         case .ready(let agent, let identity) where agent.isConnected:

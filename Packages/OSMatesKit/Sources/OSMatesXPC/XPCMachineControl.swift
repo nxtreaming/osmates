@@ -66,6 +66,14 @@ struct XPCMachineControl: MachineControl {
         try await send(.shares) { if case .shares(let statuses) = $0 { statuses } else { nil } }
     }
 
+    func pause() async throws {
+        try await send(.pause) { if case .done = $0 { () } else { nil } }
+    }
+
+    func resume() async throws {
+        try await send(.resume) { if case .done = $0 { () } else { nil } }
+    }
+
     private func send<Value>(_ request: WorkerRequest, _ extract: (WorkerReply) -> Value?) async throws -> Value {
         let reply: WorkerReply
         do {

@@ -13,7 +13,8 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             programs, copy files and use the clipboard in their guests.
             """,
         subcommands: [
-            Create.self, Clone.self, Start.self, List.self, Info.self, Settings.self, Stop.self, Delete.self,
+            Create.self, Clone.self, Start.self, List.self, Info.self, Settings.self, Stop.self, Pause.self,
+            Resume.self, Delete.self,
             Images.self, SignIn.self, Password.self, Resize.self, Logs.self, Events.self,
             Screenshot.self, Text.self, Wait.self, TypeText.self, Key.self, Move.self, Click.self, Drag.self,
             Scroll.self, Exec.self, Copy.self, Clipboard.self,
@@ -118,7 +119,8 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             discussion: """
                 Returns at once. The guest agent shuts Windows down; other guests, and a Windows whose agent does not \
                 answer, get a press of the power button. A guest still running 30 seconds later is turned off, and \
-                `vm events` says so.
+                `vm events` says so. A machine paused with `vm pause` or its window resumes first; one paused for a \
+                full volume is turned off at once.
                 """)
 
         @Argument(help: "The machine's identifier or name.")
@@ -129,6 +131,41 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             let match = try await runningMachine(machine, in: service)
             try await service.stop(match.id)
             print("Asked \(match.name) to shut down.")
+        }
+    }
+
+    struct Pause: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Hold a running machine's guest, its clock standing still, until it is resumed.",
+            discussion: """
+                Meanwhile the guest takes no input, commands or files, and a snapshot without memory is \
+                crash-consistent. The machine's window pauses and resumes it too.
+                """)
+
+        @Argument(help: "The machine's identifier or name.")
+        var machine: String
+
+        func run() async throws {
+            let service = makeService()
+            let match = try await runningMachine(machine, in: service)
+            try await service.pause(match.id)
+            print("Paused \(match.name).")
+        }
+    }
+
+    struct Resume: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Let a machine paused with its window or vm pause run again, with its clock set.",
+            discussion: "A machine its host holds, as for a full volume, resumes by itself once there is room.")
+
+        @Argument(help: "The machine's identifier or name.")
+        var machine: String
+
+        func run() async throws {
+            let service = makeService()
+            let match = try await runningMachine(machine, in: service)
+            try await service.resume(match.id)
+            print("Resumed \(match.name).")
         }
     }
 

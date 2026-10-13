@@ -1,0 +1,192 @@
+import Foundation
+import OSMatesDomain
+
+// Opening asks for nothing, so that a window never changes the size an agent chose (ADR-0044, ADR-0048).
+public struct DisplayWindowSizing: Sendable {
+    public struct Size: Hashable, Sendable {
+        public var width: Double
+        public var height: Double
+
+        public init(width: Double, height: Double) {
+            self.width = width
+            self.height = height
+        }
+    }
+
+    public enum Action: Hashable, Sendable {
+        // Ask for a display of this many guest pixels at this scale.
+        case request(DisplaySpec)
+        // Give the window this content size in points, as a change of its own.
+        case resizeWindow(Size)
+    }
+
+    public static let settleTime = Duration.milliseconds(250)
+    // The largest share of the screen a new engine window takes.
+    public static let screenShare = 0.8
+
+    private let engine: VirtualMachineEngineKind
+    private let system: GuestOperatingSystem?
+    public private(set) var isOpen = false
+    // What the display shows: its pixels and the scale the window shows them at.
+    public private(set) var shown: DisplaySpec
+    // The scale of the screen the window is on, which a Mac display asks at.
+    public private(set) var screenScale: Int
+    // The window's requests the display has not shown yet, oldest first.
+    private var requests: [DisplaySpec] = []
+    private var isLiveResizing = false
+    private var settling: (deadline: ContinuousClock.Instant, content: Size)?
+    // The size the window's own change gave it, until another: AppKit reports a frame it sets more than once.
+    private var ownChange: Size?
+
+    public init(
+        display: DisplaySpec, engine: VirtualMachineEngineKind, system: GuestOperatingSystem?, screenScale: Int = 1
+    ) {
+        self.engine = engine
+        self.system = system
+        shown = display
+        self.screenScale = min(max(screenScale, 1), DisplaySpec.scales.upperBound)
+    }
+
+    // Pixels per point of what the window asks for.
+    public var requestScale: Int {
+        switch (engine, system) {
+        case (.hypervisor, _): shown.scale
+        case (.virtualization, .macOS): screenScale
+        case (.virtualization, _): 1
+        }
+    }
+
+    private var limits: DisplaySpec.Limits {
+        DisplaySpec.limits(engine: engine, system: system, scale: requestScale)
+    }
+
+    // The rule's smallest display, in points: 1024 x 720 for Windows.
+    public var minimumContentSize: Size {
+        Size(
+            width: Double(limits.widths.lowerBound) / Double(requestScale),
+            height: Double(limits.heights.lowerBound) / Double(requestScale))
+    }
+
+    // A person's resize then gives widths of whole steps of the rule. AppKit takes whole increments of a point, and
+    // heights have no step.
+    public var resizeIncrements: Size {
+        Size(width: max(1, Double(limits.step) / Double(requestScale)), height: 1)
+    }
+
+    // Virtualization.framework screenshots are of the window, so its window scales down only as far as `screen` needs.
+    public func openingContentSize(screen: Size?) -> Size {
+        let points = points(of: shown)
+        guard let screen else { return points }
+        let room = engine == .virtualization ? 1 : Self.screenShare
+        let share = min(1, room * screen.width / points.width, room * screen.height / points.height)
+        return Size(width: (points.width * share).rounded(), height: (points.height * share).rounded())
+    }
+
+    // The window is on screen with its view installed, at its saved frame or the opening size.
+    public mutating func opened() {
+        isOpen = true
+    }
+
+    public mutating func liveResizeStarted() {
+        isLiveResizing = true
+        settling = nil
+    }
+
+    public mutating func liveResizeEnded(content: Size) -> [Action] {
+        isLiveResizing = false
+        ownChange = nil
+        guard isOpen else { return [] }
+        return request(display(for: content))
+    }
+
+    // The window's content size changed; returns when to call `settle`, for a change no live resize made.
+    public mutating func contentChanged(to content: Size, at now: ContinuousClock.Instant) -> ContinuousClock.Instant? {
+        guard isOpen, !isLiveResizing else { return nil }
+        if let expected = ownChange {
+            if Self.matches(expected, content) { return nil }
+            ownChange = nil
+        }
+        let deadline = now + Self.settleTime
+        settling = (deadline, content)
+        return deadline
+    }
+
+    public mutating func settle(at now: ContinuousClock.Instant) -> [Action] {
+        guard let settling, now >= settling.deadline, !isLiveResizing else { return [] }
+        self.settling = nil
+        return request(display(for: settling.content))
+    }
+
+    // The display shows this. A request it shows is done, and so are the ones before it; a size of the rule no request
+    // asked for, as one from the guest's settings or `vm resize`, sets the window to it within `screen`.
+    public mutating func shows(_ display: DisplaySpec, content: Size, screen: Size?) -> [Action] {
+        let scaleChanged = display.scale != shown.scale
+        if let index = requests.firstIndex(where: { $0.width == display.width && $0.height == display.height }) {
+            requests.removeFirst(index + 1)
+            shown = display
+            return scaleChanged ? follow(content: content, screen: screen) : []
+        }
+        guard !display.sameSize(as: shown) else {
+            shown = display
+            return []
+        }
+        shown = display
+        guard
+            DisplaySpec.limits(engine: engine, system: system, scale: display.scale)
+                .contains(width: display.width, height: display.height)
+        else { return [] }
+        requests = []
+        return follow(content: content, screen: screen)
+    }
+
+    // A request that did not show leaves the display as it was, and the window goes back to it.
+    public mutating func requestFailed(content: Size, screen: Size?) -> [Action] {
+        requests = []
+        return follow(content: content, screen: screen)
+    }
+
+    // The window moved to a screen of another scale: a Mac display asks to be drawn at it.
+    public mutating func screenScaleChanged(to scale: Int, content: Size) -> [Action] {
+        let scale = min(max(scale, 1), DisplaySpec.scales.upperBound)
+        guard scale != screenScale else { return [] }
+        screenScale = scale
+        guard isOpen, engine == .virtualization, system == .macOS else { return [] }
+        return request(display(for: content))
+    }
+
+    private mutating func follow(content: Size, screen: Size?) -> [Action] {
+        var target = points(of: shown)
+        if let screen {
+            let share = min(1, screen.width / target.width, screen.height / target.height)
+            target = Size(width: (target.width * share).rounded(), height: (target.height * share).rounded())
+        }
+        guard !Self.matches(target, content) else { return [] }
+        ownChange = target
+        return [.resizeWindow(target)]
+    }
+
+    private func display(for content: Size) -> DisplaySpec {
+        let scale = requestScale
+        return DisplaySpec.fitted(
+            width: Int((content.width * Double(scale)).rounded()),
+            height: Int((content.height * Double(scale)).rounded()),
+            scale: scale, engine: engine, system: system)
+    }
+
+    private mutating func request(_ display: DisplaySpec) -> [Action] {
+        guard !(requests.last ?? shown).sameSize(as: display) else { return [] }
+        requests.append(display)
+        return [.request(display)]
+    }
+
+    private func points(of display: DisplaySpec) -> Size {
+        Size(
+            width: Double(display.width) / Double(display.scale), height: Double(display.height) / Double(display.scale)
+        )
+    }
+
+    // Window sizes are whole points of the backing store, which differ from a computed size by less than a pixel.
+    private static func matches(_ one: Size, _ other: Size) -> Bool {
+        abs(one.width - other.width) < 0.5 && abs(one.height - other.height) < 0.5
+    }
+}

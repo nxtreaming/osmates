@@ -128,6 +128,8 @@ extension VirtualMachineToolbox {
         - `vm_list` shows running machines, `include_stopped` all of them, and machines being created; `vm_info` one \
         in detail, with its guest agent, addresses, screen state and snapshots.
         - A creation that was interrupted goes on with `vm_create` and `resume`, or goes with `vm_delete`.
+        - A machine in state `paused` says why: the host's disk is full, or the person paused it. Input, new guest \
+        commands and resizes fail until it runs again; do not resume a machine you did not pause.
         - Work on a copy when you may break things: `vm_clone` (with `ephemeral` and `bind_to_session` it disappears \
         when it stops or this session ends), or `vm_run` to run one command in a throwaway clone and collect files.
         - Take a snapshot before risky changes (`vm_snapshot`), and go back with `vm_revert`.
@@ -149,9 +151,10 @@ extension VirtualMachineToolbox {
         - `input_actions` takes Anthropic, OpenAI and Gemini computer-use actions. Coordinates are pixels of what the \
         display shows now, or pass `coordinate_space` `screenshot` with `screenshot_width`, or `normalized_1000`. \
         Results say whether the screen changed.
-        - `vm_resize` changes a Windows machine's display size and scale. At the login screen or a User Account \
-        Control prompt the change waits for the user's desktop. Windows takes a new scale on the user's desktop and \
-        draws at it from the next sign-in; the result says when. After a resize, or an event that the display shows a \
+        - `vm_resize` changes the display size of any machine with a display, and a Windows machine's scale. At the \
+        login screen or a User Account Control prompt Windows waits for the user's desktop, and a new scale shows from \
+        the sign-in after the one where Windows takes it; a Linux console can keep its mode inside the new size, with \
+        bars around it. The result says what the display shows. After a resize, or an event that the display shows a \
         new size, wait until the screen is stable and take a new screenshot before you click.
         - `type_text` types on a US layout, or pastes through the guest's clipboard (`method` `paste`) for other \
         layouts and any characters.

@@ -1,4 +1,5 @@
 import OSMatesApplication
+import OSMatesDomain
 import Testing
 
 @testable import OSMatesHypervisor
@@ -24,19 +25,57 @@ import Testing
         #expect(holds.allowsGuest)
     }
 
+    @Test func releasesOnlyWhenThePersonAndTheHostLetGo() {
+        var holds = MachineHolds()
+        #expect(holds.holdForPerson() == .paused(.person))
+        holds.holdForSnapshot()
+        holds.releaseSnapshot()
+        #expect(!holds.allowsGuest, "a snapshot leaves the person's pause")
+        #expect(holds.fill(Self.first) == .paused(.volumeFull(path: Self.first)), "the host's reason comes first")
+        #expect(holds.releasePerson(at: 10) == nil, "still held for room")
+        #expect(!holds.allowsGuest)
+        #expect(holds.free(Self.first, at: 20) == .resumed)
+        #expect(holds.allowsGuest)
+    }
+
+    @Test func reportsThePersonsPauseOnceTheVolumeHasRoom() {
+        var holds = MachineHolds()
+        _ = holds.fill(Self.first)
+        #expect(holds.holdForPerson() == nil)
+        #expect(holds.free(Self.first, at: 10) == .paused(.person))
+        #expect(holds.releasePerson(at: 20) == .resumed)
+    }
+
+    @Test func aPersonsHoldFreezesTime() {
+        var holds = MachineHolds()
+        _ = holds.holdForPerson()
+        holds.guestStopped(at: 100)
+        #expect(holds.frozenTicks(at: 160) == 60)
+        _ = holds.releasePerson(at: 400)
+        #expect(holds.frozenTicks == 300)
+        // From the person's hold through a full volume's, to when neither holds.
+        _ = holds.holdForPerson()
+        holds.guestStopped(at: 1000)
+        _ = holds.fill(Self.first)
+        _ = holds.releasePerson(at: 1100)
+        #expect(holds.frozenTicks == 300, "the volume still holds")
+        _ = holds.free(Self.first, at: 1500)
+        #expect(holds.frozenTicks == 800)
+    }
+
     // The machine reports each change of the set of full disks in order, naming the one that filled first.
     @Test func reportsTwoFullDisksInTheOrderTheyChanged() {
         var holds = MachineHolds()
-        #expect(holds.fill(Self.first) == .paused(MachineHolds.fullVolume(holding: Self.first)))
+        #expect(holds.fill(Self.first) == .paused(.volumeFull(path: Self.first)))
         #expect(holds.fill(Self.second) == nil, "still paused for the first")
-        #expect(holds.free(Self.first, at: 10) == .paused(MachineHolds.fullVolume(holding: Self.second)))
+        #expect(holds.free(Self.first, at: 10) == .paused(.volumeFull(path: Self.second)))
         #expect(holds.fill(Self.first) == nil)
         #expect(holds.free(Self.first, at: 20) == nil, "the second filled first now")
         #expect(holds.free(Self.second, at: 30) == .resumed)
         #expect(holds.fullDisks.isEmpty)
     }
 
-    @Test func freezesTimeOnlyForTheStorageHold() {
+    @Test func freezesTimeForTheStorageHoldAndNotASnapshot() {
         var holds = MachineHolds()
         _ = holds.fill(Self.first)
         holds.guestStopped(at: 100)

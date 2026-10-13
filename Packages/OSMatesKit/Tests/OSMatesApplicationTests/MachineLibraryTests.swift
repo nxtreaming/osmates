@@ -302,7 +302,7 @@ import Testing
         let (machine, install) = try await stageMacOS(macOSRequest())
 
         #expect(machine.operatingSystem == .macOS)
-        #expect(machine.display == DisplaySpec(width: 1920, height: 1200))
+        #expect(machine.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
         #expect(machine.source == ImageSource(image: "macos", build: "26A434"))
         #expect(machine.account == GuestAccount(user: "dat", enablesRemoteLogin: true, isProvisioned: false))
         #expect(await store.staged[machine.id] == machine)

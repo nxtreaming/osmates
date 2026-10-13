@@ -37,6 +37,14 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService {
         try await perform(.stop(id), "stop")
     }
 
+    public func pause(_ id: VirtualMachineID) async throws {
+        try await perform(.pause(id), "pause")
+    }
+
+    public func resume(_ id: VirtualMachineID) async throws {
+        try await perform(.resume(id), "resume")
+    }
+
     public func virtualMachines() async throws -> [VirtualMachineStatus] {
         try await send(.listVirtualMachines, "listVirtualMachines") {
             if case .virtualMachines(let statuses) = $0 { statuses } else { nil }

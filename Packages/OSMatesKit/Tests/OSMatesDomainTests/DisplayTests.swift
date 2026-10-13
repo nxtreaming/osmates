@@ -13,10 +13,32 @@ import Testing
         #expect(throws: DisplayError.unsupportedScale(3)) {
             try DisplaySpec(width: 2880, height: 1800, scale: 3).validate(engine: .hypervisor, system: .windows)
         }
-        #expect(throws: DisplayError.scaleNeedsWindows(2)) {
+        #expect(throws: DisplayError.scaleNeedsWindowsOrMacOS(2)) {
             try DisplaySpec(width: 2880, height: 1800, scale: 2).validate(engine: .hypervisor, system: .linux)
         }
-        #expect(!accepts(DisplaySpec(width: 1920, height: 1200, scale: 2), .virtualization, .macOS))
+        #expect(!accepts(DisplaySpec(width: 1920, height: 1200, scale: 2), .virtualization, .linux))
+    }
+
+    // A Mac display its window made for a Retina screen has two pixels a point (ADR-0048).
+    @Test func macOSAllowsScaleTwo() {
+        #expect(accepts(DisplaySpec(width: 2880, height: 1800, scale: 2, pixelsPerInch: 218), .virtualization, .macOS))
+        #expect(accepts(DisplaySpec(width: 2880, height: 1800, scale: 2), .virtualization, .macOS))
+        #expect(DisplaySpec(width: 2880, height: 1800, scale: 2).macPixelsPerInch == 160)
+        #expect(DisplaySpec(width: 1920, height: 1200).macPixelsPerInch == 80)
+    }
+
+    @Test func pixelsPerInchOnlyForMacDisplays() {
+        #expect(throws: DisplayError.densityNeedsMacOS) {
+            try DisplaySpec(width: 1920, height: 1200, pixelsPerInch: 110).validate(
+                engine: .virtualization, system: .linux)
+        }
+        #expect(throws: DisplayError.unsupportedDensity(1000)) {
+            try DisplaySpec(width: 1920, height: 1200, pixelsPerInch: 1000).validate(
+                engine: .virtualization, system: .macOS)
+        }
+        #expect(
+            DisplaySpec(width: 2880, height: 1800, scale: 2, pixelsPerInch: 218)
+                .sameSize(as: DisplaySpec(width: 2880, height: 1800, scale: 2)))
     }
 
     @Test func engineWidthsAreMultiplesOfEightInTheBox() {

@@ -1,25 +1,23 @@
 import AppKit
 import OSMatesDomain
+import QuartzCore
 import UniformTypeIdentifiers
 
-// Shows a machine's display, drawing a new image only when the frame count moves, and not at all while the window
-// cannot be seen. It sizes its window as `DisplayWindowSizing` decides, and letterboxes the frame meanwhile. While its
-// window is key, the person's pointer moves the guest's over the frame, where the guest draws it (ADR-0043). With a
-// drop handler it takes files dragged from the Mac onto the frame; with a drag out, a drag of files in the guest that
-// leaves the view goes on as a drag of the Mac's.
+// Draws only when something new waits, and not at all while nobody sees it (FX-07, ADR-0048).
 @MainActor
 final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDelegate {
     private let display: MachineDisplay
-    private var sizing: DisplayWindowSizing
-    private let requestDisplay: @Sendable (_ width: Int, _ height: Int) -> Void
     let input: @Sendable (InputAction) -> Void
     private let dropFiles: HypervisorEngine.DropHandler?
     nonisolated private let dragOut: HypervisorEngine.DragOut?
-    private var timer: Timer?
-    private var settleTimer: Timer?
+    private var link: CADisplayLink?
+    private var sampler: Timer?
+    private var schedule = RedrawSchedule()
     private var shownFrame: UInt64?
     private var shownFramebuffer: (width: Int, height: Int, isGPU: Bool)?
     private var occlusion: (any NSObjectProtocol)?
+    // The modifier keys down in the guest, which tell a flags change's press from its release.
+    private var heldModifiers: Set<Key> = []
     // The person's buttons down in the guest, the wheel's part of a notch, and the drag off the view.
     private var pressed: Set<MouseButton> = []
     private var scrolled = ScrollNotches()
@@ -34,16 +32,13 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     }
 
     init(
-        display: MachineDisplay, sizing: DisplayWindowSizing, input: @escaping @Sendable (InputAction) -> Void,
-        dropFiles: HypervisorEngine.DropHandler? = nil, dragOut: HypervisorEngine.DragOut? = nil,
-        requestDisplay: @escaping @Sendable (_ width: Int, _ height: Int) -> Void
+        display: MachineDisplay, input: @escaping @Sendable (InputAction) -> Void,
+        dropFiles: HypervisorEngine.DropHandler? = nil, dragOut: HypervisorEngine.DragOut? = nil
     ) {
         self.display = display
-        self.sizing = sizing
         self.input = input
         self.dropFiles = dropFiles
         self.dragOut = dragOut
-        self.requestDisplay = requestDisplay
         super.init(frame: .zero)
         wantsLayer = true
         layer?.contentsGravity = .resizeAspect
@@ -60,17 +55,26 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         nil
     }
 
+    override var acceptsFirstResponder: Bool { true }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         occlusion.map(NotificationCenter.default.removeObserver)
         occlusion = nil
         guard let window else {
-            stop()
+            display.onChange(nil)
+            link?.invalidate()
+            link = nil
+            schedule.isVisible = false
+            apply()
             return
         }
-        constrain(window)
-        if !sizing.isOpen {
-            perform(sizing.opened(content: contentSize(of: window), screen: screenSize(for: window)))
+        let link = displayLink(target: self, selector: #selector(step(_:)))
+        link.isPaused = true
+        link.add(to: .main, forMode: .common)
+        self.link = link
+        display.onChange { [weak self] in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.woke() } }
         }
         occlusion = NotificationCenter.default.addObserver(
             forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
@@ -80,118 +84,110 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         followVisibility()
     }
 
-    override func viewWillStartLiveResize() {
-        super.viewWillStartLiveResize()
-        sizing.liveResizeStarted()
-    }
-
-    override func viewDidEndLiveResize() {
-        super.viewDidEndLiveResize()
-        guard let window else { return }
-        perform(sizing.liveResizeEnded(content: contentSize(of: window)))
-    }
-
-    override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(newSize)
-        window?.invalidateCursorRects(for: self)
-        guard let window,
-            let deadline = sizing.contentChanged(to: contentSize(of: window), at: .now)
-        else { return }
-        settleTimer?.invalidate()
-        settleTimer = Timer.scheduledTimer(
-            withTimeInterval: Self.seconds(deadline - .now), repeats: false
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.settle(at: deadline) }
-        }
-    }
-
-    private func settle(at deadline: ContinuousClock.Instant) {
-        perform(sizing.settle(at: max(deadline, .now)))
-    }
-
     private func followVisibility() {
-        guard let window, window.occlusionState.contains(.visible) else {
-            stop()
-            return
+        schedule.isVisible = window?.occlusionState.contains(.visible) == true
+        if schedule.isVisible {
+            refresh()
         }
-        guard timer == nil else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refresh() }
-        }
+        apply()
+    }
+
+    private func woke() {
+        schedule.isWoken = true
+        apply()
+    }
+
+    @objc private func step(_ link: CADisplayLink) {
         refresh()
+        apply()
     }
 
-    private func stop() {
-        timer?.invalidate()
-        timer = nil
-    }
-
+    // Draws the newest frame once its count moved, and takes the wake it answers.
     private func refresh() {
-        followDisplay()
+        schedule.isWoken = display.takeWake()
+        followFramebuffer()
         let frame = display.frame
         guard frame != shownFrame || layer?.contents == nil else { return }
         layer?.contents = display.image()
         shownFrame = frame
     }
 
-    // A new size or scale of the display sets the window, as the sizing has it.
-    private func followDisplay() {
-        guard let window else { return }
-        let scale = display.scale
-        if scale != sizing.scale {
-            perform(sizing.scaleChanged(to: scale, content: contentSize(of: window), screen: screenSize(for: window)))
+    private func apply() {
+        switch schedule.link {
+        case .paused:
+            link?.isPaused = true
+        case .everyFrame:
+            link?.preferredFrameRateRange = .default
+            link?.isPaused = false
+        case .steady(let rate):
+            let rate = Float(rate)
+            link?.preferredFrameRateRange = CAFrameRateRange(minimum: rate, maximum: rate, preferred: rate)
+            link?.isPaused = false
         }
-        guard let shown = display.shownFramebuffer,
-            shownFramebuffer.map({ $0 != shown }) ?? true
-        else { return }
-        shownFramebuffer = shown
-        window.invalidateCursorRects(for: self)
-        perform(
-            sizing.shows(
-                width: shown.width, height: shown.height, isGPU: shown.isGPU, content: contentSize(of: window),
-                screen: screenSize(for: window)))
-    }
-
-    private func perform(_ actions: [DisplayWindowSizing.Action]) {
-        for action in actions {
-            switch action {
-            case .request(let width, let height):
-                requestDisplay(width, height)
-            case .resizeWindow(let size):
-                resize(to: NSSize(width: size.width, height: size.height))
+        guard let interval = schedule.ramfbSampling else {
+            sampler?.invalidate()
+            sampler = nil
+            return
+        }
+        guard sampler == nil else { return }
+        sampler = Timer.scheduledTimer(withTimeInterval: Self.seconds(interval), repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.followFramebuffer()
+                self.apply()
             }
         }
-        if let window { constrain(window) }
     }
 
-    // Full screen keeps its size: the frame letterboxes there.
-    private func resize(to content: NSSize) {
-        guard let window, !window.styleMask.contains(.fullScreen) else { return }
-        var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: content))
-        frame.origin = NSPoint(x: window.frame.minX, y: window.frame.maxY - frame.height)
-        if let visible = window.screen?.visibleFrame {
-            frame.origin.x = min(max(frame.origin.x, visible.minX), max(visible.minX, visible.maxX - frame.width))
-            frame.origin.y = min(max(frame.origin.y, visible.minY), max(visible.minY, visible.maxY - frame.height))
+    // Which framebuffer shows, and its size, for the pointer's pixels and the hidden cursor.
+    private func followFramebuffer() {
+        guard let shown = display.shownFramebuffer else { return }
+        schedule.showsGPU = shown.isGPU
+        guard shownFramebuffer.map({ $0 != shown }) ?? true else { return }
+        shownFramebuffer = shown
+        window?.invalidateCursorRects(for: self)
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        window?.invalidateCursorRects(for: self)
+    }
+
+    // MARK: - The person's keys
+
+    // A held key gives the guest one press, which it repeats itself; Caps Lock changes its light with each press.
+    override func keyDown(with event: NSEvent) {
+        guard !event.isARepeat, let key = MacKeyCodes.key(for: event.keyCode) else { return }
+        input(.keyDown(key))
+    }
+
+    override func keyUp(with event: NSEvent) {
+        guard let key = MacKeyCodes.key(for: event.keyCode) else { return }
+        input(.keyUp(key))
+    }
+
+    override func flagsChanged(with event: NSEvent) {
+        guard let key = MacKeyCodes.key(for: event.keyCode) else { return }
+        if key == .capsLock {
+            input(.press(Keystroke(.capsLock)))
+            return
         }
-        window.setFrame(frame, display: true)
+        guard let modifier = key.modifier else { return }
+        if event.modifierFlags.contains(Self.flag(modifier)), !heldModifiers.contains(key) {
+            heldModifiers.insert(key)
+            input(.keyDown(key))
+        } else if heldModifiers.remove(key) != nil {
+            input(.keyUp(key))
+        }
     }
 
-    private func constrain(_ window: NSWindow) {
-        let minimum = sizing.minimumContentSize
-        let increments = sizing.resizeIncrements
-        window.contentMinSize = NSSize(width: minimum.width, height: minimum.height)
-        window.contentResizeIncrements = NSSize(width: increments.width, height: increments.height)
-    }
-
-    private func contentSize(of window: NSWindow) -> DisplayWindowSizing.Size {
-        let size = window.contentRect(forFrameRect: window.frame).size
-        return DisplayWindowSizing.Size(width: size.width, height: size.height)
-    }
-
-    private func screenSize(for window: NSWindow) -> DisplayWindowSizing.Size? {
-        guard let visible = (window.screen ?? NSScreen.main)?.visibleFrame else { return nil }
-        let size = window.contentRect(forFrameRect: visible).size
-        return DisplayWindowSizing.Size(width: size.width, height: size.height)
+    private static func flag(_ modifier: KeyModifier) -> NSEvent.ModifierFlags {
+        switch modifier {
+        case .shift: .shift
+        case .control: .control
+        case .option: .option
+        case .command: .command
+        }
     }
 
     // MARK: - The person's pointer

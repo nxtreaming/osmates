@@ -271,7 +271,7 @@ extension VirtualMachineToolbox {
         var text = "Display of \(name). \(verification)"
         if case .shown = result.outcome {
             text +=
-                " Windows lays the desktop out again for a moment: screen_wait until stable, then take a new "
+                " The guest lays its screen out again for a moment: screen_wait until stable, then take a new "
                 + "screenshot; coordinates are of the new size."
         }
         return MCPToolResult(

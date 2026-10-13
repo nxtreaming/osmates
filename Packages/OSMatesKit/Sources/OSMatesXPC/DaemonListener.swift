@@ -100,6 +100,12 @@ private struct Router: Sendable {
             case .stop(let id):
                 try await service.stop(id)
                 return (.done, nil)
+            case .pause(let id):
+                try await service.pause(id)
+                return (.done, nil)
+            case .resume(let id):
+                try await service.resume(id)
+                return (.done, nil)
             case .listVirtualMachines:
                 return (.virtualMachines(try await service.virtualMachines()), nil)
             case .info(let machine):
@@ -180,17 +186,14 @@ private struct Router: Sendable {
                 let renewed = try await coordinator.rejoin(
                     assignment, state: state, worker: worker, control: try control(of: peer))
                 return (.assignment(renewed), renewed.sharedNetwork.flatMap(networkObject))
-            case .report(let state, let detail, let id):
-                try await coordinator.report(state, detail: detail, for: id)
+            case .report(let state, let detail, let pauseReason, let id):
+                try await coordinator.report(state, detail: detail, pauseReason: pauseReason, for: id)
                 return (.done, nil)
             case .reportProgress(let fraction, let id):
                 try await coordinator.reportProgress(fraction, for: id)
                 return (.done, nil)
             case .record(let event, let id):
                 try await coordinator.record(event, for: id)
-                return (.done, nil)
-            case .requestChange(let change, let id):
-                try await coordinator.requestChange(change, for: id)
                 return (.done, nil)
             }
         } catch let error as ServiceError {

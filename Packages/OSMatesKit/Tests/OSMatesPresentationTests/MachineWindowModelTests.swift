@@ -1,0 +1,226 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import OSMatesPresentation
+import OSMatesTesting
+import Testing
+
+// A machine window's model: the runner's reports and the worker's own requests, and osmatesd's on the worker's
+// connection (ADR-0048).
+@MainActor
+@Suite(.timeLimit(.minutes(1))) struct MachineWindowModelTests {
+    let launcher = FakeWorkerLauncher()
+    let control = FakeMachineControl(display: DisplaySpec(width: 1280, height: 800))
+    let supervisor: VirtualMachineSupervisor
+    let engine = FakeEngine()
+
+    init() {
+        supervisor = VirtualMachineSupervisor(
+            networks: FakeNetworkProvider(), launcher: launcher, library: .fake(), processes: FakeProcessMonitor(),
+            processIdentifier: 1, version: "1")
+    }
+
+    func until(_ condition: @MainActor () async throws -> Bool) async throws {
+        for _ in 0..<300 where !(try await condition()) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(try await condition())
+    }
+
+    // A library machine that osmatesd runs in worker 7, and this worker's runner of it.
+    func running() async throws -> (model: MachineWindowModel, machine: FakeMachine, run: Task<Void, Never>) {
+        var request = MachineRequest(
+            name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30)
+        request.display = DisplaySpec(width: 1280, height: 800)
+        let configuration = try await supervisor.createMachine(request)
+        _ = try await supervisor.startMachine(named: "dev")
+        return try await window(
+            of: VirtualMachineSpec(
+                id: configuration.id, name: "dev", cpuCount: 2, memorySize: 2 << 30,
+                boot: .uefi(UEFIBoot(variableStore: URL(filePath: "/dev/nvram.bin"))),
+                display: DisplaySpec(width: 1280, height: 800), guestSystem: .linux))
+    }
+
+    // A machine osmatesd started in worker 7, and the window this worker shows of it.
+    func window(of spec: VirtualMachineSpec, startWait: Duration = .seconds(5)) async throws
+        -> (model: MachineWindowModel, machine: FakeMachine, run: Task<Void, Never>)
+    {
+        _ = try await supervisor.checkIn(spec.id, worker: 7, control: control)
+        try await supervisor.report(.running, detail: nil, for: spec.id)
+        let runner = VirtualMachineRunner(
+            id: spec.id, worker: 7, coordinator: FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec)),
+            engine: engine, guestAgents: .success(FakeGuestAgent.packages))
+        let model = MachineWindowModel(
+            spec: spec, runner: runner, service: supervisor, worker: 7,
+            timing: MachineWindowModel.Timing(eventWait: .milliseconds(100), startWait: startWait))
+        Task { await model.follow() }
+        let run = Task { await runner.run(MachineAssignment(spec: spec)) }
+        try await until { model.report.state == .running }
+        return (model, try #require(engine.machines.first), run)
+    }
+
+    // The machine stopped, and osmatesd has it so.
+    func stop(_ model: MachineWindowModel, _ machine: FakeMachine, _ run: Task<Void, Never>) async throws {
+        machine.finish(with: .stopped)
+        await run.value
+        try await supervisor.report(.stopped, detail: nil, for: model.spec.id)
+    }
+
+    @Test func followsTheRunnersReports() async throws {
+        let (model, machine, run) = try await running()
+        #expect(model.commands.primary == .pause)
+
+        try await model.pause()
+
+        try await until { model.report.state == .paused }
+        #expect(model.report.pauseReason == .person && model.commands.primary == .resume)
+        #expect(model.isPausedByPerson)
+        try await model.resume()
+        try await until { model.report.state == .running }
+        #expect(machine.pauses == ["pause", "resume"])
+        machine.finish(with: .stopped)
+        await run.value
+        try await until { model.report.state == .stopped }
+    }
+
+    @Test func learnsWhetherItIsALibraryMachine() async throws {
+        let (model, machine, run) = try await running()
+        #expect(model.traits.origin == nil && !model.commands.canTakeSnapshot)
+
+        try await model.learnTraits()
+
+        #expect(model.traits.origin == .library(isEphemeral: false))
+        #expect(model.commands.canTakeSnapshot)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    // Until osmatesd says where the machine comes from, a stopped window offers no Start.
+    @Test func asksAgainForTraitsOsmatesdDidNotGive() async throws {
+        let (_, machine, run) = try await running()
+        let service = ForwardingService(
+            VirtualMachineSupervisor(
+                networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(), library: .fake(),
+                processes: FakeProcessMonitor(), processIdentifier: 1, version: "1"))
+        let runner = VirtualMachineRunner(
+            id: machine.spec.id, worker: 7,
+            coordinator: FakeWorkerCoordinator(assignment: MachineAssignment(spec: machine.spec)), engine: engine,
+            guestAgents: .success(FakeGuestAgent.packages))
+        let model = MachineWindowModel(spec: machine.spec, runner: runner, service: service, worker: 7)
+
+        await #expect(throws: ServiceError.self) { try await model.learnTraits() }
+        #expect(model.traits.origin == nil)
+        #expect(!MachineCommands(MachineReport(state: .stopped), traits: model.traits).canDoPrimary)
+        service.restart(as: supervisor)
+        try await model.learnTraits()
+
+        #expect(model.traits.origin == .library(isEphemeral: false))
+        #expect(service.calls("info") == 2)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    @Test func sendsKeysAsAPress() async throws {
+        let (model, machine, run) = try await running()
+
+        try await model.send(.controlAltDelete)
+
+        #expect(machine.performed == [.press(Keystroke(.forwardDelete, modifiers: [.control, .option]))])
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    // Start waits for the machine to run in its new worker, which takes the person over.
+    @Test func startsAStoppedMachineAndReturnsItsNewWorker() async throws {
+        let (model, machine, run) = try await running()
+        try await model.learnTraits()
+        try await stop(model, machine, run)
+
+        let start = Task { try await model.start() }
+        try await until { launcher.launched.count == 2 }
+        #expect(model.isStarting)
+        _ = try await supervisor.checkIn(model.spec.id, worker: 42, control: control)
+        try await supervisor.report(.running, detail: nil, for: model.spec.id)
+
+        #expect(try await start.value == 42)
+        #expect(!model.isStarting)
+    }
+
+    // A machine from a spec file starts from its spec again, not from the memory it was restored from.
+    @Test func startsASpecFileMachineWithoutItsSavedState() async throws {
+        var spec = VirtualMachineSpec(
+            name: "file", cpuCount: 2, memorySize: 2 << 30,
+            boot: .uefi(UEFIBoot(variableStore: URL(filePath: "/file/nvram.bin"))),
+            disks: [DiskSpec(image: URL(filePath: "/file/disk.img"))], display: DisplaySpec(width: 1280, height: 800),
+            guestSystem: .linux)
+        spec.savedState = URL(filePath: "/file/state.vzvmsave")
+        _ = try await supervisor.start(spec)
+        let (model, machine, run) = try await window(of: spec)
+        #expect(try await model.learnTraits() == .specFile)
+        try await stop(model, machine, run)
+
+        let start = Task { try await model.start() }
+        try await until { launcher.launched.count == 2 }
+        let assignment = try await supervisor.checkIn(spec.id, worker: 42, control: control)
+        try await supervisor.report(.running, detail: nil, for: spec.id)
+
+        #expect(assignment.spec.savedState == nil)
+        #expect(try await start.value == 42)
+    }
+
+    @Test func aStartThatFailsSaysWhy() async throws {
+        let (model, machine, run) = try await running()
+        try await stop(model, machine, run)
+
+        let start = Task { try await model.start() }
+        try await until { launcher.launched.count == 2 }
+        _ = try await supervisor.checkIn(model.spec.id, worker: 42, control: control)
+        try await supervisor.report(.failed, detail: "the disk is missing", for: model.spec.id)
+
+        await #expect(throws: ServiceError.launchFailed("the disk is missing")) { try await start.value }
+        #expect(!model.isStarting)
+    }
+
+    @Test func aStartGivesUpAfterItsWait() async throws {
+        var request = MachineRequest(
+            name: "slow", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30)
+        request.display = DisplaySpec(width: 1280, height: 800)
+        let configuration = try await supervisor.createMachine(request)
+        _ = try await supervisor.startMachine(named: "slow")
+        let (model, machine, run) = try await window(
+            of: VirtualMachineSpec(
+                id: configuration.id, name: "slow", cpuCount: 2, memorySize: 2 << 30,
+                boot: .uefi(UEFIBoot(variableStore: URL(filePath: "/slow/nvram.bin"))),
+                display: DisplaySpec(width: 1280, height: 800), guestSystem: .linux),
+            startWait: .milliseconds(300))
+        try await stop(model, machine, run)
+
+        await #expect(throws: ServiceError.launchFailed("The machine did not start within 0.3 seconds.")) {
+            try await model.start()
+        }
+        #expect(launcher.launched.count == 2, "osmatesd started it; no worker ran it in time")
+    }
+
+    @Test func seesTheMachineStartElsewhere() async throws {
+        let (model, machine, run) = try await running()
+        try await stop(model, machine, run)
+        let elsewhere = Task { try await model.runsElsewhere() }
+
+        _ = try await supervisor.startMachine(named: "dev")
+        _ = try await supervisor.checkIn(model.spec.id, worker: 43, control: control)
+        try await supervisor.report(.running, detail: nil, for: model.spec.id)
+
+        #expect(try await elsewhere.value == 43)
+    }
+
+    @Test func takesASnapshotThroughOsmatesd() async throws {
+        let (model, machine, run) = try await running()
+
+        let snapshot = try await model.takeSnapshot(named: "before", includingMemory: false)
+
+        #expect(snapshot.name == "before")
+        #expect(control.snapshots.count == 1)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+}

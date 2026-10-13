@@ -25,17 +25,6 @@ extension VirtualMachineSupervisorTests {
         #expect(info.clipboard?.sharing == .toMac)
     }
 
-    @Test func aChangeFromTheWindowGoesTheSameWay() async throws {
-        let supervisor = makeSupervisor()
-        let machine = try await windowsMachine(supervisor)
-        try await run(machine, in: supervisor)
-
-        try await supervisor.requestChange(.clipboard(.off), for: machine.id)
-
-        #expect(control.appliedChanges == [.clipboard(.off)])
-        #expect(try await library.machine(named: machine.name).clipboard == .off)
-    }
-
     @Test func infoShowsTheClipboard() async throws {
         let supervisor = makeSupervisor()
         let machine = try await windowsMachine(supervisor)

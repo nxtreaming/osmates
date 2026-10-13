@@ -95,16 +95,31 @@ public final class FakeMachine: RunningMachine {
         var pointer: (point: DisplayPoint, width: Int, height: Int)?
         var resizes: [DisplaySpec] = []
         var deviceResults: [DisplayDeviceResult] = []
-        var holdsResizes = false
-        var heldResizes: [CheckedContinuation<Void, Never>] = []
-        var holdsInput = false
-        var heldInput: [CheckedContinuation<Void, Never>] = []
-        var holdsStart = false
-        var heldStart: CheckedContinuation<Void, Never>?
+        var resizeHold = Hold()
+        var inputHold = Hold()
+        var startHold = Hold()
+        var snapshotHold = Hold()
+        var pauseHold = Hold()
+        // Start and restore calls, and snapshots, that have yet to return.
+        var starting = 0
+        var snapshotting = 0
+        var runsWhileHeld = false
+        var refusesResumes = false
         var shareChanges: [[SharedFolder]] = []
         var protectedFolders: [URL] = []
         var unopenableFolders: Set<URL> = []
         var screenshotSizes: [Int?] = []
+        var pausedByPerson = false
+        var pauses: [String] = []
+        // What a Virtualization.framework display shows after the end of a reconfiguration.
+        var reconfigured: (width: Int, height: Int)?
+        var endsReconfigurations = true
+    }
+
+    // Calls that wait while it is on, until it is released.
+    private struct Hold {
+        var isOn = false
+        var waiting: [CheckedContinuation<Void, Never>] = []
     }
 
     private let continuation: AsyncStream<MachineEvent>.Continuation
@@ -116,7 +131,7 @@ public final class FakeMachine: RunningMachine {
         self.sharedNetwork = sharedNetwork
         (events, continuation) = AsyncStream.makeStream(of: MachineEvent.self)
         (windowInputs, windowInputContinuation) = AsyncStream.makeStream(of: InputAction.self)
-        guest.whenPoweredOff = { [weak self] in self?.finish(with: .stopped) }
+        guest.whenPoweredOff = { [weak self] eventDelay in self?.powerOff(eventAfter: eventDelay) }
     }
 
     public var stopRequests: Int {
@@ -142,6 +157,16 @@ public final class FakeMachine: RunningMachine {
         windowInputContinuation.finish()
     }
 
+    // Off at once; the event loop hears of it after `delay`.
+    private func powerOff(eventAfter delay: Duration) {
+        guard delay > .zero else { return finish(with: .stopped) }
+        state.withLock { $0.running = false }
+        Task {
+            try? await Task.sleep(for: delay)
+            finish(with: .stopped)
+        }
+    }
+
     public func emit(_ event: MachineEvent) {
         continuation.yield(event)
     }
@@ -151,17 +176,37 @@ public final class FakeMachine: RunningMachine {
     }
 
     public var isRunning: Bool {
-        get async { state.withLock { $0.running } }
+        get async { state.withLock { $0.running || ($0.runsWhileHeld && $0.starting > 0) } }
+    }
+
+    public var canRequestStop: Bool {
+        get async { state.withLock { Self.canRequestStop($0) } }
+    }
+
+    private static func canRequestStop(_ state: State) -> Bool {
+        state.running && !(state.runsWhileHeld && state.snapshotting > 0)
+    }
+
+    // As Virtualization.framework's machine: it runs while it starts, restores or takes a snapshot, and refuses a
+    // stop request until it is done.
+    public func runWhileHeld() {
+        state.withLock { $0.runsWhileHeld = true }
     }
 
     public func start() async throws {
-        await waitForStart()
-        state.withLock { $0.running = true }
+        state.withLock { $0.starting += 1 }
+        await pass(\.startHold)
+        state.withLock { state in
+            state.starting -= 1
+            state.running = true
+        }
     }
 
     public func restore(from savedState: URL) async throws {
-        await waitForStart()
+        state.withLock { $0.starting += 1 }
+        await pass(\.startHold)
         state.withLock { state in
+            state.starting -= 1
             state.running = true
             state.restoredFrom = savedState
         }
@@ -173,29 +218,34 @@ public final class FakeMachine: RunningMachine {
 
     // Start and restore wait, as a restore from a saved state takes its time, until released.
     public func holdStart() {
-        state.withLock { $0.holdsStart = true }
+        state.withLock { $0.startHold.isOn = true }
     }
 
     public func releaseStart() {
-        let held = state.withLock { state in
-            state.holdsStart = false
-            defer { state.heldStart = nil }
-            return state.heldStart
-        }
-        held?.resume()
+        release(\.startHold)
     }
 
-    private func waitForStart() async {
+    private func pass(_ hold: WritableKeyPath<State, Hold>) async {
         await withCheckedContinuation { continuation in
             let holds = state.withLock { state in
-                if state.holdsStart {
-                    state.heldStart = continuation
+                if state[keyPath: hold].isOn {
+                    state[keyPath: hold].waiting.append(continuation)
                 }
-                return state.holdsStart
+                return state[keyPath: hold].isOn
             }
             if !holds {
                 continuation.resume()
             }
+        }
+    }
+
+    private func release(_ hold: WritableKeyPath<State, Hold>) {
+        let waiting = state.withLock { state in
+            defer { state[keyPath: hold] = Hold() }
+            return state[keyPath: hold].waiting
+        }
+        for continuation in waiting {
+            continuation.resume()
         }
     }
 
@@ -204,12 +254,27 @@ public final class FakeMachine: RunningMachine {
     }
 
     public func snapshot(into directory: URL, includingMemory: Bool) async throws {
-        state.withLock { $0.snapshots.append((directory, includingMemory)) }
+        state.withLock { state in
+            state.snapshots.append((directory, includingMemory))
+            state.snapshotting += 1
+        }
+        await pass(\.snapshotHold)
+        state.withLock { $0.snapshotting -= 1 }
+    }
+
+    // Snapshots wait, as while the machine's state is saved, until released.
+    public func holdSnapshots() {
+        state.withLock { $0.snapshotHold.isOn = true }
+    }
+
+    public func releaseSnapshots() {
+        release(\.snapshotHold)
     }
 
     public func requestStop() async throws {
-        let ignores = state.withLock { state in
+        let ignores = try state.withLock { state in
             state.stopRequests += 1
+            guard !state.runsWhileHeld || Self.canRequestStop(state) else { throw FakeMachineError.cannotRequestStop }
             return state.ignoresStopRequests
         }
         if !ignores {
@@ -219,6 +284,45 @@ public final class FakeMachine: RunningMachine {
 
     public func stop() async throws {
         finish(with: .stopped)
+    }
+
+    // "pause" and "resume", as the runner asked.
+    public var pauses: [String] {
+        state.withLock { $0.pauses }
+    }
+
+    public var isPausedByPerson: Bool {
+        state.withLock { $0.pausedByPerson }
+    }
+
+    public func pause() async throws {
+        state.withLock { $0.pauses.append("pause") }
+        await pass(\.pauseHold)
+        state.withLock { $0.pausedByPerson = true }
+        continuation.yield(.paused(.person))
+    }
+
+    // Pauses wait before the machine reports them, as Virtualization.framework's does until the guest has stopped,
+    // until released.
+    public func holdPauses() {
+        state.withLock { $0.pauseHold.isOn = true }
+    }
+
+    public func releasePauses() {
+        release(\.pauseHold)
+    }
+
+    public func refuseResumes() {
+        state.withLock { $0.refusesResumes = true }
+    }
+
+    public func resume() async throws {
+        try state.withLock { state in
+            guard !state.refusesResumes else { throw FakeMachineError.cannotResume }
+            state.pauses.append("resume")
+            state.pausedByPerson = false
+        }
+        continuation.yield(.resumed)
     }
 
     public var guestAgentConnections: Int {
@@ -283,7 +387,13 @@ public final class FakeMachine: RunningMachine {
 
     private func shownSize() throws -> (width: Int, height: Int) {
         guard let display = spec.display else { throw FakeMachineError.noDisplay }
-        return guest.shownDisplay ?? (display.width, display.height)
+        return guest.shownDisplay ?? state.withLock { $0.reconfigured } ?? (display.width, display.height)
+    }
+
+    // Whether a Virtualization.framework display ends its reconfigurations, as a guest that takes the size does.
+    public var endsReconfigurations: Bool {
+        get { state.withLock { $0.endsReconfigurations } }
+        set { state.withLock { $0.endsReconfigurations = newValue } }
     }
 
     // What the display device answers to the next resizes, one each; then it acknowledges.
@@ -298,37 +408,31 @@ public final class FakeMachine: RunningMachine {
 
     // Resizes wait, as for a driver's acknowledgement, until released.
     public func holdDisplayResizes() {
-        state.withLock { $0.holdsResizes = true }
+        state.withLock { $0.resizeHold.isOn = true }
     }
 
     public func releaseDisplayResizes() {
-        let held = state.withLock { state in
-            state.holdsResizes = false
-            defer { state.heldResizes = [] }
-            return state.heldResizes
-        }
-        for resize in held {
-            resize.resume()
-        }
+        release(\.resizeHold)
     }
 
     public func resizeDisplay(to display: DisplaySpec) async throws -> DisplayDeviceResult {
         guard spec.display != nil else { throw FakeMachineError.noDisplay }
         state.withLock { $0.resizes.append(display) }
-        await withCheckedContinuation { continuation in
-            let holds = state.withLock { state in
-                if state.holdsResizes {
-                    state.heldResizes.append(continuation)
-                }
-                return state.holdsResizes
-            }
-            if !holds {
-                continuation.resume()
-            }
+        await pass(\.resizeHold)
+        let result = state.withLock { state in
+            state.deviceResults.isEmpty ? DisplayDeviceResult.acknowledged : state.deviceResults.removeFirst()
         }
-        return state.withLock { state in
-            state.deviceResults.isEmpty ? .acknowledged : state.deviceResults.removeFirst()
+        let ends = state.withLock { state in
+            guard spec.boot.engine == .virtualization, result == .acknowledged, state.endsReconfigurations else {
+                return false
+            }
+            state.reconfigured = (display.width, display.height)
+            return true
         }
+        if ends {
+            continuation.yield(.displayChanged(display))
+        }
+        return result
     }
 
     // The screen changes with every input and at no other time.
@@ -342,18 +446,11 @@ public final class FakeMachine: RunningMachine {
 
     // Input does its actions and then waits, as for a guest slow to take its reports, until released.
     public func holdInput() {
-        state.withLock { $0.holdsInput = true }
+        state.withLock { $0.inputHold.isOn = true }
     }
 
     public func releaseInput() {
-        let held = state.withLock { state in
-            state.holdsInput = false
-            defer { state.heldInput = [] }
-            return state.heldInput
-        }
-        for input in held {
-            input.resume()
-        }
+        release(\.inputHold)
     }
 
     // Takes its time between actions, as a machine's devices do.
@@ -369,17 +466,7 @@ public final class FakeMachine: RunningMachine {
             }
             await Task.yield()
         }
-        await withCheckedContinuation { continuation in
-            let holds = state.withLock { state in
-                if state.holdsInput {
-                    state.heldInput.append(continuation)
-                }
-                return state.holdsInput
-            }
-            if !holds {
-                continuation.resume()
-            }
-        }
+        await pass(\.inputHold)
         state.withLock { $0.frame += 1 }
     }
 }
@@ -419,4 +506,6 @@ public enum FakeMachineError: Error {
     case noDisplay
     case connectionRefused
     case noShares
+    case cannotRequestStop
+    case cannotResume
 }

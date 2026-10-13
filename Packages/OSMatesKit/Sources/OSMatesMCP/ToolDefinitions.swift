@@ -196,20 +196,26 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "vm_resize", title: "Resize a virtual machine's display",
             description: """
-                Changes the display of a Windows machine: its size in pixels and its scale, 1 for 100% or 2 for 200%. \
-                A running machine shows the size within a second at a user's desktop or its lock screen; at the login \
-                screen or a User Account Control prompt it waits for the desktop. Windows takes a new scale on the \
-                user's desktop and draws at it from the next sign-in, so a scale set at the login screen or on a \
-                stopped machine shows from the second. A stopped machine starts with the display. The result says \
-                whether the display shows it, or what it waits for. Coordinates are of the new size: take a new \
-                screenshot. Machines on Virtualization.framework (Linux and macOS) keep their size.
+                Changes the size of a machine's display in pixels, and a Windows machine's scale, 1 for 100% or 2 \
+                for 200%. A running Windows machine shows the size within a second at a user's desktop or its lock \
+                screen; at the login screen or a User Account Control prompt it waits for the desktop, and it draws at \
+                a new scale from the next sign-in. A Linux console can keep its own mode inside the new size, with \
+                bars around it; a macOS machine keeps the scale its window gave it. A stopped machine starts with the \
+                display. The result says whether the display shows it, or what it waits for. Coordinates are of the \
+                new size: take a new screenshot.
                 """,
             inputSchema: object(
                 [
                     "vm": vm,
-                    "width": integer("Pixels, a multiple of 8; at least 1024 times the scale.", 640...4088),
-                    "height": integer("Pixels; at least 720 times the scale.", 480...4095),
-                    "scale": integer("1 for 100%, 2 for 200%; default the machine's.", 1...2),
+                    "width": integer(
+                        """
+                        Pixels; on the Hypervisor.framework engine a multiple of 8 from 640 to 4088, and for Windows \
+                        at least 1024 times the scale.
+                        """, 320...8192),
+                    "height": integer(
+                        "Pixels; on the engine from 480 to 4095, and for Windows at least 720 times the scale.",
+                        320...8192),
+                    "scale": integer("Windows only: 1 for 100%, 2 for 200%; default the machine's.", 1...2),
                 ], required: ["vm", "width", "height"]),
             annotations: annotations(readOnly: false)),
         MCPTool(

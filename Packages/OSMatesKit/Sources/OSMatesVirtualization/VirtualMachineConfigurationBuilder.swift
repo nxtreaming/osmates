@@ -47,10 +47,10 @@ struct VirtualMachineConfigurationBuilder {
 
         if let display = spec.display, case .macOS = spec.boot {
             let graphics = VZMacGraphicsDeviceConfiguration()
-            // 80 pixels per inch keeps one guest point to one pixel, so screenshots stay at the display's size.
             graphics.displays = [
                 VZMacGraphicsDisplayConfiguration(
-                    widthInPixels: display.width, heightInPixels: display.height, pixelsPerInch: 80)
+                    widthInPixels: display.width, heightInPixels: display.height,
+                    pixelsPerInch: display.macPixelsPerInch)
             ]
             configuration.graphicsDevices = [graphics]
             configuration.keyboards = [VZMacKeyboardConfiguration()]

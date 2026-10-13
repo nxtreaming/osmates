@@ -7,10 +7,12 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
     public struct Report: Equatable, Sendable {
         public var state: VirtualMachineState
         public var detail: String?
+        public var pauseReason: PauseReason?
 
-        public init(state: VirtualMachineState, detail: String? = nil) {
+        public init(state: VirtualMachineState, detail: String? = nil, pauseReason: PauseReason? = nil) {
             self.state = state
             self.detail = detail
+            self.pauseReason = pauseReason
         }
     }
 
@@ -33,7 +35,6 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
         var events: [VirtualMachineEvent.Kind] = []
         var failingRejoins = 0
         var replacementNetwork: NetworkLease?
-        var requestedChanges: [MachineSettingChange] = []
         var holdsReports = false
     }
 
@@ -118,8 +119,10 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
         set { state.withLock { $0.holdsReports = newValue } }
     }
 
-    public func report(_ state: VirtualMachineState, detail: String?, for id: VirtualMachineID) async throws {
-        self.state.withLock { $0.reports.append(Report(state: state, detail: detail)) }
+    public func report(
+        _ state: VirtualMachineState, detail: String?, pauseReason: PauseReason?, for id: VirtualMachineID
+    ) async throws {
+        self.state.withLock { $0.reports.append(Report(state: state, detail: detail, pauseReason: pauseReason)) }
         while holdsReports {
             try await Task.sleep(for: .milliseconds(10))
         }
@@ -137,13 +140,5 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
 
     public func record(_ event: VirtualMachineEvent.Kind, for id: VirtualMachineID) async throws {
         state.withLock { $0.events.append(event) }
-    }
-
-    public var requestedChanges: [MachineSettingChange] {
-        state.withLock { $0.requestedChanges }
-    }
-
-    public func requestChange(_ change: MachineSettingChange, for id: VirtualMachineID) async throws {
-        state.withLock { $0.requestedChanges.append(change) }
     }
 }

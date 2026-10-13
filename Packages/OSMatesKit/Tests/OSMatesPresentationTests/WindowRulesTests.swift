@@ -1,0 +1,265 @@
+import CoreGraphics
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import OSMatesPresentation
+import Testing
+
+// When a machine's window holds the keyboard (ADR-0048).
+@Suite struct CaptureStateTests {
+    // A window that is key and whose machine runs.
+    func running() -> CaptureState {
+        var state = CaptureState()
+        _ = state.machineChanged(takesInput: true)
+        _ = state.keyChanged(windowIsKey: true)
+        return state
+    }
+
+    @Test func capturesWhenTheDisplayTakesFocusInTheKeyWindow() {
+        var state = running()
+        #expect(!state.isCaptured)
+        #expect(state.focusChanged(displayHasFocus: true) == .captured(showsNotice: true))
+        #expect(state.isCaptured)
+    }
+
+    @Test func capturesOnAClickIntoTheDisplay() {
+        var state = running()
+        #expect(state.clickCaptures)
+        _ = state.machineChanged(takesInput: false)
+        #expect(!state.clickCaptures, "a paused or stopped machine takes no keys")
+    }
+
+    @Test func releaseMovesFocusToTheDisplayArea() {
+        var state = running()
+        _ = state.focusChanged(displayHasFocus: true)
+        #expect(state.personReleases() == .released)
+        #expect(!state.displayHasFocus)
+        #expect(state.focusChanged(displayHasFocus: false) == .none)
+    }
+
+    @Test func releasesWhenTheWindowResignsKey() {
+        var state = running()
+        _ = state.focusChanged(displayHasFocus: true)
+        #expect(state.keyChanged(windowIsKey: false) == .released)
+    }
+
+    @Test func capturesAgainWhenTheWindowBecomesKey() {
+        var state = running()
+        _ = state.focusChanged(displayHasFocus: true)
+        _ = state.keyChanged(windowIsKey: false)
+        #expect(state.keyChanged(windowIsKey: true) == .captured(showsNotice: false))
+    }
+
+    @Test func staysReleasedAfterAPersonsReleaseWhenTheWindowBecomesKey() {
+        var state = running()
+        _ = state.focusChanged(displayHasFocus: true)
+        _ = state.personReleases()
+        _ = state.keyChanged(windowIsKey: false)
+        #expect(state.keyChanged(windowIsKey: true) == .none)
+        #expect(!state.isCaptured)
+    }
+
+    @Test func releasesWhenTheMachinePausesOrStops() {
+        var state = running()
+        _ = state.focusChanged(displayHasFocus: true)
+        #expect(state.machineChanged(takesInput: false) == .released)
+        #expect(state.machineChanged(takesInput: true) == .captured(showsNotice: false))
+    }
+
+    @Test func showsTheNoticeAtTheFirstCaptureAndAfterAPersonsRelease() {
+        var state = running()
+        #expect(state.focusChanged(displayHasFocus: true) == .captured(showsNotice: true))
+        _ = state.personReleases()
+        #expect(state.focusChanged(displayHasFocus: true) == .captured(showsNotice: true))
+    }
+
+    @Test func showsNoNoticeWhenFocusReturns() {
+        var state = running()
+        _ = state.focusChanged(displayHasFocus: true)
+        _ = state.keyChanged(windowIsKey: false)
+        #expect(state.keyChanged(windowIsKey: true) == .captured(showsNotice: false))
+    }
+
+    @Test func menuTitleFollowsTheState() {
+        var state = running()
+        #expect(state.menuItem == .captureKeyboard && state.canCapture)
+        _ = state.focusChanged(displayHasFocus: true)
+        #expect(state.menuItem == .releaseKeyboard)
+        _ = state.machineChanged(takesInput: false)
+        #expect(state.menuItem == .captureKeyboard && !state.canCapture)
+    }
+}
+
+// The menu bar and the Dock in full screen, as NSApplication.PresentationOptions documents them (ADR-0048).
+@Suite struct FullScreenPresentationTests {
+    @Test func hidesMenuBarAndDockWhileCapturedInFullScreen() {
+        let presentation = FullScreenPresentation(isFullScreen: true, isCaptured: true)
+        #expect(presentation.menuBar == .hidden && presentation.dock == .hidden)
+    }
+
+    @Test func autoHidesMenuBarAndDockWhenReleasedInFullScreen() {
+        let presentation = FullScreenPresentation(isFullScreen: true, isCaptured: false)
+        #expect(presentation.menuBar == .autoHidden && presentation.dock == .autoHidden)
+    }
+
+    @Test func changesNothingOutsideFullScreen() {
+        let presentation = FullScreenPresentation(isFullScreen: false, isCaptured: true)
+        #expect(presentation.menuBar == .shown && presentation.dock == .shown)
+    }
+
+    // A hidden menu bar needs a hidden Dock, and an auto-hidden one a Dock that hides or auto-hides.
+    @Test func everyResultFollowsTheDocumentedRules() {
+        for isFullScreen in [false, true] {
+            for isCaptured in [false, true] {
+                let presentation = FullScreenPresentation(isFullScreen: isFullScreen, isCaptured: isCaptured)
+                switch presentation.menuBar {
+                case .shown: break
+                case .hidden: #expect(presentation.dock == .hidden)
+                case .autoHidden: #expect(presentation.dock != .shown)
+                }
+            }
+        }
+    }
+}
+
+// What the toolbar, the Machine menu and the Dock menu offer (ADR-0048).
+@Suite struct MachineCommandsTests {
+    let windows = MachineTraits(engine: .hypervisor, system: .windows, origin: .library(isEphemeral: false))
+    let mac = MachineTraits(engine: .virtualization, system: .macOS, origin: .library(isEphemeral: false))
+    let specFile = MachineTraits(engine: .virtualization, system: .linux, origin: .specFile)
+
+    func commands(
+        _ state: VirtualMachineState, _ reason: PauseReason? = nil, traits: MachineTraits? = nil
+    ) -> MachineCommands {
+        MachineCommands(MachineReport(state: state, pauseReason: reason), traits: traits ?? windows)
+    }
+
+    @Test func startWhenStopped() {
+        let stopped = commands(.stopped)
+        #expect(stopped.primary == .start && stopped.canDoPrimary)
+        #expect(!stopped.canShutDown && !stopped.canForceStop && !stopped.canTakeSnapshot)
+        var clone = windows
+        clone.origin = .library(isEphemeral: true)
+        #expect(!commands(.stopped, traits: clone).canDoPrimary, "osmatesd deletes a throwaway clone")
+        #expect(commands(.stopped, traits: specFile).canDoPrimary)
+        var unknown = windows
+        unknown.origin = nil
+        #expect(!commands(.stopped, traits: unknown).canDoPrimary, "library or spec file is not known yet")
+    }
+
+    @Test func pauseWhenRunning() {
+        let running = commands(.running)
+        #expect(running.primary == .pause && running.canDoPrimary)
+        #expect(!commands(.starting).canDoPrimary)
+    }
+
+    @Test func resumeWhenPausedByThePerson() {
+        let paused = commands(.paused, .person)
+        #expect(paused.primary == .resume && paused.canDoPrimary)
+    }
+
+    @Test func noResumeOrShutDownWhileTheHostDiskIsFull() {
+        let held = commands(.paused, .volumeFull(path: "/v/disk.img"))
+        #expect(held.primary == .resume && !held.canDoPrimary)
+        #expect(!held.canShutDown && !held.canTakeSnapshot)
+        #expect(held.canForceStop)
+    }
+
+    @Test func shutDownWhileRunningOrPausedByThePerson() {
+        #expect(commands(.running).canShutDown)
+        #expect(commands(.paused, .person).canShutDown)
+        #expect(!commands(.stopping).canShutDown && commands(.stopping).canForceStop)
+    }
+
+    @Test func snapshotNeedsALibraryMachine() {
+        #expect(commands(.running).canTakeSnapshot)
+        #expect(!commands(.running, traits: specFile).canTakeSnapshot)
+    }
+
+    @Test func snapshotWhilePausedByThePerson() {
+        #expect(commands(.paused, .person).canTakeSnapshot)
+    }
+
+    @Test func memoryOnlyOnVirtualization() {
+        #expect(mac.savesMemory && !windows.savesMemory)
+    }
+
+    @Test func keysOnlyWhileRunning() {
+        #expect(commands(.running).canSendKeys)
+        #expect(!commands(.paused, .person).canSendKeys)
+        #expect(!commands(.paused, .person).takesInput)
+    }
+
+    @Test func clipboardOnlyForWindows() {
+        #expect(windows.hasClipboard && !mac.hasClipboard && !specFile.hasClipboard)
+    }
+
+    @Test func toolbarIdentifierPerGuestSystem() {
+        #expect(windows.toolbarIdentifier == "com.osmates.OSMates.machine.windows")
+        #expect(mac.toolbarIdentifier == "com.osmates.OSMates.machine.macOS")
+        #expect(windows.toolbarIdentifier != specFile.toolbarIdentifier)
+    }
+
+    @Test func holdsCommandBackButForAMac() {
+        #expect(windows.holdsCommand && specFile.holdsCommand && !mac.holdsCommand)
+    }
+}
+
+// Whether a window stays once its machine stops (ADR-0048).
+@Suite struct StopPolicyTests {
+    let library = MachineTraits(engine: .hypervisor, system: .windows, origin: .library(isEphemeral: false))
+
+    // Shut Down or Force Stop from the window or its Dock menu, or the guest's own shutdown.
+    @Test func keepsTheWindowAfterAStopOsmatesdDidNotAskFor() {
+        #expect(StopPolicy.keepsWindow(isTerminating: false, windowIsVisible: true, traits: library))
+    }
+
+    @Test func keepsAVisibleWindowOfASpecFileMachine() {
+        var specFile = library
+        specFile.origin = .specFile
+        #expect(StopPolicy.keepsWindow(isTerminating: false, windowIsVisible: true, traits: specFile))
+    }
+
+    @Test func endsAfterAStopThroughOsmatesdOrQuit() {
+        #expect(!StopPolicy.keepsWindow(isTerminating: true, windowIsVisible: true, traits: library))
+    }
+
+    @Test func endsWithAHiddenWindow() {
+        #expect(!StopPolicy.keepsWindow(isTerminating: false, windowIsVisible: false, traits: library))
+    }
+
+    @Test func endsForAnEphemeralMachine() {
+        var clone = library
+        clone.origin = .library(isEphemeral: true)
+        #expect(!StopPolicy.keepsWindow(isTerminating: false, windowIsVisible: true, traits: clone))
+    }
+
+    @Test func endsWhileOsmatesdHasNotDescribedTheMachine() {
+        var unknown = library
+        unknown.origin = nil
+        #expect(!StopPolicy.keepsWindow(isTerminating: false, windowIsVisible: true, traits: unknown))
+    }
+}
+
+// The display at its aspect ratio in the window (ADR-0048).
+@Suite struct DisplayLayoutTests {
+    @Test func fitsTheShownAspectWithBars() {
+        let frame = DisplayLayout.frame(
+            width: 1600, height: 1000, in: CGRect(x: 0, y: 0, width: 1000, height: 1000), backingScale: 2)
+        #expect(frame == CGRect(x: 0, y: 187.5, width: 1000, height: 625))
+    }
+
+    @Test func fillsWhenAspectsMatch() {
+        let bounds = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        #expect(DisplayLayout.frame(width: 2880, height: 1800, in: bounds, backingScale: 2) == bounds)
+    }
+
+    @Test func roundsToBackingPixels() {
+        let frame = DisplayLayout.frame(
+            width: 1000, height: 333, in: CGRect(x: 0, y: 0, width: 501, height: 400), backingScale: 2)
+        for value in [frame.minX, frame.minY, frame.width, frame.height] {
+            #expect((value * 2).rounded() == value * 2)
+        }
+        #expect(frame.width <= 501)
+    }
+}

@@ -11,11 +11,27 @@ import UniformTypeIdentifiers
 enum DisplayCapture {
     // With `maxPixelSize`, an image at most that many pixels on its long side, for a thumbnail (ADR-0047).
     static func capture(_ view: NSView, display: DisplaySpec, maxPixelSize: Int? = nil) async throws -> Screenshot {
-        guard let window = view.window else { throw VirtualizationError.displayUnavailable }
+        let size: (width: Int, height: Int) =
+            maxPixelSize.map { MachineThumbnail.fitted(width: display.width, height: display.height, maxPixelSize: $0) }
+            ?? (display.width, display.height)
+        guard let window = view.window,
+            let configuration = configuration(of: view, width: size.width, height: size.height)
+        else { throw VirtualizationError.displayUnavailable }
         let content = try await SCShareableContent.currentProcess
         guard let shareable = content.windows.first(where: { $0.windowID == CGWindowID(window.windowNumber) }) else {
             throw VirtualizationError.captureFailed("the machine's window cannot be captured")
         }
+        let image = try await SCScreenshotManager.captureImage(
+            contentFilter: SCContentFilter(desktopIndependentWindow: shareable),
+            configuration: configuration
+        )
+        return Screenshot(png: try png(image), width: image.width, height: image.height)
+    }
+
+    // The view's area of its window at `width` by `height` pixels, for a capture or the display stream, without the
+    // window's overlays; nil while the view has no window.
+    static func configuration(of view: NSView, width: Int, height: Int) -> SCStreamConfiguration? {
+        guard let window = view.window else { return nil }
         let configuration = SCStreamConfiguration()
         // The view's frame in the window, in points from the top-left corner of the window's frame.
         let frame = view.convert(view.bounds, to: nil)
@@ -23,19 +39,14 @@ enum DisplayCapture {
             x: frame.minX, y: window.frame.height - frame.maxY, width: frame.width, height: frame.height)
         // One image pixel per guest pixel, whatever the window's size and scale. Without scalesToFit the output
         // only scales down, so a window with fewer pixels than the guest display filled only part of the image.
-        let size: (width: Int, height: Int) =
-            maxPixelSize.map { MachineThumbnail.fitted(width: display.width, height: display.height, maxPixelSize: $0) }
-            ?? (display.width, display.height)
-        configuration.width = size.width
-        configuration.height = size.height
+        configuration.width = width
+        configuration.height = height
         configuration.scalesToFit = true
         configuration.showsCursor = false
         configuration.ignoreShadowsSingleWindow = true
-        let image = try await SCScreenshotManager.captureImage(
-            contentFilter: SCContentFilter(desktopIndependentWindow: shareable),
-            configuration: configuration
-        )
-        return Screenshot(png: try png(image), width: image.width, height: image.height)
+        // ScreenCaptureKit includes a window's child windows by default, which the overlays are (ADR-0048).
+        configuration.includeChildWindows = false
+        return configuration
     }
 
     static func scaled(_ image: CGImage, maxPixelSize: Int) -> CGImage? {

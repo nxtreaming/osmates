@@ -463,15 +463,16 @@ import Testing
 
     // MARK: - Paused for disk space (ADR-0046)
 
-    static let noRoom = "the volume holding /Volumes/Full/disk.img is full"
-    static let fullVolume = "\(noRoom); the machine continues once there is room"
+    static let volumeFull = PauseReason.volumeFull(path: "/Volumes/Full/disk.img")
+    static let fullVolume = volumeFull.description
+    static let paused = FakeWorkerCoordinator.Report(state: .paused, detail: fullVolume, pauseReason: volumeFull)
 
     @Test func reportsAPauseWhileTheHostDiskIsFull() async throws {
         let (_, machine, run, coordinator) = try await runningMachine()
         try await eventually { coordinator.events.contains(.agentConnected(agent: "0.2.0 (aaaaaaaa)")) }
 
-        machine.emit(.paused(Self.noRoom))
-        try await eventually { coordinator.reports.last == .init(state: .paused, detail: Self.fullVolume) }
+        machine.emit(.paused(Self.volumeFull))
+        try await eventually { coordinator.reports.last == Self.paused }
         // A held guest's agent cannot answer, which is no reason to call it lost.
         machine.guest.disconnect()
         machine.refuseGuestAgentConnections(.max)
@@ -491,7 +492,7 @@ import Testing
         let (runner, machine, run, coordinator) = try await runningMachine()
         try await eventually { await runner.agentStatus().guest != nil }
         machine.ignoreStopRequests()
-        machine.emit(.paused(Self.noRoom))
+        machine.emit(.paused(Self.volumeFull))
         try await eventually { coordinator.reportedStates.last == .paused }
 
         let started = ContinuousClock.now
@@ -502,12 +503,13 @@ import Testing
         #expect(machine.stopRequests == 0 && machine.guest.powerOffs == 0)
         #expect(
             coordinator.reports.suffix(2) == [
-                .init(state: .stopping, detail: "Turning the paused machine off."),
-                .init(state: .stopped, detail: Self.turnedOffWhilePaused),
+                Self.turningPausedOff, .init(state: .stopped, detail: Self.turnedOffWhilePaused),
             ])
     }
 
-    static let turnedOffWhilePaused = "The machine was paused, so it was turned off as by a power cut: \(noRoom)."
+    static let turnedOffWhilePaused =
+        "The machine was paused, so it was turned off as by a power cut: the volume holding /Volumes/Full/disk.img is "
+        + "full."
 
     @Test func refusesSnapshotsAndInputWhilePaused() async throws {
         var spec = spec
@@ -515,7 +517,7 @@ import Testing
         let (runner, machine, run, coordinator) = try await runningMachine(spec)
         try await eventually { await runner.agentStatus().guest != nil }
         machine.guest.holdsDiskFlushes = true
-        machine.emit(.paused(Self.noRoom))
+        machine.emit(.paused(Self.volumeFull))
         try await eventually { coordinator.reportedStates.last == .paused }
         let paused = ServiceError.machinePaused(spec.id, Self.fullVolume)
 
@@ -538,7 +540,7 @@ import Testing
     @Test func setsTheGuestClockAfterAPause() async throws {
         let (runner, machine, run, coordinator) = try await runningMachine()
         try await eventually { await runner.agentStatus().guest != nil }
-        machine.emit(.paused(Self.noRoom))
+        machine.emit(.paused(Self.volumeFull))
         try await eventually { coordinator.reportedStates.last == .paused }
         #expect(machine.guest.clockSettings.isEmpty)
 
@@ -553,13 +555,13 @@ import Testing
     // A restarted supervisor learns of the pause from the rejoin's state, and of its reason from the report after it.
     @Test func reportsThePauseAgainAfterARejoin() async throws {
         let (runner, machine, run, coordinator) = try await runningMachine()
-        machine.emit(.paused(Self.noRoom))
+        machine.emit(.paused(Self.volumeFull))
         try await eventually { coordinator.reportedStates.last == .paused }
 
         await runner.rejoin()
 
         #expect(coordinator.rejoins.map(\.state) == [.paused])
-        #expect(coordinator.reports.filter { $0 == .init(state: .paused, detail: Self.fullVolume) }.count == 2)
+        #expect(coordinator.reports.filter { $0 == Self.paused }.count == 2)
         machine.finish(with: .stopped)
         await run.value
     }
@@ -569,11 +571,11 @@ import Testing
         let (runner, machine, run, coordinator) = try await runningMachine()
         try await eventually { await runner.agentStatus().guest != nil }
         machine.guest.holdsClockSettings = true
-        machine.emit(.paused(Self.noRoom))
+        machine.emit(.paused(Self.volumeFull))
         machine.emit(.resumed)
         try await eventually { coordinator.reportedStates == [.running, .paused, .running] }
 
-        machine.emit(.paused(Self.noRoom))
+        machine.emit(.paused(Self.volumeFull))
         try await eventually { coordinator.reportedStates == [.running, .paused, .running, .paused] }
         await #expect(throws: ServiceError.machinePaused(spec.id, Self.fullVolume)) {
             try await runner.perform([.type("a")])
@@ -592,7 +594,7 @@ import Testing
         let (runner, machine, run, coordinator) = try await runningMachine()
         try await eventually { await runner.agentStatus().guest != nil }
         machine.guest.refuseClockSettings(1)
-        machine.emit(.paused(Self.noRoom))
+        machine.emit(.paused(Self.volumeFull))
         machine.emit(.resumed)
         try await eventually { coordinator.reportedStates == [.running, .paused, .running] }
 
@@ -610,7 +612,7 @@ import Testing
         try await eventually { machine.stopRequests == 1 }
 
         machine.emit(.resumed)
-        machine.emit(.paused(Self.noRoom))
+        machine.emit(.paused(Self.volumeFull))
         await shutDown.value
         await run.value
 
@@ -631,7 +633,7 @@ import Testing
         let shutDown = Task { await runner.shutDown() }
         try await eventually { machine.guest.powerOffs == 1 }
 
-        machine.emit(.paused(Self.noRoom))
+        machine.emit(.paused(Self.volumeFull))
         await shutDown.value
         await run.value
 
