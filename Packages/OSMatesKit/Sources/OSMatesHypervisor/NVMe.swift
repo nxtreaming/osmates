@@ -41,6 +41,8 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
         // A write that completes only after a sync: FUA, or the cache off.
         var synchronizes: Bool
 
+        var range: Range<UInt64> { offset..<offset + UInt64(ranges.count) }
+
         func advanced(by count: Int) -> Self {
             var next = self
             next.ranges = ranges.dropping(count)
@@ -85,7 +87,10 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
     // Where every completion queue signals and posts what it held.
     private let interruptQueue: DispatchQueue
     private let notices: DispatchQueue
+    // Where CC.SHN waits for the commands and the sync, so that the admin queue never waits for the host.
+    private let shutdowns: DispatchQueue
     private let pool: BlockIOThreads
+    private let writes: RunningWrites
     let group: SynchronizationGroup
     private let retryInterval: DispatchTimeInterval
     private let stalled: @Sendable (String) -> Void
@@ -98,7 +103,7 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
     private var features = Features()
     private var submissionQueues: [Int: NVMeSubmissionQueue] = [:]
     private var completionQueues: [Int: NVMeCompletionQueue] = [:]
-    // CC.EN went to 0, and CSTS.RDY waits for the transfers in flight.
+    // CC.EN went to 0, and CSTS.RDY waits for the admin command and the copies of guest memory under way.
     private var isSettling = false
     private var isQuiesced = false
     private var isClosed = false
@@ -112,6 +117,13 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
     private var isStalled = false
     private var isRetryScheduled = false
 
+    // Copies between guest memory and the I/O threads' buffers under way, which a reset waits for.
+    private let copies = Atomic(0)
+    private let copyWaits = Atomic(0)
+    private let copied = NSCondition()
+    // Reads and writes in a host call.
+    private let hostCalls = Atomic(0)
+
     static let blockSize = 512
     // A vector for the admin queue and one for each of up to 31 I/O completion queues.
     static let vectors = 32
@@ -123,6 +135,7 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
     static let largestTransfer = 32 * pageSize
     // AERL in the controller's identity, plus one.
     private static let eventRequestLimit = 4
+    private static let slowHostCall = Duration.seconds(5)
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
 
     // `recovered` follows `stalled` once what waited for room has gone through.
@@ -140,7 +153,10 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
         adminQueue = DispatchQueue(label: "com.osmates.hypervisor.nvme.\(serial)")
         interruptQueue = DispatchQueue(label: "com.osmates.hypervisor.nvme.\(serial).interrupts")
         notices = DispatchQueue(label: "com.osmates.hypervisor.nvme.\(serial).notices")
-        pool = BlockIOThreads(name: "NVMe \(serial)", count: Self.threads)
+        shutdowns = DispatchQueue(label: "com.osmates.hypervisor.nvme.\(serial).shutdown")
+        pool = BlockIOThreads(name: "NVMe \(serial)", count: Self.threads, bufferSize: Self.largestTransfer)
+        // Half the threads, so that reads always have some.
+        writes = RunningWrites(share: Self.threads / 2)
         group = SynchronizationGroup(storage: storage, label: "com.osmates.hypervisor.nvme.\(serial).sync")
         self.retryInterval = retryInterval
         self.stalled = stalled
@@ -155,32 +171,40 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
     var path: String { storage.path }
     var isReadOnly: Bool { storage.isReadOnly }
 
-    // A controller fresh from power-on: disabled, without queues, once the transfers in flight have ended.
+    // A controller fresh from power-on: disabled and without queues, once no admin command and no copy of guest
+    // memory is under way. Transfers still in a host call go on and are dropped when they return.
     override func resetDevice() {
-        registers.withLock {
+        let dropped = registers.withLock {
             state = Registers()
             isSettling = false
-            resetQueues(notifying: true)
+            return resetQueues(notifying: true).dropped
         }
-        adminQueue.sync { pool.drain() }
+        run(dropped)
+        adminQueue.sync {}
+        waitForCopies()
+        noteTransfersLeftRunning()
     }
 
-    // Once this returns, no guest memory is touched and no interrupt raised; what waits for room is dropped.
+    // Once this returns, no host call runs, no guest memory is touched and no interrupt raised; what waits for room
+    // is dropped.
     func close() {
-        registers.withLock {
+        let dropped = registers.withLock {
             isClosed = true
-            resetQueues(notifying: false)
+            return resetQueues(notifying: false).dropped
         }
+        run(dropped)
         adminQueue.sync {}
         pool.stop()
+        shutdowns.sync {}
         group.drain()
         interruptQueue.sync {}
     }
 
-    // With `registers` held: a new generation, without queues or what waits for room.
-    @discardableResult
-    private func resetQueues(notifying: Bool) -> Int {
+    // With `registers` held: a new generation, without queues or what waits for room. `dropped` finishes the commands
+    // that waited for a write of an earlier generation; the caller runs it once `registers` is free.
+    private func resetQueues(notifying: Bool) -> (generation: Int, dropped: [@Sendable () -> Void]) {
         let next = generation.wrappingAdd(1, ordering: .sequentiallyConsistent).newValue
+        let dropped = writes.reset(to: next)
         for queue in submissionQueues.values {
             queue.deactivate()
         }
@@ -202,7 +226,13 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
             }
             progress.broadcast()
         }
-        return next
+        return (next, dropped)
+    }
+
+    private func run(_ jobs: [@Sendable () -> Void]) {
+        for job in jobs {
+            job()
+        }
     }
 
     // MARK: - Registers
@@ -251,27 +281,32 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
             return .none
         }
         switch work {
-        case .none: break
-        case .settle(let generation): adminQueue.async { [self] in settle(generation) }
-        case .shutDown(let generation): adminQueue.async { [self] in shutDown(generation) }
+        case .none:
+            break
+        case .settle(let generation, let dropped):
+            run(dropped)
+            adminQueue.async { [self] in settle(generation) }
+        case .shutDown(let generation):
+            shutdowns.async { [self] in shutDown(generation) }
         }
         updatePin()
     }
 
     private enum ConfigurationWork {
         case none
-        case settle(Int)
+        case settle(Int, dropped: [@Sendable () -> Void])
         case shutDown(Int)
     }
 
-    // CC (3.1.5), with `registers` held. CSTS.RDY clears once the transfers in flight have ended (3.1.6).
+    // CC (3.1.5), with `registers` held. CSTS.RDY clears without waiting for the host (3.1.6, ADR-0052).
     private func configure(_ value: UInt32) -> ConfigurationWork {
         let wasEnabled = state.configuration & 1 != 0
         let notified = state.configuration >> 14 & 0b11 != 0
         state.configuration = value
         if wasEnabled, value & 1 == 0 {
             isSettling = true
-            return .settle(resetQueues(notifying: true))
+            let (generation, dropped) = resetQueues(notifying: true)
+            return .settle(generation, dropped: dropped)
         }
         if !wasEnabled, value & 1 != 0, !isSettling {
             enable()
@@ -302,9 +337,10 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
         state.status = 1
     }
 
-    // On the admin queue, after CC.EN went to 0.
+    // On the admin queue, after CC.EN went to 0, so once an admin command under way has ended.
     private func settle(_ generation: Int) {
-        pool.drain()
+        waitForCopies()
+        noteTransfersLeftRunning()
         registers.withLock {
             guard !isClosed, self.generation.load(ordering: .relaxed) == generation else { return }
             isSettling = false
@@ -313,9 +349,18 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
         }
     }
 
-    // On the admin queue: CSTS.SHST is 01b until what was written is on permanent storage, then 10b (7.6.2).
+    // On `shutdowns`: CSTS.SHST is 01b until the commands taken have ended, those that wait for a write a reset left
+    // running too, and what they wrote is on permanent storage, then 10b (7.6.2). A reset meanwhile ends it.
     private func shutDown(_ generation: Int) {
-        pool.drain()
+        quiesces.add(1, ordering: .sequentiallyConsistent)
+        let isCurrent = progress.withLock { () -> Bool in
+            while active.load(ordering: .sequentiallyConsistent) > heldCommands, self.isCurrent(generation) {
+                progress.wait()
+            }
+            return self.isCurrent(generation)
+        }
+        quiesces.subtract(1, ordering: .sequentiallyConsistent)
+        guard isCurrent else { return }
         synchronize(
             Waiter(generation: generation, isCommand: false) { [self] result in
                 if case .failed(let error) = result {
@@ -362,7 +407,7 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
     private func startPass(_ queue: NVMeSubmissionQueue) {
         if queue.id == 0 {
             adminQueue.async { [self] in administerPass(queue) }
-        } else if !pool.submit({ [self] in pass(queue) }) {
+        } else if !pool.submit({ [self] buffer in pass(queue, buffer) }) {
             queue.endPass()
         }
     }
@@ -376,7 +421,7 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
     }
 
     // Its commands belong to the generation that created the queue.
-    private func pass(_ queue: NVMeSubmissionQueue) {
+    private func pass(_ queue: NVMeSubmissionQueue, _ buffer: UnsafeMutableRawBufferPointer) {
         guard busMasterEnabled else { return queue.endPass() }
         let next = queue.next(counting: true) { command in
             active.add(1, ordering: .sequentiallyConsistent)
@@ -384,7 +429,7 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
         }
         guard let ((identifier, work), continues) = next else { return }
         if continues { startPass(queue) }
-        start(work, Fetched(queue: queue, identifier: identifier, generation: queue.generation))
+        start(work, Fetched(queue: queue, identifier: identifier, generation: queue.generation), buffer)
     }
 
     // MARK: - I/O commands
@@ -427,7 +472,7 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
     }
 
     // On the queue's pass, on an I/O thread.
-    private func start(_ work: Work, _ fetched: Fetched) {
+    private func start(_ work: Work, _ fetched: Fetched, _ buffer: UnsafeMutableRawBufferPointer) {
         switch work {
         case .complete(let status):
             complete(fetched, status)
@@ -444,33 +489,117 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
                     submit(transfer, fetched)
                 })
         case .transfer(let transfer):
-            perform(transfer, fetched)
+            perform(transfer, fetched, buffer)
         }
     }
 
     private func submit(_ transfer: Transfer, _ fetched: Fetched) {
-        guard pool.submit({ [self] in perform(transfer, fetched) }) else { return finish(fetched) }
+        guard pool.submit({ [self] buffer in perform(transfer, fetched, buffer) }) else { return finish(fetched) }
     }
 
     // On an I/O thread. A transfer of an earlier generation never starts: its memory may be the driver's again.
-    private func perform(_ transfer: Transfer, _ fetched: Fetched) {
+    private func perform(_ transfer: Transfer, _ fetched: Fetched, _ buffer: UnsafeMutableRawBufferPointer) {
         guard isCurrent(fetched.generation) else { return finish(fetched) }
-        guard transfer.isWrite else {
-            switch storage.read(into: transfer.ranges, at: transfer.offset) {
-            case .done: complete(fetched, Status.success)
+        let resume: RunningWrites.Resume = { [self] admission in
+            if case .stale = admission { return finish(fetched) }
+            guard pool.submit({ [self] buffer in carryOut(transfer, fetched, admission, buffer) }) else {
+                if case .write(let token) = admission { run(writes.end(token)) }
+                return finish(fetched)
+            }
+        }
+        carryOut(
+            transfer, fetched,
+            writes.admit(transfer.range, generation: fetched.generation, isWrite: transfer.isWrite, resume: resume),
+            buffer)
+    }
+
+    // Moves the data through the thread's buffer: the host call never sees guest memory, and guest memory is copied
+    // only in the command's generation (ADR-0052).
+    private func carryOut(
+        _ transfer: Transfer, _ fetched: Fetched, _ admission: RunningWrites.Admission,
+        _ buffer: UnsafeMutableRawBufferPointer
+    ) {
+        switch admission {
+        case .read:
+            let data = UnsafeMutableRawBufferPointer(rebasing: buffer[..<transfer.ranges.count])
+            switch hostCall(transfer, { storage.read(into: data, at: transfer.offset) }) {
+            case .done:
+                guard copy(fetched.generation, { transfer.ranges.scatter(from: UnsafeRawBufferPointer(data)) }) else {
+                    return finish(fetched)
+                }
+                complete(fetched, Status.success)
             case .failed(EIO): complete(fetched, Status.unrecoveredReadError)
             case .failed, .full: complete(fetched, Status.internalError)
             }
-            return
+        case .write(let token):
+            guard let result = hostWrite(transfer, fetched, token, buffer) else { return finish(fetched) }
+            switch result {
+            case .done: wrote(transfer, fetched)
+            case .full(let transferred): hold(.write(fetched, transfer.advanced(by: transferred)))
+            case .failed(let error): complete(fetched, error == EIO ? Status.writeFault : Status.internalError)
+            }
+        case .parked:
+            break
+        case .stale:
+            finish(fetched)
         }
-        switch storage.write(from: transfer.ranges, at: transfer.offset) {
-        case .done:
-            wrote(transfer, fetched)
-        case .full(let transferred):
-            hold(.write(fetched, transfer.advanced(by: transferred)))
-        case .failed(let error):
-            complete(fetched, error == EIO ? Status.writeFault : Status.internalError)
+    }
+
+    // Copies the write's guest memory into the thread's buffer and writes it, then ends its token. Nil when a reset
+    // made the command stale before the copy.
+    private func hostWrite(
+        _ transfer: Transfer, _ fetched: Fetched, _ token: RunningWrites.Token, _ buffer: UnsafeMutableRawBufferPointer
+    ) -> TransferResult? {
+        defer { run(writes.end(token)) }
+        let data = UnsafeMutableRawBufferPointer(rebasing: buffer[..<transfer.ranges.count])
+        guard copy(fetched.generation, { transfer.ranges.gather(into: data) }) else { return nil }
+        return hostCall(transfer) { storage.write(from: UnsafeRawBufferPointer(data), at: transfer.offset) }
+    }
+
+    private func hostCall(_ transfer: Transfer, _ call: () -> TransferResult) -> TransferResult {
+        hostCalls.add(1, ordering: .relaxed)
+        let started = ContinuousClock.now
+        let result = call()
+        let took = ContinuousClock.now - started
+        hostCalls.subtract(1, ordering: .relaxed)
+        if took >= Self.slowHostCall {
+            let seconds = Double(took.components.seconds) + Double(took.components.attoseconds) / 1e18
+            Self.logger.notice(
+                "NVMe \(self.serial, privacy: .public): a \(transfer.isWrite ? "write" : "read", privacy: .public) of \(transfer.ranges.count) at \(transfer.offset) took \(seconds, format: .fixed(precision: 1)) s on the host"
+            )
         }
+        return result
+    }
+
+    // Copies guest memory only while the controller is in `generation`. A reset moves the generation on first and
+    // then waits for the copies under way, so either the copy sees the new generation or the reset sees the copy.
+    private func copy(_ generation: Int, _ body: () -> Void) -> Bool {
+        copies.add(1, ordering: .sequentiallyConsistent)
+        let isCurrent = self.generation.load(ordering: .sequentiallyConsistent) == generation
+        if isCurrent { body() }
+        if copies.subtract(1, ordering: .sequentiallyConsistent).newValue == 0,
+            copyWaits.load(ordering: .sequentiallyConsistent) > 0
+        {
+            copied.withLock { copied.broadcast() }
+        }
+        return isCurrent
+    }
+
+    // After the generation moved on.
+    private func waitForCopies() {
+        copyWaits.add(1, ordering: .sequentiallyConsistent)
+        copied.withLock {
+            while copies.load(ordering: .sequentiallyConsistent) > 0 {
+                copied.wait()
+            }
+        }
+        copyWaits.subtract(1, ordering: .sequentiallyConsistent)
+    }
+
+    private func noteTransfersLeftRunning() {
+        let running = hostCalls.load(ordering: .relaxed)
+        guard running > 0 else { return }
+        Self.logger.notice("NVMe \(self.serial, privacy: .public) reset with \(running) host transfers still running")
     }
 
     private func wrote(_ transfer: Transfer, _ fetched: Fetched) {
@@ -557,14 +686,14 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
         guard !isRetryScheduled else { return }
         isRetryScheduled = true
         notices.asyncAfter(deadline: .now() + retryInterval) { [self] in
-            guard pool.submit({ [self] in retry() }) else {
+            guard pool.submit({ [self] buffer in retry(buffer) }) else {
                 return progress.withLock { isRetryScheduled = false }
             }
         }
     }
 
-    // In order: the first that still finds no room waits for the next try.
-    private func retry() {
+    // In order: the first that still finds no room, or would wait for another write, waits for the next try.
+    private func retry(_ buffer: UnsafeMutableRawBufferPointer) {
         while true {
             let taken = progress.withLock { () -> Held? in
                 guard !held.isEmpty else {
@@ -580,20 +709,7 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
             let left: Held?
             switch taken {
             case .write(let fetched, let transfer):
-                guard isCurrent(fetched.generation) else {
-                    finish(fetched)
-                    continue
-                }
-                switch storage.write(from: transfer.ranges, at: transfer.offset) {
-                case .done:
-                    left = nil
-                    wroteHeld(transfer, fetched)
-                case .full(let transferred):
-                    left = .write(fetched, transfer.advanced(by: transferred))
-                case .failed(let error):
-                    left = nil
-                    complete(fetched, error == EIO ? Status.writeFault : Status.internalError)
-                }
+                left = retry(transfer, fetched, buffer)
             case .sync(let waiters):
                 switch storage.synchronize() {
                 case .full:
@@ -631,6 +747,27 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
                 }
             }
             return
+        }
+    }
+
+    // What is left of a held write once tried again: all of it when it would wait for another write, nil once it
+    // went through, failed or was dropped.
+    private func retry(_ transfer: Transfer, _ fetched: Fetched, _ buffer: UnsafeMutableRawBufferPointer) -> Held? {
+        let admission = writes.admit(transfer.range, generation: fetched.generation, isWrite: true, resume: nil)
+        if case .parked = admission { return .write(fetched, transfer) }
+        guard case .write(let token) = admission, let result = hostWrite(transfer, fetched, token, buffer) else {
+            finish(fetched)
+            return nil
+        }
+        switch result {
+        case .done:
+            wroteHeld(transfer, fetched)
+            return nil
+        case .full(let transferred):
+            return .write(fetched, transfer.advanced(by: transferred))
+        case .failed(let error):
+            complete(fetched, error == EIO ? Status.writeFault : Status.internalError)
+            return nil
         }
     }
 
@@ -894,14 +1031,7 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
         case .failure(let failure):
             return failure.status
         case .success(let ranges):
-            data.withUnsafeBytes { bytes in
-                var offset = 0
-                for vector in ranges.vectors {
-                    guard let target = vector.iov_base, let source = bytes.baseAddress else { continue }
-                    target.copyMemory(from: source.advanced(by: offset), byteCount: vector.iov_len)
-                    offset += vector.iov_len
-                }
-            }
+            data.withUnsafeBytes { ranges.scatter(from: $0) }
             return Status.success
         }
     }

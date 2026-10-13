@@ -6,8 +6,8 @@ import Foundation
 final class ScriptedBlockStorage: BlockStorage, @unchecked Sendable {
     // Everything below is guarded by `condition`.
     enum Operation: Equatable {
-        case read(offset: UInt64, vectors: Int)
-        case write(offset: UInt64, vectors: Int)
+        case read(offset: UInt64, count: Int)
+        case write(offset: UInt64, count: Int)
         case sync
     }
 
@@ -101,6 +101,17 @@ final class ScriptedBlockStorage: BlockStorage, @unchecked Sendable {
         }
     }
 
+    // Until no operation waits at a gate, or a few seconds pass.
+    func waitUntilNothingWaits() -> Bool {
+        let deadline = Date.now.addingTimeInterval(5)
+        return condition.withLock {
+            while !waiting.isEmpty {
+                guard condition.wait(until: deadline) else { return false }
+            }
+            return true
+        }
+    }
+
     // Until `count` operations have reached the storage, or a few seconds pass.
     func waitForOperations(_ count: Int) -> Bool {
         let deadline = Date.now.addingTimeInterval(5)
@@ -114,43 +125,28 @@ final class ScriptedBlockStorage: BlockStorage, @unchecked Sendable {
 
     // MARK: - BlockStorage
 
-    func read(into ranges: GuestRanges, at offset: UInt64) -> TransferResult {
-        let operation = Operation.read(offset: offset, vectors: ranges.vectors.count)
-        return condition.withLock {
-            arrive(operation) { gatedOffsets.contains(offset) }
+    func read(into buffer: UnsafeMutableRawBufferPointer, at offset: UInt64) -> TransferResult {
+        condition.withLock {
+            arrive(.read(offset: offset, count: buffer.count)) { gatedOffsets.contains(offset) }
             if let error = failures.removeValue(forKey: "read") { return .failed(error) }
-            var position = Int(offset)
-            for vector in ranges.vectors {
-                bytes.withUnsafeBytes { source in
-                    guard let base = vector.iov_base, let start = source.baseAddress else { return }
-                    base.copyMemory(from: start.advanced(by: position), byteCount: vector.iov_len)
-                }
-                position += vector.iov_len
+            let start = Int(offset)
+            bytes.withUnsafeBytes {
+                buffer.copyMemory(from: UnsafeRawBufferPointer(rebasing: $0[start..<start + buffer.count]))
             }
             return .done
         }
     }
 
-    func write(from ranges: GuestRanges, at offset: UInt64) -> TransferResult {
-        let operation = Operation.write(offset: offset, vectors: ranges.vectors.count)
-        return condition.withLock {
-            arrive(operation) { gatedOffsets.contains(offset) }
+    func write(from buffer: UnsafeRawBufferPointer, at offset: UInt64) -> TransferResult {
+        condition.withLock {
+            arrive(.write(offset: offset, count: buffer.count)) { gatedOffsets.contains(offset) }
             if let error = failures.removeValue(forKey: "write") { return .failed(error) }
             if fullWrites { return .full(transferred: 0) }
-            let limit = shortWrite ?? ranges.count
+            let written = min(shortWrite ?? buffer.count, buffer.count)
             shortWrite = nil
-            var position = Int(offset)
-            var written = 0
-            for vector in ranges.vectors where written < limit {
-                let count = min(vector.iov_len, limit - written)
-                bytes.withUnsafeMutableBytes { target in
-                    guard let base = vector.iov_base, let start = target.baseAddress else { return }
-                    start.advanced(by: position).copyMemory(from: base, byteCount: count)
-                }
-                position += count
-                written += count
-            }
-            return written < ranges.count ? .full(transferred: written) : .done
+            let start = Int(offset)
+            bytes.replaceSubrange(start..<start + written, with: buffer.prefix(written))
+            return written < buffer.count ? .full(transferred: written) : .done
         }
     }
 
@@ -173,5 +169,6 @@ final class ScriptedBlockStorage: BlockStorage, @unchecked Sendable {
         if let index = waiting.firstIndex(of: operation) {
             waiting.remove(at: index)
         }
+        condition.broadcast()
     }
 }

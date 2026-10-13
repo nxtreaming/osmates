@@ -3,14 +3,15 @@ import Foundation
 import Synchronization
 import os
 
-// The disk image behind an NVMe namespace (ADR-0046). Transfers and syncs block, so they run off the vCPU threads.
+// The disk image behind an NVMe namespace (ADR-0046). Transfers and syncs block, so they run off the vCPU threads. They
+// take host buffers, never guest memory, so a transfer the host holds up leaves the guest's memory alone (ADR-0052).
 protocol BlockStorage: AnyObject, Sendable {
     var size: UInt64 { get }
     // Named when the volume that holds it is full.
     var path: String { get }
     var isReadOnly: Bool { get }
-    func read(into ranges: GuestRanges, at offset: UInt64) -> TransferResult
-    func write(from ranges: GuestRanges, at offset: UInt64) -> TransferResult
+    func read(into buffer: UnsafeMutableRawBufferPointer, at offset: UInt64) -> TransferResult
+    func write(from buffer: UnsafeRawBufferPointer, at offset: UInt64) -> TransferResult
     // Moves what was written to permanent storage.
     func synchronize() -> SyncResult
 }
@@ -27,42 +28,6 @@ enum SyncResult: Equatable, Sendable {
     // ENOSPC or EDQUOT: blocks shared with a clone need room at the sync, not at the write.
     case full
     case failed(Int32)
-}
-
-// Ranges of guest memory as the host addresses them, which `preadv` and `pwritev` take as they are.
-struct GuestRanges: @unchecked Sendable {
-    // Into guest RAM, which stays mapped until every controller is closed, and closing waits for the transfers.
-    private(set) var vectors: [iovec]
-
-    init(_ vectors: [iovec] = []) {
-        self.vectors = vectors
-    }
-
-    var count: Int { vectors.reduce(0) { $0 + $1.iov_len } }
-    var isEmpty: Bool { vectors.isEmpty }
-
-    // Joins a range that starts where the last one ends.
-    mutating func append(_ base: UnsafeMutableRawPointer, count: Int) {
-        if let last = vectors.last, let end = last.iov_base?.advanced(by: last.iov_len), end == base {
-            vectors[vectors.count - 1].iov_len += count
-        } else {
-            vectors.append(iovec(iov_base: base, iov_len: count))
-        }
-    }
-
-    func dropping(_ count: Int) -> GuestRanges {
-        var left = count
-        var rest: [iovec] = []
-        for vector in vectors {
-            if left >= vector.iov_len {
-                left -= vector.iov_len
-                continue
-            }
-            rest.append(iovec(iov_base: vector.iov_base?.advanced(by: left), iov_len: vector.iov_len - left))
-            left = 0
-        }
-        return GuestRanges(rest)
-    }
 }
 
 // Through the host's cache, synchronized with F_FULLFSYNC as VZDiskImageSynchronizationMode.full does.
@@ -93,26 +58,26 @@ final class FileBlockStorage: BlockStorage {
         close(descriptor)
     }
 
-    func read(into ranges: GuestRanges, at offset: UInt64) -> TransferResult {
-        transfer(ranges, at: offset) { preadv($0, $1, $2, $3) }
+    func read(into buffer: UnsafeMutableRawBufferPointer, at offset: UInt64) -> TransferResult {
+        guard let base = buffer.baseAddress else { return .done }
+        return transfer(buffer.count, at: offset) { done, offset in
+            pread(descriptor, base.advanced(by: done), buffer.count - done, offset)
+        }
     }
 
-    func write(from ranges: GuestRanges, at offset: UInt64) -> TransferResult {
+    func write(from buffer: UnsafeRawBufferPointer, at offset: UInt64) -> TransferResult {
         guard !isReadOnly else { return .failed(EBADF) }
-        return transfer(ranges, at: offset) { pwritev($0, $1, $2, $3) }
+        guard let base = buffer.baseAddress else { return .done }
+        return transfer(buffer.count, at: offset) { done, offset in
+            pwrite(descriptor, base.advanced(by: done), buffer.count - done, offset)
+        }
     }
 
-    private func transfer(
-        _ ranges: GuestRanges, at offset: UInt64, _ call: (Int32, UnsafePointer<iovec>, Int32, off_t) -> Int
-    ) -> TransferResult {
-        var ranges = ranges
-        var offset = offset
+    // `call` moves what is left after `done` bytes, at `offset`.
+    private func transfer(_ count: Int, at offset: UInt64, _ call: (Int, off_t) -> Int) -> TransferResult {
         var transferred = 0
-        while !ranges.isEmpty {
-            let result = ranges.vectors.withUnsafeBufferPointer { vectors -> Int in
-                guard let base = vectors.baseAddress else { return 0 }
-                return call(descriptor, base, Int32(min(vectors.count, Int(IOV_MAX))), off_t(offset))
-            }
+        while transferred < count {
+            let result = call(transferred, off_t(offset + UInt64(transferred)))
             if result < 0 {
                 let error = errno
                 if error == EINTR { continue }
@@ -120,8 +85,6 @@ final class FileBlockStorage: BlockStorage {
             }
             // The image ends before the range, which the namespace's size rules out unless the file shrank.
             guard result > 0 else { return .failed(EIO) }
-            ranges = ranges.dropping(result)
-            offset += UInt64(result)
             transferred += result
         }
         return .done

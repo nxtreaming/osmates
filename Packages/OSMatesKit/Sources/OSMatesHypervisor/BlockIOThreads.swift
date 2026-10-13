@@ -1,10 +1,13 @@
 import Foundation
 import Synchronization
 
-// Threads for blocking disk transfers, one woken per job through the semaphore (ADR-0046).
+// Threads for blocking disk transfers, one woken per job through the semaphore (ADR-0046). Each thread owns a buffer
+// that its jobs move data through; a job blocked in the kernel keeps its thread and its buffer (ADR-0052).
 final class BlockIOThreads: Sendable {
+    typealias Job = @Sendable (UnsafeMutableRawBufferPointer) -> Void
+
     private struct State {
-        var jobs: [@Sendable () -> Void] = []
+        var jobs: [Job] = []
         var next = 0
         // Jobs submitted and not finished.
         var pending = 0
@@ -18,16 +21,19 @@ final class BlockIOThreads: Sendable {
     private let idle = NSCondition()
     private let name: String
     private let count: Int
+    private let bufferSize: Int
+    static let bufferAlignment = sysconf(_SC_PAGESIZE)
 
     // The threads start with the first job.
-    init(name: String, count: Int) {
+    init(name: String, count: Int, bufferSize: Int) {
         self.name = name
         self.count = count
+        self.bufferSize = bufferSize
     }
 
     // False once the pool has stopped; the job then never runs.
     @discardableResult
-    func submit(_ job: @escaping @Sendable () -> Void) -> Bool {
+    func submit(_ job: @escaping Job) -> Bool {
         let starts = state.withLock { state -> Bool? in
             guard !state.isStopped else { return nil }
             state.jobs.append(job)
@@ -82,9 +88,10 @@ final class BlockIOThreads: Sendable {
     }
 
     private func work() {
+        let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: bufferSize, alignment: Self.bufferAlignment)
         while true {
             available.wait()
-            let job = state.withLock { state -> (@Sendable () -> Void)? in
+            let job = state.withLock { state -> Job? in
                 guard state.next < state.jobs.count else { return nil }
                 let job = state.jobs[state.next]
                 state.next += 1
@@ -95,13 +102,14 @@ final class BlockIOThreads: Sendable {
                 return job
             }
             guard let job else { break }
-            job()
+            job(buffer)
             let wakes = state.withLock { state in
                 state.pending -= 1
                 return state.pending == 0 && state.waitsForIdle > 0
             }
             if wakes { wakeWaiters() }
         }
+        buffer.deallocate()
         state.withLock { $0.threads -= 1 }
         wakeWaiters()
     }
