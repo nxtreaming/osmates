@@ -1,0 +1,394 @@
+import AppKit
+import OSMatesDomain
+import OSMatesImages
+import XCTest
+
+// Every worker has one bundle identifier, so these run only while no other worker does (ADR-0048).
+@MainActor
+class MachineWindowUITestCase: XCTestCase {
+    var machineName = ""
+    var spec: VirtualMachineSpec!
+    var work: URL!
+    var worker: XCUIApplication!
+
+    static let workerBundle = "com.osmates.OSMates.Worker"
+    static var workerApp: URL {
+        UITestSupport.products.appending(path: "OSMates.app/Contents/Helpers/OSMatesWorker.app")
+    }
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+        try XCTSkipIf(
+            !NSRunningApplication.runningApplications(withBundleIdentifier: Self.workerBundle).isEmpty,
+            "Another machine's worker runs; stop it so that the worker's proxy names this test's.")
+        work = FileManager.default.temporaryDirectory.appending(
+            path: "osmates-ui-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() async throws {
+        if let spec {
+            _ = try? UITestSupport.osmates("vm", "stop", spec.id.description)
+            _ = UITestSupport.waitUntil(timeout: 60) {
+                NSRunningApplication.runningApplications(withBundleIdentifier: Self.workerBundle).isEmpty
+            }
+        }
+        if let work {
+            try? FileManager.default.removeItem(at: work)
+        }
+    }
+
+    // Starts the machine from a spec file and waits for its window, which the test then clicks to make it key.
+    func start(_ spec: VirtualMachineSpec) throws {
+        self.spec = spec
+        machineName = spec.name
+        let url = work.appending(path: "spec.json")
+        try JSONEncoder().encode(spec).write(to: url)
+        try UITestSupport.osmates("vm", "start", url.path)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.status?.state == .running })
+        worker = XCUIApplication(url: Self.workerApp)
+        XCTAssertTrue(window.waitForExistence(timeout: 30))
+    }
+
+    var status: VirtualMachineStatus? {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let listing = (try? UITestSupport.osmates("vm", "list", "--json")).flatMap {
+            try? decoder.decode(LibraryListing.self, from: Data($0.utf8))
+        }
+        return listing?.machines.map(\.status).first { $0.id == spec.id }
+    }
+
+    var window: XCUIElement {
+        worker.windows[machineName]
+    }
+
+    var display: XCUIElement {
+        window.descendants(matching: .any)["machine-display"]
+    }
+
+    var displayValue: String? {
+        display.value as? String
+    }
+
+    var console: String {
+        guard let log = spec.serialConsoleLog, let text = try? String(contentsOf: log, encoding: .utf8) else {
+            return ""
+        }
+        return text.replacing(#/\x1B\[[0-9;:=?]*[A-Za-z]/#, with: "").replacingOccurrences(of: "\r", with: "")
+    }
+
+    func consoleShows(_ text: String, within timeout: TimeInterval = 15) -> Bool {
+        UITestSupport.waitUntil(timeout: timeout) { self.console.contains(text) }
+    }
+
+    // A click into the display captures the keyboard once the window is key; the first click only makes it key.
+    func capture() {
+        display.click()
+        if displayValue != "Keyboard captured" {
+            display.click()
+        }
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.displayValue == "Keyboard captured" })
+    }
+
+    func releaseWithTheChord() {
+        XCUIElement.perform(withKeyModifiers: [.control, .option]) {}
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.displayValue == "Keyboard released" })
+    }
+
+    func chooseMachineMenu(_ title: String) {
+        worker.menuBars.menuBarItems["Machine"].click()
+        worker.menuBars.menuItems[title].click()
+    }
+
+    func toolbarButton(_ label: String) -> XCUIElement {
+        window.toolbars.buttons[label]
+    }
+}
+
+// The Linux test guest on Virtualization.framework.
+final class VirtualizationWindowUITests: MachineWindowUITestCase {
+    override func setUp() async throws {
+        try await super.setUp()
+        let guest = try XCTUnwrap(
+            ProcessInfo.processInfo.environment["OSMATES_TEST_GUEST"].flatMap { $0.isEmpty ? nil : URL(filePath: $0) },
+            "make uitest names the test guest in OSMATES_TEST_GUEST")
+        try start(
+            VirtualMachineSpec(
+                name: UITestSupport.uniqueName("uivz"), cpuCount: 1, memorySize: 512 << 20,
+                boot: .linuxKernel(
+                    LinuxKernelBoot(
+                        kernel: guest.appending(path: "Image"),
+                        initialRamdisk: guest.appending(path: "initramfs.cpio.gz"),
+                        commandLine: "console=hvc0")),
+                display: DisplaySpec(width: 1024, height: 768), serialConsoleLog: work.appending(path: "console.log")))
+        XCTAssertTrue(consoleShows("OSMATES-TEST-GUEST input-device event1", within: 60))
+        // evtest prints a device's capabilities before it reports events.
+        try await Task.sleep(for: .seconds(2))
+    }
+
+    // The guest's input events since `mark`, as "KEY_A 1".
+    func events(since mark: Int) -> [String] {
+        console.dropFirst(mark).split(separator: "\n").compactMap { line in
+            guard line.hasPrefix("Event: time"), let code = line.firstMatch(of: /\(([A-Z_0-9]+)\), value (-?\d+)/)
+            else { return nil }
+            return "\(code.output.1) \(code.output.2)"
+        }
+    }
+
+    func testForwardsKeysWhileCaptured() {
+        capture()
+        let mark = console.count
+
+        display.typeKey("a", modifierFlags: [])
+
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.events(since: mark).contains("KEY_A 0") })
+        XCTAssertEqual(events(since: mark).filter { $0.hasPrefix("KEY_A") }, ["KEY_A 1", "KEY_A 0"])
+    }
+
+    // ⌘Q is the guest's while the window holds the keyboard: Command reaches it before Q, and the worker runs on.
+    func testSendsCommandShortcutsToTheGuest() {
+        capture()
+        let mark = console.count
+
+        display.typeKey("q", modifierFlags: .command)
+
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.events(since: mark).contains("KEY_Q 0") })
+        let keys = events(since: mark).filter { $0.hasPrefix("KEY_") }
+        let command = keys.firstIndex(of: "KEY_LEFTMETA 1")
+        XCTAssertNotNil(command, "\(keys)")
+        XCTAssertLessThan(command ?? .max, keys.firstIndex(of: "KEY_Q 1") ?? -1, "\(keys)")
+        XCTAssertEqual(status?.state, .running)
+    }
+
+    // The guest sees Control and Option go down and up, and nothing else.
+    func testReleaseChordReachesTheGuestAsModifiersOnly() {
+        capture()
+        let mark = console.count
+
+        releaseWithTheChord()
+
+        let keys = Set(events(since: mark).filter { $0.hasPrefix("KEY_") })
+        XCTAssertEqual(keys, ["KEY_LEFTCTRL 1", "KEY_LEFTCTRL 0", "KEY_LEFTALT 1", "KEY_LEFTALT 0"])
+    }
+
+    func testSendsNothingWhileReleased() {
+        capture()
+        releaseWithTheChord()
+        let mark = console.count
+
+        display.typeKey("b", modifierFlags: [])
+        Thread.sleep(forTimeInterval: 2)
+
+        XCTAssertFalse(events(since: mark).contains { $0.hasPrefix("KEY_B") })
+    }
+
+    // The click that makes the window key only does that: the guest sees no button.
+    func testIgnoresTheActivatingClick() {
+        capture()
+        worker.menuBars.menuBarItems.element(boundBy: 1).click()
+        worker.menuBars.menuItems["About OSMates"].click()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.displayValue == "Keyboard released" })
+        // Away from the About window, which opens in the middle of the screen.
+        let corner = display.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.1))
+        let mark = console.count
+
+        corner.click()
+
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.displayValue == "Keyboard captured" })
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertFalse(events(since: mark).contains { $0.hasPrefix("BTN_LEFT") }, "\(events(since: mark))")
+        corner.click()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.events(since: mark).contains("BTN_LEFT 1") })
+    }
+
+    // A key the person still holds goes up in the guest when the window stops being key, here to the Force Stop alert.
+    func testLiftsHeldKeysWhenTheWindowLosesFocus() {
+        capture()
+        let mark = console.count
+
+        XCUIElement.perform(withKeyModifiers: .shift) {
+            XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.events(since: mark).contains("KEY_LEFTSHIFT 1") })
+            self.chooseMachineMenu("Force Stop…")
+            XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.events(since: mark).contains("KEY_LEFTSHIFT 0") })
+        }
+
+        window.sheets.buttons["Cancel"].click()
+        XCTAssertEqual(status?.state, .running)
+    }
+
+    func testCapturesAgainFromTheMachineMenu() {
+        capture()
+        releaseWithTheChord()
+
+        chooseMachineMenu("Capture Keyboard")
+
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.displayValue == "Keyboard captured" })
+        chooseMachineMenu("Release Keyboard")
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.displayValue == "Keyboard released" })
+    }
+
+    // The test guest's init ignores Ctrl+Alt+Delete, so the keys arrive and the guest keeps running.
+    func testSendsKeysFromTheKeysMenu() {
+        let mark = console.count
+        worker.menuBars.menuBarItems["Machine"].click()
+        worker.menuBars.menuItems["Send Keys"].hover()
+        worker.menuBars.menuItems["Ctrl+Alt+Delete"].click()
+
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.events(since: mark).contains("KEY_DELETE 0") })
+        let keys = events(since: mark)
+        XCTAssertTrue(keys.contains("KEY_LEFTCTRL 1") && keys.contains("KEY_LEFTALT 1"), "\(keys)")
+        XCTAssertEqual(status?.state, .running)
+    }
+
+    func testPausesAndResumesFromTheToolbar() {
+        capture()
+        toolbarButton("Pause").click()
+
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.status?.state == .paused })
+        XCTAssertEqual(status?.detail, PauseReason.person.description)
+        XCTAssertEqual(displayValue, "Keyboard released", "a paused machine takes no keys")
+        let resume = worker.descendants(matching: .any)["paused.resume"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 5))
+        resume.click()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.status?.state == .running })
+    }
+
+    // The overlays are child windows, so the window's capture shows only the guest.
+    func testScreenshotsShowNoOverlay() throws {
+        capture()
+        let before = work.appending(path: "before.png")
+        let paused = work.appending(path: "paused.png")
+        try UITestSupport.osmates("vm", "screenshot", spec.id.description, "--output", before.path)
+        toolbarButton("Pause").click()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.status?.state == .paused })
+
+        try UITestSupport.osmates("vm", "screenshot", spec.id.description, "--output", paused.path)
+
+        XCTAssertEqual(try Data(contentsOf: before), try Data(contentsOf: paused))
+    }
+}
+
+// The engine's firmware shell, which has no agent, ignores the power button and echoes what it is typed.
+final class EngineWindowUITests: MachineWindowUITestCase {
+    override func setUp() async throws {
+        try await super.setUp()
+        let firmware = try await ImageCache().firmware(.edk2)
+        let variables = work.appending(path: "variables.fd")
+        try FileManager.default.copyItem(at: firmware.variables, to: variables)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: variables.path)
+        try start(
+            VirtualMachineSpec(
+                name: UITestSupport.uniqueName("uiengine"), cpuCount: 2, memorySize: 1 << 30,
+                boot: .firmware(FirmwareBoot(code: firmware.code, variables: variables)),
+                display: DisplaySpec(width: 1280, height: 800), serialConsoleLog: work.appending(path: "console.log")))
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.console.hasSuffix("Shell> ") })
+    }
+
+    func testTypesIntoTheShellAfterAClick() {
+        capture()
+
+        display.typeText("echo ui03-typed\n")
+
+        XCTAssertTrue(consoleShows("\nui03-typed"))
+    }
+
+    func testReleasesTheKeyboardWithControlOption() {
+        capture()
+        releaseWithTheChord()
+
+        display.typeText("echo ui03-released\n")
+        Thread.sleep(forTimeInterval: 2)
+
+        XCTAssertFalse(console.contains("ui03-released"))
+        worker.typeKey("m", modifierFlags: .command)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { !self.window.isHittable }, "⌘M is the Mac's once released")
+    }
+
+    func testPausesAndResumesFromTheToolbar() {
+        capture()
+        toolbarButton("Pause").click()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.status?.state == .paused })
+
+        let refused = (try? UITestSupport.osmates("vm", "type", spec.id.description, "echo ui03-held\n")) == nil
+        XCTAssertTrue(refused, "an agent's input is refused while paused")
+        toolbarButton("Resume").click()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.status?.state == .running })
+        capture()
+        display.typeText("echo ui03-resumed\n")
+        XCTAssertTrue(consoleShows("\nui03-resumed"))
+        XCTAssertFalse(console.contains("ui03-held"))
+    }
+
+    // The firmware ignores the power button: the machine runs on, says so, and still takes keys; Force Stop asks.
+    func testAShutDownTheFirmwareIgnoresKeepsTheMachineUsable() {
+        toolbarButton("Shut Down").click()
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { self.status?.detail == "The guest was asked to shut down." })
+        XCTAssertEqual(status?.state, .running)
+        capture()
+        display.typeText("echo ui03-still\n")
+        XCTAssertTrue(consoleShows("\nui03-still"))
+
+        chooseMachineMenu("Force Stop…")
+        let force = window.sheets.buttons["Force Stop"]
+        XCTAssertTrue(force.waitForExistence(timeout: 5))
+        force.click()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { self.status?.state == .stopped })
+    }
+
+    // The window stays with Start; the machine starts in a new worker, whose window opens where this one was, moved
+    // and resized, and holds the keyboard.
+    func testForceStopsAndStartsAgainInTheSameFrame() throws {
+        let old = try XCTUnwrap(status?.workerProcessIdentifier)
+        // The title bar between the window's buttons and its title.
+        let titleBar = window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 76, dy: 10))
+        titleBar.press(forDuration: 0.2, thenDragTo: titleBar.withOffset(CGVector(dx: 80, dy: 60)))
+        let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(
+            CGVector(dx: -2, dy: -2))
+        corner.press(forDuration: 0.2, thenDragTo: corner.withOffset(CGVector(dx: 48, dy: 32)))
+        Thread.sleep(forTimeInterval: 2)
+        let frame = window.frame
+        chooseMachineMenu("Force Stop…")
+        window.sheets.buttons["Force Stop"].click()
+        let start = window.descendants(matching: .any)["stopped.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 30))
+        XCTAssertEqual(status?.state, .stopped)
+
+        start.click()
+
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 60) {
+                self.status?.state == .running && self.status?.workerProcessIdentifier != old
+            })
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { NSRunningApplication(processIdentifier: old) == nil })
+        let new = try XCTUnwrap(status?.workerProcessIdentifier)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { !UITestSupport.windowsOnScreen(of: new).isEmpty })
+        let opened = try XCTUnwrap(UITestSupport.windowsOnScreen(of: new).first)
+        XCTAssertEqual(opened.origin.x, frame.origin.x, accuracy: 1)
+        XCTAssertEqual(opened.origin.y, frame.origin.y, accuracy: 1)
+        XCTAssertEqual(opened.size, frame.size)
+        XCTAssertEqual(UITestSupport.frontmostProcess(), new, "the old window handed the person over")
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.displayValue == "Keyboard captured" })
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.console.hasSuffix("Shell> ") })
+    }
+
+    // The toolbar goes for the session, so capture and release in full screen, which hide and show the menu bar, never
+    // change the display area's size.
+    func testFullScreenKeepsItsSizeAcrossCaptureAndRelease() {
+        worker.menuBars.menuBarItems["View"].click()
+        worker.menuBars.menuItems["Enter Full Screen"].click()
+        Thread.sleep(forTimeInterval: 3)
+        let settled = display.frame
+
+        for _ in 0..<10 {
+            capture()
+            Thread.sleep(forTimeInterval: 0.5)
+            XCTAssertEqual(display.frame, settled, "captured")
+            releaseWithTheChord()
+            Thread.sleep(forTimeInterval: 0.5)
+            XCTAssertEqual(display.frame, settled, "released")
+        }
+        worker.typeKey("f", modifierFlags: [.command, .control])
+    }
+}

@@ -84,11 +84,13 @@ integration: build agent-variant $(TEST_GUEST)/Image $(ARCH_PROBES)/arch-probe-a
 		swift test --package-path $(PACKAGE) --filter OSMatesIntegrationTests
 
 ## The app's UI tests, against the build and the daemon registered from it (ADR-0047). They need Automation Mode;
-## OSMATES_WINDOWS_ISO and OSMATES_MACOS_IPSW, files in ~/Downloads, run the installs.
-uitest: build
+## OSMATES_WINDOWS_ISO and OSMATES_MACOS_IPSW, files in ~/Downloads, run the installs. The machine window's tests run
+## the Linux test guest and the engine's firmware, with no other machine's worker running (ADR-0048).
+uitest: build $(TEST_GUEST)/Image
 	"$(APP)/Contents/MacOS/OSMates" --register-daemon
 	launchctl kickstart -k gui/$$(id -u)/com.osmates.OSMates.Daemon
 	TEST_RUNNER_OSMATES_WINDOWS_ISO="$(OSMATES_WINDOWS_ISO)" TEST_RUNNER_OSMATES_MACOS_IPSW="$(OSMATES_MACOS_IPSW)" \
+		TEST_RUNNER_OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
 		xcodebuild -project $(PROJECT) -scheme $(SCHEME) -testPlan UITests -configuration $(CONFIGURATION) \
 		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" $(XCODEBUILD_FLAGS) test; \
 		status=$$?; "$(APP)/Contents/MacOS/OSMates" --unregister-daemon; exit $$status
