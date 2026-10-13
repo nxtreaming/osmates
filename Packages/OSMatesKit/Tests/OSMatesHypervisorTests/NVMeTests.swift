@@ -121,11 +121,54 @@ import Testing
     func resetAndEnable() {
         register(0x14, 0)
         #expect(eventually { status & 1 == 0 })
+        startOver()
+    }
+
+    // Forgets the queues of before a reset and enables the controller again.
+    func startOver() {
         placed = [:]
         read = [:]
         sizes = [0: (16, 16)]
         memory.write(Data(count: 0x2_0000), at: Self.adminSubmission)
         enable()
+    }
+
+    // What StorNVMe does once a command times out: clears CC.EN, then reads CSTS every 10 ms for CAP.TO, in units of
+    // 500 ms. True when CSTS.RDY cleared in that time.
+    func resetsAsStorNVMeDoes() -> Bool {
+        let timeout = Double(controller.readBAR(0, at: 0x00, width: 8) >> 24 & 0xFF) * 0.5
+        register(0x14, 0)
+        let deadline = Date.now.addingTimeInterval(timeout)
+        while Date.now < deadline {
+            if status & 1 == 0 { return true }
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        return false
+    }
+
+    // A write of block 1 that the host holds, with `byte` in every byte of it.
+    func holdAWrite(of byte: UInt8 = 0xAA) {
+        memory.write(Data(repeating: byte, count: 512), at: Self.buffer)
+        storage.hold(offset: 512)
+        place(io(0x01, block: 1), queue: 1)
+        ring(1)
+        #expect(storage.waitForGate { $0 == .write(offset: 512, count: 512) })
+    }
+
+    // A write the host holds, left running by a reset, with the controller enabled again and queue 1 made again.
+    func abandonAWrite(of byte: UInt8 = 0xAA) {
+        enable()
+        createQueues(1)
+        holdAWrite(of: byte)
+        resetAndEnable()
+        createQueues(1)
+    }
+
+    // Lets a call the host held return, and the controller do what follows it.
+    func letTheHostReturn(_ offset: UInt64 = 512) {
+        storage.open(offset: offset)
+        #expect(storage.waitUntilNothingWaits())
+        settle()
     }
 
     func eventually(_ condition: () -> Bool) -> Bool {
@@ -453,7 +496,7 @@ import Testing
         place(io(0x02, block: 1), queue: 1)
         ring(1)
         // The doorbell returned while the read waits at its gate.
-        #expect(storage.waitForGate { $0 == .read(offset: 512, vectors: 1) })
+        #expect(storage.waitForGate { $0 == .read(offset: 512, count: 512) })
         #expect(entry(1, at: 0) == nil)
         storage.open(offset: 512)
         #expect(nextStatus(1) == 0)
@@ -467,7 +510,7 @@ import Testing
         storage.hold(offset: 512)
         place(io(0x02, block: 1), queue: 1)
         ring(1)
-        #expect(storage.waitForGate { $0 == .read(offset: 512, vectors: 1) })
+        #expect(storage.waitForGate { $0 == .read(offset: 512, count: 512) })
         #expect(run(io(0x02, block: 2, prp1: Self.buffer + 0x1000), queue: 2) == 0)
         #expect(entry(1, at: 0) == nil)
         storage.open(offset: 512)
@@ -638,11 +681,11 @@ import Testing
         enable()
         createQueues(1)
         #expect(run(io(0x01, block: 1, forceUnitAccess: true), queue: 1) == 0)
-        #expect(storage.operations == [.write(offset: 512, vectors: 1), .sync])
+        #expect(storage.operations == [.write(offset: 512, count: 512), .sync])
         #expect(run(io(0x01, block: 2), queue: 1) == 0)
-        #expect(storage.operations.last == .write(offset: 1024, vectors: 1), "a plain write is not synced")
+        #expect(storage.operations.last == .write(offset: 1024, count: 512), "a plain write is not synced")
         #expect(run(io(0x02, block: 3, forceUnitAccess: true), queue: 1) == 0)
-        #expect(storage.operations.suffix(2) == [.sync, .read(offset: 1536, vectors: 1)])
+        #expect(storage.operations.suffix(2) == [.sync, .read(offset: 1536, count: 512)])
     }
 
     @Test func synchronizesEveryWriteWithTheCacheOff() {
@@ -651,7 +694,7 @@ import Testing
         #expect(admin(command(0x09, [0x06, 0])) == 0)
         expectResult(command(0x0A, [0x06]), 0)
         #expect(run(io(0x01, block: 1), queue: 1) == 0)
-        #expect(storage.operations == [.write(offset: 512, vectors: 1), .sync])
+        #expect(storage.operations == [.write(offset: 512, count: 512), .sync])
     }
 
     @Test func reportsMediaErrors() {
@@ -739,12 +782,21 @@ import Testing
         #expect(data == pattern(12288))
     }
 
-    @Test func mergesAdjacentPages() {
+    // One host call for the whole transfer, through the thread's buffer, onto each page of the PRP list.
+    @Test func movesAWholeTransferThroughItsPRPs() throws {
         enable()
         createQueues(1)
+        let length = 128 << 10
+        storage.store(pattern(length), at: 0)
+        let pages = (0..<32).map { Self.buffer + UInt64($0) * 0x2000 }
+        writeEntries(Array(pages.dropFirst()), at: Self.lists)
+        #expect(run(io(0x02, block: 0, count: 256, prp1: pages[0], prp2: Self.lists), queue: 1) == 0)
+        #expect(pages.flatMap { bytes(at: $0, count: 4096) } == pattern(length))
+        #expect(storage.operations == [.read(offset: 0, count: length)])
+
         writeEntries((1..<32).map { Self.buffer + UInt64($0) * 0x1000 }, at: Self.lists)
-        #expect(run(io(0x02, block: 0, count: 256, prp1: Self.buffer, prp2: Self.lists), queue: 1) == 0)
-        #expect(storage.operations == [.read(offset: 0, vectors: 1)])
+        let ranges = try NVMeController.ranges(length: length, prp1: Self.buffer, prp2: Self.lists, in: memory).get()
+        #expect(ranges.parts.count == 1 && ranges.count == length, "adjacent pages are one range")
     }
 
     @Test func validatesQueueCreation() {
@@ -784,7 +836,7 @@ import Testing
         storage.hold(offset: 512)
         place(io(0x02, block: 1), queue: 1)
         ring(1)
-        #expect(storage.waitForGate { $0 == .read(offset: 512, vectors: 1) })
+        #expect(storage.waitForGate { $0 == .read(offset: 512, count: 512) })
         place(command(0x00, [1]))
         ring()
         settle()
@@ -841,42 +893,160 @@ import Testing
 
     // MARK: - Reset and shutdown
 
-    @Test func clearsReadyOnlyAfterTransfersEnd() {
+    // A host call that never returns in time does not hold CSTS.RDY past CAP.TO (FX-19, ADR-0052).
+    @Test func clearsReadyWithinItsTimeoutWhileATransferIsStuck() {
         enable()
         createQueues(1)
         storage.hold(offset: 512)
         place(io(0x02, block: 1), queue: 1)
         ring(1)
-        #expect(storage.waitForGate { $0 == .read(offset: 512, vectors: 1) })
-        register(0x14, 0)
-        settle()
-        #expect(status & 1 == 1, "ready while the read runs")
-        storage.open(offset: 512)
-        #expect(waitForStatus(0, mask: 1))
-        settle()
-        #expect(entry(1, at: 0) == nil, "nothing written to the old queue")
+        #expect(storage.waitForGate { $0 == .read(offset: 512, count: 512) })
+        #expect(resetsAsStorNVMeDoes())
+        #expect(storage.waitForGate { $0 == .read(offset: 512, count: 512) }, "the read still waits on the host")
     }
 
-    @Test func dropsCompletionsFromBeforeAReset() {
+    @Test func startsAgainWhileATransferIsStuck() {
         enable()
         createQueues(1)
         storage.hold(offset: 512)
         place(io(0x02, block: 1), queue: 1)
         ring(1)
-        #expect(storage.waitForGate { $0 == .read(offset: 512, vectors: 1) })
-        let done = Mutex(false)
+        #expect(storage.waitForGate { $0 == .read(offset: 512, count: 512) })
+        #expect(resetsAsStorNVMeDoes())
+        startOver()
+        #expect(status & 1 == 1)
+        createQueues(1)
+        #expect(admin(command(0x06, prp1: Self.buffer, [1])) == 0)
+        #expect(run(io(0x02, block: 2, prp1: Self.buffer + 0x1000), queue: 1) == 0)
+        #expect(storage.waitForGate { $0 == .read(offset: 512, count: 512) }, "block 1's read is still held")
+    }
+
+    // The driver uses the read's buffer again once the controller is reset; the read's late data stays out of it.
+    @Test func leavesGuestMemoryAloneAfterAReset() {
+        enable()
+        createQueues(1)
+        storage.hold(offset: 512)
+        place(io(0x02, block: 1), queue: 1)
+        ring(1)
+        #expect(storage.waitForGate { $0 == .read(offset: 512, count: 512) })
+        resetAndEnable()
+        createQueues(1)
+        memory.write(Data(pattern(512)), at: Self.buffer)
+        letTheHostReturn()
+        #expect(bytes(at: Self.buffer, count: 512) == pattern(512))
+        #expect(entry(1, at: 0) == nil, "nothing in the old queue or the new one at its place")
+    }
+
+    @Test func writesWhatTheCommandHeldWhenItStarted() {
+        enable()
+        createQueues(1)
+        holdAWrite(of: 0xAA)
+        resetAndEnable()
+        memory.write(Data(repeating: 0xBB, count: 512), at: Self.buffer)
+        letTheHostReturn()
+        #expect(storage.contents(at: 512, count: 512) == [UInt8](repeating: 0xAA, count: 512))
+    }
+
+    @Test func ordersALaterWriteAfterOneAResetLeftRunning() {
+        abandonAWrite(of: 0xAA)
+        memory.write(Data(repeating: 0xBB, count: 512), at: Self.buffer)
+        place(io(0x01, block: 1), queue: 1)
+        ring(1)
+        settle()
+        #expect(storage.operations == [.write(offset: 512, count: 512)], "the later write waits off the host")
+        #expect(entry(1, at: 0) == nil)
+        storage.open(offset: 512)
+        #expect(nextStatus(1) == 0)
+        #expect(storage.operations == [.write(offset: 512, count: 512), .write(offset: 512, count: 512)])
+        #expect(storage.contents(at: 512, count: 512) == [UInt8](repeating: 0xBB, count: 512))
+    }
+
+    @Test func readsBlocksOfAnAbandonedWriteOnceItEnds() {
+        abandonAWrite(of: 0xAA)
+        place(io(0x02, block: 0, count: 4, prp1: Self.buffer + 0x1000), queue: 1)
+        ring(1)
+        settle()
+        #expect(storage.operations == [.write(offset: 512, count: 512)], "the read waits off the host")
+        #expect(entry(1, at: 0) == nil)
+        storage.open(offset: 512)
+        #expect(nextStatus(1) == 0)
+        #expect(storage.operations.last == .read(offset: 0, count: 2048))
+        #expect(bytes(at: Self.buffer + 0x1000 + 512, count: 512) == [UInt8](repeating: 0xAA, count: 512))
+    }
+
+    @Test func letsOtherBlocksPassAnAbandonedWrite() {
+        abandonAWrite()
+        #expect(run(io(0x02, block: 4, prp1: Self.buffer + 0x1000), queue: 1) == 0)
+        #expect(run(io(0x01, block: 4, prp1: Self.buffer + 0x2000), queue: 1) == 0)
+        #expect(storage.waitForGate { $0 == .write(offset: 512, count: 512) }, "the abandoned write is still held")
+    }
+
+    @Test func dropsACommandThatWaitedThroughASecondReset() {
+        abandonAWrite(of: 0xAA)
+        memory.write(Data(repeating: 0xBB, count: 512), at: Self.buffer)
+        place(io(0x01, block: 1), queue: 1)
+        ring(1)
+        settle()
+        resetAndEnable()
+        letTheHostReturn()
+        #expect(storage.operations == [.write(offset: 512, count: 512)], "the later write never reaches the image")
+        #expect(storage.contents(at: 512, count: 512) == [UInt8](repeating: 0xAA, count: 512))
+        #expect(entry(0, at: 0) == nil && entry(1, at: 0) == nil)
+    }
+
+    // The write that waited for an abandoned one is resumed while every thread is taken, and a reset comes before it
+    // gets one: it never reaches the image, and its blocks are free again.
+    @Test func dropsAResumedWriteAfterAReset() {
+        enable()
+        createQueues(1)
+        holdAWrite(of: 0xAA)
+        resetAndEnable()
+        createQueues(1, submissionSize: 64, completionSize: 64)
+        memory.write(Data(repeating: 0xBB, count: 512), at: Self.buffer)
+        place(io(0x01, block: 1), queue: 1)
+        let reads = Array(100..<100 + UInt64(NVMeController.threads))
+        for block in reads.dropLast() {
+            storage.hold(offset: block * 512)
+            place(io(0x02, block: block, prp1: Self.buffer + 0x1000), queue: 1)
+        }
+        ring(1)
+        #expect(
+            storage.waitForGate({ if case .read = $0 { true } else { false } }, count: NVMeController.threads - 1))
+        // A pass that waits for a thread, ahead of the write's job once the abandoned write returns.
+        let last = reads[reads.count - 1]
+        storage.hold(offset: last * 512)
+        place(io(0x02, block: last, prp1: Self.buffer + 0x1000), queue: 1)
+        ring(1)
+        storage.open(offset: 512)
+        #expect(storage.waitForGate { $0 == .read(offset: last * 512, count: 512) })
+        resetAndEnable()
+        storage.open(offset: reads[0] * 512)
+        createQueues(1)
+        #expect(run(io(0x02, block: 1, prp1: Self.buffer + 0x2000), queue: 1) == 0)
+        #expect(bytes(at: Self.buffer + 0x2000, count: 512) == [UInt8](repeating: 0xAA, count: 512))
+        #expect(storage.operations.filter { $0 == .write(offset: 512, count: 512) }.count == 1)
+    }
+
+    // A machine reset goes on while the host holds a read (PCI.swift's reset, HypervisorMachine's restart).
+    @Test func resetsTheFunctionWhileATransferIsStuck() {
+        enable()
+        createQueues(1)
+        storage.hold(offset: 512)
+        place(io(0x02, block: 1), queue: 1)
+        ring(1)
+        #expect(storage.waitForGate { $0 == .read(offset: 512, count: 512) })
+        let reset = DispatchGroup()
+        reset.enter()
         let controller = controller
         Thread {
             controller.reset()
-            done.withLock { $0 = true }
+            reset.leave()
         }.start()
-        settle()
-        #expect(!done.withLock { $0 }, "the reset waits for the read")
-        storage.open(offset: 512)
-        #expect(eventually { done.withLock { $0 } })
-        settle()
-        #expect(entry(1, at: 0) == nil)
+        #expect(reset.wait(timeout: .now() + 2) == .success, "the reset does not wait for the read")
         #expect(status == 0)
+        letTheHostReturn()
+        #expect(entry(1, at: 0) == nil)
+        #expect(bytes(at: Self.buffer, count: 5) == [0, 0, 0, 0, 0])
     }
 
     // A read with FUA waits for a sync, not a thread, so CSTS.RDY clears first and the read must never start.
@@ -902,14 +1072,69 @@ import Testing
         storage.hold(offset: 512)
         place(io(0x01, block: 1), queue: 1)
         ring(1)
-        #expect(storage.waitForGate { $0 == .write(offset: 512, vectors: 1) })
+        #expect(storage.waitForGate { $0 == .write(offset: 512, count: 512) })
         register(0x14, 1 | 6 << 16 | 4 << 20 | 1 << 14)
         #expect(status & 0b1100 == 0b0100)
         settle()
         #expect(status & 0b1100 == 0b0100, "the write still runs")
         storage.open(offset: 512)
         #expect(waitForStatus(0b1000, mask: 0b1100))
-        #expect(storage.operations == [.write(offset: 512, vectors: 1), .sync])
+        #expect(storage.operations == [.write(offset: 512, count: 512), .sync])
+    }
+
+    // CC.SHN waits on its own queue, so a reset after it does not wait for the host either.
+    @Test func clearsReadyWhileAShutdownWaitsForTheHost() {
+        enable()
+        createQueues(1)
+        holdAWrite()
+        register(0x14, 1 | 6 << 16 | 4 << 20 | 1 << 14)
+        #expect(status & 0b1100 == 0b0100)
+        #expect(resetsAsStorNVMeDoes())
+        #expect(storage.waitForGate { $0 == .write(offset: 512, count: 512) }, "the write is still held")
+    }
+
+    @Test func reportsShutdownCompleteOnlyAfterParkedWrites() {
+        abandonAWrite()
+        place(io(0x01, block: 1), queue: 1)
+        ring(1)
+        settle()
+        register(0x14, 1 | 6 << 16 | 4 << 20 | 1 << 14)
+        settle()
+        #expect(status & 0b1100 == 0b0100, "the later write waits for the abandoned one")
+        storage.open(offset: 512)
+        #expect(nextStatus(1) == 0)
+        #expect(waitForStatus(0b1000, mask: 0b1100))
+        #expect(
+            storage.operations == [.write(offset: 512, count: 512), .write(offset: 512, count: 512), .sync])
+    }
+
+    @Test func closesWhileAShutdownWaitsForAWrite() {
+        enable()
+        createQueues(1)
+        holdAWrite()
+        register(0x14, 1 | 6 << 16 | 4 << 20 | 1 << 14)
+        let closing = closeOnAThread()
+        settle()
+        storage.open(offset: 512)
+        #expect(closing.wait(timeout: .now() + 5) == .success)
+        let operations = storage.operations
+        settle()
+        #expect(storage.operations == operations, "nothing reaches the image once the close returned")
+    }
+
+    @Test func closesOnceAShutdownsSyncEnds() {
+        enable()
+        storage.holdSyncs(true)
+        register(0x14, 1 | 6 << 16 | 4 << 20 | 1 << 14)
+        #expect(storage.waitForGate { $0 == .sync })
+        let closing = closeOnAThread()
+        settle()
+        #expect(closing.wait(timeout: .now()) == .timedOut, "the close waits for the sync")
+        storage.holdSyncs(false)
+        #expect(closing.wait(timeout: .now() + 5) == .success)
+        settle()
+        #expect(storage.operations == [.sync])
+        #expect(status & 0b1100 == 0b0100, "the shutdown never completes once the close began")
     }
 
     @Test func keepsShuttingDownWhileTheHostDiskIsFull() {
@@ -966,9 +1191,27 @@ import Testing
         storage.stopNextWrite(after: 512)
         #expect(run(io(0x01, block: 4, count: 2), queue: 1) == 0)
         #expect(
-            Array(storage.operations.prefix(2)) == [.write(offset: 2048, vectors: 1), .write(offset: 2560, vectors: 1)])
+            Array(storage.operations.prefix(2)) == [
+                .write(offset: 2048, count: 1024), .write(offset: 2560, count: 512),
+            ])
         #expect(storage.contents(at: 2048, count: 1024) == data)
         #expect(eventually { stalls.recoveries.withLock { $0 } == 1 })
+    }
+
+    // A held write copies what is left of it from the command's guest memory each time it is tried.
+    @Test func retriesAHeldWriteFromGuestMemory() {
+        enable()
+        createQueues(1)
+        storage.fill(writes: true, syncs: true)
+        memory.write(Data(pattern(4096)), at: Self.buffer)
+        place(io(0x01, block: 4, count: 8), queue: 1)
+        ring(1)
+        #expect(eventually { stalls.paths.withLock { $0 } == [storage.path] })
+        #expect(eventually { storage.operations.count >= 3 }, "tried again")
+        storage.fill(writes: false, syncs: false)
+        #expect(nextStatus(1) == 0)
+        #expect(storage.contents(at: 2048, count: 4096) == pattern(4096))
+        #expect(storage.operations.allSatisfy { $0 == .write(offset: 2048, count: 4096) })
     }
 
     // MARK: - Snapshots
@@ -979,7 +1222,7 @@ import Testing
         storage.hold(offset: 512)
         place(io(0x01, block: 1), queue: 1)
         ring(1)
-        #expect(storage.waitForGate { $0 == .write(offset: 512, vectors: 1) })
+        #expect(storage.waitForGate { $0 == .write(offset: 512, count: 512) })
         let result = Mutex<SyncResult?>(nil)
         let controller = controller
         Thread {
@@ -990,7 +1233,7 @@ import Testing
         #expect(result.withLock { $0 } == nil, "the quiesce waits for the write")
         storage.open(offset: 512)
         #expect(eventually { result.withLock { $0 } == .done })
-        #expect(storage.operations == [.write(offset: 512, vectors: 1), .sync])
+        #expect(storage.operations == [.write(offset: 512, count: 512), .sync])
         #expect(nextStatus(1) == 0)
 
         place(io(0x02, block: 1), queue: 1)
@@ -1008,7 +1251,7 @@ import Testing
         storage.hold(offset: 512)
         place(io(0x01, block: 1), queue: 1)
         ring(1)
-        #expect(storage.waitForGate { $0 == .write(offset: 512, vectors: 1) })
+        #expect(storage.waitForGate { $0 == .write(offset: 512, count: 512) })
         let result = Mutex<SyncResult?>(nil)
         let controller = controller
         Thread {
@@ -1033,7 +1276,7 @@ import Testing
         ring(1)
         #expect(eventually { stalls.paths.withLock { $0 } == [storage.path] })
         storage.hold(offset: 512)
-        #expect(storage.waitForGate { $0 == .write(offset: 512, vectors: 1) })
+        #expect(storage.waitForGate { $0 == .write(offset: 512, count: 512) })
         let result = Mutex<SyncResult?>(nil)
         let controller = controller
         Thread {
@@ -1047,6 +1290,46 @@ import Testing
         controller.resume()
         storage.fill(writes: false, syncs: false)
         #expect(nextStatus(1) == 0)
+    }
+
+    // A snapshot's files never move under a write, also one a reset left running.
+    @Test func quiescesOnlyOnceAnAbandonedWriteEnds() {
+        abandonAWrite()
+        let result = Mutex<SyncResult?>(nil)
+        let controller = controller
+        Thread {
+            let answer = controller.quiesce()
+            result.withLock { $0 = answer }
+        }.start()
+        settle()
+        #expect(result.withLock { $0 } == nil, "the quiesce waits for the abandoned write")
+        storage.open(offset: 512)
+        #expect(eventually { result.withLock { $0 } == .done })
+        #expect(storage.operations == [.write(offset: 512, count: 512), .sync])
+        controller.resume()
+    }
+
+    @Test func readsWhileWritesFillTheirShare() {
+        enable()
+        createQueues(1, submissionSize: 32, completionSize: 32)
+        let share = NVMeController.threads / 2
+        for block in 1...share {
+            storage.hold(offset: UInt64(block) * 512)
+            place(io(0x01, block: UInt64(block)), queue: 1)
+        }
+        ring(1)
+        #expect(storage.waitForGate({ if case .write = $0 { true } else { false } }, count: share))
+        let past = UInt64(share + 1) * 512
+        place(io(0x01, block: UInt64(share + 1)), queue: 1)
+        let reading = io(0x02, block: 100, prp1: Self.buffer + 0x1000)
+        place(reading, queue: 1)
+        ring(1)
+        let first = next(1)
+        #expect(first?.identifier == UInt16(reading[0] >> 16) && first?.status == 0, "the read went first")
+        settle()
+        #expect(!storage.operations.contains(.write(offset: past, count: 512)), "past the share")
+        storage.open(offset: 512)
+        #expect(eventually { storage.operations.contains(.write(offset: past, count: 512)) })
     }
 
     // MARK: - Stop
@@ -1071,13 +1354,27 @@ import Testing
         #expect(stalls.recoveries.withLock { $0 } == 0)
     }
 
+    @Test func dropsAParkedCommandOnClose() {
+        abandonAWrite()
+        place(io(0x02, block: 1, prp1: Self.buffer + 0x1000), queue: 1)
+        ring(1)
+        settle()
+        let closing = closeOnAThread()
+        settle()
+        storage.open(offset: 512)
+        #expect(closing.wait(timeout: .now() + 5) == .success)
+        settle()
+        #expect(storage.operations == [.write(offset: 512, count: 512)], "the parked read never reaches the image")
+        #expect(entry(1, at: 0) == nil)
+    }
+
     @Test func closesOnceTheTransferInFlightEnds() {
         enable()
         createQueues(1)
         storage.hold(offset: 512)
         place(io(0x02, block: 1), queue: 1)
         ring(1)
-        #expect(storage.waitForGate { $0 == .read(offset: 512, vectors: 1) })
+        #expect(storage.waitForGate { $0 == .read(offset: 512, count: 512) })
         let closing = closeOnAThread()
         settle()
         #expect(closing.wait(timeout: .now()) == .timedOut, "the close waits for the read")

@@ -13,7 +13,7 @@ import Testing
         try body(url)
     }
 
-    @Test func readsAndWritesScatteredRanges() throws {
+    @Test func readsAndWritesAtAnOffset() throws {
         try withFile(size: 64 << 10) { url in
             let storage = try FileBlockStorage(url: url, readOnly: false)
             #expect(storage.size == 64 << 10)
@@ -27,34 +27,13 @@ import Testing
                 source[index] = UInt8(truncatingIfNeeded: index * 13)
             }
             target.initializeMemory(as: UInt8.self, repeating: 0)
-            guard let from = source.baseAddress, let into = target.baseAddress else { return }
-            // Three pieces out of order in memory, written to one run of the file.
-            var written = GuestRanges()
-            written.append(from.advanced(by: 8192), count: 4096)
-            written.append(from, count: 1000)
-            written.append(from.advanced(by: 5000), count: 3096)
-            #expect(storage.write(from: written, at: 4096) == .done)
-
-            var read = GuestRanges()
-            read.append(into, count: 6000)
-            read.append(into.advanced(by: 9000), count: 2192)
-            #expect(storage.read(into: read, at: 4096) == .done)
-            let expected = Array(source[8192..<12288]) + Array(source[0..<1000]) + Array(source[5000..<8096])
-            #expect(Array(target[0..<6000]) + Array(target[9000..<11192]) == expected)
+            #expect(storage.write(from: UnsafeRawBufferPointer(source), at: 4096) == .done)
+            #expect(storage.read(into: UnsafeMutableRawBufferPointer(rebasing: target[0..<8192]), at: 8192) == .done)
+            #expect(Array(target[0..<8192]) == Array(source[4096..<12288]))
+            #expect(Array(target[8192...]) == [UInt8](repeating: 0, count: 4096), "nothing past the buffer")
+            #expect(try Data(contentsOf: url)[4096..<16384] == Data(source))
             #expect(storage.synchronize() == .done)
         }
-    }
-
-    @Test func joinsRangesThatFollowEachOther() {
-        let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 8192, alignment: 4096)
-        defer { buffer.deallocate() }
-        guard let base = buffer.baseAddress else { return }
-        var ranges = GuestRanges()
-        ranges.append(base, count: 4096)
-        ranges.append(base.advanced(by: 4096), count: 4096)
-        #expect(ranges.vectors.count == 1 && ranges.count == 8192)
-        let rest = ranges.dropping(5000)
-        #expect(rest.vectors.first?.iov_base == base.advanced(by: 5000) && rest.count == 3192)
     }
 
     @Test func opensReadOnlyDisksForReading() throws {
@@ -63,12 +42,9 @@ import Testing
             let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 512, alignment: 512)
             defer { buffer.deallocate() }
             buffer.initializeMemory(as: UInt8.self, repeating: 0xAB)
-            guard let base = buffer.baseAddress else { return }
-            var ranges = GuestRanges()
-            ranges.append(base, count: 512)
-            #expect(storage.write(from: ranges, at: 0) == .failed(EBADF))
+            #expect(storage.write(from: UnsafeRawBufferPointer(buffer), at: 0) == .failed(EBADF))
             #expect(try Data(contentsOf: url) == Data(count: 4096))
-            #expect(storage.read(into: ranges, at: 0) == .done)
+            #expect(storage.read(into: buffer, at: 0) == .done)
             #expect(Array(buffer) == [UInt8](repeating: 0, count: 512))
         }
     }
