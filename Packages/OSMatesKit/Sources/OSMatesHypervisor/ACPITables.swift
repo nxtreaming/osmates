@@ -8,23 +8,26 @@ struct ACPITables {
     let messageFrameSize: UInt64
     let messageInterrupts: Range<UInt32>
     let hasTPM: Bool
+    // From the machine's identity, so that the DSDT depends on the machine alone.
+    let batterySerial: String
 
-    init(cpuCount: Int, interruptController: InterruptController, hasTPM: Bool) {
+    init(cpuCount: Int, interruptController: InterruptController, hasTPM: Bool, batterySerial: String) {
         self.init(
             cpuCount: cpuCount, redistributorSize: interruptController.redistributorSize,
             messageFrameSize: interruptController.messageFrameSize,
-            messageInterrupts: interruptController.messageInterrupts, hasTPM: hasTPM)
+            messageInterrupts: interruptController.messageInterrupts, hasTPM: hasTPM, batterySerial: batterySerial)
     }
 
     init(
         cpuCount: Int, redistributorSize: UInt64, messageFrameSize: UInt64, messageInterrupts: Range<UInt32>,
-        hasTPM: Bool
+        hasTPM: Bool, batterySerial: String
     ) {
         self.cpuCount = cpuCount
         self.redistributorSize = redistributorSize
         self.messageFrameSize = messageFrameSize
         self.messageInterrupts = messageInterrupts
         self.hasTPM = hasTPM
+        self.batterySerial = batterySerial
     }
 
     static let tablesFile = "etc/acpi/tables"
@@ -208,25 +211,91 @@ struct ACPITables {
                     AML.resources(ResourceDescriptor.memory32Fixed(base: MemoryMap.tpm, length: MemoryMap.tpmSize))))
             : []
         let body = AML.scope(
-            "\\_SB", processors.flatMap { $0 } + console + links.flatMap { $0 } + pciRoot() + tpm + powerButton())
+            "\\_SB",
+            processors.flatMap { $0 } + console + links.flatMap { $0 } + pciRoot() + tpm + genericEvents()
+                + powerSupply() + battery() + adapter())
         return Data(body)
     }
 
-    // A control method power button (9.5), pressed through a generic event device's interrupt (5.6.9), as on
-    // QEMU's virt machine.
-    private func powerButton() -> [UInt8] {
-        let gsi = Self.gsi(spi: MemoryMap.powerButtonInterrupt)
+    // A control method power button (9.5), and the battery and the AC adapter, notified through a generic event
+    // device (5.6.9) whose one interrupt has `_EVT` read QEMU's event selector, as on QEMU's virt machine.
+    private func genericEvents() -> [UInt8] {
         let button = AML.device(
             "PWRB", AML.declare("_HID", AML.eisaID("PNP0C0C")), AML.declare("_UID", AML.integer(0)))
+        let selector = AML.local(0)
+        func notify(_ device: String, _ value: UInt64, on event: GenericEventDevice.Events) -> [UInt8] {
+            let bits = AML.integer(UInt64(event.rawValue))
+            return AML.if(
+                AML.equal(AML.and(selector, bits, into: AML.nullName), bits),
+                AML.notify(AML.name(device), AML.integer(value)))
+        }
         let events = AML.device(
             "GED", AML.declare("_HID", AML.string("ACPI0013")), AML.declare("_UID", AML.integer(0)),
-            AML.declare("_CRS", AML.resources(ResourceDescriptor.interrupt(gsi, edgeTriggered: true))),
+            AML.declare(
+                "_CRS",
+                AML.resources(
+                    ResourceDescriptor.interrupt(Self.gsi(spi: MemoryMap.genericEventInterrupt), edgeTriggered: true))),
+            AML.operationRegion("EREG", systemMemory: MemoryMap.genericEvents, length: 4),
+            AML.field("EREG", update: .writeAsZeros, ["ESEL"]),
             AML.method(
-                "_EVT", arguments: 1,
-                AML.if(
-                    AML.equal(AML.argument(0), AML.integer(UInt64(gsi))),
-                    AML.notify(AML.name("\\_SB.PWRB"), AML.integer(0x80)))))
+                "_EVT", arguments: 1, serialized: true, AML.store(AML.name("ESEL"), into: selector),
+                notify("\\_SB.PWRB", 0x80, on: .powerButton), notify("\\_SB.BAT0", 0x81, on: .batteryInformation),
+                notify("\\_SB.BAT0", 0x80, on: .batteryStatus), notify("\\_SB.ADP0", 0x80, on: .adapter)))
         return button + events
+    }
+
+    // The registers of `PowerSupply`, which both devices read.
+    private func powerSupply() -> [UInt8] {
+        let names = PowerSupply.registerNames
+        return AML.operationRegion("PSUP", systemMemory: MemoryMap.powerSupply, length: UInt64(4 * names.count))
+            + AML.field("PSUP", update: .preserve, names)
+    }
+
+    // A control method battery (10.2), as Microsoft's battery guidance for Windows asks but for the departures of
+    // ADR-0050; absent while `_STA` is 0.
+    private func battery() -> [UInt8] {
+        // `_BIX` revision 0, in mW and mWh: rechargeable, the cycle count, sampling times and averaging intervals
+        // unknown, an accuracy of 95%, and granularities of 1% and 0.25%.
+        let numbers: [UInt32] = [
+            0, 0, PowerSupply.designCapacity, PowerSupply.designCapacity, 1, PowerSupply.designVoltage,
+            PowerSupply.warningCapacity, PowerSupply.lowCapacity, PowerSupply.unknown, 95_000, PowerSupply.unknown,
+            PowerSupply.unknown, PowerSupply.unknown, PowerSupply.unknown, PowerSupply.designCapacity / 100,
+            PowerSupply.designCapacity / 400,
+        ]
+        let strings = ["OSMates Virtual Battery", batterySerial, "LION", "OSMates"]
+        let information = AML.package(numbers.map { AML.integer(UInt64($0)) } + strings.map(AML.string))
+        let status = AML.local(0)
+        return AML.device(
+            "BAT0", AML.declare("_HID", AML.eisaID("PNP0C0A")), AML.declare("_UID", AML.integer(0)),
+            AML.declare("_PCL", AML.package([AML.name("\\_SB")])),
+            AML.method(
+                "_STA", arguments: 0,
+                AML.return(
+                    AML.or(
+                        AML.name("PSTA"),
+                        AML.and(
+                            AML.name("BSTA"), AML.integer(UInt64(PowerSupply.Registers.present)), into: AML.nullName),
+                        into: AML.nullName))),
+            AML.method("_BIX", arguments: 0, AML.return(information)),
+            AML.method(
+                "_BST", arguments: 0,
+                AML.store(
+                    AML.package([
+                        AML.integer(0), AML.integer(0), AML.integer(0), AML.integer(UInt64(PowerSupply.designVoltage)),
+                    ]), into: status),
+                AML.and(AML.name("BSTA"), AML.integer(0x07), into: AML.index(status, AML.integer(0))),
+                AML.store(AML.name("BRTE"), into: AML.index(status, AML.integer(1))),
+                AML.store(AML.name("BCRG"), into: AML.index(status, AML.integer(2))), AML.return(status)),
+            AML.method("_BTP", arguments: 1))
+    }
+
+    // A power source device (10.3), absent while `_STA` is 0.
+    private func adapter() -> [UInt8] {
+        AML.device(
+            "ADP0", AML.declare("_HID", AML.string("ACPI0003")), AML.declare("_UID", AML.integer(0)),
+            AML.declare("_PCL", AML.package([AML.name("\\_SB")])),
+            AML.method("_STA", arguments: 0, AML.return(AML.name("PSTA"))),
+            AML.method("_PSR", arguments: 0, AML.return(AML.name("PWRS"))))
     }
 
     private static func link(_ index: Int) -> String {

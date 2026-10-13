@@ -80,6 +80,23 @@ public struct HypervisorEngine: VirtualMachineEngine {
         }
     }
 
+    // The Mac's battery, which another adapter reads (ADR-0050).
+    public struct PowerSource: Sendable {
+        // What macOS reports now; nil on a Mac without a battery.
+        public var battery: @Sendable () -> HostBattery?
+        // Takes what to call, on a queue of the source's own, once now and whenever the battery may have changed; nil
+        // stops the calls once one in progress has ended.
+        public var onChange: @Sendable ((@Sendable () -> Void)?) -> Void
+
+        public init(
+            battery: @escaping @Sendable () -> HostBattery?,
+            onChange: @escaping @Sendable ((@Sendable () -> Void)?) -> Void
+        ) {
+            self.battery = battery
+            self.onChange = onChange
+        }
+    }
+
     // Supplied by the composition root: the network comes from vmnet, or from the daemon.
     public typealias NetworkBinder = @Sendable (NetworkAttachment, NetworkLease?) async throws -> NetworkLink
     // Over the guest's serial port, which another adapter owns; `frozenTime` is how long the guest's clock stood still.
@@ -92,11 +109,12 @@ public struct HypervisorEngine: VirtualMachineEngine {
     private let makeFileServer: @Sendable () -> FileServer
     private let dropFiles: DropHandler
     private let dragOut: DragOut
+    private let powerSource: PowerSource
 
     public init(
         presentDisplay: @escaping DisplayPresenter, bindNetwork: @escaping NetworkBinder,
         connectGuestAgent: @escaping GuestAgentConnector, makeFileServer: @escaping @Sendable () -> FileServer,
-        dropFiles: @escaping DropHandler, dragOut: DragOut
+        dropFiles: @escaping DropHandler, dragOut: DragOut, powerSource: PowerSource
     ) {
         self.presentDisplay = presentDisplay
         self.bindNetwork = bindNetwork
@@ -104,6 +122,7 @@ public struct HypervisorEngine: VirtualMachineEngine {
         self.makeFileServer = makeFileServer
         self.dropFiles = dropFiles
         self.dragOut = dragOut
+        self.powerSource = powerSource
     }
 
     public func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?) async throws
@@ -120,7 +139,7 @@ public struct HypervisorEngine: VirtualMachineEngine {
                 rebind: { lease in try await bindNetwork(attachment, lease) })
         }
         let machine = try HypervisorMachine(
-            spec: spec, boot: boot, network: network, fileServer: makeFileServer(),
+            spec: spec, boot: boot, powerSource: powerSource, network: network, fileServer: makeFileServer(),
             connectGuestAgent: connectGuestAgent)
         if let display = machine.display, spec.display != nil {
             let isWindows = spec.guestSystem == .windows

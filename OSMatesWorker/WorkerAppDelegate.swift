@@ -42,6 +42,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             macGuestTools: resources.appending(path: "MacGuestTools", directoryHint: .isDirectory)
         )
         raiseOpenFileLimit()
+        let power = HostPowerSource()
         let engine = EngineRouter([
             .virtualization: virtualization,
             .hypervisor: HypervisorEngine(
@@ -54,7 +55,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 dropFiles: { [weak self] files, point in self?.drop(files, at: point) },
                 dragOut: HypervisorEngine.DragOut(
                     take: { [weak self] point in await self?.takeDrag(at: point) ?? [] },
-                    copy: { [weak self] file, url in try await self?.copyDragged(file, to: url) })),
+                    copy: { [weak self] file, url in try await self?.copyDragged(file, to: url) }),
+                powerSource: HypervisorEngine.PowerSource(battery: power.battery, onChange: power.onChange)),
         ])
         let guestAgents = Result { try GuestAgentPackages.load(from: resources) }.mapError { error in
             ServiceError.guestAgentUnavailable("The app's guest agents cannot be read: \(error)")
