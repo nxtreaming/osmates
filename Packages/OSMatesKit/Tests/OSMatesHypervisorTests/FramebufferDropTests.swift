@@ -26,7 +26,8 @@ import UniformTypeIdentifiers
                     maximumRequest: 1 << 16, maximumReply: 1 << 16, handle: { _, _ in 0 }, endSession: {},
                     setShares: { shares, _ in shares.map { ShareStatus(share: $0) } })
             },
-            dropFiles: { _, _ in }, dragOut: HypervisorEngine.DragOut(take: { _ in [] }, copy: { _, _ in }))
+            dropFiles: { _, _ in }, dragOut: HypervisorEngine.DragOut(take: { _ in [] }, copy: { _, _ in }),
+            powerSource: HypervisorEngine.PowerSource(battery: { nil }, onChange: { _ in }))
         let boot = FirmwareBoot(code: URL(filePath: "/win/firmware.fd"), variables: URL(filePath: "/win/nvram.bin"))
         let spec = VirtualMachineSpec(
             name: "win", cpuCount: 1, memorySize: 64 << 20, boot: .firmware(boot), disks: [],

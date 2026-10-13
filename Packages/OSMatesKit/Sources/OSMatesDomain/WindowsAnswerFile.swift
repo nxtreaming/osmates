@@ -239,6 +239,9 @@ public struct WindowsAnswerFile: Hashable, Sendable {
                 // The power button shuts Windows down instead of hibernating it for Fast Startup, which flushes the
                 // shares' volume and would resume their service with a session the host no longer has (ADR-0043).
                 "powercfg.exe /hibernate off",
+                // On battery Windows does nothing at its critical level: the Mac's own low-battery sleep holds the
+                // machine (ADR-0050).
+                "powercfg.exe /setdcvalueindex SCHEME_CURRENT SUB_BATTERY BATACTIONCRIT 0",
             ] + WindowsDriver.all.map(\.installation) + [WindowsInstaller.winFsp.installation] + Self.shareService
             + [Self.installAgent, showDisplay, "shutdown.exe /s /t 0"]
         return commands.enumerated().map { index, command in

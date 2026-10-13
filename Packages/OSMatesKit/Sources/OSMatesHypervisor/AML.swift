@@ -78,8 +78,8 @@ enum AML {
         [0x08] + name(path) + value
     }
 
-    static func method(_ path: String, arguments: UInt8, _ terms: [UInt8]...) -> [UInt8] {
-        let body = name(path) + [arguments & 0b111] + terms.flatMap { $0 }
+    static func method(_ path: String, arguments: UInt8, serialized: Bool = false, _ terms: [UInt8]...) -> [UInt8] {
+        let body = name(path) + [arguments & 0b111 | (serialized ? 0b1000 : 0)] + terms.flatMap { $0 }
         return [0x14] + packageLength(body.count) + body
     }
 
@@ -105,6 +105,30 @@ enum AML {
     static func equal(_ left: [UInt8], _ right: [UInt8]) -> [UInt8] { [0x93] + left + right }
     static func not(_ operand: [UInt8]) -> [UInt8] { [0x92] + operand }
     static func argument(_ index: UInt8) -> [UInt8] { [0x68 + index] }
+    static func local(_ index: UInt8) -> [UInt8] { [0x60 + index] }
+    // A target that keeps nothing: the operation only gives its result.
+    static let nullName: [UInt8] = [0x00]
+
+    // A reference to an element of a package, a buffer or a string, as a target or an operand.
+    static func index(_ source: [UInt8], _ position: [UInt8]) -> [UInt8] {
+        [0x88] + source + position + nullName
+    }
+
+    static func operationRegion(_ path: String, systemMemory base: UInt64, length: UInt64) -> [UInt8] {
+        [0x5B, 0x80] + name(path) + [0x00] + integer(base) + integer(length)
+    }
+
+    enum FieldUpdate: UInt8 {
+        case preserve = 0x00
+        case writeAsZeros = 0x40
+    }
+
+    // A field of 32-bit units, each read and written whole and without the global lock (DWordAcc, NoLock). A unit's
+    // length is in bits.
+    static func field(_ region: String, update: FieldUpdate, _ units: [String]) -> [UInt8] {
+        let body = name(region) + [0x03 | update.rawValue] + units.flatMap { name($0) + [32] }
+        return [0x5B, 0x81] + packageLength(body.count) + body
+    }
 
     static func createDWordField(_ source: [UInt8], at byteIndex: UInt64, named path: String) -> [UInt8] {
         [0x8A] + source + integer(byteIndex) + name(path)

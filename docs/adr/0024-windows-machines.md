@@ -5,7 +5,8 @@
   [ADR-0043](0043-shared-folders.md): the first logon installs `viofs`, WinFsp and the shares' service too, and turns
   hibernation off. Points 1, 4 and 5 and the consequence on Downloads are amended by
   [ADR-0047](0047-library-window-and-machine-creator.md): the ISO is handed to `osmatesd` as a descriptor, and a
-  creation is recorded and resumes.
+  creation is recorded and resumes. Point 3 is amended by [ADR-0050](0050-hypervisor-battery.md): the first logon
+  sets the critical battery action on battery to Do Nothing.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.Windows` (opt-in), `MachineLibraryTests`, `VirtualMachineSupervisorTests`,
   `FileMachineStoreTests`, `WindowsAnswerFileTests`; spike S6

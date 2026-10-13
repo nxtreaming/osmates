@@ -131,9 +131,10 @@ Microsoft, with a local account of your name and that password, in about 20 minu
 ([ADR-0024](docs/adr/0024-windows-machines.md)). Its first start logs the account in. The machine has Secure Boot,
 a TPM 2.0, a NAT network ([ADR-0042](docs/adr/0042-virtio-net.md)) and a power button
 ([ADR-0027](docs/adr/0027-power-button.md)). `vm stop` has the guest agent shut Windows down, and presses the power
-button when the agent cannot ([ADR-0049](docs/adr/0049-shut-down-through-the-guest-agent.md)). Windows sees the
-machine's identifier, which `vm info` shows, as its SMBIOS UUID; a clone gets its own
-([ADR-0039](docs/adr/0039-hypervisor-smbios.md)). Setup installs the guest
+button when the agent cannot ([ADR-0049](docs/adr/0049-shut-down-through-the-guest-agent.md)). On a Mac with a
+battery, Windows sees a battery and an AC adapter that follow the Mac's
+([ADR-0050](docs/adr/0050-hypervisor-battery.md)). Windows sees the machine's identifier, which `vm info` shows, as
+its SMBIOS UUID; a clone gets its own ([ADR-0039](docs/adr/0039-hypervisor-smbios.md)). Setup installs the guest
 agent as a service, which answers over a USB serial port and runs commands as LocalSystem
 ([ADR-0028](docs/adr/0028-windows-guest-agent.md)): `vm exec win -- cmd.exe /c ver`,
 `vm copy notes.txt win:C:\Users\Public\`. Its snapshots hold the disk, not the memory

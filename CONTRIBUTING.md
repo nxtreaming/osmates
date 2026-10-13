@@ -31,6 +31,9 @@ measures the disk with it. fio is GPLv2 and only for the tests; it is not commit
 need a quiet host with memory to spare, since the disk image goes through the host's page cache.
 `OSMATES_KEEP_FAILED_MACHINES=1 make integration` keeps the library machines of a test that failed as they are, so
 that a guest's crash dump, such as a Windows bugcheck's, can be read; delete them with `osmates vm delete`.
+On a Mac with a battery, `OSMATES_PULL_ADAPTER=1 make integration` has `reportsTheMacsBattery` and the Windows suite
+ask you to pull the power adapter and plug it back in, and checks that the guests follow within 5 seconds
+([ADR-0050](docs/adr/0050-hypervisor-battery.md)).
 
 `make uitest` builds and signs the app, registers its daemon, runs `UITests.xctestplan` and unregisters the daemon.
 UI tests drive the app, which needs Automation Mode: authenticate when Xcode asks at the first run, or run

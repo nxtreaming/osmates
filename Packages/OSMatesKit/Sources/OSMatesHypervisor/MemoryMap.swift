@@ -10,6 +10,10 @@ enum MemoryMap {
     static let uart: UInt64 = 0x0900_0000
     static let rtc: UInt64 = 0x0901_0000
     static let firmwareConfiguration: UInt64 = 0x0902_0000
+    // Where QEMU's virt machine has its generic event device's event selector.
+    static let genericEvents: UInt64 = 0x0908_0000
+    // The battery's and the AC adapter's registers, on a page QEMU's virt machine leaves free.
+    static let powerSupply: UInt64 = 0x090D_0000
     // Where QEMU's virt machine has its platform bus, on which it puts a TPM.
     static let tpm: UInt64 = 0x0C00_0000
     static let tpmSize: UInt64 = 0x5000
@@ -28,5 +32,5 @@ enum MemoryMap {
     static let uartInterrupt: UInt32 = 1
     static let rtcInterrupt: UInt32 = 2
     // Where QEMU's virt machine has its generic event device's.
-    static let powerButtonInterrupt: UInt32 = 9
+    static let genericEventInterrupt: UInt32 = 9
 }

@@ -29,7 +29,6 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     // What a reset starts over: the devices with state, and the device tree the firmware reads.
     private var resettable: [any Resettable] = []
     private var deviceTree = Data()
-    private var firstSPI: UInt32 = 0
     // While anything holds the vCPUs none runs the guest; `inGuest` counts those that do.
     private let gate = NSCondition()
     private var holds = MachineHolds()
@@ -52,6 +51,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     // The guest agent's channel (ADR-0028).
     private let serialPort: USBSerialPort
     private let guestAgent: HypervisorEngine.GuestAgentConnector?
+    // The Mac's battery, which the battery and the AC adapter follow, notified through the event selector (ADR-0050).
+    private let powerSource: HypervisorEngine.PowerSource
+    private var genericEvents: GenericEventDevice?
 
     // The link the machine's network device is on, and how to get another to the same network.
     struct Network {
@@ -60,11 +62,13 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     }
 
     init(
-        spec: VirtualMachineSpec, boot: FirmwareBoot, network: Network? = nil,
-        fileServer: HypervisorEngine.FileServer? = nil, connectGuestAgent: HypervisorEngine.GuestAgentConnector? = nil
+        spec: VirtualMachineSpec, boot: FirmwareBoot, powerSource: HypervisorEngine.PowerSource,
+        network: Network? = nil, fileServer: HypervisorEngine.FileServer? = nil,
+        connectGuestAgent: HypervisorEngine.GuestAgentConnector? = nil
     ) throws {
         self.spec = spec
         self.boot = boot
+        self.powerSource = powerSource
         identity = MachineIdentity(machine: spec.id)
         self.network = network
         self.fileServer = fileServer
@@ -127,9 +131,18 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         let uart = PL011(base: MemoryMap.uart) { console.write($0) }
         self.uart = uart
         let tpm = try boot.tpmState.map { try TPMInterface(tpm: TPM(state: $0)) }
-        let tables = ACPITables(cpuCount: spec.cpuCount, interruptController: interruptController, hasTPM: tpm != nil)
+        let tables = ACPITables(
+            cpuCount: spec.cpuCount, interruptController: interruptController, hasTPM: tpm != nil,
+            batterySerial: identity.serial(of: "battery/0"))
         let firstSPI = interruptController.firstSPI
-        self.firstSPI = firstSPI
+        // Whether the machine has a battery is decided here, for the whole run.
+        let battery = powerSource.battery()
+        let eventInterrupt = firstSPI + MemoryMap.genericEventInterrupt
+        let events = GenericEventDevice(
+            line: { level in hv_gic_set_spi(eventInterrupt, level) },
+            isLineEnabled: { InterruptController.isEnabled(eventInterrupt) })
+        let supply = PowerSupply(battery: battery) { events.raise($0) }
+        genericEvents = events
         let sendMessage: @Sendable (UInt64, UInt32) -> Void = { address, data in
             hv_gic_send_msi(address, data)
         }
@@ -202,9 +215,14 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         bus = MMIOBus(
             devices: [
                 code, variables, uart, PL031(base: MemoryMap.rtc), configuration, pci, PCIMemoryWindow(host: pci),
+                events, supply,
             ] + [tpm].compactMap(\.self))
         let optional: [(any Resettable)?] = [ramfb, tpm]
-        resettable = [code, variables, uart, configuration, pci] + optional.compactMap(\.self)
+        resettable = [code, variables, uart, configuration, pci, events] + optional.compactMap(\.self)
+        if battery != nil {
+            let source = powerSource
+            source.onChange { supply.update(source.battery()) }
+        }
         _ = cpus[0].powerOn(entry: MemoryMap.codeFlash, context: MemoryMap.ram, generation: 0)
     }
 
@@ -401,6 +419,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     }
 
     private func finish() {
+        powerSource.onChange(nil)
         // The disks, the GPU, the network device and the file system work off the vCPU threads, on guest memory that goes
         // with the machine.
         for disk in disks {
@@ -420,13 +439,11 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         windowInputContinuation.finish()
     }
 
-    // A press of the power button. The firmware ignores it, and a Windows whose display is off only turns the display
-    // on (ADR-0049).
+    // A press of the power button. The firmware takes no interrupt, so it is dropped there, and a Windows whose display
+    // is off only turns the display on (ADR-0049).
     public func requestStop() async throws {
         guard await canRequestStop else { return }
-        let line = firstSPI + MemoryMap.powerButtonInterrupt
-        hv_gic_set_spi(line, true)
-        hv_gic_set_spi(line, false)
+        genericEvents?.press()
     }
 
     public func stop() async throws {

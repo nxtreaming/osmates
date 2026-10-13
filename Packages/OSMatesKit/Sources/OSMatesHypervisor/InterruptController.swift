@@ -66,4 +66,12 @@ struct InterruptController {
 
     // Where a device writes an SPI's number to raise it (GICv2m's GICM_SETSPI_NSR).
     static let messageAddress = MemoryMap.gicMessageFrame + UInt64(HV_GIC_REG_GICM_SET_SPI_NSR.rawValue)
+
+    // Whether the guest enabled the SPI in the distributor's GICD_ISENABLER<n>.
+    static func isEnabled(_ interrupt: UInt32) -> Bool {
+        let register = hv_gic_distributor_reg_t(
+            rawValue: HV_GIC_DISTRIBUTOR_REG_GICD_ISENABLER0.rawValue + UInt16(interrupt / 32 * 4))
+        var value: UInt64 = 0
+        return hv_gic_get_distributor_reg(register, &value) == HV_SUCCESS && value & 1 << (interrupt % 32) != 0
+    }
 }

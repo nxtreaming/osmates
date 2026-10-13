@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesDomain
 import OSMatesImages
+import OSMatesPlatform
 import Synchronization
 import Testing
 
@@ -585,6 +586,109 @@ extension IntegrationTests {
             return try JSONDecoder().decode(Hardware.self, from: Data(output.utf8))
         }
 
+        // What WMI and the power plan say of the battery and the AC adapter (ADR-0050).
+        struct PowerSupply: Decodable {
+            struct Device: Decodable {
+                var id: String
+                var status: String
+            }
+
+            var batteries: Int
+            var charge: Int?
+            var devices: [Device]
+            var powerOnline: Bool?
+            var designedCapacity: Int?
+            var manufacturer: String?
+            var serialNumber: String?
+            var criticalAction: Int?
+        }
+
+        // WE-10: Windows binds the battery and the AC adapter with its inbox cmbatt and shows the Mac's charge and power,
+        // or sees neither on a Mac without a battery; on battery it does nothing at the critical level.
+        func checksThePowerSupply(_ name: String, id: VirtualMachineID, in environment: IntegrationEnvironment) throws {
+            let script = """
+                $b=@(Get-CimInstance Win32_Battery);\
+                $d=@(Get-PnpDevice -PresentOnly | ? { $_.InstanceId -like 'ACPI\\PNP0C0A*' -or \
+                $_.InstanceId -like 'ACPI\\ACPI0003*' } | \
+                % { [pscustomobject]@{id=$_.InstanceId;status=[string]$_.Status} });\
+                $s=@(Get-CimInstance -Namespace root/wmi BatteryStatus -ErrorAction SilentlyContinue);\
+                $t=@(Get-CimInstance -Namespace root/wmi BatteryStaticData -ErrorAction SilentlyContinue);\
+                $p=(Get-CimInstance -Namespace root/cimv2/power Win32_PowerPlan -Filter 'IsActive=True').InstanceID;\
+                $c=@(Get-CimInstance -Namespace root/cimv2/power Win32_PowerSettingDataIndex | ? InstanceID -eq \
+                ('Microsoft:PowerSettingDataIndex\\' + $p.Split('\\')[1] + \
+                '\\DC\\{637ea02f-bbcb-4015-8e2c-a1c7b9c0b546}'));\
+                [pscustomobject]@{batteries=$b.Count;charge=$b[0].EstimatedChargeRemaining;devices=$d;\
+                powerOnline=$s[0].PowerOnline;designedCapacity=$t[0].DesignedCapacity;\
+                manufacturer=$t[0].ManufactureName;serialNumber=$t[0].SerialNumber;\
+                criticalAction=$c[0].SettingIndexValue}|ConvertTo-Json -Compress -Depth 3
+                """
+            let output = try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", script)
+            let supply = try JSONDecoder().decode(PowerSupply.self, from: Data(output.utf8))
+            #expect(supply.criticalAction == 0, "\(output)")
+            guard let battery = HostPowerSource().battery() else {
+                #expect(supply.batteries == 0 && supply.devices.isEmpty, "\(output)")
+                return
+            }
+            #expect(supply.batteries == 1 && supply.devices.count == 2, "\(output)")
+            #expect(supply.devices.allSatisfy { $0.status == "OK" }, "\(output)")
+            #expect(abs((supply.charge ?? -10) - battery.charge) <= 1, "the Mac's \(battery.charge)%: \(output)")
+            #expect(supply.powerOnline == battery.isOnExternalPower, "\(output)")
+            #expect(supply.designedCapacity == 10_000 && supply.manufacturer == "OSMates", "\(output)")
+            #expect(supply.serialNumber == id.deviceSerial(of: "battery/0"), "\(output)")
+
+            let report = "C:\\Users\\Public\\battery.xml"
+            _ = try environment.guestOutput(name, "powercfg.exe", "/batteryreport", "/xml", "/output", report)
+            let listed = try environment.guestOutput(
+                name, "powershell.exe", "-NoProfile", "-Command",
+                "$r=@(([xml](Get-Content '\(report)')).BatteryReport.Batteries.Battery);"
+                    + "[string]$r.Count+' '+$r[0].DesignCapacity+' '+$r[0].SerialNumber")
+            #expect(listed == "1 10000 \(id.deviceSerial(of: "battery/0"))", "\(listed)")
+        }
+
+        // WE-10: WMI follows the adapter being pulled and put back within 5 seconds, on the Mac's clock.
+        func followsTheAdapter(_ name: String, in environment: IntegrationEnvironment) async throws {
+            try #require(HostPowerSource().battery()?.isOnExternalPower == true, "The adapter is to be in first.")
+            let milliseconds = "[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()"
+            let asked = Date()
+            let guestTime = try #require(
+                Double(try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", milliseconds)))
+            let answered = Date()
+            // How far the guest's clock is ahead of the Mac's, within half the round trip.
+            let offset = guestTime / 1000 - (asked.timeIntervalSince1970 + answered.timeIntervalSince1970) / 2
+            let sampling = "C:\\Users\\Public\\adapter-sampling"
+            let loop = """
+                $end=(Get-Date).AddSeconds(150); while ((Get-Date) -lt $end) { \
+                \(milliseconds).ToString() + ' ' + @(Get-CimInstance -Namespace root/wmi BatteryStatus \
+                -ErrorAction SilentlyContinue)[0].PowerOnline; \
+                if (-not $sampled) { $sampled=New-Item -Force '\(sampling)' }; Start-Sleep -Milliseconds 250 }
+                """
+            let watched = Task.detached {
+                try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", loop)
+            }
+            // The prompt waits for the first sample, so the loop's start does not count as the guest's delay.
+            try #require(
+                try await environment.eventually {
+                    try environment.guestOutput(
+                        name, "powershell.exe", "-NoProfile", "-Command", "Test-Path '\(sampling)'") == "True"
+                }, "the guest did not start sampling")
+            let (_, pulled) = try await IntegrationEnvironment.awaitAdapter(online: false, timeout: .seconds(50))
+            let (_, plugged) = try await IntegrationEnvironment.awaitAdapter(online: true, timeout: .seconds(50))
+            let samples = try await watched.value.split(whereSeparator: \.isNewline).compactMap { line in
+                let fields = line.split(separator: " ")
+                return fields.count == 2 ? Double(fields[0]).map { ($0 / 1000 - offset, fields[1] == "True") } : nil
+            }
+            let first = try #require(samples.first, "no sample")
+            try #require(
+                first.0 < pulled.timeIntervalSince1970,
+                "the guest sampled first \(first.0 - pulled.timeIntervalSince1970) s after the adapter went out")
+            for (online, instant) in [(false, pulled), (true, plugged)] {
+                let seen = samples.first { $0.0 > instant.timeIntervalSince1970 && $0.1 == online }
+                let delay = (seen?.0 ?? .infinity) - instant.timeIntervalSince1970
+                print("Windows showed PowerOnline \(online) \(delay) s after macOS.")
+                #expect(delay < 5, "\(samples.suffix(20))")
+            }
+        }
+
         @Test(.timeLimit(.minutes(90)))
         func installsWindowsAndLogsIn() async throws {
             let environment = try #require(environment)
@@ -775,6 +879,10 @@ extension IntegrationTests {
                 "the password did not log in: \((try? screen()) ?? "")")
             #expect(try environment.run(environment.cli, "vm", "events", name).contains("is signed in"))
             #expect(try hardware(of: name, in: environment) == installed, "after a restart")
+            try checksThePowerSupply(name, id: machine.id, in: environment)
+            if IntegrationEnvironment.pullsAdapter {
+                try await followsTheAdapter(name, in: environment)
+            }
             try await checksTheDisplay(name, in: environment)
             try await checksThePause(name, in: environment)
 
