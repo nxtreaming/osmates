@@ -18,6 +18,7 @@ import Testing
         let presents = Mutex(0)
         let drawn = Mutex<[Bool]>([])
         let next = Mutex<UInt16>(0)
+        let changes = Mutex(0)
     }
     static let base: UInt64 = 0x4000_0000
     static let descriptors = base + 0x1000
@@ -39,6 +40,7 @@ import Testing
                 signals.presents.withLock { $0 += 1 }
                 signals.drawn.withLock { $0.append(isDrawn) }
             },
+            changed: { signals.changes.withLock { $0 += 1 } },
             interruptLine: { level in signals.line.withLock { $0 = level } },
             sendMessage: { address, data in signals.messages.withLock { $0.append((address, data)) } })
         gpu.writeConfiguration(0b110, at: 0x04, width: 2)
@@ -421,6 +423,23 @@ import Testing
             try pixel(10, 20) == [0x80, 0x80, 0x80] && pixel(30, 40) == [255, 0, 0], "MOVE_CURSOR keeps the shape")
         cursor(0x0300, x: 28, y: 37, resource: 0, hotX: 0, hotY: 0)
         #expect(try pixel(30, 40) == [0x80, 0x80, 0x80], "resource 0 hides it")
+    }
+
+    // A flush and a cursor move each wake the window's view, which draws nothing otherwise (FX-07).
+    @Test func tellsOfEachFlushAndCursorMove() {
+        start()
+        #expect(type(of: send(Self.header(0x0101) + Self.words(1, 2, 64, 48))) == 0x1100)
+        let screen = Data(AML.bytes(Self.framebuffer) + AML.bytes(UInt32(64 * 48 * 4)) + AML.bytes(UInt32(0)))
+        #expect(type(of: send(Self.header(0x0106) + Self.words(1, 1), extra: screen)) == 0x1100)
+        #expect(type(of: send(Self.header(0x0103) + Self.words(0, 0, 64, 48, 0, 1))) == 0x1100)
+        let afterScanout = signals.changes.withLock { $0 }
+
+        #expect(type(of: send(Self.header(0x0104) + Self.words(0, 0, 64, 48, 1, 0))) == 0x1100)
+        let afterFlush = signals.changes.withLock { $0 }
+        cursor(0x0301, x: 28, y: 37, resource: 0, hotX: 0, hotY: 0)
+
+        #expect(afterFlush == afterScanout + 1)
+        #expect(signals.changes.withLock { $0 } == afterFlush + 1)
     }
 
     // The device takes cursor commands on either queue; the test sends them on the control queue.

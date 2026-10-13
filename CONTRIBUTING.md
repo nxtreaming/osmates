@@ -39,8 +39,10 @@ unlocked while they run. They use your
 library, with machines of their own that they delete, and close a worker's window through Accessibility, which the
 test runner needs. `OSMATES_WINDOWS_ISO` and `OSMATES_MACOS_IPSW`, naming files in `~/Downloads`, add
 `InstallUITests`, which install through the app once per item and check the privacy log as `IntegrationTests.Library`
-does. The plan ends a UI test after 20 minutes and an install after 2 hours. CI compiles the UI tests with
-`make build-tests` and does not run them.
+does. `VirtualizationWindowUITests` and `EngineWindowUITests` run the Linux test guest, which `make uitest` builds,
+and the engine's firmware in a machine's window; they skip while another machine's worker runs, so stop every other
+running machine first. The plan ends a UI test after 20 minutes and an install after 2 hours. CI compiles the UI tests
+with `make build-tests` and does not run them.
 
 The agent's Windows tests need a Windows guest with a user signed in, and LocalSystem outside the agent's job: a
 process in that job cannot start one in the user's session. Build them with

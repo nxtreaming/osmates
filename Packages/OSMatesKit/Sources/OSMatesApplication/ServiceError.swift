@@ -8,6 +8,9 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case workerNotReady(VirtualMachineID)
     // The guest is held, for the reason given, and answers nothing until it resumes.
     case machinePaused(VirtualMachineID, String)
+    // Resume lifts only the person's pause; the host holds the guest for the reason given (ADR-0048).
+    case notPausedByPerson(VirtualMachineID, String)
+    case notPaused(VirtualMachineID)
     case networkUnavailable(String)
     case launchFailed(String)
     case displayUnavailable(VirtualMachineID)
@@ -41,7 +44,6 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case noSuchJob(String)
     // The Keychain has no password for the machine's account.
     case noPassword(machine: String)
-    case displayResizeUnavailable(String)
     // The guest's clipboard is no longer the one a read began on.
     case clipboardChanged
     // A part the clipboard does not carry, such as one over its limits, and why.
@@ -79,6 +81,10 @@ extension ServiceError: CustomStringConvertible {
             "Virtual machine \(id) is still starting; try again in a moment."
         case .machinePaused(let id, let reason):
             "Virtual machine \(id) is paused: \(reason)."
+        case .notPausedByPerson(let id, let reason):
+            "Virtual machine \(id) cannot resume while \(reason)."
+        case .notPaused(let id):
+            "Virtual machine \(id) is not paused."
         case .networkUnavailable(let reason):
             "The network is unavailable: \(reason)"
         case .launchFailed(let reason):
@@ -131,8 +137,6 @@ extension ServiceError: CustomStringConvertible {
             "There is no job \(job); jobs are kept for an hour after they end, and until osmatesd restarts."
         case .noPassword(let machine):
             "OSMates has no password for \(machine); set it with `osmates vm password \(machine)`."
-        case .displayResizeUnavailable(let reason):
-            "The display cannot be resized: \(reason)"
         case .clipboardChanged:
             "The guest's clipboard changed while it was read; read it again."
         case .clipboardLeftOut(let reason):

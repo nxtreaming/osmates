@@ -80,4 +80,27 @@ import Testing
         // Shift is bit 1 of the first byte, and A is usage 4.
         #expect(keystroke == [Data([0x02, 0, 0x04, 0, 0, 0, 0, 0]), Data([0x02, 0, 0, 0, 0, 0, 0, 0])])
     }
+
+    // HID 1.11 section 5.10: a usage past the declared maximum changes nothing, so keypad = (0x67) and F13 to F24
+    // (0x68 to 0x73) need a maximum of 0x73 (ADR-0048).
+    @Test func keyboardDescriptorCoversUsagesUpTo0x73() {
+        let descriptor = USBHIDDevice.Profile.keyboard.reportDescriptor
+        let keys = descriptor.indices.dropLast(15).first {
+            Array(descriptor[$0..<$0 + 4]) == [0x95, 0x06, 0x75, 0x08]
+        }
+        guard let keys else {
+            Issue.record("no six key codes in \(descriptor)")
+            return
+        }
+        #expect(
+            Array(descriptor[keys + 4..<keys + 16]) == [
+                0x15, 0x00, 0x25, 0x73, 0x05, 0x07, 0x19, 0x00, 0x29, 0x73, 0x81, 0x00,
+            ])
+    }
+
+    @Test(.timeLimit(.minutes(1))) func f13ReachesTheKeyboardReport() async throws {
+        let reports = try await keyboardReports(of: .press(Keystroke(.f13)))
+
+        #expect(reports == [Data([0, 0, 0x68, 0, 0, 0, 0, 0]), Data([0, 0, 0, 0, 0, 0, 0, 0])])
+    }
 }

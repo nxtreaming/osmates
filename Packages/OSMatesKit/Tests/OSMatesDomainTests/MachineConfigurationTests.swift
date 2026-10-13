@@ -93,10 +93,10 @@ import Testing
     }
 
     // The display rule of ADR-0044 applies through the machine's spec, with its engine and system.
-    @Test func scaleTwoOnlyForWindows() throws {
+    @Test func scaleTwoOnlyForWindowsAndMacOS() throws {
         var machine = configuration()
         machine.display = DisplaySpec(width: 2880, height: 1800, scale: 2)
-        #expect(throws: VirtualMachineSpecError.invalidDisplay(.scaleNeedsWindows(2))) { try machine.validate() }
+        #expect(throws: VirtualMachineSpecError.invalidDisplay(.scaleNeedsWindowsOrMacOS(2))) { try machine.validate() }
         machine.operatingSystem = .windows
         machine.network = nil
         try machine.validate()

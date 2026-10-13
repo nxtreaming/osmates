@@ -20,7 +20,8 @@ struct MachineTemplateTests {
             #expect(template.defaults.diskSize == (installs ? 64 << 30 : 32 << 30))
         }
         #expect(MachineTemplate.windows.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
-        #expect(MachineTemplate.macOS.display == DisplaySpec(width: 1920, height: 1200))
+        #expect(MachineTemplate.macOS.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
+        #expect(MachineTemplate.macOS.display?.macPixelsPerInch == 160)
         #expect(catalog.filter { $0.system == .linux }.allSatisfy { $0.display == nil })
     }
 

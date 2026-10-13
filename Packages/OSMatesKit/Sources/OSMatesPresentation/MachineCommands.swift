@@ -1,0 +1,96 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+
+// What a machine's window knows of the machine apart from its state (ADR-0048).
+public struct MachineTraits: Hashable, Sendable {
+    public enum Origin: Hashable, Sendable {
+        // A throwaway clone is one osmatesd deletes once it stops.
+        case library(isEphemeral: Bool)
+        case specFile
+    }
+
+    public var engine: VirtualMachineEngineKind
+    public var system: GuestOperatingSystem?
+    // What osmatesd says of the machine; nil until it has.
+    public var origin: Origin?
+
+    public init(engine: VirtualMachineEngineKind, system: GuestOperatingSystem?, origin: Origin? = nil) {
+        self.engine = engine
+        self.system = system
+        self.origin = origin
+    }
+
+    // Snapshots belong to machines of the library, not to those started from a spec file.
+    public var isLibraryMachine: Bool {
+        if case .library = origin { true } else { false }
+    }
+
+    // Once it stopped, Start runs it again: osmatesd deletes a throwaway clone, and an unknown origin leaves open
+    // which way to start it.
+    public var canStartAgain: Bool {
+        origin == .specFile || origin == .library(isEphemeral: false)
+    }
+
+    // One per system, so that customizing a Linux machine's toolbar leaves Windows machines' Clipboard item alone.
+    public var toolbarIdentifier: String {
+        "com.osmates.OSMates.machine.\(system?.rawValue ?? "unknown")"
+    }
+
+    // Holding Command back keeps a lone Windows or Super tap out of a guest whose system opens something on it.
+    public var holdsCommand: Bool {
+        system != .macOS
+    }
+
+    public var hasClipboard: Bool {
+        system == .windows
+    }
+
+    // Until WE-03, only Virtualization.framework saves a machine's memory.
+    public var savesMemory: Bool {
+        engine == .virtualization
+    }
+
+    public var sendKeys: [SendKeys] {
+        SendKeys.list(for: system, engine: engine)
+    }
+}
+
+// A full host volume leaves only Force Stop: the guest can neither resume nor shut down until there is room.
+public struct MachineCommands: Hashable, Sendable {
+    public enum Primary: Hashable, Sendable {
+        case start
+        case pause
+        case resume
+    }
+
+    public var primary: Primary
+    public var canDoPrimary: Bool
+    public var canShutDown: Bool
+    public var canForceStop: Bool
+    public var canTakeSnapshot: Bool
+    public var canSendKeys: Bool
+    // The keyboard can be held for the guest.
+    public var takesInput: Bool
+
+    public init(_ report: MachineReport, traits: MachineTraits) {
+        let personPaused = report.state == .paused && report.pauseReason == .person
+        let isAlive = report.state == .running || report.state == .paused || report.state == .stopping
+        switch report.state {
+        case .stopped, .failed:
+            primary = .start
+            canDoPrimary = traits.canStartAgain
+        case .paused:
+            primary = .resume
+            canDoPrimary = personPaused
+        case .starting, .running, .stopping:
+            primary = .pause
+            canDoPrimary = report.state == .running
+        }
+        canShutDown = report.state == .running || personPaused
+        canForceStop = isAlive
+        canTakeSnapshot = traits.isLibraryMachine && (report.state == .running || personPaused)
+        canSendKeys = report.state == .running
+        takesInput = report.state == .running
+    }
+}

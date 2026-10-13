@@ -17,10 +17,17 @@ public protocol RunningMachine: Sendable {
     // takes the person's input itself has none.
     var windowInputs: AsyncStream<InputAction> { get }
     var isRunning: Bool { get async }
+    // Whether `requestStop` reaches the guest now: not while Virtualization.framework restores, pauses or saves the
+    // machine. The engine's press waits out a hold of its vCPUs.
+    var canRequestStop: Bool { get async }
     func start() async throws
     func restore(from savedState: URL) async throws
     func requestStop() async throws
     func stop() async throws
+    // The person's pause: the guest is held, its clock stands still, until `resume`. The machine reports
+    // `paused(.person)` unless the host already holds it, and `resumed` once nothing holds it (ADR-0048).
+    func pause() async throws
+    func resume() async throws
     // The guest sees its link drop and come back, and renews its address.
     func reconnectNetwork(to sharedNetwork: NetworkLease?) async throws
     func screenshot(maxPixelSize: Int?) async throws -> Screenshot
@@ -30,7 +37,8 @@ public protocol RunningMachine: Sendable {
     func perform(_ actions: [InputAction]) async throws
     // A new size and scale for the display of the running machine, of the display rule (ADR-0044).
     func resizeDisplay(to display: DisplaySpec) async throws -> DisplayDeviceResult
-    // Pauses, saves memory if asked, flushes and clones the disks, then resumes (ADR-0013).
+    // Pauses, saves memory if asked, flushes and clones the disks, then resumes (ADR-0013); a machine the person paused
+    // stays paused.
     func snapshot(into directory: URL, includingMemory: Bool) async throws
     // Throws while nothing in the guest answers yet, for example during boot.
     func connectGuestAgent() async throws -> GuestAgentConnection
@@ -43,14 +51,11 @@ public enum MachineEvent: Sendable, Equatable {
     case stopped
     case failed(String)
     case networkLost(String)
-    // The machine holds its guest while the volume of one of its disks is full, and resumes it once there is room;
-    // the reason names the volume (ADR-0046).
-    case paused(String)
+    // The machine holds its guest until what the reason names goes away, then resumes it (ADR-0046, ADR-0048).
+    case paused(PauseReason)
     case resumed
-    // The machine's window asks for a display of this many guest pixels.
-    case displayRequested(width: Int, height: Int)
-    // The display shows a size of the engine's rule; the guest or a request chose it.
-    case displayChanged(width: Int, height: Int)
+    // The display shows a size of the engine's rule; the guest or a request chose it. A Mac display carries its density.
+    case displayChanged(DisplaySpec)
 }
 
 // What the display device made of a new size.

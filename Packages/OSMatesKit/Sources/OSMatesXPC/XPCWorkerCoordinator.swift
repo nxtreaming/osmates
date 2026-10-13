@@ -34,8 +34,11 @@ public final class XPCWorkerCoordinator: WorkerCoordinator {
             for: .rejoin(assignment, state: state, worker: worker), operation: "rejoin")
     }
 
-    public func report(_ state: VirtualMachineState, detail: String?, for id: VirtualMachineID) async throws {
-        guard case .done = try await connection.send(.report(state, detail: detail, machine: id)).reply else {
+    public func report(
+        _ state: VirtualMachineState, detail: String?, pauseReason: PauseReason?, for id: VirtualMachineID
+    ) async throws {
+        let request = DaemonRequest.report(state, detail: detail, pauseReason: pauseReason, machine: id)
+        guard case .done = try await connection.send(request).reply else {
             throw XPCTransportError.unexpectedReply("report")
         }
     }
@@ -53,12 +56,6 @@ public final class XPCWorkerCoordinator: WorkerCoordinator {
     public func record(_ event: VirtualMachineEvent.Kind, for id: VirtualMachineID) async throws {
         guard case .done = try await connection.send(.record(event, machine: id)).reply else {
             throw XPCTransportError.unexpectedReply("record")
-        }
-    }
-
-    public func requestChange(_ change: MachineSettingChange, for id: VirtualMachineID) async throws {
-        guard case .done = try await connection.send(.requestChange(change, machine: id)).reply else {
-            throw XPCTransportError.unexpectedReply("requestChange")
         }
     }
 
@@ -93,6 +90,12 @@ public final class XPCWorkerCoordinator: WorkerCoordinator {
                     return .clipboardStatus(try await control.clipboardStatus())
                 case .shares:
                     return .shares(try await control.shares())
+                case .pause:
+                    try await control.pause()
+                    return .done
+                case .resume:
+                    try await control.resume()
+                    return .done
                 }
             } catch let error as ServiceError {
                 return .failure(error)

@@ -1,0 +1,596 @@
+import AppKit
+import OSMatesApplication
+import OSMatesDomain
+import OSMatesPlatform
+import OSMatesPresentation
+
+// Closing only hides the window: the machine keeps running, and agents still see and control it (ADR-0011).
+final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation,
+    NSToolbarItemValidation, NSMenuDelegate
+{
+    let model: MachineWindowModel
+    private let machineWindow: MachineWindow
+    private let pasteboard: SystemPasteboard
+    private var container: DisplayContainerView?
+    private var capture: InputCapture?
+    private var sizing: DisplayWindowSizing
+    private var settleTimer: Timer?
+    private lazy var notice = CaptureNotice(parent: machineWindow)
+    private lazy var pausedOverlay = PausedOverlay(parent: machineWindow) { [weak self] in self?.resume() }
+    private var stoppedView: StoppedView?
+    private let toolbarDelegate: MachineToolbar
+    private var toolbarShownBeforeFullScreen: Bool?
+    private var dropStatus: String?
+    private var shownDisplay: DisplaySpec?
+    private var snapshotSheet: SnapshotSheet?
+    // Once the machine runs in a new worker, the window goes, after handing the person over when its Start began it.
+    var handOver: (_ worker: Int32, _ startedHere: Bool) -> Void = { _, _ in }
+
+    init(model: MachineWindowModel, showing view: NSView, input: any DisplayInput, pasteboard: SystemPasteboard) {
+        self.model = model
+        self.pasteboard = pasteboard
+        let spec = model.spec
+        let display = spec.display ?? DisplaySpec(width: 1024, height: 768)
+        let window = MachineWindow(
+            contentRect: .zero, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered,
+            defer: false)
+        machineWindow = window
+        sizing = DisplayWindowSizing(
+            display: display, engine: spec.boot.engine, system: spec.guestSystem,
+            screenScale: Int((window.screen ?? NSScreen.main)?.backingScaleFactor ?? 1))
+        toolbarDelegate = MachineToolbar(traits: model.traits)
+        super.init(window: window)
+        window.title = spec.name
+        window.isReleasedWhenClosed = false
+        window.tabbingMode = .disallowed
+        window.collectionBehavior.insert(.fullScreenPrimary)
+        window.delegate = self
+        toolbarDelegate.controller = self
+        let toolbar = NSToolbar(identifier: model.traits.toolbarIdentifier)
+        toolbar.delegate = toolbarDelegate
+        toolbar.allowsUserCustomization = true
+        toolbar.autosavesConfiguration = true
+        toolbar.displayMode = .iconOnly
+        window.toolbarStyle = .unified
+        // The toolbar changes the content size, so the window is sized after it.
+        window.toolbar = toolbar
+
+        let container = DisplayContainerView(
+            displaying: view, width: display.width, height: display.height, machineName: spec.name)
+        self.container = container
+        window.contentView = container
+        window.initialFirstResponder = view
+        let frameName = "OSMates machine \(spec.id)"
+        if !window.setFrameUsingName(frameName) {
+            let screen = (window.screen ?? NSScreen.main).map { window.contentRect(forFrameRect: $0.visibleFrame).size }
+            let size = sizing.openingContentSize(
+                screen: screen.map { DisplayWindowSizing.Size(width: $0.width, height: $0.height) })
+            window.setContentSize(NSSize(width: size.width, height: size.height))
+            window.center()
+        }
+        window.setFrameAutosaveName(frameName)
+        constrain()
+        sizing.opened()
+
+        let capture = InputCapture(
+            window: window, container: container, input: input, holdsCommand: model.traits.holdsCommand)
+        capture.changed = { [weak self] change in self?.captureChanged(change) }
+        self.capture = capture
+        window.firstResponderChanged = { [weak capture] responder in capture?.firstResponderChanged(responder) }
+        observeModel()
+        modelChanged()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    // Without `activating`, the window comes forward without taking the focus from the app the person is using.
+    func show(activating: Bool) {
+        if activating {
+            machineWindow.makeKeyAndOrderFront(nil)
+        } else {
+            machineWindow.orderFront(nil)
+        }
+        followPause(model.report)
+    }
+
+    // MARK: - The machine's reports
+
+    private func observeModel() {
+        withObservationTracking {
+            _ = model.report
+            _ = model.traits
+            _ = model.isStarting
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.observeModel()
+                self?.modelChanged()
+            }
+        }
+    }
+
+    private func modelChanged() {
+        let report = model.report
+        updateSubtitle()
+        capture?.machineChanged(takesInput: model.commands.takesInput)
+        capture?.pasteIsTheMacs = report.clipboard?.sharing.carriesToGuest ?? false
+        if let clipboard = report.clipboard {
+            toolbarDelegate.clipboardItem?.show(clipboard)
+            DockPresence.badge(for: clipboard)
+        }
+        if let display = report.display, display != shownDisplay {
+            shownDisplay = display
+            container?.displaySize = (display.width, display.height)
+            if container != nil {
+                perform(sizing.shows(display, content: contentSize, screen: screenSize))
+            }
+        }
+        toolbarDelegate.update(commands: model.commands)
+        stoppedView?.isStarting = model.isStarting
+        followPause(report)
+        machineWindow.toolbar?.validateVisibleItems()
+    }
+
+    private func updateSubtitle() {
+        machineWindow.subtitle = MachineText.subtitle(model.report) ?? dropStatus ?? ""
+    }
+
+    // Only over a window on screen: the overlay is a child window, which would bring a hidden parent back.
+    private func followPause(_ report: MachineReport) {
+        guard container != nil, report.state == .paused, machineWindow.isVisible, !machineWindow.isMiniaturized else {
+            pausedOverlay.hide()
+            return
+        }
+        pausedOverlay.show(
+            over: displayArea, title: MachineText.pause(report.pauseReason),
+            detail: MachineText.pauseDetail(report.pauseReason), canResume: report.pauseReason == .person)
+    }
+
+    // The display's part of the screen, where the overlays go.
+    private var displayArea: NSRect {
+        guard let container else { return machineWindow.frame }
+        return machineWindow.convertToScreen(container.convert(container.displayView.frame, to: nil))
+    }
+
+    // MARK: - Capture
+
+    private func captureChanged(_ change: CaptureState.Change) {
+        switch change {
+        case .captured(let showsNotice):
+            if showsNotice {
+                notice.show(over: displayArea, releasesWithChord: !NSWorkspace.shared.isVoiceOverEnabled)
+            }
+        case .released:
+            notice.hide()
+        case .none:
+            break
+        }
+        applyPresentation()
+    }
+
+    private func applyPresentation() {
+        guard machineWindow.styleMask.contains(.fullScreen) else { return }
+        let options = Self.options(
+            FullScreenPresentation(isFullScreen: true, isCaptured: capture?.state.isCaptured ?? false))
+        if NSApp.presentationOptions != options {
+            NSApp.presentationOptions = options
+        }
+    }
+
+    private static func options(_ presentation: FullScreenPresentation) -> NSApplication.PresentationOptions {
+        var options: NSApplication.PresentationOptions = presentation.isFullScreen ? [.fullScreen] : []
+        switch presentation.menuBar {
+        case .shown: break
+        case .autoHidden: options.insert(.autoHideMenuBar)
+        case .hidden: options.insert(.hideMenuBar)
+        }
+        switch presentation.dock {
+        case .shown: break
+        case .autoHidden: options.insert(.autoHideDock)
+        case .hidden: options.insert(.hideDock)
+        }
+        return options
+    }
+
+    // MARK: - Size (ADR-0044, ADR-0048)
+
+    private var contentSize: DisplayWindowSizing.Size {
+        let size = machineWindow.contentRect(forFrameRect: machineWindow.frame).size
+        return DisplayWindowSizing.Size(width: size.width, height: size.height)
+    }
+
+    private var screenSize: DisplayWindowSizing.Size? {
+        guard let visible = (machineWindow.screen ?? NSScreen.main)?.visibleFrame else { return nil }
+        let size = machineWindow.contentRect(forFrameRect: visible).size
+        return DisplayWindowSizing.Size(width: size.width, height: size.height)
+    }
+
+    private func perform(_ actions: [DisplayWindowSizing.Action]) {
+        for action in actions {
+            switch action {
+            case .request(let display):
+                Task {
+                    guard case .failed? = await model.windowAsks(for: display)?.outcome, container != nil else {
+                        return
+                    }
+                    perform(sizing.requestFailed(content: contentSize, screen: screenSize))
+                }
+            case .resizeWindow(let size):
+                resize(to: NSSize(width: size.width, height: size.height))
+            }
+        }
+        constrain()
+    }
+
+    // Full screen keeps its size: the display letterboxes there. The top left corner stays.
+    private func resize(to content: NSSize) {
+        guard !machineWindow.styleMask.contains(.fullScreen) else { return }
+        var frame = machineWindow.frameRect(forContentRect: NSRect(origin: .zero, size: content))
+        frame.origin = NSPoint(x: machineWindow.frame.minX, y: machineWindow.frame.maxY - frame.height)
+        if let visible = machineWindow.screen?.visibleFrame {
+            frame.origin.x = min(max(frame.origin.x, visible.minX), max(visible.minX, visible.maxX - frame.width))
+            frame.origin.y = min(max(frame.origin.y, visible.minY), max(visible.minY, visible.maxY - frame.height))
+        }
+        machineWindow.setFrame(frame, display: true)
+    }
+
+    private func constrain() {
+        let minimum = sizing.minimumContentSize
+        let increments = sizing.resizeIncrements
+        machineWindow.contentMinSize = NSSize(width: minimum.width, height: minimum.height)
+        machineWindow.contentResizeIncrements = NSSize(width: increments.width, height: increments.height)
+    }
+
+    func windowWillStartLiveResize(_ notification: Notification) {
+        sizing.liveResizeStarted()
+    }
+
+    func windowDidEndLiveResize(_ notification: Notification) {
+        guard container != nil else { return }
+        perform(sizing.liveResizeEnded(content: contentSize))
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        pausedOverlay.place(over: displayArea)
+        guard container != nil, let deadline = sizing.contentChanged(to: contentSize, at: .now) else { return }
+        settleTimer?.invalidate()
+        settleTimer = Timer.scheduledTimer(withTimeInterval: Self.seconds(deadline - .now), repeats: false) {
+            [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.container != nil else { return }
+                self.perform(self.sizing.settle(at: max(deadline, .now)))
+            }
+        }
+    }
+
+    func windowDidMove(_ notification: Notification) {
+        pausedOverlay.place(over: displayArea)
+    }
+
+    func windowDidMiniaturize(_ notification: Notification) {
+        followPause(model.report)
+    }
+
+    func windowDidDeminiaturize(_ notification: Notification) {
+        followPause(model.report)
+    }
+
+    func windowDidChangeBackingProperties(_ notification: Notification) {
+        guard container != nil else { return }
+        perform(sizing.screenScaleChanged(to: Int(machineWindow.backingScaleFactor), content: contentSize))
+    }
+
+    // MARK: - Full screen
+
+    // The toolbar goes for the session, so the content keeps its size whether the menu bar shows or not; its commands
+    // stay in the Machine menu, and View > Show Toolbar brings it back.
+    func windowWillEnterFullScreen(_ notification: Notification) {
+        toolbarShownBeforeFullScreen = machineWindow.toolbar?.isVisible
+        machineWindow.toolbar?.isVisible = false
+    }
+
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        applyPresentation()
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) {
+        let windowed = Self.options(FullScreenPresentation(isFullScreen: false, isCaptured: false))
+        if NSApp.presentationOptions != windowed {
+            NSApp.presentationOptions = windowed
+        }
+        if let shown = toolbarShownBeforeFullScreen {
+            machineWindow.toolbar?.isVisible = shown
+        }
+        toolbarShownBeforeFullScreen = nil
+    }
+
+    func window(
+        _ window: NSWindow, willUseFullScreenPresentationOptions proposedOptions: NSApplication.PresentationOptions = []
+    ) -> NSApplication.PresentationOptions {
+        Self.options(FullScreenPresentation(isFullScreen: true, isCaptured: capture?.state.isCaptured ?? false))
+    }
+
+    // MARK: - Key window
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        capture?.windowKeyChanged(true)
+        Task { await model.windowBecameKey() }
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        capture?.windowKeyChanged(false)
+        Task { await model.windowResignedKey() }
+    }
+
+    // A running machine's window only hides; a stopped one's ends its worker.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard stoppedView == nil else {
+            NSApp.terminate(nil)
+            return false
+        }
+        sender.orderOut(nil)
+        notice.hide()
+        followPause(model.report)
+        return false
+    }
+
+    // MARK: - Commands
+
+    @objc func primaryAction(_ sender: Any?) {
+        switch model.commands.primary {
+        case .start: start()
+        case .pause: pause()
+        case .resume: resume()
+        }
+    }
+
+    @objc func startMachine(_ sender: Any?) {
+        start()
+    }
+
+    // Machine > Pause or Resume, beside Start; the toolbar and the Dock menu have one item for the three.
+    @objc func pauseOrResume(_ sender: Any?) {
+        switch model.commands.primary {
+        case .pause: pause()
+        case .resume: resume()
+        case .start: break
+        }
+    }
+
+    @objc func shutDownMachine(_ sender: Any?) {
+        run(failure: String(localized: "\(model.spec.name) could not shut down")) {
+            try await $0.shutDown()
+        }
+    }
+
+    // An uncommon action that loses the guest's unsaved work, so it asks first: Return does not confirm it, and Escape
+    // cancels it.
+    @objc func forceStopMachine(_ sender: Any?) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = String(localized: "Force \(model.spec.name) to stop?")
+        alert.informativeText = String(
+            localized: "The machine stops at once, as a computer that loses power does. Unsaved work in it is lost.")
+        let force = alert.addButton(withTitle: String(localized: "Force Stop"))
+        force.hasDestructiveAction = true
+        force.keyEquivalent = ""
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        alert.beginSheetModal(for: machineWindow) { [weak self] response in
+            guard response == .alertFirstButtonReturn, let model = self?.model else { return }
+            Task { await model.forceStop() }
+        }
+    }
+
+    @objc func takeSnapshot(_ sender: Any?) {
+        guard model.commands.canTakeSnapshot, machineWindow.attachedSheet == nil else { return }
+        let model = model
+        let sheet = SnapshotSheet(
+            machine: model.spec.name, savesMemory: model.traits.savesMemory,
+            isPaused: model.isPausedByPerson
+        ) { name, includingMemory in
+            _ = try await model.takeSnapshot(named: name, includingMemory: includingMemory)
+        }
+        snapshotSheet = sheet
+        show(activating: true)
+        sheet.begin(on: machineWindow) { [weak self] error in
+            self?.snapshotSheet = nil
+            if let error {
+                self?.alert(String(localized: "The snapshot of \(model.spec.name) was not taken"), Self.words(error))
+            }
+        }
+    }
+
+    @objc func sendKeys(_ sender: NSMenuItem) {
+        let keys = model.traits.sendKeys
+        guard let index = sender.representedObject as? Int, keys.indices.contains(index) else { return }
+        run(failure: String(localized: "The keys did not reach \(model.spec.name)")) { try await $0.send(keys[index]) }
+    }
+
+    @objc func chooseClipboard(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let sharing = ClipboardSharing(rawValue: raw) else {
+            return
+        }
+        choose(sharing)
+    }
+
+    func choose(_ sharing: ClipboardSharing) {
+        run(failure: String(localized: "The clipboard setting did not change")) { try await $0.setClipboard(sharing) }
+    }
+
+    @objc func toggleKeyboardCapture(_ sender: Any?) {
+        guard let capture else { return }
+        if capture.state.isCaptured {
+            capture.release()
+        } else {
+            capture.capture()
+        }
+    }
+
+    // Inside the person's paste, the one read of the pasteboard macOS allows without asking (ADR-0045).
+    @objc func paste(_ sender: Any?) {
+        let read = pasteboard.readForPaste()
+        let model = model
+        Task { await model.paste(await read.pasted()) }
+    }
+
+    private func pause() {
+        run(failure: String(localized: "\(model.spec.name) could not pause")) { try await $0.pause() }
+    }
+
+    private func resume() {
+        run(failure: String(localized: "\(model.spec.name) could not resume")) { try await $0.resume() }
+    }
+
+    private func run(failure message: String, _ body: @escaping (MachineWindowModel) async throws -> Void) {
+        let model = model
+        Task {
+            do {
+                try await body(model)
+            } catch {
+                alert(message, Self.words(error))
+            }
+        }
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        validate(menuItem.action, menuItem: menuItem)
+    }
+
+    func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
+        validate(item.action, menuItem: nil)
+    }
+
+    private func validate(_ action: Selector?, menuItem: NSMenuItem?) -> Bool {
+        let commands = model.commands
+        switch action {
+        case #selector(primaryAction(_:)):
+            menuItem?.title = MachineText.primary(commands.primary)
+            return commands.canDoPrimary && !model.isStarting
+        case #selector(startMachine(_:)):
+            return commands.primary == .start && commands.canDoPrimary && !model.isStarting
+        case #selector(pauseOrResume(_:)):
+            menuItem?.title = MachineText.primary(commands.primary == .resume ? .resume : .pause)
+            return commands.primary != .start && commands.canDoPrimary
+        case #selector(shutDownMachine(_:)):
+            return commands.canShutDown
+        case #selector(forceStopMachine(_:)):
+            return commands.canForceStop
+        case #selector(takeSnapshot(_:)):
+            return commands.canTakeSnapshot && machineWindow.attachedSheet == nil
+        case #selector(sendKeys(_:)):
+            return commands.canSendKeys
+        case #selector(chooseClipboard(_:)):
+            menuItem?.state =
+                model.report.clipboard?.sharing.rawValue == menuItem?.representedObject as? String ? .on : .off
+            return model.report.state == .running || model.report.state == .paused
+        case #selector(toggleKeyboardCapture(_:)):
+            let state = capture?.state ?? CaptureState()
+            menuItem?.title = MachineText.captureItem(state.menuItem)
+            return container != nil && (state.isCaptured || state.canCapture)
+        case #selector(paste(_:)):
+            return model.report.clipboard.map { $0.sharing.carriesToGuest && $0.channel.isReady } ?? false
+        default:
+            return true
+        }
+    }
+
+    // Machine > Clipboard follows the channel as the toolbar's menu does.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard let status = model.report.clipboard else { return }
+        let built = ClipboardToolbarItem.menu(for: status, target: self, action: #selector(chooseClipboard(_:)))
+        menu.removeAllItems()
+        for item in built.items {
+            built.removeItem(item)
+            menu.addItem(item)
+        }
+    }
+
+    // MARK: - The Dock menu
+
+    func dockMenu() -> NSMenu {
+        let menu = NSMenu()
+        let primary = NSMenuItem(
+            title: MachineText.primary(model.commands.primary), action: #selector(primaryAction(_:)), keyEquivalent: "")
+        let shutDown = NSMenuItem(
+            title: String(localized: "Shut Down"), action: #selector(shutDownMachine(_:)), keyEquivalent: "")
+        let snapshot = NSMenuItem(
+            title: String(localized: "Take Snapshot…"), action: #selector(takeSnapshot(_:)), keyEquivalent: "")
+        for item in [primary, shutDown, snapshot] {
+            item.target = self
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    // MARK: - Stopped
+
+    // The display and its view go, so that the machine they belong to can go too.
+    func showStopped() {
+        capture?.end()
+        capture = nil
+        notice.hide()
+        pausedOverlay.hide()
+        if machineWindow.styleMask.contains(.fullScreen) {
+            machineWindow.toggleFullScreen(nil)
+        }
+        let report = model.report
+        let title =
+            report.state == .failed
+            ? String(localized: "\(model.spec.name) stopped") : String(localized: "\(model.spec.name) is shut down")
+        let stopped = StoppedView(
+            icon: DockPresence.icon(for: model.spec), title: title,
+            detail: report.state == .failed ? report.detail : nil
+        ) { [weak self] in self?.start() }
+        stoppedView = stopped
+        container = nil
+        machineWindow.contentView = stopped
+        machineWindow.initialFirstResponder = nil
+        _ = machineWindow.makeFirstResponder(nil)
+        machineWindow.saveFrame(usingName: "OSMates machine \(model.spec.id)")
+        modelChanged()
+    }
+
+    private func start() {
+        guard stoppedView != nil, !model.isStarting else { return }
+        machineWindow.saveFrame(usingName: "OSMates machine \(model.spec.id)")
+        let model = model
+        Task {
+            do {
+                handOver(try await model.start(), true)
+            } catch {
+                alert(String(localized: "\(model.spec.name) did not start"), Self.words(error))
+            }
+        }
+    }
+
+    // MARK: - Drops and alerts (ADR-0043)
+
+    // Under the title, while files dropped on the window or dragged off it copy, and after a drop nothing took.
+    func showDrop(_ text: String?) {
+        dropStatus = text
+        updateSubtitle()
+    }
+
+    func alert(_ message: String, _ information: String) {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.informativeText = information
+        if machineWindow.isVisible, machineWindow.attachedSheet == nil {
+            alert.beginSheetModal(for: machineWindow)
+        } else {
+            alert.runModal()
+        }
+    }
+
+    // osmatesd's own words, as the CLI shows them.
+    static func words(_ error: any Error) -> String {
+        String(describing: error)
+    }
+
+    private static func seconds(_ duration: Duration) -> TimeInterval {
+        let (seconds, attoseconds) = duration.components
+        return max(0, Double(seconds) + Double(attoseconds) / 1e18)
+    }
+}

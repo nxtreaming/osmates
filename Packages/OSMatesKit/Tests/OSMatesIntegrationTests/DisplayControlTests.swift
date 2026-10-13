@@ -98,6 +98,14 @@ extension IntegrationTests {
                     .init(code: "KEY_C", value: 0), .init(code: "KEY_LEFTCTRL", value: 0),
                     .init(code: "KEY_ENTER", value: 1), .init(code: "KEY_ENTER", value: 0),
                 ])
+
+            // ADR-0048: the view's keyDown(with:) passes a Command shortcut to the guest, as the window's keys take it.
+            let shortcut = try await events(from: "key", "cmd+q", on: spec, in: environment)
+            #expect(
+                shortcut == [
+                    .init(code: "KEY_LEFTMETA", value: 1), .init(code: "KEY_Q", value: 1),
+                    .init(code: "KEY_Q", value: 0), .init(code: "KEY_LEFTMETA", value: 0),
+                ])
         }
 
         // A long string sent in one action arrives whole and in order. Sent as one burst, most of it was lost.
@@ -171,25 +179,62 @@ extension IntegrationTests {
             #expect(half.filter { $0.code == "REL_WHEEL_HI_RES" }.map(\.value).reduce(0, +) == -60)
         }
 
-        // ADR-0044: a Virtualization.framework display keeps its size until UI-03, and input is checked against what
-        // the display shows.
-        @Test(.timeLimit(.minutes(10))) func resizeIsNotAvailableAndInputFollowsTheShownSize() async throws {
+        // ADR-0048: input and screenshots follow the size the display shows; its window owns its scale.
+        @Test(.timeLimit(.minutes(10))) func resizesTheDisplayAndInputFollowsTheShownSize() async throws {
             let environment = try #require(environment)
-            let spec = try await startMachine(named: "we02-resize", in: environment)
+            let spec = try await startMachine(named: "ui03-resize", in: environment)
             defer { environment.stop(spec) }
 
-            let refusal = #expect(throws: CommandFailure.self) {
-                try environment.run(environment.cli, "vm", "resize", spec.name, "1600x1000")
-            }
-            #expect(refusal?.output.contains("UI-03") == true, "\(String(describing: refusal))")
+            let refusal = environment.failure(["vm", "resize", spec.name, "1280x800", "--scale", "2"])
+            #expect(refusal?.contains("without a scale") == true, "\(String(describing: refusal))")
+            let failure = environment.failure(["vm", "resize", spec.name, "1280x800"])
+            #expect(failure == nil, "\(String(describing: failure))")
+            let shown = DisplaySpec(width: 1280, height: 800)
 
-            let corner = try await events(from: "move", "1023", "767", on: spec, in: environment)
-            let x = try #require(corner.last { $0.code == "ABS_X" }?.value)
-            #expect(pixel(x, across: Self.display.width) == 1023)
+            let screenshot = environment.workDirectory.appending(path: "ui03-resize.png")
+            try environment.run(environment.cli, "vm", "screenshot", spec.name, "--output", screenshot.path)
+            let image = try TestPattern.image(fromPNG: Data(contentsOf: screenshot))
+            #expect(image.width == shown.width && image.height == shown.height)
+            // The console keeps its 1024 x 768 mode between bars: the pointer lands on its pixel, or its edge.
+            let centre = try await events(
+                from: "move", String(shown.width / 2), String(shown.height / 2), on: spec, in: environment)
+            let x = try #require(centre.last { $0.code == "ABS_X" }?.value)
+            let y = try #require(centre.last { $0.code == "ABS_Y" }?.value)
+            #expect(abs(pixel(x, across: Self.display.width) - Self.display.width / 2) <= 1, "\(centre)")
+            #expect(abs(pixel(y, across: Self.display.height) - Self.display.height / 2) <= 1, "\(centre)")
+            let bar = try await events(
+                from: "move", String(shown.width - 1), String(shown.height / 2), on: spec, in: environment)
+            #expect(bar.last { $0.code == "ABS_X" }?.value == Self.absoluteRange, "\(bar)")
             let outside = #expect(throws: CommandFailure.self) {
-                try environment.run(environment.cli, "vm", "move", spec.name, "1024", "10")
+                try environment.run(environment.cli, "vm", "move", spec.name, String(shown.width), "10")
             }
-            #expect(outside?.output.contains("outside the 1024 x 768 display") == true)
+            #expect(outside?.output.contains("outside the \(shown.width) x \(shown.height) display") == true)
+        }
+
+        // ADR-0048: the person's pause holds the guest; input is refused with the reason until it resumes.
+        @Test(.timeLimit(.minutes(10))) func pausesAndResumes() async throws {
+            let environment = try #require(environment)
+            let spec = try await startMachine(named: "ui03-pause", in: environment)
+            defer { environment.stop(spec) }
+
+            try environment.run(environment.cli, "vm", "pause", spec.name)
+
+            let status = try #require(try environment.status(of: spec))
+            #expect(status.state == .paused && status.detail == PauseReason.person.description)
+            let refused = environment.failure(["vm", "key", spec.name, "a"])
+            #expect(refused?.contains("paused") == true, "\(String(describing: refused))")
+            #expect(environment.failure(["vm", "pause", spec.name]) == nil, "a second pause changes nothing")
+            // The window's paused overlay is a child window, which screenshots leave out.
+            let file = environment.workDirectory.appending(path: "ui03-pause.png")
+            try environment.run(environment.cli, "vm", "screenshot", spec.name, "--output", file.path)
+            let paused = try TestPattern.image(fromPNG: Data(contentsOf: file))
+            #expect(try TestPattern.yellowSquare(in: paused) == CGRect(x: 200, y: 100, width: 100, height: 100))
+            try environment.run(environment.cli, "vm", "resume", spec.name)
+            #expect(try environment.status(of: spec)?.state == .running)
+            let typed = try await events(from: "key", "a", on: spec, in: environment)
+            #expect(typed.contains(InputEvent(code: "KEY_A", value: 1)), "\(typed)")
+            let again = environment.failure(["vm", "resume", spec.name])
+            #expect(again?.contains("is not paused") == true, "\(String(describing: again))")
         }
 
         // AG-07: input changes the frame count, which a wait sees.

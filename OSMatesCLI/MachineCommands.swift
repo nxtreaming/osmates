@@ -38,7 +38,7 @@ extension VirtualMachineCommand {
         @Option(help: "Give the machine a screen of this size, such as 1600x900, with a keyboard and pointer.")
         var display: DisplaySize?
 
-        @Option(help: "Windows: with --display, 2 to draw at 200% in a window of half as many points, 1 at 100%.")
+        @Option(help: "Windows and macOS: with --display, 2 to draw at 200% in a window of half the points, 1 at 100%.")
         var scale: Int?
 
         @Option(help: "The guest account's name. Defaults to your user name.")

@@ -18,7 +18,7 @@ import UniformTypeIdentifiers
     @Test(.timeLimit(.minutes(1))) @MainActor func handsTheWindowsInputToTheRunnerInOrder() async throws {
         let presented = Presented()
         let engine = HypervisorEngine(
-            presentDisplay: { view, _, _ in presented.view = view as? FramebufferView },
+            presentDisplay: { view, _ in presented.view = view as? FramebufferView },
             bindNetwork: { _, _ in throw HypervisorError.unsupported("a network") },
             connectGuestAgent: { _, _ in throw HypervisorError.unsupported("a guest agent") },
             makeFileServer: {
@@ -55,10 +55,7 @@ import UniformTypeIdentifiers
         let memory = UnsafeMutableRawPointer.allocate(byteCount: 4096, alignment: 4096)
         defer { memory.deallocate() }
         let display = MachineDisplay(ramfb: Ramfb(memory: GuestMemory(base: 0x4000_0000, size: 4096, pointer: memory)))
-        let view = FramebufferView(
-            display: display,
-            sizing: DisplayWindowSizing(display: DisplaySpec(width: 1600, height: 1000), system: .windows),
-            input: { _ in }, requestDisplay: { _, _ in })
+        let view = FramebufferView(display: display, input: { _ in })
         let provider = NSFilePromiseProvider(fileType: UTType.plainText.identifier, delegate: view)
         provider.userInfo = DraggedFile(
             name: "notes.txt", isFolder: false,

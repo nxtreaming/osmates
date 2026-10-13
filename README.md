@@ -54,6 +54,15 @@ which copies it without asking for access to the folder. The new machine's row s
 stops nothing, and a download goes on by itself after the background service restarts. Settings shows the background
 service ([ADR-0047](docs/adr/0047-library-window-and-machine-creator.md)).
 
+A machine's window has the machine's menus and a toolbar: Start, Pause or Resume, Shut Down, Take Snapshot, Keys and,
+for Windows, Clipboard. Click into the display and every key goes to the guest, ⌘Q and ⌘W too; ⌘V still pastes the
+Mac's clipboard into a Windows guest. Control-Option, or Machine > Release Keyboard, gives the keyboard back to the
+Mac. ⌘Tab, ⌘Space and Mission Control stay with macOS; Keys sends them, Ctrl+Alt+Delete and the other keys a Mac
+keeps. Dragging the window changes the guest's resolution on every machine whose guest takes it; full screen hides
+the menu bar and the Dock while the keyboard is captured. Shut Down asks the guest, which may decline, and leaves the
+window with Start once it has shut down; unlike `vm stop`, it never has the agent close Windows' apps. Force Stop asks
+first. Pause holds the machine, its clock standing still ([ADR-0048](docs/adr/0048-the-machine-window.md)).
+
 ## Using a build by hand
 
 To use a build by hand:
@@ -89,6 +98,7 @@ tar c src | "$OSMATES" vm exec -i dev -- tar x -C /srv   # input and output stre
 "$OSMATES" snapshot create dev --name clean --memory   # the machine keeps running
 "$OSMATES" snapshot list dev
 "$OSMATES" snapshot revert dev clean
+"$OSMATES" vm pause dev                                  # holds the guest; vm resume lets it run on
 "$OSMATES" vm stop dev
 "$OSMATES" vm delete dev                                 # also stops and deletes a creation
 "$OSMATES" vm create dev --resume                        # goes on with an interrupted creation
@@ -112,7 +122,9 @@ made, but keeps what it downloaded for next time; a creation that fails, or that
 `vm create --image macos` downloads Apple's newest restore image for this Mac, or installs the one `--ipsw` names,
 and its first boot creates your account and logs in ([ADR-0017](docs/adr/0017-macos-machines.md)). Install
 `OSMates Agent.pkg` from `/Volumes/My Shared Files` in the guest once to use `vm exec` and `vm copy` there
-([ADR-0019](docs/adr/0019-macos-guest-agent.md)).
+([ADR-0019](docs/adr/0019-macos-guest-agent.md)). Its display is 2880x1800 at 200%, a window of 1440x900 points
+that a Retina screen shows pixel for pixel; dragging the window asks macOS for a display made for the window's
+screen, and `vm resize mac 1600x1000` keeps the display's density ([ADR-0048](docs/adr/0048-the-machine-window.md)).
 
 `vm create --image windows` installs Windows 11 Pro from the ISO image of Windows 11 for Arm that you download from
 Microsoft, with a local account of your name and that password, in about 20 minutes
@@ -145,7 +157,10 @@ macOS ones, have no shares until DV-02 ([ADR-0043](docs/adr/0043-shared-folders.
 
 When the volume that holds a Windows machine's disk fills, the machine pauses: `vm list` and `vm info` show it
 `paused` and why, new requests to the guest are refused until there is room again, and it goes on by itself with
-the programs it was running ([ADR-0046](docs/adr/0046-hypervisor-disk-io.md)).
+the programs it was running ([ADR-0046](docs/adr/0046-hypervisor-disk-io.md)). `vm resume` cannot lift that pause, only
+the one of `vm pause` or the window ([ADR-0048](docs/adr/0048-the-machine-window.md)). `vm stop` turns a machine
+paused for room off at once, and resumes one paused with `vm pause` before it shuts it down
+([ADR-0049](docs/adr/0049-shut-down-through-the-guest-agent.md)).
 
 `vm create` makes a Linux machine from a vendor cloud image (Debian 13, Ubuntu 26.04 or Fedora 44), configured by
 cloud-init: an account named after you, with sudo and the SSH keys you pass. The first machine from an image

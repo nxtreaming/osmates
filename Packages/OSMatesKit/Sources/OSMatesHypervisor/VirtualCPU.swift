@@ -11,7 +11,8 @@ final class VirtualCPU: @unchecked Sendable {
     private(set) var handle: hv_vcpu_t = 0
     private var exit: UnsafeMutablePointer<hv_vcpu_exit_t>?
     private(set) var midr: UInt64 = 0
-    private let machine: MachineContext
+    // The machine holds its vCPUs, and the vCPU's thread holds the machine while it runs.
+    private unowned let machine: MachineContext
     private let condition = NSCondition()
     private var start: (entry: UInt64, context: UInt64, generation: Int)?
     private var isOn = false

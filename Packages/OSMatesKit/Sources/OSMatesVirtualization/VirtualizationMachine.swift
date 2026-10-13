@@ -19,13 +19,16 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     private let eventContinuation: AsyncStream<MachineEvent>.Continuation
     private var networkBinding: VirtualizationEngine.NetworkBinding?
     private let rebindNetwork: Rebind?
-    private let display: DisplaySpec?
+    // What the display shows: the spec's until the end of a reconfiguration says otherwise (ADR-0048).
+    private var display: DisplaySpec?
     private let persistentFiles: [URL]
     private let guestAgent: VirtualizationEngine.GuestAgentEndpoint?
     private let provisioning: GuestProvisioning?
     let displayView: VZVirtualMachineView?
     private let displayStream: DisplayStream?
     private let input = InputState()
+    // The scale of the last size asked for, which the display shows once it ends its reconfiguration.
+    private var requestedScale: Int?
 
     init(
         configuration: VZVirtualMachineConfiguration,
@@ -46,20 +49,58 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         if display != nil {
             let view = VZVirtualMachineView()
             view.virtualMachine = virtualMachine
-            // The display keeps the size the spec asks for, so that screenshot pixels stay guest pixels.
+            // The display changes size only when asked, so that screenshot pixels stay guest pixels; its window asks.
             view.automaticallyReconfiguresDisplay = false
             displayView = view
-            displayStream = display.map { DisplayStream(view: view, display: $0) }
+            displayStream = display.map { DisplayStream(view: view, width: $0.width, height: $0.height) }
         } else {
             displayView = nil
             displayStream = nil
         }
         super.init()
         virtualMachine.delegate = self
+        graphicsDisplay?.addObserver(self)
     }
 
+    private var graphicsDisplay: VZGraphicsDisplay? {
+        virtualMachine.graphicsDevices.first?.displays.first
+    }
+
+    // A paused machine still runs: its window, its screen and its agent's connection stay.
     var isRunning: Bool {
-        virtualMachine.state == .running || virtualMachine.state == .starting || virtualMachine.state == .stopping
+        switch virtualMachine.state {
+        case .stopped, .error: false
+        default: true
+        }
+    }
+
+    var canRequestStop: Bool {
+        virtualMachine.canRequestStop
+    }
+
+    // The person's pause (ADR-0048); the runner sets the guest's clock after it.
+    func pause() async throws {
+        guard virtualMachine.canPause else { throw VirtualizationError.pauseFailed("the machine cannot pause now") }
+        do {
+            try await virtualMachine.pause()
+        } catch {
+            throw VirtualizationError.pauseFailed(error.localizedDescription)
+        }
+        eventContinuation.yield(.paused(.person))
+    }
+
+    // The framework ignores a resume it cannot do, such as while a snapshot saves the machine's state.
+    func resume() async throws {
+        guard virtualMachine.canResume else {
+            throw VirtualizationError.pauseFailed(
+                virtualMachine.state == .saving ? "a snapshot is being saved" : "the machine is not paused")
+        }
+        do {
+            try await virtualMachine.resume()
+        } catch {
+            throw VirtualizationError.pauseFailed(error.localizedDescription)
+        }
+        eventContinuation.yield(.resumed)
     }
 
     func start() async throws {
@@ -91,10 +132,14 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         }
     }
 
+    // A machine the person paused stays paused.
     func snapshot(into directory: URL, includingMemory: Bool) async throws {
+        let wasPaused = virtualMachine.state == .paused
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try await virtualMachine.pause()
+            if !wasPaused {
+                try await virtualMachine.pause()
+            }
         } catch {
             throw VirtualizationError.snapshotFailed(error.localizedDescription)
         }
@@ -111,10 +156,12 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         } catch {
             failure = error
         }
-        do {
-            try await virtualMachine.resume()
-        } catch {
-            failure = failure ?? error
+        if !wasPaused {
+            do {
+                try await virtualMachine.resume()
+            } catch {
+                failure = failure ?? error
+            }
         }
         if let failure {
             throw VirtualizationError.snapshotFailed(
@@ -202,10 +249,33 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         }
     }
 
-    // The view keeps the display's size until its window resizes it (UI-03); ADR-0011 keeps
-    // automaticallyReconfiguresDisplay off.
-    func resizeDisplay(to display: DisplaySpec) async throws -> DisplayDeviceResult {
-        throw ServiceError.displayResizeUnavailable("a Virtualization.framework display keeps its size until UI-03.")
+    // A Mac display without a density is made for its window's screen, so that macOS can draw it sharp (ADR-0048).
+    func resizeDisplay(to requested: DisplaySpec) async throws -> DisplayDeviceResult {
+        guard let graphicsDisplay else { throw VirtualizationError.displayUnavailable }
+        do {
+            if let macDisplay = graphicsDisplay as? VZMacGraphicsDisplay {
+                let configuration: VZMacGraphicsDisplayConfiguration
+                if requested.pixelsPerInch == nil, let screen = displayView?.window?.screen ?? NSScreen.main {
+                    let scale = Double(requested.scale)
+                    configuration = VZMacGraphicsDisplayConfiguration(
+                        for: screen,
+                        sizeInPoints: NSSize(
+                            width: Double(requested.width) / scale, height: Double(requested.height) / scale))
+                } else {
+                    configuration = VZMacGraphicsDisplayConfiguration(
+                        widthInPixels: requested.width, heightInPixels: requested.height,
+                        pixelsPerInch: requested.macPixelsPerInch)
+                }
+                try macDisplay.reconfigure(configuration: configuration)
+            } else {
+                try graphicsDisplay.reconfigure(
+                    sizeInPixels: CGSize(width: requested.width, height: requested.height))
+            }
+        } catch {
+            return .failed(error.localizedDescription)
+        }
+        requestedScale = requested.scale
+        return .acknowledged
     }
 
     // Shares come to Virtualization.framework with DV-02; validation keeps them from these machines until then.
@@ -246,6 +316,22 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         try? await Task.sleep(for: Self.linkDownInterval)
         device.attachment = binding.attachment
         networkBinding = binding
+    }
+}
+
+// The framework calls these on the machine's queue, the main queue here.
+extension VirtualizationMachine: @MainActor VZGraphicsDisplayObserver {
+    func displayDidEndReconfiguration(_ graphicsDisplay: VZGraphicsDisplay) {
+        let size = graphicsDisplay.sizeInPixels
+        let density = (graphicsDisplay as? VZMacGraphicsDisplay)?.pixelsPerInch
+        guard let current = display, size.width >= 1, size.height >= 1 else { return }
+        let shown = DisplaySpec(
+            width: Int(size.width), height: Int(size.height), scale: requestedScale ?? current.scale,
+            pixelsPerInch: density ?? current.pixelsPerInch)
+        guard shown != current else { return }
+        display = shown
+        displayStream?.displayChanged(width: shown.width, height: shown.height)
+        eventContinuation.yield(.displayChanged(shown))
     }
 }
 

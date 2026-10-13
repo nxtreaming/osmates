@@ -43,8 +43,8 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         case hangs
         // The agent says yes, and the guest keeps running.
         case ignored
-        // The guest powers off before the answer goes out: `whenPoweredOff` runs, and the connection closes a moment
-        // later.
+        // The guest powers off before the answer goes out: the connection closes, and the machine's stop event comes a
+        // moment later, as on the engine.
         case powersOffUnanswered
     }
 
@@ -86,7 +86,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var holdsDiskFlushes = false
         var powerOffOutcome = PowerOffOutcome.powersOff
         var powerOffs = 0
-        var whenPoweredOff: (@Sendable () -> Void)?
+        var whenPoweredOff: (@Sendable (Duration) -> Void)?
         var clipboard = FakeClipboard()
         var displays: [DisplaySpec] = []
         var shownDisplay: (width: Int, height: Int)?
@@ -843,8 +843,8 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         state.withLock { $0.powerOffs }
     }
 
-    // What the guest's power-off does to its machine.
-    public var whenPoweredOff: (@Sendable () -> Void)? {
+    // What the guest's power-off does to its machine, whose stop event comes after the given time.
+    public var whenPoweredOff: (@Sendable (Duration) -> Void)? {
         get { state.withLock { $0.whenPoweredOff } }
         set { state.withLock { $0.whenPoweredOff = newValue } }
     }
@@ -857,7 +857,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         }
         switch outcome {
         case .powersOff:
-            poweredOff?()
+            poweredOff?(.zero)
         case .refused(let reason):
             throw ServiceError.guestRequestFailed(reason)
         case .unavailable:
@@ -867,8 +867,8 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         case .ignored:
             break
         case .powersOffUnanswered:
-            poweredOff?()
-            try? await Task.sleep(for: .milliseconds(100))
+            poweredOff?(.milliseconds(100))
+            disconnect()
             throw ServiceError.guestAgentUnavailable("The connection is closed.")
         }
     }

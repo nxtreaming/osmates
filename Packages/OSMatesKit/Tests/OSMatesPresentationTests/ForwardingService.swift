@@ -46,6 +46,8 @@ final class ForwardingService: VirtualMachineService {
         try await current("start").start(spec)
     }
     func stop(_ id: VirtualMachineID) async throws { try await current("stop").stop(id) }
+    func pause(_ id: VirtualMachineID) async throws { try await current("pause").pause(id) }
+    func resume(_ id: VirtualMachineID) async throws { try await current("resume").resume(id) }
     func virtualMachines() async throws -> [VirtualMachineStatus] {
         try await current("virtualMachines").virtualMachines()
     }

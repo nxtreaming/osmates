@@ -6,6 +6,9 @@ public protocol VirtualMachineService: Sendable {
     // Returns status `starting` until the worker reports otherwise.
     func start(_ spec: VirtualMachineSpec) async throws -> VirtualMachineStatus
     func stop(_ id: VirtualMachineID) async throws
+    // The person's pause of a running machine, and its end; neither is an agent's tool (ADR-0048).
+    func pause(_ id: VirtualMachineID) async throws
+    func resume(_ id: VirtualMachineID) async throws
     func virtualMachines() async throws -> [VirtualMachineStatus]
     func info(of machine: String) async throws -> MachineInfo
     // Applied to the running machine first, then recorded; a machine from a spec file changes while it runs only.

@@ -16,13 +16,13 @@ public protocol WorkerCoordinator: Sendable {
         worker: Int32,
         control: any MachineControl
     ) async throws -> MachineAssignment
-    func report(_ state: VirtualMachineState, detail: String?, for id: VirtualMachineID) async throws
+    // `pauseReason` says why a paused machine holds its guest.
+    func report(_ state: VirtualMachineState, detail: String?, pauseReason: PauseReason?, for id: VirtualMachineID)
+        async throws
     // How far a macOS installation is, from 0 to 1.
     func reportProgress(_ fraction: Double, for id: VirtualMachineID) async throws
     // What the worker saw of the guest: its agent coming and going, the login screen, prompts.
     func record(_ event: VirtualMachineEvent.Kind, for id: VirtualMachineID) async throws
-    // A change the person made in the machine's window, which the supervisor applies and records as any other.
-    func requestChange(_ change: MachineSettingChange, for id: VirtualMachineID) async throws
 }
 
 public struct MachineAssignment: Codable, Hashable, Sendable {

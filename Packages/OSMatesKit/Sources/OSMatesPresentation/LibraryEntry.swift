@@ -25,6 +25,7 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     // A macOS machine's build.
     public var build: String?
     public var state: State
+    public var pauseReason: PauseReason?
     public var display: DisplaySpec?
     public var worker: Int32?
     public var configuration: MachineConfiguration?
@@ -42,8 +43,14 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
         if case .paused = state { true } else { false }
     }
 
-    // A paused machine's worker runs and its window shows the reason; Shut Down stops it at once (ADR-0046).
+    // A paused machine's worker runs and its window shows the reason.
     var hasRunningWorker: Bool { (state == .running || isPaused) && worker != nil }
+
+    // A guest the host's full volume holds cannot answer, so Shut Down stops it at once (ADR-0046); a person's pause
+    // ends first and the guest is asked (ADR-0048).
+    public var shutDownStopsAtOnce: Bool {
+        if case .volumeFull? = pauseReason { true } else { false }
+    }
 
     public var canStart: Bool {
         guard isInLibrary, !isCreation else { return false }
@@ -130,7 +137,8 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
             }
         return LibraryEntry(
             id: status.id, name: status.name, system: configuration?.operatingSystem, systemTitle: template?.title,
-            build: configuration?.source?.build, state: state, display: status.display ?? configuration?.display,
+            build: configuration?.source?.build, state: state, pauseReason: status.pauseReason,
+            display: status.display ?? configuration?.display,
             worker: status.state.isFinal ? nil : status.workerProcessIdentifier, configuration: configuration,
             creation: nil, isInLibrary: configuration != nil)
     }

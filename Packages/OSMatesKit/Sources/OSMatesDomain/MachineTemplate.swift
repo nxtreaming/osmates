@@ -98,12 +98,12 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         "fedora-44": (600 << 20, 720 << 20, 5 << 30),
     ]
 
-    // The newest macOS this Mac runs, or one from an IPSW; its restore image says the minimums it needs.
+    // A Retina window of 1440 x 900 points at 160 pixels per inch; the restore image says the minimums (ADR-0048).
     public static let macOS = MachineTemplate(
         id: RestoreImage.catalogID, title: "macOS", system: .macOS, engine: .virtualization, source: .restoreImage,
         defaults: MachineResources(cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30),
         minimums: MachineResources(cpuCount: 2, memorySize: 4 << 30, diskSize: 32 << 30),
-        display: DisplaySpec(width: 1920, height: 1200), downloadSize: 18 << 30, unpackedSize: 0,
+        display: DisplaySpec(width: 2880, height: 1800, scale: 2), downloadSize: 18 << 30, unpackedSize: 0,
         installedSize: 24 << 30)
 
     // A Retina window of 1440 x 900 points, one guest pixel to a screen pixel, at 200% (ADR-0044).

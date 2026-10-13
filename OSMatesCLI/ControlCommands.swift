@@ -56,22 +56,26 @@ func perform(_ actions: [InputAction], on machine: MachineArgument) async throws
 extension VirtualMachineCommand {
     struct Resize: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Change the size and scale of a Windows machine's display.",
+            abstract: "Change the size of a machine's display, and a Windows machine's scale.",
             discussion: """
-                A running machine shows the new size within a second at a user's desktop or its lock screen; at the \
-                login screen or a User Account Control prompt it waits for that desktop. Windows takes a new scale on \
-                the user's desktop and draws at it from the next sign-in, so a scale set at the login screen or on a \
-                stopped machine shows from the second. A stopped machine starts with the new display. Machines on \
-                Virtualization.framework keep their size.
+                A running Windows machine shows the new size within a second at a user's desktop or its lock screen; \
+                at the login screen or a User Account Control prompt it waits for that desktop. Windows takes a new \
+                scale on the user's desktop and draws at it from the next sign-in, so a scale set at the login screen \
+                or on a stopped machine shows from the second. A Linux console can keep its own mode inside the \
+                new size, with bars around it; a macOS machine keeps the scale and density its window gave it. A \
+                stopped machine starts with the new display.
                 """)
 
         @Argument(help: "The machine's name or identifier.")
         var machine: String
 
-        @Argument(help: "The size in pixels, such as 1920x1200, with a width of a multiple of 8.")
+        @Argument(
+            help: """
+                The size in pixels, such as 1920x1200; on the Hypervisor.framework engine a width of a multiple of 8.
+                """)
         var size: DisplaySize
 
-        @Option(help: "1 for 100%, 2 for 200%; by default the machine's.")
+        @Option(help: "Windows only: 1 for 100%, 2 for 200%; by default the machine's.")
         var scale: Int?
 
         @OptionGroup var output: OutputOptions

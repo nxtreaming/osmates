@@ -129,6 +129,35 @@ import XPC
         }
         #expect(decodedStatuses == statuses)
     }
+
+    // The person's pause goes to osmatesd and on to the worker, and a refusal to resume comes back (ADR-0048).
+    @Test func roundTripsPauseAndResume() throws {
+        let id = VirtualMachineID()
+        let pause = try MessageEnvelope.decode(
+            DaemonRequest.self, from: MessageEnvelope.encode(DaemonRequest.pause(id)))
+        let resume = try MessageEnvelope.decode(
+            DaemonRequest.self, from: MessageEnvelope.encode(DaemonRequest.resume(id)))
+        guard case .pause(let paused) = pause.body, case .resume(let resumed) = resume.body else {
+            Issue.record("Decoded \(pause.body) and \(resume.body)")
+            return
+        }
+        #expect(paused == id && resumed == id)
+        for request in [WorkerRequest.pause, .resume] {
+            let decoded = try MessageEnvelope.decode(WorkerRequest.self, from: MessageEnvelope.encode(request))
+            switch (request, decoded.body) {
+            case (.pause, .pause), (.resume, .resume): break
+            default: Issue.record("Decoded \(decoded.body)")
+            }
+        }
+        let refusal = ServiceError.notPausedByPerson(id, PauseReason.volumeFull(path: "/m/disk.img").description)
+        let reply = try MessageEnvelope.decode(
+            WorkerReply.self, from: MessageEnvelope.encode(WorkerReply.failure(refusal)))
+        guard case .failure(let error) = reply.body else {
+            Issue.record("Decoded \(reply.body)")
+            return
+        }
+        #expect(error == refusal)
+    }
 }
 
 // A file handed to osmatesd travels as a descriptor (ADR-0047).

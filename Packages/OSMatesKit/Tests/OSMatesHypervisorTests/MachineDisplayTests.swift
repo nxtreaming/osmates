@@ -258,3 +258,62 @@ extension MachineDisplayTests {
         #expect(small.width == 640 && small.height == 480, "a small screen is not scaled up")
     }
 }
+
+// The window's view sleeps until something new waits to be drawn (FX-07).
+extension MachineDisplayTests {
+    @Test func wakesTheViewOncePerFrameItHasNotTaken() {
+        let wakes = Mutex(0)
+        display.onChange { wakes.withLock { $0 += 1 } }
+
+        display.changed()
+        display.changed()
+        #expect(wakes.withLock { $0 } == 1, "a second frame before the view looked wakes nothing")
+        #expect(display.takeWake())
+        #expect(!display.takeWake())
+        display.changed()
+
+        #expect(wakes.withLock { $0 } == 2)
+    }
+
+    @Test func wakesNobodyOnceTheViewLeft() {
+        let wakes = Mutex(0)
+        display.onChange { wakes.withLock { $0 += 1 } }
+        display.onChange(nil)
+
+        display.changed()
+
+        #expect(wakes.withLock { $0 } == 0)
+    }
+}
+
+@Suite struct RedrawScheduleTests {
+    @Test func idleWithoutPresents() {
+        let schedule = RedrawSchedule(isVisible: true, showsGPU: true, isWoken: false)
+        #expect(schedule.link == .paused)
+    }
+
+    @Test func wakesOnAPresentOrCursorMove() {
+        let schedule = RedrawSchedule(isVisible: true, showsGPU: true, isWoken: true)
+        #expect(schedule.link == .everyFrame)
+    }
+
+    // The ramfb tells of no change, so it is looked at; the GPU's frames come with a wake.
+    @Test func samplesTheRamfbAt30HzWhileShown() {
+        let schedule = RedrawSchedule(isVisible: true, showsGPU: false, isWoken: false)
+        #expect(schedule.link == .steady(framesPerSecond: 30))
+        #expect(schedule.ramfbSampling == nil)
+    }
+
+    // ADR-0030's fallback: a ramfb the guest goes back to shows within half a second.
+    @Test func samplesTwiceASecondWhileTheGPUIsShown() {
+        let schedule = RedrawSchedule(isVisible: true, showsGPU: true, isWoken: false)
+        #expect(schedule.ramfbSampling == .milliseconds(500))
+    }
+
+    @Test func stopsWhenHidden() {
+        for showsGPU in [false, true] {
+            let schedule = RedrawSchedule(isVisible: false, showsGPU: showsGPU, isWoken: true)
+            #expect(schedule.link == .paused && schedule.ramfbSampling == nil)
+        }
+    }
+}

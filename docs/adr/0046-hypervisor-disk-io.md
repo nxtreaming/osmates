@@ -5,7 +5,9 @@
   guest memory. Point 10 settles what a paused machine does with the shares and drops of
   [ADR-0043](0043-shared-folders.md), the display of [ADR-0044](0044-display-follows-the-window.md), the clipboard of
   [ADR-0045](0045-clipboard.md) and the library and creations of
-  [ADR-0047](0047-library-window-and-machine-creator.md). Fixes roadmap FX-09.
+  [ADR-0047](0047-library-window-and-machine-creator.md). Fixes roadmap FX-09. Point 10 is amended by
+  [ADR-0048](0048-the-machine-window.md): the person's pause is a second reason, a machine the person paused takes
+  snapshots, and Shut Down and `vm stop` resume it first.
 - Date: 2026-10-11
 - Evidence: `NVMeTests`, `BlockStorageTests`, `MachineHoldsTests` and `PCISlotsTests`, also under Thread Sanitizer,
   `VirtualMachineRunnerTests` (`reportsAPauseWhileTheHostDiskIsFull`, `stopsAPausedMachineAtOnce`,

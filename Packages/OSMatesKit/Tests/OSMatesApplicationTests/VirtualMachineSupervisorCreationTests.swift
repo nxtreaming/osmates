@@ -285,7 +285,7 @@ extension VirtualMachineSupervisorTests {
             _ = try await supervisor.change(.share(Self.work), of: "win")
         }
         await #expect(throws: ServiceError.creationExists("win", interrupted: false)) {
-            try await supervisor.requestChange(.clipboard(.both), for: id)
+            _ = try await supervisor.change(.clipboard(.both), of: id.description)
         }
         #expect(control.appliedChanges.isEmpty)
         creation.cancel()

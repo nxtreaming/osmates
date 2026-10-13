@@ -458,7 +458,8 @@ import Testing
         try await until { model.thumbnails[desk.id] != nil }
         model.isActive = false
 
-        try await supervisor.report(.paused, detail: Self.fullVolume, for: desk.id)
+        try await supervisor.report(
+            .paused, detail: Self.fullVolume, pauseReason: .volumeFull(path: "/m/disk.img"), for: desk.id)
         try await until { item(model, "desk")?.state == .paused(Self.fullVolume) }
         let calls = service.calls("thumbnail")
         model.isActive = true
@@ -469,7 +470,24 @@ import Testing
         #expect(model.thumbnails[desk.id] != nil)
         let paused = try #require(item(model, "desk"))
         #expect(paused.canShutDown && paused.canShowWindow && paused.primaryAction == .showWindow)
+        #expect(paused.shutDownStopsAtOnce)
         #expect(!paused.canStart && !paused.canDelete)
+        running.cancel()
+    }
+
+    // Shut Down ends the person's pause and asks the guest (ADR-0048).
+    @Test func asksTheGuestOfAMachineThePersonPaused() async throws {
+        let desk = try await machine("desk", display: DisplaySpec(width: 1280, height: 800))
+        try await runMachine(desk)
+        let model = makeModel()
+        let running = try await run(model)
+
+        try await supervisor.report(
+            .paused, detail: PauseReason.person.description, pauseReason: .person, for: desk.id)
+
+        try await until { item(model, "desk")?.pauseReason == .person }
+        let paused = try #require(item(model, "desk"))
+        #expect(paused.canShutDown && !paused.shutDownStopsAtOnce)
         running.cancel()
     }
 

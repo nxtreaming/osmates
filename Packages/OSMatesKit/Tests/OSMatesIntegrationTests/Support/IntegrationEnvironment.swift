@@ -120,15 +120,34 @@ extension IntegrationEnvironment {
         try run(cli, "vm", "events", machine).components(separatedBy: .newlines)
     }
 
+    // `vm events <name>` finds a machine from a spec file only until it stops, so its lines are picked from every
+    // machine's by the name column.
+    func events(of spec: VirtualMachineSpec) throws -> [String] {
+        try run(cli, "vm", "events").components(separatedBy: .newlines).filter {
+            $0.components(separatedBy: "  ").dropFirst(2).first == spec.name
+        }
+    }
+
     // The sequence number of the machine's last event, which `vm events` prints first, as `#12`.
     func lastEvent(of machine: String) throws -> UInt64 {
         try events(of: machine).compactMap(Self.sequence).max() ?? 0
     }
 
+    func lastEvent(of spec: VirtualMachineSpec) throws -> UInt64 {
+        try events(of: spec).compactMap(Self.sequence).max() ?? 0
+    }
+
     // The sequence number of the first event after `sequence` that contains `text`.
     func event(_ text: String, of machine: String, after sequence: UInt64) throws -> UInt64? {
-        try events(of: machine).first { (Self.sequence(of: $0) ?? 0) > sequence && $0.contains(text) }
-            .flatMap(Self.sequence)
+        Self.event(text, in: try events(of: machine), after: sequence)
+    }
+
+    func event(_ text: String, of spec: VirtualMachineSpec, after sequence: UInt64) throws -> UInt64? {
+        Self.event(text, in: try events(of: spec), after: sequence)
+    }
+
+    private static func event(_ text: String, in events: [String], after sequence: UInt64) -> UInt64? {
+        events.first { (Self.sequence(of: $0) ?? 0) > sequence && $0.contains(text) }.flatMap(Self.sequence)
     }
 
     private static func sequence(of event: String) -> UInt64? {

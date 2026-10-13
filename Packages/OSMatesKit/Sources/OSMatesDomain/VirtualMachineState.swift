@@ -5,7 +5,8 @@ public enum VirtualMachineState: String, Codable, Sendable {
     // A worker has been asked to run the machine and has not reported it running yet.
     case starting
     case running
-    // Its vCPUs are held until what the detail names goes away, such as a full host volume (ADR-0046).
+    // Its guest is held until what the detail names goes away: a full host volume (ADR-0046), or the person's pause
+    // (ADR-0048).
     case paused
     case stopping
     case stopped
@@ -14,6 +15,28 @@ public enum VirtualMachineState: String, Codable, Sendable {
     // No further state follows.
     public var isFinal: Bool {
         self == .stopped || self == .failed
+    }
+}
+
+// Why a machine holds its guest. A full volume outranks the person's pause, which resuming cannot lift (ADR-0048).
+public enum PauseReason: Codable, Hashable, Sendable, CustomStringConvertible {
+    // From the machine's window, its Dock menu or `osmates vm pause`.
+    case person
+    case volumeFull(path: String)
+
+    // What holds the guest, which a stop that turns the paused machine off names (ADR-0049).
+    public var cause: String {
+        switch self {
+        case .person: "the person paused it"
+        case .volumeFull(let path): "the volume holding \(path) is full"
+        }
+    }
+
+    public var description: String {
+        switch self {
+        case .person: cause
+        case .volumeFull: "\(cause); the machine continues once there is room"
+        }
     }
 }
 
@@ -26,6 +49,8 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
     public var workerProcessIdentifier: Int32?
     // Why the machine failed, stopped or is paused, or a problem it reported while running.
     public var detail: String?
+    // Why it is paused, while it is (ADR-0048).
+    public var pauseReason: PauseReason?
     // What screenshots and input coordinates refer to.
     public var display: DisplaySpec?
     public var updatedAt: Date
@@ -36,6 +61,7 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
         state: VirtualMachineState,
         workerProcessIdentifier: Int32? = nil,
         detail: String? = nil,
+        pauseReason: PauseReason? = nil,
         display: DisplaySpec? = nil,
         updatedAt: Date = .now
     ) {
@@ -44,6 +70,7 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
         self.state = state
         self.workerProcessIdentifier = workerProcessIdentifier
         self.detail = detail
+        self.pauseReason = pauseReason
         self.display = display
         self.updatedAt = updatedAt
     }

@@ -4,16 +4,31 @@ import Foundation
 public struct DisplaySpec: Codable, Hashable, Sendable {
     public var width: Int
     public var height: Int
-    // Guest pixels per point of the window, and the scale Windows draws at: 1 for 100%, 2 for 200% (ADR-0044).
+    // Guest pixels per point of the window, and the scale Windows draws at: 1 for 100%, 2 for 200% (ADR-0044). A Mac
+    // display at 2 is drawn by macOS in a HiDPI mode on a Retina screen (ADR-0048).
     public var scale: Int
+    // A Mac display's density, which macOS picks its modes by; nil is 80 per point of the scale.
+    public var pixelsPerInch: Int?
 
-    public init(width: Int, height: Int, scale: Int = 1) {
+    public init(width: Int, height: Int, scale: Int = 1, pixelsPerInch: Int? = nil) {
         self.width = width
         self.height = height
         self.scale = scale
+        self.pixelsPerInch = pixelsPerInch
     }
 
     public static let scales = 1...2
+    public static let pixelsPerInchRange = 50...500
+
+    // The density a Mac display is made with.
+    public var macPixelsPerInch: Int {
+        pixelsPerInch ?? 80 * scale
+    }
+
+    // The same pixels at the same scale, whatever the density.
+    public func sameSize(as other: DisplaySpec) -> Bool {
+        width == other.width && height == other.height && scale == other.scale
+    }
 
     // The sizes a display may have on an engine for a system.
     public struct Limits: Codable, Hashable, Sendable, CustomStringConvertible {
@@ -54,7 +69,15 @@ public struct DisplaySpec: Codable, Hashable, Sendable {
 
     public func validate(engine: VirtualMachineEngineKind, system: GuestOperatingSystem?) throws {
         guard Self.scales.contains(scale) else { throw DisplayError.unsupportedScale(scale) }
-        guard scale == 1 || system == .windows else { throw DisplayError.scaleNeedsWindows(scale) }
+        guard scale == 1 || system == .windows || system == .macOS else {
+            throw DisplayError.scaleNeedsWindowsOrMacOS(scale)
+        }
+        if let pixelsPerInch {
+            guard system == .macOS else { throw DisplayError.densityNeedsMacOS }
+            guard Self.pixelsPerInchRange.contains(pixelsPerInch) else {
+                throw DisplayError.unsupportedDensity(pixelsPerInch)
+            }
+        }
         let limits = Self.limits(engine: engine, system: system, scale: scale)
         guard limits.contains(width: width, height: height) else {
             throw DisplayError.unsupportedSize(width: width, height: height, limits: limits)
@@ -174,7 +197,9 @@ public struct DisplayWait: Codable, Hashable, Sendable {
 public enum DisplayError: Error, Codable, Hashable, Sendable {
     case unsupportedSize(width: Int, height: Int, limits: DisplaySpec.Limits)
     case unsupportedScale(Int)
-    case scaleNeedsWindows(Int)
+    case scaleNeedsWindowsOrMacOS(Int)
+    case densityNeedsMacOS
+    case unsupportedDensity(Int)
 }
 
 extension DisplayError: CustomStringConvertible {
@@ -184,8 +209,13 @@ extension DisplayError: CustomStringConvertible {
             "A \(width) x \(height) display is not supported here: it must be \(limits)."
         case .unsupportedScale(let scale):
             "A scale of \(scale) is not supported; use 1 or 2."
-        case .scaleNeedsWindows(let scale):
-            "A scale of \(scale) is for Windows machines; other machines use 1."
+        case .scaleNeedsWindowsOrMacOS(let scale):
+            "A scale of \(scale) is for Windows and macOS machines; other machines use 1."
+        case .densityNeedsMacOS:
+            "Only a macOS machine's display has a density."
+        case .unsupportedDensity(let density):
+            "A density of \(density) pixels per inch is not supported; use \(DisplaySpec.pixelsPerInchRange.lowerBound) to "
+                + "\(DisplaySpec.pixelsPerInchRange.upperBound)."
         }
     }
 }
@@ -326,7 +356,7 @@ public struct DisplayPreset: Hashable, Sendable {
         let sizes: [DisplaySpec?] =
             switch template.system {
             case .linux: [nil, DisplaySpec(width: 1280, height: 800), DisplaySpec(width: 1920, height: 1200)]
-            case .macOS: [DisplaySpec(width: 1920, height: 1200), DisplaySpec(width: 2560, height: 1600)]
+            case .macOS: [DisplaySpec(width: 2880, height: 1800, scale: 2), DisplaySpec(width: 1920, height: 1200)]
             case .windows: [DisplaySpec(width: 2880, height: 1800, scale: 2), DisplaySpec(width: 1920, height: 1200)]
             }
         return sizes.filter { size in
@@ -335,12 +365,11 @@ public struct DisplayPreset: Hashable, Sendable {
         .map(DisplayPreset.init)
     }
 
-    // A display that fills a screen of `width` by `height` points at `backingScale` pixels a point: Windows draws at
-    // the screen's scale, other systems at one pixel a point. Nil when the rule takes no such size.
+    // Linux draws at one pixel a point (ADR-0044, ADR-0048). Nil when the rule takes no such size.
     public static func screen(
         width: Int, height: Int, backingScale: Int, for template: MachineTemplate
     ) -> DisplayPreset? {
-        let scale = template.system == .windows ? min(max(backingScale, 1), DisplaySpec.scales.upperBound) : 1
+        let scale = template.system == .linux ? 1 : min(max(backingScale, 1), DisplaySpec.scales.upperBound)
         let display = DisplaySpec.fitted(
             width: width * scale, height: height * scale, scale: scale, engine: template.engine,
             system: template.system)

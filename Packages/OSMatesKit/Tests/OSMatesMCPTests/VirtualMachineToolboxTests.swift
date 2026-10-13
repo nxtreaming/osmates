@@ -66,6 +66,19 @@ import Testing
         #expect(text(result).contains("paused (the volume holding /disk.img is full)"), "\(text(result))")
     }
 
+    // ADR-0048: the person's pause is one more reason, which agents read before they touch the machine.
+    @Test func infoSaysWhyAMachineIsPaused() async throws {
+        try await startMachine()
+        let id = try #require(try await harness.supervisor.virtualMachines().first?.id)
+        try await harness.supervisor.report(
+            .paused, detail: PauseReason.person.description, pauseReason: .person, for: id)
+
+        let result = try await harness.callTool("vm_info", ["vm": "alpine"])
+
+        #expect(text(result).contains("is paused: the person paused it."), "\(text(result))")
+        #expect(result["structuredContent"]?["status"]?["pauseReason"] != nil, "\(result)")
+    }
+
     @Test func describesAPausedInstallation() {
         let request = MachineRequest(
             name: "win", image: "windows-11", cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30)
@@ -484,6 +497,27 @@ import Testing
             ])
 
         #expect(control.performed == [.move(to: DisplayPoint(x: 1280, y: 800))])
+    }
+
+    // ADR-0048: a Virtualization.framework machine resizes without a scale; a guest that keeps its mode fails it.
+    @Test func resizeOfAVirtualizationMachineSaysShownOrKept() async throws {
+        try await startMachine()
+        let kept = "The guest keeps its 1024 x 768 mode: its system chooses the mode itself."
+        control.displayOutcomes = [.shown, .failed(reason: kept)]
+
+        let shown = try await harness.callTool("vm_resize", ["vm": "alpine", "width": 1280, "height": 800])
+        let refused = try await harness.callTool(
+            "vm_resize", ["vm": "alpine", "width": 1280, "height": 800, "scale": 2])
+        let failed = try await harness.callTool("vm_resize", ["vm": "alpine", "width": 1600, "height": 1000])
+
+        #expect(shown["isError"] == nil, "\(text(shown))")
+        #expect(text(shown).contains("Verified: The display shows 1280 x 800."), "\(text(shown))")
+        #expect(!text(shown).contains("Windows"), "\(text(shown))")
+        #expect(refused["isError"] == true && text(refused).contains("without a scale"), "\(text(refused))")
+        #expect(failed["isError"] == true, "\(text(failed))")
+        #expect(text(failed).contains("could not change to 1600 x 1000: \(kept)"), "\(text(failed))")
+        #expect(
+            control.displayResizes == [DisplaySpec(width: 1280, height: 800), DisplaySpec(width: 1600, height: 1000)])
     }
 
     @Test func vmInfoShowsTheScale() async throws {

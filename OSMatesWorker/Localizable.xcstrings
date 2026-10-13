@@ -1,0 +1,385 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@ could not be copied from the guest." : {
+
+    },
+    "%@ could not pause" : {
+
+    },
+    "%@ could not resume" : {
+
+    },
+    "%@ could not shut down" : {
+
+    },
+    "%@ did not start" : {
+
+    },
+    "%@ is shut down" : {
+
+    },
+    "%@ stopped" : {
+
+    },
+    "About OSMates" : {
+
+    },
+    "Alt+Tab" : {
+
+    },
+    "Ask the guest to shut down" : {
+
+    },
+    "Both Ways" : {
+
+    },
+    "Bring All to Front" : {
+
+    },
+    "Cancel" : {
+
+    },
+    "Capture Keyboard" : {
+
+    },
+    "Capture or release the keyboard" : {
+
+    },
+    "Choose Machine > Release Keyboard to release the keyboard" : {
+
+    },
+    "Click the display to send keys to the machine. Press Control-Option to release the keyboard." : {
+
+    },
+    "Clipboard" : {
+
+    },
+    "Close Window" : {
+
+    },
+    "Command-Space (Spotlight)" : {
+
+    },
+    "Command-Tab (App Switcher)" : {
+
+    },
+    "Copy" : {
+
+    },
+    "Copying from the guest" : {
+
+    },
+    "Copying to the Mac" : {
+
+    },
+    "Copying to the Mac: %lld%%" : {
+
+    },
+    "Copying to the guest" : {
+
+    },
+    "Copying to the guest: %lld%%" : {
+
+    },
+    "Ctrl+Alt+Delete" : {
+
+    },
+    "Ctrl+Alt+F%lld (Console %lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Ctrl+Alt+F%1$lld (Console %2$lld)"
+          }
+        }
+      }
+    },
+    "Customize Toolbar…" : {
+
+    },
+    "Cut" : {
+
+    },
+    "Date and time" : {
+
+    },
+    "Delete" : {
+
+    },
+    "Display of %@" : {
+
+    },
+    "Dropping %lld items in the guest" : {
+
+    },
+    "Dropping 1 item in the guest" : {
+
+    },
+    "Edit" : {
+
+    },
+    "Enter Full Screen" : {
+
+    },
+    "Failed: %@" : {
+
+    },
+    "File" : {
+
+    },
+    "Force %@ to stop?" : {
+
+    },
+    "Force Quit Applications" : {
+
+    },
+    "Force Stop" : {
+
+    },
+    "Force Stop…" : {
+
+    },
+    "Guest to Mac" : {
+
+    },
+    "Hide OSMates" : {
+
+    },
+    "Hide Others" : {
+
+    },
+    "How this machine’s clipboard meets the Mac’s" : {
+
+    },
+    "Include memory" : {
+
+    },
+    "It continues by itself once the Mac’s disk has room. Force Stop is in the Machine menu." : {
+
+    },
+    "Keyboard" : {
+
+    },
+    "Keyboard captured" : {
+
+    },
+    "Keyboard released" : {
+
+    },
+    "Keys" : {
+
+    },
+    "Last: %@ to the Mac at %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Last: %1$@ to the Mac at %2$@"
+          }
+        }
+      }
+    },
+    "Last: %@ to the guest at %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Last: %1$@ to the guest at %2$@"
+          }
+        }
+      }
+    },
+    "Left out %@: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Left out %1$@: %2$@"
+          }
+        }
+      }
+    },
+    "Lock Screen" : {
+
+    },
+    "Mac to Guest" : {
+
+    },
+    "Machine" : {
+
+    },
+    "Minimize" : {
+
+    },
+    "Mission Control" : {
+
+    },
+    "Name:" : {
+
+    },
+    "Not available: %@" : {
+
+    },
+    "Not shared with the Mac" : {
+
+    },
+    "Nothing in the guest took the dropped files" : {
+
+    },
+    "Off" : {
+
+    },
+    "Paste" : {
+
+    },
+    "Pause" : {
+
+    },
+    "Paused" : {
+
+    },
+    "Paused: the Mac’s disk is full" : {
+
+    },
+    "Press ⌃⌥ to release the keyboard" : {
+
+    },
+    "Print Screen" : {
+
+    },
+    "Quit OSMates" : {
+
+    },
+    "Ready for %@" : {
+
+    },
+    "Redo" : {
+
+    },
+    "Release Keyboard" : {
+
+    },
+    "Resume" : {
+
+    },
+    "Save the machine as it is now" : {
+
+    },
+    "Screenshot" : {
+
+    },
+    "Select All" : {
+
+    },
+    "Send Keys" : {
+
+    },
+    "Send keys the Mac keeps for itself" : {
+
+    },
+    "Show All" : {
+
+    },
+    "Show Toolbar" : {
+
+    },
+    "Shut Down" : {
+
+    },
+    "Shutting Down" : {
+
+    },
+    "Start" : {
+
+    },
+    "Start, pause or resume the machine" : {
+
+    },
+    "Starting" : {
+
+    },
+    "Stop the machine at once" : {
+
+    },
+    "Stopped" : {
+
+    },
+    "Take Snapshot" : {
+
+    },
+    "Take Snapshot…" : {
+
+    },
+    "Take a snapshot of %@" : {
+
+    },
+    "The Super key, alone." : {
+
+    },
+    "The clipboard setting did not change" : {
+
+    },
+    "The files could not be dragged out of the guest." : {
+
+    },
+    "The files could not be dropped in the guest." : {
+
+    },
+    "The guest decides what this does; a Linux console usually restarts." : {
+
+    },
+    "The guest is paused and cannot write what it holds: the disks are as after a power cut." : {
+
+    },
+    "The guest writes what it holds to its disks first; reverting starts it again." : {
+
+    },
+    "The keys did not reach %@" : {
+
+    },
+    "The machine continues from this moment when you revert to it." : {
+
+    },
+    "The machine stops at once, as a computer that loses power does. Unsaved work in it is lost." : {
+
+    },
+    "The snapshot of %@ was not taken" : {
+
+    },
+    "This machine’s engine saves its disks only." : {
+
+    },
+    "Undo" : {
+
+    },
+    "View" : {
+
+    },
+    "Waiting for %@ to unlock the screen" : {
+
+    },
+    "Waiting for someone to sign in" : {
+
+    },
+    "Waiting for the guest agent" : {
+
+    },
+    "Window" : {
+
+    },
+    "Windows Key" : {
+
+    },
+    "Windows+Tab (Task View)" : {
+
+    },
+    "Windows+V (Clipboard History)" : {
+
+    },
+    "Zoom" : {
+
+    }
+  },
+  "version" : "1.0"
+}

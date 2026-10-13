@@ -95,6 +95,10 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         get async { running.withLock { $0 } }
     }
 
+    public var canRequestStop: Bool {
+        get async { running.withLock { $0 } && !isStopping }
+    }
+
     var isStopping: Bool {
         stopping.load(ordering: .sequentiallyConsistent)
     }
@@ -158,6 +162,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
                 presented: { [weak display] width, height, isDrawn in
                     display?.gpuPresented(width: width, height: height, isDrawn: isDrawn)
                 },
+                changed: { [weak display] in display?.changed() },
                 interruptLine: interruptLine(forSlot: slots.display), sendMessage: sendMessage)
             display.attach(gpu) { [weak self] width, height in self?.displayShows(width: width, height: height) }
             self.gpu = gpu
@@ -221,16 +226,18 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         for cpu in cpus {
             created.enter()
             finished.enter()
-            let thread = Thread {
-                do {
-                    try cpu.create()
-                    created.leave()
-                    cpu.run()
-                } catch {
-                    failure.withLock { $0 = error }
-                    created.leave()
+            let thread = Thread { [self] in
+                withExtendedLifetime(self) {
+                    do {
+                        try cpu.create()
+                        created.leave()
+                        cpu.run()
+                    } catch {
+                        failure.withLock { $0 = error }
+                        created.leave()
+                    }
+                    finished.leave()
                 }
-                finished.leave()
             }
             thread.name = "vCPU \(cpu.index)"
             thread.start()
@@ -312,8 +319,19 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     }
 
     // Without a vCPU in the guest, the TPM and the disks get no new work; returns once none runs it.
-    private func pause() {
+    private func holdForSnapshot() {
         gate.withLock { holds.holdForSnapshot() }
+        waitForVCPUsToLeave()
+    }
+
+    private func releaseSnapshot() {
+        gate.withLock {
+            holds.releaseSnapshot()
+            gate.broadcast()
+        }
+    }
+
+    private func waitForVCPUsToLeave() {
         var handles = cpus.map(\.handle)
         while gate.withLock({ inGuest > 0 }), !isStopping {
             kickCPUs(&handles)
@@ -321,9 +339,28 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         }
     }
 
-    private func resume() {
+    // The person's pause: the guest's counter stands still from when the last vCPU leaves, as for a full volume; returns
+    // once none runs the guest (ADR-0048).
+    public func pause() async throws {
+        guard running.withLock({ $0 }), !isStopping else {
+            throw HypervisorError.unsupported("pausing a stopped machine")
+        }
         gate.withLock {
-            holds.releaseSnapshot()
+            let event = holds.holdForPerson()
+            if inGuest == 0 { holds.guestStopped(at: mach_absolute_time()) }
+            if let event { continuation.yield(event) }
+        }
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in
+                waitForVCPUsToLeave()
+                continuation.resume()
+            }
+        }
+    }
+
+    public func resume() async throws {
+        gate.withLock {
+            if let event = holds.releasePerson(at: mach_absolute_time()) { continuation.yield(event) }
             gate.broadcast()
         }
     }
@@ -376,6 +413,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         hv_vm_destroy()
         running.withLock { $0 = false }
         continuation.yield(.stopped)
+        // The guest agent's connection ends with the guest, and its pumps with it. After the stop, so that a request it
+        // leaves unanswered fails on a machine that no longer runs.
+        serialPort.reset()
         continuation.finish()
         windowInputContinuation.finish()
     }
@@ -383,7 +423,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     // A press of the power button. The firmware ignores it, and a Windows whose display is off only turns the display
     // on (ADR-0049).
     public func requestStop() async throws {
-        guard running.withLock({ $0 }), !isStopping else { return }
+        guard await canRequestStop else { return }
         let line = firstSPI + MemoryMap.powerButtonInterrupt
         hv_gic_set_spi(line, true)
         hv_gic_set_spi(line, false)
@@ -481,10 +521,6 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         return result
     }
 
-    func windowAsks(width: Int, height: Int) {
-        continuation.yield(.displayRequested(width: width, height: height))
-    }
-
     func windowInput(_ action: InputAction) {
         windowInputContinuation.yield(action)
     }
@@ -492,7 +528,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     // The GPU's scanout took a size of the engine's rule; Windows put its pointer somewhere of its own choosing.
     private func displayShows(width: Int, height: Int) {
         input.forgetPointer()
-        continuation.yield(.displayChanged(width: width, height: height))
+        continuation.yield(.displayChanged(DisplaySpec(width: width, height: height, scale: display?.scale ?? 1)))
     }
 
     // With every vCPU held and each disk's commands done and synced (ADR-0013, ADR-0046); a revert is a cold boot.
@@ -503,8 +539,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         }
         let writable = disks.filter { !$0.isReadOnly }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        pause()
-        defer { resume() }
+        holdForSnapshot()
+        defer { releaseSnapshot() }
         defer {
             for disk in writable {
                 disk.resume()

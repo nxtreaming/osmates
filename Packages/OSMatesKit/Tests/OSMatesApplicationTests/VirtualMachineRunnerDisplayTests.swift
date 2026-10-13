@@ -57,6 +57,16 @@ import Testing
         get throws { try #require(engine.machines.first) }
     }
 
+    // The window asks as a live resize ends, without waiting for the outcome.
+    func ask(_ runner: VirtualMachineRunner, _ width: Int, _ height: Int, scale: Int = 1) async throws {
+        Task { _ = await runner.windowAsksForDisplay(DisplaySpec(width: width, height: height, scale: scale)) }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+
+    func shows(_ width: Int, _ height: Int, scale: Int = 1) -> VirtualMachineEvent.Kind {
+        .displayChanged(DisplaySpec(width: width, height: height, scale: scale))
+    }
+
     func stop(_ run: Task<Void, Never>) async {
         engine.machines.first?.finish(with: .stopped)
         await run.value
@@ -114,10 +124,10 @@ import Testing
         let machine = try machine
         machine.holdDisplayResizes()
 
-        machine.emit(.displayRequested(width: 1600, height: 1000))
+        try await ask(runner, 1600, 1000)
         try await eventually { machine.resizes.count == 1 }
-        machine.emit(.displayRequested(width: 1680, height: 1050))
-        machine.emit(.displayRequested(width: 1280, height: 800))
+        try await ask(runner, 1680, 1050)
+        try await ask(runner, 1280, 800)
         try await Task.sleep(for: .milliseconds(50))
         machine.releaseDisplayResizes()
 
@@ -229,7 +239,7 @@ import Testing
         try await settled(coordinator)
         let machine = try machine
         machine.holdDisplayResizes()
-        machine.emit(.displayRequested(width: 1680, height: 1050))
+        try await ask(runner, 1680, 1050)
         try await eventually { machine.resizes.count == 1 }
 
         try await runner.perform([.move(to: DisplayPoint(x: 1800, y: 1100))])
@@ -488,11 +498,11 @@ import Testing
         try await settled(coordinator)
         let machine = try machine
 
-        machine.emit(.displayChanged(width: 800, height: 600))
-        machine.emit(.displayChanged(width: 1680, height: 1050))
+        machine.emit(.displayChanged(DisplaySpec(width: 800, height: 600)))
+        machine.emit(.displayChanged(DisplaySpec(width: 1680, height: 1050)))
 
-        try await eventually { coordinator.events.contains(.displayChanged(width: 1680, height: 1050)) }
-        #expect(!coordinator.events.contains(.displayChanged(width: 800, height: 600)))
+        try await eventually { coordinator.events.contains(shows(1680, 1050)) }
+        #expect(!coordinator.events.contains(shows(800, 600)))
         // The next resize to that size is one the machine already has.
         machine.guest.shownDisplay = (1680, 1050)
         _ = try await runner.resizeDisplay(DisplaySpec(width: 1680, height: 1050))
@@ -514,12 +524,12 @@ import Testing
         machine.guest.desktopRefusals = 1000
         machine.guest.signIn("dat")
         try await eventually { coordinator.events.contains(.signedIn(user: "dat")) }
-        machine.emit(.displayChanged(width: 1280, height: 800))
+        machine.emit(.displayChanged(DisplaySpec(width: 1280, height: 800)))
         try await eventually { log.lines.withLock { $0 }.contains { $0.contains("changes to 1600 x 1000") } }
         machine.guest.desktopRefusals = 0
 
         try await eventually { machine.guest.displays.last == DisplaySpec(width: 1600, height: 1000) }
-        #expect(!coordinator.events.contains(.displayChanged(width: 1280, height: 800)))
+        #expect(!coordinator.events.contains(shows(1280, 800)))
         await stop(run)
     }
 
@@ -532,22 +542,22 @@ import Testing
         try await agentConnected(coordinator)
         let machine = try machine
 
-        machine.emit(.displayChanged(width: 1440, height: 900))
+        machine.emit(.displayChanged(DisplaySpec(width: 1440, height: 900)))
         try await eventually { log.lines.withLock { $0 }.contains { $0.contains("while nobody is signed in") } }
         machine.guest.signIn("dat")
 
         try await eventually { machine.guest.displays.last == DisplaySpec(width: 1920, height: 1200) }
-        #expect(!coordinator.events.contains(.displayChanged(width: 1440, height: 900)))
+        #expect(!coordinator.events.contains(shows(1440, 900)))
         await stop(run)
     }
 
     @Test func ignoresSizesTheGuestShowsBeforeItsAgentAnswers() async throws {
         let (_, coordinator, run) = try await running(prepare: { $0.isReachable = false })
 
-        try machine.emit(.displayChanged(width: 1024, height: 768))
+        try machine.emit(.displayChanged(DisplaySpec(width: 1024, height: 768)))
         try await Task.sleep(for: .milliseconds(100))
 
-        #expect(!coordinator.events.contains(.displayChanged(width: 1024, height: 768)))
+        #expect(!coordinator.events.contains(shows(1024, 768)))
         await stop(run)
     }
 
@@ -603,8 +613,8 @@ import Testing
 
         let resize = Task { try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000)) }
         try await eventually { machine.resizes.count == 1 }
-        machine.emit(.displayChanged(width: 1600, height: 1000))
-        try await eventually { coordinator.events.contains(.displayChanged(width: 1600, height: 1000)) }
+        machine.emit(.displayChanged(DisplaySpec(width: 1600, height: 1000)))
+        try await eventually { coordinator.events.contains(shows(1600, 1000)) }
         machine.releaseDisplayResizes()
 
         #expect(try await resize.value.outcome == .shown)
@@ -625,8 +635,8 @@ import Testing
 
         #expect(result.outcome == .pending(reason: .noDesktop))
         #expect(coordinator.rejoins.last?.display == display)
-        try machine.emit(.displayChanged(width: 2880, height: 1800))
-        try await eventually { coordinator.events.contains(.displayChanged(width: 2880, height: 1800)) }
+        try machine.emit(.displayChanged(DisplaySpec(width: 2880, height: 1800)))
+        try await eventually { coordinator.events.contains(shows(2880, 1800, scale: 2)) }
         await stop(run)
     }
 
@@ -709,7 +719,7 @@ import Testing
             return
         }
         #expect(reason.contains("the display still shows 2880 x 1800"))
-        machine.emit(.displayRequested(width: 2560, height: 1600))
+        try await ask(runner, 2560, 1600, scale: 2)
         try await eventually { machine.resizes.count == 2 }
         #expect(machine.resizes.last == DisplaySpec(width: 2560, height: 1600, scale: 2))
         await stop(run)
@@ -732,8 +742,8 @@ import Testing
         await stop(run)
     }
 
-    // Virtualization.framework displays keep their size until UI-03: nothing sets them at a sign-in.
-    @Test func leavesVirtualizationDisplaysAlone() async throws {
+    // Nothing sets a Virtualization.framework display at a sign-in: its guest chooses its own mode.
+    @Test func leavesVirtualizationDisplaysAloneAtASignIn() async throws {
         var spec = Self.spec(system: .linux)
         spec.boot = .uefi(UEFIBoot(variableStore: URL(filePath: "/dev/nvram.bin")))
         let (runner, coordinator, run) = try await running(spec)
@@ -748,19 +758,75 @@ import Testing
 
         #expect(machine.guest.displays.isEmpty)
         #expect(machine.performed == [.move(to: DisplayPoint(x: 100, y: 100))])
-        await #expect(throws: ServiceError.self) {
-            try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000))
+        #expect(machine.resizes.isEmpty)
+        _ = runner
+        await stop(run)
+    }
+
+    static func virtualization(_ system: GuestOperatingSystem, _ display: DisplaySpec) -> VirtualMachineSpec {
+        var spec = Self.spec(system: system, display: display)
+        spec.boot = .uefi(UEFIBoot(variableStore: URL(filePath: "/dev/nvram.bin")))
+        return spec
+    }
+
+    // The framework hands the guest the size, and the end of its reconfiguration says what shows (ADR-0048).
+    @Test func resizesAVirtualizationDisplay() async throws {
+        let (runner, coordinator, run) = try await running(
+            Self.virtualization(.linux, DisplaySpec(width: 1280, height: 800)))
+        try await agentConnected(coordinator)
+
+        let result = try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000))
+
+        #expect(result.outcome == .shown)
+        #expect(try machine.resizes == [DisplaySpec(width: 1600, height: 1000)])
+        #expect(try machine.guest.displays.isEmpty, "no display/set for Linux")
+        #expect(try await runner.displayState().width == 1600)
+        try await eventually { coordinator.events.contains(shows(1600, 1000)) }
+        await stop(run)
+    }
+
+    // A guest that takes no new size keeps the one it shows, which the request then fails on.
+    @Test func aVirtualizationRequestWithoutAnEndFails() async throws {
+        let (runner, coordinator, run) = try await running(
+            Self.virtualization(.linux, DisplaySpec(width: 1280, height: 800)))
+        try await agentConnected(coordinator)
+        try machine.endsReconfigurations = false
+
+        let result = try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000))
+
+        guard case .failed(let reason) = result.outcome else {
+            Issue.record("expected a failure, not \(result.outcome)")
+            return
         }
+        #expect(reason.contains("keeps its 1280 x 800 mode"))
+        #expect(try await runner.displayState().width == 1280)
+        #expect(!coordinator.events.contains(shows(1600, 1000)))
+        await stop(run)
+    }
+
+    // A Mac display asks at its screen's scale; the window's request gets no density, which the screen gives.
+    @Test func asksAMacDisplayAtTheWindowsScale() async throws {
+        var spec = Self.spec(system: .macOS, display: DisplaySpec(width: 1920, height: 1200))
+        spec.boot = .macOS(
+            MacOSBoot(hardwareModel: URL(filePath: "/m/hw"), auxiliaryStorage: URL(filePath: "/m/aux")))
+        let (runner, coordinator, run) = try await running(spec)
+        try await agentConnected(coordinator)
+
+        let result = await runner.windowAsksForDisplay(DisplaySpec(width: 2880, height: 1800, scale: 2))
+
+        #expect(result?.outcome == .shown)
+        #expect(try machine.resizes == [DisplaySpec(width: 2880, height: 1800, scale: 2)])
+        try await eventually { coordinator.events.contains(shows(2880, 1800, scale: 2)) }
         await stop(run)
     }
 
     // MARK: - Paused for disk space (ADR-0046)
 
-    static let noRoom = "the volume holding /win/disk.img is full"
-    static let fullVolume = "\(noRoom); the machine continues once there is room"
+    static let volumeFull = PauseReason.volumeFull(path: "/win/disk.img")
+    static let fullVolume = volumeFull.description
 
     func pause(_ coordinator: FakeWorkerCoordinator) async throws {
-        try machine.emit(.paused(Self.noRoom))
+        try machine.emit(.paused(Self.volumeFull))
         try await eventually { coordinator.reportedStates.last == .paused }
     }
 
@@ -780,13 +846,13 @@ import Testing
 
     // The window's last size waits for the guest, and no error shows.
     @Test func asksForTheWindowsSizeOnceResumed() async throws {
-        let (_, coordinator, run) = try await running()
+        let (runner, coordinator, run) = try await running()
         try await settled(coordinator)
         let machine = try machine
         try await pause(coordinator)
 
-        machine.emit(.displayRequested(width: 1680, height: 1050))
-        machine.emit(.displayRequested(width: 1600, height: 1000))
+        try await ask(runner, 1680, 1050)
+        try await ask(runner, 1600, 1000)
         try await Task.sleep(for: .milliseconds(100))
         #expect(machine.resizes.isEmpty)
         machine.emit(.resumed)
@@ -803,12 +869,12 @@ import Testing
         let machine = try machine
         try await pause(coordinator)
 
-        machine.emit(.displayChanged(width: 1680, height: 1050))
+        machine.emit(.displayChanged(DisplaySpec(width: 1680, height: 1050)))
         try await Task.sleep(for: .milliseconds(100))
-        #expect(!coordinator.events.contains(.displayChanged(width: 1680, height: 1050)))
+        #expect(!coordinator.events.contains(shows(1680, 1050)))
         machine.emit(.resumed)
 
-        try await eventually { coordinator.events.contains(.displayChanged(width: 1680, height: 1050)) }
+        try await eventually { coordinator.events.contains(shows(1680, 1050)) }
         await stop(run)
     }
 
@@ -873,13 +939,13 @@ import Testing
 
     // A change that waited behind another leaves the device alone until the guest runs.
     @Test func leavesTheDeviceAloneForAChangeQueuedThroughAPause() async throws {
-        let (_, coordinator, run) = try await running()
+        let (runner, coordinator, run) = try await running()
         try await settled(coordinator)
         let machine = try machine
         machine.holdDisplayResizes()
-        machine.emit(.displayRequested(width: 1600, height: 1000))
+        try await ask(runner, 1600, 1000)
         try await eventually { machine.resizes.count == 1 }
-        machine.emit(.displayRequested(width: 1280, height: 800))
+        try await ask(runner, 1280, 800)
         try await Task.sleep(for: .milliseconds(50))
 
         try await pause(coordinator)

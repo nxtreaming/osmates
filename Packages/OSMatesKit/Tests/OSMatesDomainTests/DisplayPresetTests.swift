@@ -20,12 +20,23 @@ struct DisplayPresetTests {
         #expect(DisplayPreset.presets(for: .windows).first?.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
     }
 
+    // ADR-0048: a new Mac is sharp on a Retina screen before its window is first resized.
+    @Test func macOSDefaultsToRetina() {
+        #expect(
+            DisplayPreset.presets(for: .macOS).map(\.display) == [
+                DisplaySpec(width: 2880, height: 1800, scale: 2), DisplaySpec(width: 1920, height: 1200),
+            ])
+    }
+
     @Test func fitsTheMainScreen() throws {
         let windows = try #require(DisplayPreset.screen(width: 1512, height: 982, backingScale: 2, for: .windows))
         #expect(windows.display?.scale == 2)
         try windows.display?.validate(engine: .hypervisor, system: .windows)
         let mac = try #require(DisplayPreset.screen(width: 1512, height: 982, backingScale: 2, for: .macOS))
-        #expect(mac.display == DisplaySpec(width: 1512, height: 982))
+        #expect(mac.display == DisplaySpec(width: 3024, height: 1964, scale: 2))
+        let debian = try #require(MachineTemplate.named("debian-13"))
+        let linux = try #require(DisplayPreset.screen(width: 1512, height: 982, backingScale: 2, for: debian))
+        #expect(linux.display == DisplaySpec(width: 1512, height: 982))
     }
 
     @Test func fitsAThumbnailIntoItsLongSide() {

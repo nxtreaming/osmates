@@ -163,6 +163,9 @@ public actor VirtualMachineSupervisor {
         guard var record = records[id] else { return }
         let before = record.status
         change(&record.status)
+        if record.status.state != .paused {
+            record.status.pauseReason = nil
+        }
         record.status.updatedAt = .now
         records[id] = record
         let after = record.status
@@ -306,6 +309,20 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         await keepFinalThumbnail(of: id)
         update(id) { $0.state = .stopping }
         await launcher.terminate(worker)
+    }
+
+    // The worker holds or lets go of the guest and reports the state; it refuses to resume a hold of the host's
+    // (ADR-0048).
+    public func pause(_ id: VirtualMachineID) async throws {
+        try await startedMachine(id, allowingPaused: true).pause()
+    }
+
+    public func resume(_ id: VirtualMachineID) async throws {
+        guard records[id]?.status.state == .paused else {
+            _ = try runningMachine(id)
+            throw ServiceError.notPaused(id)
+        }
+        try await startedMachine(id, allowingPaused: true).resume()
     }
 
     public func virtualMachines() async throws -> [VirtualMachineStatus] {
@@ -479,12 +496,15 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.noSuchMachine(name)
         }
         guard let current = spec.display else { throw ServiceError.displayUnavailable(spec.id) }
-        guard spec.boot.engine == .hypervisor else {
-            throw ServiceError.displayResizeUnavailable(
-                "\(spec.name) runs on Virtualization.framework, whose display keeps the size it starts with until "
-                    + "its window resizes it (UI-03).")
+        // A Virtualization.framework display keeps the scale and density its window gave it (ADR-0048).
+        if spec.boot.engine == .virtualization, let scale, scale != current.scale {
+            throw ServiceError.invalidInput(
+                "\(spec.name) runs on Virtualization.framework, whose window sets its scale; resize it without a scale."
+            )
         }
-        let display = DisplaySpec(width: width, height: height, scale: scale ?? current.scale)
+        let display = DisplaySpec(
+            width: width, height: height, scale: scale ?? current.scale,
+            pixelsPerInch: spec.guestSystem == .macOS ? current.macPixelsPerInch : nil)
         do {
             try display.validate(engine: spec.boot.engine, system: spec.guestSystem)
         } catch {
@@ -515,10 +535,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return result
     }
 
-    // The worker reports a size the guest shows that the machine's rule takes; the machine keeps it.
-    private func displayShows(width: Int, height: Int, on id: VirtualMachineID) async {
-        guard let record = records[id], let current = record.spec.display else { return }
-        let shown = DisplaySpec(width: width, height: height, scale: current.scale)
+    // The worker reports a display the guest shows that the machine's rule takes; the machine keeps it.
+    private func displayShows(_ shown: DisplaySpec, on id: VirtualMachineID) async {
+        guard let record = records[id], record.spec.display != nil else { return }
+        let current = record.spec.display
         guard (try? shown.validate(engine: record.spec.boot.engine, system: record.spec.guestSystem)) != nil else {
             return
         }
@@ -1070,7 +1090,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let machine = try await library.machine(named: name)
         var snapshot = try await library.newSnapshot(named: snapshotName, includingMemory: includingMemory)
         if isActive(machine.id) {
-            let control = try runningMachine(machine.id)
+            // The worker takes a person's pause into the snapshot and refuses the host's hold (ADR-0048).
+            let control = try runningMachine(machine.id, allowingPaused: true)
             do {
                 snapshot.isCrashConsistent = try await !control.snapshot(
                     into: library.stagedSnapshot(snapshot, of: machine), includingMemory: includingMemory)
@@ -1314,11 +1335,14 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         return MachineAssignment(spec: spec, protectedFolders: library.protectedFolders)
     }
 
-    public func report(_ state: VirtualMachineState, detail: String?, for id: VirtualMachineID) async throws {
+    public func report(
+        _ state: VirtualMachineState, detail: String?, pauseReason: PauseReason? = nil, for id: VirtualMachineID
+    ) async throws {
         guard let record = records[id] else { throw ServiceError.unknownMachine(id) }
         update(id) { status in
             status.state = state
             status.detail = detail
+            status.pauseReason = pauseReason
         }
         if state == .running, record.spec.provisioning != nil {
             records[id]?.spec.provisioning = nil
@@ -1341,13 +1365,9 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
     public func record(_ event: VirtualMachineEvent.Kind, for id: VirtualMachineID) async throws {
         guard let record = records[id] else { throw ServiceError.unknownMachine(id) }
         append(event, for: id, name: record.status.name)
-        if case .displayChanged(let width, let height) = event {
-            await displayShows(width: width, height: height, on: id)
+        if case .displayChanged(let display) = event {
+            await displayShows(display, on: id)
         }
-    }
-
-    public func requestChange(_ change: MachineSettingChange, for id: VirtualMachineID) async throws {
-        _ = try await self.change(change, of: id.description)
     }
 }
 

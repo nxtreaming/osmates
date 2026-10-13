@@ -68,6 +68,52 @@ extension IntegrationTests {
                 }, "\(Self.text(of: environment.console(of: spec)).suffix(500))")
         }
 
+        // ADR-0048: the person's pause holds the vCPUs; typing is refused with the reason, and the shell takes it
+        // once the machine resumes.
+        @Test(.timeLimit(.minutes(10)))
+        func pausesAndResumes() async throws {
+            let environment = try #require(environment)
+            let (spec, work) = try await makeMachine(
+                named: "uefi-pause", in: environment, display: DisplaySpec(width: 1280, height: 800))
+            defer { try? FileManager.default.removeItem(at: work) }
+            defer { environment.stop(spec) }
+            try environment.run(environment.cli, "vm", "start", work.appending(path: "spec.json").path)
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    Self.text(of: environment.console(of: spec)).hasSuffix("Shell> ")
+                }, "\(Self.text(of: environment.console(of: spec)).suffix(1000))")
+
+            try environment.run(environment.cli, "vm", "pause", spec.name)
+
+            #expect(try environment.status(of: spec)?.state == .paused)
+            let refused = environment.failure(["vm", "type", spec.name, "echo ui03held\n"])
+            #expect(refused?.contains(PauseReason.person.description) == true, "\(String(describing: refused))")
+            try environment.run(environment.cli, "vm", "resume", spec.name)
+            #expect(try environment.status(of: spec)?.state == .running)
+            for line in ["set OSMATESKEY resumed", "echo %OSMATESKEY%-typing"] {
+                try environment.run(environment.cli, "vm", "type", spec.name, line + "\n")
+            }
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    Self.text(of: environment.console(of: spec)).contains("\nresumed-typing")
+                }, "\(Self.text(of: environment.console(of: spec)).suffix(500))")
+            #expect(!Self.text(of: environment.console(of: spec)).contains("ui03held"))
+
+            // `vm stop` lifts the person's pause and asks as for a running machine (ADR-0049 as ADR-0048 amends it):
+            // the firmware has no agent and ignores the press.
+            let mark = try environment.lastEvent(of: spec)
+            try environment.run(environment.cli, "vm", "pause", spec.name)
+            try environment.run(environment.cli, "vm", "stop", spec.name)
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    try environment.status(of: spec)?.state == .stopped
+                })
+            let detail = try environment.status(of: spec)?.detail
+            #expect(detail?.contains("did not shut down within 30 seconds") == true, "\(detail ?? "no detail")")
+            #expect(try environment.event("stopping: Pressing the power button.", of: spec, after: mark) != nil)
+            #expect(try environment.event("Turning the paused machine off.", of: spec, after: mark) == nil)
+        }
+
         // Commands typed on the USB keyboard write a file on the NVMe disk; the display shows the shell.
         @Test(.timeLimit(.minutes(10)))
         func writesToAnNVMeDiskFromTheUSBKeyboard() async throws {

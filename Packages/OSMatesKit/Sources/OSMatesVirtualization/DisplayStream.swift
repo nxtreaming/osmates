@@ -6,12 +6,14 @@ import Synchronization
 
 // Counts the frames of a machine's display, which Virtualization.framework does not report, with a ScreenCaptureKit
 // stream of the worker's own window (ADR-0011, ADR-0035). The stream delivers a frame only when the window's
-// contents change, and runs only while someone asks about the display, stopping after a minute without a request.
+// contents change, and runs only while someone asks about the display, stopping after a minute without a request. It
+// follows the view's place in the window and the size the display shows (ADR-0048).
 @MainActor
 final class DisplayStream {
     private let view: NSView
-    private let display: DisplaySpec
+    private var size: (width: Int, height: Int)
     private let frames = FrameCounter()
+    private var observers: [any NSObjectProtocol] = []
     private var stream: SCStream?
     // The start under way, which requests that come meanwhile wait for instead of starting another.
     private var starting: Task<Void, any Error>?
@@ -21,12 +23,45 @@ final class DisplayStream {
     static let idleTimeout = Duration.seconds(60)
     static let pollInterval = Duration.milliseconds(10)
 
-    init(view: NSView, display: DisplaySpec) {
+    init(view: NSView, width: Int, height: Int) {
         self.view = view
-        self.display = display
+        size = (width, height)
         frames.onStop { [weak self] stopped in
             Task { @MainActor in self?.forget(stopped) }
         }
+        view.postsFrameChangedNotifications = true
+        observers.append(
+            NotificationCenter.default.addObserver(
+                forName: NSView.frameDidChangeNotification, object: view, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.reconfigure() }
+            })
+    }
+
+    // The display shows another size, which frames are counted at from now on.
+    func displayChanged(width: Int, height: Int) {
+        size = (width, height)
+        reconfigure()
+    }
+
+    // A running stream takes the view's new place and the display's size without starting over.
+    private func reconfigure() {
+        guard let stream, let configuration = configuration() else { return }
+        frames.beginBaseline()
+        stream.updateConfiguration(configuration) { _ in }
+    }
+
+    // The view's area in the window, at the display's size; nil while the view has no window.
+    private func configuration() -> SCStreamConfiguration? {
+        guard let configuration = DisplayCapture.configuration(of: view, width: size.width, height: size.height) else {
+            return nil
+        }
+        configuration.pixelFormat = kCVPixelFormatType_32BGRA
+        // The guest's pixels are sRGB; without this they arrive in the window's display's colour space.
+        configuration.colorSpaceName = CGColorSpace.sRGB
+        configuration.minimumFrameInterval = CMTime(value: 1, timescale: 30)
+        configuration.queueDepth = 3
+        return configuration
     }
 
     // A stream that stopped by itself, as when its window went away, starts again with the next request.
@@ -95,25 +130,13 @@ final class DisplayStream {
     }
 
     private func start() async throws {
-        guard let window = view.window else { throw VirtualizationError.displayUnavailable }
+        guard let window = view.window, let configuration = configuration() else {
+            throw VirtualizationError.displayUnavailable
+        }
         let content = try await SCShareableContent.currentProcess
         guard let shareable = content.windows.first(where: { $0.windowID == CGWindowID(window.windowNumber) }) else {
             throw VirtualizationError.captureFailed("the machine's window cannot be captured")
         }
-        let configuration = SCStreamConfiguration()
-        let frame = view.convert(view.bounds, to: nil)
-        configuration.sourceRect = CGRect(
-            x: frame.minX, y: window.frame.height - frame.maxY, width: frame.width, height: frame.height)
-        configuration.width = display.width
-        configuration.height = display.height
-        configuration.scalesToFit = true
-        configuration.showsCursor = false
-        configuration.ignoreShadowsSingleWindow = true
-        configuration.pixelFormat = kCVPixelFormatType_32BGRA
-        // The guest's pixels are sRGB; without this they arrive in the window's display's colour space.
-        configuration.colorSpaceName = CGColorSpace.sRGB
-        configuration.minimumFrameInterval = CMTime(value: 1, timescale: 30)
-        configuration.queueDepth = 3
         let stream = SCStream(
             filter: SCContentFilter(desktopIndependentWindow: shareable), configuration: configuration,
             delegate: frames)

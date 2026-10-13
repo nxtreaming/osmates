@@ -532,6 +532,32 @@ extension IntegrationTests {
             #expect(try screenProbe(name, in: environment).hasPrefix("192 "))
         }
 
+        // ADR-0048: the person's pause holds Windows for 30 seconds. A snapshot without memory meanwhile skips the
+        // guest's flush and is crash-consistent; once the machine resumes, its clock is set and the agent answers.
+        func checksThePause(_ name: String, in environment: IntegrationEnvironment) async throws {
+            let now = "[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()"
+            try environment.run(environment.cli, "vm", "pause", name)
+            let started = ContinuousClock.now
+            try environment.run(environment.cli, "snapshot", "create", name, "--name", "paused")
+            #expect(ContinuousClock.now - started < .seconds(10), "a paused guest is not asked to flush")
+            try await Task.sleep(for: .seconds(30))
+            try environment.run(environment.cli, "vm", "resume", name)
+
+            #expect(
+                try await environment.eventually(timeout: .seconds(10)) {
+                    let guest = try #require(
+                        Double(try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", now)))
+                    return abs(guest / 1000 - Date.now.timeIntervalSince1970) < 2
+                }, "Get-Date after the resume")
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let snapshots = try decoder.decode(
+                [SnapshotRecord].self,
+                from: Data(environment.run(environment.cli, "snapshot", "list", name, "--json").utf8))
+            #expect(snapshots.first { $0.name == "paused" }?.isCrashConsistent == true)
+            try environment.run(environment.cli, "snapshot", "delete", name, "paused")
+        }
+
         // The firmware adds boot options for the network device and, through VirtioFsDxe, the virtio-fs device, which
         // stay behind Windows Boot Manager (ADR-0042, ADR-0043).
         func checksTheBootOrder(_ spec: VirtualMachineSpec, in environment: IntegrationEnvironment) {
@@ -609,8 +635,8 @@ extension IntegrationTests {
                 try environment.screenText(of: name)
             }
             // The desktop, with the taskbar, is on the virtio GPU's display alone, at the size of the machine's
-            // display: the answer file installed the GPU's driver and chose its display. That is 2880 x 1800 at scale
-            // 2 by default, or the size the window's opening fit asked for where 80% of the screen is under 1440 x 900.
+            // display: the answer file installed the GPU's driver and chose its display, 2880 x 1800 at scale 2 by
+            // default. Opening the machine's window asks for no size (ADR-0048).
             #expect(machine.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
             #expect(
                 try await environment.eventually(timeout: .seconds(600)) { try showsTheDesktop(name, in: environment) },
@@ -750,6 +776,7 @@ extension IntegrationTests {
             #expect(try environment.run(environment.cli, "vm", "events", name).contains("is signed in"))
             #expect(try hardware(of: name, in: environment) == installed, "after a restart")
             try await checksTheDisplay(name, in: environment)
+            try await checksThePause(name, in: environment)
 
             // WG-03: programs on the user's desktop, the architecture choice, and the job's lifetime.
             try checksTheDesktop(name, in: environment)

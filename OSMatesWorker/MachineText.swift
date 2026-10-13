@@ -1,0 +1,131 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import OSMatesPresentation
+
+// How the machine's window words its states and commands.
+enum MachineText {
+    // Under the window's title: nothing while the machine simply runs.
+    static func subtitle(_ report: MachineReport) -> String? {
+        switch report.state {
+        case .starting: String(localized: "Starting")
+        case .running: report.isShutDownRequested ? String(localized: "Shutting Down") : nil
+        case .paused: pause(report.pauseReason)
+        case .stopping: String(localized: "Shutting Down")
+        case .stopped: String(localized: "Shut Down")
+        case .failed: String(localized: "Stopped")
+        }
+    }
+
+    static func pause(_ reason: PauseReason?) -> String {
+        switch reason {
+        case .volumeFull: String(localized: "Paused: the Mac’s disk is full")
+        case .person, nil: String(localized: "Paused")
+        }
+    }
+
+    // What the paused overlay adds under its title.
+    static func pauseDetail(_ reason: PauseReason?) -> String? {
+        switch reason {
+        case .volumeFull:
+            String(localized: "It continues by itself once the Mac’s disk has room. Force Stop is in the Machine menu.")
+        case .person, nil: nil
+        }
+    }
+
+    static func primary(_ primary: MachineCommands.Primary) -> String {
+        switch primary {
+        case .start: String(localized: "Start")
+        case .pause: String(localized: "Pause")
+        case .resume: String(localized: "Resume")
+        }
+    }
+
+    static func primarySymbol(_ primary: MachineCommands.Primary) -> String {
+        switch primary {
+        case .start, .resume: "play.fill"
+        case .pause: "pause.fill"
+        }
+    }
+
+    static func captureItem(_ item: CaptureState.MenuItem) -> String {
+        switch item {
+        case .captureKeyboard: String(localized: "Capture Keyboard")
+        case .releaseKeyboard: String(localized: "Release Keyboard")
+        }
+    }
+
+    static func keys(_ keys: SendKeys) -> String {
+        switch keys {
+        case .controlAltDelete: String(localized: "Ctrl+Alt+Delete")
+        case .windowsKey: String(localized: "Windows Key")
+        case .windowsV: String(localized: "Windows+V (Clipboard History)")
+        case .altTab: String(localized: "Alt+Tab")
+        case .windowsTab: String(localized: "Windows+Tab (Task View)")
+        case .printScreen: String(localized: "Print Screen")
+        case .commandTab: String(localized: "Command-Tab (App Switcher)")
+        case .spotlight: String(localized: "Command-Space (Spotlight)")
+        case .missionControl: String(localized: "Mission Control")
+        case .forceQuit: String(localized: "Force Quit Applications")
+        case .screenshot: String(localized: "Screenshot")
+        case .lockScreen: String(localized: "Lock Screen")
+        case .console(let number): String(localized: "Ctrl+Alt+F\(number) (Console \(number))")
+        }
+    }
+
+    // A Linux guest decides what Ctrl+Alt+Delete does; a console usually restarts.
+    static func keysHelp(_ keys: SendKeys, system: GuestOperatingSystem?) -> String? {
+        switch (keys, system) {
+        case (.controlAltDelete, .linux), (.controlAltDelete, nil):
+            String(localized: "The guest decides what this does; a Linux console usually restarts.")
+        case (.windowsKey, .linux), (.windowsKey, nil):
+            String(localized: "The Super key, alone.")
+        default: nil
+        }
+    }
+
+    static func clipboard(_ sharing: ClipboardSharing) -> String {
+        switch sharing {
+        case .off: String(localized: "Off")
+        case .toGuest: String(localized: "Mac to Guest")
+        case .toMac: String(localized: "Guest to Mac")
+        case .both: String(localized: "Both Ways")
+        }
+    }
+
+    static func clipboardLines(_ status: ClipboardStatus) -> [String] {
+        let channel =
+            switch status.channel {
+            case .off: String(localized: "Not shared with the Mac")
+            case .connecting: String(localized: "Waiting for the guest agent")
+            case .ready(let user): String(localized: "Ready for \(user)")
+            case .waitingForSignIn: String(localized: "Waiting for someone to sign in")
+            case .locked(let user): String(localized: "Waiting for \(user) to unlock the screen")
+            case .unavailable(let reason): String(localized: "Not available: \(reason)")
+            case .copying(let direction, let fraction):
+                copying(to: direction, fraction: fraction)
+            case .failed(let reason): String(localized: "Failed: \(reason)")
+            }
+        guard let carry = status.lastCarry else { return [channel] }
+        let parts = carry.parts.map(\.rawValue).joined(separator: " and ")
+        let time = carry.date.formatted(date: .omitted, time: .shortened)
+        var lines = [
+            channel,
+            carry.direction == .toGuest
+                ? String(localized: "Last: \(parts.isEmpty ? "nothing" : parts) to the guest at \(time)")
+                : String(localized: "Last: \(parts.isEmpty ? "nothing" : parts) to the Mac at \(time)"),
+        ]
+        lines += carry.leftOut.map { String(localized: "Left out \($0.part.rawValue): \($0.reason)") }
+        return lines
+    }
+
+    private static func copying(to direction: ClipboardDirection, fraction: Double?) -> String {
+        let percent = fraction.map { Int($0 * 100) }
+        switch (direction, percent) {
+        case (.toGuest, let percent?): return String(localized: "Copying to the guest: \(percent)%")
+        case (.toGuest, nil): return String(localized: "Copying to the guest")
+        case (.toMac, let percent?): return String(localized: "Copying to the Mac: \(percent)%")
+        case (.toMac, nil): return String(localized: "Copying to the Mac")
+        }
+    }
+}

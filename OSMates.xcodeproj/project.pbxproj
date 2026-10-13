@@ -21,6 +21,7 @@
 		1B0000000000000000000017 /* OSMatesGuestAgent in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000017 /* OSMatesGuestAgent */; };
 		1B0000000000000000000018 /* OSMatesHypervisor in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000018 /* OSMatesHypervisor */; };
 		1B0000000000000000000019 /* OSMatesFUSE in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000019 /* OSMatesFUSE */; };
+		1B000000000000000000001A /* OSMatesPresentation in Frameworks */ = {isa = PBXBuildFile; productRef = 1A000000000000000000001A /* OSMatesPresentation */; };
 		1B0000000000000000000021 /* OSMatesApplication in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000021 /* OSMatesApplication */; };
 		1B0000000000000000000022 /* OSMatesContracts in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000022 /* OSMatesContracts */; };
 		1B0000000000000000000023 /* OSMatesPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000023 /* OSMatesPlatform */; };
@@ -38,6 +39,7 @@
 		1B0000000000000000000037 /* OSMatesVision in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000037 /* OSMatesVision */; };
 		1B0000000000000000000041 /* OSMatesDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000041 /* OSMatesDomain */; };
 		1B0000000000000000000042 /* OSMatesTesting in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000042 /* OSMatesTesting */; };
+		1B0000000000000000000043 /* OSMatesImages in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000043 /* OSMatesImages */; };
 		1C0000000000000000000001 /* osmatesd in Embed Helpers */ = {isa = PBXBuildFile; fileRef = 0E0000000000000000000031 /* osmatesd */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		1C0000000000000000000002 /* osmates in Embed Helpers */ = {isa = PBXBuildFile; fileRef = 0F0000000000000000000031 /* osmates */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		1C0000000000000000000003 /* OSMatesWorker.app in Embed Helpers */ = {isa = PBXBuildFile; fileRef = 0D0000000000000000000031 /* OSMatesWorker.app */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
@@ -179,6 +181,7 @@
 				1B0000000000000000000017 /* OSMatesGuestAgent in Frameworks */,
 				1B0000000000000000000018 /* OSMatesHypervisor in Frameworks */,
 				1B0000000000000000000019 /* OSMatesFUSE in Frameworks */,
+				1B000000000000000000001A /* OSMatesPresentation in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -217,6 +220,7 @@
 			files = (
 				1B0000000000000000000041 /* OSMatesDomain in Frameworks */,
 				1B0000000000000000000042 /* OSMatesTesting in Frameworks */,
+				1B0000000000000000000043 /* OSMatesImages in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -329,6 +333,7 @@
 				1A0000000000000000000017 /* OSMatesGuestAgent */,
 				1A0000000000000000000018 /* OSMatesHypervisor */,
 				1A0000000000000000000019 /* OSMatesFUSE */,
+				1A000000000000000000001A /* OSMatesPresentation */,
 			);
 			productName = OSMatesWorker;
 			productReference = 0D0000000000000000000031 /* OSMatesWorker.app */;
@@ -411,6 +416,7 @@
 			packageProductDependencies = (
 				1A0000000000000000000041 /* OSMatesDomain */,
 				1A0000000000000000000042 /* OSMatesTesting */,
+				1A0000000000000000000043 /* OSMatesImages */,
 			);
 			productName = OSMatesUITests;
 			productReference = 100000000000000000000031 /* OSMatesUITests.xctest */;
@@ -749,6 +755,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
 			};
 			name = Debug;
 		};
@@ -769,6 +776,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
 			};
 			name = Release;
 		};
@@ -969,6 +977,10 @@
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesFUSE;
 		};
+		1A000000000000000000001A /* OSMatesPresentation */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesPresentation;
+		};
 		1A0000000000000000000021 /* OSMatesApplication */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesApplication;
@@ -1037,6 +1049,10 @@
 		1A0000000000000000000042 /* OSMatesTesting */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesTesting;
+		};
+		1A0000000000000000000043 /* OSMatesImages */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesImages;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

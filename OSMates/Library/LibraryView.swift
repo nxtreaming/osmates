@@ -117,8 +117,8 @@ struct LibraryView: View {
                     Label("Shut Down", systemImage: "power")
                 }
                 .help(
-                    item.isPaused
-                        ? Text("Stop the machine at once: its guest is paused")
+                    item.shutDownStopsAtOnce
+                        ? Text("Stop the machine at once: its guest waits for room on the Mac’s disk")
                         : Text("Ask the guest to shut down; it is stopped after 30 seconds")
                 )
                 .accessibilityIdentifier("toolbar.shutDown")

@@ -31,6 +31,7 @@ extension IntegrationTests {
             let spec = machine.spec(in: bundle)
             defer { environment.remove(name) }
             #expect(machine.operatingSystem == .macOS)
+            #expect(machine.display == DisplaySpec(width: 2880, height: 1800, scale: 2), "made for a Retina screen")
             for file in [
                 bundle.configuration, bundle.rootDisk, bundle.hardwareModel, bundle.auxiliaryStorage,
                 bundle.machineIdentifier,
@@ -128,6 +129,25 @@ extension IntegrationTests {
             let asked = try environment.run(environment.cli, "vm", "sign-in", name, "--locked")
             #expect(asked.hasPrefix("Unverified: The password was typed"), "\(asked)")
             #expect(try await environment.eventually(timeout: .seconds(60)) { try showsTerminal() }, "the desktop")
+
+            // ADR-0048: a Mac display takes a size at its density, which screenshots show pixel for pixel.
+            let resized = try environment.run(environment.cli, "vm", "resize", name, "1600x1000")
+            #expect(resized.hasPrefix("Verified: The display shows"), "\(resized)")
+            let screenshot = environment.workDirectory.appending(path: "\(name).png")
+            defer { try? FileManager.default.removeItem(at: screenshot) }
+            try environment.run(environment.cli, "vm", "screenshot", name, "--output", screenshot.path)
+            let image = try TestPattern.image(fromPNG: Data(contentsOf: screenshot))
+            #expect(image.width == 1600 && image.height == 1000)
+
+            // ADR-0048: the person's pause holds the guest for 30 seconds; its clock is set once it resumes.
+            try environment.run(environment.cli, "vm", "pause", name)
+            try await Task.sleep(for: .seconds(30))
+            try environment.run(environment.cli, "vm", "resume", name)
+            #expect(
+                try await environment.eventually(timeout: .seconds(10)) {
+                    let guestTime = try #require(Double(try environment.guestOutput(name, "date", "+%s")))
+                    return abs(guestTime - Date.now.timeIntervalSince1970) < 2
+                }, "the guest's clock after the resume")
 
             try environment.run(environment.cli, "vm", "stop", name)
             #expect(

@@ -2,7 +2,11 @@
 
 - Status: accepted. Amends [ADR-0027](0027-power-button.md) point 2 and its first consequence, and adds `power/off`
   to the protocol of [ADR-0032](0032-agent-protocol-2.md). Keeps point 10 of
-  [ADR-0046](0046-hypervisor-disk-io.md) for a paused machine. Fixes roadmap FX-18.
+  [ADR-0046](0046-hypervisor-disk-io.md) for a paused machine. Fixes roadmap FX-18. Point 5 is amended by
+  [ADR-0048](0048-the-machine-window.md): the shutdown lifts the person's pause first, also one still being applied,
+  and asks the guest as for a running machine; only the host's hold, or a person's pause that cannot be lifted, turns
+  the machine off at once. ADR-0048 reads point 4's "once it runs" as once the guest can be asked. ADR-0048's window
+  Shut Down sends no `power/off`.
 - Date: 2026-10-12
 - Evidence: `VirtualMachineRunnerTests` (`asksTheAgentToPowerTheGuestOff`, `shutDownAsksTheGuestFirst`,
   `pressesThePowerButtonWhenTheAgentRefuses`, `pressesThePowerButtonWhenTheAgentDoesNotAnswer`,

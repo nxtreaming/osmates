@@ -19,6 +19,11 @@ extension VirtualMachineRunnerTests {
             detail: "The guest did not shut down within \(grace), so the machine was turned off as by a power cut.")
     }
 
+    static let turningPausedOff = FakeWorkerCoordinator.Report(
+        state: .stopping, detail: "Turning the paused machine off.")
+    static let pausedByPerson = FakeWorkerCoordinator.Report(
+        state: .paused, detail: PauseReason.person.description, pauseReason: .person)
+
     static func expectNothingAfterTheFinalReport(
         _ coordinator: FakeWorkerCoordinator, sourceLocation: SourceLocation = #_sourceLocation
     ) {
@@ -175,7 +180,7 @@ extension VirtualMachineRunnerTests {
         await runner.shutDown(timeout: .seconds(1))
         await run.value
 
-        #expect(machine.guest.powerOffs == 1)
+        #expect(machine.guest.powerOffs == 1 && machine.stopRequests == 0)
         #expect(coordinator.reports.suffix(2) == [Self.asking, .init(state: .stopped)])
         Self.expectNothingAfterTheFinalReport(coordinator)
     }
@@ -239,6 +244,45 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
+    // Virtualization.framework's machine runs while it restores, and refuses a stop request until it is done.
+    @Test(.timeLimit(.minutes(1))) func asksARestoringMachineOnceItCanBeAsked() async throws {
+        var spec = spec
+        spec.savedState = URL(filePath: "/tmp/state.vzvmsave")
+        let (runner, machine, run, coordinator) = try await startingMachine(spec)
+        machine.runWhileHeld()
+        machine.guest.isReachable = false
+
+        let shutDown = Task { await runner.shutDown(timeout: .seconds(2)) }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(machine.stopRequests == 0)
+        machine.releaseStart()
+        await shutDown.value
+        await run.value
+
+        #expect(machine.stopRequests == 1)
+        #expect(coordinator.reports == [Self.pressing, .init(state: .stopped)])
+    }
+
+    // And while it saves a snapshot.
+    @Test(.timeLimit(.minutes(1))) func asksAMachineOnceItsSnapshotEnds() async throws {
+        let (runner, machine, run, coordinator) = try await runningMachine { $0.isReachable = false }
+        machine.runWhileHeld()
+        machine.holdSnapshots()
+        let snapshot = Task { try await runner.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: true) }
+        try await eventually { machine.snapshots.count == 1 }
+
+        let shutDown = Task { await runner.shutDown(timeout: .seconds(2)) }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(machine.stopRequests == 0)
+        machine.releaseSnapshots()
+        #expect(try await snapshot.value)
+        await shutDown.value
+        await run.value
+
+        #expect(machine.stopRequests == 1)
+        #expect(coordinator.reports.suffix(2) == [Self.pressing, .init(state: .stopped)])
+    }
+
     @Test(.timeLimit(.minutes(1))) func shutsDownOnce() async throws {
         let (runner, machine, run, _) = try await machineWithAnAgent(.ignored)
 
@@ -274,6 +318,155 @@ extension VirtualMachineRunnerTests {
         let afterStop = coordinator.reports.drop { $0.state != .stopping }
         #expect(!afterStop.contains { $0.state == .running }, "\(coordinator.reports)")
         Self.expectNothingAfterTheFinalReport(coordinator)
+    }
+
+    // osmatesd's stop of a machine the person paused asks the guest as a running one's, instead of cutting its power
+    // (ADR-0048).
+    @Test(.timeLimit(.minutes(1))) func aStopThroughOsmatesdResumesThePersonsPauseFirst() async throws {
+        let (runner, machine, run, coordinator) = try await machineWithAnAgent()
+        try await runner.pause()
+
+        await runner.shutDown(timeout: .seconds(1))
+        await run.value
+
+        #expect(machine.pauses == ["pause", "resume"])
+        #expect(machine.guest.powerOffs == 1 && machine.stopRequests == 0)
+        #expect(coordinator.reports.suffix(3) == [Self.pausedByPerson, Self.asking, .init(state: .stopped)])
+    }
+
+    // The pause holds the lifecycle turn, which the shutdown waits for; a pause after the shutdown started is refused.
+    @Test(.timeLimit(.minutes(1))) func liftsAPauseInFlightWhenTheShutdownStarts() async throws {
+        let (runner, machine, run, coordinator) = try await machineWithAnAgent()
+        machine.holdPauses()
+        let pause = Task { try await runner.pause() }
+        try await eventually { machine.pauses == ["pause"] }
+
+        let shutDown = Task { await runner.shutDown(timeout: .seconds(2)) }
+        try await Task.sleep(for: .milliseconds(100))
+        machine.releasePauses()
+        try await pause.value
+        await shutDown.value
+        await run.value
+
+        #expect(machine.pauses == ["pause", "resume"])
+        #expect(machine.guest.powerOffs == 1 && machine.stopRequests == 0)
+        #expect(coordinator.reports.suffix(2) == [Self.asking, .init(state: .stopped)])
+        #expect(!coordinator.reports.contains(Self.turningPausedOff))
+    }
+
+    // So only the host's hold turns the machine off at once.
+    @Test(.timeLimit(.minutes(1))) func refusesThePersonsPauseDuringTheShutdown() async throws {
+        let (runner, machine, run, coordinator) = try await machineWithAnAgent(.ignored)
+        let shutDown = Task { await runner.shutDown(timeout: .milliseconds(500)) }
+        try await eventually { machine.guest.powerOffs == 1 }
+
+        await #expect(throws: ServiceError.workerNotReady(spec.id)) { try await runner.pause() }
+        await #expect(throws: ServiceError.workerNotReady(spec.id)) { try await runner.resume() }
+        await shutDown.value
+        await run.value
+
+        #expect(machine.pauses.isEmpty)
+        #expect(coordinator.reports.last == Self.turnedOff(after: "500 milliseconds"))
+    }
+
+    // A snapshot that holds the lifecycle turn past the grace is what held the machine, which stays paused.
+    @Test(.timeLimit(.minutes(1))) func turnsOffAPausedMachineWhoseSnapshotOutlastsTheGrace() async throws {
+        let (runner, machine, run, coordinator) = try await machineWithAnAgent()
+        try await runner.pause()
+        machine.holdSnapshots()
+        let snapshot = Task { try await runner.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: true) }
+        try await eventually { machine.snapshots.count == 1 }
+
+        let started = ContinuousClock.now
+        await runner.shutDown(timeout: .seconds(1))
+
+        #expect(ContinuousClock.now - started < .seconds(3))
+        #expect(
+            coordinator.reports.suffix(2) == [
+                Self.pausedByPerson,
+                .init(
+                    state: .stopped,
+                    detail: "The machine was still starting, restoring or taking a snapshot after 1 second, so it "
+                        + "was turned off as by a power cut."),
+            ])
+        machine.releaseSnapshots()
+        _ = try? await snapshot.value
+        await run.value
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(machine.pauses == ["pause"], "the turn, late, lifts nothing")
+        #expect(machine.guest.powerOffs == 0 && machine.stopRequests == 0)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func turnsOffAPersonsPauseThatCannotBeLifted() async throws {
+        let (runner, machine, run, coordinator) = try await machineWithAnAgent()
+        try await runner.pause()
+        machine.refuseResumes()
+
+        await runner.shutDown(timeout: .seconds(5))
+        await run.value
+
+        #expect(machine.pauses == ["pause"])
+        #expect(machine.guest.powerOffs == 0 && machine.stopRequests == 0)
+        #expect(
+            coordinator.reports.suffix(2) == [
+                Self.turningPausedOff,
+                .init(
+                    state: .stopped,
+                    detail: "The machine was paused, so it was turned off as by a power cut: the person paused it."),
+            ])
+    }
+
+    // Force Stop stays enabled while the machine stops.
+    @Test(.timeLimit(.minutes(1))) func forceStopEndsTheShutdown() async throws {
+        let (runner, machine, run, coordinator) = try await machineWithAnAgent(.ignored)
+        let started = ContinuousClock.now
+        let shutDown = Task { await runner.shutDown(timeout: .seconds(30)) }
+        try await eventually { machine.guest.powerOffs == 1 }
+
+        await runner.forceStop()
+        await shutDown.value
+        await run.value
+
+        #expect(ContinuousClock.now - started < .seconds(5))
+        #expect(machine.stopRequests == 0)
+        #expect(coordinator.reports.last == .init(state: .stopped))
+        Self.expectNothingAfterTheFinalReport(coordinator)
+    }
+
+    // The guest the window asked has not shut down: osmatesd's stop asks it through the agent.
+    @Test(.timeLimit(.minutes(1))) func aStopThroughOsmatesdAfterTheWindowsShutDown() async throws {
+        let (runner, machine, run, coordinator) = try await machineWithAnAgent()
+        machine.ignoreStopRequests()
+        try await runner.requestShutDown()
+
+        await runner.shutDown(timeout: .seconds(1))
+        await run.value
+
+        #expect(machine.stopRequests == 1 && machine.guest.powerOffs == 1)
+        #expect(
+            coordinator.reports.suffix(3) == [
+                .init(state: .running, detail: VirtualMachineRunner.shutDownRequested), Self.asking,
+                .init(state: .stopped),
+            ])
+    }
+
+    // The host's hold outranks the person's pause, which the stop then does not lift.
+    @Test(.timeLimit(.minutes(1))) func turnsOffAMachineTheHostHoldsThoughThePersonPausedIt() async throws {
+        let (runner, machine, run, coordinator) = try await machineWithAnAgent()
+        machine.ignoreStopRequests()
+        try await runner.pause()
+        machine.emit(.paused(Self.volumeFull))
+        try await eventually { coordinator.reports.last == Self.paused }
+
+        await runner.shutDown()
+        await run.value
+
+        #expect(machine.pauses == ["pause"])
+        #expect(machine.guest.powerOffs == 0 && machine.stopRequests == 0)
+        #expect(
+            coordinator.reports.suffix(2) == [
+                Self.turningPausedOff, .init(state: .stopped, detail: Self.turnedOffWhilePaused),
+            ])
     }
 
     // The agent goes away as the guest shuts down, which is no reason to call it lost.

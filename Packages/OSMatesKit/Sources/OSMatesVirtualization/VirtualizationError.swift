@@ -11,6 +11,7 @@ public enum VirtualizationError: Error, Sendable, Equatable {
     case restoreFailed(String)
     case snapshotFailed(String)
     case stopFailed(String)
+    case pauseFailed(String)
     case displayUnavailable
     case captureFailed(String)
     case inputFailed(String)
@@ -43,6 +44,8 @@ extension VirtualizationError: CustomStringConvertible {
             "The snapshot could not be taken: \(reason)"
         case .stopFailed(let reason):
             "The virtual machine could not stop: \(reason)"
+        case .pauseFailed(let reason):
+            "The virtual machine could not pause or resume: \(reason)"
         case .displayUnavailable:
             "The virtual machine has no display in a window."
         case .captureFailed(let reason):
