@@ -1,7 +1,7 @@
 # Lộ trình OSMates
 
-- Ngày: 2026-10-08, tại commit `6afd191`.
-- Nguồn: code và ADR 0001 đến 0030.
+- Ngày: 2026-10-13, tại commit `c319934`.
+- Nguồn: code, ADR đến 0049, phản hồi người dùng và thay đổi của nền tảng đọc ngày 2026-10-13.
 - Ước lượng tính cho một người làm toàn thời gian cùng coding agent. Đây là ước lượng thô.
 
 ## 0. Cách đọc
@@ -41,7 +41,7 @@
 | Windows (engine riêng) | Bàn phím và tablet USB, NVMe, DVD, mạng virtio-net, cổng serial cho agent, TPM 2.0, Secure Boot 2011 và 2023, ACPI, SMBIOS, nút nguồn, snapshot đĩa, virtio GPU 2D đổi kích thước theo cửa sổ và `vm resize`, scale 200%, clipboard hai chiều với Mac (text, ảnh, file), share thư mục Mac qua virtio-fs, con trỏ của người dùng trong cửa sổ, kéo file giữa Mac và guest hai chiều | Snapshot RAM và suspend, bàn phím trong cửa sổ, âm thanh, USB passthrough, hiệu năng đĩa, 3D |
 | MCP | 30 tool: lifecycle, clone, chạy dùng-một-lần, exec nền và stream, file và thư mục, snapshot, screenshot có frame, chờ màn hình, OCR, input theo từ vựng của Anthropic, OpenAI và Gemini, gõ và dán text, đọc và ghi clipboard của guest, đăng nhập, sự kiện, log, job; resource, profile; đăng ký 13 client; plugin Claude Code | A11y tree, port forward, lease, duyệt, egress, audit |
 | App GUI | Cửa sổ thư viện (tìm kiếm, ảnh thu nhỏ, start, shut down, xóa), trình tạo máy Linux, macOS và Windows có tiến độ và hủy, Settings | Cửa sổ VM, snapshot, cài đặt theo máy, mục Agents, onboarding, menu bar, thông báo |
-| Phát hành | Không có | Notarize, Sparkle, license, website, tài liệu, ID đăng ký, pháp lý |
+| Phát hành | Không có | Notarize, Sparkle, license, website, tài liệu, trang terms, refund, privacy |
 
 Đã kiểm chứng hôm nay, trước M1:
 
@@ -63,30 +63,42 @@
 1. Sửa cái đang sai với agent trước khi thêm tính năng (`AG-01`, `AG-02`).
 2. Chiều sâu cho agent là lợi thế chính:
    - Job bất đồng bộ, clone theo phiên, kết quả có kiểm chứng, a11y tree.
-   - An toàn mặc định: không share, không clipboard, không trả secret, duyệt ở host.
+   - An toàn mặc định: không share, không clipboard, không trả secret, duyệt ở host, guest không với tới loopback của Mac (`SF-12`).
+   - Agent và người dùng chung một máy: lease (`SF-03`) rồi giành quyền và con trỏ của agent (`UI-13`), trước `SF-05` và `SF-06`.
 3. Windows phải dùng được hằng ngày trước khi làm GPU: clipboard, file, đổi độ phân giải, suspend, hiệu năng.
-4. App GUI là điều kiện để có người dùng ngoài dev CLI.
-5. Phát hành sạch từ bản đầu:
-   - Notarize, license minh bạch, notice mã nguồn mở, tracker công khai.
+4. Ấn tượng đầu phải sạch:
+   - Cài Windows không treo và không cần bấm phím (`FX-10`, `WE-13`).
+   - Mạng lúc start chắc (`NW-03`).
+   - Bản cập nhật không làm hỏng máy có sẵn (`RL-16`).
+5. App GUI là điều kiện để có người dùng ngoài dev CLI.
+6. Phát hành sạch từ bản đầu:
+   - Notarize, license minh bạch, notice mã nguồn mở, tracker công khai, known issues và nhãn beta (`RL-12`).
    - Phản hồi nhanh trong tuần đầu.
-6. Giữ ADR-0002: chỉ API public và chuẩn mở (mục 6).
+7. Giữ ADR-0002: chỉ API public và chuẩn mở; không đăng ký hay xin thêm gì ngoài tài khoản Apple Developer và MoR (mục 6).
 
 ## 3. Các mốc
 
 | Mốc | Mục tiêu | Xong khi | Ước lượng |
 |---|---|---|---|
-| M1 | Lõi agent v2 | Agent ở mọi client không bị timeout, thấy ảnh, có job nền, clone, gõ text, kết quả kiểm chứng | 3 đến 4 tuần |
-| M2 | Windows dùng hằng ngày | Clipboard, file, đổi độ phân giải, suspend và snapshot RAM, âm thanh, đĩa và mạng nhanh, SMBIOS ổn định | 8 đến 10 tuần |
-| M3 | App GUI MVP | Người không dùng CLI tạo, chạy, dùng và snapshot được VM | 6 đến 8 tuần (song song M2 nếu có người) |
-| M4 | An toàn cho agent | Opt-in, scope, duyệt, lease, egress allowlist, proxy credential, audit, ghi lại phiên | 6 tuần |
-| M5 | Workflow dev và CI | Port forward, sync workspace, `run` dùng-một-lần, runner CI, template, provider benchmark | 4 đến 5 tuần |
-| M6 | Linux và macOS sâu hơn | Image tùy ý và ISO, desktop image, clipboard, USB, cài agent tự động cho macOS | 5 đến 6 tuần |
-| M7 | Beta riêng | Ký, notarize, Sparkle, license, website và docs, chẩn đoán, ID đăng ký, pháp lý tối thiểu | 4 tuần |
+| M1 | Lõi agent v2 | Agent ở mọi client không bị timeout, thấy ảnh, có job nền, clone, gõ text, kết quả kiểm chứng | 3 đến 5 tuần |
+| M2 | Windows dùng hằng ngày | Cài không cần bấm phím, clipboard, file, đổi độ phân giải, suspend và snapshot RAM, âm thanh, đĩa và mạng nhanh, mạng lúc start chắc, phím tắt kiểu Mac, a11y tree, SMBIOS và CPU ổn định | 9 đến 11 tuần |
+| M3 | App GUI MVP | Người không dùng CLI tạo, chạy, dùng và snapshot được VM | 5 đến 7 tuần (song song M2 nếu có người) |
+| M4 | An toàn cho agent | Opt-in, scope, duyệt, lease, giành lại máy từ agent, guest không với tới loopback của Mac, egress allowlist, proxy credential, audit, ghi lại phiên | 8 tuần |
+| M5 | Workflow dev và CI | Port forward, sync workspace, `run` dùng-một-lần, chạy không người trông, runner CI, template, provider benchmark | 4 đến 6 tuần |
+| M6 | Linux và macOS sâu hơn | Image tùy ý và ISO, desktop image, clipboard, USB, cài agent tự động cho macOS, ngôn ngữ và layout lúc tạo, dung lượng rõ, import | 8 đến 11 tuần |
+| M7 | Beta riêng | Ký, notarize, Sparkle, license, website và docs, chẩn đoán, known issues, cập nhật không làm hỏng máy có sẵn, repo public ngay trước DMG đầu | 3 tuần |
 | M8 | 1.0 | Soak, hiệu năng, a11y của app, bản địa hóa, hỗ trợ, đã sửa lỗi beta | 4 đến 6 tuần |
-| M9 | GPU | 3D cho Linux trên VZ; D3D12 cho Windows | 12 tuần trở lên |
+| M9 | GPU | 3D cho Linux trên VZ; D3D12 cho Windows qua driver có chữ ký Microsoft từ upstream | 12 tuần trở lên |
 | H | Chân trời | Mục 5 | liên tục |
 
-Đường găng tới beta: M1, M2 (phần P0), M3, M4 (phần P0), M7. Khoảng 6 tháng cho một người, tức beta riêng khoảng 2027-04 (ước lượng).
+Đường găng tới beta: M1, M2, M3, M4, lỗi P0 (FX-10, FX-19, FX-20), DV-06, LX-10, DV-11, M7.
+
+- M2 và M4 tính tới tiêu chí "Xong khi" của mốc, không chỉ phần P0: RL-14 chờ M2, M3, M4 xong, và DMG đầu chờ RL-14.
+- Trong M4: SF-03 trước, rồi UI-13, rồi SF-05 và SF-06.
+- Khoảng 6 tháng cho một người tính từ 2026-10-08, tức beta riêng khoảng 2027-04 (ước lượng).
+- Ngày 2026-10-13 đường găng thêm khoảng 6 đến 14 tuần theo cỡ task.
+- Trong đó việc mới và việc lên P0 khoảng 4 đến 9 tuần; WE-07, WE-21, SF-07 và SF-08, do RL-14 kéo vào, khoảng 2 đến 5 tuần.
+- Chủ dự án giữ nguyên mốc beta.
 
 ## 4. Danh sách task
 
@@ -170,6 +182,11 @@
   - `osmates mcp --profile read-only` chỉ liệt kê và chỉ nhận tool chỉ đọc.
   - Daemon ép profile theo danh tính client khi có `SF-01`; trước đó profile chỉ là lớp lọc phía client.
 - [ ] **AG-21** (P1, S) Input nêu screenshot nó dựa vào: `frame_id` cho `input_actions`, `--frame` cho CLI; từ chối khi màn hình đã đổi kích thước từ frame đó, kể cả sau restart (ADR-0044). Làm sau `WE-02`.
+- [ ] **AG-22** (P2, S) `osmates mcp install hermes` cho Hermes Agent (cấu hình `mcp_servers`): hiện diff, có backup, có gỡ như AG-16.
+  - Xong khi: test của AG-16 cho cài, diff, backup và gỡ pass với file cấu hình `mcp_servers` của Hermes; contract test của AG-18 chạy với Hermes ở chế độ không tương tác, hoặc ghi lý do nếu nó không có chế độ đó.
+- [ ] **AG-23** (P2, S) Ngân sách kích thước `tools/list` trong CI, cạnh lint của AG-11: trần cho tổng byte và cho mỗi tool.
+  - Giữ mỗi thao tác một tool để profile (AG-20) và scope (SF-01) lọc theo tên.
+  - Xong khi: CI in tổng hiện tại (30 tool, 33835 byte ở bản Debug ngày 2026-10-12) và fail khi một PR vượt trần.
 
 ### M2. Windows dùng hằng ngày
 
@@ -208,12 +225,14 @@ Engine:
   - Kết quả: Windows 11 24H2 trên windev tải 4 GiB từ host ở 4 đến 23 Gbps tùy host bận build tới đâu (bản Debug), RSC của Windows nhận frame gộp, file ngẫu nhiên đi hai chiều khớp SHA-256; guest tới host 2.5 Gbps; khi Windows tắt RSC, thiết bị cắt từng frame và host tới guest còn 1.4 Gbps. Đo bằng `curl.exe` có sẵn trong Windows thay cho iperf3, `IntegrationTests.Windows` đòi ít nhất 3 Gbps.
 - [ ] **WE-06** (P1, S) TRIM:
   - NVMe Dataset Management deallocate chuyển thành `F_PUNCHHOLE`.
-  - Hiện dung lượng đã cấp so với dung lượng logic.
+  - Xong khi: xóa file 1 GiB trong guest Windows rồi chạy `Optimize-Volume -ReTrim` thì `du` của `disk.img` trên host giảm ít nhất 900 MiB; dữ liệu còn lại đọc đúng.
 - [ ] **WE-07** (P1, M) Âm thanh: thiết bị USB Audio Class 2 (driver inbox) cho loa và mic qua Core Audio; quyền mic hỏi lúc cần; tắt tiếng theo máy.
 - [ ] **WE-08** (P1, M) Host ngủ và thức:
   - Pause vCPU trước khi ngủ, resume sau.
   - Agent đặt lại giờ khi thức và sau revert.
-  - Xong khi: 50 chu kỳ ngủ/thức không lệch giờ quá 1 giây, mạng tự hồi.
+  - Theo máy, tắt mặc định: giữ Mac không ngủ vì idle khi máy đó chạy (máy server, runner CI).
+  - Gập máy hay pin yếu vẫn làm Mac ngủ; tùy chọn ghi rõ điều đó.
+  - Xong khi: 50 chu kỳ ngủ/thức không lệch giờ quá 1 giây, mạng tự hồi; máy bật giữ thức thì `pmset -g assertions` có assertion của OSMates khi máy chạy và không còn khi máy dừng; tùy chọn ghi rõ gập máy vẫn làm Mac ngủ.
 - [ ] **WE-09** (P1, M) Cuộn mượt và trackpad:
   - Wheel độ phân giải cao (Resolution Multiplier); ánh xạ Ctrl-click đúng.
   - Chuột tương đối cho game, giữ trong cửa sổ, Ctrl-Option để nhả.
@@ -225,7 +244,9 @@ Engine:
 - [ ] **WE-12** (P1, M) TPM:
   - Ghi trạng thái nguyên tử, kiểm khi start, báo lỗi rõ.
   - Spike EK certificate và PPI cho `Get-Tpm` sạch lỗi.
-- [ ] **WE-13** (P1, S) Bỏ phụ thuộc thời điểm bấm phím lúc cài: đặt `BootNext` tới `cdboot_noprompt.efi` có sẵn trên ISO của Microsoft, không sửa ISO (ADR-0024).
+  - Xong khi: BitLocker bật được với TPM, Windows có TCG event log của measured boot, và ổ vẫn tự mở khóa sau khi OSMates đổi firmware hay khóa Secure Boot, sau revert snapshot và di chuyển bundle; sửa một byte trong file trạng thái TPM thì `vm start` báo lỗi nêu file và cách xử lý.
+- [ ] **WE-13** (P0, S) Bỏ phụ thuộc thời điểm bấm phím lúc cài: đặt `BootNext` tới `cdboot_noprompt.efi` có sẵn trên ISO của Microsoft, không sửa ISO (ADR-0024).
+  - Xong khi: `IntegrationTests.Windows` cài từ ISO, console của lần cài có `BdsDxe: starting Boot0080 "Windows Setup"` ở lần khởi động đầu, không input nào gửi tới máy, SHA-256 của ISO không đổi; firmware không nạp được loader thì việc tạo máy dừng ngay và nêu lý do.
 - [ ] **WE-14** (P1, M) Soak mỗi bản phát hành:
   - 100 lần restart guest, 20 lần cold boot.
   - Một bản cập nhật tích lũy và một feature update.
@@ -238,6 +259,10 @@ Engine:
 - [ ] **WE-18** (P2, L) Nhiều màn hình: nhiều scanout virtio GPU, mỗi scanout một cửa sổ.
 - [ ] **WE-19** (P2, M) 120 Hz: EDID có timing 120 Hz, nhịp khung theo ProMotion.
 - [ ] **WE-20** (P2, S) Đổi kích thước ở màn hình đăng nhập và lời nhắc UAC, nơi desktop Winlogon từ chối helper của người dùng: một helper LocalSystem trên desktop đó, sau một probe trên windev (ADR-0044). Màn hình khóa đã nhận thay đổi.
+- [ ] **WE-21** (P1, S) Danh tính CPU của guest trên engine cố định theo máy:
+  - Tên CPU, tần số và các trường khác của SMBIOS type 4 ghi vào cấu hình lúc tạo, không đổi theo bản OSMates hay theo Mac đang chạy máy.
+  - Processor ID của SMBIOS lấy MIDR lúc tạo máy, không đọc lại từ vCPU 0 mỗi lần start; MIDR_EL1 của vCPU cũng giữ nếu Hypervisor.framework cho đặt.
+  - Xong khi: `Win32_Processor` Name và MaxClockSpeed không rỗng và giữ nguyên qua stop và start, revert, di chuyển bundle, và qua một build có giá trị mặc định khác; chỉ đổi khi người dùng chọn.
 
 Windows guest:
 
@@ -271,24 +296,35 @@ Windows guest:
   - Đây là điều kiện cho a11y và clipboard.
   - Đã làm ([ADR-0041](adr/0041-programs-on-the-users-desktop.md)): agent Windows tạo chương trình trong phiên người dùng qua một session helper (`WTSQueryUserToken`, `CreateProcessAsUserW`, named pipe có ACL + nhãn, không kế thừa handle qua phiên), chọn kiến trúc arm64/x64 khi tạo, clipboard đi qua cùng helper; `process/start` nhận `desktop`/`architecture`, `-32008` khi không ai đăng nhập, phía host, MCP và CLI; agent từ chối field lạ và từ chối `.bat`/`.cmd`. Linux và macOS còn trả `-32007` cho hai field (LX-03, MG-03).
   - Đã kiểm bằng tay trên windev (Windows 11 24H2) mọi bước `IntegrationTests.Windows` làm cho desktop, kiến trúc, vòng đời, elevation, khóa màn hình, ngắt phiên, đăng xuất và `osmates run --desktop`; trên macdev `--desktop`/`--arch` trả không hỗ trợ. Kết quả: `IntegrationTests.Windows` từ ISO 26300 pass cùng lần chạy của WE-05 (43 test trong 15 suite); `IntegrationTests.MacOS` chưa chạy.
-- [ ] **WG-04** (P1, M) Hồ sơ bàn phím:
+- [ ] **WG-04** (P0, M) Hồ sơ bàn phím:
+  - Xong khi: test ánh xạ ANSI, ISO, JIS và hai kiểu phím tắt pass; `IntegrationTests.Windows` từ ISO: ô text nhận đúng ký tự với layout Đức và Nhật; UI test: ⌘C ra Ctrl+C với kiểu Mac và Win+C với kiểu PC, ⌘Tab và ⌘Space vào guest khi đã bắt bàn phím.
   - Kiểu Mac (map Cmd sang Ctrl) hoặc kiểu PC; menu Keys (Ctrl+Alt+Del, Win, PrintScreen).
   - Bắt Cmd+Space, Cmd+Tab khi đã bắt bàn phím; layout ISO và JIS đúng.
 - [ ] **WG-05** (P1, M) Answer file nhiều lựa chọn:
-  - Ngôn ngữ, edition (Pro, Home, Education, Enterprise eval).
+  - Ngôn ngữ (cần ISO của Microsoft bằng ngôn ngữ đó), edition (Pro, Education; Home khi người dùng nhập key). Microsoft chỉ có bản Enterprise eval x64.
   - Múi giờ và layout bàn phím theo host.
+  - Xong khi: `IntegrationTests.Windows` từ ISO đa edition Arm64 của Microsoft cài Education với vùng và layout khác US và múi giờ của Mac; qua agent, edition, ngôn ngữ, vùng, layout và múi giờ khớp lựa chọn; Home chỉ cài khi có key người dùng nhập.
 - [ ] **WG-06** (P1, S) ISO do người dùng tự tải:
   - App mở trang tải chính thức của Microsoft và nhận file kéo vào.
   - Kiểm build từ 26100 trở lên, Arm64, edition có trong ISO.
 - [x] **WG-07** (P1, M) Agent tự cập nhật: worker chỉ dùng agent đúng build của app, bản khác thì đẩy bản của app qua chính agent rồi mới phục vụ (ADR-0040).
   - Kết quả: integration `AgentUpdate`, `MacOS` và `Windows` thay agent của protocol khác bằng bản của app; windev và macdev lên build mới rồi hạ về build cũ. Trên Windows, agent mới không trả lời trong 60 giây thì bản cũ được đặt lại và báo lý do. Từ sự kiện `updating` đến khi agent mới trả lời: khoảng 3 giây trên Linux, 9 đến 23 giây trên macOS, 1 đến 13 giây trên Windows.
-- [ ] **WG-08** (P1, L) A11y tree qua UIA từ helper trong phiên: phần tử có ref, khung theo tọa độ screenshot, giới hạn độ sâu và số node; `set_value`, `invoke`.
+- [ ] **WG-08** (P0, L) A11y tree qua UIA từ helper trong phiên: phần tử có ref, khung theo tọa độ screenshot, giới hạn độ sâu và số node; `set_value`, `invoke`.
   - UIA chạy trong session helper thường trú của [ADR-0045](adr/0045-clipboard.md).
+  - Xong khi: `IntegrationTests.Windows` ở 2880x1800 scale 2 đọc cây của Notepad và Settings không bị cắt vì hết giờ; `set_value` vào ô của Notepad và ô tìm kiếm của Settings thì cây đọc lại đúng giá trị; `invoke` một mục điều hướng của Settings chọn mục đó; ref của cửa sổ đã đóng bị từ chối là cũ; lời nhắc UAC trả `-32008`.
 - [ ] **WG-09** (P1, S) Snapshot tự động trước khi đổi driver trong guest; ramfb làm đường lui khi viogpudo hỏng.
 - [ ] **WG-10** (P1, S) Kiểm D3D9, D3D11 và D3D12 trên WARP với viogpudo (dxdiag, WebView2 trong WPF, Edge) và ghi kết quả.
-- [ ] **WG-11** (P2, M) Import Windows từ máy ảo có sẵn: reader VMDK và `.hds`, giữ SMBIOS UUID để không mất activation.
+- [ ] **WG-11** (P1, M) Import Windows từ máy ảo có sẵn: reader VMDK và định dạng đĩa của các app phổ biến trên Mac, giữ SMBIOS UUID để không mất activation.
+  - Xong khi: máy Windows 11 Arm64 từ VMDK và từ định dạng của hai app phổ biến khác import rồi boot được; `Win32_ComputerSystemProduct` giữ UUID cũ và `slmgr /dli` báo cùng trạng thái license trước và sau import.
 - [ ] **WG-12** (P2, S) Ghi rõ về activation: OSMates không kích hoạt hộ; clone và di chuyển ảnh hưởng ra sao.
   - Xong khi: Windows đã kích hoạt vẫn kích hoạt sau khi revert snapshot và di chuyển bundle.
+
+Chung:
+
+- [ ] **NW-03** (P0, M) Khởi động mạng chắc trên macOS 27.x:
+  - Timeout và lỗi rõ quanh `vmnet_network_create` và lúc interface start, nêu nguyên nhân phía host (Internet Sharing treo, firewall).
+  - Máy, clone và `osmates run` không bao giờ chạy im lặng khi không có mạng hay giờ chưa đồng bộ.
+  - Xong khi: ma trận test trên cả hai engine (firewall stealth mode bật và tắt, Internet Sharing bị giết lúc start, VPN full-tunnel): máy có mạng, hoặc dừng với sự kiện nêu lý do trong 30 giây; `vm_run` báo thiếu mạng hay lệch giờ.
 
 ### M3. App GUI MVP
 
@@ -324,7 +360,6 @@ Windows guest:
 - [ ] **UI-10** (P1, M) "Thu thập chẩn đoán": log, panic report, phiên bản; không screenshot, kể cả `thumbnail.png` trong bundle (ADR-0047).
 - [ ] **UI-11** (P1, S) Cmd-Q hỏi trước khi dừng VM đang chạy; tùy chọn suspend khi thoát.
 - [ ] **UI-12** (P1, M) Lỗi có hướng xử lý: giới hạn 2 macOS VM (xếp hàng), thiếu đĩa, ISO sai, `vmnet` lỗi sau nâng cấp macOS.
-- [ ] **UI-13** (P1, M) Xem trực tiếp VM của agent và giành quyền: người dùng chạm vào thì lease của agent tạm dừng.
 - [ ] **UI-14** (P2, S) Kéo ISO/IPSW vào app để tạo máy.
 - [ ] **UI-15** (P2, M) VoiceOver, điều hướng bằng bàn phím, String Catalogs (vi, en trước; rồi zh, ja, de, fr, es).
 - [ ] **UI-16** (P2, M) App Intents và Shortcuts: start, stop, snapshot.
@@ -340,6 +375,13 @@ Windows guest:
 - [ ] **SF-03** (P0, M) Lease:
   - `control_acquire` và `control_release`, mỗi VM một người lái, có hạn.
   - Người dùng chạm vào thì agent dừng; có dấu hiệu trên màn hình.
+  - Dấu hiệu lease nói rõ gập máy hay pin yếu vẫn làm Mac ngủ giữa lượt của agent.
+  - Làm trước SF-05 và SF-06, vì UI-13 cần lease.
+  - Xong khi: thay đổi của phiên thứ hai bị từ chối, nêu phiên đang giữ; click của người trong cửa sổ làm agent dừng trước input kế tiếp; cửa sổ hiện lease, cả ở full screen; dấu hiệu lease ghi rõ gập máy vẫn làm Mac ngủ.
+- [ ] **UI-13** (P0, M) Xem trực tiếp VM của agent và giành quyền: người dùng chạm vào thì lease của agent tạm dừng (SF-03).
+  - Khi agent lái, cửa sổ vẽ con trỏ và điểm đích của agent và đưa con trỏ tới đó trước mỗi click, cạnh dấu hiệu lease của SF-03.
+  - Làm ngay sau SF-03.
+  - Xong khi: UI test: agent click qua MCP thì con trỏ của agent hiện ở điểm đích trước click; người click thì agent dừng trong 1 giây và lệnh kế của agent nhận lỗi pause; screenshot cho agent không có lớp phủ.
 - [ ] **SF-04** (P0, S) Snapshot tự động khi lease bắt đầu; "Hoàn tác phiên agent".
 - [ ] **SF-05** (P0, XL) Egress allowlist:
   - VM nối qua attachment file-handle tới proxy chính sách: domain, CIDR, cổng, kiểm DNS, chống DNS rebinding, log JSONL.
@@ -358,6 +400,14 @@ Windows guest:
   - Tắt khóa màn hình trong guest. Màn hình VM không khóa theo host, khác với agent chạy trên desktop host.
 - [ ] **SF-10** (P1, M) Threat model và fuzz mọi parser hướng guest: giao thức agent, virtqueue, TRB của xHCI, NVMe, descriptor USB, qcow2, OpenPGP (`cargo fuzz` cho agent).
 - [ ] **SF-11** (P1, S) Dữ liệu từ guest luôn là không tin cậy: mô tả tool tĩnh; giới hạn kích thước; đánh dấu chuỗi từ guest trong kết quả.
+- [ ] **SF-12** (P0, S) Guest không với tới dịch vụ chỉ nghe trên loopback của Mac (`127.0.0.1`, `::1`) ở mọi chế độ mạng, kể cả open.
+  - Dịch vụ nghe mọi địa chỉ của Mac chỉ với tới ở chế độ open hoặc khi có rule `host` (SF-05).
+  - Làm cùng bộ lọc trong worker của SF-05.
+  - Xong khi: integration test trên cả hai engine, một dịch vụ cho mỗi loại địa chỉ, ở chế độ open, allowlist và blocked, đúng như trên; `vm info` nêu guest thấy gì của Mac.
+- [ ] **AG-24** (P2, M) Agent chạy trong guest xin host snapshot, revert hay restart chính máy đó qua kênh guest agent.
+  - Tắt mặc định, bật theo máy bằng scope `snapshots` của SF-01; sau revert, guest nhận thông báo đã về snapshot nào.
+  - Làm sau SF-01 và UI-04.
+  - Xong khi: trên cả ba OS, lệnh trong guest tạo snapshot, revert về nó, và chương trình sau revert đọc được thông báo; máy chưa bật thì lệnh bị từ chối kèm lý do.
 
 ### M5. Workflow dev và CI
 
@@ -373,13 +423,21 @@ Windows guest:
   - Có tài liệu.
 - [ ] **DV-04** (P1, L) Template: image vàng là base DiskImageKit chỉ đọc, overlay ASIF theo VM, stack nông.
 - [ ] **DV-05** (P1, M) Ma trận test: một script chạy trên clone của Windows, Ubuntu, Fedora, macOS N và N-1; báo cáo JUnit.
-- [ ] **DV-06** (P1, S) `osmates ssh` và include vào `~/.ssh/config`; nút mở VS Code Remote-SSH.
-- [ ] **DV-07** (P1, M) SDK Python mỏng.
+- [ ] **DV-06** (P0, S) `osmates ssh` và include vào `~/.ssh/config`; nút mở VS Code Remote-SSH.
+  - Xong khi: `osmates ssh <máy>` mở shell trên máy Linux từ cloud image và máy macOS bật Remote Login; sau khi thêm include, `ssh <máy>` chạy không cần tham số; nút trong app mở VS Code Remote-SSH tới máy.
+- [ ] **DV-07** (P1, L) SDK Python mỏng.
   - Viết provider OSWorld (5 hàm) và environment Harbor.
   - Trong đó có provider macOS cục bộ với snapshot RAM, thứ benchmark macOS hiện chưa có.
+  - Driver cho class computer toolset của Anthropic SDK (Python và TypeScript): mỗi phương thức gọi input và screenshot của OSMates, `confirm` nối với duyệt của SF-02; ví dụ chạy trên máy Windows.
+  - Provider macOS cho benchmark: quyền Accessibility cấp sẵn trong template (MG-04), kích thước màn hình đặt chính xác, SIP giữ nguyên.
+  - Provider macOS làm sau MG-04.
+  - Xong khi: ví dụ của SDK chạy hết một tác vụ trên Windows, macOS và Linux qua driver; một tác vụ OSWorld và một tác vụ Harbor chạy trên clone; provider macOS chạy một tác vụ với SIP bật.
 - [ ] **DV-08** (P2, M) Vagrant provider.
 - [ ] **DV-09** (P2, S) API ổn định có phiên bản: schema JSON của CLI và schema tool MCP, đăng trên website.
 - [ ] **DV-10** (P3, M) Đẩy và kéo image qua registry OCI.
+- [ ] **DV-11** (P1, S) Chạy không người trông: start, resume máy đã suspend, `vm sign-in`, input, screenshot và exec khi màn hình Mac khóa và khi máy không có cửa sổ.
+  - Làm sau WE-03, UI-03 và AG-17; trước DV-03.
+  - Xong khi: integration test chạy các bước đó trên một máy Linux, một macOS, một Windows lúc màn hình Mac khóa; bước nào nền tảng không cho thì lệnh trả lỗi nêu lý do trong 30 giây, không treo.
 
 ### M6. Linux và macOS sâu hơn
 
@@ -395,10 +453,21 @@ Linux:
   - Agent trả lời `clipboard/watch`, `read`, `write`, `set` của [ADR-0045](adr/0045-clipboard.md) và cho phép setting khác off; phía host giữ nguyên.
 - [ ] **LX-05** (P1, S) A11y tree qua AT-SPI.
 - [ ] **LX-06** (P1, S) Rosetta tùy chọn theo VM, dò `availability` lúc start; không xây tính năng phụ thuộc x86_64 Linux.
+  - Rosetta vắng (macOS 27.0 không tự cài lại sau nâng cấp) thì máy vẫn start không có Rosetta và báo lệnh cài lại; kiểm lại trên beta macOS 28 (HZ-13).
+  - Xong khi: trên Mac chưa cài Rosetta, máy bật Rosetta vẫn start, `vm info` và sự kiện nêu Rosetta vắng kèm lệnh `softwareupdate --install-rosetta`; cài xong thì lần start sau có Rosetta.
 - [ ] **LX-07** (P1, S) Secure Boot cho Linux trên VZ (API của 27) với distro có shim ký.
-- [ ] **LX-08** (P1, S) Âm thanh mặc định cho Linux desktop; chọn và test chế độ cache/sync của đĩa.
+- [ ] **LX-08** (P1, S) Âm thanh mặc định cho Linux desktop. Chế độ cache/sync của đĩa nằm ở ST-03.
+  - Xong khi: Ubuntu Desktop và Fedora Workstation trên VZ phát và thu âm thanh ngay sau khi tạo, không cần cấu hình thêm.
 - [ ] **LX-09** (P2, M) DNS forwarder trong agent qua vsock (ADR-0015).
-- [ ] **LX-10** (P2, S) Image server headless nói rõ là headless; hiện IP và lệnh SSH.
+- [ ] **LX-10** (P1, S) Image server headless nói rõ là headless; hiện IP và lệnh SSH; mở terminal của người dùng qua `osmates ssh` (DV-06).
+  - Xong khi: máy Linux headless trong thư viện ghi rõ headless và hiện IP cùng lệnh SSH; một click mở terminal mặc định của Mac với `osmates ssh <máy>`.
+- [ ] **LX-11** (P2, L) Chọn engine theo máy cho Linux: Virtualization.framework (mặc định) hoặc engine riêng, chọn lúc tạo; `vm info` nêu engine và cái máy có hay mất.
+  - Engine riêng có pin (WE-10), năm nút chuột, USB passthrough (WE-16); mất Rosetta, mất snapshot RAM tới WE-03 và âm thanh tới WE-07.
+  - Agent Linux trên engine qua virtio-vsock (driver inbox của Linux, agent giữ một transport cho cả hai engine) hoặc qua cổng serial USB như Windows; ADR chọn.
+  - Xong khi: Debian 13, Ubuntu 26.04, Fedora 44 từ cloud image tạo được trên engine qua CLI, MCP và app; bộ kiểm agent Linux (exec 1 GiB, file, snapshot, clone, `osmates run`) pass trên cả hai engine; máy trên engine thấy pin của Mac.
+- [ ] **LX-12** (P1, S) Ngôn ngữ, múi giờ và layout bàn phím của máy Linux đặt lúc tạo qua cloud-init, mặc định theo Mac (lấy layout như WG-05); `vm_info` báo layout đang dùng.
+  - Làm sau LX-04.
+  - Xong khi: Debian, Ubuntu, Fedora tạo với ngôn ngữ, layout và múi giờ khác US có `localectl` và `timedatectl` khớp; `vm type` với layout không phải US thì dán (LX-04) hoặc từ chối nêu lý do, không gõ sai im lặng.
 
 macOS:
 
@@ -419,26 +488,50 @@ macOS:
 - [ ] **MG-07** (P1, S) Snapshot tự động trước khi nâng cấp OS trong guest; đường lui là nâng cấp từ IPSW.
 - [ ] **MG-08** (P1, S) Kiểm tên người dùng khác tên trên host (provisioning hỏng khi trùng).
 - [ ] **MG-09** (P2, S) Trước tháng 6 năm 2027: kiểm device support của host so với IPSW beta mới, giải thích khi thiếu.
+- [ ] **MG-10** (P2, S) Clone máy macOS: mặc định identifier mới (AG-04); tùy chọn giữ machine identifier để UDID provisioning của Xcode không đổi, kèm cảnh báo không chạy hai bản cùng identifier một lúc.
+  - Làm sau MG-06.
+  - Xong khi: clone giữ identifier có cùng UDID với bản gốc, clone mặc định thì khác; app ký bằng provisioning profile chạy được trên clone giữ identifier.
+- [ ] **MG-11** (P1, S) Ngôn ngữ, vùng, múi giờ và layout bàn phím của máy macOS đặt lúc tạo, ở lần provisioning đầu, mặc định theo Mac; `vm_info` báo layout; agent không cần quyền admin để có múi giờ đúng.
+  - Làm sau MG-01.
+  - Xong khi: máy macOS tạo với ngôn ngữ, layout và múi giờ khác Mac có `AppleLanguages`, `AppleLocale`, layout và múi giờ khớp, kiểm qua agent không admin.
+- [ ] **MG-12** (P2, M) Template máy macOS cho việc iOS và macOS của agent: Xcode chép từ bản trên Mac (không đăng nhập Apple Account trong guest), first launch xong, phiên người dùng tự đăng nhập để `xcodebuild test` và Simulator chạy không người trông.
+  - Làm sau MG-01, MG-03, DV-04, AG-05.
+  - Xong khi: `osmates run` trên clone của template chạy `xcodebuild test` của một project mẫu có UI test trên Simulator, trả exit code và result bundle.
 
 Chung:
 
 - [ ] **ST-01** (P0, M) Resize đĩa cho cả ba OS: tăng image, agent nới phân vùng (`diskutil apfs resizeContainer`, `growpart`, `Resize-Partition`), kiểm dung lượng sau đó.
 - [ ] **ST-02** (P1, M) Thư viện trên volume bất kỳ, có bookmark, trạng thái "volume offline"; di chuyển VM.
   - Thêm Show in Finder và kiểu package `com.osmates.machine` cho bundle, với luật cho bundle bị Finder nhân đôi (chuyển từ UI-01, ADR-0047); chọn volume trong form của trình tạo máy.
-- [ ] **ST-03** (P1, S) Chọn định dạng đĩa theo OS. ASIF không trả dung lượng trong guest macOS, RAW thì có; đo trước khi chọn.
+  - Xong khi: tạo, chạy, snapshot máy Windows, macOS, Linux trên ổ APFS ngoài; rút ổ khi máy tắt và khi máy chạy rồi cắm lại: máy hiện offline, không bao giờ tạo lại hay ghi đè đĩa.
+- [ ] **ST-03** (P1, S) Chọn định dạng và chế độ cache/sync của đĩa theo OS. ASIF không trả dung lượng trong guest macOS, RAW thì có; đo trước khi chọn.
+  - Xong khi: 20 lần force stop lúc guest đang ghi, máy macOS và Linux boot lại sạch, không mất cấu hình người dùng.
 - [ ] **ST-04** (P1, S) Không khóa độc quyền đĩa của VM đang chạy chỉ để liệt kê.
-- [ ] **ST-05** (P2, M) Import và export: VMDK, `.hds`, `.pvm`, `.utm`; xuất RAW và qcow2.
-- [ ] **NW-01** (P1, S) Xin `com.apple.vm.networking` từ Apple ngay để làm bridged. Chờ Apple xét lâu.
+- [ ] **ST-05** (P1, M) Import và export: VMDK, qcow2, RAW và bundle máy ảo của các app phổ biến trên Mac; xuất RAW và qcow2.
+  - Làm sau WG-11; máy Windows dùng reader của WG-11.
+  - Xong khi: máy Linux và Windows từ VMDK và qcow2, và máy macOS, Linux, Windows từ bundle của hai app phổ biến khác trên Mac, import rồi boot được; ảnh qcow2 xuất ra qua `qemu-img check`; ảnh RAW và qcow2 xuất ra import lại và boot được.
+- [ ] **ST-06** (P1, S) Dung lượng rõ và gọn:
+  - Thư viện, `vm list` và `vm_info` hiện dung lượng đã cấp và logic của mỗi máy và snapshot.
+  - Bundle máy mặc định loại khỏi Time Machine; Settings có công tắc đưa lại vào backup.
+  - Clone dùng-một-lần còn sót được dọn ở lần daemon khởi động sau.
+  - Làm sau WE-06 và ST-02.
+  - Xong khi: `tmutil isexcluded` báo loại trừ cho bundle mới và không loại trừ sau khi bật công tắc; số trong app lệch `du` dưới 1%; clone ephemeral sót lại sau khi kill daemon biến mất ở lần khởi động kế.
+- [ ] **NW-01** (P1, S) Spike bridged không cần entitlement phải xin Apple:
+  - Helper chạy root, đăng ký bằng `SMAppService.daemon`, mở vmnet ở chế độ bridged và chuyển frame cho worker qua file handle (`VZFileHandleNetworkDeviceAttachment` cho máy VZ, thẳng vào engine).
+  - Người dùng chỉ duyệt helper trong System Settings.
+  - Xong khi: báo cáo spike nêu API và trạng thái tài liệu của nó trên macOS 27, bước người dùng phải duyệt, throughput so với NAT, và quyết định làm hay bỏ bridged; nếu bỏ thì RL-12 nêu cách thay (host-only của NW-02 cộng port forward DV-01).
 - [ ] **NW-02** (P1, M) Mạng host-only và VM với VM, IP tĩnh qua DHCP reservation.
   - Do app tự lưu, vì vmnet không lưu.
   - Kiểm lại lỗi subnet tùy chỉnh của spike S3 trên 27.x.
-- [ ] **NW-03** (P1, S) Timeout và lỗi rõ quanh `vmnet_network_create`; khi thất bại thì quay về NAT thường.
 - [ ] **NW-04** (P1, S) Test cùng Tailscale, WireGuard và VPN công ty; ghi lại route.
-- [ ] **NW-05** (P1, L) Bridged, xử lý đổi interface và Wi-Fi, sau khi có entitlement.
+  - Xong khi: với VPN full-tunnel trên Mac, guest VZ và guest engine ra internet, MTU đúng, DNS theo VPN; nếu NAT của macOS không NAT sang `utun` thì ghi known issue (RL-12) và mở item cho cách sửa không cần root.
+- [ ] **NW-05** (P1, L) Bridged sau NW-01 nếu spike đạt; xử lý đổi interface và Wi-Fi.
+  - Xong khi: máy VZ và máy engine ở chế độ bridged nhận IP từ DHCP của LAN và máy khác trên LAN mở được kết nối vào guest; đổi mạng Wi-Fi hay rút Ethernet thì guest có lại mạng trong 30 giây mà không restart.
 - [ ] **NW-06** (P2, S) IPv6 cho NAT.
 - [ ] **NW-07** (P1, M) USB passthrough cho guest VZ qua AccessoryAccess và `VZUSBPassthroughDevice`.
-  - Liệt kê lớp thiết bị hỗ trợ; cảnh báo thiết bị isochronous.
+  - Liệt kê lớp thiết bị hỗ trợ; cảnh báo thiết bị isochronous; lỗi gắn thiết bị của framework thành thông báo nêu thiết bị và lý do, không phải mã lỗi trần.
   - Đầu đọc thẻ SD đi qua passthrough nếu là USB, không thì gắn block device của thẻ như ổ tháo rời.
+  - Xong khi: một ổ USB và một khóa bảo mật USB gắn vào guest Linux và macOS qua CLI rồi tháo ra; webcam bị cảnh báo là isochronous trước khi gắn; một lần gắn bị framework từ chối hiện tên thiết bị và lý do.
 
 ### M7. Beta riêng
 
@@ -447,29 +540,44 @@ Chung:
 - [ ] **RL-03** (P0, M) License và thanh toán:
   - MoR, file license ký Ed25519, ân hạn offline.
   - Không bao giờ chặn VM đang chạy; không tính năng nào bị khóa với người dùng free.
+  - Trang giá nói trong một câu ai miễn phí (cá nhân dùng phi thương mại, tổ chức phi lợi nhuận, trường công hay phi lợi nhuận) và ai trả (công ty, người tự làm có thu nhập từ việc dùng OSMates, cơ quan nhà nước); giá năm mỗi user; hoàn tiền 30 ngày.
+  - Không nhắc, badge hay đếm ngược trong app; email chỉ gửi file license lúc mua, gia hạn và đổi seat; hủy gia hạn một bước từ email đó; dùng không cần tài khoản.
+  - Xong khi: mua, gia hạn và đổi seat qua MoR gửi file license qua email; file hết hạn không chặn máy nào và không khóa tính năng nào; app không có nhắc, badge hay đếm ngược về license; câu đầu trang giá nêu ai miễn phí; hủy gia hạn từ email cần một bước.
 - [ ] **RL-04** (P0, L) Website `osmates.app`:
   - Landing, docs (CLI, MCP, guide).
-  - Changelog, yêu cầu hệ thống, known issues, privacy, terms.
-  - Kênh riêng của OSMates (`@osmatesapp`, GitHub org `osmates`).
+  - Changelog, yêu cầu hệ thống, known issues (RL-12), privacy, terms, refund.
+  - Kênh riêng: GitHub org `osmates`; chưa cần tài khoản X ở beta.
   - Câu đầu trang nói rõ: engine riêng trên Virtualization.framework và Hypervisor.framework, không QEMU.
+  - Xong khi: site có landing, docs CLI và MCP, changelog, yêu cầu hệ thống, known issues, privacy, terms và refund; câu đầu trang nêu không QEMU; kiểm link trong CI không thấy link hỏng.
 - [ ] **RL-05** (P0, S) Tracker công khai và nhịp phát hành; phản hồi trong ngày ở tuần đầu.
 - [ ] **RL-06** (P0, M) Màn hình notice mã nguồn mở, SBOM SPDX mỗi bản; kèm license EDK2, libtpms, OpenSSL, virtio-win, Sparkle.
   - WinFsp: "WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos" với link repo trong UI và tài liệu, mã nguồn 2.1 kèm mỗi bản (ngoại lệ FLOSS, [ADR-0043](adr/0043-shared-folders.md)).
-- [ ] **RL-07** (P0, M) ID thiết bị của OSMates:
-  - USB: PID của pid.codes khi repo public, chuyển bàn phím, tablet, DVD, serial khỏi dải test.
-  - PCI: vendor ID riêng thay cho `1B36` của QEMU.
-  - EDID: giữ `OSM` (ADR-0030).
-  - SCSI vendor của ổ DVD: đăng ký T10 vendor ID.
-  - ID của cổng serial nằm trong bootstrap cố định của agent (ADR-0040), nên phải xong trước bản phát hành đầu.
-- [ ] **RL-14** (P0, M) Public repo lúc beta: `SECURITY.md`, mẫu issue, quy tắc đóng góp kèm DCO, rà lịch sử không chứa secret.
-- [ ] **RL-08** (P0, M) Ký Authenticode cho `osmates-agent.exe` để Defender và SmartScreen không chặn; cần pháp nhân và chứng chỉ OV (S7).
+- [ ] **RL-07** (P0, S) ID thiết bị của OSMates, không đăng ký ID nào:
+  - Giữ ID code đang dùng, ghi là chưa đăng ký: USB trong dải thử nghiệm, PCI `1b36` (`0008`, `000d`, `0010`), INQUIRY `OSMates` của ổ DVD, EDID `OSM` (ADR-0030).
+  - Agent tìm cổng serial theo product string `OSMates` thay cho VID:PID (sửa ADR-0040), nên VID:PID ra khỏi bootstrap cố định và đổi được ở bản sau. Phải xong trước bản phát hành đầu.
+  - Xong khi: tài liệu liệt kê mọi ID và trạng thái; test của agent tìm được cổng serial khi VID:PID đổi.
+- [ ] **RL-14** (P0, M) Public repo khi sản phẩm hoàn chỉnh và chạy tốt end to end: `SECURITY.md`, mẫu issue, quy tắc đóng góp kèm DCO, rà lịch sử không chứa secret.
+  - Làm khi M2, M3 và M4 đã đạt tiêu chí "Xong khi" của mốc.
+  - Làm cuối M7, sau các việc khác của M7, ngay trước DMG đầu.
+  - Xong khi: community profile của repo public đủ README, LICENSE, CONTRIBUTING, CODE_OF_CONDUCT, mẫu issue và PR, GitHub nhận `SECURITY.md`; quét mọi ref không thấy secret; lịch sử public không còn email cá nhân; PR thiếu sign-off thì DCO fail.
+- [ ] **RL-08** (P0, S) Agent Windows không ký:
+  - `osmates-agent.exe` có VERSIONINFO; kiểm Smart App Control và Defender.
+  - Docs và release notes nêu hậu quả và cách thêm exception, kể cả máy domain hay Intune.
   - windev (Windows 11 24H2) sau các lần agent tự cập nhật (ADR-0040): Defender không phát hiện gì, Smart App Control ở chế độ đánh giá. Khi Windows bật hẳn Smart App Control, bản agent chưa ký kế tiếp bị chặn, update chỉ được báo lỗi kèm lý do.
+  - Xong khi: `(Get-Item osmates-agent.exe).VersionInfo` có tên sản phẩm và phiên bản khớp bản build; điều xảy ra khi cài và cập nhật agent trên một clone của windev bật hẳn Smart App Control được ghi vào docs; release notes mỗi bản nêu agent chưa ký và trỏ tới cách thêm exception.
 - [ ] **RL-09** (P1, S) Crash report và telemetry đều opt-in: MetricKit, CrashReportExtension.
 - [ ] **RL-10** (P1, S) Cài CLI vào `PATH` từ app; Homebrew cask.
-- [ ] **RL-11** (P1, M) Pháp lý: license của macOS (giới hạn 2 VM), phân loại xuất khẩu vì có OpenSSL, nhãn hiệu OSMates.
-- [ ] **RL-12** (P1, S) Trang "chưa chạy được gì" và FAQ: có chạy trên Linux không, Windows có 3D không, có dùng QEMU không.
-  - Ghi các giới hạn của Apple: App Store, Apple Account, serial, MDM không giao profile cho guest 27.
+- [ ] **RL-12** (P0, S) Trang "chưa chạy được gì" và FAQ: có chạy trên Linux không, Windows có 3D không, có dùng QEMU không.
+  - Ghi các giới hạn của Apple: App Store, Apple Account, serial, MDM không giao profile cho guest 27, giới hạn 2 máy macOS (MG-05).
+  - Known issues cập nhật theo bản: guest macOS cập nhật lên 26.7 hay 15.8 treo màn hình đen (lỗi của Apple); iCloud Private Relay trong guest 27 lộ IP của Mac; VPN full-tunnel và NAT (NW-04); thiết bị USB isochronous không vào guest Virtualization.framework; guest Virtualization.framework không có pin; game có anti-cheat kernel không chạy trong máy ảo; agent Windows chưa ký (RL-08).
+  - Nhãn beta trong app (About, thư viện) và trên site.
+  - Xong khi: trang known issues trên site và release notes mỗi bản liệt kê các mục trên, mục nào có cách tránh thì kèm cách tránh; About, cửa sổ thư viện và site hiện chữ beta.
 - [ ] **RL-13** (P2, S) Thử build với Enhanced Security / MIE cho các process.
+- [ ] **RL-16** (P1, S) Bản cập nhật không làm hỏng máy có sẵn:
+  - Lần start đầu của mỗi máy sau khi engine, firmware hay agent của OSMates đổi, daemon chụp snapshot đĩa trước, giữ theo chính sách snapshot của UI-04.
+  - Bản trước vẫn tải được.
+  - Làm sau RL-02 và UI-04.
+  - Xong khi: integration test cập nhật build N-1 lên N với một máy mỗi OS: mỗi máy có snapshot "trước N", boot được trên N, và revert về snapshot đó chạy được.
 
 ### M8. 1.0
 
@@ -481,14 +589,19 @@ Chung:
 - [ ] **QA-06** (P1, M) UI test XCUITest cho các luồng chính; kiểm a11y của app.
   - Mở rộng target `OSMatesUITests`, `UITests.xctestplan` và `make uitest` mà UI-01 tạo (ADR-0047).
 - [ ] **QA-07** (P1, S) Panic report của host vào bundle chẩn đoán; gửi FB cho Apple.
+- [ ] **WG-13** (P2, S) Spike một app Windows trong cửa sổ Mac riêng, bước đầu của HZ-02:
+  - Agent gửi danh sách và khung cửa sổ của một app; host hiện app đó trong một cửa sổ Mac riêng, input của cửa sổ đó vào guest.
+  - Xong khi: báo cáo spike: Notepad chạy trong cửa sổ Mac riêng, gõ và click tới đúng nó, độ trễ từ input tới khung mới được đo; quyết định làm HZ-02 hay không.
 
 ### M9. GPU
 
 - [ ] **GP-01** (P1, XL) 3D cho Linux trên VZ: virtio GPU qua `VZCustomVirtioDevice` (macOS 27) với virglrenderer, Venus trên MoltenVK hoặc virgl trên ANGLE; canary glxinfo, vkcube, WebGL; fuzz giao thức.
-- [ ] **GP-02** (P1, XL) Windows 3D sau 1.0:
+- [ ] **GP-02** (P1, XL) Windows 3D sau 1.0, không tự ký driver kernel:
   - Đích là D3D12, để D3D9On12 có sẵn.
-  - Cần pháp nhân, chứng chỉ EV và tài khoản Partner Center để Microsoft ký driver.
-  - Tới lúc đó, 1.0 chạy 2D cộng WARP và nói rõ trong app.
+  - Chỉ dùng driver WDDM 3D đã có chữ ký Microsoft từ upstream, license tương thích MIT, ship nguyên bản như `viogpudo`; engine làm backend ở host.
+  - WG-09 snapshot trước khi đổi driver; 2D là đường lui.
+  - Tới khi có driver như vậy, 1.0 chạy 2D cộng WARP và nói rõ trong app và FAQ (RL-12).
+  - Xong khi: ADR chọn driver và ghi lý do; D3D11 và D3D12 qua canary (dxdiag, một app CAD, một game DX12 không anti-cheat) trên windev; suspend và snapshot RAM vẫn chạy khi 3D bật.
 - [ ] **GP-03** (P2, M) Đo và công bố Metal trong guest macOS 27 (GPU family, argument buffers). Không dùng shim trong guest.
 - [ ] **GP-04** (P3, L) Giải mã video qua VideoToolbox cho guest Linux.
 
@@ -509,7 +622,8 @@ Chung:
 - [ ] **FX-09** (P0, S) Ổ host đầy thì guest trên engine treo im lặng: lúc cài Windows, `disk.img` ngừng ghi, frame đứng, CPU vẫn chạy.
   - Xong khi: hết chỗ thì máy tạm dừng với sự kiện nói rõ ổ host đầy, và chạy tiếp khi có chỗ.
   - Kết quả: sửa trong WE-04 (ADR-0046), đánh dấu xong cùng WE-04. `IntegrationTests.HypervisorEngine.pausesWhileTheHostDiskIsFull`: Ubuntu ghi đè block clone dùng chung rồi ghi vào lỗ trên volume 2 GB, mỗi lần đầy máy chuyển `paused` với "the volume holding … is full", qua 40 giây không I/O nào timeout, có chỗ thì chạy tiếp, dữ liệu đọc lại đủ.
-- [ ] **FX-10** (P1, S) Windows Setup thỉnh thoảng treo ở "Start boot option" của UEFI ở lần khởi động thứ ba, khi ổ host còn trống.
+- [ ] **FX-10** (P0, S) Windows Setup thỉnh thoảng treo ở "Start boot option" của UEFI ở lần khởi động thứ ba, khi ổ host còn trống.
+  - Xong khi: nguyên nhân có bằng chứng từ log hay probe của engine; `IntegrationTests.Windows` cài từ ISO và 20 lần restart, không lần nào dừng ở "Start boot option".
 - [ ] **FX-11** (P1, S) `vm create` coi `vm stop` của người dùng là Setup đã xong: không phân biệt guest tự tắt với một lần dừng.
 - [ ] **FX-12** (P1, S) `vm text` không có hạn chờ Vision; một lần treo trong `RecognizeTextRequest.perform`.
 - [ ] **FX-13** (P1, S) Dán trên macOS đôi khi hết 10 giây vì `pbcopy` chưa xong; ba lần trong một lượt kiểm, lúc host đang swap.
@@ -521,15 +635,20 @@ Chung:
   - Đường NVMe không ghi bộ nhớ guest sau completion, reset hay Delete SQ (`NVMeTests`, có `dropsAReadWhoseSyncOutlastsAReset`). Test nay ghi độ dài và mã thoát của `curl` cạnh hash, và `ByteServer` làm lại `read`/`write` bị EINTR thay vì cắt kết nối.
 - [ ] **FX-18** (P0, M) `vm stop` cắt điện máy Windows đang rảnh: khi power plan đã tắt màn hình (mặc định sau 5 phút), Windows dùng lần bấm nút nguồn ACPI để bật màn hình lại chứ không shutdown, nên sau 30 giây worker tắt cứng máy và lần boot sau có Kernel-Power 41. ACPI của engine đúng như máy virt của QEMU.
   - Xong khi: worker nhờ guest agent tắt máy trước (`power/off` gọi `InitiateShutdownW`), nút nguồn chỉ là đường lui khi agent không trả lời; lần dừng phải tắt cứng thì trạng thái `stopped` nói rõ. `IntegrationTests.Windows` dừng máy đã tắt màn hình ở desktop có chương trình không chịu đóng và ở màn hình đăng nhập, mỗi lần trong 28 giây, không có Kernel-Power 41, và vẫn dừng sạch bằng nút nguồn khi service của agent đã dừng.
+- [ ] **FX-19** (P0, M) Windows bugcheck 0xEF sau khi clone máy đang chạy trên engine.
+  - Xong khi: một cách tái hiện tất định fail trước bản sửa và pass sau; `IntegrationTests.Windows` từ ISO qua bước clone và bước `osmates run --desktop`.
+- [ ] **FX-20** (P0, S) Guest Linux có kernel trang 4 KiB trên Virtualization.framework có thể mất bộ nhớ của kernel khi Mac thiếu RAM và đẩy bộ nhớ guest ra (báo cáo bên ngoài trên macOS 27.0, chưa tái hiện ở đây).
+  - Xong khi: Debian 13, Ubuntu 26.04 và Fedora 44, mỗi bản 8 lần chạy trong lúc host bị ép đẩy khoảng 3 GB ra, kết quả ghi vào ADR. Nếu tái hiện: distro có kernel 16 KiB thì dùng nó, distro không có thì cảnh báo lúc tạo, và máy dừng với sự kiện nêu lỗi kernel thay vì treo im lặng.
 
 ## 5. Chân trời
 
 Sau 1.0, theo thứ tự giá trị ước lượng:
 
+- [ ] **HZ-02** Chế độ liền mạch cho app Windows: agent gửi danh sách và vị trí cửa sổ, host dựng từng cửa sổ.
+  - Spike WG-13 trước 1.0 quyết có làm không.
 - [ ] **HZ-01** Nested virtualization (EL2) trên M3 trở lên với `hv_vm_config_set_el2_enabled`:
-  - Mở WSL2, Docker trong Windows, Hyper-V, VBS/HVCI, Windows Sandbox.
+  - Mở WSL2, container Linux trong Windows, Hyper-V, VBS/HVCI, Windows Sandbox.
   - Cần spike vì có báo lỗi timer vGIC ở EL2 (FB21649319).
-- [ ] **HZ-02** Chế độ liền mạch kiểu Coherence cho app Windows: agent gửi danh sách và vị trí cửa sổ, host dựng từng cửa sổ.
 - [ ] **HZ-03** MCP qua Streamable HTTP:
   - Bắt đầu ở loopback với bearer token, kiểm Origin.
   - Sau đó qua mạng, với OAuth 2.1, PRM và CIMD.
@@ -540,6 +659,7 @@ Sau 1.0, theo thứ tự giá trị ước lượng:
 - [ ] **HZ-05** Tính năng cho đội nhóm, làm ngay sau 1.0:
   - Image vàng dùng chung, hồ sơ chính sách tập trung.
   - Configuration profile cho MDM (tắt share, bắt egress), SSO, SCIM, xuất audit.
+  - Không chia sẻ máy macOS giữa nhiều người dùng.
 - [ ] **HZ-06** Android arm64 (AOSP) trên engine riêng với thiết bị virtio, để test app. Không có Google Play.
 - [ ] **HZ-07** Camera UVC từ AVFoundation cho Windows, khóa FIDO/passkey ảo qua USB HID, Bluetooth qua dongle USB.
 - [ ] **HZ-08** Agent nhúng trong app (ACP client chạy agent của chính người dùng, như Xcode 27); trợ lý thiết lập bằng Foundation Models.
@@ -554,10 +674,14 @@ Sau 1.0, theo thứ tự giá trị ước lượng:
   - Thứ tự: CLI và MCP headless trước, GUI native (GTK) sau.
   - Giữ từ bây giờ: device model chỉ nhận bộ nhớ (`GuestMemory`) và interrupt qua closure, không gọi `hv_*`.
     - Hiện NVMe, xHCI, virtio, USB và TPM đã như vậy. Chỉ `HypervisorMachine`, `VirtualCPU`, `InterruptController` và `Flash` gọi Hypervisor.framework.
+- [ ] **HZ-15** Xem và điều khiển máy từ iPhone, iPad hay Mac khác cho người: cùng luồng màn hình và input với cửa sổ máy, có xác thực, qua mạng của người dùng.
+  - Làm sau HZ-03 và WE-08.
 
 ## 6. Không làm
 
 - SPI private của VZ cho input, scrape `CALayer`.
+- Sửa file của Apple trong bundle máy macOS, như auxiliary storage, để vượt lỗi cài hay cập nhật.
+- Đăng ký hay xin thêm gì ngoài tài khoản Apple Developer và MoR: entitlement phải chờ Apple duyệt, ID của PCI-SIG, T10 hay registry USB, chứng chỉ EV, Partner Center, chương trình ký code cho agent Windows.
 - Hackintosh để vượt giới hạn 2 macOS VM.
 - Shim Metal trong guest, D3DMetal và GPTK (license phi thương mại).
 - `LabConfig Bypass*`, `BypassNRO` hay mọi cách cho Setup bỏ qua kiểm tra.
