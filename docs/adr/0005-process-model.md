@@ -1,6 +1,7 @@
 # ADR-0005: UI app, supervising LaunchAgent and one worker app per VM
 
-- Status: accepted. Verified by spikes S2 and S3 (`docs/spikes`). Shared networks are narrowed by ADR-0008.
+- Status: accepted. Verified by spikes S2 and S3 (`docs/spikes`). Shared networks are narrowed by ADR-0008. Point 3
+  is amended by [ADR-0048](0048-the-machine-window.md): a worker may keep its window after its machine stops.
 - Date: 2026-10-06
 
 ## Context

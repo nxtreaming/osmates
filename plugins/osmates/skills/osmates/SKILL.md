@@ -15,7 +15,8 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
   drive in the guest.
 - A machine in state `paused` waits for room on the host's disk, as its detail says, and so does a creation whose
   installation says paused; new guest commands, clipboard reads and writes and resizes fail until then, and one
-  already running finishes after it. Tell the user to free space there, or stop the machine.
+  already running finishes after it. Tell the user to free space there, or stop the machine. A machine the person
+  paused says so and refuses input the same way; do not resume a machine you did not pause.
 - `vm_create` makes a Linux machine from a cloud image in about a minute. `macos` downloads about 17 GB, and
   `windows` needs the path of an ISO image the user has and installs for 20 minutes, so ask before creating those.
   An interrupted creation goes on with `resume`, or goes with `vm_delete`.
@@ -56,9 +57,10 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
   showing a new size.
 - Coordinates are pixels of what the display shows now. After `vm_resize`, or an event that the display shows a new
   size, wait until the screen is stable and take a new screenshot before you click.
-- `vm_resize` changes a Windows machine's display size and scale. At the login screen or a User Account Control
-  prompt the change waits for the user's desktop, and a new scale shows from the sign-in after the one where Windows
-  takes it; the result says so.
+- `vm_resize` changes the display size of any machine with a display, and a Windows machine's scale. At the login
+  screen or a User Account Control prompt Windows waits for the user's desktop, and a new scale shows from the
+  sign-in after the one where Windows takes it; a Linux console can keep its mode inside the new size, with bars
+  around it. The result says what the display shows.
 
 ## Results
 

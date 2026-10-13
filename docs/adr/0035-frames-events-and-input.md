@@ -2,7 +2,8 @@
 
 - Status: accepted. Point 5 is amended by [ADR-0045](0045-clipboard.md). Point 7 is amended by
   [ADR-0047](0047-library-window-and-machine-creator.md): events say when a machine is created or deleted and when a
-  creation starts or is interrupted.
+  creation starts or is interrupted. Point 4 is amended by [ADR-0048](0048-the-machine-window.md): the person's keys
+  from the machine's window are one more caller.
 - Date: 2026-10-08
 - Evidence: `FrameChangeTests`, `MachineDisplayTests`, `USBInputTests`, `InputTests`,
   `VirtualMachineRunnerTests`, `VirtualMachineSupervisorTests`, `IntegrationTests.DisplayControl`,

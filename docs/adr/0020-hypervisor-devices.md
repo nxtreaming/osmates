@@ -2,7 +2,9 @@
 
 - Status: accepted. Point 1 is amended by [ADR-0039](0039-hypervisor-smbios.md), point 5 by
   [ADR-0042](0042-virtio-net.md): the network is a virtio-net device on PCI, not on the xHCI controller. Point 4 and
-  the third consequence are amended by [ADR-0046](0046-hypervisor-disk-io.md): NVMe works off the vCPU threads.
+  the third consequence are amended by [ADR-0046](0046-hypervisor-disk-io.md): NVMe works off the vCPU threads. Points
+  2 and 6 are amended by [ADR-0048](0048-the-machine-window.md): the window draws only new frames, and the keyboard
+  declares usages up to `0x73` and takes the person's keys.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.HypervisorEngine`, `XHCITests`, `NVMeTests`, `FirmwareConfigurationTests`; Debian 13's
   cloud kernel on its NVMe disk

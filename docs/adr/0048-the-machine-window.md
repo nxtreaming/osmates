@@ -1,0 +1,340 @@
+# ADR-0048: A machine's window holds the keyboard while its display has focus, sizes the display on both engines, and carries the machine's controls
+
+- Status: proposed. Amends point 3 of [ADR-0005](0005-process-model.md): a worker may keep its window after its
+  machine stops. Amends points 1 and 3 of [ADR-0011](0011-display-capture-and-input.md) for Virtualization.framework
+  machines: their display takes the size the window or `vm resize` asks for, and screenshots, the frame stream and
+  input use the size it shows. Amends point 4 of [ADR-0017](0017-macos-machines.md): a new macOS machine's display is
+  2880 x 1800 at scale 2. Amends points 2 and 6 of [ADR-0020](0020-hypervisor-devices.md): the window draws only new
+  frames, the keyboard declares usages up to `0x73`, and the person's keys reach the engine's keyboard. Amends point 2
+  of [ADR-0028](0028-windows-guest-agent.md): the agent's connection also ends when the machine stops. Amends point 4
+  of [ADR-0035](0035-frames-events-and-input.md): the person's keys are one more caller of the window's input turns.
+  Amends point 11 of [ADR-0043](0043-shared-folders.md): the engine's view takes the person's keys, modifiers among
+  them, in those turns. Amends [ADR-0044](0044-display-follows-the-window.md) points 1, 5, 8, 9 and 12: a macOS guest
+  takes scale 2 and a Mac display keeps its density (1), only a Windows guest gets `display/set` (5), window sizing
+  moves to `OSMatesPresentation`, covers both engines and asks for nothing on opening, and `displayRequested` goes
+  (8, 9), and Virtualization.framework machines resize (12). Amends point 10 of [ADR-0045](0045-clipboard.md): every
+  guest gets the Edit menu, and the window changes the setting through `VirtualMachineService`. Amends point 10 of
+  [ADR-0046](0046-hypervisor-disk-io.md): the person's pause is a second reason of the paused state, a machine the
+  person paused takes snapshots, and Shut Down and `vm stop` resume it first. Amends point 5 of
+  [ADR-0049](0049-shut-down-through-the-guest-agent.md): its shutdown lifts the person's pause first and asks the guest
+  as for a running machine; only the host's hold turns the machine off at once. Its point 4's "once it runs" is once
+  the guest can be asked, since a paused machine still runs. Fixes roadmap FX-07.
+- Date: 2026-10-12
+- Evidence: `KeyRouterTests`, `CaptureStateTests`, `FullScreenPresentationTests`, `MachineCommandsTests`,
+  `StopPolicyTests`, `DisplayLayoutTests`, `DisplayWindowSizingTests`, `MachineWindowModelTests`, `PersonInputTests`,
+  `DisplayCaptureTests`, `MacKeyCodesTests`, `SendKeysTests`, `VirtualMachineStateTests`, `DisplayTests`,
+  `MachineTemplateTests`, `DisplayPresetTests` (`macOSDefaultsToRetina`, `fitsTheMainScreen`), `FramebufferKeyTests`,
+  `USBInputTests` (`keyboardDescriptorCoversUsagesUpTo0x73`, `f13ReachesTheKeyboardReport`), `RedrawScheduleTests`,
+  `MachineDisplayTests` (`wakesTheViewOncePerFrameItHasNotTaken`), `VirtioGPUTests.tellsOfEachFlushAndCursorMove`,
+  `MachineHoldsTests`, `VirtualCPUTests.aStoppedMachineGoesWithItsVCPUs`, `USBSerialPortTests.aResetEndsTheConnection`,
+  `VirtualMachineRunnerTests` (`pausesAndResumesTheMachine`,
+  `snapshotsAPersonPausedMachineWithoutAFlush`, `aResumeWaitsForASnapshotInFlight`, `aLostNetworkKeepsThePause`,
+  `shutDownOfAPersonPausedMachineResumesAndAsks`, `aRequestKeepsTheMachineRunning`, `releasesTheMachineWhenItStops`,
+  `aStopThroughOsmatesdResumesThePersonsPauseFirst`, `turnsOffAMachineTheHostHoldsThoughThePersonPausedIt`,
+  `liftsAPauseInFlightWhenTheShutdownStarts`, `refusesThePersonsPauseDuringTheShutdown`,
+  `turnsOffAPausedMachineWhoseSnapshotOutlastsTheGrace`, `turnsOffAPersonsPauseThatCannotBeLifted`,
+  `asksARestoringMachineOnceItCanBeAsked`, `asksAMachineOnceItsSnapshotEnds`, `forceStopEndsTheShutdown`,
+  `aStopThroughOsmatesdAfterTheWindowsShutDown`, `reportsNothingAfterTheGuestHasStopped`),
+  `VirtualMachineRunnerDisplayTests` (`resizesAVirtualizationDisplay`, `aVirtualizationRequestWithoutAnEndFails`,
+  `asksAMacDisplayAtTheWindowsScale`), `MachineLibraryTests.stagesAMacOSMachineFromTheNewestRestoreImage`,
+  `VirtualMachineToolboxTests` (`infoSaysWhyAMachineIsPaused`, `resizeOfAVirtualizationMachineSaysShownOrKept`),
+  `VirtualMachineSupervisorTests` (`forwardsPauseAndResume`, `forwardsResumeOfAPausedMachine`,
+  `snapshotsAMachineThePersonPaused`, `resizesVirtualizationMachinesWithoutAScale`, `resizesAMacDisplayAtItsDensity`),
+  `MessageEnvelopeTests.roundTripsPauseAndResume`; the UI tests `VirtualizationWindowUITests` and `EngineWindowUITests`
+  of `UITests.xctestplan`; `IntegrationTests.DisplayControl` (`pausesAndResumes`,
+  `resizesTheDisplayAndInputFollowsTheShownSize`, ⌘Q in `typedTextArrivesAsKeystrokesWithShift`, and the whole suite at
+  the window's opening size), `IntegrationTests.HypervisorEngine.pausesAndResumes`,
+  `IntegrationTests.Snapshots.snapshotsAPausedMachine`, and the pause steps of `IntegrationTests.Windows` and
+  `IntegrationTests.MacOS`; on this Mac with the CLI and MCP input actions, the test guest, windev and a library Debian
+  machine (Context); the screens rendered by the worker's own code in light and dark
+
+## Context
+
+The worker shows a machine's display in a window it owns ([ADR-0011](0011-display-capture-and-input.md)), with the
+machine's Dock icon ([ADR-0009](0009-per-vm-dock-identity.md)). Before this change:
+
+- Virtualization.framework's view took the keyboard itself, Command shortcuts aside, which the main menu took. The
+  engine's `FramebufferView` took the pointer while its window was key
+  ([ADR-0043](0043-shared-folders.md)) and no keys: a person reached a Windows machine's keyboard only through
+  `osmates vm` and MCP input actions.
+- Virtualization.framework displays kept the spec's size; [ADR-0044](0044-display-follows-the-window.md) sized the
+  engine's display from the window, asked for the fitted size on opening and left Virtualization.framework "until
+  UI-03". macOS guests ran at 80 pixels per inch.
+- The window had no toolbar but [ADR-0045](0045-clipboard.md)'s Clipboard item, and no menus but Edit > Paste for a
+  Windows guest. The worker ended when its machine stopped, and `osmatesd` stopped a machine by terminating its
+  worker app.
+- `FramebufferView` polled at 60 Hz while visible, and each poll could compare the ramfb's pixels in full (FX-07).
+- A machine paused only inside a snapshot, and for a full host volume ([ADR-0046](0046-hypervisor-disk-io.md)).
+
+What the platform documents, and this change relies on:
+
+- `NSEvent.addLocalMonitorForEvents` sees an app's events before they are dispatched, and a handler that returns nil
+  stops one. `NSWindow.sendEvent(_:)` is never to be invoked directly, so keys the window holds go to the display
+  view's responder methods, as `InputSynthesizer` already does. `NSResponder.noResponder(for:)` beeps on an
+  unhandled key-down.
+- `VZGraphicsDisplay.reconfigure(sizeInPixels:)` and `reconfigure(configuration:)` pass a size or a configuration to
+  the guest, which "may or may not respond", without an error. `VZMacGraphicsDisplayConfiguration(for:sizeInPoints:)`
+  picks pixels and density from a screen. `VZGraphicsDisplayObserver.displayDidEndReconfiguration` tells when frames
+  of the requested size arrive. `VZVirtualMachine` pauses and resumes.
+- `NSApplication.PresentationOptions`: `hideMenuBar` needs `hideDock`; `autoHideMenuBar` needs `hideDock` or
+  `autoHideDock`; `autoHideToolbar` needs `fullScreen` and `autoHideMenuBar`; an invalid combination raises. With
+  `toggleFullScreen(_:)` the system places the content in the safe area, below a camera housing.
+- `NSToolbar`s that share an identifier share their configuration. Cooperative activation hands focus from one app
+  to another with `yieldActivation(to:)` and an activation of the target. `NSView.displayLink(target:selector:)`
+  gives a view a display link that follows its screen. ScreenCaptureKit includes a captured window's child windows
+  unless `includeChildWindows` is off.
+- Human Interface Guidelines: use the system's full-screen experience; hide toolbars there when content comes first;
+  except in games, let people reveal the Dock; make every toolbar item a menu command too; provide Edit, View and
+  Window menus, the Edit menu even in apps without documents; alert before an uncommon destructive action.
+- Windows opens Start on a Windows key tap and the sound flyout on Windows+Ctrl+V; GNOME opens the overview on a
+  Super tap. Linux reboots on Ctrl+Alt+Delete unless init takes it.
+
+Seen on this Mac on 2026-10-12, with the CLI only:
+
+- The test guest's Linux console on Virtualization.framework: `reconfigure(sizeInPixels:)` from 1024 x 768 to
+  1280 x 800 ends its reconfiguration in 0.8 seconds and `sizeInPixels` reads 1280 x 800, while the guest keeps its
+  1024 x 768 framebuffer. The view pillarboxes the guest's image in the new size, screenshots have the bars, and the
+  pointer still lands on the guest's pixel under it: the view maps it over the image and clamps it at the bars.
+- windev, Windows 11 Pro 24H2 on the engine: paused for 30 seconds and resumed, its clock was within 0.2 seconds of
+  the host's; a snapshot while paused took 0.08 seconds and is crash-consistent; `vm exec` was refused meanwhile. A
+  shutdown from inside Windows kept the window with Start, its worker at 228 MB; `vm start windev` from the CLI closed
+  it, and the new window opened in the same frame. `vm stop` closed the window.
+- The idle window at windev's login screen, 10 seconds of `sample`: the main thread was busy in 238 of 6,294 samples
+  before, 191 of them in `FramebufferView` and 158 comparing the ramfb, and in 5 of 7,656 after, 3 in
+  `FramebufferView`. The worker's CPU over 30 seconds went from 12% to 7.7% while the host's load average was 11 to
+  15.
+
+Seen on this Mac on 2026-10-13, with the CLI and MCP input actions:
+
+- The test guest on Virtualization.framework: `vm key cmd+q` arrives as KEY_LEFTMETA 1, KEY_Q 1, KEY_Q 0,
+  KEY_LEFTMETA 0, so the view's `keyDown(with:)` passes a Command key-down to the guest, as the window's keys take
+  it. `IntegrationTests.DisplayControl` keeps it as a canary.
+- windev, Windows 11 Notepad in front: Control down, Alt down, Alt up, Control up shows the menus' key tips and puts
+  the focus on File, and so does Alt, Control, Alt up, Control up. With Control let go before Alt, in either order of
+  presses, and with a Control tap alone, the screen does not change.
+- A library Debian 13 machine on Virtualization.framework, shut down from inside with `vm exec … systemctl poweroff`:
+  the window stayed on screen in its frame, its worker at a 52 MB footprint, and the framework's process for the
+  machine, 464 MB while it ran, exited. `vm start` from the CLI ended the old worker and opened the new window in the
+  same frame; `vm stop` closed it.
+- The test guest's 1024 x 768 window opened at 80% of a 1920 x 1080 point screen, 954 x 715 points: screenshots
+  blended the pattern's edges across a pixel and `screenshotsShowTheGuestDisplayPixelForPixel` failed. Opened at the
+  display's size it passes.
+- At a host load average of 12 to 17, `longTextArrivesWholeAndInOrder` lost keys in the guest, where evtest reported
+  SYN_DROPPED, on this build and on main's alike; at a load of 3 it passed.
+- A new macOS machine and the test guest on Virtualization.framework, paused by `vm pause`: with ScreenCaptureKit's
+  default, `vm screenshot` showed the dimmed paused overlay with Resume, and the test guest's also the window's title
+  bar, its image shifted. With child windows left out, the test guest's shows only its display.
+- `vm stop` of a machine the person paused, which resumes it first. windev, signed in a minute earlier: the agent took
+  `power/off` and the machine stopped in 7.3 seconds, with no `running` report between, and its window closed. A
+  second after a sign-in, Windows took the call but was still starting the user's services 30 seconds later, paused
+  or not, and was turned off: ADR-0049's grace, not the pause. A library Debian machine: the agent declined, Debian
+  powered off at the press, stopped 4 seconds after the request. The engine's firmware ignored the press and was turned
+  off after 30 seconds.
+
+Not seen on a guest yet, with the UI tests and the owner's checks as their canaries: which mode a macOS guest picks
+at 160 pixels per inch and for a configuration made for a Retina screen; whether presentation options set inside full
+screen take effect at once; whether the local monitor sees the key-up of a key pressed with Command; whether
+Spotlight takes the key window from the machine's, so that ⌘Space leaves no Windows key tap; whether the Linux console
+of the library's cloud images keeps its mode inside a new size, as the test guest's does.
+
+Not chosen:
+
+- `NSWindow.sendEvent(_:)` for keys the window holds: Apple says never to invoke it.
+- `automaticallyReconfiguresDisplay`: the framework's rule is not documented, it cannot take a size from
+  `vm resize`, and the engine needs ADR-0044's rule anyway.
+- A request on opening: it would change the size an agent chose every time a window opens.
+- New macOS machines at scale 1 and 80 pixels per inch, as before: a Retina screen shows them magnified and soft
+  until their window is resized.
+- An event tap or `capturesSystemKeys` for Cmd-Tab, Cmd-Space and Mission Control: one engine only, or every app's
+  events. WG-04 decides with its keyboard profiles.
+- Confining the pointer: an absolute pointer needs none. WE-09's relative pointer brings it.
+- `autoHideToolbar` in full screen: it is valid only with an auto-hidden menu bar, so the toolbar would attach on
+  each capture and detach on each release, and the guest would change size each time.
+- Holding back Control and Option until the chord resolves: on Virtualization.framework a delayed modifier can land
+  after the click it belongs to (ADR-0035). Only Command collides with the Mac's own shortcuts, so only Command is
+  held back; of the chord, only Option's release waits, and only for Control's.
+- A mask key between Alt's press and release, as some remappers send to keep Windows' menus shut: the guest would get
+  a key nobody pressed, where moving Option's release after Control's is enough.
+- Keeping the window after a stop through `osmatesd`: agent-driven stops would leave windows behind.
+- The guest agent's `power/off` of [ADR-0049](0049-shut-down-through-the-guest-agent.md) for the window's Shut Down:
+  it closes the apps of every session without asking to save, so the guest could not decline.
+- A module of its own for the window: the app's views live in the app target and its models in
+  `OSMatesPresentation` ([ADR-0047](0047-library-window-and-machine-creator.md)); the worker's window does the same.
+
+## Decision
+
+1. **Layers.** The window's rules are pure types in `OSMatesPresentation`, tested with Swift Testing: `KeyRouter`,
+   `CaptureState`, `FullScreenPresentation`, `MachineCommands` with `MachineTraits`, `StopPolicy`, `DisplayLayout`,
+   ADR-0044's `DisplayWindowSizing`, and `MachineWindowModel`, which follows the runner's `MachineReport` stream.
+   The worker target holds the AppKit side: the window and its controller, the display area, input capture, the
+   toolbar, the menus, the overlays, the snapshot sheet and the stopped view. The window holds the runner for what
+   the worker does itself, and `VirtualMachineService` on the worker's own connection for what `osmatesd` owns:
+   snapshots, setting changes, the machine's information and a start once it has stopped. `MacKeyCodes`, one table
+   of the Mac's virtual key codes by place, with each modifier's device-dependent flag, is in `OSMatesDomain`, for the
+   engine's view, `InputSynthesizer` and the window. `PersonInput` in `OSMatesVirtualization` hands the framework's
+   view the person's input, tested there; the engine's view takes it at once.
+2. **Window.** The title is the machine's name. The subtitle says what is not plain running: Starting, Paused,
+   Paused: the Mac's disk is full, Shutting Down, Shut Down or Stopped. The frame is saved per machine. Closing hides
+   the window; a click on the Dock icon shows it again. Window tabbing is off. The Dock menu has Pause or Resume,
+   Shut Down and Take Snapshot.
+3. **Menus.** The app menu (About, Hide, Hide Others, Show All, Quit, which keeps no shortcut until UI-11 asks
+   first), File (Close Window), the standard Edit menu for every guest, View (Show or Hide Toolbar, Customize
+   Toolbar, Enter or Exit Full Screen), Machine (Start, Pause or Resume, Shut Down, Force Stop, Take Snapshot, Send
+   Keys, Clipboard for a Windows guest, Capture or Release Keyboard) and Window (Minimize, Zoom, Bring All to Front).
+   Start and Shut Down keep the library's ⌘R and ⇧⌘R. Paste with the display focused is ADR-0045's paste; text
+   fields keep their own.
+4. **Toolbar.** Unified, customizable and saved by the system, with one identifier per guest system, so customizing a
+   Linux window leaves Windows windows their Clipboard item: Start, Pause or Resume as the state needs, Shut Down,
+   Take Snapshot, then Keys, and Clipboard for a Windows guest; Force Stop and Keyboard in the palette.
+   `MachineCommands` enables each for the state: Take Snapshot needs a library machine that runs or that the person
+   paused; Send Keys needs a running machine; a full host volume leaves only Force Stop.
+5. **Keyboard.** The keyboard belongs to the guest while the display has focus in the key window and the machine
+   runs: after a click into it, Machine > Capture Keyboard, or when the window becomes key with the display focused,
+   as when it opens. A local event monitor routes key events through `KeyRouter`:
+   - captured: every key goes to the display view's responder methods, ⌘Q and ⌘W too, past the menus;
+   - Command waits for the next event when the guest is Windows or Linux: a key, button or scroll sends it first; ⌘V
+     while ADR-0045's setting carries to the guest never sends it and goes to Edit > Paste; Command let go alone is a
+     Windows or Super tap; capture ending first sends nothing, so ⌘Tab, which takes the key window, leaves no tap in
+     the guest, and so does ⌘Space if Spotlight takes it too. A macOS guest does nothing on Command alone and gets it
+     at once;
+   - a key's release goes where its press went, and keys pressed with Command go up with Command in case AppKit
+     never delivers their key-up;
+   - released, the display area holds the focus and drops keys without a beep: they reach the menus, not the guest;
+   - a display that keeps the focus while the machine starts, pauses or stops takes no keys either;
+   - when capture ends, keys the person still holds go up in the guest.
+
+   On Virtualization.framework `PersonInput` hands them to the view in order with `InputSynthesizer`'s pacing: one key
+   per turn of the run loop, 1 ms apart, and 50 ms when input moves between the keyboard and the pointer, as when a
+   button follows a held-back modifier (ADR-0011 point 4, ADR-0035 point 4); a pointer event goes back to AppKit in its
+   turn, and a modifier event without its key's device-dependent flag gets it. Capture ends at the release chord, at
+   Machine > Release Keyboard, when the window stops being key and when the machine pauses or stops; it comes back with
+   focus unless the person released. A notice, "Press ⌃⌥ to release the keyboard", shows for 2.5 seconds at the first
+   capture and after each release by the person, and VoiceOver reads it. macOS keeps ⌘Tab, ⌘Space and Mission Control
+   until WG-04, on both engines.
+6. **Release chord.** Control and Option, either side, pressed together and let go with no other key, button or
+   scroll in between. The guest sees the two modifiers go down and up, Option's release after Control's whichever the
+   person let go first: Windows shows its menus' key tips when Alt goes up while Control is down (Context). While
+   VoiceOver runs the chord is VoiceOver's, and the Machine menu releases.
+7. **Send Keys.** The toolbar's Keys and Machine > Send Keys send, as input actions through the runner, keys the Mac
+   keyboard lacks or macOS keeps: Windows: Ctrl+Alt+Delete, Windows, Windows+V, Alt+Tab, Windows+Tab, Print Screen;
+   macOS: ⌘Tab, ⌘Space, Mission Control, Force Quit, Screenshot, Lock Screen; Linux: Ctrl+Alt+Delete, whose effect
+   is the guest's (a console usually restarts), Ctrl+Alt+F1 to F6, Super, Alt+Tab. Virtualization.framework's list
+   leaves out keys its keyboard lacks. The test guest's init takes Ctrl+Alt+Delete instead of rebooting.
+8. **Pointer.** Absolute on both engines and never confined. The click that makes the window key only does that, on
+   both engines; a click into the display of the key window captures the keyboard. Over an engine display the host
+   pointer stays hidden, as the guest draws its own (ADR-0043).
+9. **The engine's keys.** `FramebufferView` takes key-downs, key-ups and modifier changes, maps them by place through
+   `MacKeyCodes`, drops auto-repeat, which the guest makes itself, and turns Caps Lock into a press. They go through
+   the window's input turns of ADR-0043 and ADR-0046, so they keep their order with the pointer and a paused guest
+   gets only releases. The keyboard's report descriptor declares Logical and Usage Maximum `0x73`, so keypad = and
+   F13 to F24 arrive (HID 1.11 section 5.10).
+10. **Display area and sizes.** `DisplayContainerView` keeps the view at the shown size's aspect ratio, centred on
+    whole backing pixels with black bars, on both engines. `DisplayWindowSizing` runs in the window for both engines
+    and asks only when a person's live resize ends, and 250 ms after a zoom, a full-screen change, a toolbar shown or
+    hidden, or a move to a screen of another scale. A window that opens takes its saved frame, or the display's size
+    fitted to the screen and shows the guest at its own size: an engine window to 80% of it, and a
+    Virtualization.framework window, whose screenshots are taken of it, to all of it, so that a display the screen
+    holds opens pixel for pixel. Requests go through the runner into
+    `DisplayResizing`. A pending request letterboxes; a failed one returns the window to the shown size.
+    `displayRequested` goes. On the engine the window asks at the machine's scale, a Virtualization.framework scanout
+    at scale 1 and a Mac display at its screen's scale.
+11. **Virtualization.framework sizes.** Virtio scanouts take `reconfigure(sizeInPixels:)`. A Mac display the window
+    resizes takes `reconfigure(configuration:)` with `VZMacGraphicsDisplayConfiguration(for:sizeInPoints:)` for the
+    window's screen, so macOS can draw it sharp on a Retina screen; `vm resize` keeps the machine's density. A size
+    counts as shown only at `displayDidEndReconfiguration` within `DisplayResizing`'s 5 seconds, with what
+    `sizeInPixels` and `pixelsPerInch` read; until then screenshots, waits, the frame stream and input use the last
+    shown size, and a request with no end fails: "keeps its mode". The test guest's Linux console keeps its own mode
+    inside the new size, which the framework does not tell; the view shows it pillarboxed. `DisplaySpec.pixelsPerInch`
+    keeps a Mac display's density for the next boot. Only Windows has `display/set`, so other guests skip it.
+    `vm resize` and `vm_resize` take these machines, without a scale. The frame stream follows the view's frame in
+    the window and the shown size with `SCStream.updateConfiguration(_:)`. A new macOS machine's display is 2880 x
+    1800 at scale 2, 160 pixels per inch: a Retina window of 1440 x 900 points, as Windows' of ADR-0044, sharp
+    before its window is first resized. The creator offers it, 1920 x 1200 at scale 1, and the main screen at its
+    scale.
+12. **Full screen.** The system's, from the green button, View > Enter Full Screen or ⌃⌘F, in the safe area. The
+    toolbar is hidden for the session; its commands stay in the Machine menu, and View > Show Toolbar brings it back.
+    While the keyboard is captured the menu bar and the Dock are hidden; released, they show at the screen's edges.
+    The content size is the same either way, so a capture or a release never resizes the guest.
+13. **Pause.** The person's pause is a second reason of ADR-0046's paused state, `PauseReason.person` beside
+    `volumeFull(path:)`, and a hold of the engine's vCPUs whose guest time stands still like the volume's; on
+    Virtualization.framework it is `VZVirtualMachine.pause()`. The runner reports `paused` with the reason, refuses
+    agents' input and new guest requests with `machinePaused`, and sets the guest's clock after the resume. A full
+    volume is the reason shown while both hold, and `VirtualMachineStatus` carries it. Resume lifts only the person's
+    pause: the host's answers `notPausedByPerson`. Snapshots, pauses and resumes take turns in the runner, so a resume
+    waits for a snapshot that saves the paused machine; the framework ignores a resume while it saves, and
+    `VirtualizationMachine` says so instead of returning. A lost network leaves a paused machine paused. The window, the
+    Dock menu, `osmates vm pause` and `osmates vm resume` pause and resume; there is no MCP tool, and the hold is
+    advisory until SF-01 and SF-03.
+14. **Snapshots.** Take Snapshot opens a sheet with a name, empty for the library's default, and Include Memory, on
+    by default on Virtualization.framework and unavailable on the engine until WE-03. It calls `createSnapshot` on
+    `osmatesd`, which admits a machine the person paused. The worker refuses the host's hold, as before; for the
+    person's pause it skips the guest's flush, so a snapshot without memory is crash-consistent, which the sheet says
+    first. The machine stays paused through it on both engines.
+15. **Stops.** The window's Shut Down asks the guest, resuming the person's pause first, and never forces: on the
+    engine it presses the power button and sends no `power/off`. The machine stays `running` and usable with the
+    detail "The guest was asked to shut down." until it stops, or for 2 minutes. Force Stop asks first, where Escape
+    cancels and Return does not confirm, then stops at once. `vm stop`, `vm_stop` and an owner's exit end the worker
+    with [ADR-0049](0049-shut-down-through-the-guest-agent.md)'s shutdown, and so does Quit until UI-11 asks first.
+    That shutdown lifts a person's pause first, without a `running` report, and asks the guest as for a running
+    machine; it waits for a pause still being applied and lifts it too, and refuses pause and resume once it has
+    started. A machine the host holds is turned off at once, as ADR-0049 point 5 says, and so is one whose pause
+    cannot be lifted, with the person's cause. The lift waits for a snapshot in progress within the 30-second grace; a
+    snapshot that outlasts it leaves the machine paused and turned off with ADR-0049 point 4's detail for a machine
+    still taking a snapshot. A Virtualization.framework machine runs while it restores, pauses and saves, and refuses
+    a stop request meanwhile, so the shutdown asks once `canRequestStop` says the guest can be asked; the engine's
+    press waits out a hold of its vCPUs.
+16. **The window after a stop.** `StopPolicy` keeps a window on screen after a stop from the window, its Dock menu or
+    the guest itself, for a machine osmatesd says is a library machine but no throwaway clone, or one from a spec file.
+    The window asks osmatesd after its check-in, again after a rejoin and at the stop, and keeps no Start until it
+    knows. It shows that the machine is shut down, or why it stopped, and Start; the display view goes and the runner
+    lets the machine go, so its memory and the engine's objects go too: an engine vCPU does not keep its machine, and
+    the agent's serial connection ends with the guest. Start asks `osmatesd`; once the machine runs in a new worker the
+    old one yields activation to it, activates it, and quits, and the new window opens in the saved frame. A start from
+    the CLI or the library closes the old window the same way without the hand-off. A stop through `osmatesd`, a hidden
+    window or a throwaway clone ends the worker as before.
+17. **Drawing (FX-07).** `FramebufferView` draws from its `NSView.displayLink`. While the GPU shows, the link runs only
+    when a frame waits: the GPU's flushes and cursor moves wake it once, and the ramfb is sampled twice a second for
+    ADR-0030's fallback. While the ramfb shows, which tells of no change, the link runs at 30 frames a second. A hidden
+    window does nothing. Screenshots and waits read the display as before.
+18. **Overlays.** The capture notice ignores the mouse; the paused overlay takes clicks for its Resume button, which
+    has no key equivalent, since the overlay cannot become key, and shows only over a window on screen. Both are
+    child windows, which the window's ScreenCaptureKit captures and frame stream leave out, so screenshots and frame
+    counts show only the guest. The stopped state is ordinary window content.
+19. **Accessibility.** The display area is a group named after the machine, whose value says whether the keyboard is
+    captured, with help on the chord and the identifier `machine-display`, and which reports focus while the display
+    has it. Toolbar items and menu items have labels; the strings are in the worker's String Catalog.
+20. **UI tests.** `VirtualizationWindowUITests` on the test guest and `EngineWindowUITests` on the engine's firmware
+    join ADR-0047's `UITests.xctestplan`. Every worker has one bundle identifier, so they run only while no other
+    worker does, and reach theirs through a proxy of the worker's bundle. `make uitest` builds the test guest and
+    passes it on.
+
+## Consequences
+
+- A person can use a Windows machine from its window: type, click, scroll, press Command shortcuts in it, and paste
+  from the Mac with ⌘V. Control-Option leaves no menu cue in Windows. Agents and the person share the devices;
+  arbitration is UI-13's and SF-03's.
+- ⌘Q, ⌘W, ⌘H and ⌘M reach the guest while it has the keyboard. After Control-Option, ⌘W, ⌘H and ⌘M work in the
+  worker, and ⌘Q does nothing there until UI-11 asks first.
+- A Command press reaches a Windows or Linux guest with the next key, so a Command held alone shows nothing there
+  until it is let go.
+- ⌘Tab, ⌘Space and Mission Control stay with macOS until WG-04; Send Keys covers them meanwhile.
+- Every machine's display follows its window when the person resizes it, and only then. A guest that does not
+  follow is shown at its own size, letterboxed, with the window returned to it.
+- A new macOS machine opens one guest pixel to a screen pixel on a Retina screen. On a screen of scale 1 its window
+  scales the 2880 x 1800 pixels down to 1440 x 900 points until the person resizes it, which asks for a display made
+  for that screen. Which mode macOS draws in is the guest's choice, at 160 pixels per inch and after a resize.
+- The test guest's Linux console on Virtualization.framework keeps its mode inside the size asked for: `vm resize`
+  answers that the display shows it, and screenshots have the guest's image with bars, on which the pointer still
+  lands right. A desktop that follows its display changes mode.
+- A stopped machine's window stays until it is closed or started again, and costs a small idle process, not the
+  machine's memory: windev's worker went from 8.8 GB to 92 MB once Windows shut down. Agent-driven stops close windows
+  as before, and so does a stop before osmatesd described the machine.
+- The library's Shut Down stops a machine at once only while the host's volume holds it.
+- A Shut Down that the guest declines leaves the machine running and usable.
+- An idle engine window that shows the GPU costs two ramfb samples a second and no drawing: its main thread went
+  from 3.8% of the time busy to 0.07% at windev's login screen.
+- The UI tests need Automation Mode, the signed app, and no other machine running; they run on a Mac, not in CI.
+- The window's Shut Down stays a request the guest may decline, a press of the power button on the engine. A Windows
+  whose power plan has turned its display off takes that press as a request to turn the display on and keeps running
+  ([ADR-0049](0049-shut-down-through-the-guest-agent.md)), with the window's Shutting Down until the 2 minutes end; a
+  second Shut Down finds the display on. `vm stop`, Quit and an owner's exit shut it down through the agent.
