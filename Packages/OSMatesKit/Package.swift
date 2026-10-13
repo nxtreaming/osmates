@@ -73,6 +73,7 @@ let package = Package(
         .testTarget(name: "OSMatesTestingTests", dependencies: ["OSMatesTesting"]),
         // Skipped unless OSMATES_APP points at a signed build; `make integration` sets it.
         .testTarget(
-            name: "OSMatesIntegrationTests", dependencies: ["OSMatesDomain", "OSMatesImages", "OSMatesTesting"]),
+            name: "OSMatesIntegrationTests",
+            dependencies: ["OSMatesDomain", "OSMatesImages", "OSMatesPlatform", "OSMatesTesting"]),
     ]
 )

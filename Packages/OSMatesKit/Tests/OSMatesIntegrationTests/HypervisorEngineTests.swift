@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import OSMatesDomain
 import OSMatesImages
+import OSMatesPlatform
 import Testing
 
 // OSMates' own engine on Hypervisor.framework (ADR-0018) runs EDK2 from Debian's archive.
@@ -452,6 +453,117 @@ extension IntegrationTests {
             #expect(report.contains("live=live"), "\(report)")
         }
 
+        // Ubuntu binds the battery and the AC adapter with its own drivers and names them BAT0 and ADP0, with the Mac's
+        // charge and power, or sees neither on a Mac without a battery. With OSMATES_PULL_ADAPTER, ADP0's change uevent,
+        // which only the selector's notification makes, follows the pull within 5 seconds, and the plug going back in
+        // during the person's pause within 5 seconds of the resume (ADR-0050).
+        @Test(.timeLimit(.minutes(15)))
+        func reportsTheMacsBattery() async throws {
+            let environment = try #require(environment)
+            let probe = """
+                {
+                echo POWERPROBE-BEGIN
+                ls /sys/class/power_supply
+                cat /sys/class/power_supply/*/uevent
+                grep -E '^CONFIG_ACPI_(AC|BATTERY)=' /boot/config-$(uname -r)
+                } 2>&1 | while IFS= read -r line; do printf '%s\\n' "$line" > /dev/ttyAMA0; done
+                udevadm monitor --kernel --subsystem-match=power_supply 2>&1 | while IFS= read -r line; do
+                  printf '%s\\n' "$line" > /dev/ttyAMA0
+                  [ "$line" = "KERNEL - the kernel uevent" ] && touch /run/osmates-power-monitor
+                done &
+                until [ -e /run/osmates-power-monitor ]; do sleep 0.1; done
+                echo POWERPROBE-END > /dev/ttyAMA0
+                previous=
+                while true; do
+                  online=$(cat /sys/class/power_supply/ADP0/online 2> /dev/null)
+                  status=$(cat /sys/class/power_supply/BAT0/status 2> /dev/null)
+                  capacity=$(cat /sys/class/power_supply/BAT0/capacity 2> /dev/null)
+                  state="$online $status $capacity"
+                  if [ "$state" != "$previous" ]; then echo "POWERSTATE $state" > /dev/ttyAMA0; previous=$state; fi
+                  sleep 0.25
+                done
+                """
+            let (spec, files) = try await startUbuntu(named: "uefi-battery", running: probe, network: nil)
+            defer { remove(files) }
+            defer { environment.stop(spec) }
+            func console() -> String { Self.text(of: environment.console(of: spec)) }
+
+            #expect(
+                try await environment.eventually(timeout: .seconds(300)) { console().contains("POWERPROBE-END") },
+                "\(console().suffix(2000))")
+            let report =
+                console().split(separator: "POWERPROBE-BEGIN").last?.split(separator: "POWERPROBE-END").first
+                .map(String.init) ?? ""
+            #expect(
+                report.contains(/CONFIG_ACPI_AC=[ym]/) && report.contains(/CONFIG_ACPI_BATTERY=[ym]/), "\(report)")
+            guard let battery = HostPowerSource().battery() else {
+                #expect(!report.contains("POWER_SUPPLY_NAME="), "\(report)")
+                return
+            }
+            var supplies: [String: [String: String]] = [:]
+            var supply = ""
+            for match in report.matches(of: /POWER_SUPPLY_(\w+)=(.*)/) {
+                if match.1 == "NAME" { supply = String(match.2) }
+                supplies[supply, default: [:]][String(match.1)] = String(match.2)
+            }
+            let charged = battery.isCharging ? ["Charging"] : ["Full", "Not charging"]
+            let expected = [
+                "PRESENT": "1", "ENERGY_FULL_DESIGN": "10000000", "MANUFACTURER": "OSMates",
+                "MODEL_NAME": "OSMates Virtual Battery", "SERIAL_NUMBER": spec.id.deviceSerial(of: "battery/0"),
+            ]
+            let bat0 = supplies["BAT0"] ?? [:]
+            for (key, value) in expected {
+                #expect(bat0[key] == value, "\(key): \(bat0)")
+            }
+            let capacity = try #require(bat0["CAPACITY"].flatMap { Int($0) }, "\(bat0)")
+            #expect(abs(capacity - battery.charge) <= 1, "the Mac's \(battery.charge)%: \(bat0)")
+            #expect(
+                (battery.isOnExternalPower ? charged : ["Discharging"]).contains(bat0["STATUS"] ?? ""), "\(bat0)")
+            #expect(supplies["ADP0"]?["ONLINE"] == (battery.isOnExternalPower ? "1" : "0"), "\(supplies)")
+
+            guard IntegrationEnvironment.pullsAdapter else { return }
+            try #require(battery.isOnExternalPower, "The adapter is to be in when the test starts.")
+            // Whole lines: the last may still be coming.
+            func lines() -> ArraySlice<Substring> {
+                console().split(separator: "\n", omittingEmptySubsequences: false).dropLast()
+            }
+            func notified(_ line: Substring) -> Bool { line.contains(#/ change +\S+/ADP0 \(power_supply\)/#) }
+            // The console is read every 100 ms.
+            func shows(after count: Int, _ line: (Substring) -> Bool) async throws -> ContinuousClock.Instant? {
+                let deadline = ContinuousClock.now + .seconds(30)
+                while ContinuousClock.now < deadline {
+                    if lines().dropFirst(count).contains(where: line) { return .now }
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                return nil
+            }
+            func follows(_ state: String, after count: Int, since start: ContinuousClock.Instant, _ event: String)
+                async throws
+            {
+                let change = try #require(try await shows(after: count, notified), "\(lines().suffix(10))")
+                let shown = try #require(
+                    try await shows(after: count) { $0.hasPrefix(state) }, "\(lines().suffix(10))")
+                print("ADP0 changed \(change - start) and showed \"\(state)\" \(shown - start) after \(event).")
+                #expect(change - start < .seconds(5))
+                #expect(shown - start < .seconds(5))
+            }
+
+            var count = lines().count
+            let (pulled, _) = try await IntegrationEnvironment.awaitAdapter(online: false)
+            try await follows("POWERSTATE 0 Discharging", after: count, since: pulled, "macOS saw the pull")
+
+            try environment.run(environment.cli, "vm", "pause", spec.name)
+            count = lines().count
+            _ = try await IntegrationEnvironment.awaitAdapter(online: true)
+            // The worker hears macOS too, and raises the events while the vCPUs are held.
+            try await Task.sleep(for: .seconds(2))
+            #expect(try environment.status(of: spec)?.state == .paused)
+            #expect(!lines().dropFirst(count).contains(where: notified), "\(lines().suffix(10))")
+            let resumed = ContinuousClock.now
+            try environment.run(environment.cli, "vm", "resume", spec.name)
+            try await follows("POWERSTATE 1 ", after: count, since: resumed, "the resume")
+        }
+
         // The machine pauses twice past Linux's I/O timeout as its volume fills, and goes on intact (FX-09, ADR-0046).
         @Test(.timeLimit(.minutes(10)))
         func pausesWhileTheHostDiskIsFull() async throws {
@@ -584,7 +696,7 @@ extension IntegrationTests {
         // Starts an Ubuntu machine on the engine whose cloud-init seed runs `script` as a service at its first boot;
         // returns the files to remove afterwards.
         private func startUbuntu(
-            named name: String, running script: String, network: NetworkAttachment, shares: [SharedFolder] = [],
+            named name: String, running script: String, network: NetworkAttachment?, shares: [SharedFolder] = [],
             cpuCount: Int = 2, files: URL? = nil, dataDisks: [DiskSpec] = [], prepare: () throws -> [URL] = { [] }
         ) async throws -> (VirtualMachineSpec, [URL]) {
             let environment = try #require(environment)
