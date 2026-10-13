@@ -1,6 +1,8 @@
 # ADR-0027: The Hypervisor.framework engine's machines have an ACPI power button
 
-- Status: accepted
+- Status: accepted. Point 2 and the first consequence are amended by
+  [ADR-0049](0049-shut-down-through-the-guest-agent.md): a Windows whose display is off only turns it on at the
+  press, so `vm stop` asks the guest agent first.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.HypervisorEngine` (Debian powers off), `IntegrationTests.Windows` (opt-in),
   `ACPITablesTests`; the DSDT disassembles with ACPICA's `iasl` 20260930 without errors; Windows 11 binds its ACPI

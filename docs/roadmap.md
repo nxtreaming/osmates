@@ -519,6 +519,8 @@ Chung:
 - [ ] **FX-17** (P2, S) `IntegrationTests.HypervisorEngine.joinsItsNetworkThroughVirtioNet` một lần nhận SHA-256 khác cho 512 MiB tải từ host (2026-10-12, build WE-04 có probe Doorbell Buffer Config, host load average 200); không rõ là thiếu byte hay sai byte.
   - Không lặp lại: bản WE-04 pass 8/8, origin/main 5/5. Khi 48 tiến trình chiếm 12 nhân của host, mỗi bản hỏng 1 trong 3 lần vì chậm: WE-04 tải 5.8 MB/s và quá 300 giây nhưng hash và độ dài đúng, main thì boot treo (soft lockup).
   - Đường NVMe không ghi bộ nhớ guest sau completion, reset hay Delete SQ (`NVMeTests`, có `dropsAReadWhoseSyncOutlastsAReset`). Test nay ghi độ dài và mã thoát của `curl` cạnh hash, và `ByteServer` làm lại `read`/`write` bị EINTR thay vì cắt kết nối.
+- [ ] **FX-18** (P0, M) `vm stop` cắt điện máy Windows đang rảnh: khi power plan đã tắt màn hình (mặc định sau 5 phút), Windows dùng lần bấm nút nguồn ACPI để bật màn hình lại chứ không shutdown, nên sau 30 giây worker tắt cứng máy và lần boot sau có Kernel-Power 41. ACPI của engine đúng như máy virt của QEMU.
+  - Xong khi: worker nhờ guest agent tắt máy trước (`power/off` gọi `InitiateShutdownW`), nút nguồn chỉ là đường lui khi agent không trả lời; lần dừng phải tắt cứng thì trạng thái `stopped` nói rõ. `IntegrationTests.Windows` dừng máy đã tắt màn hình ở desktop có chương trình không chịu đóng và ở màn hình đăng nhập, mỗi lần trong 28 giây, không có Kernel-Power 41, và vẫn dừng sạch bằng nút nguồn khi service của agent đã dừng.
 
 ## 5. Chân trời
 
