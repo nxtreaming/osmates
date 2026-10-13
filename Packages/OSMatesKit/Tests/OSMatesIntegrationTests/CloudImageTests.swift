@@ -48,11 +48,16 @@ extension IntegrationTests {
                 if boot == 1, let address {
                     #expect(try environment.ssh(address, user: "osmates", key: key, "id -un") == "osmates")
                 }
+                // FX-18: Linux's agent leaves the shutdown to the power button, which is no failure (ADR-0049).
+                let mark = try environment.lastEvent(of: name)
                 try environment.run(environment.cli, "vm", "stop", name)
                 #expect(
                     try await environment.eventually(timeout: .seconds(60)) {
                         try environment.status(of: spec)?.state == .stopped
                     })
+                #expect(try environment.event("stopping: Pressing the power button.", of: name, after: mark) != nil)
+                #expect(try environment.event("could not shut the guest down", of: name, after: mark) == nil)
+                #expect(try environment.status(of: spec)?.detail == nil, "turned off")
             }
             // The engine creates these on the first boot.
             #expect(FileManager.default.fileExists(atPath: bundle.machineIdentifier.path))
