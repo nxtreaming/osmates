@@ -43,7 +43,8 @@ public enum MachineEvent: Sendable, Equatable {
     case stopped
     case failed(String)
     case networkLost(String)
-    // The machine holds its guest until what the reason names goes away, then resumes it (ADR-0046).
+    // The machine holds its guest while the volume of one of its disks is full, and resumes it once there is room;
+    // the reason names the volume (ADR-0046).
     case paused(String)
     case resumed
     // The machine's window asks for a display of this many guest pixels.

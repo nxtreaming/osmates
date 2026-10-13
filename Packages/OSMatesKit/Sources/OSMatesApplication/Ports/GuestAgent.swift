@@ -25,6 +25,8 @@ public protocol GuestAgent: Sendable {
     // Writes what the guest's file systems hold in memory to its disks.
     func flushDisks() async throws
     func setClock(to date: Date) async throws
+    // Has the guest shut itself down and power off; answers once it has begun (ADR-0049).
+    func powerOff() async throws
     func info() async throws -> GuestInfo
     func sessionState() async throws -> GuestSessionState
     // Answers once the sequence is other than `after`, or `wait` has passed (ADR-0045).

@@ -31,6 +31,23 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         case dropsTransfer(then: GuestAgentIdentity? = nil)
     }
 
+    // What power/off does (ADR-0049).
+    public enum PowerOffOutcome: Sendable {
+        // The guest powers off: `whenPoweredOff` runs.
+        case powersOff
+        // The agent answers with this error, as when Windows refuses.
+        case refused(String)
+        // The agent answers -32007, as Linux's and macOS's do.
+        case unavailable
+        // No answer until the request is given up.
+        case hangs
+        // The agent says yes, and the guest keeps running.
+        case ignored
+        // The guest powers off before the answer goes out: `whenPoweredOff` runs, and the connection closes a moment
+        // later.
+        case powersOffUnanswered
+    }
+
     private struct Process {
         var request: GuestProcessRequest
         var input = Data()
@@ -67,6 +84,9 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var refusedClockSettings = 0
         var diskFlushes = 0
         var holdsDiskFlushes = false
+        var powerOffOutcome = PowerOffOutcome.powersOff
+        var powerOffs = 0
+        var whenPoweredOff: (@Sendable () -> Void)?
         var clipboard = FakeClipboard()
         var displays: [DisplaySpec] = []
         var shownDisplay: (width: Int, height: Int)?
@@ -811,6 +831,45 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
             }
             state.clockSettings.append(
                 ClockSetting(date: date, build: state.identity?.build, commandsBefore: state.commands.count))
+        }
+    }
+
+    public var powerOffOutcome: PowerOffOutcome {
+        get { state.withLock { $0.powerOffOutcome } }
+        set { state.withLock { $0.powerOffOutcome = newValue } }
+    }
+
+    public var powerOffs: Int {
+        state.withLock { $0.powerOffs }
+    }
+
+    // What the guest's power-off does to its machine.
+    public var whenPoweredOff: (@Sendable () -> Void)? {
+        get { state.withLock { $0.whenPoweredOff } }
+        set { state.withLock { $0.whenPoweredOff = newValue } }
+    }
+
+    public func powerOff() async throws {
+        try checkConnected()
+        let (outcome, poweredOff) = state.withLock { state in
+            state.powerOffs += 1
+            return (state.powerOffOutcome, state.whenPoweredOff)
+        }
+        switch outcome {
+        case .powersOff:
+            poweredOff?()
+        case .refused(let reason):
+            throw ServiceError.guestRequestFailed(reason)
+        case .unavailable:
+            throw ServiceError.guestFeatureUnavailable("the agent shuts down Windows guests only")
+        case .hangs:
+            try await Task.sleep(for: .seconds(3600))
+        case .ignored:
+            break
+        case .powersOffUnanswered:
+            poweredOff?()
+            try? await Task.sleep(for: .milliseconds(100))
+            throw ServiceError.guestAgentUnavailable("The connection is closed.")
         }
     }
 

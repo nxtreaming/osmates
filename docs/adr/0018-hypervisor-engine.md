@@ -3,7 +3,8 @@
 - Status: accepted
 - Date: 2026-10-07
 - Evidence: `IntegrationTests.HypervisorEngine`, `OSMatesHypervisorTests`, `DebianArchiveTests`, the opt-in
-  `DebianFirmwareTests`; spike S6
+  `DebianFirmwareTests`; spike S6. The opt-in `IntegrationTests.Windows` bugchecks Windows from the keyboard and
+  checks that it boots again; on windev, without the GIC CPU interface's reset, it hung at the firmware's boot spinner.
 
 ## Context
 
@@ -34,8 +35,11 @@ Spike S6 found that EDK2 releases after 2024.08 hang in `wfi` under QEMU's Hyper
      firing.
 
    A vCPU powering on gets back the system registers the guest can change, as when it was created, which is the
-   warm reset state PSCI's CPU_ON starts a core in. Trapped system register reads return 0. The vCPUs report a PMUv3 in `ID_AA64DFR0_EL1`, which
-   Hypervisor.framework then emulates with its interrupt, since Windows's boot manager reads the cycle counter.
+   warm reset state PSCI's CPU_ON starts a core in. It gets back its GIC CPU interface registers too, which
+   `hv_gic_reset` leaves as they are: a CPU that a bugcheck or a panic stopped inside an interrupt handler keeps
+   that interrupt's active priority, and the firmware after the reset would get no interrupt on it. Trapped system
+   register reads return 0. The vCPUs report a PMUv3 in `ID_AA64DFR0_EL1`, which Hypervisor.framework then emulates
+   with its interrupt, since Windows's boot manager reads the cycle counter.
 4. **Flash.** The firmware bank is mapped read-only. The variable bank is the machine's file, shared with the
    guest. It is read in place in read-array mode, and every write traps into Intel's CFI command set, as two
    interleaved 16-bit chips: erase, word and buffered programming, status and lock commands.

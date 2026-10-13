@@ -380,7 +380,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         windowInputContinuation.finish()
     }
 
-    // A press of the power button, which the OS answers by shutting down; the firmware ignores it.
+    // A press of the power button. The firmware ignores it, and a Windows whose display is off only turns the display
+    // on (ADR-0049).
     public func requestStop() async throws {
         guard running.withLock({ $0 }), !isStopping else { return }
         let line = firstSPI + MemoryMap.powerButtonInterrupt

@@ -113,7 +113,13 @@ struct VirtualMachineCommand: AsyncParsableCommand {
     }
 
     struct Stop: AsyncParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "Shut a virtual machine down.")
+        static let configuration = CommandConfiguration(
+            abstract: "Shut a virtual machine down.",
+            discussion: """
+                Returns at once. The guest agent shuts Windows down; other guests, and a Windows whose agent does not \
+                answer, get a press of the power button. A guest still running 30 seconds later is turned off, and \
+                `vm events` says so.
+                """)
 
         @Argument(help: "The machine's identifier or name.")
         var machine: String

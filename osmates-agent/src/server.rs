@@ -10,11 +10,11 @@ use serde_json::{Value, json};
 use crate::process::PROCESSES;
 use crate::protocol::{self, Request, RpcError};
 use crate::update::{HangUp, Updates};
-use crate::{clipboard, clock, disks, display, dragdrop, files, info, session};
+use crate::{clipboard, clock, disks, display, dragdrop, files, info, power, session};
 
 pub const MAX_IN_FLIGHT: usize = 64;
 
-const METHODS: [&str; 23] = [
+const METHODS: [&str; 24] = [
     "process/start",
     "process/input",
     "process/output",
@@ -27,6 +27,7 @@ const METHODS: [&str; 23] = [
     "file/digest",
     "disk/flush",
     "clock/set",
+    "power/off",
     "guest/info",
     "session/state",
     "clipboard/watch",
@@ -245,6 +246,7 @@ fn dispatch(method: &str, params: Value, data: &[u8], connection: u64) -> Answer
         "file/digest" => answer(files::digest(serde_json::from_value(params)?)),
         "disk/flush" => no_params(params).and_then(|()| done(disks::flush())),
         "clock/set" => done(clock::set(serde_json::from_value(params)?)),
+        "power/off" => no_params(params).and_then(|()| done(power::off())),
         "guest/info" => no_params(params).and_then(|()| answer(info::read())),
         "session/state" => no_params(params).and_then(|()| answer(session::read())),
         "clipboard/watch" => answer(clipboard::watch(serde_json::from_value(params)?)),
@@ -421,6 +423,7 @@ mod tests {
             ("file/digest", json!({ "path": 1 })),
             ("disk/flush", json!({})),
             ("clock/set", json!({ "seconds": "now" })),
+            ("power/off", json!({})),
             ("guest/info", json!({})),
             ("session/state", json!({})),
             ("clipboard/watch", json!({ "after": "now" })),
@@ -465,6 +468,19 @@ mod tests {
                 "{method}"
             );
         }
+    }
+
+    // Outside Windows the host presses the power button instead (ADR-0049).
+    #[test]
+    fn power_off_is_for_windows_only() {
+        let mut host = Host::connect();
+        host.call("hello", json!({ "version": 2 }));
+        for params in [Value::Null, json!({})] {
+            let response = host.call("power/off", params);
+            assert_eq!(response["error"]["code"], RpcError::UNAVAILABLE);
+        }
+        let response = host.call("power/off", json!(1));
+        assert_eq!(response["error"]["code"], RpcError::INVALID_PARAMS);
     }
 
     // A message of the bootstrap may gain optional fields, which an agent ignores (ADR-0040).

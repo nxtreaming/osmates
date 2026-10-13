@@ -124,7 +124,7 @@ extension VirtualMachineRunnerTests {
             isUnavailable(error, saying: "could not be updated to the app's 0.2.0 (aaaaaaaa)")
         }
 
-        let cut = GuestAgentFailedUpdate.printable(reason)
+        let cut = GuestText.printable(reason)
         #expect(cut.utf8.count == 1024 && cut.hasPrefix("Operation did not complete"))
         #expect(coordinator.events.contains(.agentUpdateFailed(reason: cut)))
         let status = await runner.agentStatus()

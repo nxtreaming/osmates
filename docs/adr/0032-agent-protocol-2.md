@@ -3,7 +3,8 @@
 - Status: accepted. `hello` and the consequence that a guest keeps its agent until it is updated by hand are amended
   by [ADR-0040](0040-guest-agent-updates-itself.md), points 3 and 7 by
   [ADR-0041](0041-programs-on-the-users-desktop.md), points 6 and 7 by [ADR-0045](0045-clipboard.md), and point 5 by
-  [ADR-0043](0043-shared-folders.md): Windows' `disk/flush` writes the volumes on a disk.
+  [ADR-0043](0043-shared-folders.md): Windows' `disk/flush` writes the volumes on a disk. `power/off` is added by
+  [ADR-0049](0049-shut-down-through-the-guest-agent.md).
 - Date: 2026-10-08
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`), `GuestAgentClientTests`, `XHCITests`,
   `USBSerialPortTests`, `IntegrationTests.AgentCore`, `IntegrationTests.Windows`, `IntegrationTests.MacOS`

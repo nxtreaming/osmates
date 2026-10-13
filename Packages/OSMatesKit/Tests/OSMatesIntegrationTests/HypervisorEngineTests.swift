@@ -24,12 +24,15 @@ extension IntegrationTests {
                     environment.console(of: spec).contains("Shell>")
                 }, "\(environment.console(of: spec).suffix(2000))")
             #expect(environment.console(of: spec).contains("UEFI firmware (version \(firmware.version)"))
-            // The firmware ignores the power button, so the worker stops the machine after its 30 seconds.
+            // The firmware ignores the power button, so the worker turns the machine off after its 30 seconds, and
+            // says so (ADR-0049).
             try environment.run(environment.cli, "vm", "stop", spec.id.description)
             #expect(
                 try await environment.eventually(timeout: .seconds(60)) {
                     try environment.status(of: spec)?.state == .stopped
                 })
+            let detail = try environment.status(of: spec)?.detail
+            #expect(detail?.contains("did not shut down within 30 seconds") == true, "\(detail ?? "no detail")")
         }
 
         // The shell's reset command resets the machine through PSCI; the firmware starts again, and the keyboard

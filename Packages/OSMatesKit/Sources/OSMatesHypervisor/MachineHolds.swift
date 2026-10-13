@@ -49,6 +49,6 @@ struct MachineHolds {
     }
 
     static func fullVolume(holding path: String) -> String {
-        "the volume holding \(path) is full; the machine continues once there is room"
+        "the volume holding \(path) is full"
     }
 }

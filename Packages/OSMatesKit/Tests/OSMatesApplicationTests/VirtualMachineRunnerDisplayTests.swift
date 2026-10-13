@@ -756,10 +756,11 @@ import Testing
 
     // MARK: - Paused for disk space (ADR-0046)
 
-    static let fullVolume = "the volume holding /win/disk.img is full; the machine continues once there is room"
+    static let noRoom = "the volume holding /win/disk.img is full"
+    static let fullVolume = "\(noRoom); the machine continues once there is room"
 
     func pause(_ coordinator: FakeWorkerCoordinator) async throws {
-        try machine.emit(.paused(Self.fullVolume))
+        try machine.emit(.paused(Self.noRoom))
         try await eventually { coordinator.reportedStates.last == .paused }
     }
 

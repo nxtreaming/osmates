@@ -12,6 +12,9 @@ mod identity;
 mod info;
 #[cfg(any(windows, test))]
 mod install;
+mod power;
+#[cfg(windows)]
+mod privilege;
 mod process;
 mod protocol;
 #[cfg(windows)]

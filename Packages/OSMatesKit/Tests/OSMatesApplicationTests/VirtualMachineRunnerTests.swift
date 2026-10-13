@@ -11,14 +11,15 @@ import Testing
 
     func makeRunner(
         _ coordinator: FakeWorkerCoordinator, guestAgentWait: Duration = .seconds(10),
-        agentUpdateWait: Duration = .seconds(10), pasteWait: Duration = .seconds(10),
+        heartbeatTimeout: Duration = .milliseconds(200), agentUpdateWait: Duration = .seconds(10),
+        pasteWait: Duration = .seconds(10),
         guestAgents: Result<[GuestAgentPackage], ServiceError> = .success(FakeGuestAgent.packages)
     ) -> VirtualMachineRunner {
         VirtualMachineRunner(
             id: spec.id, worker: 77, coordinator: coordinator, engine: engine, retryDelays: [.milliseconds(1)],
             timing: VirtualMachineRunner.Timing(
                 guestAgentWait: guestAgentWait, heartbeatInterval: .milliseconds(20),
-                heartbeatTimeout: .milliseconds(200), agentLostAfter: .milliseconds(100),
+                heartbeatTimeout: heartbeatTimeout, agentLostAfter: .milliseconds(100),
                 unresponsiveAfter: .milliseconds(200), agentUpdateWait: agentUpdateWait, pasteWait: pasteWait),
             guestAgents: guestAgents, workerLog: { "worker log" })
     }
@@ -85,32 +86,36 @@ import Testing
         #expect(coordinator.reports[1] == .init(state: .running, detail: "Network connection lost: bridge removed"))
     }
 
+    // Without an agent the power button asks the guest (ADR-0049).
     @Test func shutDownAsksTheGuestFirst() async throws {
-        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
-        let runner = makeRunner(coordinator)
-        let run = Task { await runner.run(MachineAssignment(spec: spec)) }
-        try await eventually { coordinator.reportedStates == [.running] }
+        let (runner, machine, run, coordinator) = try await runningMachine { $0.isReachable = false }
 
         await runner.shutDown(timeout: .seconds(1))
         await run.value
 
-        #expect(engine.machines.first?.stopRequests == 1)
-        #expect(coordinator.reportedStates.prefix(2) == [.running, .stopping])
-        #expect(coordinator.reportedStates.last == .stopped)
+        #expect(machine.stopRequests == 1 && machine.guest.powerOffs == 0)
+        #expect(
+            coordinator.reports == [
+                .init(state: .running), .init(state: .stopping, detail: "Pressing the power button."),
+                .init(state: .stopped),
+            ])
     }
 
     @Test func shutDownStopsAGuestThatIgnoresTheRequest() async throws {
-        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
-        let runner = makeRunner(coordinator)
-        let run = Task { await runner.run(MachineAssignment(spec: spec)) }
-        try await eventually { coordinator.reportedStates == [.running] }
-        engine.machines.first?.ignoreStopRequests()
+        let (runner, machine, run, coordinator) = try await runningMachine { $0.isReachable = false }
+        machine.ignoreStopRequests()
 
         await runner.shutDown(timeout: .milliseconds(200))
         await run.value
 
-        #expect(await engine.machines.first?.isRunning == false)
-        #expect(coordinator.reportedStates.last == .stopped)
+        #expect(await machine.isRunning == false)
+        #expect(
+            coordinator.reports.last
+                == .init(
+                    state: .stopped,
+                    detail: "The guest did not shut down within 200 milliseconds, so the machine was turned off as "
+                        + "by a power cut."))
+        Self.expectNothingAfterTheFinalReport(coordinator)
     }
 
     @Test func rejoinTellsTheSupervisorTheCurrentState() async throws {
@@ -240,15 +245,16 @@ import Testing
 
     func runningMachine(
         _ spec: VirtualMachineSpec? = nil, guestAgentWait: Duration = .seconds(10),
-        agentUpdateWait: Duration = .seconds(10), pasteWait: Duration = .seconds(10),
+        heartbeatTimeout: Duration = .milliseconds(200), agentUpdateWait: Duration = .seconds(10),
+        pasteWait: Duration = .seconds(10),
         guestAgents: Result<[GuestAgentPackage], ServiceError> = .success(FakeGuestAgent.packages),
         before start: @escaping @Sendable (FakeGuestAgent) -> Void = { _ in }
     ) async throws -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator) {
         let spec = spec ?? self.spec
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
         let runner = makeRunner(
-            coordinator, guestAgentWait: guestAgentWait, agentUpdateWait: agentUpdateWait, pasteWait: pasteWait,
-            guestAgents: guestAgents)
+            coordinator, guestAgentWait: guestAgentWait, heartbeatTimeout: heartbeatTimeout,
+            agentUpdateWait: agentUpdateWait, pasteWait: pasteWait, guestAgents: guestAgents)
         engine.prepareGuest = start
         let made = engine.machines.count
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }
@@ -457,14 +463,14 @@ import Testing
 
     // MARK: - Paused for disk space (ADR-0046)
 
-    static let fullVolume =
-        "the volume holding /Volumes/Full/disk.img is full; the machine continues once there is room"
+    static let noRoom = "the volume holding /Volumes/Full/disk.img is full"
+    static let fullVolume = "\(noRoom); the machine continues once there is room"
 
     @Test func reportsAPauseWhileTheHostDiskIsFull() async throws {
         let (_, machine, run, coordinator) = try await runningMachine()
         try await eventually { coordinator.events.contains(.agentConnected(agent: "0.2.0 (aaaaaaaa)")) }
 
-        machine.emit(.paused(Self.fullVolume))
+        machine.emit(.paused(Self.noRoom))
         try await eventually { coordinator.reports.last == .init(state: .paused, detail: Self.fullVolume) }
         // A held guest's agent cannot answer, which is no reason to call it lost.
         machine.guest.disconnect()
@@ -480,10 +486,12 @@ import Testing
         await run.value
     }
 
+    // Neither the agent nor the power button: a paused guest answers neither (ADR-0049).
     @Test func stopsAPausedMachineAtOnce() async throws {
         let (runner, machine, run, coordinator) = try await runningMachine()
+        try await eventually { await runner.agentStatus().guest != nil }
         machine.ignoreStopRequests()
-        machine.emit(.paused(Self.fullVolume))
+        machine.emit(.paused(Self.noRoom))
         try await eventually { coordinator.reportedStates.last == .paused }
 
         let started = ContinuousClock.now
@@ -491,9 +499,15 @@ import Testing
         await run.value
 
         #expect(ContinuousClock.now - started < .seconds(5), "without the 30 seconds a guest gets to shut down")
-        #expect(machine.stopRequests == 0)
-        #expect(coordinator.reportedStates.contains(.stopping) && coordinator.reportedStates.last == .stopped)
+        #expect(machine.stopRequests == 0 && machine.guest.powerOffs == 0)
+        #expect(
+            coordinator.reports.suffix(2) == [
+                .init(state: .stopping, detail: "Turning the paused machine off."),
+                .init(state: .stopped, detail: Self.turnedOffWhilePaused),
+            ])
     }
+
+    static let turnedOffWhilePaused = "The machine was paused, so it was turned off as by a power cut: \(noRoom)."
 
     @Test func refusesSnapshotsAndInputWhilePaused() async throws {
         var spec = spec
@@ -501,7 +515,7 @@ import Testing
         let (runner, machine, run, coordinator) = try await runningMachine(spec)
         try await eventually { await runner.agentStatus().guest != nil }
         machine.guest.holdsDiskFlushes = true
-        machine.emit(.paused(Self.fullVolume))
+        machine.emit(.paused(Self.noRoom))
         try await eventually { coordinator.reportedStates.last == .paused }
         let paused = ServiceError.machinePaused(spec.id, Self.fullVolume)
 
@@ -524,7 +538,7 @@ import Testing
     @Test func setsTheGuestClockAfterAPause() async throws {
         let (runner, machine, run, coordinator) = try await runningMachine()
         try await eventually { await runner.agentStatus().guest != nil }
-        machine.emit(.paused(Self.fullVolume))
+        machine.emit(.paused(Self.noRoom))
         try await eventually { coordinator.reportedStates.last == .paused }
         #expect(machine.guest.clockSettings.isEmpty)
 
@@ -539,7 +553,7 @@ import Testing
     // A restarted supervisor learns of the pause from the rejoin's state, and of its reason from the report after it.
     @Test func reportsThePauseAgainAfterARejoin() async throws {
         let (runner, machine, run, coordinator) = try await runningMachine()
-        machine.emit(.paused(Self.fullVolume))
+        machine.emit(.paused(Self.noRoom))
         try await eventually { coordinator.reportedStates.last == .paused }
 
         await runner.rejoin()
@@ -555,11 +569,11 @@ import Testing
         let (runner, machine, run, coordinator) = try await runningMachine()
         try await eventually { await runner.agentStatus().guest != nil }
         machine.guest.holdsClockSettings = true
-        machine.emit(.paused(Self.fullVolume))
+        machine.emit(.paused(Self.noRoom))
         machine.emit(.resumed)
         try await eventually { coordinator.reportedStates == [.running, .paused, .running] }
 
-        machine.emit(.paused(Self.fullVolume))
+        machine.emit(.paused(Self.noRoom))
         try await eventually { coordinator.reportedStates == [.running, .paused, .running, .paused] }
         await #expect(throws: ServiceError.machinePaused(spec.id, Self.fullVolume)) {
             try await runner.perform([.type("a")])
@@ -578,7 +592,7 @@ import Testing
         let (runner, machine, run, coordinator) = try await runningMachine()
         try await eventually { await runner.agentStatus().guest != nil }
         machine.guest.refuseClockSettings(1)
-        machine.emit(.paused(Self.fullVolume))
+        machine.emit(.paused(Self.noRoom))
         machine.emit(.resumed)
         try await eventually { coordinator.reportedStates == [.running, .paused, .running] }
 
@@ -589,14 +603,14 @@ import Testing
     }
 
     @Test func stopsAtOnceWhenTheMachinePausesWhileShuttingDown() async throws {
-        let (runner, machine, run, coordinator) = try await runningMachine()
+        let (runner, machine, run, coordinator) = try await runningMachine { $0.isReachable = false }
         machine.ignoreStopRequests()
         let started = ContinuousClock.now
         let shutDown = Task { await runner.shutDown() }
         try await eventually { machine.stopRequests == 1 }
 
         machine.emit(.resumed)
-        machine.emit(.paused(Self.fullVolume))
+        machine.emit(.paused(Self.noRoom))
         await shutDown.value
         await run.value
 
@@ -605,6 +619,29 @@ import Testing
         let afterStop = states.drop { $0 != .stopping }
         #expect(
             !afterStop.contains(.running) && !afterStop.contains(.paused) && afterStop.last == .stopped, "\(states)")
+        #expect(coordinator.reports.last == .init(state: .stopped, detail: Self.turnedOffWhilePaused))
+    }
+
+    // The agent's answer is not waited for, and the power button is not pressed (ADR-0049).
+    @Test func stopsAtOnceWhenTheMachinePausesWhileTheAgentIsAsked() async throws {
+        let (runner, machine, run, coordinator) = try await runningMachine(heartbeatTimeout: .seconds(10))
+        try await eventually { await runner.agentStatus().guest != nil }
+        machine.guest.powerOffOutcome = .hangs
+        let started = ContinuousClock.now
+        let shutDown = Task { await runner.shutDown() }
+        try await eventually { machine.guest.powerOffs == 1 }
+
+        machine.emit(.paused(Self.noRoom))
+        await shutDown.value
+        await run.value
+
+        #expect(ContinuousClock.now - started < .seconds(5), "without the 10 seconds the agent gets to answer")
+        #expect(machine.stopRequests == 0)
+        #expect(
+            coordinator.reports.suffix(2) == [
+                .init(state: .stopping, detail: "Asking the guest agent to shut the guest down."),
+                .init(state: .stopped, detail: Self.turnedOffWhilePaused),
+            ])
     }
 
     @Test func cannotBeControlledBeforeTheMachineRuns() async {

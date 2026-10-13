@@ -44,6 +44,63 @@ extension IntegrationTests {
             return try #require(started.firstMatch(of: /job-[0-9a-f]+/).map { String($0.output) }, "\(started)")
         }
 
+        // FX-18: a program with unsaved work, whose window cancels its own closing.
+        static let refusesToClose = """
+            Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.Form; \
+            $f.Text = 'FX-18'; $f.Add_FormClosing({ $_.Cancel = $true }); [System.Windows.Forms.Application]::Run($f)
+            """
+
+        // FX-18: what Windows logs about its power.
+        enum PowerLog {
+            // Kernel-Power 41: a start after a stop that was not a shutdown.
+            static let crashes = """
+                @(Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-Kernel-Power';\
+                Id=41} -ErrorAction SilentlyContinue).Count
+                """
+            // The newest Kernel-Power 566 since the boot reads "1 12" once the power plan has turned the display off
+            // for idleness: NextSessionType 1, as measured, and MonitorReason 12, IdleTimeout in the SDK.
+            static let displayOff = """
+                $b = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime; \
+                $e = Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-Kernel-Power';\
+                Id=566;StartTime=$b} -MaxEvents 1 -ErrorAction SilentlyContinue; \
+                if ($e) { $d = ([xml]$e.ToXml()).Event.EventData.Data; \
+                ($d | ? Name -eq 'NextSessionType').'#text' + ' ' + ($d | ? Name -eq 'MonitorReason').'#text' }
+                """
+
+            // User32 1074 names the program that shut Windows down; the newest `count`, newest first.
+            static func shutdowns(_ count: Int) -> String {
+                "(Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='User32';Id=1074} -MaxEvents \(count))"
+                    + ".ForEach({ $_.Properties[0].Value })"
+            }
+        }
+
+        func powerLog(_ script: String, of name: String, in environment: IntegrationEnvironment) throws -> String {
+            try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", script)
+        }
+
+        // FX-18: once the power plan has turned the display off, a minute after the last input, `vm stop` has the
+        // agent shut Windows down, without a press of the power button, which would only turn the display on.
+        func stopsWithTheDisplayOff(
+            _ name: String, _ spec: VirtualMachineSpec, in environment: IntegrationEnvironment
+        ) async throws {
+            try environment.run(
+                environment.cli, "vm", "exec", name, "--", "powercfg.exe", "/change", "monitor-timeout-ac", "1")
+            #expect(
+                try await environment.eventually(timeout: .seconds(150)) {
+                    try powerLog(PowerLog.displayOff, of: name, in: environment) == "1 12"
+                }, "the display did not turn off")
+            let mark = try environment.lastEvent(of: name)
+            try environment.run(environment.cli, "vm", "stop", name)
+            #expect(
+                try await environment.eventually(timeout: .seconds(28)) {
+                    try environment.status(of: spec)?.state == .stopped
+                })
+            #expect(
+                try environment.event("stopping: Asking the guest agent to shut the guest down.", of: name, after: mark)
+                    != nil)
+            #expect(try environment.event("Pressing the power button", of: name, after: mark) == nil)
+        }
+
         // Windows raises consent prompts of its own, as at the first sign-in, so a step answers only one that shows
         // after event `start`. Returns that prompt's event, nil when none showed.
         func answerConsent(
@@ -638,16 +695,26 @@ extension IntegrationTests {
                 #expect(try environment.guestOutput(name, "cmd.exe", "/c", "ver").contains("Microsoft Windows"))
             }
 
-            // Windows shuts down when its power button is pressed, before the worker would stop the machine, and the
+            // FX-18: Windows shuts down through its agent, before the worker would stop the machine, also with its
+            // display turned off and programs that refuse to close in the user's session and in session 0, and the
             // next start boots it again rather than resuming it: the first logon turned Fast Startup off (ADR-0043).
             // From the second start on, it asks for the password.
             let lastBoot = "(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToFileTimeUtc()"
             let booted = try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", lastBoot)
-            try environment.run(environment.cli, "vm", "stop", name)
+            let refusing = ["powershell.exe", "-NoProfile", "-Command", Self.refusesToClose]
+            _ = try detach(name, ["--desktop"], refusing, in: environment)
+            let sessionZero = try detach(name, [], refusing, in: environment)
             #expect(
-                try await environment.eventually(timeout: .seconds(28)) {
-                    try environment.status(of: spec)?.state == .stopped
-                })
+                try await environment.eventually(timeout: .seconds(30)) {
+                    try environment.guestOutput(
+                        name, options: ["--desktop"], "powershell.exe", "-NoProfile", "-Command",
+                        "@(Get-Process powershell | ? MainWindowTitle -eq 'FX-18').Count") == "1"
+                }, "the form on the desktop")
+            #expect(
+                try environment.run(environment.cli, "job", "status", sessionZero)
+                    .trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix(": running"), "the form in session 0")
+            let crashes = try powerLog(PowerLog.crashes, of: name, in: environment)
+            try await stopsWithTheDisplayOff(name, spec, in: environment)
             try environment.run(environment.cli, "vm", "start", name)
             // AG-15, AG-17: the agent sees the login screen, and signing in types the password from the Keychain.
             // The first boot's events have shown it already, so it is the screen now that tells.
@@ -658,6 +725,21 @@ extension IntegrationTests {
             #expect(
                 try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", lastBoot) != booted,
                 "resumed from a hibernation")
+            // FX-18: and at the login screen, nobody signed in, once the display has turned off there too.
+            try await stopsWithTheDisplayOff(name, spec, in: environment)
+            try environment.run(environment.cli, "vm", "start", name)
+            #expect(
+                try await environment.eventually(timeout: .seconds(300)) {
+                    try environment.run(environment.cli, "vm", "info", name).contains("Screen: the login screen shows")
+                }, "the login screen after a stop at it")
+            try environment.run(
+                environment.cli, "vm", "exec", name, "--", "powercfg.exe", "/change", "monitor-timeout-ac", "5")
+            #expect(try powerLog(PowerLog.crashes, of: name, in: environment) == crashes, "a power cut")
+            let initiators = try powerLog(PowerLog.shutdowns(2), of: name, in: environment)
+                .split(whereSeparator: \.isNewline)
+            #expect(
+                initiators.count == 2 && initiators.allSatisfy { $0.lowercased().contains("osmates-agent.exe") },
+                "\(initiators)")
             // WG-03: a desktop program is refused while nobody is signed in.
             expectsNotSignedIn(name, in: environment)
             let signedIn = try environment.run(environment.cli, "vm", "sign-in", name)
@@ -726,6 +808,34 @@ extension IntegrationTests {
             // WG-03: the lock screen and signing out, last because signing out ends the session.
             try await checksLockAndSignOut(name, in: environment)
 
+            // Right Control held and Scroll Lock pressed twice bugcheck Windows from the next boot on, which the last
+            // step needs.
+            try environment.run(
+                environment.cli, "vm", "exec", name, "--", "reg.exe", "add",
+                "HKLM\\SYSTEM\\CurrentControlSet\\Services\\kbdhid\\Parameters", "/v", "CrashOnCtrlScroll", "/t",
+                "REG_DWORD", "/d", "1", "/f")
+
+            // FX-18: without its agent, a Windows whose display is on shuts down at the press of the power button.
+            let crashesBefore = try powerLog(PowerLog.crashes, of: name, in: environment)
+            let agentStops = try environment.lastEvent(of: name)
+            _ = try detach(
+                name, [], ["powershell.exe", "-NoProfile", "-Command", "Start-Sleep 2; sc.exe stop OSMatesAgent"],
+                in: environment)
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    try environment.event("the guest agent stopped answering", of: name, after: agentStops) != nil
+                }, "the agent's service did not stop")
+            try environment.run(environment.cli, "vm", "stop", name)
+            #expect(
+                try await environment.eventually(timeout: .seconds(28)) {
+                    try environment.status(of: spec)?.state == .stopped
+                })
+            #expect(try environment.event("stopping: Pressing the power button.", of: name, after: agentStops) != nil)
+            try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
+            #expect(try powerLog(PowerLog.crashes, of: name, in: environment) == crashesBefore, "a power cut")
+            let pressed = try powerLog(PowerLog.shutdowns(1), of: name, in: environment)
+            #expect(pressed.lowercased().contains("winlogon.exe"), "\(pressed)")
+
             // A snapshot of the running machine's disk, which the agent flushes Windows' cache for first; returning
             // to it boots the disk as it was, without the file written after it. The flush leaves the shares' drive
             // alone, whose service a flush of its volume would end (ADR-0043).
@@ -775,6 +885,29 @@ extension IntegrationTests {
             }
             #expect(cloned?.uuid == clone.id.description && cloned?.biosSerialNumber == clone.id.smbiosSerialNumber)
             #expect(cloned?.uuid != installed.uuid && cloned?.biosSerialNumber != installed.biosSerialNumber)
+
+            // A bugcheck from the keyboard leaves vCPUs inside the interrupts that stopped them, and the machine
+            // restarts; each vCPU starts with its GIC CPU interface as at power-on, and Windows boots again.
+            let crash = try session.call(
+                "input_actions",
+                [
+                    "vm": name,
+                    "actions": [
+                        ["action": "key_down", "key": "rctrl"], ["action": "key", "text": "scrolllock"],
+                        ["action": "key", "text": "scrolllock"], ["action": "key_up", "key": "rctrl"],
+                    ],
+                ])
+            #expect(crash["isError"] as? Bool != true, "\(crash)")
+            // Windows Error Reporting logs the bugcheck, 0xE2 for one from the keyboard, at the next boot.
+            let keyboardBugchecks = """
+                @(Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-WER-SystemErrorReporting';\
+                Id=1001} -ErrorAction SilentlyContinue | ? { $_.Properties[0].Value -like '0x000000e2*' }).Count
+                """
+            #expect(
+                try await environment.eventually(timeout: .seconds(300)) {
+                    (try? environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", keyboardBugchecks))
+                        == "1"
+                }, "Windows did not start again after its bugcheck")
         }
     }
 }

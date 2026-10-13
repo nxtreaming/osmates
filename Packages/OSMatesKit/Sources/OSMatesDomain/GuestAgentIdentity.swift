@@ -67,25 +67,11 @@ public struct GuestAgentIdentity: Codable, Hashable, Sendable, CustomStringConve
 public struct GuestAgentFailedUpdate: Codable, Hashable, Sendable {
     // The build the update would have installed.
     public var build: GuestAgentBuild
-    // Text from the guest: control characters become spaces, and it ends within 1 KiB.
     public var reason: String
 
     public init(build: GuestAgentBuild, reason: String) {
         self.build = build
-        self.reason = Self.printable(reason)
-    }
-
-    public static let maximumReason = 1024
-
-    public static func printable(_ text: String) -> String {
-        var result = ""
-        for character in text {
-            let shown: Character =
-                character.unicodeScalars.contains { $0.properties.generalCategory == .control } ? " " : character
-            guard result.utf8.count + shown.utf8.count <= maximumReason else { break }
-            result.append(shown)
-        }
-        return result
+        self.reason = GuestText.printable(reason)
     }
 }
 

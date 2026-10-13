@@ -173,7 +173,10 @@ extension VirtualMachineToolbox {
             annotations: annotations(readOnly: false), supportsTasks: true),
         MCPTool(
             name: "vm_stop", title: "Shut a virtual machine down",
-            description: "Asks a machine's guest to shut down; unsaved work in the guest may be lost.",
+            description: """
+                Asks a machine's guest to shut down and returns at once; a guest still running 30 seconds later is \
+                turned off, which vm_info and the events say. Unsaved work in the guest may be lost.
+                """,
             inputSchema: object(["vm": vm], required: ["vm"]),
             annotations: annotations(readOnly: false, destructive: true)),
         MCPTool(
