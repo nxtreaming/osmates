@@ -18,6 +18,7 @@ final class VirtualCPU: @unchecked Sendable {
     // The machine's reset count when this vCPU last powered on; it runs until the machine resets again.
     private var generation = 0
     private var initialRegisters: [(hv_sys_reg_t, UInt64)] = []
+    private var initialInterfaceRegisters: [(hv_gic_icc_reg_t, UInt64)] = []
     private var kicked = false
     private var timerInjected = false
     // The machine's frozen ticks this vCPU's counter has caught up with.
@@ -72,7 +73,18 @@ final class VirtualCPU: @unchecked Sendable {
             var value: UInt64 = 0
             return hv_vcpu_get_sys_reg(handle, register, &value) == HV_SUCCESS ? (register, value) : nil
         }
+        initialInterfaceRegisters = Self.interfaceRegisters.compactMap { register in
+            var value: UInt64 = 0
+            return hv_gic_get_icc_reg(handle, register, &value) == HV_SUCCESS ? (register, value) : nil
+        }
     }
+
+    // The vCPU's GIC CPU interface, which hv_gic_reset leaves as it is. A CPU that a panic or a bugcheck stopped inside
+    // an interrupt handler keeps that interrupt's active priority, which would hide every interrupt from the firmware.
+    private static let interfaceRegisters: [hv_gic_icc_reg_t] = [
+        HV_GIC_ICC_REG_PMR_EL1, HV_GIC_ICC_REG_BPR0_EL1, HV_GIC_ICC_REG_AP0R0_EL1, HV_GIC_ICC_REG_AP1R0_EL1,
+        HV_GIC_ICC_REG_BPR1_EL1, HV_GIC_ICC_REG_CTLR_EL1, HV_GIC_ICC_REG_IGRPEN0_EL1, HV_GIC_ICC_REG_IGRPEN1_EL1,
+    ]
 
     // The system registers the guest can change. A vCPU gets them back as they were when it was created whenever it
     // powers on, as PSCI's CPU_ON starts a core in its warm reset state.
@@ -91,6 +103,9 @@ final class VirtualCPU: @unchecked Sendable {
     private func restoreRegisters() throws {
         for (register, value) in initialRegisters {
             try check(hv_vcpu_set_sys_reg(handle, register, value), "hv_vcpu_set_sys_reg")
+        }
+        for (register, value) in initialInterfaceRegisters {
+            try check(hv_gic_set_icc_reg(handle, register, value), "hv_gic_set_icc_reg")
         }
         for index in 0..<31 {
             try set(.x(index), 0)
