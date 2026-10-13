@@ -419,7 +419,7 @@
     "Stop installing macOS?" : {
 
     },
-    "Stop the machine at once: its guest is paused" : {
+    "Stop the machine at once: its guest waits for room on the Mac’s disk" : {
 
     },
     "Stopped" : {
