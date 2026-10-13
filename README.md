@@ -161,7 +161,11 @@ When the volume that holds a Windows machine's disk fills, the machine pauses: `
 the programs it was running ([ADR-0046](docs/adr/0046-hypervisor-disk-io.md)). `vm resume` cannot lift that pause, only
 the one of `vm pause` or the window ([ADR-0048](docs/adr/0048-the-machine-window.md)). `vm stop` turns a machine
 paused for room off at once, and resumes one paused with `vm pause` before it shuts it down
-([ADR-0049](docs/adr/0049-shut-down-through-the-guest-agent.md)).
+([ADR-0049](docs/adr/0049-shut-down-through-the-guest-agent.md)). On a busy Mac, a clone, a snapshot or `osmates run`
+of a running Windows machine, or the deletion of a clone that shares its blocks, can hold its disk while APFS works
+through the image's blocks. Windows waits, resetting its disk controller, and logs stornvme event 129 for each reset.
+The stalls measured reached about half a minute; a longer one can still fail the machine's disk I/O
+([ADR-0052](docs/adr/0052-nvme-resets-without-waiting-for-the-host.md), FX-21 in the [roadmap](docs/roadmap.md)).
 
 `vm create` makes a Linux machine from a vendor cloud image (Debian 13, Ubuntu 26.04 or Fedora 44), configured by
 cloud-init: an account named after you, with sudo and the SSH keys you pass. The first machine from an image

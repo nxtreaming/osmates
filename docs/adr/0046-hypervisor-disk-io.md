@@ -7,7 +7,10 @@
   [ADR-0045](0045-clipboard.md) and the library and creations of
   [ADR-0047](0047-library-window-and-machine-creator.md). Fixes roadmap FX-09. Point 10 is amended by
   [ADR-0048](0048-the-machine-window.md): the person's pause is a second reason, a machine the person paused takes
-  snapshots, and Shut Down and `vm stop` resume it first.
+  snapshots, and Shut Down and `vm stop` resume it first. Points 4, 7 and 8 are amended by
+  [ADR-0052](0052-nvme-resets-without-waiting-for-the-host.md): data moves through a buffer of the I/O thread with
+  `pread` and `pwrite`, a write completes when `pwrite` returns, and CSTS.RDY and resets no longer wait for transfers
+  in flight.
 - Date: 2026-10-11
 - Evidence: `NVMeTests`, `BlockStorageTests`, `MachineHoldsTests` and `PCISlotsTests`, also under Thread Sanitizer,
   `VirtualMachineRunnerTests` (`reportsAPauseWhileTheHostDiskIsFull`, `stopsAPausedMachineAtOnce`,
