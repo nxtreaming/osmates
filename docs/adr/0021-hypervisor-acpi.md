@@ -1,6 +1,7 @@
 # ADR-0021: The Hypervisor.framework engine describes the machine to the OS with ACPI
 
-- Status: accepted
+- Status: accepted. [ADR-0050](0050-hypervisor-battery.md) adds a battery, an AC adapter and their registers to the
+  DSDT of point 2.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.HypervisorEngine`, `ACPITablesTests`; the tables disassemble with ACPICA's `iasl`
   20260930 without errors
