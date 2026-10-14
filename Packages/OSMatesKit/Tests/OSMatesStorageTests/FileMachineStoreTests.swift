@@ -2,7 +2,6 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 import OSMatesStorage
-import Security
 import Testing
 
 extension FileMachineStore {
@@ -199,8 +198,9 @@ extension FileMachineStoreTests {
                 id: machine.id,
                 request: MachineRequest(
                     name: "win", image: "windows", cpuCount: 2, memorySize: 4 << 30, diskSize: 8 << 30)))
+        let media = try Self.windowsMedia(in: root)
         try await store.receive(
-            HandedFile(handle: FileHandle(forReadingFrom: baseImage), name: "Win11_Arm64.iso"),
+            HandedFile(handle: FileHandle(forReadingFrom: media), name: "Win11_Arm64.iso"),
             at: store.stagingBundle(for: machine.id).installationMedia
         ) { _, _ in }
 
@@ -209,13 +209,18 @@ extension FileMachineStoreTests {
         #expect(try await store.machines().isEmpty, "not in the library yet")
         #expect(try Data(contentsOf: staging.firmwareCode) == Data("CODE".utf8))
         #expect(FileManager.default.isWritableFile(atPath: staging.variableStore.path))
-        // The template's variables, and Secure Boot's with a platform key of the machine's own.
+        // The template's variables, and Secure Boot's with Microsoft's platform key and revocations (ADR-0051).
         let variables = try FirmwareVariableStore(image: Data(contentsOf: staging.variableStore))
-        #expect(variables.variables.map(\.name) == ["Timeout", "db", "KEK", "PK"])
-        let keys = SecureBoot.certificates(in: variables["PK", SecureBoot.globalVariable]?.data ?? Data())
-        let platformKey = try #require(keys.first.flatMap { SecCertificateCreateWithData(nil, $0 as CFData) })
-        #expect(SecCertificateCopySubjectSummary(platformKey) as String? == "OSMates Platform Key \(machine.id)")
-        #expect(try Data(contentsOf: staging.installationMedia).prefix(4) == Data("BOOT".utf8))
+        #expect(variables.variables.map(\.name) == ["Timeout", "db", "dbx", "KEK", "PK", "Boot0080", "BootNext"])
+        #expect(variables["Timeout", SecureBoot.globalVariable]?.data == Data([3, 0]))
+        let global = SecureBoot.globalVariable
+        #expect(SecureBoot.certificates(in: variables["PK", global]?.data ?? Data()) == [SecureBoot.platformKey.der])
+        let database = SecureBoot.imageSecurityDatabase
+        #expect(SecureBoot.certificates(in: variables["db", database]?.data ?? Data()).count == 5)
+        #expect(SecureBoot.digests(in: variables["dbx", database]?.data ?? Data()).count == 26)
+        #expect(variables["Boot0080", global]?.data == WindowsInstallation.setup.loadOption)
+        #expect(variables["BootNext", global]?.data == Data([0x80, 0]))
+        #expect(try Data(contentsOf: staging.installationMedia) == Data(contentsOf: media))
         #expect(try FileManager.default.contentsOfDirectory(atPath: staging.tpmState.path).isEmpty)
         let size = try FileManager.default.attributesOfItem(atPath: staging.rootDisk.path)[.size] as? UInt64
         #expect(size == 8 << 30)
@@ -228,6 +233,23 @@ extension FileMachineStoreTests {
         for file in [virtiofs, installer, winFspLicense, virtioLicense] {
             #expect(disc.range(of: file) != nil)
         }
+        // The media's boot files, without what Setup installs from the media itself (ADR-0051).
+        for (path, contents) in Self.mediaFiles {
+            #expect(
+                (disc.range(of: contents) != nil) == WindowsInstallation.setupFiles.contains { path.hasPrefix($0) },
+                "\(path)")
+        }
+        // El Torito: the boot record names the catalog, whose validation entry is for UEFI, and whose default entry
+        // boots efisys_noprompt.bin's 8 sectors without emulation.
+        let sector = { (index: Int) in disc.subdata(in: index * 2048..<(index + 1) * 2048) }
+        #expect(sector(17).subdata(in: 7..<30) == Data("EL TORITO SPECIFICATION".utf8))
+        let number = { (data: Data, offset: Int) in data[offset..<offset + 4].reversed().reduce(0) { $0 << 8 | Int($1) }
+        }
+        let catalog = sector(number(sector(17), 0x47))
+        #expect(Array(catalog.prefix(2)) == [1, 0xEF])
+        #expect(Array(catalog[32..<34]) == [0x88, 0] && Array(catalog[38..<40]) == [8, 0])
+        let image = number(catalog, 40) * 2048
+        #expect(disc.subdata(in: image..<image + 4096) == Self.mediaFiles["efi/microsoft/boot/efisys_noprompt.bin"])
 
         try Data("BdsDxe: starting Boot0001".utf8).write(to: staging.serialLog)
         #expect(store.console(of: machine.spec(in: staging)) == "BdsDxe: starting Boot0001")
@@ -251,6 +273,68 @@ extension FileMachineStoreTests {
         volume.append(contentsOf: [0xA1, 0x80, 0x2E, 0x14, 0x4E, 0xC3, 0x77, 0x92])
         volume.append(contentsOf: [0xB8, 0xFF, 0, 0, 0x5A, 0xFE] + [UInt8](repeating: 0, count: 6))
         return volume + Data(repeating: 0xFF, count: 0x1_0000 - volume.count)
+    }
+
+    // Microsoft's media in miniature: a UDF volume with its layout and recognisable contents.
+    static let mediaFiles: [String: Data] = [
+        "bootmgr.efi": Data("the boot manager".utf8),
+        "efi/boot/bootaa64.efi": Data("the removable media's boot manager".utf8),
+        "efi/microsoft/boot/bcd": Data("the BCD store".utf8),
+        "efi/microsoft/boot/efisys.bin": Data(repeating: 0xE1, count: 4096),
+        "efi/microsoft/boot/efisys_noprompt.bin": Data(repeating: 0xE2, count: 4096),
+        "boot/boot.sdi": Data("the RAM disk's SDI".utf8),
+        "sources/boot.wim": Data("Windows PE".utf8),
+        "sources/install.wim": Data("Windows, which Setup installs from the media".utf8),
+        "sources/setup.exe": Data("MZ Setup".utf8),
+        "setup.exe": Data("MZ the media's setup".utf8),
+    ]
+
+    static func windowsMedia(in folder: URL, leavingOut missing: String? = nil) throws -> URL {
+        let contents = folder.appending(path: "media-\(UUID().uuidString)", directoryHint: .isDirectory)
+        for (path, data) in mediaFiles where path != missing {
+            let file = contents.appending(path: path)
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: file)
+        }
+        let iso = folder.appending(path: "\(contents.lastPathComponent).iso")
+        let hdiutil = try Process.run(
+            URL(filePath: "/usr/bin/hdiutil"),
+            arguments: ["makehybrid", "-quiet", "-udf", "-o", iso.path, contents.path])
+        hdiutil.waitUntilExit()
+        #expect(hdiutil.terminationStatus == 0)
+        return iso
+    }
+
+    @Test func refusesMediaWithoutTheLoaderThatAsksForNoKey() async throws {
+        let root = library.deletingLastPathComponent()
+        let variables = root.appending(path: "variables.fd")
+        try Self.blankVariables().write(to: variables)
+        let firmware = UEFIFirmware(code: baseImage, variables: variables, version: "1")
+        var machine = configuration(name: "win")
+        machine.operatingSystem = .windows
+        try await store.beginCreation(
+            MachineCreation(
+                id: machine.id,
+                request: MachineRequest(
+                    name: "win", image: "windows", cpuCount: 2, memorySize: 4 << 30, diskSize: 8 << 30)))
+        let media = try Self.windowsMedia(in: root, leavingOut: WindowsInstallation.setupBootImage)
+        try await store.receive(
+            HandedFile(handle: FileHandle(forReadingFrom: media), name: "Win11_Arm64.iso"),
+            at: store.stagingBundle(for: machine.id).installationMedia
+        ) { _, _ in }
+
+        let staging = store.stagingBundle(for: machine.id)
+        await #expect(
+            throws: StorageError.writeFailed(
+                staging.url.path, "the installation media has no efi/microsoft/boot/efisys_noprompt.bin")
+        ) {
+            try await store.stageWindows(
+                machine, firmware: firmware,
+                answerFile: WindowsAnswerFile(computerName: "WIN", user: "dat", password: "secret", scale: 2))
+        }
+        #expect(!FileManager.default.fileExists(atPath: staging.answerFile.path))
+        #expect(!FileManager.default.fileExists(atPath: staging.variableStore.path))
     }
 
     @Test func leavesNoStagingBundleWhenWindowsMediaIsMissing() async throws {
@@ -313,6 +397,50 @@ extension FileMachineStoreTests {
 
         #expect(try Data(contentsOf: permanent) == Data("sealed before".utf8))
         #expect(try FileManager.default.contentsOfDirectory(atPath: bundle.tpmState.path) == ["permanent"])
+    }
+
+    // The bundle's tpm folder is swapped for a clone of the snapshot's in one step, also when it has none (ADR-0051).
+    @Test func revertsTheTPMStateWhole() async throws {
+        let configuration = configuration()
+        let bundle = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
+        try FileManager.default.createDirectory(at: bundle.tpmState, withIntermediateDirectories: true)
+        try Data("B".utf8).write(to: bundle.tpmState.appending(path: "b"))
+        let record = SnapshotRecord(name: "b", includesMemory: false)
+        try await store.stageSnapshot(record.id, of: configuration.id)
+        try await store.commitSnapshot(record, of: configuration.id)
+        try FileManager.default.removeItem(at: bundle.tpmState.appending(path: "b"))
+        try Data("A".utf8).write(to: bundle.tpmState.appending(path: "a"))
+
+        try await store.revert(configuration.id, to: record.id)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: bundle.tpmState.path) == ["b"])
+        #expect(try Data(contentsOf: bundle.tpmState.appending(path: "b")) == Data("B".utf8))
+        let left = try FileManager.default.contentsOfDirectory(atPath: bundle.url.path)
+        #expect(!left.contains { $0.hasSuffix(".incoming") }, "\(left)")
+
+        try FileManager.default.removeItem(at: bundle.tpmState)
+        try await store.revert(configuration.id, to: record.id)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: bundle.tpmState.path) == ["b"])
+    }
+
+    @Test func keepsTheOldTPMStateWhenItsRevertFails() async throws {
+        let configuration = configuration()
+        let bundle = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
+        try FileManager.default.createDirectory(at: bundle.tpmState, withIntermediateDirectories: true)
+        let record = SnapshotRecord(name: "b", includesMemory: false)
+        try await store.stageSnapshot(record.id, of: configuration.id)
+        try await store.commitSnapshot(record, of: configuration.id)
+        try Data("A".utf8).write(to: bundle.tpmState.appending(path: "a"))
+        // A file the clone cannot read makes it fail partway.
+        let unreadable = bundle.snapshot(record.id).tpmState.appending(path: "b")
+        try Data("B".utf8).write(to: unreadable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: unreadable.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: unreadable.path) }
+
+        await #expect(throws: StorageError.self) { try await store.revert(configuration.id, to: record.id) }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: bundle.tpmState.path) == ["a"])
+        #expect(try Data(contentsOf: bundle.tpmState.appending(path: "a")) == Data("A".utf8))
+        let left = try FileManager.default.contentsOfDirectory(atPath: bundle.url.path)
+        #expect(!left.contains { $0.hasSuffix(".incoming") }, "\(left)")
     }
 
     @Test func deletesSnapshotsAndDiscardsStagedOnes() async throws {

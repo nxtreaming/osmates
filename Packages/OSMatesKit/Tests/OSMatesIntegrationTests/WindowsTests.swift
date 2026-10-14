@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import OSMatesDomain
 import OSMatesImages
@@ -710,6 +711,16 @@ extension IntegrationTests {
                 name, since: mark, loaded: false, after: "the pause's snapshot and its deletion", in: environment)
         }
 
+        static func digest(of file: URL) throws -> SHA256.Digest {
+            let handle = try FileHandle(forReadingFrom: file)
+            defer { try? handle.close() }
+            var hash = SHA256()
+            while let chunk = try handle.read(upToCount: 8 << 20), !chunk.isEmpty {
+                hash.update(data: chunk)
+            }
+            return hash.finalize()
+        }
+
         // The firmware adds boot options for the network device and, through VirtioFsDxe, the virtio-fs device, which
         // stay behind Windows Boot Manager (ADR-0042, ADR-0043).
         func checksTheBootOrder(_ spec: VirtualMachineSpec, in environment: IntegrationEnvironment) {
@@ -718,6 +729,150 @@ extension IntegrationTests {
             }
             #expect(boots.first?.contains("BdsDxe: loading Boot") == true, "\(boots)")
             #expect(boots.allSatisfy { $0.contains("\"Windows Boot Manager\"") }, "\(boots)")
+        }
+
+        // What Windows says of Secure Boot, its certificate servicing and the TPM (ADR-0051).
+        struct Trust: Decodable {
+            var secureBoot: Bool
+            var platformKey: String
+            var signatureDatabase: String
+            var availableUpdates: Int?
+            var status: String?
+            var capable: Int?
+            var updated: Int
+            var tpmPresent: Bool
+            var tpmReady: Bool
+            var tpmErrors: Int
+        }
+
+        static let trust = """
+            $k = 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot'; \
+            $s = Get-ItemProperty "$k\\Servicing" -ErrorAction SilentlyContinue; \
+            $b = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime; $t = Get-Tpm; \
+            [pscustomobject]@{secureBoot=(Confirm-SecureBootUEFI); \
+            platformKey=[Text.Encoding]::ASCII.GetString((Get-SecureBootUEFI PK).Bytes); \
+            signatureDatabase=[Text.Encoding]::ASCII.GetString((Get-SecureBootUEFI db).Bytes); \
+            availableUpdates=(Get-ItemProperty $k -ErrorAction SilentlyContinue).AvailableUpdates; \
+            status=$s.UEFICA2023Status; capable=$s.WindowsUEFICA2023Capable; \
+            updated=@(Get-WinEvent -FilterHashtable @{LogName='System';Id=1808} -ErrorAction SilentlyContinue).Count; \
+            tpmPresent=$t.TpmPresent; tpmReady=$t.TpmReady; \
+            tpmErrors=@(Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='TPM';Id=15;StartTime=$b} \
+            -ErrorAction SilentlyContinue).Count} | ConvertTo-Json -Compress
+            """
+
+        func trust(of name: String, in environment: IntegrationEnvironment) throws -> Trust {
+            let output = try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", Self.trust)
+            return try JSONDecoder().decode(Trust.self, from: Data(output.utf8))
+        }
+
+        // WE-11, WE-12: tpm.sys logs event 15 at every boot when the TPM has no physical presence interface (ADR-0051).
+        func checksSecureBootAndTheTPM(_ name: String, in environment: IntegrationEnvironment) async throws {
+            var trust = try trust(of: name, in: environment)
+            #expect(trust.secureBoot && trust.platformKey.contains("Windows OEM Devices PK"), "\(trust)")
+            for certificate in ["Windows UEFI CA 2023", "Microsoft UEFI CA 2023", "Microsoft Option ROM UEFI CA 2023"] {
+                #expect(trust.signatureDatabase.contains(certificate), "\(certificate)")
+            }
+            #expect(trust.tpmPresent && trust.tpmReady && trust.tpmErrors == 0, "\(trust)")
+            let task = "Start-ScheduledTask -TaskPath '\\Microsoft\\Windows\\PI\\' -TaskName 'Secure-Boot-Update'"
+            // A store that already has every certificate reads Updated before the task has run; the task then clears
+            // AvailableUpdates down to 0x4000 and logs 1808.
+            let serviced = { (trust: Trust) in
+                trust.status == "Updated" && trust.updated > 0 && ((trust.availableUpdates ?? 0) & ~0x4000) == 0
+            }
+            // The boot manager waits for a restart once the certificates are in: AvailableUpdates 0x4100.
+            #expect(
+                try await environment.eventually(timeout: .seconds(600)) {
+                    _ = try? environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", task)
+                    trust = try self.trust(of: name, in: environment)
+                    return trust.availableUpdates == 0x4100 || serviced(trust)
+                }, "\(trust)")
+            if !serviced(trust) {
+                _ = try? environment.exec(name, ["shutdown.exe", "/r", "/t", "0"])
+                #expect(
+                    try await environment.eventually(timeout: .seconds(300)) {
+                        try environment.run(environment.cli, "vm", "info", name).contains(
+                            "Screen: the login screen shows")
+                    }, "the login screen after the servicing's restart")
+                let signedIn = try environment.run(environment.cli, "vm", "sign-in", name)
+                #expect(signedIn.hasPrefix("Verified"), "\(signedIn)")
+                #expect(
+                    try await environment.eventually(timeout: .seconds(300)) {
+                        try showsTheDesktop(name, in: environment)
+                    },
+                    "the desktop after the servicing's restart")
+                #expect(
+                    try await environment.eventually(timeout: .seconds(300)) {
+                        _ = try? environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", task)
+                        trust = try self.trust(of: name, in: environment)
+                        return serviced(trust)
+                    }, "\(trust)")
+            }
+            #expect(trust.capable == 2 && trust.updated > 0, "\(trust)")
+            #expect(trust.tpmReady && trust.tpmErrors == 0, "\(trust)")
+
+            // WE-11: only the screenshot shows whether Windows Security marks Secure Boot green.
+            try environment.run(
+                environment.cli, "vm", "exec", name, "--desktop", "--", "cmd.exe", "/c", "start",
+                "windowsdefender://devicesecurity")
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    try environment.screenText(of: name).contains("Secure boot is on")
+                }, "Windows Security's Device security")
+            let screenshot = environment.workDirectory.appending(path: "\(name)-device-security.png")
+            defer { try? FileManager.default.removeItem(at: screenshot) }
+            try environment.run(environment.cli, "vm", "screenshot", name, "--output", screenshot.path)
+            Attachment.record(try Data(contentsOf: screenshot), named: screenshot.lastPathComponent)
+            _ = try? environment.exec(name, ["taskkill.exe", "/f", "/im", "SecHealthUI.exe"])
+        }
+
+        // What BitLocker says of the system drive, its TPM protector's PCRs, and the TCG logs of measured boots.
+        struct Encryption: Decodable {
+            var protection: String
+            var encrypted: Int
+            var protectors: [String]
+            var tpmProtector: String
+            var bootLogs: Int
+        }
+
+        static let encryption = """
+            $v = Get-BitLockerVolume -MountPoint C:; \
+            [pscustomobject]@{protection=[string]$v.ProtectionStatus; encrypted=[int]$v.EncryptionPercentage; \
+            protectors=@($v.KeyProtector | % { [string]$_.KeyProtectorType }); \
+            tpmProtector=((manage-bde.exe -protectors -get C: -Type TPM) -join ' '); \
+            bootLogs=@(Get-ChildItem C:\\Windows\\Logs\\MeasuredBoot -Filter *.log -ErrorAction SilentlyContinue | \
+            ? Length -gt 0).Count} | ConvertTo-Json -Compress
+            """
+
+        // OOBE may have started device encryption already, without a protector; adding the TPM's turns it on.
+        static let turnsOnBitLocker = """
+            $v = Get-BitLockerVolume -MountPoint C:; \
+            if ($v.VolumeStatus -eq 'FullyDecrypted') { \
+            Enable-BitLocker -MountPoint C: -TpmProtector -UsedSpaceOnly -SkipHardwareTest | Out-Null } else { \
+            if (-not @($v.KeyProtector | ? KeyProtectorType -eq 'Tpm').Count) { \
+            Add-BitLockerKeyProtector -MountPoint C: -TpmProtector | Out-Null }; \
+            Resume-BitLocker -MountPoint C: | Out-Null }
+            """
+
+        func encryption(of name: String, in environment: IntegrationEnvironment) throws -> Encryption {
+            let output = try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", Self.encryption)
+            return try JSONDecoder().decode(Encryption.self, from: Data(output.utf8))
+        }
+
+        // WE-12: BitLocker binds PCR 7 and 11 to Secure Boot when it can (ADR-0051).
+        func checksBitLocker(_ name: String, in environment: IntegrationEnvironment) async throws {
+            _ = try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", Self.turnsOnBitLocker)
+            var encryption: Encryption?
+            #expect(
+                try await environment.eventually(timeout: .seconds(900)) {
+                    encryption = try self.encryption(of: name, in: environment)
+                    return encryption?.protection == "On" && encryption?.encrypted == 100
+                }, "\(String(describing: encryption))")
+            #expect(encryption?.protectors.contains("Tpm") == true, "\(String(describing: encryption))")
+            let protector = encryption?.tpmProtector ?? ""
+            #expect(
+                protector.contains("7, 11") && protector.contains("Uses Secure Boot for integrity validation"),
+                "\(protector)")
+            #expect((encryption?.bootLogs ?? 0) > 0, "\(String(describing: encryption))")
         }
 
         func hardware(of machine: String, in environment: IntegrationEnvironment) throws -> Hardware {
@@ -840,11 +995,12 @@ extension IntegrationTests {
             }
         }
 
-        @Test(.timeLimit(.minutes(90)))
+        @Test(.timeLimit(.minutes(120)))
         func installsWindowsAndLogsIn() async throws {
             let environment = try #require(environment)
             let iso = try #require(ProcessInfo.processInfo.environment["OSMATES_WINDOWS_ISO"])
             let name = "it-win-\(UUID().uuidString.prefix(6).lowercased())"
+            let media = try Self.digest(of: URL(filePath: iso))
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             let machine = try decoder.decode(
@@ -869,12 +1025,28 @@ extension IntegrationTests {
             for file in [bundle.installationMedia, bundle.answerFile] {
                 #expect(!FileManager.default.fileExists(atPath: file.path), "left \(file.lastPathComponent)")
             }
-            // The machine's own platform key, and Microsoft's certificates of 2011 and 2023.
+            // WE-13: the firmware's first boot was Setup's, from the answer disc, and the ISO is as it was (ADR-0051).
+            let installation = environment.console(of: spec).split(whereSeparator: \.isNewline).filter {
+                $0.contains("BdsDxe: starting")
+            }
+            #expect(
+                installation.first?.contains("BdsDxe: starting Boot0080 \"Windows Setup\" from PciRoot(0x0)") == true,
+                "\(installation)")
+            #expect(try Self.digest(of: URL(filePath: iso)) == media)
+            // WE-11: Setup's servicing may have added to db and dbx already (ADR-0051).
             let variables = try FirmwareVariableStore(image: Data(contentsOf: bundle.variableStore))
-            let keys = SecureBoot.certificates(in: variables["PK", SecureBoot.globalVariable]?.data ?? Data())
-            #expect(keys.count == 1)
-            let database = variables["db", SecureBoot.imageSecurityDatabase]?.data ?? Data()
-            #expect(SecureBoot.certificates(in: database).count >= SecureBoot.signatureDatabase.count)
+            let (global, images) = (SecureBoot.globalVariable, SecureBoot.imageSecurityDatabase)
+            let platformKey = SecureBoot.certificates(in: variables["PK", global]?.data ?? Data())
+            let keyExchangeKeys = Set(SecureBoot.certificates(in: variables["KEK", global]?.data ?? Data()))
+            let database = Set(SecureBoot.certificates(in: variables["db", images]?.data ?? Data()))
+            let revoked = Set(
+                SecureBoot.digests(in: variables["dbx", images]?.data ?? Data()).map {
+                    $0.digest.map { String(format: "%02x", $0) }.joined()
+                })
+            #expect(platformKey == [SecureBoot.platformKey.der])
+            #expect(keyExchangeKeys.isSuperset(of: SecureBoot.keyExchangeKeys.map(\.der)))
+            #expect(database.isSuperset(of: SecureBoot.signatureDatabase.map(\.der)))
+            #expect(revoked.isSuperset(of: SecureBoot.revokedImages))
 
             // WG-01: a Windows machine the CLI makes shares both ways. Off for the run, so a click on its window
             // cannot put the guest's clipboard on the Mac's pasteboard.
@@ -1031,6 +1203,7 @@ extension IntegrationTests {
             #expect(try environment.run(environment.cli, "vm", "events", name).contains("is signed in"))
             #expect(try hardware(of: name, in: environment) == installed, "after a restart")
             try checksThePowerSupply(name, id: machine.id, in: environment)
+            try await checksSecureBootAndTheTPM(name, in: environment)
             if IntegrationEnvironment.pullsAdapter {
                 try await followsTheAdapter(name, in: environment)
             }
@@ -1095,6 +1268,8 @@ extension IntegrationTests {
             }
             #expect(fastest < limit, "1 GiB in \(fastest)")
             try measuresTheDisk(name, in: environment)
+            // After the disk's measures, which encryption would slow; every start from here unlocks the drive.
+            try await checksBitLocker(name, in: environment)
 
             // WG-03: the lock screen and signing out, last because signing out ends the session.
             try await checksLockAndSignOut(name, in: environment)
@@ -1154,6 +1329,8 @@ extension IntegrationTests {
             mark = try marksTheSource(name, atItsBoot: true, in: environment)
             try await checksTheSource(name, since: mark, loaded: false, after: "a revert", in: environment)
             #expect(try hardware(of: name, in: environment) == installed, "after a revert")
+            // WE-12: BitLocker unlocked the reverted drive by itself, with its TPM state reverted beside it.
+            #expect(try encryption(of: name, in: environment).protection == "On")
             // ADR-0044: the machine starts with the display it had last, which Windows shows at the latest once
             // someone signs in; the login screen may show a mode Windows' display database keeps.
             let restarted = try MachineConfiguration.decode(Data(contentsOf: bundle.configuration))
@@ -1215,6 +1392,37 @@ extension IntegrationTests {
                     (try? environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", keyboardBugchecks))
                         == "1"
                 }, "Windows did not start again after its bugcheck")
+
+            // WE-12: nothing measured names where the machine's files are, so BitLocker unlocks a moved bundle.
+            try environment.run(environment.cli, "vm", "stop", name)
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    try environment.status(of: spec)?.state == .stopped
+                })
+            let moved = MachineBundle(
+                library: environment.workDirectory.appending(path: "\(name)-moved"), id: machine.id)
+            try FileManager.default.createDirectory(
+                at: moved.url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: bundle.url, to: moved.url)
+            defer {
+                if (try? FileManager.default.moveItem(at: moved.url, to: bundle.url)) != nil {
+                    try? FileManager.default.removeItem(at: moved.url.deletingLastPathComponent())
+                }
+            }
+            let movedSpec = try MachineConfiguration.decode(Data(contentsOf: moved.configuration)).spec(in: moved)
+            let specFile = moved.url.deletingLastPathComponent().appending(path: "spec.json")
+            try JSONEncoder().encode(movedSpec).write(to: specFile)
+            try environment.run(environment.cli, "vm", "start", specFile.path)
+            #expect(
+                try await environment.eventually(timeout: .seconds(300)) {
+                    try environment.run(environment.cli, "vm", "info", name).contains("Screen: the login screen shows")
+                }, "the login screen after the move")
+            #expect(try encryption(of: name, in: environment).protection == "On")
+            try environment.run(environment.cli, "vm", "stop", name)
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    try environment.status(of: movedSpec)?.state == .stopped
+                })
         }
     }
 }

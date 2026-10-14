@@ -118,17 +118,21 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         windowController.showStopped()
         await model.releaseMachine()
         runner = nil
-        windowController.handOver = { [weak self] worker, startedHere in self?.handOver(to: worker, startedHere) }
-        // A start from the CLI or the library also ends this window, once the machine runs in its new worker.
-        Task { [weak self] in
-            guard let worker = try? await model.runsElsewhere() else { return }
-            self?.handOver(to: worker, false)
+        windowController.handOver = { [weak self] worker in self?.handOver(to: worker) }
+        // A start from the CLI or the library also ends this window, once its new worker runs the machine or ended its
+        // start, and so does the machine's deletion.
+        Task {
+            while (try? await model.waitUntilReplaced()) == nil {
+                // osmatesd may have restarted; the next one is asked.
+                try? await Task.sleep(for: .seconds(2))
+            }
+            NSApp.terminate(nil)
         }
     }
 
     // The new worker opens its window in this one's place; a start from here passes the person on to it.
-    private func handOver(to worker: Int32, _ startedHere: Bool) {
-        if startedHere, let application = NSRunningApplication(processIdentifier: worker) {
+    private func handOver(to worker: Int32) {
+        if let application = NSRunningApplication(processIdentifier: worker) {
             NSApp.yieldActivation(to: application)
             application.activate(from: .current)
         }

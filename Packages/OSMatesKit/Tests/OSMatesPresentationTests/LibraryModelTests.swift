@@ -491,6 +491,22 @@ import Testing
         running.cancel()
     }
 
+    // A TPM that cannot save its state holds the guest as a full volume does (ADR-0051).
+    @Test func stopsAMachineItsTPMHoldsAtOnce() async throws {
+        let desk = try await machine("desk", display: DisplaySpec(width: 1280, height: 800))
+        try await runMachine(desk)
+        let model = makeModel()
+        let running = try await run(model)
+        let unsaved = PauseReason.tpmStateUnsaved(path: "/m/tpm/tpm2-00.permall", reason: "Permission denied")
+
+        try await supervisor.report(.paused, detail: unsaved.description, pauseReason: unsaved, for: desk.id)
+
+        try await until { item(model, "desk")?.pauseReason == unsaved }
+        let paused = try #require(item(model, "desk"))
+        #expect(paused.canShutDown && paused.shutDownStopsAtOnce)
+        running.cancel()
+    }
+
     @Test func showsAPausedInstallation() throws {
         let request = MachineRequest(
             name: "win", image: "windows-11", cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30)

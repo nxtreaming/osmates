@@ -100,8 +100,7 @@ extension VirtualMachineSupervisorTests {
         let id = try await launchedWorker()
         _ = try await supervisor.checkIn(id, worker: 9, control: control)
         try await supervisor.report(.running, detail: nil, for: id)
-        store.setConsole("BdsDxe: starting Boot0001 \"UEFI OSMates OSMates DVD-ROM Drive 0123456789AB\"\r\n", of: id)
-        try await until { control.performed.count == 5 }
+        store.setConsole(Self.startsSetup, of: id)
         try await supervisor.report(.paused, detail: Self.fullVolume, for: id)
 
         try await Task.sleep(for: .milliseconds(1500))

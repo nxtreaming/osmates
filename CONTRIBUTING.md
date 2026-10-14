@@ -18,8 +18,12 @@ make uitest         # the app's UI tests; needs Automation Mode
 make contract       # real MCP clients against a machine; they call models
 ```
 
-Two integration suites install a system, and run only when a variable names its image: `OSMATES_MACOS_IPSW` for
-macOS, and `OSMATES_WINDOWS_ISO` for Windows 11 for Arm, which takes about 30 minutes. The CLI opens the image and
+Two integration suites install a system, and run only when a variable names its image: `OSMATES_MACOS_IPSW` for macOS,
+and `OSMATES_WINDOWS_ISO` for Windows 11 for Arm, which takes about 30 minutes and up to 20 more while BitLocker
+encrypts the drive and Secure Boot's servicing restarts Windows. The Windows ISO needs the servicing of November 2025 or
+later; on an older one nothing applies the 2023 Secure Boot certificates and the suite's `UEFICA2023Status` check fails
+([ADR-0051](docs/adr/0051-firmware-trust-setup-and-tpm-state.md)). `make integration` saves the tests' attachments, such
+as the Windows suite's screenshot of Device security, in `.cache/integration-attachments`. The CLI opens the image and
 hands it to `osmatesd` as a descriptor, so neither `osmatesd` nor a worker reads Downloads, Documents or the Desktop
 ([ADR-0047](docs/adr/0047-library-window-and-machine-creator.md)); macOS may ask once for the app that runs the
 tests. `IntegrationTests.Library` resets the app's and the workers' Downloads decisions with `tccutil` and checks the

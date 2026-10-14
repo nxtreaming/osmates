@@ -7,17 +7,31 @@ import Testing
 // Drives the FIFO interface as EDK2's Tpm2DeviceLibDTpm and Linux's tpm_tis do, with a TPM that echoes commands.
 @Suite struct TPMInterfaceTests {
     final class EchoTPM: TrustedPlatformModule {
+        struct Damaged: Error {}
+
         let bufferSize = 4096
         let localities = Mutex<[UInt8]>([])
+        let restarts = Mutex(0)
+        let stops = Mutex(0)
+        let isDamaged = Mutex(false)
+        let delay = Mutex(Duration.zero)
 
         func execute(_ command: Data, locality: UInt8) -> Data {
+            Thread.sleep(forTimeInterval: delay.withLock { $0 } / .seconds(1))
             localities.withLock { $0.append(locality) }
             return command
         }
 
         func cancel() {}
 
-        func restart() {}
+        func restart() throws {
+            restarts.withLock { $0 += 1 }
+            if isDamaged.withLock({ $0 }) { throw Damaged() }
+        }
+
+        func stop() {
+            stops.withLock { $0 += 1 }
+        }
     }
 
     let tpm = EchoTPM()
@@ -96,5 +110,35 @@ import Testing
         interface.write(1 << 3, at: 0x4000, width: 1)
         #expect(interface.read(at: 0x4000, width: 1) & 1 << 5 != 0, "locality 4 seized it")
         #expect(interface.read(at: 0x3000, width: 1) & 1 << 4 != 0, "and locality 3 knows")
+    }
+
+    // The machine restarts the TPM itself, since its state may be damaged (ADR-0051).
+    @Test func restartsTheTPMOnlyWhenAsked() throws {
+        interface.write(1 << 1, at: 0x00, width: 1)
+        interface.reset()
+        #expect(interface.read(at: 0x00, width: 1) == 0x81, "nobody active")
+        #expect(tpm.restarts.withLock { $0 } == 0)
+        try interface.restartTPM()
+        #expect(tpm.restarts.withLock { $0 } == 1)
+        tpm.isDamaged.withLock { $0 = true }
+        #expect(throws: EchoTPM.Damaged.self) { try interface.restartTPM() }
+        interface.stop()
+        #expect(tpm.stops.withLock { $0 } == 1)
+    }
+
+    // A snapshot waits for the command in flight.
+    @Test(.timeLimit(.minutes(1))) func drainsTheCommandInFlight() {
+        tpm.delay.withLock { $0 = .milliseconds(200) }
+        interface.write(1 << 1, at: 0x00, width: 1)
+        interface.write(1 << 6, at: 0x18, width: 1)
+        for byte in Self.startup {
+            interface.write(UInt64(byte), at: 0x24, width: 1)
+        }
+        interface.write(1 << 5, at: 0x18, width: 1)
+        #expect(interface.isExecuting)
+        interface.drain()
+        #expect(!interface.isExecuting)
+        #expect(tpm.localities.withLock { $0 } == [0])
+        #expect(status() & 1 << 4 != 0, "the response waits for the driver")
     }
 }

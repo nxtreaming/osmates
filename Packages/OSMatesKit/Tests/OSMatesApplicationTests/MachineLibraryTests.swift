@@ -439,10 +439,11 @@ import Testing
                 == .firmware(
                     FirmwareBoot(
                         code: bundle.firmwareCode, variables: bundle.variableStore, tpmState: bundle.tpmState)))
+        // The answer disc boots Setup from the first drive (ADR-0051).
         #expect(
             install.disks == [
-                DiskSpec(image: bundle.rootDisk), .opticalDisc(bundle.installationMedia),
-                .opticalDisc(bundle.answerFile),
+                DiskSpec(image: bundle.rootDisk), .opticalDisc(bundle.answerFile),
+                .opticalDisc(bundle.installationMedia),
             ])
         try install.validate()
         await #expect(throws: ServiceError.creationExists("win", interrupted: true)) {

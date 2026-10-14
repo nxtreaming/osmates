@@ -201,16 +201,68 @@ import Testing
         #expect(launcher.launched.count == 2, "osmatesd started it; no worker ran it in time")
     }
 
-    @Test func seesTheMachineStartElsewhere() async throws {
+    // Whether `waitUntilReplaced` returns within `limit`; a wait still going then is cancelled.
+    func isReplaced(_ model: MachineWindowModel, within limit: Duration = .seconds(3)) async -> Bool {
+        let wait = Task { try await model.waitUntilReplaced() }
+        let timeout = Task {
+            try await Task.sleep(for: limit)
+            wait.cancel()
+        }
+        defer { timeout.cancel() }
+        return (try? await wait.value) != nil
+    }
+
+    @Test func isReplacedByAStartElsewhere() async throws {
         let (model, machine, run) = try await running()
         try await stop(model, machine, run)
-        let elsewhere = Task { try await model.runsElsewhere() }
+
+        _ = try await supervisor.startMachine(named: "dev")
+        _ = try await supervisor.checkIn(model.spec.id, worker: 43, control: control)
+        #expect(!(await isReplaced(model, within: .milliseconds(300))), "worker 43 has not reported yet")
+        try await supervisor.report(.running, detail: nil, for: model.spec.id)
+
+        #expect(await isReplaced(model))
+    }
+
+    // The new worker's window says why; this one would otherwise stay behind it.
+    @Test func isReplacedByAStartElsewhereThatFails() async throws {
+        let (model, machine, run) = try await running()
+        try await stop(model, machine, run)
+
+        _ = try await supervisor.startMachine(named: "dev")
+        _ = try await supervisor.checkIn(model.spec.id, worker: 43, control: control)
+        try await supervisor.report(.failed, detail: "The TPM's state in /dev/tpm is damaged.", for: model.spec.id)
+
+        #expect(await isReplaced(model))
+    }
+
+    @Test func isReplacedWhenTheMachineIsDeleted() async throws {
+        let (model, machine, run) = try await running()
+        try await stop(model, machine, run)
+        let wait = Task { await isReplaced(model) }
+        try await Task.sleep(for: .milliseconds(200))
+
+        try await supervisor.deleteMachine(named: "dev")
+
+        #expect(await wait.value)
+    }
+
+    // A Start from here says in this window why it failed, and the window stays for the next start.
+    @Test func staysAfterItsOwnStartFails() async throws {
+        let (model, machine, run) = try await running()
+        try await stop(model, machine, run)
+
+        let start = Task { try await model.start() }
+        try await until { launcher.launched.count == 2 }
+        _ = try await supervisor.checkIn(model.spec.id, worker: 42, control: control)
+        try await supervisor.report(.failed, detail: "the disk is missing", for: model.spec.id)
+        await #expect(throws: ServiceError.launchFailed("the disk is missing")) { try await start.value }
+        #expect(!(await isReplaced(model, within: .milliseconds(300))))
 
         _ = try await supervisor.startMachine(named: "dev")
         _ = try await supervisor.checkIn(model.spec.id, worker: 43, control: control)
         try await supervisor.report(.running, detail: nil, for: model.spec.id)
-
-        #expect(try await elsewhere.value == 43)
+        #expect(await isReplaced(model))
     }
 
     @Test func takesASnapshotThroughOsmatesd() async throws {

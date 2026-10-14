@@ -116,11 +116,7 @@ struct LibraryView: View {
                 } label: {
                     Label("Shut Down", systemImage: "power")
                 }
-                .help(
-                    item.shutDownStopsAtOnce
-                        ? Text("Stop the machine at once: its guest waits for room on the Mac’s disk")
-                        : Text("Ask the guest to shut down; it is stopped after 30 seconds")
-                )
+                .help(shutDownHelp(for: item))
                 .accessibilityIdentifier("toolbar.shutDown")
             } else {
                 Button {
@@ -154,6 +150,16 @@ struct LibraryView: View {
             .disabled(model.status == nil)
             .help("Create a machine")
             .accessibilityIdentifier("toolbar.newMachine")
+        }
+    }
+
+    private func shutDownHelp(for item: LibraryEntry) -> Text {
+        guard item.shutDownStopsAtOnce else {
+            return Text("Ask the guest to shut down; it is stopped after 30 seconds")
+        }
+        return switch item.pauseReason {
+        case .tpmStateUnsaved: Text("Stop the machine at once: its guest waits for its TPM’s state to be saved")
+        case .volumeFull, .person, nil: Text("Stop the machine at once: its guest waits for room on the Mac’s disk")
         }
     }
 

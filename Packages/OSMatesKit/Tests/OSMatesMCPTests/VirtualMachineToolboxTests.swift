@@ -79,6 +79,17 @@ import Testing
         #expect(result["structuredContent"]?["status"]?["pauseReason"] != nil, "\(result)")
     }
 
+    // A failure's detail is a sentence of its own (ADR-0051), and the line about the machine ends once.
+    @Test func endsAFailuresSentenceOnce() {
+        let damaged = "The TPM's state in /m/tpm/tpm2-00.permall is damaged: it does not begin with OSMates' header."
+        let failed = VirtualMachineStatus(id: VirtualMachineID(), name: "win", state: .failed, detail: damaged)
+        let paused = VirtualMachineStatus(
+            id: VirtualMachineID(), name: "win", state: .paused, detail: PauseReason.person.description)
+
+        #expect(VirtualMachineToolbox.state(of: failed) + "." == "failed: \(damaged)")
+        #expect(VirtualMachineToolbox.state(of: paused) == "paused: the person paused it")
+    }
+
     @Test func describesAPausedInstallation() {
         let request = MachineRequest(
             name: "win", image: "windows-11", cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30)

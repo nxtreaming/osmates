@@ -249,14 +249,22 @@ public struct FileMachineStore: MachineStore {
                 try? FileManager.default.removeItem(at: file)
             }
             try DiskImageFile.copy(firmware.code, to: staging.firmwareCode)
-            // Secure Boot trusts the machine's own platform key and Microsoft's certificates (ADR-0025).
             var variables = try FirmwareVariableStore(image: Data(contentsOf: firmware.variables))
-            variables.enrollSecureBoot(
-                platformKey: try PlatformKey.certificate(commonName: "OSMates Platform Key \(configuration.id)"))
+            variables.enrollSecureBoot()
+            variables.bootNext(WindowsInstallation.setup, number: WindowsInstallation.setupOption)
             try variables.image().write(to: staging.variableStore)
             try FileManager.default.createDirectory(at: staging.tpmState, withIntermediateDirectories: true)
             let (agent, drivers) = (windowsGuestAgent, windowsDrivers)
-            try DiscImage.write(to: staging.answerFile, volumeName: WindowsAnswerFile.volumeName) { folder in
+            // The answer disc boots Setup as the media would without its key (ADR-0051).
+            try DiscImage.write(
+                to: staging.answerFile, volumeName: WindowsAnswerFile.volumeName,
+                bootImage: WindowsInstallation.setupBootImage
+            ) { folder in
+                try MountedImage.copy(WindowsInstallation.setupFiles, from: staging.installationMedia, to: folder)
+                let bootImage = WindowsInstallation.setupBootImage
+                guard FileManager.default.fileExists(atPath: folder.appending(path: bootImage).path) else {
+                    throw DiscImageError(reason: "the installation media has no \(bootImage)")
+                }
                 try Data(answerFile.text.utf8).write(to: folder.appending(path: WindowsAnswerFile.fileName))
                 if let agent {
                     try FileManager.default.copyItem(
@@ -277,7 +285,6 @@ public struct FileMachineStore: MachineStore {
             let reason: String
             switch error {
             case let error as DiscImageError: reason = error.reason
-            case let error as PlatformKey.Failure: reason = error.reason
             case let error as FirmwareVariableStoreError: reason = error.description
             default: reason = error.localizedDescription
             }
@@ -458,12 +465,28 @@ public struct FileMachineStore: MachineStore {
             try DiskImageFile.replace(bundle.auxiliaryStorage, withCopyOf: files.auxiliaryStorage)
         }
         if FileManager.default.fileExists(atPath: files.tpmState.path) {
-            do {
-                try? FileManager.default.removeItem(at: bundle.tpmState)
-                try FileManager.default.copyItem(at: files.tpmState, to: bundle.tpmState)
-            } catch {
-                throw StorageError.writeFailed(bundle.tpmState.path, error.localizedDescription)
-            }
+            try Self.replaceFolder(bundle.tpmState, withCopyOf: files.tpmState)
         }
+    }
+
+    // The two folders are swapped in one step, so that `folder` is the old one or the copy whole, never neither.
+    private static func replaceFolder(_ folder: URL, withCopyOf source: URL) throws {
+        let incoming = folder.deletingLastPathComponent().appending(path: ".\(folder.lastPathComponent).incoming")
+        try? FileManager.default.removeItem(at: incoming)
+        guard copyfile(source.path, incoming.path, nil, copyfile_flags_t(COPYFILE_CLONE | COPYFILE_RECURSIVE)) == 0
+        else {
+            let reason = String(cString: strerror(errno))
+            try? FileManager.default.removeItem(at: incoming)
+            throw StorageError.writeFailed(folder.path, reason)
+        }
+        let swapped =
+            FileManager.default.fileExists(atPath: folder.path)
+            ? renamex_np(incoming.path, folder.path, UInt32(RENAME_SWAP)) : rename(incoming.path, folder.path)
+        guard swapped == 0 else {
+            let reason = String(cString: strerror(errno))
+            try? FileManager.default.removeItem(at: incoming)
+            throw StorageError.writeFailed(folder.path, reason)
+        }
+        try? FileManager.default.removeItem(at: incoming)
     }
 }

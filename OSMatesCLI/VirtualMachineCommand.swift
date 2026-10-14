@@ -57,7 +57,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             guard case .started(let status, let guest) = try result(of: try await follow(job, in: service)) else {
                 return
             }
-            printNow("\(status.name) is \(status.state.rawValue)\(status.detail.map { ": \($0)" } ?? "").")
+            printNow("\(status.name) is \(VirtualMachineToolbox.state(of: status)).")
             if let guest {
                 printNow("Its agent answers: \(guest.operatingSystem), \(addresses(of: guest)).")
             }
@@ -119,8 +119,8 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             discussion: """
                 Returns at once. The guest agent shuts Windows down; other guests, and a Windows whose agent does not \
                 answer, get a press of the power button. A guest still running 30 seconds later is turned off, and \
-                `vm events` says so. A machine paused with `vm pause` or its window resumes first; one paused for a \
-                full volume is turned off at once.
+                `vm events` says so. A machine paused with `vm pause` or its window resumes first; one the host holds \
+                (a full volume, or a TPM state it cannot save) is turned off at once.
                 """)
 
         @Argument(help: "The machine's identifier or name.")
@@ -156,7 +156,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
     struct Resume: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Let a machine paused with its window or vm pause run again, with its clock set.",
-            discussion: "A machine its host holds, as for a full volume, resumes by itself once there is room.")
+            discussion: "A machine its host holds, as for a full volume, resumes by itself once the host can go on.")
 
         @Argument(help: "The machine's identifier or name.")
         var machine: String

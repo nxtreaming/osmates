@@ -34,6 +34,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private var holds = MachineHolds()
     private var inGuest = 0
     private var disks: [NVMeController] = []
+    private var tpm: TPMInterface?
     let ram: GuestMemory
     private let identity: MachineIdentity
     // The display, when the spec has one: a ramfb for the firmware and a virtio GPU for the OS.
@@ -112,6 +113,11 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     }
 
     public func start() async throws {
+        // A TPM whose state is damaged stops the start before any VM exists (ADR-0051).
+        let tpm = try boot.tpmState.map { state in
+            try TPMInterface(tpm: TPM(state: state) { [weak self] failure in self?.tpmStalled(failure) })
+        }
+        self.tpm = tpm
         try check(hv_vm_create(nil), "hv_vm_create")
         let interruptController = try InterruptController(cpuCount: spec.cpuCount)
         try check(
@@ -130,7 +136,6 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         let console = console
         let uart = PL011(base: MemoryMap.uart) { console.write($0) }
         self.uart = uart
-        let tpm = try boot.tpmState.map { try TPMInterface(tpm: TPM(state: $0)) }
         let tables = ACPITables(
             cpuCount: spec.cpuCount, interruptController: interruptController, hasTPM: tpm != nil,
             batterySerial: identity.serial(of: "battery/0"))
@@ -149,7 +154,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         func interruptLine(forSlot slot: Int) -> @Sendable (Bool) -> Void {
             { level in hv_gic_set_spi(firstSPI + PCIInterrupts.line(forSlot: slot), level) }
         }
-        // The keyboard, the tablet and the serial port keep their ports; discs take the ones after.
+        // The keyboard, the tablet and the serial port keep their ports; discs take the ones after, where Windows
+        // Setup's boot option looks for the first (ADR-0051).
         let devices: [any USBDevice] = [input.keyboard, input.tablet, serialPort]
         let usb = XHCIController(
             memory: ram, devices: devices + (try opticalDrives(ports: XHCIController.portCount - devices.count)),
@@ -164,7 +170,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
                 memory: ram, storage: try FileBlockStorage(url: disk.image, readOnly: disk.readOnly),
                 serial: "OSMATES\(index + 1)", namespaceUUID: identity.uuid(of: "disk/\(index)"),
                 interruptLine: interruptLine(forSlot: slots.disk(index)), sendMessage: sendMessage,
-                stalled: { [weak self] path in self?.holdForStorage(path) },
+                stalled: { [weak self] path in self?.holdForStorage(path, reason: .volumeFull(path: path)) },
                 recovered: { [weak self] in self?.releaseStorage(disk.image.path) })
             disks.append(controller)
             functions[slots.disk(index)] = controller
@@ -212,11 +218,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             base: MemoryMap.firmwareConfiguration, memory: ram,
             files: [ramfb?.file].compactMap(\.self) + tables.files()
                 + SMBIOSTables(spec: spec, processorID: cpus[0].midr).files())
+        let trustedPlatform: [any MMIODevice] = tpm.map { [$0, PhysicalPresence()] } ?? []
         bus = MMIOBus(
             devices: [
                 code, variables, uart, PL031(base: MemoryMap.rtc), configuration, pci, PCIMemoryWindow(host: pci),
                 events, supply,
-            ] + [tpm].compactMap(\.self))
+            ] + trustedPlatform)
         let optional: [(any Resettable)?] = [ramfb, tpm]
         resettable = [code, variables, uart, configuration, pci, events] + optional.compactMap(\.self)
         if battery != nil {
@@ -306,6 +313,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         for device in resettable {
             device.reset()
         }
+        do {
+            try tpm?.restartTPM()
+        } catch {
+            fail(String(describing: error))
+            return
+        }
         ram.write(deviceTree, at: MemoryMap.ram)
         _ = cpus[0].powerOn(entry: MemoryMap.codeFlash, context: MemoryMap.ram, generation: generation)
     }
@@ -390,10 +403,10 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         hv_vcpus_exit(&handles, UInt32(handles.count))
     }
 
-    // Each disk calls from a queue of its own, so the events go out under `gate`, in the order the holds changed.
-    private func holdForStorage(_ path: String) {
+    // Each store calls from a queue of its own, so the events go out under `gate`, in the order the holds changed.
+    private func holdForStorage(_ key: String, reason: PauseReason) {
         gate.withLock {
-            let event = holds.fill(path)
+            let event = holds.stall(key, reason: reason)
             if inGuest == 0 { holds.guestStopped(at: mach_absolute_time()) }
             if let event { continuation.yield(event) }
         }
@@ -401,15 +414,27 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         kickCPUs(&handles)
     }
 
-    private func releaseStorage(_ path: String) {
+    private func releaseStorage(_ key: String) {
         gate.withLock {
-            if let event = holds.free(path, at: mach_absolute_time()) { continuation.yield(event) }
+            if let event = holds.free(key, at: mach_absolute_time()) { continuation.yield(event) }
             gate.broadcast()
         }
     }
 
+    // On the TPM's queue, which waits and saves again until the state is saved (ADR-0051).
+    private func tpmStalled(_ failure: TPM.SaveFailure?) {
+        guard let failure else {
+            releaseStorage(Self.tpmStateKey)
+            return
+        }
+        holdForStorage(Self.tpmStateKey, reason: failure.pauseReason)
+    }
+
+    private static let tpmStateKey = "tpm"
+
     private func stopThreads() {
         stopping.store(true, ordering: .sequentiallyConsistent)
+        tpm?.stop()
         gate.withLock { gate.broadcast() }
         for cpu in cpus {
             cpu.wake()
@@ -420,6 +445,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
 
     private func finish() {
         powerSource.onChange(nil)
+        tpm?.drain()
         // The disks, the GPU, the network device and the file system work off the vCPU threads, on guest memory that goes
         // with the machine.
         for disk in disks {
@@ -551,13 +577,20 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     // With every vCPU held and each disk's commands done and synced (ADR-0013, ADR-0046); a revert is a cold boot.
     public func snapshot(into directory: URL, includingMemory: Bool) async throws {
         guard !includingMemory else { throw HypervisorError.unsupported("snapshots with memory") }
-        if let full = gate.withLock({ holds.fullDisks.first }) {
-            throw HypervisorError.snapshotFailed(MachineHolds.fullVolume(holding: full))
+        if let stall = gate.withLock({ holds.stalls.first }) {
+            throw HypervisorError.snapshotFailed(stall.reason.cause)
         }
         let writable = disks.filter { !$0.isReadOnly }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         holdForSnapshot()
         defer { releaseSnapshot() }
+        // A command the guest sent before the hold may still be saving the TPM's state.
+        while tpm?.isExecuting == true {
+            if let stall = gate.withLock({ holds.stalls.first }) {
+                throw HypervisorError.snapshotFailed(stall.reason.cause)
+            }
+            try await Task.sleep(for: .milliseconds(1))
+        }
         defer {
             for disk in writable {
                 disk.resume()

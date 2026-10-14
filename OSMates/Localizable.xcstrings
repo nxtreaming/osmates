@@ -419,6 +419,9 @@
     "Stop installing macOS?" : {
 
     },
+    "Stop the machine at once: its guest waits for its TPM’s state to be saved" : {
+
+    },
     "Stop the machine at once: its guest waits for room on the Mac’s disk" : {
 
     },

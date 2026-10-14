@@ -15,6 +15,7 @@ AGENT_TARGETS := aarch64-unknown-linux-musl aarch64-pc-windows-gnullvm aarch64-a
 ARCH_PROBES   := .cache/arch-probes
 TEST_TOOLS    := .cache/test-tools
 FIO_MSI       := $(TEST_TOOLS)/fio-3.43-x64.msi
+ATTACHMENTS   := .cache/integration-attachments
 # CI has no signing identity and passes CODE_SIGNING_ALLOWED=NO instead.
 XCODEBUILD_FLAGS ?= -allowProvisioningUpdates
 
@@ -78,10 +79,12 @@ $(FIO_MSI): scripts/fetch-test-tools.sh
 
 ## Registers the LaunchAgent for the run and unregisters it afterwards.
 integration: build agent-variant $(TEST_GUEST)/Image $(ARCH_PROBES)/arch-probe-arm64x.exe $(FIO_MSI)
+	mkdir -p $(ATTACHMENTS)
 	OSMATES_APP="$(abspath $(APP))" OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
 		OSMATES_AGENT_VARIANT="$(abspath $(AGENT_VARIANT))" \
 		OSMATES_ARCH_PROBES="$(abspath $(ARCH_PROBES))" OSMATES_FIO_MSI="$(abspath $(FIO_MSI))" \
-		swift test --package-path $(PACKAGE) --filter OSMatesIntegrationTests
+		swift test --package-path $(PACKAGE) --filter OSMatesIntegrationTests \
+		--attachments-path "$(abspath $(ATTACHMENTS))"
 
 ## The app's UI tests, against the build and the daemon registered from it (ADR-0047). They need Automation Mode;
 ## OSMATES_WINDOWS_ISO and OSMATES_MACOS_IPSW, files in ~/Downloads, run the installs. The machine window's tests run

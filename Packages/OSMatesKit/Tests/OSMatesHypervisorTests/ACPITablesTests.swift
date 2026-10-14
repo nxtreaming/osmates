@@ -172,6 +172,45 @@ import Testing
         #expect(try Self.dsdt(serial: "BA9876543210") != tables)
     }
 
+    // QEMU's tpm_build_ppi_acpi over the region at 0x0C005000, from OperationRegion TPP2 to the end of _DSM.
+    static let physicalPresence = compiled(
+        """
+        5B805450 5032000C 0051000C 0A5A5B81 24545050 32005050 494E0850 50495020 50505250 20505052 51205050 524D204C
+        50505220 5B805450 5033000C 5A51000C 015B810B 54505033 014D4F56 56081432 5450464E 09A00992 95680B00 01A4005B
+        80545050 3100720C 0050000C 6800015B 810B5450 50310154 50504608 A4545050 46085450 4D321204 02000008 54504D33
+        12050300 00001445 185F4453 4D0CA047 14936811 130A10A6 FADD3D1B 36B44EA4 248D1008 9D1653A0 0B936A00 A411050A
+        02FF01A0 0A936A01 A40D312E 3300A02C 936A0A02 7083886B 00006070 5450464E 6061A00A 937B610A 070000A4 01706050
+        50525170 00505052 4DA400A0 3F936A0A 03A01593 69017050 50525188 54504D32 0100A454 504D32A0 2393690A 02705050
+        52518854 504D3301 00705050 524D8854 504D330A 0200A454 504D33A0 08936A0A 04A40A02 A023936A 0A05704C 50505288
+        54504D33 01007050 50525088 54504D33 0A0200A4 54504D33 A008936A 0A06A40A 03A04505 936A0A07 7083886B 00006070
+        5450464E 6061A00A 937B610A 070000A4 01A00C93 7B610A07 000A02A4 0A03A010 93690170 60505052 51700050 50524DA0
+        1593690A 02706050 50525170 83886B01 00505052 4DA400A0 19936A0A 08708388 6B000060 70545046 4E6061A4 7B610A07
+        00A41103 0100A035 93681113 0A10ED54 603713CC 7546901C 4756D7F2 D45DA009 936A00A4 11030103 A013936A 01708388
+        6B000060 70604D4F 5656A400
+        """)
+
+    // As on QEMU's virt machine; without a TPM none of it (ADR-0051).
+    @Test func describesThePhysicalPresenceInterface() throws {
+        #expect(Data(ACPITables.physicalPresence(base: 0x0C00_5000)) == Self.physicalPresence)
+        let loaded = try Loaded(
+            ACPITables(
+                cpuCount: 1, redistributorSize: 0x20000, messageFrameSize: 0x10000, messageInterrupts: 96..<160,
+                hasTPM: true, batterySerial: Self.serial
+            ).files())
+        let tables = try #require(loaded.blobs[ACPITables.tablesFile]?.data)
+        let device = try #require(tables.firstRange(of: Data("TPM0".utf8)))
+        let presence = try #require(tables.firstRange(of: Self.physicalPresence))
+        #expect(presence.lowerBound > device.upperBound)
+        for uuid in ["3DDDFAA6-361B-4EB4-A424-8D10089D1653", "376054ED-CC13-4675-901C-4756D7F2D45D"] {
+            #expect(tables.firstRange(of: Data(AML.uuid(uuid))) != nil)
+        }
+        #expect(
+            tables.firstRange(of: Data(AML.operationRegion("TPP2", systemMemory: 0x0C00_5100, length: 0x5A))) != nil)
+        #expect(tables.firstRange(of: Data(AML.operationRegion("TPP3", systemMemory: 0x0C00_515A, length: 1))) != nil)
+        #expect(tables.firstRange(of: Data(Array("_DSM".utf8) + [0x0C])) != nil, "serialized, with 4 arguments")
+        #expect(try Self.dsdt().firstRange(of: Data("TPP2".utf8)) == nil)
+    }
+
     @Test func encodesAMLAsTheSpecificationDoes() {
         #expect(
             AML.operationRegion("EREG", systemMemory: 0x0908_0000, length: 4)
@@ -183,6 +222,20 @@ import Testing
             Array(AML.field("PSUP", update: .preserve, ["BSTA", "BRTE", "BCRG", "PWRS", "PSTA"]).prefix(8))
                 == [0x5B, 0x81, 0x1F] + Array("PSUP".utf8) + [0x03])
         #expect(AML.method("_EVT", arguments: 1, serialized: true) == [0x14, 0x06] + Array("_EVT".utf8) + [0x09])
+        #expect(
+            AML.field("TPP2", access: .any, update: .preserve, [("PPIN", 8), ("PPIP", 32)])
+                == [0x5B, 0x81, 0x10] + Array("TPP2".utf8) + [0x00] + Array("PPIN".utf8) + [8] + Array("PPIP".utf8)
+                + [32])
+        #expect(
+            AML.field("TPP3", access: .byte, update: .preserve, [("MOVV", 8)])
+                == [0x5B, 0x81, 0x0B] + Array("TPP3".utf8) + [0x01] + Array("MOVV".utf8) + [8])
+        #expect(
+            AML.add(AML.integer(0x0C00_5000), AML.argument(0), into: AML.nullName) == [
+                0x72, 0x0C, 0x00, 0x50, 0x00, 0x0C, 0x68, 0x00,
+            ])
+        #expect(AML.not(AML.lessThan(AML.argument(0), AML.integer(0x100))) == [0x92, 0x95, 0x68, 0x0B, 0x00, 0x01])
+        #expect(AML.derefOf(AML.index(AML.argument(3), AML.integer(0))) == [0x83, 0x88, 0x6B, 0x00, 0x00])
+        #expect(AML.call("TPFN", AML.local(0)) == Array("TPFN".utf8) + [0x60])
         #expect(AML.local(0) == [0x60])
         #expect(AML.index(AML.local(0), AML.integer(1)) == [0x88, 0x60, 0x01, 0x00])
         #expect(AML.packageLength(10) == [11])

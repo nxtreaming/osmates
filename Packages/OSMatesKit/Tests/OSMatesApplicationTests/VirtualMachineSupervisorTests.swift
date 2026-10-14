@@ -19,7 +19,7 @@ import Testing
     }
 
     func makeSupervisor(
-        mediaBootTimeout: Duration = .seconds(10), rejoinGrace: Duration = .milliseconds(50),
+        setupBootTimeout: Duration = .seconds(10), rejoinGrace: Duration = .milliseconds(50),
         thumbnailReuse: Duration = .seconds(2), finalThumbnail: Duration = .seconds(2),
         installTimeout: Duration = .seconds(2 * 60 * 60)
     ) -> VirtualMachineSupervisor {
@@ -27,8 +27,8 @@ import Testing
             networks: networks, launcher: launcher, library: library, processes: processes, processIdentifier: 100,
             version: "1.0",
             timing: VirtualMachineSupervisor.Timing(
-                mediaBootTimeout: mediaBootTimeout, mediaKeyInterval: .milliseconds(1),
-                signInSettle: .milliseconds(100), signInQuiet: .milliseconds(1), signInVerification: .seconds(1),
+                setupBootTimeout: setupBootTimeout, signInSettle: .milliseconds(100), signInQuiet: .milliseconds(1),
+                signInVerification: .seconds(1),
                 rejoinGrace: rejoinGrace, thumbnailReuse: thumbnailReuse, finalThumbnail: finalThumbnail,
                 installTimeout: installTimeout))
     }
@@ -629,22 +629,23 @@ extension VirtualMachineSupervisorTests {
         return Task { try await supervisor.createMachine(Self.windowsRequest, media: media) }
     }
 
-    @Test func installsWindowsFromItsMediaBeforeTheMachineJoinsTheLibrary() async throws {
+    static let setupPath = "from PciRoot(0x0)/Pci(0x1,0x0)/USB(0x3,0x0)"
+    static let startsSetup = "BdsDxe: starting Boot0080 \"Windows Setup\" \(setupPath)\r\n"
+
+    // The firmware boots Setup from the answer disc in the first drive, and nothing is sent to the machine (ADR-0051).
+    @Test func installsWindowsWithoutAKeyBeforeTheMachineJoinsTheLibrary() async throws {
         let supervisor = makeSupervisor()
         let creation = try createWindows(in: supervisor)
         let id = try await launchedWorker()
         let assignment = try await supervisor.checkIn(id, worker: 9, control: control)
+        let bundle = store.stagingBundle(for: id)
+        #expect(assignment.spec.disks.map(\.image).suffix(2) == [bundle.answerFile, bundle.installationMedia])
         #expect(assignment.spec.disks.map(\.media) == [.disk, .opticalDisc, .opticalDisc])
         try await supervisor.report(.running, detail: nil, for: id)
 
-        store.setConsole("BdsDxe: loading Boot0001 \"UEFI OSMates OSMates DVD-ROM Drive 0123456789AB\"\r\n", of: id)
+        store.setConsole("BdsDxe: loading Boot0080 \"Windows Setup\" \(Self.setupPath)\r\n" + Self.startsSetup, of: id)
         try await Task.sleep(for: .milliseconds(300))
-        #expect(control.performed.isEmpty, "no key before the firmware starts the disc")
-        store.setConsole("BdsDxe: starting Boot0001 \"UEFI OSMates OSMates DVD-ROM Drive 0123456789AB\"\r\n", of: id)
-        for _ in 0..<500 where control.performed.count < 5 {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(control.performed == Array(repeating: .press(Keystroke(.return)), count: 5))
+        #expect(try await state(of: "win", in: supervisor) == .inProgress(step: .installingWindows, job: nil))
 
         // Setup shuts the machine down when it is done.
         try await supervisor.report(.stopped, detail: nil, for: id)
@@ -653,16 +654,17 @@ extension VirtualMachineSupervisorTests {
         #expect(await store.configurations[machine.id] == machine)
         #expect(await store.staged.isEmpty)
         #expect(try await supervisor.virtualMachines().map(\.state) == [.stopped])
+        #expect(control.performed.isEmpty)
     }
 
-    @Test func keepsAWindowsCreationWhoseFirmwareNeverStartsTheMedia() async throws {
-        let supervisor = makeSupervisor(mediaBootTimeout: .milliseconds(200))
+    @Test func keepsAWindowsCreationWhoseFirmwareNeverStartsSetup() async throws {
+        let supervisor = makeSupervisor(setupBootTimeout: .milliseconds(200))
         let creation = try createWindows(in: supervisor)
         let id = try await launchedWorker()
         _ = try await supervisor.checkIn(id, worker: 9, control: control)
         try await supervisor.report(.running, detail: nil, for: id)
 
-        await #expect(throws: ServiceError.launchFailed("The firmware did not start the installation media.")) {
+        await #expect(throws: ServiceError.launchFailed("The firmware did not start Windows Setup.")) {
             try await creation.value
         }
         #expect(launcher.terminated == [9])
@@ -670,9 +672,47 @@ extension VirtualMachineSupervisorTests {
         #expect(try await supervisor.virtualMachines().isEmpty)
         #expect(
             try await supervisor.creations().map(\.state) == [
-                .interrupted(
-                    .failed("The worker could not be launched: The firmware did not start the installation media."))
+                .interrupted(.failed("The worker could not be launched: The firmware did not start Windows Setup."))
             ])
+    }
+
+    static let cannotStartSetup =
+        "The firmware could not start Windows Setup (Not Found). It needs Microsoft's ISO image of Windows 11 for Arm."
+
+    @Test func failsAWindowsCreationWhoseFirmwareCannotLoadSetup() async throws {
+        let supervisor = makeSupervisor()
+        let creation = try createWindows(in: supervisor)
+        let id = try await launchedWorker()
+        _ = try await supervisor.checkIn(id, worker: 9, control: control)
+        try await supervisor.report(.running, detail: nil, for: id)
+
+        store.setConsole("BdsDxe: failed to load Boot0080 \"Windows Setup\" \(Self.setupPath): Not Found\r\n", of: id)
+
+        await #expect(throws: ServiceError.launchFailed(Self.cannotStartSetup)) { try await creation.value }
+        #expect(launcher.terminated == [9])
+        #expect(
+            try await supervisor.creations().map(\.state) == [
+                .interrupted(.failed("The worker could not be launched: \(Self.cannotStartSetup)"))
+            ])
+    }
+
+    // A loader that started returns to the firmware when it fails, which then boots the next option.
+    @Test func failsAWindowsCreationWhoseSetupLoaderReturns() async throws {
+        let supervisor = makeSupervisor()
+        let creation = try createWindows(in: supervisor)
+        let id = try await launchedWorker()
+        _ = try await supervisor.checkIn(id, worker: 9, control: control)
+        try await supervisor.report(.running, detail: nil, for: id)
+        store.setConsole(Self.startsSetup, of: id)
+        try await Task.sleep(for: .milliseconds(300))
+
+        store.setConsole(
+            Self.startsSetup + "BdsDxe: failed to start Boot0080 \"Windows Setup\" \(Self.setupPath): Not Found\r\n",
+            of: id)
+
+        await #expect(throws: ServiceError.launchFailed(Self.cannotStartSetup)) { try await creation.value }
+        #expect(launcher.terminated == [9])
+        #expect(control.performed.isEmpty)
     }
 
     @Test func provisionsAMacOSMachineOnItsFirstBootOnly() async throws {
@@ -837,10 +877,7 @@ extension VirtualMachineSupervisorTests {
         let id = try await launchedWorker()
         _ = try await supervisor.checkIn(id, worker: 9, control: control)
         try await supervisor.report(.running, detail: nil, for: id)
-        store.setConsole("BdsDxe: starting Boot0001 \"UEFI OSMates OSMates DVD-ROM Drive 1\"\r\n", of: id)
-        for _ in 0..<500 where control.performed.count < 5 {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        store.setConsole(Self.startsSetup, of: id)
         try await supervisor.report(.stopped, detail: nil, for: id)
         return try await creation.value
     }

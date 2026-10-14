@@ -46,10 +46,9 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     // A paused machine's worker runs and its window shows the reason.
     var hasRunningWorker: Bool { (state == .running || isPaused) && worker != nil }
 
-    // A guest the host's full volume holds cannot answer, so Shut Down stops it at once (ADR-0046); a person's pause
-    // ends first and the guest is asked (ADR-0048).
+    // A guest the host holds cannot answer; a person's pause ends first and the guest is asked (ADR-0048, ADR-0051).
     public var shutDownStopsAtOnce: Bool {
-        if case .volumeFull? = pauseReason { true } else { false }
+        pauseReason != nil && pauseReason != .person
     }
 
     public var canStart: Bool {

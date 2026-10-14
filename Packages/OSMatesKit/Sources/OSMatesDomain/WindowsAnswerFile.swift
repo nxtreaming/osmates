@@ -9,6 +9,41 @@ public enum WindowsInstallation {
     public static let minimumDiskSize: UInt64 = 64 << 30
     // A NetBIOS computer name has 15 characters at most, and other things than digits.
     public static let maximumNameLength = 15
+
+    // What the answer disc takes from the media to boot Setup: the boot manager, its BCD, fonts and resources, the
+    // RAM disk's SDI and Windows PE. Setup installs from the media's own disc (ADR-0051).
+    public static let setupFiles = ["bootmgr.efi", "efi", "boot", "sources/boot.wim"]
+    // Microsoft's El Torito image whose loader asks for no key, for media mastered from the image's files.
+    public static let setupBootImage = "efi/microsoft/boot/efisys_noprompt.bin"
+    // The answer disc's drive, the engine's first optical one: the fourth root hub port, 3 counted from 0, of the USB
+    // controller at PCI device 1.
+    public static let setup = UEFIBootOption(
+        description: "Windows Setup", device: [.pciRoot(0), .pci(device: 1, function: 0), .usb(port: 3, interface: 0)])
+    public static let setupOption: UInt16 = 0x0080
+
+    public enum SetupStart: Equatable, Sendable {
+        case started
+        case failed(String)
+    }
+
+    // How the firmware's boot of `setup` went, from its console: nil until it says. The guest writes the console, so a
+    // status is kept only when it reads like EDK2's.
+    public static func setupStart(in console: String) -> SetupStart? {
+        let option = "Boot\(String(format: "%04X", setupOption)) \"\(setup.description)\""
+        var start: SetupStart?
+        for line in console.split(whereSeparator: \.isNewline) {
+            if line.contains("BdsDxe: failed to load \(option)") || line.contains("BdsDxe: failed to start \(option)") {
+                let status =
+                    line.split(separator: ": ").last.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+                let readable = status.count <= 40 && status.allSatisfy { $0.isLetter || $0 == " " }
+                return .failed(readable ? status : "")
+            }
+            if line.contains("BdsDxe: starting \(option)") {
+                start = .started
+            }
+        }
+        return start
+    }
 }
 
 // A driver for one of the engine's virtio devices in Windows 11 on Arm, from the virtio-win project: Red Hat builds
@@ -225,6 +260,10 @@ public struct WindowsAnswerFile: Hashable, Sendable {
         ]
     }()
 
+    // Microsoft's value for IT-managed PCs, which asks for every step of the 2023 certificate servicing (ADR-0051).
+    static let secureBootServicing =
+        "reg.exe add HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot /v AvailableUpdates /t REG_DWORD /d 0x5944 /f"
+
     // The GPU's display beside the firmware's framebuffer, which Windows would otherwise keep as a monitor too.
     var showDisplay: String {
         Self.onItsDisc(Self.agentFileName, "%d:\\\(Self.agentFileName) display --scale \(scale)")
@@ -243,7 +282,7 @@ public struct WindowsAnswerFile: Hashable, Sendable {
                 // machine (ADR-0050).
                 "powercfg.exe /setdcvalueindex SCHEME_CURRENT SUB_BATTERY BATACTIONCRIT 0",
             ] + WindowsDriver.all.map(\.installation) + [WindowsInstaller.winFsp.installation] + Self.shareService
-            + [Self.installAgent, showDisplay, "shutdown.exe /s /t 0"]
+            + [Self.installAgent, showDisplay, Self.secureBootServicing, "shutdown.exe /s /t 0"]
         return commands.enumerated().map { index, command in
             """
             <SynchronousCommand wcm:action="add">

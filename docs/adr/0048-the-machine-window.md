@@ -18,7 +18,10 @@
   person paused takes snapshots, and Shut Down and `vm stop` resume it first. Amends point 5 of
   [ADR-0049](0049-shut-down-through-the-guest-agent.md): its shutdown lifts the person's pause first and asks the guest
   as for a running machine; only the host's hold turns the machine off at once. Its point 4's "once it runs" is once
-  the guest can be asked, since a paused machine still runs. Fixes roadmap FX-07.
+  the guest can be asked, since a paused machine still runs. Fixes roadmap FX-07. Point 13 is amended by
+  [ADR-0051](0051-firmware-trust-setup-and-tpm-state.md): a TPM state that cannot be saved is a host reason too, ranked
+  with the full volume above the person's pause. It amends point 16 too: a stopped window also goes when the machine's
+  start in another worker fails, and when the machine is deleted.
 - Date: 2026-10-12
 - Evidence: `KeyRouterTests`, `CaptureStateTests`, `FullScreenPresentationTests`, `MachineCommandsTests`,
   `StopPolicyTests`, `DisplayLayoutTests`, `DisplayWindowSizingTests`, `MachineWindowModelTests`, `PersonInputTests`,

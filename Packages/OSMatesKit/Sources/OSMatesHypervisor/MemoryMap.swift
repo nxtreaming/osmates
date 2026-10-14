@@ -17,6 +17,9 @@ enum MemoryMap {
     // Where QEMU's virt machine has its platform bus, on which it puts a TPM.
     static let tpm: UInt64 = 0x0C00_0000
     static let tpmSize: UInt64 = 0x5000
+    // The TPM's physical presence interface, which QEMU's virt machine puts after the FIFO's registers.
+    static let tpmPhysicalPresence: UInt64 = 0x0C00_5000
+    static let tpmPhysicalPresenceSize: UInt64 = 0x400
     static let pciMemory: UInt64 = 0x1000_0000
     static let pciMemorySize: UInt64 = 0x2EFF_0000
     static let pciIO: UInt64 = 0x3EFF_0000

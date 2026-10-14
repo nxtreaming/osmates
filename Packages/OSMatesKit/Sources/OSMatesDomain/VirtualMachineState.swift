@@ -5,8 +5,7 @@ public enum VirtualMachineState: String, Codable, Sendable {
     // A worker has been asked to run the machine and has not reported it running yet.
     case starting
     case running
-    // Its guest is held until what the detail names goes away: a full host volume (ADR-0046), or the person's pause
-    // (ADR-0048).
+    // Its guest is held until what the detail names goes away (ADR-0046, ADR-0048, ADR-0051).
     case paused
     case stopping
     case stopped
@@ -18,17 +17,20 @@ public enum VirtualMachineState: String, Codable, Sendable {
     }
 }
 
-// Why a machine holds its guest. A full volume outranks the person's pause, which resuming cannot lift (ADR-0048).
+// What the host waits for outranks the person's pause, which resuming cannot lift (ADR-0048).
 public enum PauseReason: Codable, Hashable, Sendable, CustomStringConvertible {
     // From the machine's window, its Dock menu or `osmates vm pause`.
     case person
     case volumeFull(path: String)
+    // A failed save for any reason but room, which is volumeFull (ADR-0051).
+    case tpmStateUnsaved(path: String, reason: String)
 
     // What holds the guest, which a stop that turns the paused machine off names (ADR-0049).
     public var cause: String {
         switch self {
         case .person: "the person paused it"
         case .volumeFull(let path): "the volume holding \(path) is full"
+        case .tpmStateUnsaved(let path, let reason): "the TPM cannot save its state to \(path): \(reason)"
         }
     }
 
@@ -36,6 +38,7 @@ public enum PauseReason: Codable, Hashable, Sendable, CustomStringConvertible {
         switch self {
         case .person: cause
         case .volumeFull: "\(cause); the machine continues once there is room"
+        case .tpmStateUnsaved: "\(cause); the machine continues once it can"
         }
     }
 }

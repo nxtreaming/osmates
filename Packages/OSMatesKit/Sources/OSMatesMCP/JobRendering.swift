@@ -55,7 +55,7 @@ extension VirtualMachineToolbox {
                 ],
                 structuredContent: (try? JSONValue(encoding: configuration)) ?? [:])
         case .started(let status, let guest):
-            var text = "\(status.name) is \(status.state.rawValue)\(status.detail.map { ": \($0)" } ?? "")."
+            var text = "\(status.name) is \(Self.state(of: status))."
             if let guest {
                 text +=
                     " Its agent answers: \(guest.operatingSystem), "

@@ -102,8 +102,14 @@ enum AML {
     static func or(_ left: [UInt8], _ right: [UInt8], into target: [UInt8]) -> [UInt8] {
         [0x7D] + left + right + target
     }
+    static func add(_ left: [UInt8], _ right: [UInt8], into target: [UInt8]) -> [UInt8] {
+        [0x72] + left + right + target
+    }
     static func equal(_ left: [UInt8], _ right: [UInt8]) -> [UInt8] { [0x93] + left + right }
+    static func lessThan(_ left: [UInt8], _ right: [UInt8]) -> [UInt8] { [0x95] + left + right }
     static func not(_ operand: [UInt8]) -> [UInt8] { [0x92] + operand }
+    static func derefOf(_ reference: [UInt8]) -> [UInt8] { [0x83] + reference }
+    static func call(_ path: String, _ arguments: [UInt8]...) -> [UInt8] { name(path) + arguments.flatMap { $0 } }
     static func argument(_ index: UInt8) -> [UInt8] { [0x68 + index] }
     static func local(_ index: UInt8) -> [UInt8] { [0x60 + index] }
     // A target that keeps nothing: the operation only gives its result.
@@ -115,7 +121,18 @@ enum AML {
     }
 
     static func operationRegion(_ path: String, systemMemory base: UInt64, length: UInt64) -> [UInt8] {
-        [0x5B, 0x80] + name(path) + [0x00] + integer(base) + integer(length)
+        operationRegion(path, systemMemory: integer(base), length: integer(length))
+    }
+
+    // A region whose place a method works out when it runs.
+    static func operationRegion(_ path: String, systemMemory base: [UInt8], length: [UInt8]) -> [UInt8] {
+        [0x5B, 0x80] + name(path) + [0x00] + base + length
+    }
+
+    enum FieldAccess: UInt8 {
+        case any = 0x00
+        case byte = 0x01
+        case dword = 0x03
     }
 
     enum FieldUpdate: UInt8 {
@@ -123,11 +140,24 @@ enum AML {
         case writeAsZeros = 0x40
     }
 
-    // A field of 32-bit units, each read and written whole and without the global lock (DWordAcc, NoLock). A unit's
-    // length is in bits.
+    // A field of 32-bit units, each read and written whole and without the global lock (DWordAcc, NoLock).
     static func field(_ region: String, update: FieldUpdate, _ units: [String]) -> [UInt8] {
-        let body = name(region) + [0x03 | update.rawValue] + units.flatMap { name($0) + [32] }
+        field(region, access: .dword, update: update, units.map { ($0, 32) })
+    }
+
+    // Named fields of the given lengths in bits, one after the other, without the global lock.
+    static func field(_ region: String, access: FieldAccess, update: FieldUpdate, _ elements: [(String, Int)])
+        -> [UInt8]
+    {
+        let body =
+            name(region) + [access.rawValue | update.rawValue] + elements.flatMap { name($0.0) + fieldLength($0.1) }
         return [0x5B, 0x81] + packageLength(body.count) + body
+    }
+
+    // A field element's length in bits, as a PkgLength that does not count itself.
+    private static func fieldLength(_ bits: Int) -> [UInt8] {
+        precondition(bits < 1 << 12, "fields here are shorter than 4096 bits")
+        return bits < 0x40 ? [UInt8(bits)] : [0x40 | UInt8(bits & 0xF), UInt8(bits >> 4)]
     }
 
     static func createDWordField(_ source: [UInt8], at byteIndex: UInt64, named path: String) -> [UInt8] {

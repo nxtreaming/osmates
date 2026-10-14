@@ -10,7 +10,8 @@
   snapshots, and Shut Down and `vm stop` resume it first. Points 4, 7 and 8 are amended by
   [ADR-0052](0052-nvme-resets-without-waiting-for-the-host.md): data moves through a buffer of the I/O thread with
   `pread` and `pwrite`, a write completes when `pwrite` returns, and CSTS.RDY and resets no longer wait for transfers
-  in flight.
+  in flight. The consequence on the TPM's state is amended by
+  [ADR-0051](0051-firmware-trust-setup-and-tpm-state.md): a save of it that fails holds the machine too.
 - Date: 2026-10-11
 - Evidence: `NVMeTests`, `BlockStorageTests`, `MachineHoldsTests` and `PCISlotsTests`, also under Thread Sanitizer,
   `VirtualMachineRunnerTests` (`reportsAPauseWhileTheHostDiskIsFull`, `stopsAPausedMachineAtOnce`,

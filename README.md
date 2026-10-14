@@ -128,8 +128,12 @@ screen, and `vm resize mac 1600x1000` keeps the display's density ([ADR-0048](do
 
 `vm create --image windows` installs Windows 11 Pro from the ISO image of Windows 11 for Arm that you download from
 Microsoft, with a local account of your name and that password, in about 20 minutes
-([ADR-0024](docs/adr/0024-windows-machines.md)). Its first start logs the account in. The machine has Secure Boot,
-a TPM 2.0, a NAT network ([ADR-0042](docs/adr/0042-virtio-net.md)) and a power button
+([ADR-0024](docs/adr/0024-windows-machines.md)). Setup boots from a disc of the image's boot files without a key
+press, and the ISO stays as it is ([ADR-0051](docs/adr/0051-firmware-trust-setup-and-tpm-state.md)). Its first start
+logs the account in. The machine has Secure Boot with the keys and revocations of a PC sold in 2026, which Windows
+keeps current itself, a TPM 2.0 whose state is checked at
+each start and never left half written ([ADR-0051](docs/adr/0051-firmware-trust-setup-and-tpm-state.md)), a NAT network
+([ADR-0042](docs/adr/0042-virtio-net.md)) and a power button
 ([ADR-0027](docs/adr/0027-power-button.md)). `vm stop` has the guest agent shut Windows down, and presses the power
 button when the agent cannot ([ADR-0049](docs/adr/0049-shut-down-through-the-guest-agent.md)). On a Mac with a
 battery, Windows sees a battery and an AC adapter that follow the Mac's
@@ -161,8 +165,10 @@ When the volume that holds a Windows machine's disk fills, the machine pauses: `
 the programs it was running ([ADR-0046](docs/adr/0046-hypervisor-disk-io.md)). `vm resume` cannot lift that pause, only
 the one of `vm pause` or the window ([ADR-0048](docs/adr/0048-the-machine-window.md)). `vm stop` turns a machine
 paused for room off at once, and resumes one paused with `vm pause` before it shuts it down
-([ADR-0049](docs/adr/0049-shut-down-through-the-guest-agent.md)). On a busy Mac, a clone, a snapshot or `osmates run`
-of a running Windows machine, or the deletion of a clone that shares its blocks, can hold its disk while APFS works
+([ADR-0049](docs/adr/0049-shut-down-through-the-guest-agent.md)). A machine whose TPM cannot save its state pauses the
+same way until it can, and one whose TPM state was changed outside OSMates does not start: `vm info` names the file and
+the two ways out ([ADR-0051](docs/adr/0051-firmware-trust-setup-and-tpm-state.md)).
+On a busy Mac, a clone, a snapshot or `osmates run` of a running Windows machine, or the deletion of a clone that shares its blocks, can hold its disk while APFS works
 through the image's blocks. Windows waits, resetting its disk controller, and logs stornvme event 129 for each reset.
 The stalls measured reached about half a minute; a longer one can still fail the machine's disk I/O
 ([ADR-0052](docs/adr/0052-nvme-resets-without-waiting-for-the-host.md), FX-21 in the [roadmap](docs/roadmap.md)).
@@ -228,4 +234,6 @@ The app carries, unchanged, virtio-win's drivers for Windows guests (BSD 3-Claus
 [`ThirdParty/virtio-win`](ThirdParty/virtio-win)) and the installer of WinFsp - Windows File System Proxy, Copyright (C)
 Bill Zissimopoulos, <https://github.com/winfsp/winfsp> (GPLv3 with its exception for free and open source software,
 in [`ThirdParty/winfsp`](ThirdParty/winfsp)), whose source for the release the app carries is
-<https://github.com/winfsp/winfsp/tree/v2.1>.
+<https://github.com/winfsp/winfsp/tree/v2.1>. A Windows machine's dbx is Microsoft's list from
+`microsoft/secureboot_objects` (BSD-2-Clause-Patent, in
+[`ThirdParty/secureboot_objects`](ThirdParty/secureboot_objects)).

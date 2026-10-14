@@ -102,51 +102,95 @@ import Testing
         #expect(throws: FirmwareVariableStoreError.self) { try store.image() }
     }
 
-    @Test func enrollsThePlatformKeyAndMicrosoftsCertificates() throws {
+    static func digest(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    // Microsoft's key guidance with its OEM platform key and the arm64 firmware dbx (ADR-0051).
+    @Test func enrollsWhatACurrentPCTrusts() throws {
         var store = try FirmwareVariableStore(image: Self.blank())
         store.set(Self.variable("PK", [1, 2, 3], attributes: 0x27))
         store.set(
             FirmwareVariableStore.Variable(
                 name: "SecureBootEnable", vendor: UUID(uuidString: "F0A30BC7-AF08-4556-99C4-001009C93A44")!,
                 attributes: 0x3, data: Data([1])))
-        let platformKey = Data([0x30, 0x82, 0x01, 0x00] + [UInt8](repeating: 7, count: 256))
 
-        store.enrollSecureBoot(platformKey: platformKey, at: Date(timeIntervalSince1970: 1_791_460_800))
+        store.enrollSecureBoot(at: Date(timeIntervalSince1970: 1_791_460_800))
         // The store of this test is too small for the certificates; the variables are what counts here.
-        #expect(store.variables.map(\.name) == ["PK", "SecureBootEnable", "db", "KEK"])
+        #expect(store.variables.map(\.name) == ["PK", "SecureBootEnable", "db", "dbx", "KEK"])
         #expect(store.variables[1].data == Data([1]))
         let digests = { (variable: FirmwareVariableStore.Variable?) in
-            SecureBoot.certificates(in: variable?.data ?? Data()).map {
-                SHA256.hash(data: $0).map { String(format: "%02x", $0) }.joined()
-            }
+            SecureBoot.certificates(in: variable?.data ?? Data()).map(Self.digest)
         }
-        #expect(SecureBoot.certificates(in: store["PK", Self.global]?.data ?? Data()) == [platformKey])
+        let database = SecureBoot.imageSecurityDatabase
+        #expect(
+            digests(store["PK", Self.global]) == ["2f569e8edaf9657dc4951c29598725255c7f821472db71374211fe44d082546f"])
         #expect(digests(store["KEK", Self.global]) == SecureBoot.keyExchangeKeys.map(\.sha256))
-        #expect(digests(store["db", SecureBoot.imageSecurityDatabase]) == SecureBoot.signatureDatabase.map(\.sha256))
+        #expect(digests(store["db", database]) == SecureBoot.signatureDatabase.map(\.sha256))
+        #expect(digests(store["db", database]).count == 5)
         for variable in store.variables where variable.name != "SecureBootEnable" {
             #expect(variable.attributes == 0x27, "non-volatile, for boot and run time, with time-based authentication")
             // 12:00:00 on 8 October 2026, UTC.
             #expect(Array(variable.timestamp) == [0xEA, 0x07, 10, 8, 12, 0, 0] + [UInt8](repeating: 0, count: 9))
         }
 
-        // The signature list of the platform key: the X.509 type, the sizes, no header, and OSMates as the owner.
+        // The platform key's list: the X.509 type, the sizes, no header, and Microsoft as the owner.
         let list = try #require(store["PK", Self.global]?.data)
         #expect(list.prefix(16) == UUID(uuidString: "A5C059A1-94E4-4AA7-87B5-AB155C2BF072")!.efi)
-        #expect(Array(list[16..<28]) == [0x30, 0x01, 0, 0, 0, 0, 0, 0, 0x14, 0x01, 0, 0], "304, 0 and 276 bytes")
-        #expect(list.subdata(in: 28..<44) == UUID(uuidString: "86FCE729-3A3C-47FB-B108-53D0534B50F0")!.efi)
+        #expect(Array(list[16..<28]) == [0x27, 0x06, 0, 0, 0, 0, 0, 0, 0x0B, 0x06, 0, 0], "1575, 0 and 1547 bytes")
+        #expect(list.subdata(in: 28..<44) == UUID(uuidString: "77FA9ABD-0359-4D32-BD60-28F4E78F784B")!.efi)
+
+        // dbx is one SHA-256 list of the 26 hashes, byte for byte Firmware/DefaultDbx.bin of Microsoft's templates.
+        let revoked = try #require(store["dbx", database]?.data)
+        #expect(revoked.count == 1276)
+        #expect(Self.digest(revoked) == "329f9ec34a8ae3c9e7eddaeba82a84f598c44853790394314dd88b563c667e1a")
+        #expect(revoked.prefix(16) == UUID(uuidString: "C1C41626-504C-4092-ACA9-41F936934328")!.efi)
+        let hashes = SecureBoot.digests(in: revoked)
+        #expect(hashes.map { $0.digest.map { String(format: "%02x", $0) }.joined() } == SecureBoot.revokedImages)
+        #expect(hashes.allSatisfy { $0.owner == UUID(uuidString: "77FA9ABD-0359-4D32-BD60-28F4E78F784B") })
+    }
+
+    // Boot0080 boots the answer disc's drive once, and the template's variables stay (ADR-0051).
+    @Test func startsWindowsSetupOnce() throws {
+        var store = try FirmwareVariableStore(image: Self.blank())
+        store.set(Self.variable("Timeout", [3, 0]))
+
+        store.bootNext(WindowsInstallation.setup, number: WindowsInstallation.setupOption)
+
+        #expect(store.variables.map(\.name) == ["Timeout", "Boot0080", "BootNext"])
+        #expect(store.variables.allSatisfy { $0.vendor == Self.global && $0.attributes == 0x7 })
+        let option = try #require(store["Boot0080", Self.global]?.data)
+        // LOAD_OPTION_ACTIVE, then the length of the device path.
+        #expect(Array(option.prefix(6)) == [1, 0, 0, 0, 28, 0])
+        let description = Data("Windows Setup\0".utf16.flatMap { [UInt8($0 & 0xFF), UInt8($0 >> 8)] })
+        #expect(option.subdata(in: 6..<34) == description)
+        // PciRoot(0x0)/Pci(0x1,0x0)/USB(0x3,0x0) and the end node.
+        #expect(
+            Array(option.dropFirst(34)) == [
+                0x02, 0x01, 12, 0, 0xD0, 0x41, 0x03, 0x0A, 0, 0, 0, 0,
+                0x01, 0x01, 6, 0, 0, 1,
+                0x03, 0x05, 6, 0, 3, 0,
+                0x7F, 0xFF, 4, 0,
+            ])
+        #expect(store["BootNext", Self.global]?.data == Data([0x80, 0]))
+        let read = try FirmwareVariableStore(image: store.image())
+        #expect(read.variables == store.variables)
     }
 
     @Test func trustsTheCertificatesMicrosoftPublishes() {
-        let all = SecureBoot.keyExchangeKeys + SecureBoot.signatureDatabase
+        let all = [SecureBoot.platformKey] + SecureBoot.keyExchangeKeys + SecureBoot.signatureDatabase
         #expect(
             all.map(\.name) == [
-                "Microsoft Corporation KEK CA 2011", "Microsoft Corporation KEK 2K CA 2023",
+                "Windows OEM Devices PK", "Microsoft Corporation KEK CA 2011", "Microsoft Corporation KEK 2K CA 2023",
                 "Microsoft Windows Production PCA 2011", "Microsoft Corporation UEFI CA 2011", "Windows UEFI CA 2023",
-                "Microsoft UEFI CA 2023",
+                "Microsoft UEFI CA 2023", "Microsoft Option ROM UEFI CA 2023",
             ])
+        #expect(SecureBoot.platformKey.sha256 == "2f569e8edaf9657dc4951c29598725255c7f821472db71374211fe44d082546f")
+        #expect(
+            SecureBootCertificate.microsoftOptionROMUEFICA2023.sha256
+                == "e5be3e64c6e66a281457ecdece0d6d0787577aad2a3a0144262c10c14ba8d8f1")
         for certificate in all {
-            let digest = SHA256.hash(data: certificate.der).map { String(format: "%02x", $0) }.joined()
-            #expect(digest == certificate.sha256, "\(certificate.name)")
+            #expect(Self.digest(certificate.der) == certificate.sha256, "\(certificate.name)")
             // Its name is in the certificate, as ASCII.
             #expect(certificate.der.range(of: Data(certificate.name.utf8)) != nil, "\(certificate.name)")
         }
