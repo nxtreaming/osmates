@@ -23,8 +23,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     private var dropStatus: String?
     private var shownDisplay: DisplaySpec?
     private var snapshotSheet: SnapshotSheet?
-    // Once the machine runs in a new worker, the window goes, after handing the person over when its Start began it.
-    var handOver: (_ worker: Int32, _ startedHere: Bool) -> Void = { _, _ in }
+    // Once its Start has the machine running in a new worker, the window goes and hands the person over to it.
+    var handOver: (_ worker: Int32) -> Void = { _ in }
 
     init(model: MachineWindowModel, showing view: NSView, input: any DisplayInput, pasteboard: SystemPasteboard) {
         self.model = model
@@ -558,7 +558,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         let model = model
         Task {
             do {
-                handOver(try await model.start(), true)
+                handOver(try await model.start())
             } catch {
                 alert(String(localized: "\(model.spec.name) did not start"), Self.words(error))
             }

@@ -22,6 +22,8 @@ public final class MachineWindowModel {
     public private(set) var traits: MachineTraits
     // A Start from this window that waits for the machine to run in a new worker.
     public private(set) var isStarting = false
+    // The workers whose failed start this window reported.
+    @ObservationIgnored private var failedStarts: Set<Int32> = []
 
     public let spec: VirtualMachineSpec
     private let runner: VirtualMachineRunner
@@ -139,9 +141,22 @@ public final class MachineWindowModel {
         return try await runsElsewhere(after: since, within: timing.startWait)
     }
 
-    // Returns the worker that runs the machine once one other than this worker does, as after a start from the CLI.
-    public func runsElsewhere() async throws -> Int32 {
-        try await runsElsewhere(after: try await latestEvent(), within: nil)
+    // Returns once the machine is no longer this window's: another worker took it, as after a start from the CLI, and
+    // runs it or ended its start there, or it left the library. A Start from here hands over or says why itself.
+    public func waitUntilReplaced() async throws {
+        var sequence = try await latestEvent()
+        while true {
+            let status = try await service.virtualMachines().first { $0.id == spec.id }
+            if !isStarting, let status, let pid = status.workerProcessIdentifier, pid != worker,
+                !failedStarts.contains(pid), status.state != .starting
+            {
+                return
+            }
+            let events = try await service.events(after: sequence, of: spec.id, waiting: timing.eventWait)
+            if events.contains(where: { $0.kind == .deleted }) { return }
+            sequence = events.last?.sequence ?? sequence
+            try Task.checkCancellation()
+        }
     }
 
     private func latestEvent() async throws -> UInt64? {
@@ -156,7 +171,9 @@ public final class MachineWindowModel {
             if let status, let pid = status.workerProcessIdentifier, pid != worker {
                 switch status.state {
                 case .running, .paused: return pid
-                case .failed: throw ServiceError.launchFailed(status.detail ?? "The machine failed to start.")
+                case .failed:
+                    failedStarts.insert(pid)
+                    throw ServiceError.launchFailed(status.detail ?? "The machine failed to start.")
                 case .starting, .stopping, .stopped: break
                 }
             }
