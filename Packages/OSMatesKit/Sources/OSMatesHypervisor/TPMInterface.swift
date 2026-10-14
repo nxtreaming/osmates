@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesDomain
 import OSMatesTPM
 
 // A TPM 2.0's FIFO interface (TCG PC Client Platform TPM Profile 6.3, 6.5); commands run off the vCPU threads.
@@ -25,9 +26,11 @@ final class TPMInterface: MMIODevice, Resettable, @unchecked Sendable {
         var offset = 0
         // Numbers the commands, so that the result of one that was aborted is dropped.
         var command = 0
+        var executing = 0
 
-        init(command: Int = 0) {
+        init(command: Int = 0, executing: Int = 0) {
             self.command = command
+            self.executing = executing
         }
     }
 
@@ -64,13 +67,28 @@ final class TPMInterface: MMIODevice, Resettable, @unchecked Sendable {
         self.tpm = tpm
     }
 
-    // The platform's reset is the TPM's _TPM_Init: no locality, no command, and the TPM starts from its NV state.
+    // The TPM starts over in `restartTPM`, since a damaged state has to stop the reset.
     func reset() {
         lock.withLock {
             state.command += 1
-            state = State(command: state.command)
+            state = State(command: state.command, executing: state.executing)
         }
-        tpm.restart()
+    }
+
+    func restartTPM() throws {
+        try tpm.restart()
+    }
+
+    var isExecuting: Bool {
+        lock.withLock { state.executing > 0 }
+    }
+
+    func drain() {
+        queue.sync {}
+    }
+
+    func stop() {
+        tpm.stop()
     }
 
     // MARK: - Registers
@@ -263,11 +281,13 @@ final class TPMInterface: MMIODevice, Resettable, @unchecked Sendable {
     private func execute(locality: Int) {
         state.phase = .execution
         state.command += 1
+        state.executing += 1
         let command = state.buffer
         let number = state.command
         queue.async { [self] in
             let response = tpm.execute(command, locality: UInt8(locality))
             lock.withLock {
+                state.executing -= 1
                 guard state.command == number, state.phase == .execution else { return }
                 state.buffer = response
                 state.offset = 0
@@ -291,7 +311,14 @@ protocol TrustedPlatformModule: Sendable {
     var bufferSize: Int { get }
     func execute(_ command: Data, locality: UInt8) -> Data
     func cancel()
-    func restart()
+    func restart() throws
+    func stop()
 }
 
 extension TPM: TrustedPlatformModule {}
+
+extension TPM.SaveFailure {
+    var pauseReason: PauseReason {
+        isVolumeFull ? .volumeFull(path: path) : .tpmStateUnsaved(path: path, reason: reason)
+    }
+}

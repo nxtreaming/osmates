@@ -1,11 +1,21 @@
 import CLibTPMS
+import Darwin
 import Foundation
 import Synchronization
 
-// A TPM 2.0 from libtpms, one in a process as libtpms allows, with swtpm's state files (ADR-0022).
+// A TPM 2.0 from libtpms, one in a process as libtpms allows, with swtpm's file names (ADR-0022, ADR-0051).
 public final class TPM: Sendable {
+    public struct SaveFailure: Hashable, Sendable {
+        public var path: String
+        public var code: Int32
+
+        public var isVolumeFull: Bool { code == ENOSPC || code == EDQUOT }
+        public var reason: String { String(cString: strerror(code)) }
+    }
+
     // `response` is guarded by `commands`.
     private let commands = Mutex<Response>(Response())
+    private let directory: URL
     public let bufferSize: Int
 
     private struct Response: @unchecked Sendable {
@@ -14,25 +24,29 @@ public final class TPM: Sendable {
         var capacity: UInt32 = 0
     }
 
-    public init(state directory: URL) throws {
+    // `stalled` hears the first failed save of a state, and nil once it went through after failing.
+    public init(
+        state directory: URL, retryInterval: Duration = .seconds(2),
+        stalled: @escaping @Sendable (SaveFailure?) -> Void = { _ in }
+    ) throws {
+        self.directory = directory
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try storage.withLock { storage in
             guard storage.directory == nil else { throw TPMError.alreadyRunning }
-            storage.directory = directory
+            storage = Storage(directory: directory, retryInterval: retryInterval, stalled: stalled)
         }
         do {
+            try Self.removeUnfinishedSaves(in: directory)
             try Self.check(TPMLIB_ChooseTPMVersion(TPMLIB_TPM_VERSION_2), "TPMLIB_ChooseTPMVersion")
             var callbacks = Self.callbacks
             try Self.check(TPMLIB_RegisterCallbacks(&callbacks), "TPMLIB_RegisterCallbacks")
-            // A new TPM gets every command and algorithm of libtpms 0.10; one with state keeps the profile it has.
-            if !FileManager.default.fileExists(atPath: Self.file(TPM_PERMANENT_ALL_NAME, in: directory).path) {
-                try Self.check(TPMLIB_SetProfile(#"{"Name":"default-v1"}"#), "TPMLIB_SetProfile")
-            }
-            try Self.check(TPMLIB_MainInit(), "TPMLIB_MainInit")
+            try Self.start(in: directory)
         } catch {
-            storage.withLock { $0.directory = nil }
+            storage.withLock { $0 = Storage() }
             throw error
         }
+        // A save that fails from now on holds the machine instead of failing the command.
+        storage.withLock { $0.retries = true }
         var minimum: UInt32 = 0
         var maximum: UInt32 = 0
         bufferSize = Int(TPMLIB_SetBufferSize(0, &minimum, &maximum))
@@ -43,7 +57,7 @@ public final class TPM: Sendable {
         commands.withLock { response in
             if let buffer = response.buffer { TPM_Free(buffer) }
         }
-        storage.withLock { $0.directory = nil }
+        storage.withLock { $0 = Storage() }
     }
 
     // Runs one command from `locality` and returns the response, which holds the TPM's own error codes.
@@ -58,18 +72,84 @@ public final class TPM: Sendable {
         }
     }
 
-    // _TPM_Init at a platform reset: the TPM drops its volatile state and loads its NV state again. Should that
-    // fail, libtpms answers every command with a failure.
-    public func restart() {
-        commands.withLock { _ in
+    // _TPM_Init at a platform reset: libtpms drops its volatile state and loads the NV state, checked again.
+    public func restart() throws {
+        try commands.withLock { _ in
             TPMLIB_Terminate()
-            _ = TPMLIB_MainInit()
+            try Self.start(in: directory)
         }
     }
 
     // Asks a running command to stop early; libtpms checks for this during long ones such as key generation.
     public func cancel() {
         _ = TPMLIB_CancelCommand()
+    }
+
+    // Ends a save that waits to be tried again, which fails its command; the files keep the last state saved.
+    public func stop() {
+        storage.withLock { $0.isStopping = true }
+    }
+
+    // A state that libtpms cannot take stops here, before it would start a TPM in failure mode.
+    private static func start(in directory: URL) throws {
+        let permanent = file(TPM_PERMANENT_ALL_NAME, in: directory)
+        if let contents = try read(permanent) {
+            do throws(TPMStateFile.Problem) {
+                _ = try TPMStateFile.decode(contents)
+            } catch {
+                throw TPMError.damagedState(file: permanent.path, reason: error.reason)
+            }
+            let result = TPMLIB_ValidateState(TPMLIB_STATE_PERMANENT, 0)
+            guard result == success else {
+                throw TPMError.damagedState(
+                    file: permanent.path, reason: "libtpms cannot load it (result 0x\(String(result, radix: 16)))")
+            }
+        } else {
+            // A new TPM gets every command and algorithm of libtpms 0.10; one with state keeps the profile it has.
+            try check(TPMLIB_SetProfile(#"{"Name":"default-v1"}"#), "TPMLIB_SetProfile")
+        }
+        storage.withLock { $0.unsaved = nil }
+        let result = TPMLIB_MainInit()
+        let unsaved = storage.withLock { $0.unsaved }
+        guard unsaved == nil, result == success else {
+            // MainInit locks libtpms to TPM 2.0 until Terminate, which the next TPM in this process needs undone.
+            TPMLIB_Terminate()
+            if let unsaved { throw TPMError.unsaved(file: unsaved.path, reason: unsaved.reason) }
+            throw TPMError.failed("TPMLIB_MainInit", result)
+        }
+    }
+
+    // Nil when there is no such file; at most one byte more than a state can take.
+    private static func read(_ file: URL) throws -> Data? {
+        let descriptor = open(file.path, O_RDONLY | O_CLOEXEC)
+        guard descriptor >= 0 else {
+            guard errno == ENOENT else {
+                throw TPMError.unreadable(file: file.path, reason: String(cString: strerror(errno)))
+            }
+            return nil
+        }
+        defer { close(descriptor) }
+        var contents = Data(count: TPMStateFile.maximumSize + 1)
+        var count = 0
+        while count < contents.count {
+            let result = contents.withUnsafeMutableBytes {
+                Darwin.read(descriptor, $0.baseAddress?.advanced(by: count), $0.count - count)
+            }
+            if result == 0 { break }
+            if result < 0 {
+                if errno == EINTR { continue }
+                throw TPMError.unreadable(file: file.path, reason: String(cString: strerror(errno)))
+            }
+            count += result
+        }
+        return contents.prefix(count)
+    }
+
+    // What a crash left of a save that never reached its rename.
+    private static func removeUnfinishedSaves(in directory: URL) throws {
+        for name in try FileManager.default.contentsOfDirectory(atPath: directory.path) where name.hasSuffix(".new") {
+            try FileManager.default.removeItem(at: directory.appending(path: name))
+        }
     }
 
     // MARK: - Callbacks
@@ -97,20 +177,24 @@ public final class TPM: Sendable {
             guard let data, let length, let name, let directory = storage.withLock({ $0.directory }) else {
                 return TPM.fail
             }
-            let file = TPM.file(String(cString: name), in: directory)
-            guard FileManager.default.fileExists(atPath: file.path) else { return TPM.retry }
-            guard let contents = try? Data(contentsOf: file), TPM_Malloc(data, UInt32(contents.count)) == TPM.success,
+            let contents: Data
+            do {
+                guard let read = try TPM.read(TPM.file(String(cString: name), in: directory)) else { return TPM.retry }
+                contents = read
+            } catch {
+                return TPM.fail
+            }
+            guard let blob = try? TPMStateFile.decode(contents), TPM_Malloc(data, UInt32(blob.count)) == TPM.success,
                 let buffer = data.pointee
             else { return TPM.fail }
-            contents.copyBytes(to: buffer, count: contents.count)
-            length.pointee = UInt32(contents.count)
+            blob.copyBytes(to: buffer, count: blob.count)
+            length.pointee = UInt32(blob.count)
             return TPM.success
         },
         tpm_nvram_storedata: { data, length, _, name in
             guard let data, let name, let directory = storage.withLock({ $0.directory }) else { return TPM.fail }
-            let contents = Data(bytes: data, count: Int(length))
-            return (try? TPM.store(contents, at: TPM.file(String(cString: name), in: directory))) == nil
-                ? TPM.fail : TPM.success
+            let contents = TPMStateFile.encode(Data(bytes: data, count: Int(length)))
+            return TPM.save(contents, to: TPM.file(String(cString: name), in: directory)) ? TPM.success : TPM.fail
         },
         tpm_nvram_deletename: { _, name, mustExist in
             guard let name, let directory = storage.withLock({ $0.directory }) else { return TPM.fail }
@@ -130,36 +214,119 @@ public final class TPM: Sendable {
             return TPM.success
         })
 
-    // The permanent state must survive a crash whole: write a copy, flush it to the disk, then replace the file.
-    private static func store(_ contents: Data, at file: URL) throws {
-        let copy = file.appendingPathExtension("new")
-        FileManager.default.createFile(atPath: copy.path, contents: nil)
-        let handle = try FileHandle(forWritingTo: copy)
-        try handle.write(contentsOf: contents)
-        try handle.synchronize()
-        try handle.close()
-        _ = try FileManager.default.replaceItemAt(file, withItemAt: copy)
+    // libtpms puts the TPM in failure mode when a save fails, so a running TPM waits and tries again instead.
+    private static func save(_ contents: Data, to file: URL) -> Bool {
+        var failure: SaveFailure?
+        while true {
+            let code = write(contents, atomicallyTo: file)
+            let current = storage.withLock { $0 }
+            if code == 0 {
+                if failure != nil { current.stalled(nil) }
+                return true
+            }
+            guard current.retries, !current.isStopping else {
+                storage.withLock { $0.unsaved = SaveFailure(path: file.path, code: code) }
+                return false
+            }
+            if failure == nil {
+                failure = SaveFailure(path: file.path, code: code)
+                current.stalled(failure)
+            }
+            guard waitToRetry(current.retryInterval) else { return false }
+        }
+    }
+
+    private static func waitToRetry(_ interval: Duration) -> Bool {
+        let deadline = ContinuousClock.now + interval
+        while ContinuousClock.now < deadline {
+            guard !storage.withLock({ $0.isStopping }) else { return false }
+            Thread.sleep(forTimeInterval: min(0.1, (deadline - ContinuousClock.now) / .seconds(1)))
+        }
+        return !storage.withLock { $0.isStopping }
+    }
+
+    // A crash leaves the old state or the new one whole. Returns 0 or the error number.
+    static func write(_ contents: Data, atomicallyTo file: URL) -> Int32 {
+        let copy = file.path + ".new"
+        let descriptor = open(copy, O_CREAT | O_TRUNC | O_WRONLY | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { return errno }
+        var code = contents.withUnsafeBytes { writeAll($0, to: descriptor) }
+        if code == 0 { code = synchronize(descriptor) }
+        close(descriptor)
+        if code == 0, rename(copy, file.path) != 0 { code = errno }
+        guard code == 0 else {
+            unlink(copy)
+            return code
+        }
+        let folder = open(file.deletingLastPathComponent().path, O_RDONLY | O_CLOEXEC)
+        guard folder >= 0 else { return errno }
+        defer { close(folder) }
+        return synchronize(folder)
+    }
+
+    private static func writeAll(_ bytes: UnsafeRawBufferPointer, to descriptor: Int32) -> Int32 {
+        var written = 0
+        while written < bytes.count {
+            let result = Darwin.write(descriptor, bytes.baseAddress?.advanced(by: written), bytes.count - written)
+            if result < 0 {
+                if errno == EINTR { continue }
+                return errno
+            }
+            written += result
+        }
+        return 0
+    }
+
+    // F_FULLFSYNC, so that the drive's cache holds nothing back; fsync where the file system has no F_FULLFSYNC.
+    private static func synchronize(_ descriptor: Int32) -> Int32 {
+        while fcntl(descriptor, F_FULLFSYNC) == -1 {
+            switch errno {
+            case EINTR: continue
+            case ENOTSUP, ENOTTY, EINVAL: return fsync(descriptor) == 0 ? 0 : errno
+            case let error: return error
+            }
+        }
+        return 0
     }
 }
 
 public enum TPMError: Error, Hashable, Sendable {
     case alreadyRunning
     case failed(String, UInt32)
+    case damagedState(file: String, reason: String)
+    case unreadable(file: String, reason: String)
+    case unsaved(file: String, reason: String)
 }
 
 extension TPMError: CustomStringConvertible {
     public var description: String {
         switch self {
-        case .alreadyRunning: "This process already runs a TPM."
-        case .failed(let call, let result): "\(call) failed with TPM result 0x\(String(result, radix: 16))."
+        case .alreadyRunning:
+            "This process already runs a TPM."
+        case .failed(let call, let result):
+            "libtpms could not start the TPM (\(call), result 0x\(String(result, radix: 16)))."
+        case .damagedState(let file, let reason):
+            "The TPM's state in \(file) is damaged: \(reason). Revert the machine to a snapshot, or move "
+                + "\(URL(filePath: file).deletingLastPathComponent().path) out of its bundle to start it with a new "
+                + "TPM, which loses the keys its system keeps there, such as BitLocker's and Windows Hello's."
+        case .unreadable(let file, let reason):
+            "The TPM's state in \(file) cannot be read: \(reason)"
+        case .unsaved(let file, let reason):
+            "The TPM cannot save its state to \(file): \(reason)."
         }
     }
 }
 
-// What libtpms's callbacks, which carry no context, need: where the state is and which locality asks.
+// What libtpms's callbacks need, since they carry no context.
 private struct Storage {
     var directory: URL?
     var locality: UInt8 = 0
+    var retryInterval = Duration.seconds(2)
+    var stalled: @Sendable (TPM.SaveFailure?) -> Void = { _ in }
+    var retries = false
+    var isStopping = false
+    // A save that failed while libtpms started.
+    var unsaved: TPM.SaveFailure?
 }
 
 private let storage = Mutex(Storage())

@@ -39,8 +39,7 @@ extension VirtualMachineToolbox {
 
     public static func describe(_ info: MachineInfo) -> String {
         var lines = [
-            "\(info.status.name) (\(info.status.id)) is \(info.status.state.rawValue)"
-                + (info.status.detail.map { ": \($0)" } ?? "") + "."
+            "\(info.status.name) (\(info.status.id)) is \(state(of: info.status))."
         ]
         if let machine = info.configuration {
             lines.append(
@@ -166,6 +165,11 @@ extension VirtualMachineToolbox {
                 + (fraction.map { String(format: ", %.0f%%", $0 * 100) } ?? "")
         case .failed(let reason): "failed: \(clause(reason))"
         }
+    }
+
+    // The state and its detail, which may be a sentence of its own, to end a sentence with.
+    public static func state(of status: VirtualMachineStatus) -> String {
+        status.state.rawValue + (status.detail.map { ": \(clause($0))" } ?? "")
     }
 
     // A reason is a sentence, and goes inside a longer one here.

@@ -208,7 +208,8 @@ struct ACPITables {
                 AML.declare("_UID", AML.integer(0)), AML.declare("_STA", AML.integer(0x0F)),
                 AML.declare(
                     "_CRS",
-                    AML.resources(ResourceDescriptor.memory32Fixed(base: MemoryMap.tpm, length: MemoryMap.tpmSize))))
+                    AML.resources(ResourceDescriptor.memory32Fixed(base: MemoryMap.tpm, length: MemoryMap.tpmSize))),
+                Self.physicalPresence(base: MemoryMap.tpmPhysicalPresence))
             : []
         let body = AML.scope(
             "\\_SB",
@@ -296,6 +297,81 @@ struct ACPITables {
             AML.declare("_PCL", AML.package([AML.name("\\_SB")])),
             AML.method("_STA", arguments: 0, AML.return(AML.name("PSTA"))),
             AML.method("_PSR", arguments: 0, AML.return(AML.name("PWRS"))))
+    }
+
+    // QEMU's tpm_build_ppi_acpi for PPI 1.3 and MOR; without it Windows logs tpm.sys's event 15 (ADR-0051).
+    static func physicalPresence(base: UInt64) -> [UInt8] {
+        let (zero, one) = (AML.integer(0), AML.integer(1))
+        let (uuid, revision, function, arguments) = (AML.argument(0), AML.argument(1), AML.argument(2), AML.argument(3))
+        let (operation, flags) = (AML.local(0), AML.local(1))
+        let (request, parameter) = (AML.name("PPRQ"), AML.name("PPRM"))
+        let (pair, triple) = (AML.name("TPM2"), AML.name("TPM3"))
+        // TPM_PPI_FUNC_MASK of the operation's byte, and its values for not implemented and blocked.
+        let permission = AML.and(flags, AML.integer(0x07), into: AML.nullName)
+        let isNotImplemented = AML.equal(permission, zero)
+        let isBlocked = AML.equal(permission, AML.integer(0x02))
+        let lookUp =
+            AML.store(AML.derefOf(AML.index(arguments, zero)), into: operation)
+            + AML.store(AML.call("TPFN", operation), into: flags)
+        func when(_ value: UInt64, _ terms: [UInt8]...) -> [UInt8] {
+            AML.if(AML.equal(function, AML.integer(value)), terms.flatMap { $0 })
+        }
+        func whenRevision(_ value: UInt64, _ terms: [UInt8]...) -> [UInt8] {
+            AML.if(AML.equal(revision, AML.integer(value)), terms.flatMap { $0 })
+        }
+        let presence = AML.if(
+            AML.equal(uuid, AML.uuid("3DDDFAA6-361B-4EB4-A424-8D10089D1653")),
+            when(0, AML.return(AML.buffer([0xFF, 0x01]))),
+            when(1, AML.return(AML.string("1.3"))),
+            when(
+                2, lookUp, AML.if(isNotImplemented, AML.return(one)), AML.store(operation, into: request),
+                AML.store(zero, into: parameter), AML.return(zero)),
+            when(
+                3,
+                whenRevision(1, AML.store(request, into: AML.index(pair, one)), AML.return(pair)),
+                whenRevision(
+                    2, AML.store(request, into: AML.index(triple, one)),
+                    AML.store(parameter, into: AML.index(triple, AML.integer(2))), AML.return(triple))),
+            when(4, AML.return(AML.integer(2))),
+            when(
+                5, AML.store(AML.name("LPPR"), into: AML.index(triple, one)),
+                AML.store(AML.name("PPRP"), into: AML.index(triple, AML.integer(2))), AML.return(triple)),
+            when(6, AML.return(AML.integer(3))),
+            when(
+                7, lookUp, AML.if(isNotImplemented, AML.return(one)),
+                AML.if(isBlocked, AML.return(AML.integer(3))),
+                whenRevision(1, AML.store(operation, into: request), AML.store(zero, into: parameter)),
+                whenRevision(
+                    2, AML.store(operation, into: request),
+                    AML.store(AML.derefOf(AML.index(arguments, one)), into: parameter)),
+                AML.return(zero)),
+            when(8, lookUp, AML.return(permission)),
+            AML.return(AML.buffer([0x00])))
+        let memoryClear = AML.if(
+            AML.equal(uuid, AML.uuid("376054ED-CC13-4675-901C-4756D7F2D45D")),
+            when(0, AML.return(AML.buffer([0x03]))),
+            when(
+                1, AML.store(AML.derefOf(AML.index(arguments, zero)), into: operation),
+                AML.store(operation, into: AML.name("MOVV")), AML.return(zero)))
+        return AML.operationRegion("TPP2", systemMemory: base + 0x100, length: 0x5A)
+            + AML.field(
+                "TPP2", access: .any, update: .preserve,
+                [("PPIN", 8), ("PPIP", 32), ("PPRP", 32), ("PPRQ", 32), ("PPRM", 32), ("LPPR", 32)])
+            + AML.operationRegion("TPP3", systemMemory: base + 0x15A, length: 1)
+            + AML.field("TPP3", access: .byte, update: .preserve, [("MOVV", 8)])
+            // A region of its own for each operation's byte, since Windows' DerefOf does not read system memory.
+            + AML.method(
+                "TPFN", arguments: 1, serialized: true,
+                AML.if(AML.not(AML.lessThan(AML.argument(0), AML.integer(0x100))), AML.return(zero)),
+                AML.operationRegion(
+                    "TPP1", systemMemory: AML.add(AML.integer(base), AML.argument(0), into: AML.nullName),
+                    length: one),
+                AML.field("TPP1", access: .byte, update: .preserve, [("TPPF", 8)]),
+                AML.return(AML.name("TPPF")))
+            // Packages a method fills and returns, as Windows mishandles one built in the method.
+            + AML.declare("TPM2", AML.package([zero, zero]))
+            + AML.declare("TPM3", AML.package([zero, zero, zero]))
+            + AML.method("_DSM", arguments: 4, serialized: true, presence, memoryClear)
     }
 
     private static func link(_ index: Int) -> String {

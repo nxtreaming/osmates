@@ -20,6 +20,7 @@ enum MachineText {
     static func pause(_ reason: PauseReason?) -> String {
         switch reason {
         case .volumeFull: String(localized: "Paused: the Mac’s disk is full")
+        case .tpmStateUnsaved: String(localized: "Paused: the TPM cannot save its state")
         case .person, nil: String(localized: "Paused")
         }
     }
@@ -29,6 +30,11 @@ enum MachineText {
         switch reason {
         case .volumeFull:
             String(localized: "It continues by itself once the Mac’s disk has room. Force Stop is in the Machine menu.")
+        case .tpmStateUnsaved(let path, let reason):
+            String(
+                localized:
+                    "\(path) cannot be written: \(reason). It continues by itself once it can. Force Stop is in the Machine menu."
+            )
         case .person, nil: nil
         }
     }

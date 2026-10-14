@@ -1,6 +1,9 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ cannot be written: %@. It continues by itself once it can. Force Stop is in the Machine menu." : {
+
+    },
     "%@ could not be copied from the guest." : {
 
     },
@@ -240,6 +243,9 @@
 
     },
     "Paused: the Mac’s disk is full" : {
+
+    },
+    "Paused: the TPM cannot save its state" : {
 
     },
     "Press ⌃⌥ to release the keyboard" : {

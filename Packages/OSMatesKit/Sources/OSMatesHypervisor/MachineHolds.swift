@@ -1,12 +1,10 @@
 import OSMatesApplication
 import OSMatesDomain
 
-// Why the vCPUs are held out of the guest. Its counter stands still while a disk waits for room (ADR-0046) and while
-// the person pauses it (ADR-0048), not for a snapshot. A full volume is the reason reported before the person's pause.
+// The guest's counter stands still for every hold but a snapshot's; a store's reason outranks the person's pause.
 struct MachineHolds {
     private var snapshots = 0
-    // The images whose volumes are full, in the order they filled.
-    private(set) var fullDisks: [String] = []
+    private(set) var stalls: [(key: String, reason: PauseReason)] = []
     private(set) var isPausedByPerson = false
     private var frozenSince: UInt64?
     // Host ticks, as mach_absolute_time counts them, of the frozen holds that have ended.
@@ -14,11 +12,10 @@ struct MachineHolds {
 
     var allowsGuest: Bool { snapshots == 0 && !freezes }
 
-    private var freezes: Bool { !fullDisks.isEmpty || isPausedByPerson }
+    private var freezes: Bool { !stalls.isEmpty || isPausedByPerson }
 
     var reason: PauseReason? {
-        if let disk = fullDisks.first { return .volumeFull(path: disk) }
-        return isPausedByPerson ? .person : nil
+        stalls.first?.reason ?? (isPausedByPerson ? .person : nil)
     }
 
     // With the frozen hold under way up to `now`.
@@ -42,16 +39,20 @@ struct MachineHolds {
     }
 
     // The event for the machine to report, if its reason changes.
-    mutating func fill(_ path: String) -> MachineEvent? {
-        let before = reason
-        fullDisks.append(path)
+    mutating func stall(_ key: String, reason: PauseReason) -> MachineEvent? {
+        let before = self.reason
+        if let index = stalls.firstIndex(where: { $0.key == key }) {
+            stalls[index].reason = reason
+        } else {
+            stalls.append((key, reason))
+        }
         return change(from: before, at: nil)
     }
 
-    mutating func free(_ path: String, at now: UInt64) -> MachineEvent? {
-        guard let index = fullDisks.firstIndex(of: path) else { return nil }
+    mutating func free(_ key: String, at now: UInt64) -> MachineEvent? {
+        guard let index = stalls.firstIndex(where: { $0.key == key }) else { return nil }
         let before = reason
-        fullDisks.remove(at: index)
+        stalls.remove(at: index)
         return change(from: before, at: now)
     }
 
