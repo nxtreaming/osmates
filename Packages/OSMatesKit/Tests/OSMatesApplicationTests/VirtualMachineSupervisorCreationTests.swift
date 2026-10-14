@@ -82,8 +82,7 @@ extension VirtualMachineSupervisorTests {
         let id = try await launchedWorker()
         let assignment = try await first.checkIn(id, worker: 9, control: control)
         try await first.report(.running, detail: nil, for: id)
-        store.setConsole("BdsDxe: starting Boot0001 \"UEFI OSMates OSMates DVD-ROM Drive 1\"\r\n", of: id)
-        try await until { control.performed.count >= 5 }
+        store.setConsole(Self.startsSetup, of: id)
         let record = try #require(await store.records[id])
         let staged = try #require(await store.staged[id])
         let media = store.stagingBundle(for: id).installationMedia
@@ -140,7 +139,7 @@ extension VirtualMachineSupervisorTests {
 
     // Setup's worker stopped with the failure, so nothing rejoins; the reason stays what it was.
     @Test func keepsAFailedInstallationInterruptedByItsFailureAcrossARestart() async throws {
-        let reason = "The firmware did not start the installation media."
+        let reason = "The firmware did not start Windows Setup."
         await store.record(MachineCreation(request: Self.windowsRequest, phase: .install, failure: reason))
         let supervisor = makeSupervisor(rejoinGrace: .milliseconds(50))
 

@@ -11,8 +11,7 @@ public struct SecureBootCertificate: Hashable, Sendable {
     }
 }
 
-// Microsoft's certificates, as its Secure Boot key guidance links them and github.com/microsoft/secureboot_objects
-// holds them; those of 2011 are the same bytes in Debian's enrolled variable store (ADR-0025).
+// As Microsoft's Secure Boot key guidance links them and microsoft/secureboot_objects holds them (ADR-0025, ADR-0051).
 extension SecureBootCertificate {
     public static let microsoftKEK2011 = SecureBootCertificate(
         name: "Microsoft Corporation KEK CA 2011",
@@ -170,5 +169,60 @@ extension SecureBootCertificate {
             ioC5xR+g3tjTYUQURaf1q5qIF/23lFQCi+S3U6E+jZ5QgqgA4HiUG76zxDAfsg7b8EaQweZX/nzBcLIcS2TZEAMbNPtmz4JunkCo
             ETfyZYshCa88k2I987yD3T9VkBXSMa8R5/jKoILhuc+zV5PHVTesf0G/H5Y88yaU+djSVSSKirZB8OAWwCOSjHEKTGoNGVX3OpyS
             IZah1fgKjJ2/yevKiEL8S7Tv/ycwIWE=
+            """)
+
+    // go.microsoft.com/fwlink/?linkid=2255361
+    public static let windowsOEMDevicesPK = SecureBootCertificate(
+        name: "Windows OEM Devices PK",
+        sha256: "2f569e8edaf9657dc4951c29598725255c7f821472db71374211fe44d082546f",
+        base64: """
+            MIIF9zCCA9+gAwIBAgITMwAAABToyDje3gROpwAAAAAAFDANBgkqhkiG9w0BAQsFADBaMQswCQYDVQQGEwJVUzEeMBwGA1UEChMV
+            TWljcm9zb2Z0IENvcnBvcmF0aW9uMSswKQYDVQQDEyJNaWNyb3NvZnQgUlNBIFRoaXJkIFBhcnR5IFBDQSAyMDIzMB4XDTIzMDky
+            MTIwMjgyNloXDTM4MDkxODIwMjgyNlowdTELMAkGA1UEBhMCVVMxEzARBgNVBAgTCldhc2hpbmd0b24xEDAOBgNVBAcTB1JlZG1v
+            bmQxHjAcBgNVBAoTFU1pY3Jvc29mdCBDb3Jwb3JhdGlvbjEfMB0GA1UEAxMWV2luZG93cyBPRU0gRGV2aWNlcyBQSzCCASIwDQYJ
+            KoZIhvcNAQEBBQADggEPADCCAQoCggEBALuQh9U+cCdX5vW8zn7ZynasR6vV5g4Dlr04AWM5hJYjj7CTX3sRU2XismgHF7EHKBwK
+            qV1DFmBfRr/gnDlGzeHeemm1qW3RWIGNgEMgJWukc24HzB9cDSHQvkm5O9edxDt3b9eA/r/OdfDmJ3wBWu/5dSC+NkvK2SdpgQ4F
+            7Gmkbzn5dR8Oi/TxlEEo+mi+izLihbflt8TF89tHpKS0+Xgk+f7tdJwV2GHr7P/cdLSTn7UKvz507RMbOY3bOH0nn/1R+yTakkw7
+            Zh+jf6DG7roMF/GQjzlKlEwmA2rTiifmO0I/Jwjov7uc8v/sBgnY0llJmOdQRTmQsTR7y2ZsWsECAwEAAaOCAZkwggGVMA4GA1Ud
+            DwEB/wQEAwIHgDATBgNVHSUEDDAKBggrBgEFBQcDAzAMBgNVHRMBAf8EAjAAMB0GA1UdDgQWBBQouzgjef6Vwzm55ipK/Djtq1Rt
+            1DBFBgNVHREEPjA8pDowODEeMBwGA1UECxMVTWljcm9zb2Z0IENvcnBvcmF0aW9uMRYwFAYDVQQFEw01MDAxODYrNTAxNTM4MB8G
+            A1UdIwQYMBaAFNNSemWXEOeSjhzzsl1j8pMWG9WHMGUGA1UdHwReMFwwWqBYoFaGVGh0dHA6Ly93d3cubWljcm9zb2Z0LmNvbS9w
+            a2lvcHMvY3JsL01pY3Jvc29mdCUyMFJTQSUyMFRoaXJkJTIwUGFydHklMjBQQ0ElMjAyMDIzLmNybDByBggrBgEFBQcBAQRmMGQw
+            YgYIKwYBBQUHMAKGVmh0dHA6Ly93d3cubWljcm9zb2Z0LmNvbS9wa2lvcHMvY2VydHMvTWljcm9zb2Z0JTIwUlNBJTIwVGhpcmQl
+            MjBQYXJ0eSUyMFBDQSUyMDIwMjMuY3J0MA0GCSqGSIb3DQEBCwUAA4ICAQCJvYlNomk8zIOVQ7R6taWhkD7/zM+b5o4kSS1peb6t
+            TgapAb7jqj7VNfPAz5mKGatdk0Z2x9UueRRwfncWFtadH3lCgBwJIYwig7poZwD3GYHPtfdpI3F0bS9s1FqdP38/Fi3PbtjJuGPG
+            JxKcP0nTilJquVz9RVuNXqMwGS9G1kZhxZ+5PvP1Kkm21T8pKW0nlZGnaoLaQl5Zq+OXAWlEsCZmrZ0esrCuv7hwWVSzr4Fr9lHt
+            reyaTkgeQ5oN/Z0ZsEcWdilUDypveerwPdnDigfjp09vueK4OGLZIm9MP/kSkjtPj8fRdT1Gg340Nxj7WH8TYiXseyK/lgrrsMIC
+            5RuBXCGG0DN/m861Se3QFjbHWTBcN+LlIC8d5firIvj2+qa8sWjiTT5jUabfnULKH/TL9He7lClR9E49FrACsrBzQUoKnRZblyXM
+            ITroyBc4ag2GeVFZbGD7xOCZyrgPK44d9PCZR1yswnS/WYjLTXwj1MiL2+uaaYqS0jSTcbia/qV0PpnSpZh1HNyOpevmH7glSAdq
+            Sc+ZrgWh2pUTo3Mk+PiCL1/pVeMBMGN6dUmHcPmUw7OXME+zwDtU9zTZKbi3EWFPssPxUALYw67UFFfIqli16gh7XKj7QdSpI/Sw
+            gCQXtZPf1lglFaDEEZnXhS462jInvG3Qtcx89cJDwg==
+            """)
+
+    // go.microsoft.com/fwlink/?linkid=2284009
+    public static let microsoftOptionROMUEFICA2023 = SecureBootCertificate(
+        name: "Microsoft Option ROM UEFI CA 2023",
+        sha256: "e5be3e64c6e66a281457ecdece0d6d0787577aad2a3a0144262c10c14ba8d8f1",
+        base64: """
+            MIIFrzCCA5egAwIBAgITMwAAABez7E2PAeJwBQAAAAAAFzANBgkqhkiG9w0BAQsFADBaMQswCQYDVQQGEwJVUzEeMBwGA1UEChMV
+            TWljcm9zb2Z0IENvcnBvcmF0aW9uMSswKQYDVQQDEyJNaWNyb3NvZnQgUlNBIERldmljZXMgUm9vdCBDQSAyMDIxMB4XDTIzMTAy
+            NjE5MDIyMFoXDTM4MTAyNjE5MTIyMFowWTELMAkGA1UEBhMCVVMxHjAcBgNVBAoTFU1pY3Jvc29mdCBDb3Jwb3JhdGlvbjEqMCgG
+            A1UEAxMhTWljcm9zb2Z0IE9wdGlvbiBST00gVUVGSSBDQSAyMDIzMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0wv+
+            ic3Ntu7c5RqN3MohGg8iLwu1MoQ1wL5vcJNVtEfMSQPC/s+6MmVktzW9BDtEZC+g8t3hXbrnvTmavctL4YOqG+hvTkyRUkOlxFBV
+            aPXarEiinOw1pwRWaBnisWLUkvSFPzShFWeHIW4fydg1Mrg9y1jKKUNUSn6LVXsjejq2nUMHBGuaa/TwIP/6pt+inknoVcV1iESs
+            pEE6A3y76ZPkbPHteSbHizL3WUklMQBnGAxn+0DFXXY9CYfCLYxfK1oeAQ8zr2UIkE/8ZFuco1zWUxtRAZ+Yz8RTxbHfs2hvRUvI
+            RYXIHbie0XdxoNWid4fsZy65hwZG3UFDQGpfLwIDAQABo4IBbTCCAWkwDgYDVR0PAQH/BAQDAgGGMBAGCSsGAQQBgjcVAQQDAgEA
+            MB0GA1UdDgQWBBRRT7+Tf6RvtXvwevi+2Es7hksXETAZBgkrBgEEAYI3FAIEDB4KAFMAdQBiAEMAQTAPBgNVHRMBAf8EBTADAQH/
+            MB8GA1UdIwQYMBaAFIREhgYAmD8sqrPFifOsLsnmnQkDMGUGA1UdHwReMFwwWqBYoFaGVGh0dHA6Ly93d3cubWljcm9zb2Z0LmNv
+            bS9wa2lvcHMvY3JsL01pY3Jvc29mdCUyMFJTQSUyMERldmljZXMlMjBSb290JTIwQ0ElMjAyMDIxLmNybDByBggrBgEFBQcBAQRm
+            MGQwYgYIKwYBBQUHMAKGVmh0dHA6Ly93d3cubWljcm9zb2Z0LmNvbS9wa2lvcHMvY2VydHMvTWljcm9zb2Z0JTIwUlNBJTIwRGV2
+            aWNlcyUyMFJvb3QlMjBDQSUyMDIwMjEuY3J0MA0GCSqGSIb3DQEBCwUAA4ICAQBKS4D8cbGH3QaLJBDRdvgQ5GU0obuBCH1w1BUk
+            +ZA7SG9uTiP+hVPsopkfieQ0vtCYr/H4LfNH0bUyZJ7ecsAXfoEgesFfkfVOOqZ7adnQ1vD6gGPFwERn04snYcHl3FGZbiPJKRj+
+            Nb1FIawP+WDiD9FfcA+SK1hOz6xkLwlz7VAIyOGFc0AsMam0tiNLwBk7/RX408t0VM3au30EhZ9wFXX5t/RhS/7kn0UO9YLpxfN4
+            u6pq4fe7hZIrr0u1J06aySlvDsjSZGObXRQGzHh/5BLdluOcBELsF/qSIafe9WmPILJk8z8Vo1GvJ2+3YlevdBfsq7HuqFDvr4OC
+            q2EEeT9JjEBWwDyv+ypaGR6q5i5nJCGsM/DXSosKJDAQplI+Hcj8kZyHG/qG4Z5r5QlhdaijOV/in2wOhSHmvXal6kWDaB4vNr/g
+            aIpCzh+4jeFg5pOK7rpKrbNJTO6jA8mnooZxnIEBZ2kP3oBV1sDecoXARmDwzmAqiAiNnDDrqYtA82ElCeHhgjIEpSn4WewmtsjX
+            I/AL02xjatov0tOlJZqaXqX9AqXsopCBaD49RY58BbIu6pkBRf0JMJQm10os/n2CRDNDVctaQ9KSkv5OR8ZJPzUbIZxq2oL8ZDf7
+            J+r0MN9l7ND8UAE4auzcUfb17psmzO5t/i9WDjroOCKOqg==
             """)
 }

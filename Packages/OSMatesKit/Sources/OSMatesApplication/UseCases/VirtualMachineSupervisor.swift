@@ -26,9 +26,8 @@ public actor VirtualMachineSupervisor {
     }
 
     public struct Timing: Sendable {
-        // How long the firmware has to start installation media, and how far apart the keys for it are pressed.
-        public var mediaBootTimeout: Duration
-        public var mediaKeyInterval: Duration
+        // How long the firmware has to start Windows Setup.
+        public var setupBootTimeout: Duration
         // How long the login screen gets to settle before each key, how still it has to stand, and how long the guest
         // gets to sign in after the password.
         public var signInSettle: Duration
@@ -46,14 +45,13 @@ public actor VirtualMachineSupervisor {
         public var installTimeout: Duration
 
         public init(
-            mediaBootTimeout: Duration = .seconds(60), mediaKeyInterval: Duration = .seconds(1),
-            signInSettle: Duration = .seconds(10), signInQuiet: Duration = .milliseconds(300),
+            setupBootTimeout: Duration = .seconds(60), signInSettle: Duration = .seconds(10),
+            signInQuiet: Duration = .milliseconds(300),
             signInVerification: Duration = .seconds(20), rejoinGrace: Duration = .seconds(60),
             thumbnailReuse: Duration = .seconds(2), thumbnailSaving: Duration = .seconds(30),
             finalThumbnail: Duration = .seconds(2), installTimeout: Duration = .seconds(2 * 60 * 60)
         ) {
-            self.mediaBootTimeout = mediaBootTimeout
-            self.mediaKeyInterval = mediaKeyInterval
+            self.setupBootTimeout = setupBootTimeout
             self.signInSettle = signInSettle
             self.signInQuiet = signInQuiet
             self.signInVerification = signInVerification
@@ -875,9 +873,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             let (staged, machine, install) = try await library.stageWindows(creation)
             setRecord(staged)
             progress(.installingWindows)
-            try await self.install("Windows", in: machine, with: install, progress: progress) {
-                try await self.bootInstallationMedia(of: install)
-            }
+            try await self.install(
+                "Windows", in: machine, with: install, progress: progress,
+                afterStart: { try await self.waitForSetup(of: install) },
+                failure: { self.setupFailure(of: install) })
             return machine
         }
     }
@@ -885,22 +884,28 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // Runs `spec` until its machine stops; the staged bundle then joins the library.
     private func install(
         _ system: String, in machine: MachineConfiguration, with spec: VirtualMachineSpec,
-        progress: ImageProgress, afterStart: () async throws -> Void = {}
+        progress: ImageProgress, afterStart: () async throws -> Void = {}, failure: () -> String? = { nil }
     ) async throws {
         _ = try await start(spec)
         try await afterStart()
-        try await waitUntilInstalled(machine.id, system: system)
+        try await waitUntilInstalled(machine.id, system: system, failure: failure)
         records[machine.id] = nil
         progress(.finishing)
         try await library.commitStaged(machine)
     }
 
-    // Throws once the creation is cancelled, and when the guest stopped otherwise than by finishing.
-    private func waitUntilInstalled(_ id: VirtualMachineID, system: String) async throws {
+    // Throws once the creation is cancelled, when the guest stopped otherwise than by finishing, and once `failure`
+    // says why the installation cannot go on.
+    private func waitUntilInstalled(
+        _ id: VirtualMachineID, system: String, failure: () -> String? = { nil }
+    ) async throws {
         var installing = Duration.zero
         var checked = ContinuousClock.now
         while true {
             reapExitedWorkers()
+            if let failure = failure() {
+                throw ServiceError.launchFailed(failure)
+            }
             let status = records[id]?.status
             if let status, status.state.isFinal {
                 guard status.state == .stopped else {
@@ -958,25 +963,31 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
     }
 
-    // Microsoft's media boots only when a key is pressed in the five seconds after the firmware starts it. The
-    // firmware says on its console when it starts the disc in the DVD-ROM drive.
-    private func bootInstallationMedia(of spec: VirtualMachineSpec) async throws {
-        let deadline = ContinuousClock.now + timing.mediaBootTimeout
-        let startsDisc = { (line: Substring) in line.contains("BdsDxe: starting") && line.contains("DVD-ROM Drive") }
-        while !library.console(of: spec).split(whereSeparator: \.isNewline).contains(where: startsDisc) {
+    // The firmware boots Windows Setup from the answer disc once, and says on its console when it starts it or why it
+    // could not; nothing is sent to the machine (ADR-0051).
+    private func waitForSetup(of spec: VirtualMachineSpec) async throws {
+        let deadline = ContinuousClock.now + timing.setupBootTimeout
+        while WindowsInstallation.setupStart(in: library.console(of: spec)) != .started {
             reapExitedWorkers()
+            if let failure = setupFailure(of: spec) {
+                throw ServiceError.launchFailed(failure)
+            }
             guard ContinuousClock.now < deadline, records[spec.id]?.status.state.isFinal == false else {
-                throw ServiceError.launchFailed("The firmware did not start the installation media.")
+                throw ServiceError.launchFailed("The firmware did not start Windows Setup.")
             }
             try await Task.sleep(for: .milliseconds(100))
         }
-        for _ in 0..<Self.mediaKeyPresses {
-            try? await perform([.press(Keystroke(.return))], on: spec.id)
-            try await Task.sleep(for: timing.mediaKeyInterval)
-        }
     }
 
-    static let mediaKeyPresses = 5
+    // Why the firmware could not start Windows Setup, once its console says so; a loader that fails after it started
+    // returns to the firmware, which says that too.
+    private func setupFailure(of spec: VirtualMachineSpec) -> String? {
+        guard case .failed(let status) = WindowsInstallation.setupStart(in: library.console(of: spec)) else {
+            return nil
+        }
+        return "The firmware could not start Windows Setup\(status.isEmpty ? "" : " (\(status))"). It needs "
+            + "Microsoft's ISO image of Windows 11 for Arm."
+    }
 
     public func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {
         let source = try await library.machine(named: request.source)

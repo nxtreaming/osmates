@@ -283,8 +283,8 @@ public actor MachineLibrary {
         return (creation, machine, install)
     }
 
-    // A Windows machine in its staging bundle beside the installation media it copied, and the spec that runs Setup
-    // from the media, with the answer file on a second disc.
+    // A Windows machine in its staging bundle beside the installation media it copied, and the spec that runs Setup:
+    // the answer disc, which boots it, in the first drive, and the media in the second.
     public func stageWindows(_ creation: MachineCreation) async throws
         -> (MachineCreation, MachineConfiguration, VirtualMachineSpec)
     {
@@ -308,7 +308,7 @@ public actor MachineLibrary {
             try await store.stageWindows(machine, firmware: firmware, answerFile: answers)
         }
         var install = machine.spec(in: bundle)
-        install.disks += [.opticalDisc(bundle.installationMedia), .opticalDisc(bundle.answerFile)]
+        install.disks += [.opticalDisc(bundle.answerFile), .opticalDisc(bundle.installationMedia)]
         // Setup installs what the media holds, and asks for no account of Microsoft's, without a network.
         install.network = nil
         return (creation, machine, install)

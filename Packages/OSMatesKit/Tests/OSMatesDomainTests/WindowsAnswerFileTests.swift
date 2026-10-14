@@ -41,7 +41,7 @@ import Testing
         // the critical battery level on battery, where the Mac's own sleep holds the machine (ADR-0050); the drivers
         // of the virtio GPU, network device and file system, WinFsp and the shares' service as upstream sets it up,
         // with no trigger and restarted when it fails, and the agent, from the disc the answer file is on; the GPU's
-        // display alone at the machine's scale; then the shutdown.
+        // display alone at the machine's scale; Secure Boot's servicing (ADR-0051); then the shutdown.
         #expect(
             try values("//*[local-name()='SynchronousCommand']/*[local-name()='CommandLine']") == [
                 "bcdedit.exe /set {globalsettings} highestmode on",
@@ -67,8 +67,48 @@ import Testing
                 "sc.exe failure VirtioFsSvc reset= 86400 actions= restart/5000/restart/5000/restart/5000",
                 Self.onItsDisc("osmates-agent.exe", "%d:\\osmates-agent.exe install"),
                 Self.onItsDisc("osmates-agent.exe", "%d:\\osmates-agent.exe display --scale 2"),
+                "reg.exe add HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot /v AvailableUpdates /t REG_DWORD "
+                    + "/d 0x5944 /f",
                 "shutdown.exe /s /t 0",
             ])
+    }
+
+    // Right before the shutdown, so that Windows services Secure Boot at the next starts (ADR-0051).
+    @Test func asksWindowsToServiceSecureBoot() throws {
+        let commands = try values("//*[local-name()='SynchronousCommand']/*[local-name()='CommandLine']")
+        #expect(
+            Array(commands.suffix(2)) == [
+                "reg.exe add HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot /v AvailableUpdates /t REG_DWORD "
+                    + "/d 0x5944 /f",
+                "shutdown.exe /s /t 0",
+            ])
+    }
+
+    // The console lines of EDK2's PlatformBmPrintScLib, which the guest also writes to.
+    @Test func readsWhetherTheFirmwareStartedSetup() {
+        let path = "from PciRoot(0x0)/Pci(0x1,0x0)/USB(0x3,0x0)"
+        let loading = "\u{1B}[2J\u{1B}[01;01HBdsDxe: loading Boot0080 \"Windows Setup\" \(path)\r\n"
+        let starting = "BdsDxe: starting Boot0080 \"Windows Setup\" \(path)\r\n"
+        #expect(WindowsInstallation.setupStart(in: "") == nil)
+        #expect(WindowsInstallation.setupStart(in: loading) == nil)
+        #expect(
+            WindowsInstallation.setupStart(
+                in: "BdsDxe: starting Boot0001 \"UEFI OSMates OSMates DVD-ROM Drive 1\" \(path)\r\n") == nil)
+        #expect(WindowsInstallation.setupStart(in: loading + starting) == .started)
+        #expect(
+            WindowsInstallation.setupStart(
+                in: loading + "BdsDxe: failed to load Boot0080 \"Windows Setup\" \(path): Not Found\r\n")
+                == .failed("Not Found"))
+        #expect(
+            WindowsInstallation.setupStart(
+                in: loading + starting
+                    + "BdsDxe: failed to start Boot0080 \"Windows Setup\" \(path): Security Violation\r\n")
+                == .failed("Security Violation"))
+        for status in ["Not\u{1B}[2J Found", "Error 0x80000002", String(repeating: "a", count: 41)] {
+            #expect(
+                WindowsInstallation.setupStart(
+                    in: "BdsDxe: failed to start Boot0080 \"Windows Setup\" \(path): \(status)\r\n") == .failed(""))
+        }
     }
 
     @Test func theFirstLogonDisplayCommandCarriesTheScale() throws {
@@ -76,8 +116,7 @@ import Testing
         let commands = try XMLDocument(xmlString: standard.text)
             .nodes(forXPath: "//*[local-name()='SynchronousCommand']/*[local-name()='CommandLine']")
             .compactMap(\.stringValue)
-        #expect(
-            commands.suffix(2).first == Self.onItsDisc("osmates-agent.exe", "%d:\\osmates-agent.exe display --scale 1"))
+        #expect(commands.contains(Self.onItsDisc("osmates-agent.exe", "%d:\\osmates-agent.exe display --scale 1")))
     }
 
     static func onItsDisc(_ file: String, _ command: String) -> String {
