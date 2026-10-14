@@ -1,9 +1,12 @@
 # ADR-0025: A machine's Secure Boot trusts its own platform key and Microsoft's certificates of 2011 and 2023
 
-- Status: accepted
+- Status: accepted. Point 2, the platform key of point 4 and the consequence on dbx are superseded by
+  [ADR-0051](0051-firmware-trust-setup-and-tpm-state.md): the platform key is Microsoft's Windows OEM Devices PK, so
+  OSMates makes none, db adds the Option ROM CA 2023, and dbx holds the arm64 revocations of Microsoft's firmware
+  defaults. Point 3 is amended by ADR-0051 with those two certificates, in its table.
 - Date: 2026-10-08
-- Evidence: `FirmwareVariableStoreTests`, `PlatformKeyTests`, `FileMachineStoreTests`, `IntegrationTests.Windows`
-  (opt-in); Debian 13 booting through shim with the store OSMates writes
+- Evidence: `FirmwareVariableStoreTests`, `PlatformKeyTests` (removed with ADR-0051), `FileMachineStoreTests`,
+  `IntegrationTests.Windows` (opt-in); Debian 13 booting through shim with the store OSMates writes
 
 ## Context
 

@@ -1,6 +1,9 @@
 # ADR-0022: The Hypervisor.framework engine has a TPM 2.0 from libtpms behind the FIFO interface
 
-- Status: accepted
+- Status: accepted. Point 2 and the consequence on the physical presence interface are amended by
+  [ADR-0051](0051-firmware-trust-setup-and-tpm-state.md): each state file has a header with its SHA-256, is checked
+  before libtpms starts, and waits rather than fails when it cannot be saved; the TPM has QEMU's physical presence
+  interface.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.HypervisorEngine` (Debian with Secure Boot and the TPM), `TPMTests`,
   `TPMInterfaceTests`, `ACPITablesTests`

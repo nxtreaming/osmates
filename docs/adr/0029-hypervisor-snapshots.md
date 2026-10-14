@@ -1,7 +1,9 @@
 # ADR-0029: Snapshots on the Hypervisor.framework engine hold the disks, the variables and the TPM, not the memory
 
 - Status: accepted. Points 1 and 2 are amended by [ADR-0046](0046-hypervisor-disk-io.md): disk writes no longer come
-  only from the vCPUs' exits, so each disk stops taking commands and syncs its own image before the clone.
+  only from the vCPUs' exits, so each disk stops taking commands and syncs its own image before the clone. Points 1 and
+  3 are amended by [ADR-0051](0051-firmware-trust-setup-and-tpm-state.md): TPM commands run on their own queue, so a
+  snapshot waits for the one in flight, and a revert swaps the TPM's state folder whole.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.Windows` (opt-in), `FileMachineStoreTests`; Windows 11 reverting to snapshots of its
   running machine twice in a row and booting each time
