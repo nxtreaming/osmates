@@ -301,7 +301,7 @@ extension IntegrationTests {
                 echo NETPROBE-END
                 } 2>&1 | while IFS= read -r line; do printf '%s\\n' "$line" > /dev/ttyAMA0; done
                 """
-            let (spec, files) = try await startUbuntu(
+            let (spec, files) = try await startLinux(
                 named: "uefi-network", running: probe, network: .nat(macAddress: address))
             defer { remove(files) }
             defer { environment.stop(spec) }
@@ -346,7 +346,7 @@ extension IntegrationTests {
                   sleep 2
                 done
                 """
-            let (spec, files) = try await startUbuntu(
+            let (spec, files) = try await startLinux(
                 named: "uefi-moving", running: probe,
                 network: .vmnet(
                     network: NetworkSpec(name: "integration-engine-restart"), ownership: .daemon,
@@ -421,7 +421,7 @@ extension IntegrationTests {
                 echo SHAREPROBE-END
                 } 2>&1 | while IFS= read -r line; do printf '%s\\n' "$line" > /dev/ttyAMA0; done
                 """
-            let (spec, files) = try await startUbuntu(
+            let (spec, files) = try await startLinux(
                 named: "uefi-shares", running: probe, network: .nat(macAddress: .randomLocallyAdministered()),
                 shares: [
                     SharedFolder(name: "work", folder: work), SharedFolder(name: "docs", folder: docs, readOnly: true),
@@ -483,7 +483,7 @@ extension IntegrationTests {
                   sleep 0.25
                 done
                 """
-            let (spec, files) = try await startUbuntu(named: "uefi-battery", running: probe, network: nil)
+            let (spec, files) = try await startLinux(named: "uefi-battery", running: probe, network: nil)
             defer { remove(files) }
             defer { environment.stop(spec) }
             func console() -> String { Self.text(of: environment.console(of: spec)) }
@@ -611,7 +611,7 @@ extension IntegrationTests {
                 echo DONE
                 } 2>&1 | while IFS= read -r line; do printf '%s\\n' "$line" > /dev/ttyAMA0; done
                 """
-            let (spec, removable) = try await startUbuntu(
+            let (spec, removable) = try await startLinux(
                 named: "uefi-full", running: probe, network: .nat(macAddress: .randomLocallyAdministered()),
                 cpuCount: 4,
                 files: files,
@@ -693,14 +693,15 @@ extension IntegrationTests {
             return true
         }
 
-        // Starts an Ubuntu machine on the engine whose cloud-init seed runs `script` as a service at its first boot;
-        // returns the files to remove afterwards.
-        private func startUbuntu(
-            named name: String, running script: String, network: NetworkAttachment?, shares: [SharedFolder] = [],
-            cpuCount: Int = 2, files: URL? = nil, dataDisks: [DiskSpec] = [], prepare: () throws -> [URL] = { [] }
+        // cloud-init runs `script` as a service at the first boot; returns the files to remove afterwards.
+        private func startLinux(
+            named name: String, image id: String = "ubuntu-26.04", firmware: FirmwarePackage = .edk2,
+            tpm: Bool = false, display: DisplaySpec? = nil, running script: String, network: NetworkAttachment?,
+            shares: [SharedFolder] = [], cpuCount: Int = 2, files: URL? = nil, dataDisks: [DiskSpec] = [],
+            prepare: () throws -> [URL] = { [] }
         ) async throws -> (VirtualMachineSpec, [URL]) {
             let environment = try #require(environment)
-            let image = try #require(GuestImage.catalog.first { $0.id == "ubuntu-26.04" })
+            let image = try #require(GuestImage.catalog.first { $0.id == id })
             let base = try await ImageCache().baseImage(of: image) { _ in }
             let unique = "\(name)-\(UUID().uuidString.prefix(8))"
             let disk = environment.workDirectory.appending(path: "\(unique).img")
@@ -729,9 +730,9 @@ extension IntegrationTests {
                 URL(filePath: "/usr/bin/hdiutil"), "makehybrid", "-quiet", "-ov", "-iso", "-joliet",
                 "-default-volume-name", "cidata", "-o", disc.path, seed.path)
             let (spec, work) = try await makeMachine(
-                named: name, in: environment,
+                named: name, in: environment, firmware: firmware,
                 disks: [DiskSpec(image: disk)] + dataDisks + [DiskSpec(image: disc, readOnly: true)], network: network,
-                shares: shares, cpuCount: cpuCount, directory: files)
+                display: display, tpm: tpm, shares: shares, cpuCount: cpuCount, directory: files)
             let prepared = try prepare()
             try environment.run(environment.cli, "vm", "start", work.appending(path: "spec.json").path)
             return (spec, [disk, seed, disc, work] + prepared)
@@ -743,36 +744,33 @@ extension IntegrationTests {
             }
         }
 
-        // Debian boots through shim with Microsoft's keys, measured into the TPM, finds its devices through ACPI, and
-        // reads the machine's SMBIOS.
+        // Debian boots through shim with Microsoft's keys, measured into the TPM, with ACPI, SMBIOS and PPI (ADR-0051).
         @Test(.timeLimit(.minutes(10)))
         func bootsLinuxWithSecureBootAndATPM() async throws {
             let environment = try #require(environment)
             let firmware = try await ImageCache().firmware(.edk2SecureBoot)
-            let image = try #require(GuestImage.catalog.first { $0.id == "debian-13" })
-            let base = try await ImageCache().baseImage(of: image) { _ in }
-            let disk = environment.workDirectory.appending(path: "acpi-debian-\(UUID().uuidString.prefix(8)).img")
-            try FileManager.default.copyItem(at: base.url, to: disk)
-            defer { try? FileManager.default.removeItem(at: disk) }
-            try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: disk.path)
-            let (spec, work) = try await makeMachine(
-                named: "secure-linux", in: environment, firmware: .edk2SecureBoot, disks: [DiskSpec(image: disk)],
-                display: DisplaySpec(width: 1280, height: 800), tpm: true)
-            defer { try? FileManager.default.removeItem(at: work) }
+            let probe = """
+                echo "ppi=$(cat /sys/class/tpm/tpm0/ppi/version)" > /dev/ttyAMA0
+                """
+            let (spec, files) = try await startLinux(
+                named: "secure-linux", image: "debian-13", firmware: .edk2SecureBoot, tpm: true,
+                display: DisplaySpec(width: 1280, height: 800), running: probe, network: nil)
+            defer { remove(files) }
             defer { environment.stop(spec) }
 
-            try environment.run(environment.cli, "vm", "start", work.appending(path: "spec.json").path)
             #expect(
-                try await environment.eventually(timeout: .seconds(240)) {
-                    Self.text(of: environment.console(of: spec)).contains("login:")
+                try await environment.eventually(timeout: .seconds(300)) {
+                    let console = Self.text(of: environment.console(of: spec))
+                    return console.contains("login:") && console.contains("ppi=")
                 }, "\(Self.text(of: environment.console(of: spec)).suffix(3000))")
             let console = Self.text(of: environment.console(of: spec))
+            Attachment.record(console, named: "\(spec.name)-console.txt")
             for line in [
                 "secureboot: Secure boot enabled", "TPMEventLog=", "ACPI: SPCR: console: pl011",
                 "ACPI: PCI Root Bridge [PCI0]", "OS now controls", "nvme0n1: p1", "tpm_tis MSFT0101:00: 2.0 TPM",
                 "SMBIOS 3.1.0 present.",
                 "DMI: OSMates Virtual Machine Arm64/Virtual Machine Arm64, BIOS \(firmware.version) ",
-                "DMI: Memory slots populated: 1/1",
+                "DMI: Memory slots populated: 1/1", "ppi=1.3",
             ] {
                 #expect(console.contains(line), "\(line)")
             }
@@ -786,6 +784,49 @@ extension IntegrationTests {
                     try environment.status(of: spec)?.state == .stopped
                 })
             #expect(Self.text(of: environment.console(of: spec)).contains("reboot: Power down"))
+
+            guard case .firmware(let boot) = spec.boot, let state = boot.tpmState else {
+                Issue.record("no TPM state in \(spec.boot)")
+                return
+            }
+            let permanent = state.appending(path: "tpm2-00.permall")
+            let specFile = try #require(spec.serialConsoleLog).deletingLastPathComponent().appending(path: "spec.json")
+
+            // Linux's TPM2_Shutdown at the power off cannot save into a read-only folder, so the machine is held.
+            try environment.run(environment.cli, "vm", "start", specFile.path)
+            #expect(
+                try await environment.eventually(timeout: .seconds(180)) {
+                    let console = Self.text(of: environment.console(of: spec))
+                    return !console.contains("reboot: Power down") && console.contains("login:")
+                }, "\(Self.text(of: environment.console(of: spec)).suffix(3000))")
+            #expect(chmod(state.path, 0o555) == 0)
+            defer { chmod(state.path, 0o755) }
+            let kept = try Data(contentsOf: permanent)
+            try environment.run(environment.cli, "vm", "stop", spec.name)
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    try environment.status(of: spec)?.state == .stopped
+                })
+            let stopped = try environment.status(of: spec)?.detail ?? ""
+            #expect(
+                stopped.contains(
+                    "turned off as by a power cut: the TPM cannot save its state to \(permanent.path): "
+                        + String(cString: strerror(EACCES))), "\(stopped)")
+            #expect(try Data(contentsOf: permanent) == kept, "the last state saved stays")
+            #expect(chmod(state.path, 0o755) == 0)
+
+            var saved = kept
+            #expect(saved.prefix(6) == Data("OSMTPM".utf8))
+            saved[saved.count - 1] ^= 0x01
+            try saved.write(to: permanent)
+            try environment.run(environment.cli, "vm", "start", specFile.path)
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    try environment.status(of: spec)?.state == .failed
+                })
+            let detail = try environment.status(of: spec)?.detail ?? ""
+            #expect(detail.contains("The TPM's state in \(permanent.path) is damaged"), "\(detail)")
+            #expect(detail.contains("Revert the machine to a snapshot"), "\(detail)")
         }
 
         // The machine's spec, variables and serial log go in `directory`, a new folder of the work directory by default.
