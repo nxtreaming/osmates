@@ -23,6 +23,7 @@ make build          # builds and signs .build/xcode/Build/Products/Debug/OSMates
 make test           # unit tests of the shared modules and the guest agent
 make build-tests    # builds the unit tests as Xcode does, through the OSMates scheme's test plan
 make integration    # end-to-end tests with real VMs (builds the app, an agent variant and the Linux test guest)
+make windows-base   # installs the Windows suite's base from OSMATES_WINDOWS_ISO, or names the one that matches
 make uitest         # the app's UI tests, with Automation Mode on; OSMATES_WINDOWS_ISO and OSMATES_MACOS_IPSW add installs
 make contract       # real MCP clients against a machine; they call models (CLIENTS=claude,codex,gemini,cursor)
 make agent          # builds only the guest agents, into .build/agent

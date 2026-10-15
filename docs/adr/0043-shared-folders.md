@@ -31,10 +31,14 @@
   next listing. Again on windev: `FlushFileBuffers` on `\\.\Z:` ends `virtiofs.exe` at offset 0x28cc, as the power
   button did in the suite; with the failure actions it runs again within 5 seconds; with hibernation off, `vm stop`
   and `vm start` boot Windows again, with the service running and the share readable; a snapshot leaves the
-  service's process alone. Again on windev, with the person's drags made by `CGEvent`: files of the Mac, in a share
-  and outside, dropped on Explorer's folder view, also as the first drop after a cold boot; a file of the guest
-  outside the shares dragged into Finder and into another app's `NSFilePromiseReceiver`; a share's file in a folder
-  Explorer names in capitals reaching the Mac by its own path.
+  service's process alone. Again on windev, at host load 12 to 25: `Get-FileHash` of a 1 GiB file, which reads 4 KiB
+  at a time, failed with `STATUS_IN_PAGE_ERROR` in 6 of 9 runs; in the 3 that `virtiofs.exe` logged no other request
+  was out, and in 2 the failed read came from the thread that sent the read before it. Hashing it in 1 MiB reads
+  passed 8 of 8 and copying it 3 of 3; `RtlNtStatusToDosError` turns `0xD0000006`, a fault at `DISPATCH_LEVEL`, into
+  999, which WinFsp turns into `0xC0000006`. Again on windev, with the person's drags made by `CGEvent`: files of the
+  Mac, in a share and outside, dropped on Explorer's folder view, also as the first drop after a cold boot; a file of
+  the guest outside the shares dragged into Finder and into another app's `NSFilePromiseReceiver`; a share's file in a
+  folder Explorer names in capitals reaching the Mac by its own path.
 
 ## Context
 
@@ -85,6 +89,12 @@ What `virtiofs.exe` asks of a device and a server, from its source at `mm322`, t
   at a shutdown for Fast Startup, so the power button ends the service; the next start resumes Windows, which does
   not start an automatic service again. Had the service lived, it would keep a FUSE session the host ended with the
   machine.
+- `viofs` locks a read's buffer, an address in `virtiofs.exe`, in the handler of an I/O queue that takes one request
+  at a time, as upstream's master still does. The queue lets a request go after its caller has the answer, so the
+  next read can reach it first, even one from the same thread. The queue then hands that read over in the DPC that
+  completed the last request, at `DISPATCH_LEVEL` in whatever thread the DPC interrupted, where the lock fails:
+  `virtiofs.exe` gets `ERROR_SWAPERROR` and fails the read with `STATUS_IN_PAGE_ERROR`. Each request is a chance, the
+  more so while the Mac keeps the guest's processors waiting.
 
 Linux's own client and EDK2's `VirtioFsDxe`, which the engine's firmware has, send `BATCH_FORGET`, `FSYNC` and
 `FSYNCDIR` too, and EDK2 needs `DO_READDIRPLUS` and a `max_write` of 4 KiB or more. Linux keeps nothing for an entry
@@ -260,6 +270,9 @@ leaves, and `NSFilePromiseProvider` hands the receiver a file that is written on
   included, can be neither opened nor created, whatever Windows' long-path setting: an upstream `virtiofs.exe` limit.
   Copying a deeper tree into a share fails partway, and Vietnamese names, two or three bytes a letter, reach it
   sooner.
+- A read of a share's file in Windows can fail with "Error performing inpage operation", the `viofs` lock of Context:
+  most often for a program that reads in small pieces while the Mac is busy. Reading again works. A copy reads 1 MiB
+  at a time.
 - Two machines can share one folder, and see each other's writes within a second, with no locks between them.
 - A snapshot and a revert cover the disks, not the shares: what a guest wrote to a share stays.
 - The display, the network and the shares rest on attestation signatures, which Microsoft calls testing ones. If

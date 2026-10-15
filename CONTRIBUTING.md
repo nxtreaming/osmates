@@ -14,30 +14,45 @@ that `osmates-agent/rust-toolchain.toml` pins on first use.
 make build          # build and sign OSMates.app
 make check          # lint and unit tests; run before every push
 make integration    # end-to-end tests with real VMs
+make windows-base   # the Windows suite's base install, made once per change of what it installs from
 make uitest         # the app's UI tests; needs Automation Mode
 make contract       # real MCP clients against a machine; they call models
 ```
 
-Two integration suites install a system, and run only when a variable names its image: `OSMATES_MACOS_IPSW` for macOS,
-and `OSMATES_WINDOWS_ISO` for Windows 11 for Arm, which takes about 30 minutes and up to 20 more while BitLocker
-encrypts the drive and Secure Boot's servicing restarts Windows. The Windows ISO needs the servicing of November 2025 or
-later; on an older one nothing applies the 2023 Secure Boot certificates and the suite's `UEFICA2023Status` check fails
-([ADR-0051](docs/adr/0051-firmware-trust-setup-and-tpm-state.md)). `make integration` saves the tests' attachments, such
-as the Windows suite's screenshot of Device security, in `.cache/integration-attachments`. The CLI opens the image and
-hands it to `osmatesd` as a descriptor, so neither `osmatesd` nor a worker reads Downloads, Documents or the Desktop
-([ADR-0047](docs/adr/0047-library-window-and-machine-creator.md)); macOS may ask once for the app that runs the
-tests. `IntegrationTests.Library` resets the app's and the workers' Downloads decisions with `tccutil` and checks the
-privacy log for a request from `osmatesd` or a worker; allow Terminal or Xcode to write into Downloads if macOS asks.
-The reset also forgets the answer for a share in Downloads ([ADR-0043](docs/adr/0043-shared-folders.md)), which
-macOS asks again at the machine's next start; the test fails while a machine with shares runs.
-`make integration` downloads fio 3.43 for Windows into `.cache/test-tools` and checks its SHA-256: the Windows suite
-measures the disk with it. fio is GPLv2 and only for the tests; it is not committed or put in the app. Its thresholds
-need a quiet host with memory to spare, since the disk image goes through the host's page cache.
-`OSMATES_KEEP_FAILED_MACHINES=1 make integration` keeps the library machines of a test that failed as they are, so
-that a guest's crash dump, such as a Windows bugcheck's, can be read; delete them with `osmates vm delete`.
-On a Mac with a battery, `OSMATES_PULL_ADAPTER=1 make integration` has `reportsTheMacsBattery` and the Windows suite
-ask you to pull the power adapter and plug it back in, and checks that the guests follow within 5 seconds
-([ADR-0050](docs/adr/0050-hypervisor-battery.md)).
+The macOS suite installs from `OSMATES_MACOS_IPSW` and runs only when it is set. The Windows suite installs Windows 11
+for Arm from `OSMATES_WINDOWS_ISO`, which takes about 30 minutes and up to 20 more while BitLocker encrypts the drive
+and Secure Boot's servicing restarts Windows, or runs on a base's clone as described below. The Windows ISO needs the
+servicing of November 2025 or later; on an older one nothing applies the 2023 Secure Boot certificates and the suite's
+`UEFICA2023Status` check fails ([ADR-0051](docs/adr/0051-firmware-trust-setup-and-tpm-state.md)). `make integration`
+saves the tests' attachments, such as the Windows suite's screenshot of Device security, in
+`.cache/integration-attachments`. The CLI opens the image and hands it to `osmatesd` as a descriptor, so neither
+`osmatesd` nor a worker reads Downloads, Documents or the Desktop
+([ADR-0047](docs/adr/0047-library-window-and-machine-creator.md)); macOS may ask once for the app that runs the tests.
+`IntegrationTests.Library` resets the app's and the workers' Downloads decisions with `tccutil` and checks the privacy
+log for a request from `osmatesd` or a worker; allow Terminal or Xcode to write into Downloads if macOS asks. The reset
+also forgets the answer for a share in Downloads ([ADR-0043](docs/adr/0043-shared-folders.md)), which macOS asks again
+at the machine's next start; the test fails while a machine with shares runs. `make integration` downloads fio 3.43 for
+Windows into `.cache/test-tools` and checks its SHA-256: the Windows suite measures the disk with it. fio is GPLv2 and
+only for the tests; it is not committed or put in the app. Its thresholds need a quiet host with memory to spare, since
+the disk image goes through the host's page cache. `OSMATES_KEEP_FAILED_MACHINES=1 make integration` keeps the library
+machines of a test that failed as they are, so that a guest's crash dump, such as a Windows bugcheck's, can be read;
+delete them with `osmates vm delete`. On a Mac with a battery, `OSMATES_PULL_ADAPTER=1 make integration` has
+`reportsTheMacsBattery` and the Windows suite ask you to pull the power adapter and plug it back in, and checks that the
+guests follow within 5 seconds ([ADR-0050](docs/adr/0050-hypervisor-battery.md)).
+
+The Windows suite is a table of named steps ([ADR-0055](docs/adr/0055-windows-suite-on-a-base-install.md)).
+`OSMATES_WINDOWS_ISO=<iso> make windows-base` installs a base from the ISO and keeps it stopped as
+`winbase-<fingerprint>`, or names the one that already matches the tree. With the ISO, `OSMATES_WINDOWS_BASE=auto`, or
+a base's name, clones that base and runs every step but the install, about 20 minutes less. A base is refused when
+the ISO, the firmware, the initial variable store, the answer disc or the machine defaults differ, when it was
+started, written, compacted or snapshotted, after 30 days, or once a run saw Windows list other devices; never start
+or compact it, and windev is never one. `OSMATES_WINDOWS_STEPS` picks steps, such as `clipboard`, `display...pause` or
+`bitlocker...`, and `OSMATES_WINDOWS_MACHINE=<name>` runs them on a kept clone of a base, cloned first when
+`OSMATES_WINDOWS_BASE` is set too, which gains one snapshot per run. `INTEGRATION_FILTER` picks the suite or test
+`make integration` runs, such as `IntegrationTests/Windows/checksWindows`. A change to how Windows installs, and the
+last run of every change, run from the ISO. A base takes about the space of an install; a clone takes what it writes,
+which the `bitlocker` step gives apart from the size its `disk.img` holds, until a snapshot shares it. The suite turns
+automatic updates off on the machines it runs on, so update work cannot hold the shutdowns it times.
 
 `make uitest` builds and signs the app, registers its daemon, runs `UITests.xctestplan` and unregisters the daemon.
 UI tests drive the app, which needs Automation Mode: authenticate when Xcode asks at the first run, or run
