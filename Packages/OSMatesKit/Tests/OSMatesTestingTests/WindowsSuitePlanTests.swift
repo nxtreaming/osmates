@@ -106,7 +106,7 @@ struct WindowsSuitePlanTests {
         let steps = Plan.steps
         #expect(
             steps.map(\.id) == [
-                "install", "secure-boot-store", "first-desktop", "agent", "network", "smbios", "file-copy",
+                "install", "secure-boot-store", "first-desktop", "agent", "network", "ssh", "smbios", "file-copy",
                 "agent-update", "stops", "power-supply", "secure-boot", "display", "pause", "desktop-programs",
                 "desktop-run", "paste", "clipboard", "elements", "shares", "click", "keyboard-wake", "throughput",
                 "disk", "disk-fragment", "disk-snapshot", "disk-clone", "disk-clone-boot", "disk-clone-delete",
@@ -119,6 +119,8 @@ struct WindowsSuitePlanTests {
         #expect(try step("first-desktop").needs == [.firstStart])
         #expect(try step("stops").needs == [.desktop])
         #expect(try step("keyboard-wake").needs == [.desktop])
+        // DV-06: after the agent and the network, before any step changes the machine (ADR-0056).
+        #expect(try step("ssh") == Plan.Step("ssh", needs: [.agent]))
         #expect(try step("keyboard-layouts") == Plan.Step("keyboard-layouts", needs: [.desktop]))
         #expect(try step("elements") == Plan.Step("elements", needs: [.desktop]))
         #expect(try step("moved-bundle").needs == [.bitLocker])

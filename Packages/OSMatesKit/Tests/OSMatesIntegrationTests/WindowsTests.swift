@@ -62,14 +62,16 @@ extension IntegrationTests {
                 @(Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-Kernel-Power';\
                 Id=41} -ErrorAction SilentlyContinue).Count
                 """
-            // The newest Kernel-Power 566 since the boot reads "1 12" once the power plan has turned the display off
-            // for idleness: NextSessionType 1, as measured, and MonitorReason 12, IdleTimeout in the SDK.
-            static let displayOff = """
+            // The newest Kernel-Power 566 since the boot, as NextSessionType, MonitorReason and its record number,
+            // or "none". "1 12" once the power plan has turned the display off for idleness: 1 as measured, 12
+            // IdleTimeout in the SDK. NextSessionType 0 once the display is on again.
+            static let display = """
                 $b = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime; \
                 $e = Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-Kernel-Power';\
                 Id=566;StartTime=$b} -MaxEvents 1 -ErrorAction SilentlyContinue; \
                 if ($e) { $d = ([xml]$e.ToXml()).Event.EventData.Data; \
-                ($d | ? Name -eq 'NextSessionType').'#text' + ' ' + ($d | ? Name -eq 'MonitorReason').'#text' }
+                ($d | ? Name -eq 'NextSessionType').'#text' + ' ' + ($d | ? Name -eq 'MonitorReason').'#text' + ' ' + \
+                $e.RecordId } else { 'none' }
                 """
 
             // User32 1074 names the program that shut Windows down; the newest `count`, newest first.
@@ -87,11 +89,20 @@ extension IntegrationTests {
         // agent shut Windows down, without a press of the power button, which would only turn the display on.
         func stopsWithTheDisplayOff(_ run: WindowsRun, at screen: String) async throws {
             let (environment, name, spec) = (run.environment, run.name, try run.spec)
+            // Windows kept a display a restarted explorer.exe woke on past its timeout, so the minute starts at a key.
+            try environment.run(environment.cli, "vm", "key", name, "shift")
+            var woken = ""
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    woken = try powerLog(PowerLog.display, of: name, in: environment)
+                    return woken == "none" || woken.hasPrefix("0 ")
+                }, "the display did not turn on: \(woken)")
             try environment.run(
                 environment.cli, "vm", "exec", name, "--", "powercfg.exe", "/change", "monitor-timeout-ac", "1")
             #expect(
                 try await environment.eventually(timeout: .seconds(150)) {
-                    try powerLog(PowerLog.displayOff, of: name, in: environment) == "1 12"
+                    let display = try powerLog(PowerLog.display, of: name, in: environment)
+                    return display.hasPrefix("1 12 ") && display != woken
                 }, "the display did not turn off")
             let mark = try environment.lastEvent(of: name)
             try environment.run(environment.cli, "vm", "stop", name)
@@ -632,6 +643,73 @@ extension IntegrationTests {
             print("Windows uploaded at \((Int(sent) ?? 0) * 8 / 1_000_000) Mbit/s.")
         }
 
+        // DV-06, ADR-0056: without OpenSSH Server, or with it stopped, `osmates ssh` gives Microsoft's commands, which
+        // end by letting the firewall rule cover OSMates' network. After them the machine's key opens the
+        // administrator's account, in a file only Administrators and SYSTEM may access, once however often ssh
+        // connects. On a public network, the rule narrowed back to private ones times out with the line that widens it.
+        // A machine with the server from an earlier run has it stopped and set to Manual first, so the step runs again.
+        func checksSSH(_ run: WindowsRun) throws {
+            let (environment, name) = (run.environment, run.name)
+            let firewall = "Set-NetFirewallRule -Name OpenSSH-Server-In-TCP -Profile Any"
+            let start = "Set-Service sshd -StartupType Automatic; Start-Service sshd; \(firewall)"
+            let hasServer =
+                try environment.guestOutput(
+                    name, "powershell.exe", "-NoProfile", "-Command",
+                    "$null -ne (Get-Service -Name sshd -ErrorAction SilentlyContinue)") == "True"
+            let line: String
+            if hasServer {
+                _ = try environment.guestOutput(
+                    name, "powershell.exe", "-NoProfile", "-Command",
+                    "Stop-Service sshd; Set-Service sshd -StartupType Manual")
+                run.note("OpenSSH Server was there from an earlier run, so the step stopped it")
+                line = start
+            } else {
+                line = "Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0; \(start)"
+            }
+            #expect {
+                _ = try environment.osmatesSSH(name, "whoami")
+            } throws: { error in
+                (error as? CommandFailure)?.output.contains("-Command \"\(line)\"") == true
+            }
+            try IntegrationEnvironment.run(
+                environment.cli, ["vm", "exec", name, "--", "powershell", "-NoProfile", "-Command", line],
+                timeout: .seconds(1800))
+            let profile = try environment.guestOutput(
+                name, "powershell.exe", "-NoProfile", "-Command",
+                "(Get-NetFirewallRule -Name OpenSSH-Server-In-TCP).Profile")
+            #expect(profile == "Any", "\(profile)")
+            let category = try environment.guestOutput(
+                name, "powershell.exe", "-NoProfile", "-Command", "(Get-NetConnectionProfile).NetworkCategory")
+            print("Windows counts OSMates' network as \(category).")
+
+            let account = "\\" + WindowsBaseManifest.account
+            for _ in 1...2 {
+                let answer = try environment.osmatesSSH(name, "whoami")
+                #expect(answer.lowercased().hasSuffix(account), "\(answer)")
+            }
+            let file = #"C:\ProgramData\ssh\administrators_authorized_keys"#
+            let access = try environment.guestOutput(name, "icacls.exe", file)
+            let entries = access.split(whereSeparator: \.isNewline).filter { $0.contains(":(") }
+            #expect(entries.count == 2, "\(access)")
+            #expect(access.contains(#"BUILTIN\Administrators:(F)"#) && access.contains(#"NT AUTHORITY\SYSTEM:(F)"#))
+            let lines = try environment.guestOutput(
+                name, "powershell.exe", "-NoProfile", "-Command",
+                "@(Get-Content -LiteralPath '\(file)' | Where-Object { $_ -like '* osmates \(name)' }).Count")
+            #expect(lines == "1", "the machine's key is added once")
+
+            guard category == "Public" else { return }
+            _ = try environment.guestOutput(
+                name, "powershell.exe", "-NoProfile", "-Command",
+                "Set-NetFirewallRule -Name OpenSSH-Server-In-TCP -Profile Private")
+            #expect {
+                _ = try environment.osmatesSSH(name, "whoami")
+            } throws: { error in
+                (error as? CommandFailure)?.output.contains("-Command \"\(firewall)\"") == true
+            }
+            _ = try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", firewall)
+            #expect(try environment.osmatesSSH(name, "whoami").lowercased().hasSuffix(account))
+        }
+
         // A just-installed Windows is busy for a while, so the best of three fio runs counts (WE-04, ADR-0046).
         func measuresTheDisk(_ name: String, in environment: IntegrationEnvironment) throws {
             let installer = try #require(IntegrationEnvironment.fioInstaller, "make integration sets OSMATES_FIO_MSI")
@@ -1087,6 +1165,7 @@ extension IntegrationTests {
                         run.name, macAddress: try #require(try run.configuration().network?.macAddress),
                         in: run.environment)
                 },
+                "ssh": { try checksSSH($0) },
                 "smbios": { try checksTheSMBIOS($0) },
                 "file-copy": { try copiesAFile($0) },
                 "agent-update": { try await replacesAnotherAgent($0) },
@@ -1135,7 +1214,8 @@ extension IntegrationTests {
 
         // From the ISO, from a clone of a base or on a kept clone, as the environment says (ADR-0055). Runs without the
         // disk steps took up to 65 minutes; they took 26 and 41 on a kept clone, their waits for a quiet host included,
-        // which can add up to 30 (ADR-0053). keyboard-wake waits 20 minutes without input (ADR-0059).
+        // which can add up to 30 (ADR-0053). Adding OpenSSH Server in `ssh` took 9 (ADR-0056). keyboard-wake waits 20
+        // minutes without input (ADR-0059).
         @Test(
             .enabled(
                 if: WindowsRun.Settings.current.checksAMachine,
@@ -2003,7 +2083,7 @@ extension IntegrationTests {
             _ = try await typesAndMoves("fx23", keys: ["F", "X", "D2", "D3"], to: [700, 500], phase: "defaults")
             run.note("defaults: \(try inputDevices(of: name, in: environment).map(\.power))")
             run.note(
-                "defaults: Kernel-Power 566 \((try? powerLog(PowerLog.displayOff, of: name, in: environment)) ?? "unread")"
+                "defaults: Kernel-Power 566 \((try? powerLog(PowerLog.display, of: name, in: environment)) ?? "unread")"
             )
             run.note("defaults: \(try linkLines(since: idleSince).joined(separator: " | "))")
 
