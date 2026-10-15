@@ -71,6 +71,11 @@ class MachineWindowUITestCase: XCTestCase {
         display.value as? String
     }
 
+    // The value goes on to say where the Mac's system shortcuts go (ADR-0054).
+    var isCaptured: Bool {
+        displayValue?.hasPrefix("Keyboard captured") == true
+    }
+
     var console: String {
         guard let log = spec.serialConsoleLog, let text = try? String(contentsOf: log, encoding: .utf8) else {
             return ""
@@ -85,10 +90,10 @@ class MachineWindowUITestCase: XCTestCase {
     // A click into the display captures the keyboard once the window is key; the first click only makes it key.
     func capture() {
         display.click()
-        if displayValue != "Keyboard captured" {
+        if !isCaptured {
             display.click()
         }
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.displayValue == "Keyboard captured" })
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.isCaptured })
     }
 
     func releaseWithTheChord() {
@@ -106,8 +111,8 @@ class MachineWindowUITestCase: XCTestCase {
     }
 }
 
-// The Linux test guest on Virtualization.framework.
-final class VirtualizationWindowUITests: MachineWindowUITestCase {
+// The Linux test guest on Virtualization.framework, whose evtest reports what reaches its input devices.
+class TestGuestWindowUITestCase: MachineWindowUITestCase {
     override func setUp() async throws {
         try await super.setUp()
         let guest = try XCTUnwrap(
@@ -135,7 +140,9 @@ final class VirtualizationWindowUITests: MachineWindowUITestCase {
             return "\(code.output.1) \(code.output.2)"
         }
     }
+}
 
+final class VirtualizationWindowUITests: TestGuestWindowUITestCase {
     func testForwardsKeysWhileCaptured() {
         capture()
         let mark = console.count
@@ -146,7 +153,8 @@ final class VirtualizationWindowUITests: MachineWindowUITestCase {
         XCTAssertEqual(events(since: mark).filter { $0.hasPrefix("KEY_A") }, ["KEY_A 1", "KEY_A 0"])
     }
 
-    // ⌘Q is the guest's while the window holds the keyboard: Command reaches it before Q, and the worker runs on.
+    // ⌘Q is the guest's while the window holds the keyboard: in Mac Style, the default, Control reaches it before Q,
+    // and the worker runs on (ADR-0054).
     func testSendsCommandShortcutsToTheGuest() {
         capture()
         let mark = console.count
@@ -155,9 +163,10 @@ final class VirtualizationWindowUITests: MachineWindowUITestCase {
 
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.events(since: mark).contains("KEY_Q 0") })
         let keys = events(since: mark).filter { $0.hasPrefix("KEY_") }
-        let command = keys.firstIndex(of: "KEY_LEFTMETA 1")
-        XCTAssertNotNil(command, "\(keys)")
-        XCTAssertLessThan(command ?? .max, keys.firstIndex(of: "KEY_Q 1") ?? -1, "\(keys)")
+        let control = keys.firstIndex(of: "KEY_LEFTCTRL 1")
+        XCTAssertNotNil(control, "\(keys)")
+        XCTAssertLessThan(control ?? .max, keys.firstIndex(of: "KEY_Q 1") ?? -1, "\(keys)")
+        XCTAssertFalse(keys.contains("KEY_LEFTMETA 1"), "\(keys)")
         XCTAssertEqual(status?.state, .running)
     }
 
@@ -195,7 +204,7 @@ final class VirtualizationWindowUITests: MachineWindowUITestCase {
 
         corner.click()
 
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.displayValue == "Keyboard captured" })
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.isCaptured })
         Thread.sleep(forTimeInterval: 2)
         XCTAssertFalse(events(since: mark).contains { $0.hasPrefix("BTN_LEFT") }, "\(events(since: mark))")
         corner.click()
@@ -223,7 +232,7 @@ final class VirtualizationWindowUITests: MachineWindowUITestCase {
 
         chooseMachineMenu("Capture Keyboard")
 
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.displayValue == "Keyboard captured" })
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.isCaptured })
         chooseMachineMenu("Release Keyboard")
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.displayValue == "Keyboard released" })
     }
@@ -369,7 +378,7 @@ final class EngineWindowUITests: MachineWindowUITestCase {
         XCTAssertEqual(opened.origin.y, frame.origin.y, accuracy: 1)
         XCTAssertEqual(opened.size, frame.size)
         XCTAssertEqual(UITestSupport.frontmostProcess(), new, "the old window handed the person over")
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.displayValue == "Keyboard captured" })
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.isCaptured })
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.console.hasSuffix("Shell> ") })
     }
 
