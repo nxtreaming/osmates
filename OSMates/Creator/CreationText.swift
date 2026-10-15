@@ -153,13 +153,18 @@ enum CreationText {
             String(localized: "Nobody is signed in at the machine’s screen.")
         case .guestScreenLocked(let user):
             String(localized: "\(user)’s screen in the machine is locked.")
+        case .sshHostKeyChanged(let name):
+            String(
+                localized:
+                    "\(name) reports a host key other than the one OSMates pinned at its first connection, so ssh refuses it. Use the new key only if the guest made new keys, as a revert to an older snapshot can."
+            )
         default:
             String(describing: error)
         }
     }
 
     static func display(_ display: DisplaySpec?) -> String {
-        guard let display else { return String(localized: "None") }
+        guard let display else { return String(localized: "None (headless)") }
         let width = display.width.formatted(.number.grouping(.never))
         let height = display.height.formatted(.number.grouping(.never))
         return display.scale > 1

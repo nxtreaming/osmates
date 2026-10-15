@@ -43,12 +43,20 @@ struct LibraryView: View {
         .sheet(isPresented: $showsCreator) {
             MachineCreatorSheet()
         }
+        .sheet(item: $model.sshSetupRequest) { _ in
+            SSHIncludeSheet()
+        }
         .alert(
             model.failure.map(title(of:)) ?? "",
             isPresented: Binding(get: { model.failure != nil }, set: { if !$0 { model.failure = nil } }),
             presenting: model.failure
-        ) { _ in
-            Button("OK") {}
+        ) { failure in
+            if failure.action == .renewHostKey {
+                Button("Use the New Key") { Task { await model.renewHostKey(failure) } }
+                Button("Cancel", role: .cancel) {}
+            } else {
+                Button("OK") {}
+            }
         } message: { failure in
             Text(CreationText.failure(failure.error))
         }
@@ -71,7 +79,10 @@ struct LibraryView: View {
             model.isActive = phase == .active
             if phase == .active {
                 background.refresh()
-                Task { await model.refreshThumbnails() }
+                Task {
+                    await model.refreshThumbnails()
+                    await model.refreshSSH()
+                }
             }
         }
         .onChange(of: model.windowRequest) { _, request in
@@ -128,18 +139,36 @@ struct LibraryView: View {
                 .help("Start the machine")
                 .accessibilityIdentifier("toolbar.start")
             }
-            Button {
-                if let item { model.showWindow(of: item) }
-            } label: {
-                Label("Show Window", systemImage: "macwindow")
+            // A headless machine has no window to show; ssh reaches it (ADR-0056).
+            if let item, item.isHeadless, item.isInLibrary, !item.isCreation {
+                Button {
+                    Task { await model.openSSH(item, in: .terminal) }
+                } label: {
+                    Label("Open in Terminal", systemImage: "apple.terminal")
+                }
+                .disabled(!item.canOpenSSH || model.pendingSSH != nil)
+                .help(
+                    item.canOpenSSH
+                        ? Text("Open a terminal with ssh to the machine")
+                        : item.isPaused
+                            ? Text("Resume the machine to reach it with ssh")
+                            : Text("Start the machine to reach it with ssh")
+                )
+                .accessibilityIdentifier("toolbar.openTerminal")
+            } else {
+                Button {
+                    if let item { model.showWindow(of: item) }
+                } label: {
+                    Label("Show Window", systemImage: "macwindow")
+                }
+                .disabled(item?.canShowWindow != true)
+                .help(
+                    item.map { $0.hasDisplay || !$0.canShutDown } == false
+                        ? Text("This machine has no display; reach it with `osmates vm exec`")
+                        : Text("Bring the machine's window forward")
+                )
+                .accessibilityIdentifier("toolbar.showWindow")
             }
-            .disabled(item?.canShowWindow != true)
-            .help(
-                item.map { $0.hasDisplay || !$0.canShutDown } == false
-                    ? Text("This machine has no display; reach it with SSH or `osmates vm exec`")
-                    : Text("Bring the machine's window forward")
-            )
-            .accessibilityIdentifier("toolbar.showWindow")
         }
         ToolbarItem(placement: .navigation) {
             Button {
@@ -173,6 +202,9 @@ struct LibraryView: View {
         case .resume: String(localized: "The creation of \(name) could not resume")
         case .create: String(localized: "\(name) could not be created")
         case .compact: String(localized: "The disk of \(name) could not be compacted")
+        case .ssh: String(localized: "\(name) could not be reached with ssh")
+        case .sshSetup: String(localized: "The Include could not be added to ~/.ssh/config")
+        case .renewHostKey: String(localized: "The host key of \(name) changed")
         }
     }
 }
@@ -192,6 +224,14 @@ struct ItemActions: View {
         if item.state == .running || item.isPaused {
             Button("Show Window") { model.showWindow(of: item) }
                 .disabled(!item.canShowWindow)
+        }
+        if item.isInLibrary, !item.isCreation, item.state == .running || item.isPaused {
+            Button("Open in Terminal") { Task { await model.openSSH(item, in: .terminal) } }
+                .disabled(!item.canOpenSSH)
+            if model.hasVSCode {
+                Button("Open in VS Code") { Task { await model.openSSH(item, in: .vsCode) } }
+                    .disabled(!item.canOpenSSH)
+            }
         }
         if item.canCancel {
             Button("Stop Creating") { Task { await Confirmation.cancel(item, in: model) } }

@@ -50,9 +50,11 @@ struct SystemChoiceView: View {
     private func detail(of choice: MachineCreatorModel.Choice) -> String {
         switch (choice.template.source, choice.takesFile) {
         case (.cloudImage, _):
-            guard let size = creator.downloadSizes[choice.template.id] else { return String(localized: "Linux") }
+            let headless = String(localized: "Headless server, reached over SSH")
+            guard let size = creator.downloadSizes[choice.template.id] else { return headless }
             return size == 0
-                ? String(localized: "Downloaded") : String(localized: "Downloads \(CreationText.bytes(size))")
+                ? String(localized: "\(headless) · Downloaded")
+                : String(localized: "\(headless) · Downloads \(CreationText.bytes(size))")
         case (.restoreImage, false):
             if let image = creator.latestRestoreImage {
                 return String(localized: "The newest macOS this Mac runs: \(image.version) (\(image.build))")

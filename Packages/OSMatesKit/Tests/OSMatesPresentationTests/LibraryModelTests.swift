@@ -17,9 +17,11 @@ import Testing
     let service: ForwardingService
     let reconnections: AsyncStream<Void>
     let reconnect: AsyncStream<Void>.Continuation
+    let ssh = SSHRecorder()
+    let person = FakePersonSSHConfiguration()
 
     init() {
-        library = .fake(store: store, images: images)
+        library = .fake(store: store, images: images, personSSH: person)
         supervisor = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: launcher, library: library, processes: FakeProcessMonitor(),
             processIdentifier: 1, version: "1", startedAt: Date(timeIntervalSince1970: 1000))
@@ -32,7 +34,7 @@ import Testing
 
     func makeModel() -> LibraryModel {
         LibraryModel(
-            service: service, jobs: jobs, reconnections: reconnections,
+            service: service, jobs: jobs, reconnections: reconnections, ssh: ssh.setup(),
             timing: LibraryModel.Timing(
                 eventWait: .milliseconds(200), creationPoll: .milliseconds(20), thumbnailPoll: .milliseconds(20),
                 retry: .milliseconds(20)))
@@ -260,7 +262,7 @@ import Testing
         let running = try await run(model)
         let item = try #require(item(model, "dev"))
 
-        #expect(item.state == .running && !item.canShowWindow && item.primaryAction == nil)
+        #expect(item.state == .running && !item.canShowWindow && item.primaryAction == .openTerminal)
         model.showWindow(of: item)
         #expect(model.windowRequest == nil)
         running.cancel()

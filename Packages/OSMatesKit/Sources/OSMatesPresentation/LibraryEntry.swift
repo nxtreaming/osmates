@@ -13,7 +13,7 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     }
 
     public enum PrimaryAction: Hashable, Sendable {
-        case start, showWindow
+        case start, showWindow, openTerminal
     }
 
     // A job that compacts the machine's disk, and how far it is (ADR-0053).
@@ -47,10 +47,14 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     public var isInLibrary: Bool
     // While its disk is compacted, a machine neither starts nor goes.
     public var compaction: Compaction?
+    // The names osmatesd's ssh_config serves for a library machine (ADR-0056).
+    public var ssh: SSHNames? = nil
 
     public var isCreation: Bool { creation != nil }
     public var isTemporary: Bool { configuration?.isEphemeral == true }
     public var hasDisplay: Bool { display != nil }
+    // Reached over SSH, as Linux machines from cloud images are (ADR-0056).
+    public var isHeadless: Bool { !hasDisplay }
 
     public var isPaused: Bool {
         if case .paused = state { true } else { false }
@@ -81,6 +85,8 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
 
     public var canShutDown: Bool { hasRunningWorker }
     public var canShowWindow: Bool { hasRunningWorker && hasDisplay }
+    // ssh reaches a running library machine; a paused guest answers nothing.
+    public var canOpenSSH: Bool { isInLibrary && !isCreation && state == .running && worker != nil }
 
     public var canDelete: Bool {
         switch state {
@@ -114,9 +120,11 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
         hasDisplay && (state == .running || cancellingLosesAnInstallation) && installationPause == nil
     }
 
-    // Return and a double-click show a running machine's window, and start a stopped one.
+    // Return and a double-click show a running machine's window, or open a terminal on a running headless one, and
+    // start a stopped one.
     public var primaryAction: PrimaryAction? {
         if canShowWindow { return .showWindow }
+        if isHeadless, canOpenSSH { return .openTerminal }
         if canStart { return .start }
         return nil
     }
@@ -160,7 +168,7 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
             display: status.display ?? configuration?.display,
             worker: status.state.isFinal ? nil : status.workerProcessIdentifier, configuration: configuration,
             creation: nil, isInLibrary: configuration != nil,
-            compaction: machine.compaction.map { LibraryEntry.Compaction(job: $0) })
+            compaction: machine.compaction.map { LibraryEntry.Compaction(job: $0) }, ssh: machine.ssh)
     }
 
     static func item(for creation: CreationStatus, templates: [MachineTemplate]) -> LibraryEntry {

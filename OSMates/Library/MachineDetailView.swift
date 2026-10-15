@@ -51,6 +51,9 @@ struct MachineDetailView: View {
                 Section("Account") {
                     LabeledContent("User", value: machine.account.user)
                 }
+                if item.isInLibrary {
+                    MachineSSHSection(item: item)
+                }
             } else {
                 Section("Resources") {
                     LabeledContent("Display", value: CreationText.display(item.display))

@@ -82,16 +82,21 @@ struct MachineFormView: View {
                         .foregroundStyle(.secondary)
                 }
                 if creator.template?.system == .macOS {
-                    Toggle("Remote Login (SSH)", isOn: $creator.enablesRemoteLogin)
+                    Toggle(isOn: $creator.enablesRemoteLogin) {
+                        Text("Remote Login (SSH)")
+                        Text("Lets `osmates ssh \(sshName)` reach the machine once its guest agent is installed.")
+                    }
                 }
                 if creator.template?.system == .linux {
                     ForEach(keyChoices, id: \.self) { key in
                         Toggle(PublicKeys.label(of: key), isOn: keyBinding(key))
                     }
                     Button("Add Key…") { choosesKey = true }
-                    Text("The account signs in with these SSH keys; it has no password.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                    Text(
+                        "The account signs in with these SSH keys; it has no password. OSMates also gives the machine a key of its own, for `osmates ssh \(sshName)` and the library's Open in Terminal."
+                    )
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                 }
             }
 
@@ -154,6 +159,10 @@ struct MachineFormView: View {
     }
 
     @State private var addedKeys: [String] = []
+
+    private var sshName: String {
+        creator.name.isEmpty ? String(localized: "<name>") : creator.name
+    }
 
     private var keyChoices: [String] {
         creator.availableKeys + addedKeys.filter { !creator.availableKeys.contains($0) }
