@@ -7,7 +7,10 @@
   [ADR-0035](0035-frames-events-and-input.md) point 7 and [ADR-0038](0038-xcode-test-plan.md) points 2, 4 (testing
   with the UI plan builds the app), 5 and 7 (CI builds both plans). Records a grey area under
   [ADR-0002](0002-public-apis-only.md). [ADR-0046](0046-hypervisor-disk-io.md) point 10 adds the paused state to
-  the rows, thumbnails and creations of points 6, 7 and 15.
+  the rows, thumbnails and creations of points 6, 7 and 15. Points 4 and 6 are amended by
+  [ADR-0056](0056-ssh.md): Return or a double-click on a running headless machine opens a terminal, a headless
+  library machine's toolbar shows Open in Terminal in place of Show Window, its row is marked Headless, and a library
+  machine's detail has an SSH section.
 - Date: 2026-10-12
 - Evidence: `MachineTemplateTests`, `MachineRequestValidationTests`, `StorageEstimateTests`, `MachineCreationTests`,
   `DisplayPresetTests`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueCreationTests`,

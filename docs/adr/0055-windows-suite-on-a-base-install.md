@@ -5,7 +5,8 @@
   reasons that named FX-21 in point 8 and the consequences. [ADR-0058](0058-windows-accessibility-tree.md) adds the
   `elements` step after `clipboard`. [ADR-0059](0059-usb-remote-wakeup.md) has `keyboard-bugcheck` judge by the boot
   after the keys and its Kernel-Power 41, as the misses on a kept clone were the previous run's WER 1001 lost from
-  Windows' event log and not lost keys, and adds `keyboard-wake` to point 1.
+  Windows' event log and not lost keys, and adds `keyboard-wake` to point 1. [ADR-0056](0056-ssh.md) adds the step
+  `ssh` after `network` to point 1, and has `stops` start the display's minute from a key.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `keepsOneBase`, `comparesDevicesWithoutSerials`,
@@ -118,7 +119,7 @@ Update service was stopped.
 
 ## Decision
 
-1. **Named steps.** `checksWindows` runs the 39 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
+1. **Named steps.** `checksWindows` runs the 40 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
    what it needs and the setting it needs, if any; the integration tests give each its body.
    - `install` is the only step a clone cannot run: `vm create` from the ISO, the bundle's files, Setup's discs gone,
      the firmware's first boot from the answer disc, the ISO unchanged, the CLI's clipboard default.
@@ -140,7 +141,8 @@ Update service was stopped.
    - A step sets up the cheap state it checks and compares with what it read at its start, so it runs alone and again on
      the same machine. The revert writes its own file, names its snapshot after the run and deletes it once its checks
      are done, the agent's update counts from the step's start and its replacement from the run's start, the keyboard's
-     bugcheck compares the boot with the guest's clock before its keys, the clipboard removes the file it makes over the
+     bugcheck compares the boot with the guest's clock before its keys, `stops` presses a key and waits for Windows to
+     report the display on before it shortens the display's timeout, the clipboard removes the file it makes over the
      limit before making it again, the bugcheck's setting is armed with a file that says when, the display reads the
      worker's log from its sign-in on and the newest GPU driver's start, the paste adds a number of its own, since
      Notepad restores earlier text, and closes Start's search and Notepad, the click opens its own window, the
@@ -149,6 +151,9 @@ Update service was stopped.
    - `shares` hashes the share's 1 GiB file in 1 MiB reads. A read of the share that viofs fails with "Error
      performing inpage operation" is read again, up to three reads in all, and each failure is a known issue
      ([ADR-0043](0043-shared-folders.md)).
+   - `ssh`, after `network`, adds OpenSSH Server with Microsoft's line from `osmates ssh`'s error and checks the
+     machine's key and the firewall rule ([ADR-0056](0056-ssh.md)). On a machine that has the server from an earlier
+     run it stops it and sets it to Manual first, and checks the stopped server's line.
    - FX-21's eight steps, `disk-fragment` to `disk-compact`, run between `disk` and `bitlocker`
      ([ADR-0053](0053-disk-image-copies-take-the-clone-work.md)). `disk-fragment` fragments the disk on the host
      with the machine stopped. The others need a disk in more than 400,000 extents, which the runner fragments the

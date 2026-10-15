@@ -46,7 +46,11 @@ changes.
 The app is a library of your machines: each with its system, state and the newest picture of its screen, which a
 stopped machine keeps. Search the sidebar by name, system or state. Start (⌘R), Shut Down (⇧⌘R), Show Window and
 Delete… (⌘⌫) act on the selected machine, from the Machine menu, the toolbar or its context menu; Return or a
-double-click starts a stopped machine and brings a running one's window forward. A machine's window belongs to its
+double-click starts a stopped machine and brings a running one's window forward, or opens a terminal on a running
+headless one. A machine without a display is marked Headless, and its detail, like every library machine's, has an
+SSH section: the address, the command with Copy, Open in Terminal, which runs `osmates ssh <name>` in your default
+terminal, and Open in VS Code, which opens the account's home over Remote-SSH and first offers to add the Include
+below when it is missing ([ADR-0056](docs/adr/0056-ssh.md)). A machine's window belongs to its
 own process, and comes back from the Dock when it was closed. New Machine… (⌘N) chooses a system: Debian, Ubuntu or
 Fedora, macOS from Apple or from an IPSW file, or Windows 11 for Arm from Microsoft's ISO image. Its form takes the
 name, CPUs, memory, disk, display and account, says what is wrong as you type, and shows the space the machine needs
@@ -96,6 +100,10 @@ OSMATES="$APP/Contents/Helpers/osmates"
 "$OSMATES" vm click <machine> 250 150 --button right --holding shift
 "$OSMATES" vm drag <machine> 100 100 300 200
 "$OSMATES" vm scroll <machine> 250 150 --dy 3
+"$OSMATES" ssh dev                                       # a shell over ssh, with the machine's own key
+"$OSMATES" ssh dev -- uname -a                           # arguments for ssh after --
+"$OSMATES" ssh-config install                            # then ssh dev, scp, rsync and editors reach it by name
+"$OSMATES" ssh-config uninstall                          # removes exactly what install added
 "$OSMATES" vm exec dev -- uname -a                       # through the guest agent, as root
 "$OSMATES" vm exec dev --user "$USER" -- sh -c 'echo $HOME'
 tar c src | "$OSMATES" vm exec -i dev -- tar x -C /srv   # input and output stream, however large
@@ -189,6 +197,21 @@ With less than 20 GiB left after the copy, the disk may stay in many pieces, and
 ([ADR-0053](docs/adr/0053-disk-image-copies-take-the-clone-work.md)). What is left of a stall, Windows rides out by
 resetting its disk controller, with stornvme event 129 for each reset
 ([ADR-0052](docs/adr/0052-nvme-resets-without-waiting-for-the-host.md)).
+
+`osmates ssh <machine>` reaches a running library machine with ssh and a key of the machine's own, which OSMates makes
+and adds for the account ssh logs in as; the guest's host key is pinned at the first connection, read through the
+guest agent, and a different one is refused until `osmates ssh <machine> --renew-host-key`. `~/.ssh/known_hosts` is
+not touched. `osmates ssh-config install` puts a marked `Include` at the top of `~/.ssh/config`, after a backup in
+`~/.ssh/config.osmates-backup`, or gives the line to add yourself when the file is read-only, as a configuration
+manager's can be; then `ssh <name>` and `ssh <name>.osmates` work, but for a name your ssh configuration,
+localhost or this Mac already uses, which is `<name>.osmates` only. Agent and X11 forwarding are off, and another
+account needs its name each time: `ssh other@dev`, or `osmates ssh dev --user other`. Linux machines from the library
+always take it; macOS needs Remote Login (`vm create --remote-login`) and the guest agent; Windows needs OpenSSH
+Server, which OSMates does not install: `osmates vm exec win -- powershell -NoProfile -Command "Add-WindowsCapability
+-Online -Name OpenSSH.Server~~~~0.0.1.0; Set-Service sshd -StartupType Automatic; Start-Service sshd;
+Set-NetFirewallRule -Name OpenSSH-Server-In-TCP -Profile Any"`, whose last command lets the server's firewall rule
+cover OSMates' network, which Windows counts as public. There the key opens administrators' accounts only. ssh
+connects from the app that runs it, which macOS may ask about Local Network once ([ADR-0056](docs/adr/0056-ssh.md)).
 
 `vm create` makes a Linux machine from a vendor cloud image (Debian 13, Ubuntu 26.04 or Fedora 44), configured by
 cloud-init: an account named after you, with sudo and the SSH keys you pass. The first machine from an image

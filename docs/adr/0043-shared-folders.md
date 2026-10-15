@@ -8,7 +8,8 @@
   (files in a share). Uses the virtio transport of ADR-0042. [ADR-0046](0046-hypervisor-disk-io.md) point 10 says
   what a paused machine does with shares, drops, drags and the window's input. Point 11 is amended by
   [ADR-0048](0048-the-machine-window.md): the view takes the person's keys too, modifiers among them, in the same input
-  turns, so Shift and Control select several files.
+  turns, so Shift and Control select several files. Point 6 is amended by [ADR-0056](0056-ssh.md): the folder of
+  OSMates' ssh configuration is protected too.
 - Date: 2026-10-11
 - Evidence: `FUSEServerTests`, `VirtioFileSystemTests`, `FramebufferDropTests`, `PCISlotsTests`, `SharedFolderTests`,
   `MachineSettingChangeTests`, `WindowsAnswerFileTests`, `WindowsDriverTests`, `FileMachineStoreTests`,
