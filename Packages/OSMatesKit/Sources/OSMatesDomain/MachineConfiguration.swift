@@ -259,6 +259,11 @@ public struct MachineBundle: Hashable, Sendable {
     public var creationRecord: URL { url.appending(path: "creation.json") }
     // The newest picture of the machine's screen, which a stopped machine shows.
     public var thumbnail: URL { url.appending(path: "thumbnail.png") }
+    // The machine's own SSH key, which never leaves the Mac, and the guest's host keys pinned at the first connection
+    // (ADR-0056). A clone gets neither.
+    public var sshFolder: URL { url.appending(path: "ssh", directoryHint: .isDirectory) }
+    public var sshIdentity: URL { sshFolder.appending(path: "id_ed25519") }
+    public var sshKnownHosts: URL { sshFolder.appending(path: "known_hosts") }
 }
 
 // Machine names are also guest host names, so they follow the rules for a DNS label (RFC 1123).

@@ -42,7 +42,9 @@ extension FileMachineStoreTests {
     // A store whose trash removes nothing until the test opens the gate.
     func gatedStore() -> (FileMachineStore, LibraryTrashTests.Gate) {
         let gate = LibraryTrashTests.Gate()
-        return (FileMachineStore(library: library, removeTrashed: gate.remove), gate)
+        let store = FileMachineStore(
+            library: library, sshConfiguration: root.appending(path: "SSH/config"), removeTrashed: gate.remove)
+        return (store, gate)
     }
 
     func trashed(by store: FileMachineStore) -> [URL] {
@@ -155,7 +157,8 @@ extension FileMachineStoreTests {
         try Data(repeating: 4, count: 8192).write(to: earlier.appending(path: "disk.img"))
 
         let gate = LibraryTrashTests.Gate()
-        let restarted = FileMachineStore(library: library, removeTrashed: gate.remove)
+        let restarted = FileMachineStore(
+            library: library, sshConfiguration: root.appending(path: "SSH/config"), removeTrashed: gate.remove)
         await restarted.reclaim()
         gate.open()
         await restarted.trash.settle()
@@ -183,7 +186,8 @@ extension FileMachineStoreTests {
 
     // The bundle's other files, its snapshots and its clones are as they were; the disk reads the same.
     @Test func compactsADiskAndKeepsItsIdentity() async throws {
-        let store = FileMachineStore(library: library, availableCapacity: { _ in 1 << 40 })
+        let store = FileMachineStore(
+            library: library, sshConfiguration: root.appending(path: "SSH/config"), availableCapacity: { _ in 1 << 40 })
         let configuration = configuration()
         let bundle = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
         try Data("identifier".utf8).write(to: bundle.machineIdentifier)
@@ -218,7 +222,8 @@ extension FileMachineStoreTests {
     }
 
     @Test func cancelsACompactionAndRemovesThePartFile() async throws {
-        let store = FileMachineStore(library: library, availableCapacity: { _ in 1 << 40 })
+        let store = FileMachineStore(
+            library: library, sshConfiguration: root.appending(path: "SSH/config"), availableCapacity: { _ in 1 << 40 })
         let configuration = configuration()
         let bundle = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
         try write("WRITTEN", at: 2 << 30, to: bundle.rootDisk)

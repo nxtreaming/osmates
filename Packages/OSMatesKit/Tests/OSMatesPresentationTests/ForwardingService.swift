@@ -83,6 +83,9 @@ final class ForwardingService: VirtualMachineService {
     func setPassword(_ password: String, of machine: String) async throws {
         try await current("setPassword").setPassword(password, of: machine)
     }
+    func sshEndpoint(of machine: String, user: String?, renewHostKey: Bool) async throws -> SSHEndpoint {
+        try await current("sshEndpoint").sshEndpoint(of: machine, user: user, renewHostKey: renewHostKey)
+    }
     func templates() async throws -> [MachineTemplate] { try await current("templates").templates() }
     func latestRestoreImage() async throws -> RestoreImage {
         try await current("latestRestoreImage").latestRestoreImage()

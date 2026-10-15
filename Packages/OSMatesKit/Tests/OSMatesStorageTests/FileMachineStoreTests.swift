@@ -34,7 +34,7 @@ extension FileMachineStore {
         bytes.replaceSubrange(bytes.count - 4..<bytes.count, with: Data("TAIL".utf8))
         try bytes.write(to: baseImage)
         try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: baseImage.path)
-        store = FileMachineStore(library: library)
+        store = FileMachineStore(library: library, sshConfiguration: root.appending(path: "SSH/config"))
     }
 
     deinit {
@@ -122,7 +122,8 @@ extension FileMachineStore {
         let agent = baseImage.deletingLastPathComponent().appending(path: "osmates-agent-linux-arm64")
         let executable = Data("\u{7F}ELF a recognisable executable".utf8)
         try executable.write(to: agent)
-        let store = FileMachineStore(library: library, guestAgent: agent)
+        let store = FileMachineStore(
+            library: library, sshConfiguration: root.appending(path: "SSH/config"), guestAgent: agent)
 
         let bundle = try await store.create(configuration(), rootDiskFrom: baseImage, seed: seed)
 
@@ -139,7 +140,10 @@ extension FileMachineStore {
         let executable = Data("\u{7F}ELF a newer build".utf8)
         try executable.write(to: agent)
 
-        try await FileMachineStore(library: library, guestAgent: agent).writeSeed(seed, for: configuration.id)
+        try await FileMachineStore(
+            library: library, sshConfiguration: root.appending(path: "SSH/config"), guestAgent: agent
+        )
+        .writeSeed(seed, for: configuration.id)
 
         try expectSeed(at: bundle.seed)
         #expect(try Data(contentsOf: bundle.seed).range(of: executable) != nil)
@@ -199,7 +203,9 @@ extension FileMachineStoreTests {
         try winFspLicense.write(to: winFsp.appending(path: "License.txt"))
         let virtioLicense = Data("virtio-win's recognisable license".utf8)
         try virtioLicense.write(to: drivers.appending(path: FileMachineStore.windowsDriversLicense))
-        let store = FileMachineStore(library: library, windowsGuestAgent: agent, windowsDrivers: drivers)
+        let store = FileMachineStore(
+            library: library, sshConfiguration: root.appending(path: "SSH/config"), windowsGuestAgent: agent,
+            windowsDrivers: drivers)
         try await store.beginCreation(
             MachineCreation(
                 id: machine.id,

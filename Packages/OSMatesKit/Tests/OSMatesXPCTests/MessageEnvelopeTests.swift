@@ -158,6 +158,35 @@ import XPC
         }
         #expect(error == refusal)
     }
+
+    @Test func roundTripsSSHEndpoints() throws {
+        let request = try MessageEnvelope.decode(
+            DaemonRequest.self,
+            from: MessageEnvelope.encode(DaemonRequest.sshEndpoint(machine: "dev", user: "other", renewHostKey: true)))
+        guard case .sshEndpoint("dev", "other", true) = request.body else {
+            Issue.record("Decoded \(request.body)")
+            return
+        }
+        let endpoint = SSHEndpoint(
+            name: "dev", hostName: "dev", system: .linux, home: "/home/other",
+            addresses: [IPv4Address("192.168.64.5")].compactMap(\.self),
+            configuration: URL(filePath: "/Users/dat/Library/Application Support/OSMates/SSH/config"))
+        let reply = try MessageEnvelope.decode(
+            DaemonReply.self, from: MessageEnvelope.encode(DaemonReply.sshEndpoint(endpoint)))
+        guard case .sshEndpoint(let decoded) = reply.body else {
+            Issue.record("Decoded \(reply.body)")
+            return
+        }
+        #expect(decoded == endpoint)
+        let changed = ServiceError.sshHostKeyChanged("dev")
+        let failure = try MessageEnvelope.decode(
+            DaemonReply.self, from: MessageEnvelope.encode(DaemonReply.failure(changed)))
+        guard case .failure(let error) = failure.body else {
+            Issue.record("Decoded \(failure.body)")
+            return
+        }
+        #expect(error == changed)
+    }
 }
 
 // A file handed to osmatesd travels as a descriptor (ADR-0047).

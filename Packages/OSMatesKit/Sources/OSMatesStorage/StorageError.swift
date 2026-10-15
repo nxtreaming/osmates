@@ -10,6 +10,7 @@ public enum StorageError: Error, Equatable, Sendable {
     case diskTooSmall(requested: UInt64, image: UInt64)
     case seedFailed(String)
     case writeFailed(String, String)
+    case readFailed(String, String)
     // A handed file that cannot be read through its descriptor, and why.
     case handedFileUnreadable(String, String)
     case shortCopy(String, expected: UInt64, copied: UInt64)
@@ -34,6 +35,8 @@ extension StorageError: CustomStringConvertible {
             "The cloud-init seed could not be written: \(reason)"
         case .writeFailed(let path, let reason):
             "\(path) could not be written: \(reason)"
+        case .readFailed(let path, let reason):
+            "\(path) could not be read: \(reason)"
         case .handedFileUnreadable(let name, let reason):
             "\(name) could not be read: \(reason)"
         case .shortCopy(let name, let expected, let copied):

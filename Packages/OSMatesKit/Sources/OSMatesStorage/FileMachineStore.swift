@@ -22,17 +22,20 @@ public struct FileMachineStore: MachineStore {
     // Where deleted machines, snapshots and disks go (ADR-0053).
     public let trash: LibraryTrash
     private let availableCapacity: @Sendable (URL) throws -> UInt64
+    public let sshConfiguration: URL
 
     // availableCapacity is the library volume's room for data a person asked to store.
     public init(
-        library: URL = Self.defaultLibrary, guestAgent: URL? = nil, windowsGuestAgent: URL? = nil,
-        windowsDrivers: URL? = nil, availableCapacity: @escaping @Sendable (URL) throws -> UInt64 = Self.capacity,
+        library: URL = Self.defaultLibrary, sshConfiguration: URL, guestAgent: URL? = nil,
+        windowsGuestAgent: URL? = nil, windowsDrivers: URL? = nil,
+        availableCapacity: @escaping @Sendable (URL) throws -> UInt64 = Self.capacity,
         removeTrashed: @escaping @Sendable (URL) throws -> Void = LibraryTrash.removeItem
     ) {
         self.library = library
         self.guestAgent = guestAgent
         self.windowsGuestAgent = windowsGuestAgent
         self.windowsDrivers = windowsDrivers
+        self.sshConfiguration = sshConfiguration
         self.availableCapacity = availableCapacity
         trash = LibraryTrash(library: library, remove: removeTrashed)
     }
@@ -79,6 +82,14 @@ public struct FileMachineStore: MachineStore {
     public func delete(_ id: VirtualMachineID) async throws {
         let bundle = bundle(for: id)
         guard FileManager.default.fileExists(atPath: bundle.url.path) else { throw StorageError.noBundle(id) }
+        // The machine's key and pin go when the delete returns, not when the trash empties (ADR-0056).
+        if exists(bundle.sshFolder) {
+            do {
+                try FileManager.default.removeItem(at: bundle.sshFolder)
+            } catch {
+                throw StorageError.writeFailed(bundle.sshFolder.path, error.localizedDescription)
+            }
+        }
         try trash.discard(bundle.url)
     }
 
@@ -408,6 +419,101 @@ public struct FileMachineStore: MachineStore {
 
     private func exists(_ url: URL) -> Bool {
         FileManager.default.fileExists(atPath: url.path)
+    }
+
+    // MARK: - SSH (ADR-0056)
+
+    // One key is made at a time: ssh-keygen asks before it overwrites a key another request just made.
+    private static let keyMaking = Mutex(())
+
+    public func sshKey(for id: VirtualMachineID, name: String) async throws -> SSHPublicKey {
+        let bundle = bundle(for: id)
+        guard exists(bundle.url) else { throw StorageError.noBundle(id) }
+        let identity = bundle.sshIdentity
+        let publicKey = identity.appendingPathExtension("pub")
+        let line = try Self.keyMaking.withLock { _ -> Data in
+            do {
+                if !exists(identity) {
+                    try Self.makePrivateFolder(bundle.sshFolder)
+                    try? FileManager.default.removeItem(at: publicKey)
+                    _ = try Tool.run(
+                        "/usr/bin/ssh-keygen",
+                        ["-q", "-t", "ed25519", "-N", "", "-C", "osmates \(name)", "-f", identity.path])
+                } else if !exists(publicKey) {
+                    let derived = try Tool.run("/usr/bin/ssh-keygen", ["-y", "-f", identity.path])
+                    try derived.write(to: publicKey, options: .atomic)
+                }
+                return try Data(contentsOf: publicKey)
+            } catch let error as DiscImageError {
+                throw StorageError.writeFailed(identity.path, error.reason)
+            } catch {
+                throw StorageError.writeFailed(identity.path, error.localizedDescription)
+            }
+        }
+        do {
+            return try SSHPublicKey(line)
+        } catch {
+            throw StorageError.writeFailed(publicKey.path, error.description)
+        }
+    }
+
+    // Only a missing file means no pin: one that exists but holds no key it can read keeps ssh refused.
+    public func pinnedHostKeys(for id: VirtualMachineID) async throws -> [SSHPublicKey]? {
+        let file = bundle(for: id).sshKnownHosts
+        let data: Data
+        do {
+            data = try Data(contentsOf: file)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return nil
+        } catch {
+            throw StorageError.readFailed(file.path, error.localizedDescription)
+        }
+        guard let text = String(validating: data, as: UTF8.self) else {
+            throw StorageError.readFailed(file.path, "it is not UTF-8 text.")
+        }
+        let keys = text.split(whereSeparator: \.isNewline).compactMap { line -> SSHPublicKey? in
+            guard let space = line.firstIndex(of: " ") else { return nil }
+            return try? SSHPublicKey(line: String(line[line.index(after: space)...]))
+        }
+        guard !keys.isEmpty else { throw StorageError.readFailed(file.path, "it holds no host key.") }
+        return keys
+    }
+
+    // Only the host writes the file, under the alias, so nothing of the guest's but its keys reaches it.
+    public func pinHostKeys(_ keys: [SSHPublicKey], alias: String, for id: VirtualMachineID) async throws {
+        let bundle = bundle(for: id)
+        guard exists(bundle.url) else { throw StorageError.noBundle(id) }
+        let text = keys.map { $0.knownHostsLine(alias: alias) + "\n" }.joined()
+        try Self.writePrivately(Data(text.utf8), to: bundle.sshKnownHosts)
+    }
+
+    public func writeSSHConfiguration(_ text: String) async throws {
+        try Self.writePrivately(Data(text.utf8), to: sshConfiguration)
+    }
+
+    // A file only its owner reads, in a folder only its owner opens, replaced whole.
+    private static func writePrivately(_ data: Data, to file: URL) throws {
+        let temporary = file.deletingLastPathComponent().appending(path: ".\(file.lastPathComponent).\(UUID())")
+        do {
+            try makePrivateFolder(file.deletingLastPathComponent())
+            guard
+                FileManager.default.createFile(
+                    atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o600])
+            else { throw StorageError.writeFailed(file.path, String(cString: strerror(errno))) }
+            guard rename(temporary.path, file.path) == 0 else {
+                throw StorageError.writeFailed(file.path, String(cString: strerror(errno)))
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: temporary)
+            if let error = error as? StorageError { throw error }
+            throw StorageError.writeFailed(file.path, error.localizedDescription)
+        }
+    }
+
+    private static func makePrivateFolder(_ folder: URL) throws {
+        try FileManager.default.createDirectory(
+            at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
     }
 
     // MARK: - Snapshots
