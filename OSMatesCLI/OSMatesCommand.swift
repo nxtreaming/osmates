@@ -14,7 +14,7 @@ struct OSMatesCommand: AsyncParsableCommand {
         abstract: "Run and manage OSMates virtual machines.",
         subcommands: [
             StatusCommand.self, VirtualMachineCommand.self, SnapshotCommand.self, JobCommand.self, RunCommand.self,
-            MCPCommand.self,
+            SSHCommand.self, SSHConfigCommand.self, SSHProxyCommand.self, MCPCommand.self,
         ]
     )
 }
