@@ -98,7 +98,14 @@ extension IntegrationTests.Windows {
         var description: String { String(format: "%02X %02X %02X", virtualKey, scanCode, flags) }
     }
 
-    func checksTheKeyboardLayouts(_ name: String, in environment: IntegrationEnvironment) async throws {
+    func checksTheKeyboardLayouts(_ run: WindowsRun) async throws {
+        let (environment, name) = (run.environment, run.name)
+        // A run that stopped between the restarts left the 106/109 layout on, which the German keys would go through.
+        if try hasTheJapaneseHardwareLayout(name, in: environment) {
+            try setsTheJapaneseHardwareLayout(false, of: name, in: environment)
+            try await restartsAndSignsIn(run)
+            run.note("it set the US hardware layout back and restarted Windows first")
+        }
         let script = environment.workDirectory.appending(path: "\(name)-keys.ps1")
         try Data(Self.keyRecorder.utf8).write(to: script)
         defer { try? FileManager.default.removeItem(at: script) }
@@ -134,7 +141,7 @@ extension IntegrationTests.Windows {
         // Japanese: ¥ and ろ need the 106/109 hardware layout, which Settings sets through i8042prt's values; win32k
         // reads them for USB keyboards too, from the next start.
         try setsTheJapaneseHardwareLayout(true, of: name, in: environment)
-        try await restartsAndSignsIn(name, in: environment)
+        try await restartsAndSignsIn(run)
         try await records(name, layout: "00000411", in: environment)
         try environment.run(environment.cli, "vm", "key", name, "lang2", "shift+intl-yen", "shift+intl-ro")
         #expect(
@@ -162,11 +169,15 @@ extension IntegrationTests.Windows {
 
         // The steps after this one type on the US hardware layout.
         try setsTheJapaneseHardwareLayout(false, of: name, in: environment)
-        try await restartsAndSignsIn(name, in: environment)
+        try await restartsAndSignsIn(run)
     }
 
     // Starts the recorder on the desktop, puts the focus in its text box and waits until `layout` is active there.
     func records(_ name: String, layout: String, in environment: IntegrationEnvironment) async throws {
+        // A recorder left by a run that stopped before its restart would take the keys too.
+        _ = try environment.guestOutput(
+            name, options: ["--desktop"], "powershell.exe", "-NoProfile", "-Command",
+            "Get-Process powershell | ? MainWindowTitle -eq 'OSMates keys' | Stop-Process -Force")
         _ = try environment.guestOutput(
             name, "cmd.exe", "/c", "del /q \(Self.recordedText) \(Self.recordedHook) 2>nul & exit 0")
         _ = try detach(
@@ -216,6 +227,13 @@ extension IntegrationTests.Windows {
         }
     }
 
+    func hasTheJapaneseHardwareLayout(_ name: String, in environment: IntegrationEnvironment) throws -> Bool {
+        try environment.guestOutput(
+            name, "powershell.exe", "-NoProfile", "-Command",
+            "(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\i8042prt\\Parameters' "
+                + "-ErrorAction SilentlyContinue).'LayerDriver JPN'") == "kbd106.dll"
+    }
+
     func setsTheJapaneseHardwareLayout(_ isOn: Bool, of name: String, in environment: IntegrationEnvironment) throws {
         let key = "HKLM\\SYSTEM\\CurrentControlSet\\Services\\i8042prt\\Parameters"
         let values: [(String, String, String)] = [
@@ -232,26 +250,17 @@ extension IntegrationTests.Windows {
         }
     }
 
-    // `vm stop` returns once the guest was asked; the start waits for the stop.
-    func restartsAndSignsIn(_ name: String, in environment: IntegrationEnvironment) async throws {
+    // `vm stop` returns once the guest was asked; the start waits for the stop. FX-14: the first sign-in after a cold
+    // boot can lose the password, which the runner's sign-in tries again.
+    func restartsAndSignsIn(_ run: WindowsRun) async throws {
+        let (environment, name) = (run.environment, run.name)
         try environment.run(environment.cli, "vm", "stop", name)
-        #expect(
-            try await environment.eventually(timeout: .seconds(120)) {
-                try environment.run(environment.cli, "vm", "info", name).contains(" is stopped.")
-            }, "the stop")
+        try await run.waitUntilStopped()
         try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
         #expect(
             try await environment.eventually(timeout: .seconds(300)) {
                 try environment.run(environment.cli, "vm", "info", name).contains("Screen: the login screen shows")
             }, "the login screen")
-        // FX-14: the first sign-in after a cold boot can lose the password.
-        var signedIn = ""
-        for _ in 1...3 where !signedIn.hasPrefix("Verified") {
-            signedIn = (try? environment.run(environment.cli, "vm", "sign-in", name)) ?? ""
-        }
-        #expect(signedIn.hasPrefix("Verified"), "\(signedIn)")
-        #expect(
-            try await environment.eventually(timeout: .seconds(300)) { try showsTheDesktop(name, in: environment) },
-            "the desktop")
+        try await run.showsTheDesktop()
     }
 }

@@ -4,14 +4,14 @@ import Testing
 
 // Installs macOS from an IPSW file, which takes several minutes: set OSMATES_MACOS_IPSW to run it.
 extension IntegrationTests {
-    @Suite(.enabled(if: ProcessInfo.processInfo.environment["OSMATES_MACOS_IPSW"] != nil, "Set OSMATES_MACOS_IPSW."))
+    @Suite(.enabled(if: IntegrationEnvironment.setting("OSMATES_MACOS_IPSW") != nil, "Set OSMATES_MACOS_IPSW."))
     struct MacOS {
         let environment = IntegrationEnvironment.current
 
         @Test(.timeLimit(.minutes(60)))
         func installsProvisionsAndRunsMacOS() async throws {
             let environment = try #require(environment)
-            let ipsw = try #require(ProcessInfo.processInfo.environment["OSMATES_MACOS_IPSW"])
+            let ipsw = try #require(IntegrationEnvironment.setting("OSMATES_MACOS_IPSW"))
             let name = "it-macos-\(UUID().uuidString.prefix(8).lowercased())"
             let user = Self.user
             let decoder = JSONDecoder()

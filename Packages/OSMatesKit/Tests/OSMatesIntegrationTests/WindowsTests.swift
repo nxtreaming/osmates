@@ -3,13 +3,16 @@ import Foundation
 import OSMatesDomain
 import OSMatesImages
 import OSMatesPlatform
+import OSMatesTesting
 import Synchronization
 import Testing
 
-// Installs Windows 11 from Microsoft's ISO image, which takes about 20 minutes: set OSMATES_WINDOWS_ISO to run it.
+// Windows 11 from Microsoft's ISO, or a clone of a base installed from it (ADR-0055).
 extension IntegrationTests {
     @Suite(
-        .enabled(if: ProcessInfo.processInfo.environment["OSMATES_WINDOWS_ISO"] != nil, "Set OSMATES_WINDOWS_ISO."))
+        .enabled(
+            if: WindowsRun.Settings.current.isEnabled,
+            "Set OSMATES_WINDOWS_ISO, OSMATES_WINDOWS_BASE, OSMATES_WINDOWS_MACHINE or OSMATES_WINDOWS_MAKE_BASE."))
     struct Windows {
         let environment = IntegrationEnvironment.current
         static let password = "osmates-integration"
@@ -82,9 +85,8 @@ extension IntegrationTests {
 
         // FX-18: once the power plan has turned the display off, a minute after the last input, `vm stop` has the
         // agent shut Windows down, without a press of the power button, which would only turn the display on.
-        func stopsWithTheDisplayOff(
-            _ name: String, _ spec: VirtualMachineSpec, in environment: IntegrationEnvironment
-        ) async throws {
+        func stopsWithTheDisplayOff(_ run: WindowsRun, at screen: String) async throws {
+            let (environment, name, spec) = (run.environment, run.name, try run.spec)
             try environment.run(
                 environment.cli, "vm", "exec", name, "--", "powercfg.exe", "/change", "monitor-timeout-ac", "1")
             #expect(
@@ -93,10 +95,14 @@ extension IntegrationTests {
                 }, "the display did not turn off")
             let mark = try environment.lastEvent(of: name)
             try environment.run(environment.cli, "vm", "stop", name)
-            #expect(
-                try await environment.eventually(timeout: .seconds(28)) {
-                    try environment.status(of: spec)?.state == .stopped
-                })
+            let stopped = try await environment.eventually(timeout: .seconds(28)) {
+                try environment.status(of: spec)?.state == .stopped
+            }
+            #expect(stopped, "the guest did not shut down \(screen) in 28 s")
+            if !stopped {
+                // The worker turns it off at the grace; the rest of the step goes on from there.
+                try await run.waitUntilStopped()
+            }
             #expect(
                 try environment.event("stopping: Asking the guest agent to shut the guest down.", of: name, after: mark)
                     != nil)
@@ -335,10 +341,13 @@ extension IntegrationTests {
             return process
         }
 
+        // A killed process has its exit code at once, which Wait-Process goes by, and lets go of load.bin only when its
+        // handle is signaled.
         func stopsTheDiskLoad(_ process: String, in name: String, _ environment: IntegrationEnvironment) throws {
             try environment.run(
                 environment.cli, "vm", "exec", name, "--", "powershell.exe", "-NoProfile", "-Command",
-                "Stop-Process -Id \(process) -Force -ErrorAction SilentlyContinue; Start-Sleep 1; "
+                "$ErrorActionPreference = 'Stop'; $p = Get-Process -Id \(process); $null = $p.Handle; $p.Kill(); "
+                    + "if (-not $p.WaitForExit(60000)) { throw 'the load did not end in 60 s' }; "
                     + "Remove-Item -Recurse -Force C:\\osmates-load")
         }
 
@@ -558,12 +567,17 @@ extension IntegrationTests {
         // A just-installed Windows is busy for a while, so the best of three fio runs counts (WE-04, ADR-0046).
         func measuresTheDisk(_ name: String, in environment: IntegrationEnvironment) throws {
             let installer = try #require(IntegrationEnvironment.fioInstaller, "make integration sets OSMATES_FIO_MSI")
-            try environment.run(environment.cli, "vm", "copy", installer.path, "\(name):C:\\Users\\Public\\")
-            try environment.run(
-                environment.cli, "vm", "exec", name, "--", "msiexec.exe", "/i",
-                "C:\\Users\\Public\\\(installer.lastPathComponent)", "/qn")
             // By its path: the agent's PATH predates the one the installer changed.
             let fio = "C:\\Program Files\\fio\\fio.exe"
+            // A kept machine has it from an earlier run.
+            if try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", "Test-Path '\(fio)'")
+                != "True"
+            {
+                try environment.run(environment.cli, "vm", "copy", installer.path, "\(name):C:\\Users\\Public\\")
+                try environment.run(
+                    environment.cli, "vm", "exec", name, "--", "msiexec.exe", "/i",
+                    "C:\\Users\\Public\\\(installer.lastPathComponent)", "/qn")
+            }
             let file = [
                 "--filename=C\\:\\osmates-fio.dat", "--size=4g", "--direct=1", "--ioengine=windowsaio", "--thread",
                 "--output-format=json",
@@ -635,8 +649,11 @@ extension IntegrationTests {
         // size waits for the user's desktop at the login screen; a scale applies at the next sign-in.
         func checksTheDisplay(_ name: String, in environment: IntegrationEnvironment) async throws {
             #expect(try screenProbe(name, in: environment).hasPrefix("192 "), "the first logon's scale")
-            let log = try environment.run(environment.cli, "vm", "logs", name, "--source", "worker")
-            #expect(log.contains("with MSI-X and configuration vector"), "\(log.suffix(2000))")
+            // The worker logs every boot's drivers; the newest is Windows' own.
+            let log = try environment.run(
+                environment.cli, "vm", "logs", name, "--source", "worker", "--bytes", String(1 << 20))
+            let ready = log.split(separator: "\n").last { $0.contains("The GPU's driver is ready") }
+            #expect(ready?.contains("with MSI-X and configuration vector") == true, "\(log.suffix(2000))")
 
             for (size, scale) in [("1600x1000", "1"), ("3840x2400", "1"), ("2880x1800", "2")] {
                 let started = ContinuousClock.now
@@ -670,12 +687,14 @@ extension IntegrationTests {
             let waiting = try environment.run(environment.cli, "vm", "resize", name, "2560x1600", "--scale", "2")
             #expect(waiting.hasPrefix("Unverified") && waiting.contains("no user's desktop"), "\(waiting)")
             #expect(waiting.contains("draws at a new scale from the sign-in after that"), "\(waiting)")
+            let signingIn = Date.now
             let signedIn = try environment.run(environment.cli, "vm", "sign-in", name)
             #expect(signedIn.hasPrefix("Verified"), "\(signedIn)")
             #expect(
                 try await environment.eventually(timeout: .seconds(60)) {
-                    try environment.run(environment.cli, "vm", "logs", name, "--source", "worker")
-                        .contains("Display 2560 x 1600 at scale 2: display/set in")
+                    try environment.workerLog(of: name, since: signingIn).contains {
+                        $0.contains("Display 2560 x 1600 at scale 2: display/set in")
+                    }
                 }, "display/set on the user's desktop")
             #expect(try shownSize(of: name, in: environment) == "2560 x 1600")
             #expect(try screenProbe(name, in: environment).hasPrefix("192 "))
@@ -766,7 +785,8 @@ extension IntegrationTests {
         }
 
         // WE-11, WE-12: tpm.sys logs event 15 at every boot when the TPM has no physical presence interface (ADR-0051).
-        func checksSecureBootAndTheTPM(_ name: String, in environment: IntegrationEnvironment) async throws {
+        func checksSecureBootAndTheTPM(_ run: WindowsRun) async throws {
+            let (environment, name) = (run.environment, run.name)
             var trust = try trust(of: name, in: environment)
             #expect(trust.secureBoot && trust.platformKey.contains("Windows OEM Devices PK"), "\(trust)")
             for certificate in ["Windows UEFI CA 2023", "Microsoft UEFI CA 2023", "Microsoft Option ROM UEFI CA 2023"] {
@@ -793,13 +813,7 @@ extension IntegrationTests {
                         try environment.run(environment.cli, "vm", "info", name).contains(
                             "Screen: the login screen shows")
                     }, "the login screen after the servicing's restart")
-                let signedIn = try environment.run(environment.cli, "vm", "sign-in", name)
-                #expect(signedIn.hasPrefix("Verified"), "\(signedIn)")
-                #expect(
-                    try await environment.eventually(timeout: .seconds(300)) {
-                        try showsTheDesktop(name, in: environment)
-                    },
-                    "the desktop after the servicing's restart")
+                try await run.showsTheDesktop()
                 #expect(
                     try await environment.eventually(timeout: .seconds(300)) {
                         _ = try? environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", task)
@@ -995,28 +1009,176 @@ extension IntegrationTests {
             }
         }
 
-        @Test(.timeLimit(.minutes(120)))
-        func installsWindowsAndLogsIn() async throws {
+        // The body of each step of WindowsSuitePlan.steps, which says their order, kinds and needs.
+        var bodies: [String: (WindowsRun) async throws -> Void] {
+            [
+                "install": { try installs($0) },
+                "secure-boot-store": { try checksTheSecureBootStore($0) },
+                "first-desktop": { try await showsTheFirstDesktop($0) },
+                "agent": { try await checksTheAgent($0) },
+                "network": { run in
+                    try checksTheNetwork(
+                        run.name, macAddress: try #require(try run.configuration().network?.macAddress),
+                        in: run.environment)
+                },
+                "smbios": { try checksTheSMBIOS($0) },
+                "file-copy": { try copiesAFile($0) },
+                "agent-update": { try await replacesAnotherAgent($0) },
+                "stops": { try await stopsThroughTheAgent($0) },
+                "power-supply": { try await followsThePowerSupply($0) },
+                "secure-boot": { try await checksSecureBootAndTheTPM($0) },
+                "display": { try await checksTheDisplay($0.name, in: $0.environment) },
+                "pause": { try await checksThePause($0.name, in: $0.environment) },
+                "desktop-programs": { try await runsDesktopPrograms($0) },
+                "desktop-run": { try await runsInAClone($0) },
+                "paste": { try await pastes($0) },
+                "clipboard": { try await checksTheClipboard($0.name, in: $0.environment) },
+                "shares": { try await checksTheShares($0.name, in: $0.environment) },
+                "click": { try await showsAClick($0) },
+                "throughput": { try streams($0) },
+                "disk": { try measuresTheDisk($0.name, in: $0.environment) },
+                "bitlocker": { try await encryptsTheDrive($0) },
+                "keyboard-layouts": { try await checksTheKeyboardLayouts($0) },
+                "lock-and-sign-out": { try await checksLockAndSignOut($0.name, in: $0.environment) },
+                "power-button": { try await pressesThePowerButton($0) },
+                "snapshot-revert": { try await revertsASnapshot($0) },
+                "clone": { try await clonesWhileItWrites($0) },
+                "keyboard-bugcheck": { try await bugchecksFromTheKeyboard($0) },
+                "moved-bundle": { try await unlocksAMovedBundle($0) },
+            ]
+        }
+
+        func steps() throws -> [WindowsStep] {
+            let bodies = self.bodies
+            let ids = WindowsSuitePlan.steps.map(\.id)
+            try #require(Set(bodies.keys) == Set(ids), "bodies \(bodies.keys.sorted()), steps \(ids)")
+            return WindowsSuitePlan.steps.compactMap { info in
+                bodies[info.id].map { WindowsStep(info: info, run: $0) }
+            }
+        }
+
+        // From the ISO, from a clone of a base or on a kept clone, as the environment says (ADR-0055).
+        @Test(
+            .enabled(
+                if: WindowsRun.Settings.current.checksAMachine,
+                "Set OSMATES_WINDOWS_ISO, OSMATES_WINDOWS_BASE or OSMATES_WINDOWS_MACHINE."),
+            .namesItsSteps, .timeLimit(.minutes(120)))
+        func checksWindows() async throws {
             let environment = try #require(environment)
-            let iso = try #require(ProcessInfo.processInfo.environment["OSMATES_WINDOWS_ISO"])
-            let name = "it-win-\(UUID().uuidString.prefix(6).lowercased())"
-            let media = try Self.digest(of: URL(filePath: iso))
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            let machine = try decoder.decode(
+            let table = try steps()
+            let ids = table.map(\.info.id)
+            let selection = try WindowsRun.Settings.current.steps.map { try WindowsSuitePlan.select($0, from: ids) }
+            let run = try await WindowsRun.prepare(in: environment)
+            defer {
+                if run.mode != .machine {
+                    environment.remove(run.name)
+                }
+            }
+            try await run.perform(table, selection: selection)
+        }
+
+        // make windows-base: installs a base from the ISO and never starts it, or names the one that matches the tree.
+        @Test(
+            .enabled(if: WindowsRun.Settings.current.makesABase, "Run with make windows-base."), .namesItsSteps,
+            .timeLimit(.minutes(90)))
+        func makesABase() async throws {
+            let started = ContinuousClock.now
+            let environment = try #require(environment)
+            let iso = try #require(WindowsRun.Settings.current.iso, "make windows-base needs OSMATES_WINDOWS_ISO")
+            let inputs = try await WindowsLibrary.inputs(iso: iso)
+            let library = try WindowsLibrary.read(environment)
+            let candidates = library.candidates(against: inputs, in: environment)
+            let name: String
+            switch WindowsBaseManifest.choice(for: inputs, among: candidates) {
+            case .reuse(let base):
+                library.retain(base, in: environment)
+                let took = WindowsSuitePlan.duration((ContinuousClock.now - started).seconds)
+                print("Windows base: \(base) matches this tree and \(inputs.iso.name) (checked in \(took)).")
+                return
+            case .refuse(let base, let running) where running == base:
+                Issue.record("\(base) runs, and the suite never stops a base: stop it, then run make windows-base.")
+                return
+            case .refuse(let base, let clone):
+                Issue.record("\(base) is stale and its clone \(clone) runs: stop \(clone), then run make windows-base.")
+                return
+            case .make(let base, let replacing):
+                if replacing, let old = candidates.first(where: { $0.name == base }) {
+                    print("Windows: \(WindowsBaseManifest.staleLine(base, old.reasons))")
+                    environment.delete(base)
+                }
+                name = base
+            }
+
+            let run = WindowsRun(environment: environment, mode: .iso, iso: iso, inputs: inputs, name: name)
+            let report = try await run.perform(try steps(), selection: ["secure-boot-store"])
+            guard report.passed, run.machine != nil else {
+                environment.remove(name)
+                return
+            }
+            let devices: [String]
+            do {
+                devices = try await devicesOfAFirstStart(of: name, in: environment)
+            } catch {
+                environment.remove(name)
+                throw error
+            }
+            let bundle = try run.bundle
+            let manifest = WindowsBaseManifest(
+                name: name, madeAt: .now, tree: WindowsLibrary.tree(), inputs: inputs,
+                files: try WindowsLibrary.stamps(of: bundle), devices: devices)
+            try WindowsLibrary.write(manifest, to: bundle)
+            try WindowsLibrary.read(environment).retain(name, in: environment)
+            let files = try FileManager.default.contentsOfDirectory(
+                at: bundle.url, includingPropertiesForKeys: [.totalFileAllocatedSizeKey])
+            let size = WindowsSuitePlan.gigabytes(WindowsLibrary.allocatedBytes(of: files))
+            Attachment.record(try manifest.encoded(), named: "windows-base.json")
+            let took = WindowsSuitePlan.duration((ContinuousClock.now - started).seconds)
+            print("Windows base: made \(name) in \(took); it takes \(size) and lists \(devices.count) devices.")
+        }
+
+        // A throwaway clone's first start, which every clone of the base repeats, to the desktop and the agent: the
+        // devices Windows lists then are the base's.
+        func devicesOfAFirstStart(of base: String, in environment: IntegrationEnvironment) async throws -> [String] {
+            let clone = "it-win-\(UUID().uuidString.prefix(6).lowercased())"
+            try environment.run(environment.cli, "vm", "clone", base, clone, "--clipboard", "off", "--json")
+            defer { environment.delete(clone) }
+            try environment.run(environment.cli, "vm", "start", clone)
+            try #require(
+                try await environment.eventually(timeout: .seconds(600)) {
+                    try showsTheDesktop(clone, in: environment)
+                },
+                "the desktop did not appear")
+            try #require(
+                try await environment.eventually(timeout: .seconds(300)) {
+                    try environment.guestOutput(clone, "cmd.exe", "/c", "ver").contains("Microsoft Windows")
+                },
+                "the guest agent did not answer")
+            let updates = try environment.events(of: clone).filter { $0.contains("updating the guest agent") }
+            try #require(updates.isEmpty, "\(updates)")
+            return try await WindowsLibrary.devices(of: clone, in: environment)
+        }
+
+        // MARK: - Steps
+
+        // vm create from the ISO, and what only a creation shows: the bundle's files, Setup's discs gone, the firmware's
+        // first boot from the answer disc, the ISO as it was and the CLI's clipboard default.
+        func installs(_ run: WindowsRun) throws {
+            let environment = run.environment
+            let iso = try #require(run.iso)
+            let media = try #require(run.inputs?.iso.sha256)
+            let machine = try run.decoder.decode(
                 MachineConfiguration.self,
                 from: Data(
                     IntegrationEnvironment.run(
                         environment.cli,
                         [
-                            "vm", "create", name, "--image", "windows", "--iso", iso, "--user", "osmates",
-                            "--password-stdin", "--json",
+                            "vm", "create", run.name, "--image", "windows", "--iso", iso.path, "--user",
+                            WindowsBaseManifest.account, "--password-stdin", "--json",
                         ],
                         input: Self.password + "\n", timeout: .seconds(3600)
                     ).utf8))
-            let bundle = MachineBundle(library: IntegrationTests.CloudImages.library, id: machine.id)
-            let spec = machine.spec(in: bundle)
-            defer { environment.remove(name) }
+            try run.made(machine)
+            let bundle = try run.bundle
             #expect(machine.operatingSystem == .windows)
             for file in [bundle.configuration, bundle.rootDisk, bundle.firmwareCode, bundle.variableStore] {
                 #expect(FileManager.default.fileExists(atPath: file.path), "missing \(file.lastPathComponent)")
@@ -1026,15 +1188,24 @@ extension IntegrationTests {
                 #expect(!FileManager.default.fileExists(atPath: file.path), "left \(file.lastPathComponent)")
             }
             // WE-13: the firmware's first boot was Setup's, from the answer disc, and the ISO is as it was (ADR-0051).
-            let installation = environment.console(of: spec).split(whereSeparator: \.isNewline).filter {
+            let installation = environment.console(of: try run.spec).split(whereSeparator: \.isNewline).filter {
                 $0.contains("BdsDxe: starting")
             }
             #expect(
                 installation.first?.contains("BdsDxe: starting Boot0080 \"Windows Setup\" from PciRoot(0x0)") == true,
                 "\(installation)")
-            #expect(try Self.digest(of: URL(filePath: iso)) == media)
-            // WE-11: Setup's servicing may have added to db and dbx already (ADR-0051).
-            let variables = try FirmwareVariableStore(image: Data(contentsOf: bundle.variableStore))
+            #expect(try WindowsLibrary.sha256(of: iso) == media)
+
+            // WG-01: a Windows machine the CLI makes shares both ways. Off for the run, so a click on its window
+            // cannot put the guest's clipboard on the Mac's pasteboard.
+            #expect(machine.clipboard == .both)
+            try environment.run(environment.cli, "vm", "set", run.name, "--clipboard", "off")
+            try run.reload()
+        }
+
+        // WE-11: Setup's servicing may have added to db and dbx already (ADR-0051).
+        func checksTheSecureBootStore(_ run: WindowsRun) throws {
+            let variables = try FirmwareVariableStore(image: Data(contentsOf: try run.bundle.variableStore))
             let (global, images) = (SecureBoot.globalVariable, SecureBoot.imageSecurityDatabase)
             let platformKey = SecureBoot.certificates(in: variables["PK", global]?.data ?? Data())
             let keyExchangeKeys = Set(SecureBoot.certificates(in: variables["KEK", global]?.data ?? Data()))
@@ -1047,28 +1218,22 @@ extension IntegrationTests {
             #expect(keyExchangeKeys.isSuperset(of: SecureBoot.keyExchangeKeys.map(\.der)))
             #expect(database.isSuperset(of: SecureBoot.signatureDatabase.map(\.der)))
             #expect(revoked.isSuperset(of: SecureBoot.revokedImages))
+        }
 
-            // WG-01: a Windows machine the CLI makes shares both ways. Off for the run, so a click on its window
-            // cannot put the guest's clipboard on the Mac's pasteboard.
-            #expect(machine.clipboard == .both)
-            try environment.run(environment.cli, "vm", "set", name, "--clipboard", "off")
+        // The first start after Setup signs in by itself: Setup's one automatic logon was cut short by the shutdown that
+        // ended it. The desktop, with the taskbar, is on the virtio GPU's display alone, at the size of the machine's
+        // display: the answer file installed the GPU's driver and chose its display, 2880 x 1800 at scale 2 by
+        // default. Opening the machine's window asks for no size (ADR-0048).
+        func showsTheFirstDesktop(_ run: WindowsRun) async throws {
+            let (environment, name) = (run.environment, run.name)
             #expect(
                 try environment.run(environment.cli, "vm", "info", name).contains("Clipboard: not shared with the Mac"))
-
-            try environment.run(environment.cli, "vm", "start", name)
-
-            // Setup's one automatic logon was cut short by the shutdown that ended it, so the first start logs in.
-            func screen() throws -> String {
-                try environment.screenText(of: name)
-            }
-            // The desktop, with the taskbar, is on the virtio GPU's display alone, at the size of the machine's
-            // display: the answer file installed the GPU's driver and chose its display, 2880 x 1800 at scale 2 by
-            // default. Opening the machine's window asks for no size (ADR-0048).
-            #expect(machine.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
+            try await run.start()
+            #expect(try run.configuration().display == MachineTemplate.windows.display)
             #expect(
                 try await environment.eventually(timeout: .seconds(600)) { try showsTheDesktop(name, in: environment) },
                 "the desktop did not appear")
-            checksTheBootOrder(spec, in: environment)
+            checksTheBootOrder(try run.spec, in: environment)
 
             let screenshot = environment.workDirectory.appending(path: "\(name).png")
             defer { try? FileManager.default.removeItem(at: screenshot) }
@@ -1078,8 +1243,12 @@ extension IntegrationTests {
             let shown = try #require(described.firstMatch(of: /Display (\d+) x (\d+) at scale 2/), "\(described)")
             let size = [UInt32(shown.output.1), UInt32(shown.output.2)].compactMap { $0 }
             #expect(Array(header[16..<24]) == size.flatMap { withUnsafeBytes(of: $0.bigEndian, Array.init) }, "\(size)")
+        }
 
-            // The agent that the answer file installed runs commands, tells the guest's address, and moves files.
+        // The agent runs commands and tells the guest's address. From the ISO it is the build the answer disc carried,
+        // the app's; a clone of a base made with another build gets the app's at its first connect (ADR-0040).
+        func checksTheAgent(_ run: WindowsRun) async throws {
+            let (environment, name) = (run.environment, run.name)
             let version = try environment.run(environment.cli, "vm", "exec", name, "--", "cmd.exe", "/c", "ver")
             #expect(version.contains("Microsoft Windows"), "\(version)")
             // The first start after Setup binds NetKVM, whose address can come after the desktop.
@@ -1089,19 +1258,34 @@ extension IntegrationTests {
                     info = try environment.run(environment.cli, "vm", "info", name)
                     return info.contains(/Windows 11 Pro/) && info.contains(/192\.168\.\d+\.\d+/)
                 }, "\(info)")
-            try checksTheNetwork(name, macAddress: try #require(machine.network?.macAddress), in: environment)
+            let updates = try environment.events(of: name, after: run.eventsBefore).compactMap { line in
+                line.range(of: "updating the guest agent").map { String(line[$0.lowerBound...]) }
+            }
+            if run.isFresh {
+                #expect(updates.isEmpty, "\(updates)")
+            } else if let update = updates.last {
+                run.note("\(run.madeHere ? "the base's" : "its") agent was replaced, \(update)")
+            }
+        }
 
-            // WE-01: Windows sees the machine's identifier as its UUID, and the serial number made from it.
-            let installed = try hardware(of: name, in: environment)
+        // WE-01: Windows sees the machine's identifier as its UUID, and the serial number made from it; the BIOS is
+        // the firmware the machine was installed with.
+        func checksTheSMBIOS(_ run: WindowsRun) throws {
+            let machine = try run.configuration()
+            let installed = try hardware(of: run.name, in: run.environment)
             #expect(installed.uuid == machine.id.description, "\(installed)")
             #expect(installed.biosSerialNumber == machine.id.smbiosSerialNumber, "\(installed)")
             #expect(installed.chassisTypes == [1] && installed.smbiosVersion == "3.1")
-            #expect(installed.biosVersion == (try await ImageCache().firmware(.edk2SecureBoot).version))
+            #expect(installed.biosVersion == (try #require(run.firmwareVersion)))
             #expect(
                 [installed.manufacturer, installed.model, installed.family]
                     == ["OSMates", "Virtual Machine Arm64", "Virtual Machine"])
             #expect(installed.processor == "OSMates Virtual CPU" && installed.enabledCores == machine.cpuCount)
             #expect(installed.memory == machine.memorySize, "\(installed)")
+        }
+
+        func copiesAFile(_ run: WindowsRun) throws {
+            let (environment, name) = (run.environment, run.name)
             let file = environment.workDirectory.appending(path: "\(name).bin")
             let returned = environment.workDirectory.appending(path: "\(name)-returned.bin")
             defer {
@@ -1114,44 +1298,55 @@ extension IntegrationTests {
             try environment.run(
                 environment.cli, "vm", "copy", "\(name):C:\\Users\\Public\\\(name).bin", returned.path)
             #expect(try Data(contentsOf: returned) == contents)
+        }
 
-            // ADR-0040: an agent of another protocol, installed as Setup installs one, is replaced with the app's. Its
-            // `install` keeps it once it has answered the host's hello, which it refuses for the host's protocol.
-            if let variants = IntegrationEnvironment.agentVariants {
-                let variant = variants.appending(path: "osmates-agent-windows-arm64.exe")
-                let old = try environment.variant(variant, for: .windows)
-                let new = try environment.appAgent(for: .windows)
-                try environment.run(
-                    environment.cli, "vm", "copy", variant.path, "\(name):C:\\Users\\Public\\agent-variant.exe")
-                let install = """
-                    (Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments \
-                    @{CommandLine='C:\\Users\\Public\\agent-variant.exe install'}).ReturnValue
-                    """
-                _ = try? environment.exec(name, ["powershell.exe", "-NoProfile", "-Command", install])
-                let installed = ContinuousClock.now
-                #expect(
-                    try await environment.eventually(timeout: .seconds(600)) {
-                        try environment.showsUpdate(of: name, from: old, to: new)
-                    }, "\((try? environment.events(of: name)) ?? [])")
-                print("A Windows agent was replaced and updated in \(ContinuousClock.now - installed).")
-                let folder = "C:\\Program Files\\OSMates"
-                let state = try environment.guestOutput(
-                    name, "powershell.exe", "-NoProfile", "-Command",
-                    "(Get-FileHash '\(folder)\\osmates-agent.exe').Hash.ToLower();"
-                        + "Test-Path '\(folder)\\osmates-agent-previous.exe','\(folder)\\osmates-agent-next.exe';"
-                        + "@(Get-MpThreatDetection).Count")
-                #expect(
-                    state.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
-                        == [try environment.guestAgent(for: .windows).agentSHA256.hex, "False", "False", "0"],
-                    "\(state)")
-                try environment.run(environment.cli, "vm", "copy", file.path, "\(name):C:\\Users\\Public\\after.bin")
-                #expect(try environment.guestOutput(name, "cmd.exe", "/c", "ver").contains("Microsoft Windows"))
-            }
+        // ADR-0040: an agent of another protocol, installed as Setup installs one, is replaced with the app's. Its
+        // `install` keeps it once it has answered the host's hello, which it refuses for the host's protocol.
+        func replacesAnotherAgent(_ run: WindowsRun) async throws {
+            let (environment, name) = (run.environment, run.name)
+            let variants = try #require(IntegrationEnvironment.agentVariants)
+            let variant = variants.appending(path: "osmates-agent-windows-arm64.exe")
+            let old = try environment.variant(variant, for: .windows)
+            let new = try environment.appAgent(for: .windows)
+            let mark = try environment.lastEvent(of: name)
+            try environment.run(
+                environment.cli, "vm", "copy", variant.path, "\(name):C:\\Users\\Public\\agent-variant.exe")
+            let install = """
+                (Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments \
+                @{CommandLine='C:\\Users\\Public\\agent-variant.exe install'}).ReturnValue
+                """
+            _ = try? environment.exec(name, ["powershell.exe", "-NoProfile", "-Command", install])
+            let installed = ContinuousClock.now
+            #expect(
+                try await environment.eventually(timeout: .seconds(600)) {
+                    try environment.showsUpdate(of: name, from: old, to: new, after: mark)
+                }, "\((try? environment.events(of: name)) ?? [])")
+            print("A Windows agent was replaced and updated in \(ContinuousClock.now - installed).")
+            let folder = "C:\\Program Files\\OSMates"
+            let state = try environment.guestOutput(
+                name, "powershell.exe", "-NoProfile", "-Command",
+                "(Get-FileHash '\(folder)\\osmates-agent.exe').Hash.ToLower();"
+                    + "Test-Path '\(folder)\\osmates-agent-previous.exe','\(folder)\\osmates-agent-next.exe';"
+                    + "@(Get-MpThreatDetection).Count")
+            #expect(
+                state.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+                    == [try environment.guestAgent(for: .windows).agentSHA256.hex, "False", "False", "0"],
+                "\(state)")
+            let file = environment.workDirectory.appending(path: "\(name)-after.bin")
+            defer { try? FileManager.default.removeItem(at: file) }
+            try Data(repeating: 0x5A, count: 1 << 20).write(to: file)
+            try environment.run(environment.cli, "vm", "copy", file.path, "\(name):C:\\Users\\Public\\after.bin")
+            #expect(try environment.guestOutput(name, "cmd.exe", "/c", "ver").contains("Microsoft Windows"))
+        }
 
-            // FX-18: Windows shuts down through its agent, before the worker would stop the machine, also with its
-            // display turned off and programs that refuse to close in the user's session and in session 0, and the
-            // next start boots it again rather than resuming it: the first logon turned Fast Startup off (ADR-0043).
-            // From the second start on, it asks for the password.
+        // FX-18: Windows shuts down through its agent, before the worker would stop the machine, also with its
+        // display turned off and programs that refuse to close in the user's session and in session 0, and the next
+        // start boots it again rather than resuming it: the first logon turned Fast Startup off (ADR-0043). From the
+        // second start on, it asks for the password.
+        func stopsThroughTheAgent(_ run: WindowsRun) async throws {
+            let (environment, name) = (run.environment, run.name)
+            let started = try hardware(of: name, in: environment)
+            let mark = try environment.lastEvent(of: name)
             let lastBoot = "(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToFileTimeUtc()"
             let booted = try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", lastBoot)
             let refusing = ["powershell.exe", "-NoProfile", "-Command", Self.refusesToClose]
@@ -1167,7 +1362,7 @@ extension IntegrationTests {
                 try environment.run(environment.cli, "job", "status", sessionZero)
                     .trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix(": running"), "the form in session 0")
             let crashes = try powerLog(PowerLog.crashes, of: name, in: environment)
-            try await stopsWithTheDisplayOff(name, spec, in: environment)
+            try await stopsWithTheDisplayOff(run, at: "at the desktop")
             try environment.run(environment.cli, "vm", "start", name)
             // AG-15, AG-17: the agent sees the login screen, and signing in types the password from the Keychain.
             // The first boot's events have shown it already, so it is the screen now that tells.
@@ -1179,7 +1374,7 @@ extension IntegrationTests {
                 try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", lastBoot) != booted,
                 "resumed from a hibernation")
             // FX-18: and at the login screen, nobody signed in, once the display has turned off there too.
-            try await stopsWithTheDisplayOff(name, spec, in: environment)
+            try await stopsWithTheDisplayOff(run, at: "at the login screen")
             try environment.run(environment.cli, "vm", "start", name)
             #expect(
                 try await environment.eventually(timeout: .seconds(300)) {
@@ -1195,49 +1390,84 @@ extension IntegrationTests {
                 "\(initiators)")
             // WG-03: a desktop program is refused while nobody is signed in.
             expectsNotSignedIn(name, in: environment)
-            let signedIn = try environment.run(environment.cli, "vm", "sign-in", name)
-            #expect(signedIn.hasPrefix("Verified"), "\(signedIn)")
-            #expect(
-                try await environment.eventually(timeout: .seconds(300)) { try showsTheDesktop(name, in: environment) },
-                "the password did not log in: \((try? screen()) ?? "")")
-            #expect(try environment.run(environment.cli, "vm", "events", name).contains("is signed in"))
-            #expect(try hardware(of: name, in: environment) == installed, "after a restart")
-            try checksThePowerSupply(name, id: machine.id, in: environment)
-            try await checksSecureBootAndTheTPM(name, in: environment)
-            if IntegrationEnvironment.pullsAdapter {
-                try await followsTheAdapter(name, in: environment)
-            }
-            try await checksTheDisplay(name, in: environment)
-            try await checksThePause(name, in: environment)
+            try await run.showsTheDesktop()
+            #expect(try environment.event("is signed in", of: name, after: mark) != nil)
+            #expect(try hardware(of: name, in: environment) == started, "after a restart")
+        }
 
-            // WG-03: programs on the user's desktop, the architecture choice, and the job's lifetime.
-            try checksTheDesktop(name, in: environment)
-            try checksTheArchitecture(name, in: environment)
-            try await checksTheLifetime(name, in: environment)
-            // FX-19: the throwaway clone is taken while the machine writes, and deleted while it still does.
-            var load = try await startsADiskLoad(in: name, environment)
-            var mark = try marksTheSource(name, in: environment)
+        func followsThePowerSupply(_ run: WindowsRun) async throws {
+            try checksThePowerSupply(run.name, id: try run.configuration().id, in: run.environment)
+            if IntegrationEnvironment.pullsAdapter {
+                try await followsTheAdapter(run.name, in: run.environment)
+            } else {
+                run.note("the adapter part needs OSMATES_PULL_ADAPTER and a Mac with a battery")
+            }
+        }
+
+        // WG-03: programs on the user's desktop, the architecture choice, and the job's lifetime, whose elevation part
+        // runs the probe the architecture part copies.
+        func runsDesktopPrograms(_ run: WindowsRun) async throws {
+            try checksTheDesktop(run.name, in: run.environment)
+            if IntegrationEnvironment.archProbes == nil {
+                run.note("the architecture and elevation parts need OSMATES_ARCH_PROBES")
+            }
+            try checksTheArchitecture(run.name, in: run.environment)
+            try await checksTheLifetime(run.name, in: run.environment)
+        }
+
+        // FX-19: the throwaway clone is taken while the machine writes, and deleted while it still does.
+        func runsInAClone(_ run: WindowsRun) async throws {
+            let (environment, name) = (run.environment, run.name)
+            let load = try await startsADiskLoad(in: name, environment)
+            let mark = try marksTheSource(name, in: environment)
             try await checksADesktopRun(name, in: environment)
             try await checksTheSource(name, since: mark, loaded: true, after: "osmates run --desktop", in: environment)
             try stopsTheDiskLoad(load, in: name, environment)
+        }
 
-            // AG-06: text in any layout arrives through the signed-in user's clipboard.
+        // AG-06: text in any layout arrives through the signed-in user's clipboard. The number is this paste's, since
+        // Notepad restores an earlier one's text.
+        func pastes(_ run: WindowsRun) async throws {
+            let (environment, name) = (run.environment, run.name)
+            let number = String(Int.random(in: 100_000...999_999))
+            defer {
+                // Start's search keeps the text when the Enter came before Notepad was found.
+                _ = try? environment.run(environment.cli, "vm", "key", name, "esc")
+                _ = try? environment.exec(name, ["taskkill.exe", "/f", "/im", "Notepad.exe"])
+            }
             try environment.run(environment.cli, "vm", "key", name, "cmd")
             try await Task.sleep(for: .seconds(2))
             try environment.run(environment.cli, "vm", "type", name, "notepad\n")
             try await Task.sleep(for: .seconds(5))
-            try environment.run(environment.cli, "vm", "type", name, "--method", "paste", "Xin chào Việt Nam")
+            try environment.run(environment.cli, "vm", "type", name, "--method", "paste", "Xin chào Việt Nam \(number)")
             #expect(
-                try await environment.eventually(timeout: .seconds(30)) { try screen().contains("Xin chào") },
-                "the pasted text")
+                try await environment.eventually(timeout: .seconds(30)) {
+                    try environment.screenText(of: name).split(separator: "\n").contains {
+                        $0.contains("Xin chào") && $0.contains(number)
+                    }
+                }, "the pasted text")
+        }
 
-            // WG-01: the guest's clipboard through the CLI, with nothing on the Mac's pasteboard.
-            try await checksTheClipboard(name, in: environment)
+        // A window of the click's own on top, which repaints when clicked, so that the click needs no other step's.
+        static let clickTarget = """
+            Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.Form; \
+            $f.Text = 'AG-07'; $f.TopMost = $true; $f.WindowState = 'Maximized'; $f.BackColor = 'White'; \
+            $f.Add_Click({ $f.BackColor = if ($f.BackColor.Name -eq 'White') { 'Black' } else { 'White' } }); \
+            [System.Windows.Forms.Application]::Run($f)
+            """
 
-            // WG-02: shares through virtio-fs, viofs and WinFsp.
-            try await checksTheShares(name, in: environment)
-
-            // AG-07: a click shows in a new frame within 200 ms.
+        // AG-07: a click shows in a new frame within 200 ms.
+        func showsAClick(_ run: WindowsRun) async throws {
+            let (environment, name) = (run.environment, run.name)
+            let target = try detach(
+                name, ["--desktop"], ["powershell.exe", "-NoProfile", "-Command", Self.clickTarget], in: environment)
+            defer { _ = try? environment.run(environment.cli, "job", "cancel", target) }
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    try environment.guestOutput(
+                        name, options: ["--desktop"], "powershell.exe", "-NoProfile", "-Command",
+                        "@(Get-Process powershell | ? MainWindowTitle -eq 'AG-07').Count") == "1"
+                }, "the window to click")
             let session = try MCPSession(cli: environment.cli)
             defer { session.close() }
             _ = try session.call("screen_wait", ["vm": name, "until": "stable", "screenshot": false])
@@ -1248,8 +1478,11 @@ extension IntegrationTests {
             let report = ((click["content"] as? [[String: Any]]) ?? []).compactMap { $0["text"] as? String }.joined()
             #expect(report.contains("Verified"), "\(report)")
             #expect(latency < .milliseconds(200), "a new frame after \(latency)")
+        }
 
-            // AG-03, AG-13: a program streams 1 GiB both ways, and files go in at 40 MB/s or more.
+        // AG-03, AG-13: a program streams 1 GiB both ways, and files go in at 40 MB/s or more.
+        func streams(_ run: WindowsRun) throws {
+            let (environment, name) = (run.environment, run.name)
             let gibibyte = try environment.makeGibibyte(named: "\(name).gib")
             defer { try? FileManager.default.removeItem(at: gibibyte.url) }
             let copy = "$i=[Console]::OpenStandardInput();$o=[Console]::OpenStandardOutput();$i.CopyTo($o,1048576)"
@@ -1267,24 +1500,52 @@ extension IntegrationTests {
                 fastest = min(fastest, ContinuousClock.now - started)
             }
             #expect(fastest < limit, "1 GiB in \(fastest)")
-            try measuresTheDisk(name, in: environment)
-            // After the disk's measures, which encryption would slow; every start from here unlocks the drive.
-            try await checksBitLocker(name, in: environment)
+        }
 
-            // WG-04: keys by their places on German and Japanese layouts, through two restarts (ADR-0054).
-            try await checksTheKeyboardLayouts(name, in: environment)
+        // After the disk's measures, which encryption would slow; every start from here unlocks the drive.
+        func encryptsTheDrive(_ run: WindowsRun) async throws {
+            try await checksBitLocker(run.name, in: run.environment)
+            let disk = try run.bundle.rootDisk
+            run.note(
+                WindowsSuitePlan.diskUse(
+                    allocated: WindowsLibrary.allocatedBytes(of: [disk]),
+                    unshared: run.isFresh ? nil : WindowsLibrary.unsharedBytes(of: disk)))
+        }
 
-            // WG-03: the lock screen and signing out, last because signing out ends the session.
-            try await checksLockAndSignOut(name, in: environment)
+        static let bugcheckSetting = "HKLM\\SYSTEM\\CurrentControlSet\\Services\\kbdhid\\Parameters"
+        // When the setting was made, which PowerShell's registry provider does not tell.
+        static let bugcheckArmed = "C:\\Users\\Public\\osmates-crash-on-ctrl-scroll.txt"
 
-            // Right Control held and Scroll Lock pressed twice bugcheck Windows from the next boot on, which the last
-            // step needs.
+        // Right Control held and Scroll Lock pressed twice bugcheck Windows from the next boot on.
+        func armsTheKeyboardBugcheck(_ name: String, in environment: IntegrationEnvironment) throws {
             try environment.run(
-                environment.cli, "vm", "exec", name, "--", "reg.exe", "add",
-                "HKLM\\SYSTEM\\CurrentControlSet\\Services\\kbdhid\\Parameters", "/v", "CrashOnCtrlScroll", "/t",
-                "REG_DWORD", "/d", "1", "/f")
+                environment.cli, "vm", "exec", name, "--", "reg.exe", "add", Self.bugcheckSetting, "/v",
+                "CrashOnCtrlScroll", "/t", "REG_DWORD", "/d", "1", "/f")
+            _ = try environment.guestOutput(
+                name, "powershell.exe", "-NoProfile", "-Command",
+                "[IO.File]::WriteAllText('\(Self.bugcheckArmed)', [DateTime]::UtcNow.ToFileTimeUtc().ToString())")
+        }
 
-            // FX-18: without its agent, a Windows whose display is on shuts down at the press of the power button.
+        // Set, and before Windows started.
+        func isArmed(_ name: String, in environment: IntegrationEnvironment) throws -> Bool {
+            let state = try environment.guestOutput(
+                name, "powershell.exe", "-NoProfile", "-Command",
+                "$v = (Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\kbdhid\\Parameters' "
+                    + "-ErrorAction SilentlyContinue).CrashOnCtrlScroll; "
+                    + "$t = Get-Content '\(Self.bugcheckArmed)' -ErrorAction SilentlyContinue; "
+                    + "$b = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToFileTimeUtc(); \"$v $t $b\"")
+            let fields = state.split(separator: " ")
+            guard fields.count == 3, fields[0] == "1", let armed = Int64(fields[1]), let boot = Int64(fields[2]) else {
+                return false
+            }
+            return armed < boot
+        }
+
+        // FX-18: without its agent, a Windows whose display is on shuts down at the press of the power button. The
+        // restart loads the keyboard's bugcheck, which keyboard-bugcheck needs.
+        func pressesThePowerButton(_ run: WindowsRun) async throws {
+            let (environment, name, spec) = (run.environment, run.name, try run.spec)
+            try armsTheKeyboardBugcheck(name, in: environment)
             let crashesBefore = try powerLog(PowerLog.crashes, of: name, in: environment)
             let agentStops = try environment.lastEvent(of: name)
             _ = try detach(
@@ -1295,65 +1556,84 @@ extension IntegrationTests {
                     try environment.event("the guest agent stopped answering", of: name, after: agentStops) != nil
                 }, "the agent's service did not stop")
             try environment.run(environment.cli, "vm", "stop", name)
-            #expect(
-                try await environment.eventually(timeout: .seconds(28)) {
-                    try environment.status(of: spec)?.state == .stopped
-                })
+            let stopped = try await environment.eventually(timeout: .seconds(28)) {
+                try environment.status(of: spec)?.state == .stopped
+            }
+            #expect(stopped, "the guest did not shut down at the press in 28 s")
+            if !stopped {
+                try await run.waitUntilStopped()
+            }
             #expect(try environment.event("stopping: Pressing the power button.", of: name, after: agentStops) != nil)
             try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
             #expect(try powerLog(PowerLog.crashes, of: name, in: environment) == crashesBefore, "a power cut")
             let pressed = try powerLog(PowerLog.shutdowns(1), of: name, in: environment)
             #expect(pressed.lowercased().contains("winlogon.exe"), "\(pressed)")
+        }
 
-            // A snapshot of the running machine's disk, which the agent flushes Windows' cache for first; returning
-            // to it boots the disk as it was, without the file written after it. The flush leaves the shares' drive
-            // alone, whose service a flush of its volume would end (ADR-0043).
+        // A snapshot of the running machine's disk, which the agent flushes Windows' cache for first; returning to it
+        // boots the disk as it was, without the file written after it. The flush leaves the shares' drive alone,
+        // whose service a flush of its volume would end (ADR-0043). The snapshot is the run's and stays: deleting it
+        // under the guest reverted to it would hold that guest's disk (roadmap FX-21).
+        func revertsASnapshot(_ run: WindowsRun) async throws {
+            let (environment, name) = (run.environment, run.name)
+            let before = "C:\\Users\\Public\\before-snapshot.txt"
+            let after = "C:\\Users\\Public\\after-snapshot.txt"
+            _ = try? environment.exec(name, ["cmd.exe", "/c", "del /q \(after)"])
+            try environment.run(environment.cli, "vm", "exec", name, "--", "cmd.exe", "/c", "echo \(run.id)>\(before)")
+            let identity = try hardware(of: name, in: environment)
+            let protection = try encryption(of: name, in: environment).protection
+            let display = try MachineConfiguration.decode(Data(contentsOf: try run.bundle.configuration)).display
             let sharesService = "(Get-CimInstance Win32_Service -Filter \"Name='VirtioFsSvc'\").ProcessId"
             let serving = try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", sharesService)
-            load = try await startsADiskLoad(in: name, environment)
-            mark = try marksTheSource(name, in: environment)
-            let snapshot = try environment.run(environment.cli, "snapshot", "create", name, "--name", "copied")
+            let load = try await startsADiskLoad(in: name, environment)
+            var mark = try marksTheSource(name, in: environment)
+            let copied = "copied-\(run.id)"
+            let snapshot = try environment.run(environment.cli, "snapshot", "create", name, "--name", copied)
             #expect(!snapshot.contains("power cut"), "\(snapshot)")
             #expect(
                 try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", sharesService)
                     == serving && serving != "0", "\(serving)")
             try await checksTheSource(name, since: mark, loaded: true, after: "a snapshot", in: environment)
             try stopsTheDiskLoad(load, in: name, environment)
-            let marker = "C:\\Users\\Public\\after-snapshot.txt"
-            try environment.run(environment.cli, "vm", "exec", name, "--", "cmd.exe", "/c", "echo after>\(marker)")
-            try environment.run(environment.cli, "snapshot", "revert", name, "copied")
+            try environment.run(environment.cli, "vm", "exec", name, "--", "cmd.exe", "/c", "echo after>\(after)")
+            try environment.run(environment.cli, "snapshot", "revert", name, copied)
             #expect(
                 try await environment.eventually(timeout: .seconds(300)) {
                     let listing = try environment.run(
                         environment.cli, "vm", "exec", name, "--", "cmd.exe", "/c", "dir /b C:\\Users\\Public")
-                    return listing.contains("\(name).bin") && !listing.contains("after-snapshot.txt")
+                    return listing.contains("before-snapshot.txt") && !listing.contains("after-snapshot.txt")
                 }, "the reverted disk")
+            #expect(try environment.guestOutput(name, "cmd.exe", "/c", "type \(before)") == run.id)
             // FX-19: the reverted disk's boot is the first write to it after a clone.
             mark = try marksTheSource(name, atItsBoot: true, in: environment)
             try await checksTheSource(name, since: mark, loaded: false, after: "a revert", in: environment)
-            #expect(try hardware(of: name, in: environment) == installed, "after a revert")
+            #expect(try hardware(of: name, in: environment) == identity, "after a revert")
             // WE-12: BitLocker unlocked the reverted drive by itself, with its TPM state reverted beside it.
-            #expect(try encryption(of: name, in: environment).protection == "On")
+            #expect(try encryption(of: name, in: environment).protection == protection)
             // ADR-0044: the machine starts with the display it had last, which Windows shows at the latest once
             // someone signs in; the login screen may show a mode Windows' display database keeps.
-            let restarted = try MachineConfiguration.decode(Data(contentsOf: bundle.configuration))
-            #expect(restarted.display == DisplaySpec(width: 2560, height: 1600, scale: 2))
+            let restarted = try MachineConfiguration.decode(Data(contentsOf: try run.bundle.configuration))
+            #expect(restarted.display == display)
             #expect(
                 try await environment.eventually(timeout: .seconds(120)) {
                     try environment.run(environment.cli, "vm", "info", name).contains("Screen: the login screen shows")
                 }, "the login screen after a restart")
-            let again = try environment.run(environment.cli, "vm", "sign-in", name)
-            #expect(again.hasPrefix("Verified"), "\(again)")
+            try await run.showsTheDesktop()
+            let size = try #require(display.map { "\($0.width) x \($0.height)" })
             #expect(
                 try await environment.eventually(timeout: .seconds(120)) {
-                    try shownSize(of: name, in: environment) == "2560 x 1600"
+                    try shownSize(of: name, in: environment) == size
                 }, "the size after a restart")
+        }
 
-            // A clone is another machine to Windows. FX-19: it is taken, started, stopped and deleted while the source
-            // writes.
-            load = try await startsADiskLoad(in: name, environment)
-            mark = try marksTheSource(name, in: environment)
-            let clone = try decoder.decode(
+        // A clone is another machine to Windows. FX-19: it is taken, started, stopped and deleted while the source
+        // writes.
+        func clonesWhileItWrites(_ run: WindowsRun) async throws {
+            let (environment, name) = (run.environment, run.name)
+            let source = try hardware(of: name, in: environment)
+            let load = try await startsADiskLoad(in: name, environment)
+            let mark = try marksTheSource(name, in: environment)
+            let clone = try run.decoder.decode(
                 MachineConfiguration.self,
                 from: Data(try environment.run(environment.cli, "vm", "clone", name, "\(name)-clone", "--json").utf8))
             defer { environment.remove(clone.name) }
@@ -1365,16 +1645,40 @@ extension IntegrationTests {
                 return cloned != nil
             }
             #expect(cloned?.uuid == clone.id.description && cloned?.biosSerialNumber == clone.id.smbiosSerialNumber)
-            #expect(cloned?.uuid != installed.uuid && cloned?.biosSerialNumber != installed.biosSerialNumber)
+            #expect(cloned?.uuid != source.uuid && cloned?.biosSerialNumber != source.biosSerialNumber)
             environment.delete(clone.name)
             #expect(try environment.virtualMachines().allSatisfy { $0.name != clone.name }, "the clone was not deleted")
             try await checksTheSource(
                 name, since: mark, loaded: true, after: "vm clone and the clone's start, stop and deletion",
                 in: environment)
             try stopsTheDiskLoad(load, in: name, environment)
+        }
 
-            // A bugcheck from the keyboard leaves vCPUs inside the interrupts that stopped them, and the machine
-            // restarts; each vCPU starts with its GIC CPU interface as at power-on, and Windows boots again.
+        // Windows Error Reporting logs a bugcheck, 0xE2 for one from the keyboard, at the next boot.
+        static let keyboardBugchecks = """
+            @(Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-WER-SystemErrorReporting';\
+            Id=1001} -ErrorAction SilentlyContinue | ? { $_.Properties[0].Value -like '0x000000e2*' }).Count
+            """
+
+        // A bugcheck from the keyboard leaves vCPUs inside the interrupts that stopped them, and the machine
+        // restarts; each vCPU starts with its GIC CPU interface as at power-on, and Windows boots again.
+        func bugchecksFromTheKeyboard(_ run: WindowsRun) async throws {
+            let (environment, name) = (run.environment, run.name)
+            if !(try isArmed(name, in: environment)) {
+                try armsTheKeyboardBugcheck(name, in: environment)
+                _ = try? environment.exec(name, ["shutdown.exe", "/r", "/t", "0"])
+                #expect(
+                    try await environment.eventually(timeout: .seconds(300)) {
+                        try isArmed(name, in: environment)
+                    }, "Windows did not start again with the keyboard's bugcheck")
+                run.note("it set CrashOnCtrlScroll and restarted Windows first")
+            }
+            let count = try #require(
+                Int(
+                    try environment.guestOutput(
+                        name, "powershell.exe", "-NoProfile", "-Command", Self.keyboardBugchecks)))
+            let session = try MCPSession(cli: environment.cli)
+            defer { session.close() }
             let crash = try session.call(
                 "input_actions",
                 [
@@ -1385,18 +1689,18 @@ extension IntegrationTests {
                     ],
                 ])
             #expect(crash["isError"] as? Bool != true, "\(crash)")
-            // Windows Error Reporting logs the bugcheck, 0xE2 for one from the keyboard, at the next boot.
-            let keyboardBugchecks = """
-                @(Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-WER-SystemErrorReporting';\
-                Id=1001} -ErrorAction SilentlyContinue | ? { $_.Properties[0].Value -like '0x000000e2*' }).Count
-                """
             #expect(
                 try await environment.eventually(timeout: .seconds(300)) {
-                    (try? environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", keyboardBugchecks))
-                        == "1"
+                    (try? environment.guestOutput(
+                        name, "powershell.exe", "-NoProfile", "-Command", Self.keyboardBugchecks))
+                        == "\(count + 1)"
                 }, "Windows did not start again after its bugcheck")
+        }
 
-            // WE-12: nothing measured names where the machine's files are, so BitLocker unlocks a moved bundle.
+        // WE-12: nothing measured names where the machine's files are, so BitLocker unlocks a moved bundle.
+        func unlocksAMovedBundle(_ run: WindowsRun) async throws {
+            let (environment, name, spec) = (run.environment, run.name, try run.spec)
+            let (machine, bundle) = (try run.configuration(), try run.bundle)
             try environment.run(environment.cli, "vm", "stop", name)
             #expect(
                 try await environment.eventually(timeout: .seconds(60)) {

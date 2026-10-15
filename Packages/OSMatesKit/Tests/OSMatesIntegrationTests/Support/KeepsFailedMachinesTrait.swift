@@ -30,7 +30,7 @@ struct KeepsFailedMachinesTrait: SuiteTrait, TestTrait, TestScoping {
 
     @TaskLocal static var current: Machines?
 
-    static let isEnabled = ProcessInfo.processInfo.environment["OSMATES_KEEP_FAILED_MACHINES"] == "1"
+    static let isEnabled = IntegrationEnvironment.setting("OSMATES_KEEP_FAILED_MACHINES") == "1"
 
     var isRecursive: Bool { true }
 
