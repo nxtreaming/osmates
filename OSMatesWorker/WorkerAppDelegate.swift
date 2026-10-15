@@ -35,7 +35,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .appending(path: "Resources", directoryHint: .isDirectory)
         let virtualization = VirtualizationEngine(
             bindNetwork: NetworkBinder(coordinator: coordinator).bind,
-            presentDisplay: { [weak self] view, _ in self?.present(view, input: PersonInput(view: view)) },
+            presentDisplay: { [weak self] view, _, input in self?.present(view, input: input) },
             guestAgent: VirtualizationEngine.GuestAgentEndpoint(port: GuestAgentChannel.port) { connection in
                 try await GuestAgentClient.connect(over: connection)
             },
@@ -46,7 +46,9 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let engine = EngineRouter([
             .virtualization: virtualization,
             .hypervisor: HypervisorEngine(
-                presentDisplay: { [weak self] view, _ in self?.present(view, input: EngineDisplayInput(view: view)) },
+                presentDisplay: { [weak self] view, _, keys in
+                    self?.present(view, input: EngineDisplayInput(view: view, keys: keys))
+                },
                 bindNetwork: NetworkBinder(coordinator: coordinator).link,
                 connectGuestAgent: { connection, frozenTime in
                     try await GuestAgentClient.connect(over: connection, frozenTime: frozenTime)
@@ -226,7 +228,10 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func present(_ view: NSView, input: any DisplayInput) {
         guard let model else { return }
-        let controller = MachineWindowController(model: model, showing: view, input: input, pasteboard: pasteboard)
+        let systemShortcuts = SystemShortcuts(
+            host: SymbolicHotKeys(), engine: model.traits.engine, system: model.traits.system)
+        let controller = MachineWindowController(
+            model: model, showing: view, input: input, pasteboard: pasteboard, systemShortcuts: systemShortcuts)
         controller.show(activating: false)
         windowController = controller
     }

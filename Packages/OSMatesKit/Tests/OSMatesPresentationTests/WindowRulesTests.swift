@@ -107,18 +107,38 @@ import Testing
         #expect(presentation.menuBar == .shown && presentation.dock == .shown)
     }
 
-    // A hidden menu bar needs a hidden Dock, and an auto-hidden one a Dock that hides or auto-hides.
+    // A hidden menu bar needs a hidden Dock, and an auto-hidden one a Dock that hides or auto-hides; turning the app
+    // switcher off needs a Dock that hides or auto-hides (ADR-0054).
     @Test func everyResultFollowsTheDocumentedRules() {
         for isFullScreen in [false, true] {
             for isCaptured in [false, true] {
-                let presentation = FullScreenPresentation(isFullScreen: isFullScreen, isCaptured: isCaptured)
-                switch presentation.menuBar {
-                case .shown: break
-                case .hidden: #expect(presentation.dock == .hidden)
-                case .autoHidden: #expect(presentation.dock != .shown)
+                for takesCommandTab in [false, true] {
+                    let presentation = FullScreenPresentation(
+                        isFullScreen: isFullScreen, isCaptured: isCaptured, takesCommandTab: takesCommandTab)
+                    switch presentation.menuBar {
+                    case .shown: break
+                    case .hidden: #expect(presentation.dock == .hidden)
+                    case .autoHidden: #expect(presentation.dock != .shown)
+                    }
+                    if presentation.disablesProcessSwitching {
+                        #expect(presentation.dock != .shown)
+                    }
                 }
             }
         }
+    }
+
+    @Test func engineFullScreenDisablesProcessSwitchingOnlyWhileCaptured() {
+        #expect(
+            FullScreenPresentation(isFullScreen: true, isCaptured: true, takesCommandTab: true).disablesProcessSwitching
+        )
+        #expect(
+            !FullScreenPresentation(isFullScreen: true, isCaptured: false, takesCommandTab: true)
+                .disablesProcessSwitching)
+        #expect(
+            !FullScreenPresentation(isFullScreen: false, isCaptured: true, takesCommandTab: true)
+                .disablesProcessSwitching)
+        #expect(!FullScreenPresentation(isFullScreen: true, isCaptured: true).disablesProcessSwitching)
     }
 }
 
@@ -200,8 +220,13 @@ import Testing
         #expect(windows.toolbarIdentifier != specFile.toolbarIdentifier)
     }
 
-    @Test func holdsCommandBackButForAMac() {
-        #expect(windows.holdsCommand && specFile.holdsCommand && !mac.holdsCommand)
+    @Test func shortcutStylesButForAMac() {
+        #expect(windows.hasShortcutStyles && specFile.hasShortcutStyles && !mac.hasShortcutStyles)
+    }
+
+    @Test func sendKeysGroupsAndTheKeysAMacKeyboardLacks() {
+        #expect(windows.sendKeys.first == [.controlAltDelete, .taskManager])
+        #expect(windows.lackingKeys.contains(.printScreen) && mac.lackingKeys.isEmpty && specFile.lackingKeys.isEmpty)
     }
 }
 

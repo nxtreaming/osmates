@@ -461,7 +461,9 @@ extension VirtualMachineToolbox {
                 drag_and_drop, press_key, key_down and up, hotkey, scroll with direction and magnitude_in_pixels, \
                 take_screenshot, and click_at, hover_at, type_text_at, key_combination, scroll_at, scroll_document, \
                 wait_5_seconds). Key names follow xdotool, browsers and those tools: Return, ENTER, ctrl, CMD, super, \
-                Page_Up, ARROWLEFT. Text is typed on a US layout; type_text pastes other text.
+                Page_Up, ARROWLEFT, and the W3C codes of keys a US keyboard lacks: IntlBackslash, IntlYen, IntlRo, \
+                Lang1, Lang2. Keys go as named, whatever keyboard shortcuts the machine's window uses for a person. \
+                Text is typed on a US layout; type_text pastes other text.
                 """,
             inputSchema: object(
                 [

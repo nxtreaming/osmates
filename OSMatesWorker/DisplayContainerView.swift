@@ -13,6 +13,13 @@ final class DisplayContainerView: NSView {
             NSAccessibility.post(element: self, notification: .valueChanged)
         }
     }
+    // While captured, whether the Mac's system shortcuts go to the guest (ADR-0054).
+    var systemShortcutsGoToGuest = false {
+        didSet {
+            guard systemShortcutsGoToGuest != oldValue else { return }
+            NSAccessibility.post(element: self, notification: .valueChanged)
+        }
+    }
     private let machineName: String
 
     init(displaying view: NSView, width: Int, height: Int, machineName: String) {
@@ -62,7 +69,11 @@ final class DisplayContainerView: NSView {
     }
 
     override func accessibilityValue() -> Any? {
-        isCaptured ? String(localized: "Keyboard captured") : String(localized: "Keyboard released")
+        switch (isCaptured, systemShortcutsGoToGuest) {
+        case (false, _): String(localized: "Keyboard released")
+        case (true, true): String(localized: "Keyboard captured; system shortcuts go to the guest")
+        case (true, false): String(localized: "Keyboard captured; system shortcuts stay with the Mac")
+        }
     }
 
     override func accessibilityHelp() -> String? {

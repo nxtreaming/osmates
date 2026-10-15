@@ -1,20 +1,24 @@
 import AppKit
 import OSMatesDomain
+import Virtualization
 
-// The view sends keys and pointer to the guest on paths of their own, so they are paced as agents' are (ADR-0048).
+// The view sends keys and pointer to the guest on paths of their own, so they are paced as agents' are (ADR-0048). A
+// macOS guest gets the person's own key events; another gets events made from the window's key transitions, in the
+// ANSI codes the framework's USB keyboard takes, carrying the modifiers the person and agents hold (ADR-0054).
 @MainActor
 public final class PersonInput {
     public enum Step {
-        // For the view's keyDown, keyUp or flagsChanged, by the event's type.
-        case key(NSEvent)
-        // The keys and modifiers the guest holds go up there, in the order given.
-        case release([UInt16])
+        // A key for the guest, with the person's own event when it is that transition.
+        case key(KeyTransition, NSEvent?)
+        // A key no Key names, which only a guest that takes the person's own events gets.
+        case event(NSEvent)
         // Something that keeps its place among the keys, such as a menu's key equivalent.
         case perform(@MainActor () -> Void)
     }
 
     private enum Waiting {
-        case key(NSEvent)
+        case key(KeyTransition, NSEvent?)
+        case event(NSEvent)
         case perform(@MainActor () -> Void)
         case pointer(NSEvent)
 
@@ -23,17 +27,32 @@ public final class PersonInput {
         }
     }
 
-    private let view: NSView
+    public let view: NSView
+    private let state: InputState
+    private let passesEvents: Bool
     private let post: @MainActor (NSEvent) -> Void
     private var waiting: [Waiting] = []
     private var isDelivering = false
     private var last: (device: InputState.Device, at: ContinuousClock.Instant)?
     // Pointer events posted again, which AppKit dispatches once more.
     private var posted: [(type: NSEvent.EventType, timestamp: TimeInterval)] = []
+    // The person's key-downs the guest holds: a release made for one names the key as its press did, since an ISO
+    // keyboard's code and type differ from the ANSI ones of the key's place.
+    private var presses: [Key: NSEvent] = [:]
 
-    public init(view: NSView, post: @escaping @MainActor (NSEvent) -> Void = { NSApp.postEvent($0, atStart: false) }) {
+    init(
+        view: NSView, state: InputState, passesEvents: Bool,
+        post: @escaping @MainActor (NSEvent) -> Void = { NSApp.postEvent($0, atStart: false) }
+    ) {
         self.view = view
+        self.state = state
+        self.passesEvents = passesEvents
         self.post = post
+    }
+
+    // The framework's own way to the Mac's system shortcuts, for a guest that takes keys as they are (ADR-0054).
+    public func capturesSystemKeys(_ captures: Bool) {
+        (view as? VZVirtualMachineView)?.capturesSystemKeys = captures
     }
 
     // The steps in order, then `pointer`. Returns `pointer` when nothing waits before it, for AppKit to dispatch now;
@@ -42,8 +61,8 @@ public final class PersonInput {
         guard !steps.isEmpty || isDelivering || keyIsHandingOver else { return pointer }
         for step in steps {
             switch step {
-            case .key(let event): waiting.append(.key(event))
-            case .release(let codes): waiting += releases(codes).map(Waiting.key)
+            case .key(let transition, let event): waiting.append(.key(transition, event))
+            case .event(let event): waiting.append(.event(event))
             case .perform(let body): waiting.append(.perform(body))
             }
         }
@@ -88,7 +107,8 @@ public final class PersonInput {
                     }
                 }
                 switch next {
-                case .key(let event): send(event)
+                case .key(let transition, let event): send(transition, event)
+                case .event(let event): if passesEvents { send(event) }
                 case .perform(let body): body()
                 case .pointer(let event):
                     posted.append((event.type, event.timestamp))
@@ -100,48 +120,83 @@ public final class PersonInput {
         }
     }
 
+    private func send(_ transition: KeyTransition, _ event: NSEvent?) {
+        let key = transition.key
+        if key.modifier != nil {
+            if transition.isDown {
+                state.personModifiers.insert(key)
+            } else {
+                state.personModifiers.remove(key)
+            }
+        }
+        if passesEvents, let event {
+            switch event.type {
+            case .keyDown: presses[key] = event
+            case .keyUp: presses[key] = nil
+            default: break
+            }
+            send(event)
+        } else if let event = made(transition) {
+            send(event)
+        }
+    }
+
     private func send(_ event: NSEvent) {
         switch event.type {
         case .keyDown: view.keyDown(with: event)
         case .keyUp: view.keyUp(with: event)
-        default: view.flagsChanged(with: Self.withDeviceFlag(event))
+        default: view.flagsChanged(with: withDeviceFlag(event))
         }
+    }
+
+    // The event hardware sends for the transition, in the ANSI code of the key's place unless the person pressed it,
+    // carrying the modifiers the person and agents hold.
+    private func made(_ transition: KeyTransition) -> NSEvent? {
+        let key = transition.key
+        if !transition.isDown, let press = presses.removeValue(forKey: key), let release = release(of: press) {
+            return release
+        }
+        guard let code = MacKeyCodes.code(of: key) else { return nil }
+        if key == .capsLock {
+            guard transition.isDown else { return nil }
+            // Each change of the Caps Lock flag is a press of the key.
+            state.flags.formSymmetricDifference(.capsLock)
+            return keyEvent(.flagsChanged, code: code, flags: state.combinedFlags)
+        }
+        if key.modifier != nil {
+            return keyEvent(.flagsChanged, code: code, flags: state.combinedFlags)
+        }
+        return keyEvent(
+            transition.isDown ? .keyDown : .keyUp, code: code, flags: state.combinedFlags,
+            characters: InputSynthesizer.characters(key))
+    }
+
+    private func release(of press: NSEvent) -> NSEvent? {
+        guard let release = press.cgEvent?.copy() else { return nil }
+        release.type = .keyUp
+        release.flags = CGEventFlags(rawValue: UInt64(state.combinedFlags.rawValue))
+        return NSEvent(cgEvent: release)
     }
 
     // The view ignores a modifier's press without its key's device-dependent flag (ADR-0011), which hardware events
     // carry and synthesized ones may lack.
-    private static func withDeviceFlag(_ event: NSEvent) -> NSEvent {
+    private func withDeviceFlag(_ event: NSEvent) -> NSEvent {
         guard let key = MacKeyCodes.key(for: event.keyCode), key.modifier != nil,
-            event.modifierFlags.rawValue & deviceFlags == 0
+            event.modifierFlags.rawValue & Self.deviceFlags == 0
         else { return event }
         let flags = InputSynthesizer.flags(key)
         guard event.modifierFlags.contains(flags.intersection(.deviceIndependentFlagsMask)) else { return event }
-        return keyEvent(
-            .flagsChanged, code: event.keyCode, flags: event.modifierFlags.union(flags), window: event.windowNumber)
-            ?? event
+        return keyEvent(.flagsChanged, code: event.keyCode, flags: event.modifierFlags.union(flags)) ?? event
     }
 
     private static let deviceFlags = Key.allCases.compactMap(MacKeyCodes.deviceFlag(of:)).reduce(0, |)
 
-    // A key goes up, and a modifier with the flags of the modifiers still down, as hardware sends them.
-    private func releases(_ codes: [UInt16]) -> [NSEvent] {
-        var down = codes.compactMap(MacKeyCodes.key(for:)).filter { $0.modifier != nil }
-        let window = view.window?.windowNumber ?? 0
-        return codes.compactMap { code in
-            guard let key = MacKeyCodes.key(for: code) else { return nil }
-            guard key.modifier != nil else { return Self.keyEvent(.keyUp, code: code, flags: [], window: window) }
-            down.removeAll { $0 == key }
-            let flags = down.reduce(NSEvent.ModifierFlags()) { $0.union(InputSynthesizer.flags($1)) }
-            return Self.keyEvent(.flagsChanged, code: code, flags: flags, window: window)
-        }
-    }
-
-    private static func keyEvent(_ type: NSEvent.EventType, code: UInt16, flags: NSEvent.ModifierFlags, window: Int)
-        -> NSEvent?
-    {
+    private func keyEvent(
+        _ type: NSEvent.EventType, code: UInt16, flags: NSEvent.ModifierFlags, characters: String = ""
+    ) -> NSEvent? {
         NSEvent.keyEvent(
             with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: window, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false,
-            keyCode: code)
+            windowNumber: view.window?.windowNumber ?? 0, context: nil, characters: characters,
+            charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)
     }
 }

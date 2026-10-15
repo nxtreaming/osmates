@@ -13,12 +13,16 @@ import UniformTypeIdentifiers
 @Suite struct FramebufferDropTests {
     @MainActor final class Presented {
         var view: FramebufferView?
+        var keys: (@Sendable (KeyTransition) -> Void)?
     }
 
     @Test(.timeLimit(.minutes(1))) @MainActor func handsTheWindowsInputToTheRunnerInOrder() async throws {
         let presented = Presented()
         let engine = HypervisorEngine(
-            presentDisplay: { view, _ in presented.view = view as? FramebufferView },
+            presentDisplay: { view, _, keys in
+                presented.view = view as? FramebufferView
+                presented.keys = keys
+            },
             bindNetwork: { _, _ in throw HypervisorError.unsupported("a network") },
             connectGuestAgent: { _, _ in throw HypervisorError.unsupported("a guest agent") },
             makeFileServer: {
@@ -34,14 +38,18 @@ import UniformTypeIdentifiers
             display: DisplaySpec(width: 1600, height: 1000), guestSystem: .windows)
         let machine = try await engine.makeMachine(for: spec, sharedNetwork: nil)
         let view = try #require(presented.view)
+        let keys = try #require(presented.keys)
         let actions: [InputAction] = [
-            .move(to: DisplayPoint(x: 5, y: 6)), .buttonDown(.left, at: DisplayPoint(x: 5, y: 6)),
-            .scroll(at: DisplayPoint(x: 5, y: 6), deltaX: 0, deltaY: -1, modifiers: []),
+            .keyDown(.control), .move(to: DisplayPoint(x: 5, y: 6)), .buttonDown(.left, at: DisplayPoint(x: 5, y: 6)),
+            .scroll(at: DisplayPoint(x: 5, y: 6), deltaX: 0, deltaY: -1, modifiers: []), .keyUp(.control),
         ]
 
-        for action in actions {
+        // The router's keys and the view's pointer, in the order the window sent them.
+        keys(.down(.control))
+        for action in actions.dropFirst().dropLast() {
             view.input(action)
         }
+        keys(.up(.control))
 
         var handed: [InputAction] = []
         for await action in machine.windowInputs.prefix(actions.count) {

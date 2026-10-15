@@ -69,10 +69,10 @@ final class MachineToolbar: NSObject, NSToolbarDelegate {
             let item = NSMenuToolbarItem(itemIdentifier: itemIdentifier)
             item.label = String(localized: "Keys")
             item.paletteLabel = String(localized: "Send Keys")
-            item.toolTip = String(localized: "Send keys the Mac keeps for itself")
+            item.toolTip = String(localized: "Send keys the Mac keeps for itself or lacks")
             item.image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: String(localized: "Keys"))
             item.showsIndicator = true
-            item.menu = MainMenu.sendKeysMenu(traits: traits)
+            item.menu = MainMenu.sendKeysMenu(traits: traits, withStyles: true)
             return item
         case ClipboardToolbarItem.identifier:
             let item = ClipboardToolbarItem { [weak controller] sharing in controller?.choose(sharing) }

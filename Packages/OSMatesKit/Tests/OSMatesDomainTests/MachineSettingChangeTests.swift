@@ -80,6 +80,50 @@ import Testing
         }
     }
 
+    @Test(arguments: [GuestOperatingSystem.windows, .linux])
+    func shortcutsApplyToConfigurationAndSpec(system: GuestOperatingSystem) throws {
+        var machine = Self.machine(system)
+        var spec = Self.spec(of: machine)
+        #expect(machine.shortcuts == nil && spec.shortcuts == nil, "nothing writes it at create")
+        let change = MachineSettingChange.shortcuts(.pc)
+
+        try change.validate(for: spec)
+        change.apply(to: &machine)
+        change.apply(to: &spec)
+
+        #expect(machine.shortcuts == .pc && spec.shortcuts == .pc)
+        #expect(Self.spec(of: machine).shortcuts == .pc, "the spec takes it from the configuration")
+        #expect(change.description == "shortcuts pc")
+        #expect(change.applied(to: machine.shares) == machine.shares)
+        try machine.validate()
+    }
+
+    @Test func shortcutsAreRefusedForMacOS() throws {
+        var machine = Self.machine(.macOS)
+        #expect(throws: ShortcutProfileError.notOnMacOS) {
+            try MachineSettingChange.shortcuts(.mac).validate(for: Self.spec(of: machine))
+        }
+        machine.display = DisplaySpec(width: 1920, height: 1200)
+        try machine.validate()
+        machine.shortcuts = .mac
+        #expect(throws: VirtualMachineSpecError.invalidShortcuts(.notOnMacOS)) { try machine.validate() }
+        #expect(ShortcutProfileError.notOnMacOS.description == "macOS machines get the Mac's keys as they are.")
+    }
+
+    // A spec file may leave the system out; a macOS boot still runs macOS.
+    @Test func aMacOSBootWithoutASystemRefusesShortcuts() throws {
+        var machine = Self.machine(.macOS)
+        machine.display = DisplaySpec(width: 1920, height: 1200)
+        var spec = Self.spec(of: machine)
+        spec.guestSystem = nil
+        #expect(spec.system == .macOS)
+        #expect(ShortcutProfile.effective(spec.shortcuts, for: spec.system) == nil)
+        #expect(throws: ShortcutProfileError.notOnMacOS) { try MachineSettingChange.shortcuts(.pc).validate(for: spec) }
+        try spec.validate()
+        spec.shortcuts = .pc
+        #expect(throws: VirtualMachineSpecError.invalidShortcuts(.notOnMacOS)) { try spec.validate() }
+    }
+
     // Until DV-02 brings shares to Virtualization.framework.
     @Test(arguments: [GuestOperatingSystem.linux, .macOS])
     func refusesSharesOnVirtualizationMachines(system: GuestOperatingSystem) {

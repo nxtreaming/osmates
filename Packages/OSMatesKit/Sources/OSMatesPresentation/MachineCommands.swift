@@ -37,8 +37,8 @@ public struct MachineTraits: Hashable, Sendable {
         "com.osmates.OSMates.machine.\(system?.rawValue ?? "unknown")"
     }
 
-    // Holding Command back keeps a lone Windows or Super tap out of a guest whose system opens something on it.
-    public var holdsCommand: Bool {
+    // Windows and Linux machines choose how Command reaches them; macOS gets the Mac's keys as they are (ADR-0054).
+    public var hasShortcutStyles: Bool {
         system != .macOS
     }
 
@@ -51,8 +51,13 @@ public struct MachineTraits: Hashable, Sendable {
         engine == .virtualization
     }
 
-    public var sendKeys: [SendKeys] {
-        SendKeys.list(for: system, engine: engine)
+    public var sendKeys: [[SendKeys]] {
+        SendKeys.groups(for: system, engine: engine)
+    }
+
+    // Keys of a PC keyboard that a Mac's lacks, in a submenu of their own.
+    public var lackingKeys: [SendKeys] {
+        SendKeys.lacking(for: system, engine: engine)
     }
 }
 

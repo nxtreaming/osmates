@@ -19,8 +19,8 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     // Supplied by the composition root: the network can come from vmnet or from the daemon.
     public typealias NetworkBinder = @MainActor (NetworkAttachment, NetworkLease?) async throws -> NetworkBinding
 
-    // Supplied by the composition root, because windows belong to the app.
-    public typealias DisplayPresenter = @MainActor (NSView, VirtualMachineSpec) -> Void
+    // Supplied by the composition root, because windows belong to the app; with the person's way to the guest.
+    public typealias DisplayPresenter = @MainActor (NSView, VirtualMachineSpec, PersonInput) -> Void
 
     // Supplied by the composition root, because the agent's protocol belongs to another adapter (ADR-0016).
     public struct GuestAgentEndpoint: Sendable {
@@ -70,11 +70,13 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         case .macOS(let boot): persistentFiles.append(boot.auxiliaryStorage)
         case .linuxKernel, .firmware: break
         }
+        let keyboard: FrameworkKeyboard = if case .macOS = spec.boot { .mac } else { .usb }
         let machine = VirtualizationMachine(
             configuration: configuration, network: networkBinding, display: spec.display,
-            persistentFiles: persistentFiles, guestAgent: guestAgent, provisioning: spec.provisioning)
-        if let view = machine.displayView {
-            presentDisplay(view, spec)
+            persistentFiles: persistentFiles, guestAgent: guestAgent, provisioning: spec.provisioning,
+            keyboard: keyboard)
+        if let view = machine.displayView, let input = machine.personInput {
+            presentDisplay(view, spec, input)
         }
         return machine
     }

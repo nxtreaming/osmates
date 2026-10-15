@@ -317,6 +317,7 @@ final class USBInput: Sendable {
         case .keypad9: 0x61
         case .keypad0: 0x62
         case .keypadDecimal: 0x63
+        case .intlBackslash: 0x64
         case .menu: 0x65
         case .keypadEqual: 0x67
         case .f13: 0x68
@@ -331,6 +332,14 @@ final class USBInput: Sendable {
         case .f22: 0x71
         case .f23: 0x72
         case .f24: 0x73
+        case .keypadComma: 0x85
+        case .intlRo: 0x87
+        case .kanaMode: 0x88
+        case .intlYen: 0x89
+        case .convert: 0x8A
+        case .nonConvert: 0x8B
+        case .lang1: 0x90
+        case .lang2: 0x91
         case .control: 0xE0
         case .shift: 0xE1
         case .option: 0xE2
@@ -355,8 +364,9 @@ extension USBHIDDevice.Profile {
             // Five LEDs out, padded to a byte.
             0x95, 0x05, 0x75, 0x01, 0x05, 0x08, 0x19, 0x01, 0x29, 0x05, 0x91, 0x02,
             0x95, 0x01, 0x75, 0x03, 0x91, 0x01,
-            // Six key codes, up to F24 (HID 1.11 section 5.10: a value past the maximum changes nothing).
-            0x95, 0x06, 0x75, 0x08, 0x15, 0x00, 0x25, 0x73, 0x05, 0x07, 0x19, 0x00, 0x29, 0x73, 0x81, 0x00,
+            // Six key codes, every usage of the page's byte (HID 1.11 section 5.10: a value past the maximum changes
+            // nothing). Logical Maximum is signed, so 255 takes two bytes.
+            0x95, 0x06, 0x75, 0x08, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x05, 0x07, 0x19, 0x00, 0x29, 0xFF, 0x81, 0x00,
             0xC0,
         ],
         reportLength: 8)

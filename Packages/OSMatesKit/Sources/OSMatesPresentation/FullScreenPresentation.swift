@@ -11,8 +11,10 @@ public struct FullScreenPresentation: Hashable, Sendable {
     public var isFullScreen: Bool
     public var menuBar: Bar
     public var dock: Bar
+    // ⌘Tab reaches the guest without a permission; Apple allows it only with the Dock hidden (ADR-0054).
+    public var disablesProcessSwitching: Bool
 
-    public init(isFullScreen: Bool, isCaptured: Bool) {
+    public init(isFullScreen: Bool, isCaptured: Bool, takesCommandTab: Bool = false) {
         self.isFullScreen = isFullScreen
         switch (isFullScreen, isCaptured) {
         case (false, _):
@@ -22,5 +24,6 @@ public struct FullScreenPresentation: Hashable, Sendable {
         case (true, false):
             (menuBar, dock) = (.autoHidden, .autoHidden)
         }
+        disablesProcessSwitching = takesCommandTab && isFullScreen && isCaptured
     }
 }

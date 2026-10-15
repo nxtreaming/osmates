@@ -1,15 +1,29 @@
 import Foundation
 
-// Keys macOS keeps while the window holds the keyboard, or that the Mac's paste stands in for (ADR-0048).
+// Keys macOS keeps while the window holds the keyboard, that the Mac's paste stands in for, or that a Mac keyboard
+// lacks (ADR-0048, ADR-0054). They go as input actions, so the window's keyboard shortcuts never change them.
 public enum SendKeys: Hashable, Sendable {
     case controlAltDelete
+    case taskManager
     // The Windows key, or Super, alone.
     case windowsKey
     // The clipboard history, which ⌘V cannot reach while it is the Mac's paste.
     case windowsV
+    case windowsL
+    case windowsR
+    case windowsE
+    case windowsD
+    case windowsShiftS
     case altTab
     case windowsTab
     case printScreen
+    case altPrintScreen
+    case insert
+    case pause
+    case `break`
+    case scrollLock
+    case numLock
+    case menu
     case commandTab
     case spotlight
     case missionControl
@@ -22,11 +36,24 @@ public enum SendKeys: Hashable, Sendable {
     public var keystroke: Keystroke {
         switch self {
         case .controlAltDelete: Keystroke(.forwardDelete, modifiers: [.control, .option])
+        case .taskManager: Keystroke(.escape, modifiers: [.control, .shift])
         case .windowsKey: Keystroke(.command)
         case .windowsV: Keystroke(.v, modifiers: [.command])
+        case .windowsL: Keystroke(.l, modifiers: [.command])
+        case .windowsR: Keystroke(.r, modifiers: [.command])
+        case .windowsE: Keystroke(.e, modifiers: [.command])
+        case .windowsD: Keystroke(.d, modifiers: [.command])
+        case .windowsShiftS: Keystroke(.s, modifiers: [.command, .shift])
         case .altTab: Keystroke(.tab, modifiers: [.option])
         case .windowsTab: Keystroke(.tab, modifiers: [.command])
         case .printScreen: Keystroke(.printScreen)
+        case .altPrintScreen: Keystroke(.printScreen, modifiers: [.option])
+        case .insert: Keystroke(.insert)
+        case .pause: Keystroke(.pause)
+        case .break: Keystroke(.pause, modifiers: [.control])
+        case .scrollLock: Keystroke(.scrollLock)
+        case .numLock: Keystroke(.numLock)
+        case .menu: Keystroke(.menu)
         case .commandTab: Keystroke(.tab, modifiers: [.command])
         case .spotlight: Keystroke(.space, modifiers: [.command])
         case .missionControl: Keystroke(.up, modifiers: [.control])
@@ -38,16 +65,36 @@ public enum SendKeys: Hashable, Sendable {
         }
     }
 
-    // What a system's guest gets; a Linux machine's console changes on Ctrl+Alt+F1 to F6 and its Ctrl+Alt+Delete is the
-    // guest's to answer. Virtualization.framework's keyboards are Apple's, without the keys Apple's keyboards lack.
-    public static func list(for system: GuestOperatingSystem?, engine: VirtualMachineEngineKind) -> [SendKeys] {
-        let all: [SendKeys] =
+    // What a system's guest gets, in groups the menus separate; a Linux machine's console changes on Ctrl+Alt+F1 to
+    // F6 and its Ctrl+Alt+Delete is the guest's to answer.
+    public static func groups(for system: GuestOperatingSystem?, engine: VirtualMachineEngineKind) -> [[SendKeys]] {
+        let groups: [[SendKeys]] =
             switch system {
-            case .windows: [.controlAltDelete, .windowsKey, .windowsV, .altTab, .windowsTab, .printScreen]
-            case .macOS: [.commandTab, .spotlight, .missionControl, .forceQuit, .screenshot, .lockScreen]
-            case .linux, nil: [.controlAltDelete] + (1...6).map(SendKeys.console) + [.windowsKey, .altTab]
+            case .windows:
+                [
+                    [.controlAltDelete, .taskManager],
+                    [
+                        .windowsKey, .windowsTab, .windowsV, .windowsL, .windowsR, .windowsE, .windowsD,
+                        .windowsShiftS, .altTab,
+                    ],
+                ]
+            case .macOS: [[.commandTab, .spotlight, .missionControl, .forceQuit, .screenshot, .lockScreen]]
+            case .linux, nil: [[.controlAltDelete] + (1...6).map(SendKeys.console), [.windowsKey, .altTab]]
             }
-        guard engine == .virtualization else { return all }
-        return all.filter { MacKeyCodes.code(of: $0.keystroke.key) != nil }
+        return groups.map { $0.filter { $0.reaches(system, engine) } }.filter { !$0.isEmpty }
+    }
+
+    // Keys of a PC keyboard that a Mac's lacks, for the engine's keyboard, which has them all. Virtualization.framework's
+    // keyboards have only what Apple's have.
+    public static func lacking(for system: GuestOperatingSystem?, engine: VirtualMachineEngineKind) -> [SendKeys] {
+        guard system != .macOS, engine == .hypervisor else { return [] }
+        return [.printScreen, .altPrintScreen, .insert, .pause, .break, .scrollLock, .numLock, .menu]
+    }
+
+    private func reaches(_ system: GuestOperatingSystem?, _ engine: VirtualMachineEngineKind) -> Bool {
+        guard engine == .virtualization else { return true }
+        let key = keystroke.key
+        guard MacKeyCodes.code(of: key) != nil else { return false }
+        return system == .macOS || !MacKeyCodes.droppedByTheFrameworksUSBKeyboard.contains(key)
     }
 }

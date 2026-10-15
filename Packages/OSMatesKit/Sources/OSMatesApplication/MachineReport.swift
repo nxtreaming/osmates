@@ -12,10 +12,13 @@ public struct MachineReport: Hashable, Sendable {
     // What the display shows: its size, scale and density.
     public var display: DisplaySpec?
     public var clipboard: ClipboardStatus?
+    // How Command reaches a Windows or Linux guest from the window; nil for a macOS guest (ADR-0054).
+    public var shortcuts: ShortcutProfile?
 
     public init(
         state: VirtualMachineState, detail: String? = nil, pauseReason: PauseReason? = nil,
-        isShutDownRequested: Bool = false, display: DisplaySpec? = nil, clipboard: ClipboardStatus? = nil
+        isShutDownRequested: Bool = false, display: DisplaySpec? = nil, clipboard: ClipboardStatus? = nil,
+        shortcuts: ShortcutProfile? = nil
     ) {
         self.state = state
         self.detail = detail
@@ -23,5 +26,6 @@ public struct MachineReport: Hashable, Sendable {
         self.isShutDownRequested = isShutDownRequested
         self.display = display
         self.clipboard = clipboard
+        self.shortcuts = shortcuts
     }
 }

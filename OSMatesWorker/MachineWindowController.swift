@@ -12,7 +12,9 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     private let machineWindow: MachineWindow
     private let pasteboard: SystemPasteboard
     private var container: DisplayContainerView?
+    private let input: any DisplayInput
     private var capture: InputCapture?
+    private let systemShortcuts: SystemShortcuts
     private var sizing: DisplayWindowSizing
     private var settleTimer: Timer?
     private lazy var notice = CaptureNotice(parent: machineWindow)
@@ -26,9 +28,14 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     // Once its Start has the machine running in a new worker, the window goes and hands the person over to it.
     var handOver: (_ worker: Int32) -> Void = { _ in }
 
-    init(model: MachineWindowModel, showing view: NSView, input: any DisplayInput, pasteboard: SystemPasteboard) {
+    init(
+        model: MachineWindowModel, showing view: NSView, input: any DisplayInput, pasteboard: SystemPasteboard,
+        systemShortcuts: SystemShortcuts
+    ) {
         self.model = model
         self.pasteboard = pasteboard
+        self.input = input
+        self.systemShortcuts = systemShortcuts
         let spec = model.spec
         let display = spec.display ?? DisplaySpec(width: 1024, height: 768)
         let window = MachineWindow(
@@ -73,7 +80,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         sizing.opened()
 
         let capture = InputCapture(
-            window: window, container: container, input: input, holdsCommand: model.traits.holdsCommand)
+            window: window, container: container, input: input, style: model.shortcuts,
+            system: model.traits.system)
         capture.changed = { [weak self] change in self?.captureChanged(change) }
         self.capture = capture
         window.firstResponderChanged = { [weak capture] responder in capture?.firstResponderChanged(responder) }
@@ -116,6 +124,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         updateSubtitle()
         capture?.machineChanged(takesInput: model.commands.takesInput)
         capture?.pasteIsTheMacs = report.clipboard?.sharing.carriesToGuest ?? false
+        capture?.style = model.shortcuts
         if let clipboard = report.clipboard {
             toolbarDelegate.clipboardItem?.show(clipboard)
             DockPresence.badge(for: clipboard)
@@ -157,10 +166,13 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     // MARK: - Capture
 
     private func captureChanged(_ change: CaptureState.Change) {
+        let policy = applySystemShortcuts()
         switch change {
         case .captured(let showsNotice):
             if showsNotice {
-                notice.show(over: displayArea, releasesWithChord: !NSWorkspace.shared.isVoiceOverEnabled)
+                notice.show(
+                    over: displayArea, releasesWithChord: !NSWorkspace.shared.isVoiceOverEnabled,
+                    staysWithMac: MachineText.staysWithMac(policy.staysWithMac))
             }
         case .released:
             notice.hide()
@@ -170,13 +182,61 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         applyPresentation()
     }
 
+    // MARK: - System shortcuts (ADR-0054)
+
+    @discardableResult
+    private func applySystemShortcuts() -> SystemShortcutPolicy {
+        let policy = systemShortcuts.windowChanged(
+            isCaptured: capture?.state.isCaptured ?? false, isFullScreen: machineWindow.styleMask.contains(.fullScreen))
+        input.capturesSystemKeys(policy.capturesSystemKeys)
+        container?.systemShortcutsGoToGuest = policy.systemShortcutsGoToGuest
+        return policy
+    }
+
+    private static let askedForTrust = "AskedForAccessibility"
+
+    // The trust reaches the process that runs the engine's devices, so the person reads what it gives before macOS
+    // asks; macOS asks once, and later picks name the place to turn it on.
+    @objc func allowSystemShortcuts(_ sender: Any?) {
+        switch SystemShortcutPolicy.allowStep(hasAsked: UserDefaults.standard.bool(forKey: Self.askedForTrust)) {
+        case .explain:
+            let alert = NSAlert()
+            alert.messageText = String(localized: "Let OSMates control this Mac’s interface?")
+            alert.informativeText = String(
+                localized: """
+                    macOS calls this Accessibility. OSMates then turns off the Mac’s shortcuts, such as ⌘Space and \
+                    Mission Control, while a machine’s window holds the keyboard. Any app allowed here can press \
+                    buttons and type in other apps. Machines on OSMates’ own engine run their devices inside \
+                    OSMates, so a guest that broke out of them would get the same control.
+                    """)
+            alert.addButton(withTitle: String(localized: "Continue"))
+            alert.addButton(withTitle: String(localized: "Cancel"))
+            alert.beginSheetModal(for: machineWindow) { [weak self] response in
+                guard response == .alertFirstButtonReturn else { return }
+                UserDefaults.standard.set(true, forKey: Self.askedForTrust)
+                self?.systemShortcuts.askForTrust()
+            }
+        case .openSettings:
+            alert(
+                String(localized: "Turn on OSMates in System Settings"),
+                String(
+                    localized:
+                        "Open System Settings > Privacy & Security > Accessibility, turn on OSMates, then click the machine’s window."
+                ))
+        }
+    }
+
     private func applyPresentation() {
         guard machineWindow.styleMask.contains(.fullScreen) else { return }
-        let options = Self.options(
-            FullScreenPresentation(isFullScreen: true, isCaptured: capture?.state.isCaptured ?? false))
+        let options = Self.options(fullScreen(isCaptured: capture?.state.isCaptured ?? false))
         if NSApp.presentationOptions != options {
             NSApp.presentationOptions = options
         }
+    }
+
+    private func fullScreen(isCaptured: Bool) -> FullScreenPresentation {
+        FullScreenPresentation(
+            isFullScreen: true, isCaptured: isCaptured, takesCommandTab: !systemShortcuts.policy.viewCapturesSystemKeys)
     }
 
     private static func options(_ presentation: FullScreenPresentation) -> NSApplication.PresentationOptions {
@@ -190,6 +250,9 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         case .shown: break
         case .autoHidden: options.insert(.autoHideDock)
         case .hidden: options.insert(.hideDock)
+        }
+        if presentation.disablesProcessSwitching {
+            options.insert(.disableProcessSwitching)
         }
         return options
     }
@@ -292,6 +355,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     }
 
     func windowDidEnterFullScreen(_ notification: Notification) {
+        applySystemShortcuts()
         applyPresentation()
     }
 
@@ -304,12 +368,13 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             machineWindow.toolbar?.isVisible = shown
         }
         toolbarShownBeforeFullScreen = nil
+        applySystemShortcuts()
     }
 
     func window(
         _ window: NSWindow, willUseFullScreenPresentationOptions proposedOptions: NSApplication.PresentationOptions = []
     ) -> NSApplication.PresentationOptions {
-        Self.options(FullScreenPresentation(isFullScreen: true, isCaptured: capture?.state.isCaptured ?? false))
+        Self.options(fullScreen(isCaptured: capture?.state.isCaptured ?? false))
     }
 
     // MARK: - Key window
@@ -403,9 +468,16 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     }
 
     @objc func sendKeys(_ sender: NSMenuItem) {
-        let keys = model.traits.sendKeys
-        guard let index = sender.representedObject as? Int, keys.indices.contains(index) else { return }
-        run(failure: String(localized: "The keys did not reach \(model.spec.name)")) { try await $0.send(keys[index]) }
+        guard let keys = sender.representedObject as? SendKeys else { return }
+        run(failure: String(localized: "The keys did not reach \(model.spec.name)")) { try await $0.send(keys) }
+    }
+
+    // Machine > Keyboard Shortcuts and the Keys toolbar menu, as `osmates vm set --shortcuts` (ADR-0054).
+    @objc func chooseShortcuts(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let profile = ShortcutProfile(rawValue: raw) else {
+            return
+        }
+        run(failure: String(localized: "The keyboard shortcuts did not change")) { try await $0.setShortcuts(profile) }
     }
 
     @objc func chooseClipboard(_ sender: NSMenuItem) {
@@ -481,6 +553,19 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             return commands.canTakeSnapshot && machineWindow.attachedSheet == nil
         case #selector(sendKeys(_:)):
             return commands.canSendKeys
+        case #selector(chooseShortcuts(_:)):
+            menuItem?.state = model.shortcuts?.rawValue == menuItem?.representedObject as? String ? .on : .off
+            return model.report.state == .running || model.report.state == .paused
+        case #selector(allowSystemShortcuts(_:)):
+            let offersAllow = systemShortcuts.offersAllow
+            if let menuItem, let menu = menuItem.menu {
+                menuItem.isHidden = !offersAllow
+                let index = menu.index(of: menuItem)
+                if index > 0, menu.items[index - 1].isSeparatorItem {
+                    menu.items[index - 1].isHidden = !offersAllow
+                }
+            }
+            return offersAllow
         case #selector(chooseClipboard(_:)):
             menuItem?.state =
                 model.report.clipboard?.sharing.rawValue == menuItem?.representedObject as? String ? .on : .off

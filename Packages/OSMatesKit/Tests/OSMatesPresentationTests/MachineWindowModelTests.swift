@@ -66,6 +66,50 @@ import Testing
         try await supervisor.report(.stopped, detail: nil, for: model.spec.id)
     }
 
+    // ADR-0054: the window's keyboard shortcuts change through osmatesd, as the clipboard's do.
+    @Test func setsTheShortcutsThroughOsmatesd() async throws {
+        let (model, machine, run) = try await running()
+        #expect(model.shortcuts == .mac, "unset is Mac Style")
+
+        try await model.setShortcuts(.pc)
+
+        #expect(control.appliedChanges == [.shortcuts(.pc)])
+        try await stop(model, machine, run)
+    }
+
+    @Test func shortcutsFollowTheSpecUntilTheRunnerReports() {
+        func model(_ system: GuestOperatingSystem, _ shortcuts: ShortcutProfile?) -> MachineWindowModel {
+            let spec = VirtualMachineSpec(
+                name: "vm", cpuCount: 2, memorySize: 2 << 30,
+                boot: .uefi(UEFIBoot(variableStore: URL(filePath: "/vm/nvram.bin"))), guestSystem: system,
+                shortcuts: shortcuts)
+            let runner = VirtualMachineRunner(
+                id: spec.id, worker: 7, coordinator: FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec)),
+                engine: engine, guestAgents: .success(FakeGuestAgent.packages))
+            return MachineWindowModel(spec: spec, runner: runner, service: supervisor, worker: 7)
+        }
+
+        #expect(model(.windows, .pc).shortcuts == .pc)
+        #expect(model(.linux, nil).shortcuts == .mac)
+        #expect(model(.macOS, nil).shortcuts == nil)
+    }
+
+    // A spec file may leave the system out; a macOS boot still runs macOS, which gets the Mac's keys as they are.
+    @Test func aMacOSBootWithoutASystemHasNoShortcuts() {
+        let spec = VirtualMachineSpec(
+            name: "vm", cpuCount: 2, memorySize: 2 << 30,
+            boot: .macOS(
+                MacOSBoot(hardwareModel: URL(filePath: "/vm/model"), auxiliaryStorage: URL(filePath: "/vm/aux"))),
+            display: DisplaySpec(width: 1920, height: 1200))
+        let runner = VirtualMachineRunner(
+            id: spec.id, worker: 7, coordinator: FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec)),
+            engine: engine, guestAgents: .success(FakeGuestAgent.packages))
+        let model = MachineWindowModel(spec: spec, runner: runner, service: supervisor, worker: 7)
+
+        #expect(model.shortcuts == nil)
+        #expect(model.traits.system == .macOS && !model.traits.hasShortcutStyles)
+    }
+
     @Test func followsTheRunnersReports() async throws {
         let (model, machine, run) = try await running()
         #expect(model.commands.primary == .pause)

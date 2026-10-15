@@ -41,11 +41,16 @@ public final class MachineWindowModel {
         self.worker = worker
         self.timing = timing
         report = MachineReport(state: .starting, display: spec.display)
-        traits = MachineTraits(engine: spec.boot.engine, system: spec.guestSystem)
+        traits = MachineTraits(engine: spec.boot.engine, system: spec.system)
     }
 
     public var commands: MachineCommands {
         MachineCommands(report, traits: traits)
+    }
+
+    // The spec's until the runner's first report says (ADR-0054).
+    public var shortcuts: ShortcutProfile? {
+        report.shortcuts ?? ShortcutProfile.effective(spec.shortcuts, for: spec.system)
     }
 
     // Returns once the machine has stopped and its last report is in.
@@ -112,6 +117,11 @@ public final class MachineWindowModel {
     // osmatesd checks the change, the worker applies it, then osmatesd records it, as for `osmates vm set` (ADR-0045).
     public func setClipboard(_ sharing: ClipboardSharing) async throws {
         _ = try await service.change(.clipboard(sharing), of: spec.id.description)
+    }
+
+    // How Command reaches a Windows or Linux guest from the window; the runner's report tells the window (ADR-0054).
+    public func setShortcuts(_ profile: ShortcutProfile) async throws {
+        _ = try await service.change(.shortcuts(profile), of: spec.id.description)
     }
 
     // Without a memory, a snapshot of a machine the person paused is crash-consistent.

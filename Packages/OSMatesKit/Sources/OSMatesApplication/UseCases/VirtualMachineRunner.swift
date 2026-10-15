@@ -148,7 +148,10 @@ public actor VirtualMachineRunner {
     public func run(_ assignment: MachineAssignment) async {
         defer { runEnded = true }
         self.assignment = assignment
-        publish { $0.display = assignment.spec.display }
+        publish {
+            $0.display = assignment.spec.display
+            $0.shortcuts = ShortcutProfile.effective(assignment.spec.shortcuts, for: assignment.spec.system)
+        }
         await startClipboard(assignment.spec.clipboard ?? .off)
         defer { finishReports() }
         if case .macOS(let boot) = assignment.spec.boot, boot.restoreImage != nil {
@@ -1338,6 +1341,8 @@ extension VirtualMachineRunner: MachineControl {
         case .clipboard(let sharing): await clipboardSync()?.apply(sharing)
         case .share, .unshare:
             try await applyShares(change, to: current.spec.shares ?? [], outside: current.protectedFolders)
+        case .shortcuts(let profile):
+            publish { $0.shortcuts = ShortcutProfile.effective(profile, for: current.spec.system) }
         }
         if var spec = assignment?.spec {
             change.apply(to: &spec)

@@ -6,7 +6,9 @@ import OSMatesDomain
 // `VirtualMachineEngine` on Hypervisor.framework, for machines that boot UEFI firmware (ADR-0018).
 public struct HypervisorEngine: VirtualMachineEngine {
     // Shows a machine's display in a window, which belongs to the app and sizes the display (ADR-0044, ADR-0048).
-    public typealias DisplayPresenter = @MainActor (NSView, VirtualMachineSpec) -> Void
+    // With where the person's keys go: the window's router hands them over, and the view takes none itself.
+    public typealias DisplayPresenter =
+        @MainActor (NSView, VirtualMachineSpec, _ personKeys: @escaping @Sendable (KeyTransition) -> Void) -> Void
     // Files the person dropped on a Windows machine's display, at a pixel of it (ADR-0043).
     public typealias DropHandler = @MainActor ([URL], DisplayPoint) -> Void
 
@@ -148,7 +150,7 @@ public struct HypervisorEngine: VirtualMachineEngine {
                 let view = FramebufferView(
                     display: display, input: { [weak machine] in machine?.windowInput($0) }, dropFiles: dropFiles,
                     dragOut: dragOut)
-                presentDisplay(view, spec)
+                presentDisplay(view, spec) { [weak machine] in machine?.windowInput($0.action) }
             }
         }
         return machine

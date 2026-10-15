@@ -16,8 +16,6 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     private var shownFrame: UInt64?
     private var shownFramebuffer: (width: Int, height: Int, isGPU: Bool)?
     private var occlusion: (any NSObjectProtocol)?
-    // The modifier keys down in the guest, which tell a flags change's press from its release.
-    private var heldModifiers: Set<Key> = []
     // The person's buttons down in the guest, the wheel's part of a notch, and the drag off the view.
     private var pressed: Set<MouseButton> = []
     private var scrolled = ScrollNotches()
@@ -155,40 +153,13 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
 
     // MARK: - The person's keys
 
-    // A held key gives the guest one press, which it repeats itself; Caps Lock changes its light with each press.
-    override func keyDown(with event: NSEvent) {
-        guard !event.isARepeat, let key = MacKeyCodes.key(for: event.keyCode) else { return }
-        input(.keyDown(key))
-    }
+    // Keys reach the guest only through the window's router, which lets go of what it pressed when capture ends: a key
+    // AppKit hands the view past it, as one whose event names no window, would stay down in the guest (ADR-0054).
+    override func keyDown(with event: NSEvent) {}
 
-    override func keyUp(with event: NSEvent) {
-        guard let key = MacKeyCodes.key(for: event.keyCode) else { return }
-        input(.keyUp(key))
-    }
+    override func keyUp(with event: NSEvent) {}
 
-    override func flagsChanged(with event: NSEvent) {
-        guard let key = MacKeyCodes.key(for: event.keyCode) else { return }
-        if key == .capsLock {
-            input(.press(Keystroke(.capsLock)))
-            return
-        }
-        guard let modifier = key.modifier else { return }
-        if event.modifierFlags.contains(Self.flag(modifier)), !heldModifiers.contains(key) {
-            heldModifiers.insert(key)
-            input(.keyDown(key))
-        } else if heldModifiers.remove(key) != nil {
-            input(.keyUp(key))
-        }
-    }
-
-    private static func flag(_ modifier: KeyModifier) -> NSEvent.ModifierFlags {
-        switch modifier {
-        case .shift: .shift
-        case .control: .control
-        case .option: .option
-        case .command: .command
-        }
-    }
+    override func flagsChanged(with event: NSEvent) {}
 
     // MARK: - The person's pointer
 

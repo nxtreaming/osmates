@@ -72,6 +72,68 @@ public enum InputAction: Codable, Hashable, Sendable {
         case .press, .keyDown, .keyUp, .type, .paste, .move, .scroll: nil
         }
     }
+
+    // Text is typed as US keystrokes, so those are the keys a machine must have for it.
+    public var keys: [Key] {
+        switch self {
+        case .press(let keystroke): keystroke.modifiers.map(\.key) + [keystroke.key]
+        case .keyDown(let key), .keyUp(let key): [key]
+        case .type(let text): ((try? USKeyboardLayout.keystrokes(typing: text)) ?? []).flatMap { Self.press($0).keys }
+        case .click(_, _, _, let modifiers), .drag(_, _, let modifiers), .scroll(_, _, _, let modifiers):
+            modifiers.map(\.key)
+        case .paste, .move, .buttonDown, .buttonUp: []
+        }
+    }
+}
+
+public struct KeyTransition: Hashable, Sendable, CustomStringConvertible {
+    public var key: Key
+    public var isDown: Bool
+
+    public init(_ key: Key, isDown: Bool) {
+        self.key = key
+        self.isDown = isDown
+    }
+
+    public static func down(_ key: Key) -> KeyTransition { KeyTransition(key, isDown: true) }
+    public static func up(_ key: Key) -> KeyTransition { KeyTransition(key, isDown: false) }
+
+    public var action: InputAction { isDown ? .keyDown(key) : .keyUp(key) }
+
+    public var description: String { "\(key.rawValue)\(isDown ? "↓" : "↑")" }
+}
+
+// Keys and buttons down in the guest, in the order they go up: keys before the modifiers held with them, then buttons.
+public struct HeldInput: Hashable, Sendable {
+    public var keys: [Key]
+    public var buttons: [MouseButton]
+
+    public init(keys: [Key] = [], buttons: [MouseButton] = []) {
+        self.keys = keys
+        self.buttons = buttons
+    }
+
+    public var isEmpty: Bool { keys.isEmpty && buttons.isEmpty }
+
+    // Only a key or a button down stays down after its action; the others let go of what they press.
+    public mutating func note(_ action: InputAction) {
+        switch action {
+        case .keyDown(let key) where !keys.contains(key):
+            keys.insert(key, at: 0)
+        case .keyUp(let key):
+            keys.removeAll { $0 == key }
+        case .buttonDown(let button, _) where !buttons.contains(button):
+            buttons.append(button)
+        case .buttonUp(let button, _):
+            buttons.removeAll { $0 == button }
+        default:
+            break
+        }
+    }
+
+    public func releases(at point: DisplayPoint) -> [InputAction] {
+        keys.map(InputAction.keyUp) + buttons.map { .buttonUp($0, at: point) }
+    }
 }
 
 public enum MouseButton: String, Codable, Hashable, Sendable, CaseIterable {
@@ -134,7 +196,8 @@ public struct Keystroke: Codable, Hashable, Sendable, CustomStringConvertible {
 }
 
 // A key on a full-size PC keyboard, named by what is printed on a US one without Shift. The four modifiers are
-// the left-hand keys; Command is the key Windows calls the Windows key and Linux the Super key.
+// the left-hand keys; Command is the key Windows calls the Windows key and Linux the Super key. Keys a US keyboard
+// lacks take their W3C UI Events code, by place: intl-backslash is the ISO key next to left Shift.
 public enum Key: String, Codable, Hashable, Sendable, CaseIterable {
     case a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u, v, w, x, y, z
     case digit0 = "0"
@@ -194,6 +257,17 @@ public enum Key: String, Codable, Hashable, Sendable, CaseIterable {
     case keypadPlus = "keypad-plus"
     case keypadEnter = "keypad-enter"
     case keypadEqual = "keypad-equal"
+    case intlBackslash = "intl-backslash"
+    // ろ on a Japanese keyboard, ¥ beside Backspace, and the keypad's comma.
+    case intlRo = "intl-ro"
+    case intlYen = "intl-yen"
+    case keypadComma = "keypad-comma"
+    // かな and 英数 on a Mac's Japanese keyboard, which Windows takes as IME on and off; 한/영 and 한자 on a Korean one.
+    case lang1, lang2
+    // カタカナ/ひらがな, 変換 and 無変換 on a PC's Japanese keyboard.
+    case kanaMode = "kana-mode"
+    case convert
+    case nonConvert = "non-convert"
 
     // Looks a key up by its name in any letter case, accepting the spellings of xdotool and X keysyms (Return,
     // BackSpace, Page_Up, Super_L, KP_Enter), of browsers and OpenAI's computer tool (ENTER, ARROWLEFT, CTRL, META)
@@ -242,6 +316,13 @@ public enum Key: String, Codable, Hashable, Sendable, CaseIterable {
             "bracketright": .rightBracket, "semicolon": .semicolon, "apostrophe": .quote, "quote": .quote,
             "grave": .grave, "backquote": .grave, "comma": .comma, "period": .period, "slash": .slash,
             "backslash": .backslash,
+            // W3C's note: Backquote is 半角/全角 on a Japanese keyboard. No "kana": it is lang1 on a Mac and
+            // kana-mode on a PC.
+            "zenkakuhankaku": .grave, "nonusbackslash": .intlBackslash, "102nd": .intlBackslash, "yen": .intlYen,
+            "ro": .intlRo, "numpadcomma": .keypadComma, "kpcomma": .keypadComma, "imeon": .lang1, "hangul": .lang1,
+            "hangulmode": .lang1, "eisu": .lang2, "eisutoggle": .lang2, "imeoff": .lang2, "hanja": .lang2,
+            "hanjamode": .lang2, "katakanahiragana": .kanaMode, "hiraganakatakana": .kanaMode, "henkan": .convert,
+            "henkanmode": .convert, "muhenkan": .nonConvert,
         ]
         for digit in 0...9 {
             aliases["kp\(digit)"] = Key(rawValue: "keypad-\(digit)")

@@ -426,6 +426,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.clipboardNotOnThisGuest(error.description)
         } catch let error as SharedFolderError {
             throw ServiceError.invalidShare(error.description)
+        } catch let error as ShortcutProfileError {
+            throw ServiceError.shortcutsNotOnThisGuest(error.description)
         }
         if case .share(let share) = change {
             try library.checkShares([share])
