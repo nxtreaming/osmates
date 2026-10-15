@@ -71,14 +71,19 @@ extension IntegrationTests.Windows {
             try environment.guestOutput(name, options: ["--desktop"], "cmd.exe", "/c", "dir", "/b", "\(root)work")
                 .contains("big.bin"), "the user's desktop sees the drive too")
 
-        #expect(try sha256(of: "\(root)work\\big.bin", in: name, environment) == digest)
+        // In 1 MiB reads, as a copy reads, rather than Get-FileHash's 4 KiB: each read risks the viofs failure.
+        let hash =
+            "(Get-FileHash -Algorithm SHA256 -InputStream ([IO.FileStream]::new('\(root)work\\big.bin', "
+            + "[IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read, 1MB))).Hash.ToLower()"
+        #expect(try readsTheShare(name, ["powershell.exe", "-NoProfile", "-Command", hash], in: environment) == digest)
+        let copy = "Copy-Item '\(root)work\\big.bin' '\(root)work\\copy.bin'"
+        _ = try readsTheShare(name, ["powershell.exe", "-NoProfile", "-Command", copy], in: environment)
         _ = try environment.guestOutput(
-            name, "powershell.exe", "-NoProfile", "-Command",
-            "Copy-Item '\(root)work\\big.bin' '\(root)work\\copy.bin'; "
-                + "Rename-Item '\(root)work\\copy.bin' 'moved.bin'")
+            name, "powershell.exe", "-NoProfile", "-Command", "Rename-Item '\(root)work\\copy.bin' 'moved.bin'")
         let moved = try Data(contentsOf: work.appending(path: "moved.bin"))
         #expect(SHA256.hash(data: moved).map { String(format: "%02x", $0) }.joined() == digest)
-        #expect(try environment.guestOutput(name, "cmd.exe", "/c", "type", "\(root)work\\readme.txt") == "read me")
+        #expect(
+            try readsTheShare(name, ["cmd.exe", "/c", "type", "\(root)work\\readme.txt"], in: environment) == "read me")
 
         try environment.run(
             environment.cli, "vm", "set", name, "--share", "docs=\(docs.path(percentEncoded: false))", "--read-only")
@@ -105,5 +110,20 @@ extension IntegrationTests.Windows {
                 try !environment.guestOutput(name, "cmd.exe", "/c", "dir", "/b", "\(root)").contains("docs")
             })
         try environment.run(environment.cli, "vm", "set", name, "--unshare", "work")
+    }
+
+    // viofs fails a read that reaches it before its queue lets the last request go (ADR-0043): it is tried again.
+    func readsTheShare(_ name: String, _ arguments: [String], in environment: IntegrationEnvironment) throws -> String {
+        var attempt = 1
+        while true {
+            do {
+                return try environment.guestOutput(name, arguments)
+            } catch let failure as CommandFailure
+                where attempt < 3 && failure.output.contains("Error performing inpage operation")
+            {
+                withKnownIssue("viofs failed a read that waited behind another request") { throw failure }
+                attempt += 1
+            }
+        }
     }
 }

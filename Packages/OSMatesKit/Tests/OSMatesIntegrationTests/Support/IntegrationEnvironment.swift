@@ -4,10 +4,18 @@ import Testing
 
 struct IntegrationEnvironment: Sendable {
     static let current: IntegrationEnvironment? = {
-        let environment = ProcessInfo.processInfo.environment
-        guard let app = environment["OSMATES_APP"], let guest = environment["OSMATES_TEST_GUEST"] else { return nil }
+        guard let app = setting("OSMATES_APP"), let guest = setting("OSMATES_TEST_GUEST") else { return nil }
         return IntegrationEnvironment(app: URL(filePath: app), guest: URL(filePath: guest))
     }()
+
+    // An empty value counts as unset, as Make passes a variable nobody gave.
+    static func setting(_ name: String) -> String? {
+        ProcessInfo.processInfo.environment[name].flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    // The checkout the tests were built from.
+    static let repository = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
     static let isAvailable = current != nil
 
@@ -23,13 +31,13 @@ struct IntegrationEnvironment: Sendable {
     static let daemonLabel = "com.osmates.OSMates.Daemon"
 
     // The agents of another protocol that `make agent-variant` builds, which the app has to replace (ADR-0040).
-    static let agentVariants = ProcessInfo.processInfo.environment["OSMATES_AGENT_VARIANT"].map { URL(filePath: $0) }
+    static let agentVariants = setting("OSMATES_AGENT_VARIANT").map { URL(filePath: $0) }
 
     // The Windows architecture probes `make .cache/arch-probes/arch-probe-arm64x.exe` builds (ADR-0041).
-    static let archProbes = ProcessInfo.processInfo.environment["OSMATES_ARCH_PROBES"].map { URL(filePath: $0) }
+    static let archProbes = setting("OSMATES_ARCH_PROBES").map { URL(filePath: $0) }
 
     // fio's Windows installer, which `make integration` downloads and checks (ADR-0046).
-    static let fioInstaller = ProcessInfo.processInfo.environment["OSMATES_FIO_MSI"].map { URL(filePath: $0) }
+    static let fioInstaller = setting("OSMATES_FIO_MSI").map { URL(filePath: $0) }
 }
 
 // What fio's JSON output says of a job's reads (fio's HOWTO, "JSON output").
@@ -154,12 +162,24 @@ extension IntegrationEnvironment {
         UInt64(event.dropFirst().prefix(while: \.isNumber))
     }
 
-    // The machine's events show an update from `from` to `to`, and then `to` connected.
-    func showsUpdate(of machine: String, from: String, to: String) throws -> Bool {
-        let events = try events(of: machine)
+    func events(of machine: String, after sequence: UInt64) throws -> [String] {
+        try events(of: machine).filter { (Self.sequence(of: $0) ?? 0) > sequence }
+    }
+
+    // The machine's events after event `sequence` show an update from `from` to `to`, and then `to` connected.
+    func showsUpdate(of machine: String, from: String, to: String, after sequence: UInt64 = 0) throws -> Bool {
+        let events = try events(of: machine, after: sequence)
         guard let updating = events.lastIndex(where: { $0.contains("updating the guest agent from \(from) to \(to)") })
         else { return false }
         return events[updating...].contains { $0.contains("guest agent \(to) connected") }
+    }
+
+    // The lines of the machine's worker log from `date` on, which the log dates in whole seconds.
+    func workerLog(of machine: String, since date: Date) throws -> [Substring] {
+        let start = Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.down))
+        return try run(cli, "vm", "logs", machine, "--source", "worker").split(separator: "\n").filter { line in
+            (try? Date(String(line.prefix { $0 != " " }), strategy: .iso8601)).map { $0 >= start } == true
+        }
     }
 }
 
@@ -198,11 +218,14 @@ extension IntegrationEnvironment {
         try run(cli, "vm", "start", machine.url.path)
     }
 
-    func virtualMachines() throws -> [VirtualMachineStatus] {
+    func listing() throws -> LibraryListing {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode(LibraryListing.self, from: Data(run(cli, "vm", "list", "--json").utf8)).machines
-            .map(\.status)
+        return try decoder.decode(LibraryListing.self, from: Data(run(cli, "vm", "list", "--json").utf8))
+    }
+
+    func virtualMachines() throws -> [VirtualMachineStatus] {
+        try listing().machines.map(\.status)
     }
 
     func status(of spec: VirtualMachineSpec) throws -> VirtualMachineStatus? {
@@ -289,6 +312,10 @@ extension IntegrationEnvironment {
     }
 
     func guestOutput(_ machine: String, options: [String] = [], _ arguments: String...) throws -> String {
+        try guestOutput(machine, options: options, arguments)
+    }
+
+    func guestOutput(_ machine: String, options: [String] = [], _ arguments: [String]) throws -> String {
         let result = try exec(machine, arguments, options: options)
         guard result.exitCode == 0 else {
             throw CommandFailure(
@@ -393,12 +420,25 @@ extension IntegrationEnvironment {
 
     // A daemon that was already running keeps the code it started with after the app is built again.
     func daemonPredatesBuild() throws -> Bool {
+        guard let started = Self.started(try daemonProcessIdentifier()) else { return true }
+        return started < (try built(app.appending(path: "Contents/Helpers/osmatesd")))
+    }
+
+    // So does a worker started before this date.
+    func workerBuilt() throws -> Date {
+        try built(app.appending(path: "Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker"))
+    }
+
+    // nil when there is no such process.
+    static func started(_ process: Int32) -> Date? {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
-        guard proc_pidinfo(try daemonProcessIdentifier(), PROC_PIDTBSDINFO, 0, &info, size) == size else { return true }
-        let executable = app.appending(path: "Contents/Helpers/osmatesd")
-        let built = try FileManager.default.attributesOfItem(atPath: executable.path)[.modificationDate] as? Date
-        return Date(timeIntervalSince1970: TimeInterval(info.pbi_start_tvsec)) < built ?? .distantFuture
+        guard proc_pidinfo(process, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+        return Date(timeIntervalSince1970: TimeInterval(info.pbi_start_tvsec))
+    }
+
+    private func built(_ executable: URL) throws -> Date {
+        try FileManager.default.attributesOfItem(atPath: executable.path)[.modificationDate] as? Date ?? .distantFuture
     }
 
     func daemonExecutable() throws -> String? {

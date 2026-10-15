@@ -22,7 +22,11 @@ XCODEBUILD_FLAGS ?= -allowProvisioningUpdates
 # The MCP clients `make contract` drives; each calls its model, and needs its command-line tool signed in.
 CLIENTS       ?= claude,codex,gemini,cursor
 
-.PHONY: all build build-tests agent agent-variant libtpms test integration uitest contract format lint check clean
+# What `make integration` runs: a suite or a test, such as IntegrationTests/Windows/checksWindows.
+INTEGRATION_FILTER ?= OSMatesIntegrationTests
+
+.PHONY: all build build-tests agent agent-variant libtpms test integration windows-base uitest contract format lint \
+	check clean
 
 all: build
 
@@ -83,7 +87,22 @@ integration: build agent-variant $(TEST_GUEST)/Image $(ARCH_PROBES)/arch-probe-a
 	OSMATES_APP="$(abspath $(APP))" OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
 		OSMATES_AGENT_VARIANT="$(abspath $(AGENT_VARIANT))" \
 		OSMATES_ARCH_PROBES="$(abspath $(ARCH_PROBES))" OSMATES_FIO_MSI="$(abspath $(FIO_MSI))" \
-		swift test --package-path $(PACKAGE) --filter OSMatesIntegrationTests \
+		swift test --package-path $(PACKAGE) --filter '$(INTEGRATION_FILTER)' \
+		--attachments-path "$(abspath $(ATTACHMENTS))"
+
+# Checked as make reads the file, before any prerequisite builds.
+ifneq ($(filter windows-base,$(MAKECMDGOALS)),)
+ifeq ($(strip $(OSMATES_WINDOWS_ISO)),)
+$(error Set OSMATES_WINDOWS_ISO)
+endif
+endif
+
+## Installs the Windows suite's base from OSMATES_WINDOWS_ISO and keeps it stopped, or names the one that matches the
+## tree (ADR-0055).
+windows-base: build $(TEST_GUEST)/Image
+	mkdir -p $(ATTACHMENTS)
+	OSMATES_WINDOWS_MAKE_BASE=1 OSMATES_APP="$(abspath $(APP))" OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
+		swift test --package-path $(PACKAGE) --filter 'IntegrationTests/Windows/makesABase' \
 		--attachments-path "$(abspath $(ATTACHMENTS))"
 
 ## The app's UI tests, against the build and the daemon registered from it (ADR-0047). They need Automation Mode;

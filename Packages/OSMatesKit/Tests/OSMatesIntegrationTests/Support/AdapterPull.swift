@@ -5,7 +5,7 @@ import OSMatesPlatform
 // OSMATES_PULL_ADAPTER set (ADR-0050).
 extension IntegrationEnvironment {
     static var pullsAdapter: Bool {
-        ProcessInfo.processInfo.environment["OSMATES_PULL_ADAPTER"] != nil && HostPowerSource().battery() != nil
+        setting("OSMATES_PULL_ADAPTER") != nil && HostPowerSource().battery() != nil
     }
 
     // When macOS said the adapter went out or in, on both clocks.

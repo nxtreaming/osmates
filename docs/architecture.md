@@ -162,7 +162,7 @@ Source dependencies point inward only.
 | `OSMatesMCP` | adapter | Application, Domain, ImageIO | `MCPServer` (both MCP eras, tasks, resources, subscriptions), `VirtualMachineToolbox` with its tools, input vocabulary, coordinate spaces and resources, `ToolProfile`, `StdioTransport` ([ADR-0012](adr/0012-mcp-server.md), [ADR-0036](adr/0036-mcp-surface.md)) |
 | `OSMatesPresentation` | adapter | Application, Domain, Observation | the app's `@MainActor @Observable` models: `LibraryModel`, which follows `osmatesd`'s events and the jobs of creations it starts, and builds `MachineCreatorModel` with its own ports, `LibraryEntry`, with the paused state and an installation's pause ([ADR-0046](adr/0046-hypervisor-disk-io.md)), and `CreationProgress`; the worker's `MachineWindowModel`, which follows the runner's `MachineReport`s, with the window's rules: `KeyRouter`, `CaptureState`, `FullScreenPresentation`, `MachineCommands`, `MachineTraits`, `StopPolicy`, `DisplayLayout` and `DisplayWindowSizing` ([ADR-0048](adr/0048-the-machine-window.md)), with `KeyRouter`'s keyboard shortcuts, `SystemShortcutPolicy` and `SystemShortcuts` ([ADR-0054](adr/0054-keyboard-shortcuts-and-layouts.md)); typed values and errors, no text, no SwiftUI or AppKit ([ADR-0047](adr/0047-library-window-and-machine-creator.md)) |
 | `OSMatesClients` | adapter | Foundation | `ClientRegistrar`: adds and removes the `osmates` server in the user configuration of MCP clients, editing their JSONC and TOML files in place, or through the client's own command ([ADR-0036](adr/0036-mcp-surface.md)) |
-| `OSMatesTesting` | test support | Application, Domain | one fake per port; `PrivacyLog`, which finds requests of `osmatesd` and workers in tccd's log for the integration and UI tests ([ADR-0047](adr/0047-library-window-and-machine-creator.md)) |
+| `OSMatesTesting` | test support | Application, Domain, CryptoKit | one fake per port; `PrivacyLog`, which finds requests of `osmatesd` and workers in tccd's log for the integration and UI tests ([ADR-0047](adr/0047-library-window-and-machine-creator.md)); `WindowsSuitePlan` and `WindowsBaseManifest`, the Windows suite's steps and what decides on its base ([ADR-0055](adr/0055-windows-suite-on-a-base-install.md)) |
 
 Rules:
 
@@ -259,7 +259,7 @@ Configs/Shared.xcconfig  settings shared by every target
 scripts/                 longer procedures, such as building the Linux test guest and the guest agent
 docs/                    roadmap, architecture, ADRs, spike reports
 .github/workflows/       CI: lint, unit tests, unsigned build, test build for Xcode; the nightly client contract tests
-Makefile                 build, build-tests, test, integration, uitest, contract, format, lint, check
+Makefile                 build, build-tests, test, integration, windows-base, uitest, contract, format, lint, check
 ```
 
 Each target folder is named after its target. Entitlements sit in the target's folder as
@@ -285,9 +285,11 @@ that a module never shadows an Apple framework of the same name.
   `cargo test`. In Xcode, the `OSMates` scheme runs the same Swift tests through `UnitTests.xctestplan`, which
   `make build-tests` builds ([ADR-0038](adr/0038-xcode-test-plan.md)).
   `make integration` builds and signs the app, builds the Linux test guest and runs
-  `OSMatesIntegrationTests` against real VMs. A platform limitation is kept as a `withKnownIssue` canary, which
-  fails once Apple fixes it. The app's UI tests use XCTest and XCUIAutomation, as Apple advises for UI tests, in
-  `UITests.xctestplan`; `make uitest` runs them against the signed build and needs Automation Mode
+  `OSMatesIntegrationTests` against real VMs. The Windows suite installs from the ISO or runs on an APFS clone of a
+  base that `make windows-base` keeps ([ADR-0055](adr/0055-windows-suite-on-a-base-install.md)). A platform
+  limitation is kept as a `withKnownIssue` canary, which fails once Apple fixes it. The app's UI tests use XCTest
+  and XCUIAutomation, as Apple advises for UI tests, in `UITests.xctestplan`; `make uitest` runs them against the
+  signed build and needs Automation Mode
   ([ADR-0047](adr/0047-library-window-and-machine-creator.md)); the machine window's tests need no other machine
   running ([ADR-0048](adr/0048-the-machine-window.md)). `make contract` runs real MCP clients against a machine; they call models, so it runs
   on request and nightly ([ADR-0036](adr/0036-mcp-surface.md)).

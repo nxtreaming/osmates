@@ -173,9 +173,12 @@ extension IntegrationTests.Windows {
         #expect(try environment.run(environment.cli, "vm", "clipboard", "read", name) == "delayed")
         try environment.run(environment.cli, "job", "cancel", owner)
 
-        // Over the limit nothing is copied; a sparse file stands for 1.1 GiB.
+        // Over the limit nothing is copied; a sparse file stands for 1.1 GiB. fsutil makes no file where one is, such as
+        // an earlier run's or the 1 GiB the throughput step copies.
         _ = try environment.guestOutput(
-            name, "fsutil.exe", "file", "createnew", "C:\\Users\\Public\\big.bin", "1181116006")
+            name, "powershell.exe", "-NoProfile", "-Command",
+            "Remove-Item -LiteralPath C:\\Users\\Public\\big.bin -Force -ErrorAction SilentlyContinue; "
+                + "fsutil.exe file createnew C:\\Users\\Public\\big.bin 1181116006; exit $LASTEXITCODE")
         _ = try desktop(name, "Set-Clipboard -LiteralPath C:\\Users\\Public\\big.bin", in: environment)
         let refused = work.appending(path: "refused", directoryHint: .isDirectory)
         let tooLarge = environment.failure(["vm", "clipboard", "read", name, "--files", refused.path])

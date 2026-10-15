@@ -1,0 +1,234 @@
+# ADR-0055: The Windows suite runs on a clone of a base install
+
+- Status: accepted. Roadmap QA-08.
+- Date: 2026-10-14
+- Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
+  `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `keepsOneBase`, `comparesDevicesWithoutSerials`,
+  `namesABaseAfterItsInputs`, `fingerprintsTheAnswerDisc`, `fingerprintsTheVariableStore`, `endsTheRunAtAThrow`,
+  `restartsAnOldWorker`, `signsInAgainAfterAFailedSignIn`, `writesTheStepLines`);
+  `IntegrationTests.Windows` (`makesABase`, `checksWindows`).
+  On 2026-10-14 with Windows 11 build 26300's ISO:
+  - `make windows-base` installed `winbase-409f8a5` in 27 min 12 s by its own clock, `install` taking 25 min 6 s. The
+    base takes 18.0 GB (16.8 GiB) and its clone listed 26 devices. Run again, it named the base in 6 s and started no
+    machine.
+  - On a kept clone, made in 0.03 s, `first-desktop` passed in 1 min 23 s and the clone listed the same 26 devices.
+    `keyboard-bugcheck` set CrashOnCtrlScroll, restarted Windows and passed in 1 min 11 s.
+  - Run again on that clone, `first-desktop` was refused by its need, with the issue naming its step. In five more
+    runs `keyboard-bugcheck` passed 3 times without a restart and missed twice: `input_actions` took the keys and
+    the step counted no new WER 1001 0xE2 event in 300 s. The worker's log shows Windows' crash dump writer opening
+    the disk 26 to 33 s into each of those runs, the misses too, so Windows bugchecked every time and the step's
+    check missed it (FX-23). The engine's USB keyboard declares no remote wakeup, which FX-23 also adds.
+  - An unknown step, `OSMATES_WINDOWS_BASE=auto` without the ISO or with no base, and windev as a base and as a
+    machine were refused before any machine started; windev's `disk.img` and `nvram.bin` stayed as they were.
+  - The base's `disk.img` and `nvram.bin` stayed as they were through every run on its clones.
+  - With a copy of the manifest changed one field at a time, the base was refused before any machine started for its
+    ISO, firmware code and version, variable store, answer disc, machine defaults, age, a changed `disk.img`, a
+    snapshot, an unreadable manifest and a bundle the tree cannot list, each naming its reason.
+  - With one device line of the manifest changed, a base run stopped in `agent`, printed the `+` and `-` lines and
+    marked the base; the next base runs were refused before any machine started.
+  On 2026-10-15, on the same tree, whose table had 28 steps before `keyboard-layouts` came with WG-04
+  ([ADR-0054](0054-keyboard-shortcuts-and-layouts.md)):
+  - The ISO run passed 28/28 in 41 min: `install` 22 min 1 s at a host load of 3 to 7, `first-desktop` 19 s,
+    `keyboard-bugcheck` 21 s.
+  - A base run passed 27/28 with `install` skipped and its reason in the output and `windows-run-*.json`, in 21 min 34
+    s. Clone plus `first-desktop` took 159 s, 19.7 min less than the ISO run's 1,340 s, at a host load of 26 to 45.
+    Another base run on that tree took 78 s, 21.0 min less, and then hit the viofs read failure in `shares`. The
+    clone's `disk.img` held 26.4 GB, 20.4 GB of it shared with no other file.
+  - On a kept clone every step but `install`, `first-desktop` and `keyboard-bugcheck` passed in one run, and passed
+    again in a second, which three invocations covered. In the second, `stops` signed in once, 17 s after a cold
+    start and 4 s after the login screen showed: the guest's Security log has no 4625 for it, so no password reached
+    LogonUI, and a sign-in 45 s later logged on. `shares` hit the viofs read failure there too.
+  - `display...pause` ran in the table's order, `first-desktop` on a kept clone was refused by its need, a worker
+    older than the build was restarted, and an issue or a throw in `clipboard` named its step.
+  Later on 2026-10-15, on a tree with WG-04 and the 29 steps:
+  - `OSMATES_WINDOWS_BASE=auto` still took `winbase-409f8a5`, and its clone listed the same 26 devices.
+  - On a kept clone `stops`, `shares`, `keyboard-layouts` and `snapshot-revert` passed in two runs in a row,
+    `keyboard-layouts` in 1 min 49 s and 1 min 17 s. In the second run the first sign-in after the revert's boot was
+    lost, and the runner's second was verified.
+  - A base run then failed in `stops`: its first stop was cut at the grace while Windows Update downloaded, and the
+    step's next start found the machine still stopping, so 20 steps did not run. On two fresh clones of windev with
+    `NoAutoUpdate` set 16 and 41 s after the start, Windows Update found 0 updates at each of its scans and downloaded
+    nothing, and a stop 4 and 6 minutes after the start, and another after a restart, took 3 to 5 seconds.
+  On 2026-10-15 and 16, on the final tree, with automatic updates off:
+  - `make windows-base` named `winbase-409f8a5` in 7 s and started no machine. With one device line of the manifest
+    changed, a base run stopped in `agent` and marked the base, and the next base runs were refused.
+  - A base run passed 28 steps with `install` skipped, in 26 min. Clone plus `first-desktop` took 86 s at a host load
+    of 4 to 5. Two base runs before it failed only `disk`'s 60,000 IOPS, at a load of 10 to 14.
+  - The ISO run passed 29/29 in 62 min: `install` 36 min 17 s at a load of 5 to 26 with up to 17.8 GB of swap,
+    `first-desktop` 41 s. The base run's clone plus `first-desktop` came 35.5 min under it, and 20.9 min under the
+    ISO run of 2026-10-15.
+  - On a kept clone every step but `install`, `first-desktop` and `keyboard-bugcheck` passed in two runs in a row,
+    one invocation each. `keyboard-layouts` alone took 1 min 46 s.
+  - `keyboard-bugcheck` passed in the three base runs and the ISO run, in 20 to 23 s.
+  - Every timed stop came in under 28 s; the first on a fresh clone took 12 and 13 s.
+
+## Context
+
+`IntegrationTests.Windows` was one test that installed Windows from the ISO and then ran every check on that machine
+in a fixed order. Several checks leaned on what an earlier one left: the revert looked for the file the copy check
+wrote, the moved bundle needed BitLocker from its own check, the keyboard's bugcheck needed a setting the power
+button's restart loaded, the click landed on the window the paste opened. Setup took 26 minutes in WE-13's run. The
+whole suite passed in 43 and 47 minutes, and a failing run took 79 on a busy host. A fix to a check after the install
+could be tried only by a whole run, and 19 reruns after a fix were full installs. Most Windows failures were in those
+checks, such as PowerShell that read the clipboard wrong, found after 100-minute runs.
+
+`vm clone` of a stopped machine clones its files with `copyfile(COPYFILE_CLONE)`, so the clone shares their blocks and
+is ready in seconds ([ADR-0033](0033-clones-and-runs.md)). It keeps the firmware the source was installed with, its
+variable store and its TPM state. It gets a new identifier, MAC address, SMBIOS UUID and serial, new serials for its
+USB serial port, battery and optical drives, and a new NVMe namespace UUID ([ADR-0039](0039-hypervisor-smbios.md)).
+The keyboard, the tablet and the NVMe controller keep their serials.
+
+A machine that `vm create` left and nobody started holds what Setup and the first logon did: the drivers, the
+services, the account and its scale, the agent, the Secure Boot store, and the servicing that the first boots finish.
+Its first start signs in by itself, as a fresh install's does, since Setup's one automatic logon ended in the first
+logon's shutdown. Only the creation is missing from it: the bundle's files, the answer disc that booted Setup, the ISO
+left as it was, and the CLI's defaults.
+
+No clone shows some things:
+
+- events Setup stamped with its own clock, which are in the past for a clone started days later;
+- the agent's first install from the answer disc, where a clone of an older base gets an update instead
+  ([ADR-0040](0040-guest-agent-updates-itself.md));
+- how `vm create` drives Setup.
+
+What a clone is depends on what its base was installed with. The firmware comes from Debian's archive when a machine
+is created ([ADR-0018](0018-hypervisor-engine.md)), so it can change without a commit. The variable store, the answer
+disc and the machine's defaults come from the tree. The devices Windows lists come from the engine, and only a boot
+shows them.
+
+APFS makes a new clone's first write wait 5 to 11 seconds, and deleting a file that shares blocks with a running disk
+held that machine's I/O for up to 29 seconds (roadmap FX-21).
+
+From the ISO, the machine's first start comes seconds after Setup. A clone's comes days after its base's install, and
+Windows catches up on the servicing it missed. In one, a day after the install, Windows Update scanned a minute after
+the sign-in, installed two updates and was downloading a third when `stops` asked the agent to shut down three minutes
+later. Its preshutdown held the shutdown for 18 seconds (SCM 7043), and the worker cut the machine at 30 seconds. The
+first of these stops on nine fresh clones took 5 to 30 seconds, two of them cut; from the ISO it took 10 and 11. On a
+clone of windev started a day after windev last ran, a stop took 4 seconds, 11 during a search for updates, and was cut
+at 30 while Windows Update downloaded with the Windows Modules Installer running. Waiting for the work to end does not
+bound the stop: on a fresh clone of windev, and on that one after its search, the Windows Update and Modules Installer
+services ran for all of the 8 and 10 minutes watched, and with the Modules Installer running a stop was cut once and
+took 9 seconds once. `WindowsUpdateManager`'s `IsWorking` stayed true, or turned true and false, while the Windows
+Update service was stopped.
+
+## Decision
+
+1. **Named steps.** `checksWindows` runs the 29 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
+   what it needs and the setting it needs, if any; the integration tests give each its body.
+   - `install` is the only step a clone cannot run: `vm create` from the ISO, the bundle's files, Setup's discs gone,
+     the firmware's first boot from the answer disc, the ISO unchanged, the CLI's clipboard default.
+   - The runner starts the machine, waits for the agent, signs in and wakes the display for the steps that need it.
+     A machine's first start restarts Windows once, which ends the agent's first connection, and signs in by itself,
+     so the runner waits for that desktop, as `first-desktop` does, before it asks the agent. It signs in up to
+     three times, as `osmates run` does ([ADR-0041](0041-programs-on-the-users-desktop.md)), and the step's line
+     names each sign-in that failed. Each failed sign-in it tries again is a known issue that names FX-14. It
+     refuses a step whose need it cannot meet, such as BitLocker for `moved-bundle` or a first start on a machine the
+     run did not make, and the run goes on.
+   - `stops`, `secure-boot`, `keyboard-layouts` and `snapshot-revert` restart Windows and sign in again through the
+     runner too. What they check of the stop and the restart stays the same.
+   - The runner turns automatic updates off on the run's machine as soon as its agent first answers: "Configure
+     Automatic Updates" disabled, through the registry value Microsoft documents for it, `NoAutoUpdate`. Windows'
+     shutdown waits for the update work it has started, which can outlast the grace
+     ([ADR-0049](0049-shut-down-through-the-guest-agent.md)) that `stops` and `power-button` check against 28 s, and a
+     clone's first start catches up on the days since its base was made. A stop that misses 28 s waits for the
+     worker's cut at the grace, so the step's other checks and the steps after it still run.
+   - A step sets up the cheap state it checks and compares with what it read at its start, so it runs alone and
+     again on the same machine. The revert writes its own file and names its snapshot after the run, the agent's
+     update and the keyboard's bugchecks count from the step's start, the agent's replacement from the run's start,
+     the clipboard removes the file it makes over the limit before making it again, the bugcheck's setting is armed
+     with a file that says when, the display reads the worker's log from its sign-in on and the newest GPU driver's
+     start, the paste adds a number of its own, since Notepad restores earlier text, and closes Start's search and
+     Notepad, the click opens its own window, the keyboard's layouts put the US hardware layout back and restart
+     first when an earlier run stopped between its two restarts, and end a recorder such a run left, and fio is
+     installed once.
+   - `shares` hashes the share's 1 GiB file in 1 MiB reads. A read of the share that viofs fails with "Error
+     performing inpage operation" is read again, up to three reads in all, and each failure is a known issue
+     ([ADR-0043](0043-shared-folders.md)). FX-21 has the same handling.
+   - A step whose setting is unset is skipped and names it. `make integration` sets them all. The power adapter's
+     check stays inside `power-supply`, behind `OSMATES_PULL_ADAPTER`.
+   - `keyboard-bugcheck` stays strict: it sends the keys once and never again. It must pass in the base run and the
+     ISO run. On a kept clone its check sometimes misses a bugcheck Windows made. FX-23 owns that check, and
+     passing twice in a row there is FX-23's criterion, not this decision's.
+2. **Three modes.**
+   - `OSMATES_WINDOWS_ISO` alone installs, as before.
+   - `OSMATES_WINDOWS_BASE=<base>` or `auto` needs the ISO too. It clones the base with `vm clone --clipboard off`,
+     skips `install`, runs the rest and deletes the clone.
+   - `OSMATES_WINDOWS_MACHINE=<name>` runs on a kept clone of a listed base, cloned first when a base is named too. A
+     running one whose worker is older than the build is restarted; the identifier of a stopped one's last worker
+     counts for nothing. By default it runs every step but `install`, and `first-desktop` only when the run made the
+     clone.
+   - `OSMATES_WINDOWS_STEPS` takes ids, `a...b`, `a...` and `...b`, comma separated; an unknown id fails the run
+     before any machine starts.
+3. **The base.** `make windows-base` installs Windows from the ISO as `winbase-` and 7 hex digits of the fingerprint
+   of its inputs, which fits Windows' 15-character name, and runs `install` and `secure-boot-store` on it.
+   - It never starts the base. It boots a throwaway clone once, to the desktop and the agent, to list the devices
+     Windows sees, and deletes it.
+   - It writes `integration-base.json` into the base's bundle, with the inputs, the size and modification date of
+     `disk.img` and `nvram.bin`, and the devices. `vm clone` does not copy that file and `vm delete` removes it.
+   - When a base already matches, it names it and installs nothing.
+   - A base has that name, the manifest, a Windows configuration, no origin and the suite's account. windev has none
+     of these, so it is never a base, and never a machine for the steps, which turn BitLocker on, bugcheck Windows
+     and move the bundle.
+4. **Stale.** The suite refuses a base before any machine starts, naming every reason, when:
+   - the ISO's SHA-256 differs;
+   - the firmware a new machine gets now differs, or its `firmware.fd` changed;
+   - the initial variable store differs: the template with the Secure Boot store and Setup's `BootNext`, rebuilt
+     with a fixed date;
+   - the answer disc differs: the answer file for the suite's account, password and scale, the drivers' and WinFsp's
+     pinned files, the Setup files and the boot option;
+   - its CPU count, memory, disk or display differ from the Windows template;
+   - the tree cannot list it;
+   - its `disk.img` or `nvram.bin` changed since it was made, or it has a snapshot. A compacted base counts as
+     changed;
+   - it is older than 30 days, since the account's password expires after 42 by default (roadmap FX-15);
+   - a run marked it for other devices.
+5. **Devices.** Once per run, when its machine first answers, the runner reads the PCI, USB, ACPI, HID, SCSI and
+   display devices Windows lists, by class, first hardware ID and location, once two reads 15 seconds apart agree.
+   There is no instance ID or serial in it, so a clone's new serials do not count.
+   - A clone, or a fresh install with a base's inputs, that lists other devices marks that base. A base run then
+     stops before its first step that needs the agent; `make windows-base` makes the base again.
+   - On a kept clone the difference is only printed.
+   - This is how a change to the engine's hardware shows.
+6. **Not inputs.**
+   - The agent's build: the app replaces it at the clone's first connect and installs it as a first install does.
+   - The engine's behaviour behind the same hardware, since the clone runs the tree's engine.
+   - How `vm create` drives Setup, the agent's first-logon `display`, and Setup's own clock.
+   A change to these runs from the ISO. So does the last run of every change; no base run counts as one.
+7. **Output.** A header names the mode, the machine, and the base with its ISO, date and tree, and says a base run is
+   not a fresh install. Each step prints one line: passed, failed with its number of issues, skipped and why, not
+   selected, or, for a step that would run, not run after a step that threw. An issue recorded in a step names the
+   step, through a trait whose issue handler holds the test's ledger. `windows-run-<machine>.json` lists the mode,
+   the base, the devices' result, the disk's size and every step's result and time.
+8. **Retention.** One base stays, the one that matches the tree. A base that runs, or whose clone runs, is never
+   deleted, since deleting it would hold that machine's disk (FX-21). The suite never stops a base or its running
+   clone: `make windows-base` asks for it to be stopped, and a running base is never cloned. Unfinished bases go, and
+   so do bundles with a manifest that the tree cannot list.
+9. **Where the code is.** What decides is pure and lives in `OSMatesTesting`, beside `PrivacyLog`:
+   `WindowsSuitePlan` (the table of steps, the selection, the plan, the worker's restart, the sign-ins, the report's
+   lines) and `WindowsBaseManifest` (the fingerprint, staleness, the devices' difference, the choice of a base and
+   retention). Its tests run with the other unit tests in `make test` and the Xcode plan
+   ([ADR-0038](0038-xcode-test-plan.md)). The steps' bodies and everything that touches a machine stay in
+   `OSMatesIntegrationTests`.
+10. **Other suites.** `INTEGRATION_FILTER` picks the suites or tests `make integration` runs. `HypervisorEngine`
+    installs nothing and needs no base. `MacOS` keeps its install, which takes minutes.
+
+## Consequences
+
+- A rerun after a fix skips the install, about 20 minutes, and a changed step can be tried on a kept clone in
+  minutes.
+- A failure that only a fresh install shows comes up only in an ISO run, the first or the last of a change.
+- A base run starts with the clone's first write, which can reset the NVMe controller once until FX-21 bounds the
+  wait.
+- A base takes about the space of a Windows install. A clone's `disk.img` counts the blocks it shares with its base,
+  so `bitlocker` and the report give apart the blocks it shares with no other file (`ATTR_CMNEXT_PRIVATESIZE`). Until
+  a snapshot, that is what the clone wrote, which deleting it frees. The run's snapshot shares those blocks, so the
+  report at the end gives only what the clone wrote after it, and deleting the clone frees more.
+- A base started, written or compacted by hand is refused and made again, one install.
+- A change to the hardware Windows sees costs one new base, at the first run that sees it.
+- A kept clone gains one snapshot per run.
+- A new Windows check is a step in `WindowsSuitePlan.steps`, with its kind, needs and setting, and a body in the
+  integration tests.
+- A sign-in at a login screen that has just started can lose its keys, as on the kept clone of the Evidence. The
+  runner's sign-ins try again, so the suite passes; FX-14 owns the case.
+- The suite's machines get no automatic updates, so a run checks the Windows its ISO or base installed. How Windows
+  shuts down while it services, which can outlast the grace, is not checked. A kept clone keeps the setting.

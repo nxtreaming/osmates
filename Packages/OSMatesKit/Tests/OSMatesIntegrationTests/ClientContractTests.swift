@@ -9,7 +9,7 @@ import Testing
 extension IntegrationTests {
     @Suite struct ClientContract {
         static let clients = Set(
-            (ProcessInfo.processInfo.environment["OSMATES_CONTRACT_CLIENTS"] ?? "").split(separator: ",").map(
+            (IntegrationEnvironment.setting("OSMATES_CONTRACT_CLIENTS") ?? "").split(separator: ",").map(
                 String.init))
 
         let environment = IntegrationEnvironment.current
