@@ -1,0 +1,484 @@
+import CryptoKit
+import Foundation
+import OSMatesDomain
+import OSMatesTesting
+import Testing
+
+struct WindowsSuitePlanTests {
+    typealias Plan = WindowsSuitePlan
+    typealias Manifest = WindowsBaseManifest
+
+    static let ids = ["install", "agent", "display", "pause", "shares", "click", "clipboard", "bitlocker", "moved"]
+
+    static let steps = [
+        Plan.Step("install", kind: .install),
+        Plan.Step("store"),
+        Plan.Step("first-desktop", needs: [.firstStart]),
+        Plan.Step("agent", needs: [.agent]),
+        Plan.Step("disk", needs: [.agent], setting: "OSMATES_FIO_MSI"),
+        Plan.Step("clipboard", needs: [.desktop]),
+    ]
+
+    static let inputs = Manifest.Inputs(
+        iso: Manifest.Media(name: "Win11_26300_Arm64.iso", sha256: "1a2b3c4d" + String(repeating: "0", count: 56)),
+        firmware: Manifest.Firmware(version: "2025.02-8", sha256: "9f01aa20" + String(repeating: "1", count: 56)),
+        variableStore: "5e6f" + String(repeating: "2", count: 60),
+        answerDisc: "7a8b" + String(repeating: "3", count: 60),
+        machine: Manifest.Machine.windows)
+
+    static let madeAt = Date(timeIntervalSince1970: 1_791_969_120)
+
+    static let files = [
+        "disk.img": Manifest.FileStamp(size: 64 << 30, modified: madeAt),
+        "nvram.bin": Manifest.FileStamp(size: 64 << 20, modified: madeAt),
+    ]
+
+    static func manifest(inputs: Manifest.Inputs = inputs) -> Manifest {
+        Manifest(
+            name: Manifest.name(for: inputs), madeAt: madeAt, tree: "5ffc4b9", inputs: inputs, files: files,
+            devices: ["System|ACPI\\ACPI0007|", "System|ACPI\\ACPI0007|"])
+    }
+
+    // What the host sees of a base nobody touched since it was made.
+    static func observed(_ manifest: Manifest) -> Manifest.Observed {
+        Manifest.Observed(
+            isListed: true, firmwareCode: manifest.inputs.firmware.sha256, machine: manifest.inputs.machine,
+            files: manifest.files, snapshots: [])
+    }
+
+    @Test func selectsSteps() throws {
+        #expect(try Plan.select("", from: Self.ids) == Self.ids)
+        #expect(try Plan.select("clipboard", from: Self.ids) == ["clipboard"])
+        #expect(try Plan.select("display...pause", from: Self.ids) == ["display", "pause"])
+        #expect(try Plan.select("bitlocker...", from: Self.ids) == ["bitlocker", "moved"])
+        #expect(try Plan.select("...agent", from: Self.ids) == ["install", "agent"])
+        #expect(try Plan.select("shares,click,shares", from: Self.ids) == ["shares", "click"])
+        #expect(try Plan.select("click, display", from: Self.ids) == ["display", "click"])
+
+        let error = #expect(throws: Plan.UnknownStep.self) { try Plan.select("clipbord", from: Self.ids) }
+        #expect(error?.description == "no step clipbord; the steps are: \(Self.ids.joined(separator: ", "))")
+        #expect(throws: Plan.UnknownStep.self) { try Plan.select("display...nothing", from: Self.ids) }
+        let reversed = #expect(throws: Plan.ReversedRange.self) { try Plan.select("pause...display", from: Self.ids) }
+        #expect(reversed?.description == "pause comes after display; write display...pause")
+        #expect(throws: Plan.ReversedRange.self) { try Plan.select("clipboard, moved...bitlocker", from: Self.ids) }
+    }
+
+    @Test func leavesTheInstallToTheISO() {
+        let base = Self.manifest()
+        let fromBase = Plan.plan(
+            Self.steps, mode: .base, selection: ["install", "clipboard"], settings: [], madeTheMachine: true, base: base
+        )
+        #expect(
+            fromBase.map(\.decision) == [
+                .skipped("\(base.name) is not a fresh install; its install checks passed on 2026-10-14 at 5ffc4b9"),
+                .notSelected, .notSelected, .notSelected, .notSelected, .run,
+            ])
+
+        let fromISO = Plan.plan(
+            Self.steps, mode: .iso, selection: ["clipboard"], settings: [], madeTheMachine: true)
+        #expect(fromISO.map(\.decision) == [.run, .notSelected, .notSelected, .notSelected, .notSelected, .run])
+
+        let kept = Plan.plan(
+            Self.steps, mode: .machine, selection: nil, settings: ["OSMATES_FIO_MSI"], madeTheMachine: false,
+            base: base)
+        #expect(kept.map(\.decision).dropFirst() == [.run, .notSelected, .run, .run, .run])
+        #expect(
+            kept.first?.decision
+                == .skipped("\(base.name) is not a fresh install; its install checks passed on 2026-10-14 at 5ffc4b9"))
+        let cloned = Plan.plan(
+            Self.steps, mode: .machine, selection: nil, settings: ["OSMATES_FIO_MSI"], madeTheMachine: true,
+            base: base)
+        #expect(cloned.map(\.decision).dropFirst() == [.run, .run, .run, .run, .run])
+        let named = Plan.plan(
+            Self.steps, mode: .machine, selection: ["first-desktop"], settings: [], madeTheMachine: false, base: base)
+        #expect(named[2].decision == .run)
+    }
+
+    @Test func skipsForASetting() {
+        let unset = Plan.plan(Self.steps, mode: .iso, selection: ["disk"], settings: [], madeTheMachine: true)
+        #expect(unset[4].decision == .skipped("OSMATES_FIO_MSI is not set"))
+        let set = Plan.plan(
+            Self.steps, mode: .iso, selection: ["disk"], settings: ["OSMATES_FIO_MSI"], madeTheMachine: true)
+        #expect(set[4].decision == .run)
+    }
+
+    @Test func listsTheSuitesSteps() throws {
+        let steps = Plan.steps
+        #expect(
+            steps.map(\.id) == [
+                "install", "secure-boot-store", "first-desktop", "agent", "network", "smbios", "file-copy",
+                "agent-update", "stops", "power-supply", "secure-boot", "display", "pause", "desktop-programs",
+                "desktop-run", "paste", "clipboard", "shares", "click", "throughput", "disk", "bitlocker",
+                "keyboard-layouts", "lock-and-sign-out", "power-button", "snapshot-revert", "clone",
+                "keyboard-bugcheck", "moved-bundle",
+            ])
+        #expect(steps.filter { $0.kind == .install }.map(\.id) == ["install"])
+        func step(_ id: String) throws -> Plan.Step { try #require(steps.first { $0.id == id }) }
+        #expect(try step("install").needs.isEmpty && step("secure-boot-store").needs.isEmpty)
+        #expect(try step("first-desktop").needs == [.firstStart])
+        #expect(try step("stops").needs == [.desktop])
+        #expect(try step("keyboard-layouts") == Plan.Step("keyboard-layouts", needs: [.desktop]))
+        #expect(try step("moved-bundle").needs == [.bitLocker])
+        #expect(
+            steps.compactMap { step in step.setting.map { "\(step.id) \($0)" } } == [
+                "agent-update OSMATES_AGENT_VARIANT", "disk OSMATES_FIO_MSI",
+            ])
+        #expect(
+            try Plan.select("bitlocker...lock-and-sign-out", from: steps.map(\.id)) == [
+                "bitlocker", "keyboard-layouts", "lock-and-sign-out",
+            ])
+
+        // A kept clone runs every step but install and first-desktop by default.
+        let kept = Plan.plan(
+            steps, mode: .machine, selection: nil, settings: ["OSMATES_AGENT_VARIANT", "OSMATES_FIO_MSI"],
+            madeTheMachine: false, base: Self.manifest())
+        #expect(kept.filter { $0.decision != .run }.map(\.step.id) == ["install", "first-desktop"])
+    }
+
+    @Test func namesWhatMakesABaseStale() throws {
+        let base = Self.manifest()
+        let now = Self.madeAt.addingTimeInterval(86_400)
+        #expect(base.staleness(against: Self.inputs, observed: Self.observed(base), now: now).isEmpty)
+
+        func reasons(_ change: (inout Manifest.Inputs) -> Void) -> [String] {
+            var inputs = Self.inputs
+            change(&inputs)
+            return base.staleness(against: inputs, observed: Self.observed(base), now: now)
+        }
+        #expect(
+            reasons {
+                $0.iso = Manifest.Media(name: "Win11_26400.iso", sha256: "ffee0011" + $0.iso.sha256.dropFirst(8))
+            }
+                == [
+                    "it was installed from Win11_26300_Arm64.iso (sha256 1a2b3c4d), this run's ISO is "
+                        + "Win11_26400.iso (sha256 ffee0011)"
+                ])
+        #expect(
+            reasons { $0.firmware = Manifest.Firmware(version: "2025.02-9", sha256: "3c77e0b1" + "4") } == [
+                "the firmware is 2025.02-8 (sha256 9f01aa20), a new machine gets 2025.02-9 (sha256 3c77e0b1)"
+            ])
+        #expect(
+            reasons { $0.variableStore = "abcdef12" } == [
+                "the initial variable store differs (sha256 5e6f2222, this tree's sha256 abcdef12)"
+            ])
+        #expect(
+            reasons { $0.answerDisc = "abcdef12" } == [
+                "the answer disc differs (sha256 7a8b3333, this tree's sha256 abcdef12)"
+            ])
+        #expect(reasons { $0.machine.cpuCount = 6 } == ["it has 4 CPUs, a new machine gets 6"])
+        #expect(reasons { $0.machine.memorySize = 16 << 30 } == ["it has 8 GiB of memory, a new machine gets 16 GiB"])
+        #expect(reasons { $0.machine.diskSize = 128 << 30 } == ["its disk is 64 GiB, a new machine gets 128 GiB"])
+        #expect(
+            reasons { $0.machine.display = DisplaySpec(width: 2560, height: 1600, scale: 2) } == [
+                "its display is 2880 x 1800 at scale 2, a new machine gets 2560 x 1600 at scale 2"
+            ])
+
+        let old = base.staleness(
+            against: Self.inputs, observed: Self.observed(base), now: Self.madeAt.addingTimeInterval(31 * 86_400))
+        #expect(old == ["it was made 31 days ago, on 2026-10-14, and lasts 30"])
+        #expect(
+            base.staleness(
+                against: Self.inputs, observed: Self.observed(base), now: Self.madeAt.addingTimeInterval(29 * 86_400)
+            ).isEmpty)
+
+        var started = Self.observed(base)
+        started.files["disk.img"]?.modified = Self.madeAt.addingTimeInterval(60)
+        let name = base.name
+        #expect(
+            base.staleness(against: Self.inputs, observed: started, now: now) == [
+                "\(name) was started, written or compacted since it was made"
+            ])
+        var snapshotted = Self.observed(base)
+        snapshotted.snapshots = ["copied"]
+        #expect(base.staleness(against: Self.inputs, observed: snapshotted, now: now) == ["it has snapshots: copied"])
+        var reflashed = Self.observed(base)
+        reflashed.firmwareCode = "c0ffee00" + String(repeating: "5", count: 56)
+        #expect(
+            base.staleness(against: Self.inputs, observed: reflashed, now: now) == [
+                "its firmware.fd (sha256 c0ffee00) changed since it was made"
+            ])
+        var edited = Self.observed(base)
+        edited.machine.cpuCount = 6
+        #expect(
+            base.staleness(against: Self.inputs, observed: edited, now: now) == [
+                "it has 6 CPUs, a new machine gets 4", "its config.json changed since it was made",
+            ])
+        var unlisted = Self.observed(base)
+        unlisted.isListed = false
+        #expect(
+            base.staleness(against: Self.inputs, observed: unlisted, now: now) == [
+                "the tree cannot read \(name)'s bundle: a format changed"
+            ])
+        var marked = base
+        marked.hardwareChanged = Manifest.HardwareChange(
+            seenAt: Self.madeAt, tree: "abc1234+", lines: ["+USB|USB\\VID_1B36&PID_000D|", "-Audio|PCI\\X|"])
+        #expect(
+            marked.staleness(against: Self.inputs, observed: Self.observed(base), now: now) == [
+                "a run at abc1234+ on 2026-10-14 saw other devices: +USB|USB\\VID_1B36&PID_000D|, -Audio|PCI\\X|"
+            ])
+
+        let unreadable = #expect(throws: Manifest.Unreadable.self) { try Manifest.decode(Data("{".utf8)) }
+        #expect(unreadable?.description.contains("is unreadable") == true)
+    }
+
+    @Test func choosesABase() {
+        let base = Self.manifest()
+        let fresh = Manifest.Candidate(name: base.name, inputs: base.inputs, reasons: [])
+        #expect(Manifest.choice(for: Self.inputs, among: [fresh]) == .reuse(base.name))
+
+        let started = Manifest.Candidate(name: base.name, inputs: base.inputs, reasons: ["started"])
+        #expect(Manifest.choice(for: Self.inputs, among: [started]) == .make(base.name, replacing: true))
+        let marked = Manifest.Candidate(name: base.name, inputs: base.inputs, reasons: ["other devices"])
+        #expect(Manifest.choice(for: Self.inputs, among: [marked]) == .make(base.name, replacing: true))
+
+        var runningClone = started
+        runningClone.runningClones = ["qa-qa08"]
+        #expect(Manifest.choice(for: Self.inputs, among: [runningClone]) == .refuse(base.name, running: "qa-qa08"))
+        var runningBase = started
+        runningBase.isRunning = true
+        #expect(Manifest.choice(for: Self.inputs, among: [runningBase]) == .refuse(base.name, running: base.name))
+        var justStarted = fresh
+        justStarted.isRunning = true
+        #expect(Manifest.choice(for: Self.inputs, among: [justStarted]) == .refuse(base.name, running: base.name))
+        #expect(Manifest.choice(for: Self.inputs, among: []) == .make(base.name, replacing: false))
+
+        var other = Self.inputs
+        other.answerDisc = "other"
+        let older = Manifest.Candidate(name: Manifest.name(for: other), inputs: other, reasons: ["the answer disc"])
+        #expect(Manifest.choice(for: Self.inputs, among: [older]) == .make(base.name, replacing: false))
+    }
+
+    @Test func keepsOneBase() {
+        typealias Machine = Manifest.LibraryMachine
+        let machines = [
+            Machine(id: "1", name: "winbase-3f2a9c1"),
+            Machine(id: "2", name: "winbase-0000001"),
+            Machine(id: "3", name: "winbase-0000002"),
+            Machine(id: "4", name: "it-win-ab12cd", origin: "3", isRunning: true),
+            Machine(id: "5", name: "winbase-0000003", hasManifest: false),
+            Machine(id: "6", name: "winbase-0000004", isRunning: true),
+            Machine(id: "7", name: "qa-qa08", origin: "2"),
+            Machine(id: "8", name: "winbase-office"),
+            Machine(id: "9", name: "winbase-3F2A9C1"),
+            Machine(id: "10", name: "winbase-0000005", origin: "1"),
+            Machine(id: "11", name: "winbase-0000006", user: "ngoquocdat"),
+            Machine(id: "12", name: "winbase-0000007", system: .linux),
+            Machine(id: "13", name: "windev", user: "ngoquocdat", hasManifest: false),
+        ]
+
+        let retention = Manifest.retention(of: machines, current: "winbase-3f2a9c1")
+
+        #expect(retention.kept == ["winbase-3f2a9c1", "winbase-0000002", "winbase-0000004"])
+        #expect(retention.deleted == ["winbase-0000001", "winbase-0000003"])
+        #expect(!machines[12].isBase && !machines[12].isUnfinishedBase)
+        #expect(machines[4].isUnfinishedBase && !machines[4].isBase)
+    }
+
+    @Test func comparesDevicesWithoutSerials() {
+        let base = [
+            "System|ACPI\\ACPI0007|", "System|ACPI\\ACPI0007|", "Net|PCI\\VEN_1AF4&DEV_1041|PCI bus 0, device 2",
+            "USB|USB\\ROOT_HUB30|",
+        ]
+        let reordered = [base[3], base[0], base[2], base[1]]
+        #expect(Manifest.deviceDifference(base, reordered).isEmpty)
+
+        let other = [base[0], base[1], base[2], "Media|PCI\\VEN_1AF4&DEV_1059|PCI bus 0, device 7"]
+        #expect(
+            Manifest.deviceDifference(base, other) == [
+                "+Media|PCI\\VEN_1AF4&DEV_1059|PCI bus 0, device 7", "-USB|USB\\ROOT_HUB30|",
+            ])
+        #expect(Manifest.deviceDifference(base, Array(base.dropFirst())) == ["-System|ACPI\\ACPI0007|"])
+    }
+
+    @Test func namesABaseAfterItsInputs() throws {
+        let name = Manifest.name(for: Self.inputs)
+        #expect(name.count == 15 && name.hasPrefix("winbase-") && Manifest.isBaseName(name))
+        #expect(Manifest.name(for: Self.inputs) == name)
+        let changes: [(inout Manifest.Inputs) -> Void] = [
+            { $0.iso.name = "Win11_26400.iso" }, { $0.iso.sha256 = String(repeating: "f", count: 64) },
+            { $0.firmware.version = "2025.02-9" }, { $0.firmware.sha256 = String(repeating: "e", count: 64) },
+            { $0.variableStore = "other" }, { $0.answerDisc = "other" }, { $0.machine.cpuCount = 6 },
+            { $0.machine.memorySize = 16 << 30 }, { $0.machine.diskSize = 128 << 30 }, { $0.machine.display = nil },
+        ]
+        for change in changes {
+            var other = Self.inputs
+            change(&other)
+            #expect(Manifest.name(for: other) != name, "\(other)")
+        }
+        #expect(!Manifest.isBaseName("winbase-office") && !Manifest.isBaseName("winbase-3F2A9C1"))
+        #expect(!Manifest.isBaseName("windev") && !Manifest.isBaseName("winbase-3f2a9c12"))
+
+        var manifest = Self.manifest()
+        manifest.usedAt = Self.madeAt.addingTimeInterval(3600)
+        manifest.hardwareChanged = Manifest.HardwareChange(seenAt: Self.madeAt, tree: "5ffc4b9", lines: ["+a"])
+        #expect(try Manifest.decode(manifest.encoded()) == manifest)
+    }
+
+    @Test func fingerprintsTheAnswerDisc() {
+        let disc = Manifest.AnswerDisc(password: "osmates-integration", scale: 2)
+        #expect(disc.digest == Manifest.AnswerDisc(password: "osmates-integration", scale: 2).digest)
+        #expect(disc.digest.count == 64)
+
+        #expect(Manifest.AnswerDisc(password: "other", scale: 2).digest != disc.digest)
+        #expect(Manifest.AnswerDisc(password: "osmates-integration", scale: 1).digest != disc.digest)
+        var driver = disc
+        driver.drivers[0].files["viogpudo.sys"] = String(repeating: "0", count: 64)
+        #expect(driver.digest != disc.digest)
+        var option = disc
+        option.setup.description = "Setup"
+        #expect(option.digest != disc.digest)
+        var installer = disc
+        installer.installers[0].files["License.txt"] = String(repeating: "0", count: 64)
+        #expect(installer.digest != disc.digest)
+    }
+
+    // An empty authenticated variable store in a firmware volume of two 64 KiB blocks, as EDK2 formats one; the
+    // Secure Boot store takes about 14 KB of the first.
+    static func blankStore() -> Data {
+        func little<T: FixedWidthInteger>(_ value: T) -> [UInt8] { withUnsafeBytes(of: value.littleEndian, Array.init) }
+        func guid(_ text: String) -> [UInt8] {
+            let b = withUnsafeBytes(of: UUID(uuidString: text)!.uuid, Array.init)
+            return [b[3], b[2], b[1], b[0], b[5], b[4], b[7], b[6]] + b[8...]
+        }
+        let block = 0x10000
+        var volume = [UInt8](repeating: 0, count: 16) + guid("FFF12B8D-7696-4C8B-A985-2747075B4F50")
+        volume += little(UInt64(2 * block)) + Array("_FVH".utf8) + little(UInt32(0x0004_FEFF)) + little(UInt16(72))
+        volume += [0, 0, 0, 0, 0, 2] + little(UInt32(2)) + little(UInt32(block)) + little(UInt64(0))
+        volume += guid("AAF32C78-947B-439A-A180-2E144EC37792") + little(UInt32(block - 72)) + [0x5A, 0xFE]
+        volume += [UInt8](repeating: 0, count: 6)
+        volume += [UInt8](repeating: 0xFF, count: block - volume.count)
+        return Data(volume + [UInt8](repeating: 0xA5, count: block))
+    }
+
+    @Test func fingerprintsTheVariableStore() throws {
+        let template = Self.blankStore()
+        let digest = try Manifest.variableStoreDigest(template: template)
+        #expect(digest.count == 64)
+        #expect(try Manifest.variableStoreDigest(template: template) == digest)
+        #expect(digest != SHA256.hash(data: template).map { String(format: "%02x", $0) }.joined())
+    }
+
+    @Test(.timeLimit(.minutes(1))) func endsTheRunAtAThrow() async {
+        let base = Self.manifest()
+        let planned = Plan.plan(Self.steps, mode: .base, selection: nil, settings: [], madeTheMachine: true, base: base)
+        var ran: [String] = []
+        var reported: [Int] = []
+        let results = await Plan.results(
+            of: planned,
+            running: { index in
+                let id = planned[index].step.id
+                ran.append(id)
+                switch id {
+                case "first-desktop": return Plan.Outcome(issues: 1, notes: ["no first start"], seconds: 1)
+                case "agent": return Plan.Outcome(issues: 1, threw: true, seconds: 2)
+                default: return Plan.Outcome(seconds: 60)
+                }
+            },
+            reporting: { _, index in reported.append(index) })
+
+        typealias Result = Plan.Report.StepResult
+        #expect(ran == ["store", "first-desktop", "agent"])
+        #expect(reported == Array(planned.indices))
+        #expect(
+            results == [
+                Result(
+                    id: "install", result: .skipped,
+                    reason: "\(base.name) is not a fresh install; its install checks passed on 2026-10-14 at 5ffc4b9"),
+                Result(id: "store", result: .passed, seconds: 60),
+                Result(id: "first-desktop", result: .failed, reason: "no first start", seconds: 1, issues: 1),
+                Result(id: "agent", result: .failed, seconds: 2, issues: 1),
+                Result(id: "disk", result: .skipped, reason: "OSMATES_FIO_MSI is not set"),
+                Result(id: "clipboard", result: .notRun, reason: "step agent threw"),
+            ])
+
+        let chosen = Plan.plan(
+            Self.steps, mode: .machine, selection: ["agent", "clipboard"], settings: [], madeTheMachine: false,
+            base: base)
+        let afterAThrow = await Plan.results(of: chosen) { _ in Plan.Outcome(issues: 1, threw: true) }
+        #expect(afterAThrow.map(\.result) == [.skipped, .notSelected, .notSelected, .failed, .notSelected, .notRun])
+    }
+
+    @Test func restartsAnOldWorker() {
+        let built = Self.madeAt
+        let before = built.addingTimeInterval(-60)
+        #expect(Plan.restartsTheWorker(state: .running, workerStarted: before, built: built))
+        #expect(Plan.restartsTheWorker(state: .paused, workerStarted: before, built: built))
+        #expect(!Plan.restartsTheWorker(state: .running, workerStarted: built.addingTimeInterval(60), built: built))
+        // A stopped machine keeps its last worker's identifier, whose process is gone or another's.
+        #expect(!Plan.restartsTheWorker(state: .stopped, workerStarted: before, built: built))
+        #expect(!Plan.restartsTheWorker(state: .failed, workerStarted: before, built: built))
+        #expect(!Plan.restartsTheWorker(state: .running, workerStarted: nil, built: built))
+    }
+
+    @Test func signsInAgainAfterAFailedSignIn() {
+        let failed = "Failed: The guest agent still reports no one signed in; the password may be wrong.\n"
+        #expect(Plan.signsInAgain(after: failed, attempt: 1) == String(failed.dropLast()))
+        #expect(Plan.signsInAgain(after: "warning: slow\n" + failed, attempt: 2) == String(failed.dropLast()))
+        #expect(Plan.signsInAgain(after: failed, attempt: 3) == nil)
+        #expect(Plan.signsInAgain(after: "Error: There is no machine named qa-qa08.\n", attempt: 1) == nil)
+        #expect(Plan.signsInAgain(after: "did not end in 600 seconds", attempt: 1) == nil)
+    }
+
+    @Test func writesTheStepLines() {
+        typealias Report = Plan.Report
+        let base = Self.manifest()
+        let media = Self.inputs.iso
+        #expect(
+            Report.header(
+                mode: .iso, machine: "it-win-ab12cd", iso: media, base: nil, cloneSeconds: nil, running: 29, of: 29)
+                == "Windows: installing from Win11_26300_Arm64.iso (sha256 1a2b3c4d) as it-win-ab12cd; 29 steps.")
+        #expect(
+            Report.header(
+                mode: .base, machine: "it-win-ab12cd", iso: media, base: base, cloneSeconds: 2.2, running: 28, of: 29)
+                == "Windows: on it-win-ab12cd, a clone of \(base.name) made 2026-10-14 09:12 UTC from "
+                + "Win11_26300_Arm64.iso (sha256 1a2b3c4d) at 5ffc4b9, cloned in 2 s; 28 of 29 steps. Not a fresh "
+                + "install: the last run of a change installs from the ISO.")
+        #expect(
+            Report.header(
+                mode: .machine, machine: "qa-qa08", iso: nil, base: base, cloneSeconds: nil, running: 1, of: 29,
+                isoChecked: false
+            ).hasSuffix("installs from the ISO. The base's ISO was not checked."))
+
+        let report = Report(
+            mode: .base, machine: "it-win-ab12cd", base: base.name, iso: media, tree: "5ffc4b9",
+            allocatedBytes: 31_200_000_000,
+            steps: [
+                Report.StepResult(id: "install", result: .skipped, reason: "not a fresh install"),
+                Report.StepResult(id: "agent", result: .passed, seconds: 192),
+                Report.StepResult(id: "power-supply", result: .passed, reason: "the adapter part needs it", seconds: 5),
+                Report.StepResult(id: "clipboard", result: .failed, seconds: 241, issues: 2),
+                Report.StepResult(id: "shares", result: .failed, seconds: 1, issues: 1),
+                Report.StepResult(id: "disk", result: .skipped, reason: "OSMATES_FIO_MSI is not set"),
+                Report.StepResult(id: "click", result: .notSelected),
+                Report.StepResult(id: "moved", result: .notRun, reason: "step shares threw"),
+                Report.StepResult(id: "long", result: .passed, seconds: 3725),
+                Report.StepResult(
+                    id: "stops", result: .passed, reason: "sign-in 1 failed: Failed: no one signed in.", seconds: 452),
+            ])
+        #expect(
+            report.lines == [
+                "Windows step 1/10 install: skipped: not a fresh install.",
+                "Windows step 2/10 agent: passed in 3 min 12 s.",
+                "Windows step 3/10 power-supply: passed in 5 s; the adapter part needs it.",
+                "Windows step 4/10 clipboard: failed with 2 issues in 4 min 1 s.",
+                "Windows step 5/10 shares: failed with 1 issue in 1 s.",
+                "Windows step 6/10 disk: skipped: OSMATES_FIO_MSI is not set.",
+                "Windows step 7/10 click: not selected.",
+                "Windows step 8/10 moved: not run: step shares threw.",
+                "Windows step 9/10 long: passed in 1 h 2 min.",
+                "Windows step 10/10 stops: passed in 7 min 32 s; sign-in 1 failed: Failed: no one signed in.",
+            ])
+        #expect(
+            report.summary
+                == "Windows: 4 passed, 2 failed, 2 skipped, 1 not selected, 1 not run; disk.img holds 31.2 GB.")
+        #expect(!report.passed && !report.fresh)
+        let clone = Report(
+            mode: .machine, machine: "qa-qa08", base: base.name, iso: nil, tree: "5ffc4b9",
+            allocatedBytes: 19_056_443_392, unsharedBytes: 2_097_152_000)
+        #expect(clone.summary == "Windows: no steps; disk.img holds 19.1 GB, 2.1 GB of it shared with no other file.")
+        #expect(
+            Manifest.staleLine("winbase-3f2a9c1", ["the answer disc differs", "it has snapshots: copied"])
+                == "winbase-3f2a9c1 is stale for this tree: the answer disc differs; it has snapshots: copied. "
+                + "Run make windows-base.")
+    }
+}
