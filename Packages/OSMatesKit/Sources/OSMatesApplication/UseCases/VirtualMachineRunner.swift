@@ -66,6 +66,8 @@ public actor VirtualMachineRunner {
     private var pointer: DisplayPoint?
     // A mode Windows changed to, which the pointer has yet to go back into.
     private var pointerReturnsInto: DisplaySpec?
+    // What callers' actions left down, which a pause and the end of osmatesd's session let go (ADR-0054).
+    private var heldByCallers = HeldInput()
     // The person's input on the machine's window that waits for the input turn, oldest first (ADR-0043).
     private(set) var windowInputs: [InputAction] = []
     private var isSendingWindowInput = false
@@ -237,6 +239,7 @@ public actor VirtualMachineRunner {
         pauseReason = reason
         await clipboard.sync?.observePause(reason.description)
         if wasRunning {
+            letGoOfCallersInputAfterTheTurn()
             await resizing?.guestPaused()
         }
         await report(.paused, detail: reason.description)
@@ -255,7 +258,9 @@ public actor VirtualMachineRunner {
         await takeUpHeldDisplay()
     }
 
+    // Every caller's session ended with osmatesd, so what their actions left down goes up.
     public func rejoin() async {
+        letGoOfCallersInputAfterTheTurn()
         rejoinRequested = true
         guard !isRejoining else { return }
         isRejoining = true
@@ -1189,6 +1194,10 @@ extension VirtualMachineRunner: MachineControl {
                 throw ServiceError.invalidInput(String(describing: error))
             }
         }
+        // Before they go: of a list that fails part way, any may have.
+        for action in actions {
+            heldByCallers.note(action)
+        }
         var pending: [InputAction] = []
         for action in actions {
             guard case .paste(let text) = action else {
@@ -1220,6 +1229,22 @@ extension VirtualMachineRunner: MachineControl {
         if let point = actions.last(where: { !$0.points.isEmpty })?.points.last {
             pointer = point
         }
+    }
+
+    // In the input turn. Each goes on its own, as a key the machine lacks went nowhere.
+    private func letGoOfCallersInput() async {
+        guard !heldByCallers.isEmpty else { return }
+        // A button goes down at a point, so the pointer is known once one is down.
+        let releases = heldByCallers.releases(at: pointer ?? DisplayPoint(x: 0, y: 0))
+        heldByCallers = HeldInput()
+        for release in releases {
+            try? await send([await fitted(release)])
+        }
+    }
+
+    // Once the input in its turn, if any, is done, so that what it presses goes up too.
+    private func letGoOfCallersInputAfterTheTurn() {
+        Task { await withInputTurn { await letGoOfCallersInput() } }
     }
 
     private func readWindowInputs(from machine: any RunningMachine) async {
@@ -1380,13 +1405,20 @@ extension VirtualMachineRunner: MachineControl {
         }
     }
 
-    // The machine reports the pause before this returns, so that no input lands after it.
+    // The machine reports the pause before this returns, so that no input lands after it. With no input running, what
+    // callers hold goes up first, while the guest takes it: Virtualization.framework lets go of the keyboard at a pause
+    // but not of the pointer (ADR-0054).
     public func pause() async throws {
         try await withLifecycleTurn {
             guard let machine, await machine.isRunning, !isShuttingDown else { throw ServiceError.workerNotReady(id) }
             guard pauseReason != .person else { return }
             isPausing = true
             defer { isPausing = false }
+            if !isPerformingInput {
+                isPerformingInput = true
+                await letGoOfCallersInput()
+                passInputTurn()
+            }
             try await withRunningMachine { try await $0.pause() }
             if pauseReason == nil {
                 await enterPause(.person)
