@@ -55,6 +55,9 @@ extension VirtualMachineToolbox {
             if let owner = machine.owner {
                 lines.append("It stops when host process \(owner.processIdentifier) exits.")
             }
+            if let shortcuts = ShortcutProfile.effective(machine.shortcuts, for: machine.operatingSystem) {
+                lines.append("Shortcuts: \(describe(shortcuts)), for the person's keys in the window.")
+            }
         }
         if let display = info.display {
             let scale = (info.status.display ?? info.configuration?.display).map { " at scale \($0.scale)" } ?? ""
@@ -106,6 +109,13 @@ extension VirtualMachineToolbox {
             info.snapshots.isEmpty
                 ? "No snapshots." : "Snapshots: " + info.snapshots.map(\.name).joined(separator: ", ") + ".")
         return lines.joined(separator: "\n")
+    }
+
+    public static func describe(_ shortcuts: ShortcutProfile) -> String {
+        switch shortcuts {
+        case .mac: "Mac Style"
+        case .pc: "PC Style"
+        }
     }
 
     // The machine's shares, where the guest sees them, and those it does not see, with why (ADR-0043).

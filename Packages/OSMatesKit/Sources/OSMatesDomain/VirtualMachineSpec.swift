@@ -21,6 +21,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     public var clipboard: ClipboardSharing?
     // A spec file may leave it out, which is none (ADR-0043).
     public var shares: [SharedFolder]?
+    // A spec file may leave it out, which is Mac Style for a Windows or Linux guest (ADR-0054).
+    public var shortcuts: ShortcutProfile?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -37,7 +39,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         provisioning: GuestProvisioning? = nil,
         guestSystem: GuestOperatingSystem? = nil,
         clipboard: ClipboardSharing? = nil,
-        shares: [SharedFolder]? = nil
+        shares: [SharedFolder]? = nil,
+        shortcuts: ShortcutProfile? = nil
     ) {
         self.id = id
         self.name = name
@@ -54,6 +57,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.guestSystem = guestSystem
         self.clipboard = clipboard
         self.shares = shares
+        self.shortcuts = shortcuts
     }
 
     public func validate() throws {
@@ -98,6 +102,13 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         } catch let error as ClipboardError {
             throw VirtualMachineSpecError.invalidClipboard(error)
         }
+        if shortcuts != nil {
+            do {
+                try ShortcutProfile.validate(for: system)
+            } catch let error as ShortcutProfileError {
+                throw VirtualMachineSpecError.invalidShortcuts(error)
+            }
+        }
         if let shares, !shares.isEmpty {
             do {
                 // Until DV-02 brings them to Virtualization.framework.
@@ -110,6 +121,11 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     }
 
     public static let minimumMemorySize: UInt64 = 128 * 1024 * 1024
+
+    // A macOS boot runs macOS whether the spec names it or not, which the keyboard and the window's menus go by.
+    public var system: GuestOperatingSystem? {
+        if case .macOS = boot { .macOS } else { guestSystem }
+    }
 }
 
 public enum BootMethod: Hashable, Sendable {
@@ -317,6 +333,7 @@ public enum VirtualMachineSpecError: Error, Equatable, Sendable {
     case invalidIdentifier(VirtualMachineID)
     case invalidClipboard(ClipboardError)
     case invalidShares(SharedFolderError)
+    case invalidShortcuts(ShortcutProfileError)
 }
 
 extension VirtualMachineSpecError: CustomStringConvertible {
@@ -345,6 +362,8 @@ extension VirtualMachineSpecError: CustomStringConvertible {
         case .invalidClipboard(let error):
             error.description
         case .invalidShares(let error):
+            error.description
+        case .invalidShortcuts(let error):
             error.description
         }
     }

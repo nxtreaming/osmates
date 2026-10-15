@@ -33,6 +33,33 @@ import Testing
         #expect(Keystroke(text) == expected)
     }
 
+    // W3C UI Events codes, with and without hyphens, xdotool's keysyms and the Japanese and Korean names.
+    @Test(arguments: [
+        ("intl-backslash", Key.intlBackslash), ("IntlBackslash", .intlBackslash), ("NonUSBackslash", .intlBackslash),
+        ("102nd", .intlBackslash), ("intl-ro", .intlRo), ("IntlRo", .intlRo), ("ro", .intlRo), ("intl-yen", .intlYen),
+        ("IntlYen", .intlYen), ("yen", .intlYen), ("keypad-comma", .keypadComma), ("NumpadComma", .keypadComma),
+        ("KP_Comma", .keypadComma), ("lang1", .lang1), ("Lang1", .lang1), ("ImeOn", .lang1), ("Hangul", .lang1),
+        ("Hangul_Mode", .lang1), ("lang2", .lang2), ("Eisu", .lang2), ("Eisu_toggle", .lang2), ("ImeOff", .lang2),
+        ("Hanja", .lang2), ("kana-mode", .kanaMode), ("KanaMode", .kanaMode), ("Hiragana_Katakana", .kanaMode),
+        ("Katakana_Hiragana", .kanaMode), ("convert", .convert), ("Henkan", .convert), ("Henkan_Mode", .convert),
+        ("non-convert", .nonConvert), ("NonConvert", .nonConvert), ("Muhenkan", .nonConvert),
+        ("Zenkaku_Hankaku", .grave),
+    ])
+    func namesTheISOAndJISKeys(name: String, key: Key) {
+        #expect(Key(name: name) == key)
+    }
+
+    // かな is lang1 on a Mac's keyboard and kana-mode on a PC's, so the name alone says neither.
+    @Test func kanaIsNotAKey() {
+        #expect(Key(name: "kana") == nil)
+    }
+
+    @Test func keystrokesTakeTheNewKeys() {
+        #expect(Keystroke("ctrl+eisu") == Keystroke(.lang2, modifiers: [.control]))
+        #expect(Keystroke("shift+intl-ro") == Keystroke(.intlRo, modifiers: [.shift]))
+        #expect(Keystroke(keys: ["ALT", "Lang1"]) == Keystroke(.lang1, modifiers: [.option]))
+    }
+
     @Test func takesKeysPressedTogether() {
         #expect(Keystroke(keys: ["CTRL", "C"]) == Keystroke(.c, modifiers: [.control]))
         #expect(Keystroke(keys: ["c", "shift", "cmd"]) == Keystroke(.c, modifiers: [.shift, .command]))
@@ -138,5 +165,37 @@ import Testing
         #expect(throws: InputError.self) { try InputAction.type("naïve").validate(width: 1024, height: 768) }
         try InputAction.paste("naïve").validate(width: 1024, height: 768)
         #expect(throws: InputError.unpastableText) { try InputAction.paste("").validate(width: 1024, height: 768) }
+    }
+}
+
+@Suite struct HeldInputTests {
+    static let point = DisplayPoint(x: 10, y: 20)
+
+    @Test func keepsWhatGoesDownUntilItComesUp() {
+        var held = HeldInput()
+        for action: InputAction in [
+            .keyDown(.shift), .keyDown(.a), .buttonDown(.left, at: Self.point), .buttonDown(.right, at: Self.point),
+            .keyDown(.b), .keyUp(.b), .buttonUp(.right, at: Self.point), .keyDown(.shift),
+        ] {
+            held.note(action)
+        }
+
+        #expect(held == HeldInput(keys: [.a, .shift], buttons: [.left]), "the last pressed goes up first")
+        #expect(held.releases(at: Self.point) == [.keyUp(.a), .keyUp(.shift), .buttonUp(.left, at: Self.point)])
+    }
+
+    @Test func otherActionsLetGoOfWhatTheyPress() {
+        var held = HeldInput()
+        for action: InputAction in [
+            .press(Keystroke(.c, modifiers: [.command])), .type("Hi"), .paste("x"), .move(to: Self.point),
+            .click(at: Self.point, button: .left, count: 2, modifiers: [.shift]),
+            .drag(path: [Self.point, Self.point], button: .left, modifiers: [.option]),
+            .scroll(at: Self.point, deltaX: 0, deltaY: 1, modifiers: [.control]),
+        ] {
+            held.note(action)
+        }
+
+        #expect(held.isEmpty)
+        #expect(held.releases(at: Self.point).isEmpty)
     }
 }

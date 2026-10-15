@@ -1,8 +1,10 @@
 import AppKit
 import OSMatesDomain
+import OSMatesPlatform
 import OSMatesPresentation
 
-// A local monitor, so that captured keys reach the display view's input past the menus (ADR-0048).
+// A local monitor, so that captured keys reach the display view's input past the menus (ADR-0048), and only through
+// the router, which lets go of everything the guest holds of the person's when capture ends (ADR-0054).
 @MainActor
 final class InputCapture {
     private weak var window: MachineWindow?
@@ -14,15 +16,25 @@ final class InputCapture {
     private var voiceOver: NSKeyValueObservation?
     // A mouse-down that made the window key, whose release and drags go nowhere either.
     private var swallowsClick = false
+    // While captured: a modifier's release that went to another event loop shows in the Mac's state only.
+    private var watch: Timer?
+    private var goneBefore: Set<Key> = []
+    // A menu's tracking and a window drag, whose own event loops take releases.
+    private var tracking: [any NSObjectProtocol] = []
 
     var changed: ((CaptureState.Change) -> Void)?
 
-    init(window: MachineWindow, container: DisplayContainerView, input: any DisplayInput, holdsCommand: Bool) {
+    static let watchInterval: TimeInterval = 0.25
+
+    init(
+        window: MachineWindow, container: DisplayContainerView, input: any DisplayInput, style: ShortcutProfile?,
+        system: GuestOperatingSystem?
+    ) {
         self.window = window
         self.container = container
         self.input = input
         router = KeyRouter(
-            holdsCommand: holdsCommand, watchesReleaseChord: !NSWorkspace.shared.isVoiceOverEnabled)
+            style: style, system: system, watchesReleaseChord: !NSWorkspace.shared.isVoiceOverEnabled)
         monitor = NSEvent.addLocalMonitorForEvents(matching: Self.events) { [weak self] event in
             self?.handle(event) ?? event
         }
@@ -30,12 +42,25 @@ final class InputCapture {
             let enabled = workspace.isVoiceOverEnabled
             Task { @MainActor in self?.router.watchesReleaseChord = !enabled }
         }
+        let center = NotificationCenter.default
+        tracking = [
+            center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) {
+                [weak self] _ in
+                MainActor.assumeIsolated { self?.trackingBegan() }
+            },
+            center.addObserver(forName: NSWindow.willMoveNotification, object: window, queue: .main) {
+                [weak self] _ in
+                MainActor.assumeIsolated { self?.trackingBegan() }
+            },
+        ]
     }
 
     func end() {
         monitor.map(NSEvent.removeMonitor)
         monitor = nil
         voiceOver = nil
+        tracking.forEach(NotificationCenter.default.removeObserver)
+        tracking = []
         apply(state.machineChanged(takesInput: false))
     }
 
@@ -49,6 +74,12 @@ final class InputCapture {
     var pasteIsTheMacs: Bool {
         get { router.pasteIsTheMacs }
         set { router.pasteIsTheMacs = newValue }
+    }
+
+    // A change applies at the next Command press.
+    var style: ShortcutProfile? {
+        get { router.style }
+        set { router.style = newValue }
     }
 
     func firstResponderChanged(_ responder: NSResponder?) {
@@ -79,8 +110,14 @@ final class InputCapture {
 
     private func apply(_ change: CaptureState.Change) {
         container.isCaptured = state.isCaptured
-        if change == .released {
+        switch change {
+        case .captured:
+            startWatching()
+        case .released:
+            stopWatching()
             input.release(router.captureEnded())
+        case .none:
+            break
         }
         if change != .none {
             changed?(change)
@@ -90,9 +127,11 @@ final class InputCapture {
     // MARK: - Events
 
     private func handle(_ event: NSEvent) -> NSEvent? {
-        guard let window, event.window === window, !input.isRedelivered(event) else { return event }
+        guard let window, !input.isRedelivered(event) else { return event }
         switch event.type {
         case .keyDown, .keyUp, .flagsChanged:
+            // AppKit hands key events to the key window's first responder whatever window they name.
+            guard event.window === window || window.isKeyWindow else { return event }
             guard state.isCaptured else {
                 // A display that keeps the focus while its machine starts, pauses or stops takes no keys.
                 guard window.firstResponder === container.displayView else { return event }
@@ -101,15 +140,15 @@ final class InputCapture {
                 }
                 return nil
             }
-            guard let key = Self.routed(event) else { return event }
-            let outcome = router.route(key, event)
+            let key = MacKeyEvent(event)
+            let outcome = router.route(Self.routed(key), event, macModifiers: key.modifierKeys)
             _ = input.deliver(outcome.steps, pointer: nil)
             if outcome.releasesKeyboard {
                 release()
             }
             return nil
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
-            guard container.showsDisplay(at: event.locationInWindow) else { return event }
+            guard event.window === window, container.showsDisplay(at: event.locationInWindow) else { return event }
             guard window.isKeyWindow else {
                 swallowsClick = true
                 window.makeKeyAndOrderFront(nil)
@@ -118,58 +157,74 @@ final class InputCapture {
             if state.clickCaptures {
                 _ = window.makeFirstResponder(container.displayView)
             }
-            return pointer(event)
+            return pointer(event, .pointer(ButtonRelease.button(of: event)))
         case .scrollWheel:
-            guard container.showsDisplay(at: event.locationInWindow) else { return event }
-            return pointer(event)
+            guard event.window === window, container.showsDisplay(at: event.locationInWindow) else { return event }
+            return pointer(event, .pointer(nil))
         default:
+            guard event.window === window else { return event }
+            let isButtonUp = [.leftMouseUp, .rightMouseUp, .otherMouseUp].contains(event.type)
             if swallowsClick {
-                if [.leftMouseUp, .rightMouseUp, .otherMouseUp].contains(event.type) {
+                if isButtonUp {
                     swallowsClick = false
                 }
                 return nil
+            }
+            if isButtonUp, let button = ButtonRelease.button(of: event) {
+                router.buttonUp(button)
             }
             return input.passes(event)
         }
     }
 
-    private func pointer(_ event: NSEvent) -> NSEvent? {
+    private func pointer(_ event: NSEvent, _ routed: KeyRouter<NSEvent>.Event) -> NSEvent? {
         guard state.isCaptured else { return input.passes(event) }
-        return input.deliver(router.route(.pointer, event).steps, pointer: event)
+        let outcome = router.route(routed, event, macModifiers: MacKeyEvent(event).modifierKeys)
+        return input.deliver(outcome.steps, pointer: event)
     }
 
-    private static func routed(_ event: NSEvent) -> KeyRouter<NSEvent>.Event? {
-        switch event.type {
-        case .keyDown: return .keyDown(code: event.keyCode, isRepeat: event.isARepeat)
-        case .keyUp: return .keyUp(code: event.keyCode)
-        case .flagsChanged:
-            let flags = event.modifierFlags
-            let key = MacKeyCodes.key(for: event.keyCode)
-            // Hardware events tell the left key from the right one; an event without that says only whether a key of
-            // the kind is down.
-            let isDown: Bool =
-                if event.keyCode == MacKeyCodes.capsLock {
-                    flags.contains(.capsLock)
-                } else if event.keyCode == MacKeyCodes.function {
-                    flags.contains(.function)
-                } else if let device = key.flatMap(MacKeyCodes.deviceFlag(of:)), flags.rawValue & deviceFlags != 0 {
-                    flags.rawValue & device != 0
-                } else {
-                    key?.modifier.map { flags.contains(flag(of: $0)) } ?? false
-                }
-            return .modifier(code: event.keyCode, isDown: isDown)
-        default: return nil
+    private static func routed(_ key: MacKeyEvent) -> KeyRouter<NSEvent>.Event {
+        guard let named = key.key else { return .unnamed }
+        switch key.event.type {
+        case .keyDown: return .keyDown(named, isRepeat: key.event.isARepeat, characters: key.event.characters)
+        case .keyUp: return .keyUp(named)
+        default: return named.modifier != nil || named == .capsLock ? .modifier(named, isDown: key.isDown) : .unnamed
         }
     }
 
-    private static let deviceFlags = Key.allCases.compactMap(MacKeyCodes.deviceFlag(of:)).reduce(0, |)
+    // MARK: - Releases that went elsewhere
 
-    private static func flag(of modifier: KeyModifier) -> NSEvent.ModifierFlags {
-        switch modifier {
-        case .shift: .shift
-        case .control: .control
-        case .option: .option
-        case .command: .command
+    // The keys and buttons the guest holds go up as they do when capture ends.
+    private func trackingBegan() {
+        input.release(router.trackingBegan())
+    }
+
+    // The Dock's app switcher, a menu or a window drag may take a modifier's release while the window stays key; the
+    // Mac's modifier state, read twice a quarter second apart so that a release still queued is not taken for one,
+    // lets go of it in the guest.
+    private func startWatching() {
+        watch?.invalidate()
+        goneBefore = []
+        watch = Timer.scheduledTimer(withTimeInterval: Self.watchInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkModifiers() }
         }
+    }
+
+    private func stopWatching() {
+        watch?.invalidate()
+        watch = nil
+        goneBefore = []
+    }
+
+    private func checkModifiers() {
+        guard router.holdsModifiers else {
+            goneBefore = []
+            return
+        }
+        let mac = MacKeyEvent.modifierKeys(of: NSEvent.modifierFlags)
+        let gone = router.modifiersGone(from: mac)
+        defer { goneBefore = gone }
+        guard !gone.isEmpty, gone.isSubset(of: goneBefore) else { return }
+        _ = input.deliver(router.sync(to: mac), pointer: nil)
     }
 }

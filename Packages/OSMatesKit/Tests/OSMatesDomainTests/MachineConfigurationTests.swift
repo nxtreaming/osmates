@@ -33,6 +33,21 @@ import Testing
         #expect(throws: VirtualMachineSpecError.invalidClipboard(.notOnThisGuest(.linux))) { try machine.validate() }
     }
 
+    // An optional field, not compatibility decoding: unset means the system's own style (ADR-0054).
+    @Test func decodesAConfigurationWithoutShortcuts() throws {
+        var machine = configuration()
+        machine.operatingSystem = .windows
+        var object = try #require(JSONSerialization.jsonObject(with: try machine.encoded()) as? [String: Any])
+        #expect(object["shortcuts"] == nil, "nothing writes it until it is set")
+        object["clipboard"] = "both"
+        let decoded = try MachineConfiguration.decode(try JSONSerialization.data(withJSONObject: object))
+        #expect(decoded.shortcuts == nil)
+        #expect(ShortcutProfile.effective(decoded.shortcuts, for: decoded.operatingSystem) == .mac)
+
+        machine.shortcuts = .pc
+        #expect(try MachineConfiguration.decode(try machine.encoded()).shortcuts == .pc)
+    }
+
     @Test func runsWindowsOnItsOwnFirmwareWithATPM() throws {
         var machine = configuration()
         machine.operatingSystem = .windows

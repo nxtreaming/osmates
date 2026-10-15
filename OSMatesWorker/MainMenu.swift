@@ -1,4 +1,5 @@
 import AppKit
+import OSMatesDomain
 import OSMatesPresentation
 
 // Quit has no shortcut until UI-11 asks first, since quitting stops the machine (ADR-0048).
@@ -103,6 +104,20 @@ enum MainMenu {
             clipboard.submenu = submenu
             menu.addItem(clipboard)
         }
+        if traits.hasShortcutStyles {
+            let shortcuts = NSMenuItem(title: MachineText.keyboardShortcuts, action: nil, keyEquivalent: "")
+            let submenu = NSMenu(title: MachineText.keyboardShortcuts)
+            for item in styleItems(system: traits.system) {
+                submenu.addItem(item)
+            }
+            submenu.addItem(.separator())
+            submenu.addItem(
+                NSMenuItem(
+                    title: MachineText.allowSystemShortcuts,
+                    action: #selector(MachineWindowController.allowSystemShortcuts(_:)), keyEquivalent: ""))
+            shortcuts.submenu = submenu
+            menu.addItem(shortcuts)
+        }
         menu.addItem(.separator())
         add(
             String(localized: "Capture Keyboard"), #selector(MachineWindowController.toggleKeyboardCapture(_:)),
@@ -110,18 +125,59 @@ enum MainMenu {
         return menu
     }
 
+    // Groups apart, then the keys a Mac keyboard lacks in a submenu; the toolbar's Keys menu ends with the window's
+    // keyboard shortcuts.
     @MainActor
-    static func sendKeysMenu(traits: MachineTraits) -> NSMenu {
+    static func sendKeysMenu(traits: MachineTraits, withStyles: Bool = false) -> NSMenu {
         let menu = NSMenu(title: String(localized: "Send Keys"))
-        for (index, keys) in traits.sendKeys.enumerated() {
-            let item = NSMenuItem(
-                title: MachineText.keys(keys), action: #selector(MachineWindowController.sendKeys(_:)),
-                keyEquivalent: "")
-            item.representedObject = index
-            item.toolTip = MachineText.keysHelp(keys, system: traits.system)
+        for (index, group) in traits.sendKeys.enumerated() {
+            if index > 0 {
+                menu.addItem(.separator())
+            }
+            for keys in group {
+                menu.addItem(item(for: keys, system: traits.system))
+            }
+        }
+        if !traits.lackingKeys.isEmpty {
+            let lacking = NSMenu(title: MachineText.lackingKeys)
+            for keys in traits.lackingKeys {
+                lacking.addItem(item(for: keys, system: traits.system))
+            }
+            let item = NSMenuItem(title: MachineText.lackingKeys, action: nil, keyEquivalent: "")
+            item.submenu = lacking
+            menu.addItem(.separator())
             menu.addItem(item)
         }
+        if withStyles, traits.hasShortcutStyles {
+            menu.addItem(.separator())
+            menu.addItem(.sectionHeader(title: MachineText.keyboardShortcuts))
+            for item in styleItems(system: traits.system) {
+                menu.addItem(item)
+            }
+        }
         return menu
+    }
+
+    @MainActor
+    private static func item(for keys: SendKeys, system: GuestOperatingSystem?) -> NSMenuItem {
+        let item = NSMenuItem(
+            title: MachineText.keys(keys), action: #selector(MachineWindowController.sendKeys(_:)), keyEquivalent: "")
+        item.representedObject = keys
+        item.toolTip = MachineText.keysHelp(keys, system: system)
+        return item
+    }
+
+    // Radio items, which the window checks as its machine's style is.
+    @MainActor
+    private static func styleItems(system: GuestOperatingSystem?) -> [NSMenuItem] {
+        ShortcutProfile.allCases.map { profile in
+            let item = NSMenuItem(
+                title: MachineText.shortcuts(profile),
+                action: #selector(MachineWindowController.chooseShortcuts(_:)), keyEquivalent: "")
+            item.representedObject = profile.rawValue
+            item.toolTip = MachineText.shortcutsHelp(profile, system: system)
+            return item
+        }
     }
 
     private static func windowMenu() -> NSMenu {

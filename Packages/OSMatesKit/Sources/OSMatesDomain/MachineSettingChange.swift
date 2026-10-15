@@ -6,6 +6,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     // Adds a share, or replaces the one of its name (ADR-0043).
     case share(SharedFolder)
     case unshare(name: String)
+    // How Command reaches a Windows or Linux guest from its window (ADR-0054).
+    case shortcuts(ShortcutProfile)
 
     // Against the machine as it is before the change.
     public func validate(for spec: VirtualMachineSpec) throws {
@@ -19,6 +21,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             guard (spec.shares ?? []).contains(where: { $0.name.lowercased() == name.lowercased() }) else {
                 throw SharedFolderError.noSuchShare(name)
             }
+        case .shortcuts:
+            try ShortcutProfile.validate(for: spec.system)
         }
     }
 
@@ -26,6 +30,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         switch self {
         case .clipboard(let sharing): configuration.clipboard = sharing
         case .share, .unshare: configuration.shares = applied(to: configuration.shares)
+        case .shortcuts(let profile): configuration.shortcuts = profile
         }
     }
 
@@ -33,13 +38,14 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         switch self {
         case .clipboard(let sharing): spec.clipboard = sharing
         case .share, .unshare: spec.shares = applied(to: spec.shares ?? [])
+        case .shortcuts(let profile): spec.shortcuts = profile
         }
     }
 
     // A replaced share keeps its place.
     public func applied(to shares: [SharedFolder]) -> [SharedFolder] {
         switch self {
-        case .clipboard:
+        case .clipboard, .shortcuts:
             return shares
         case .share(let share):
             var shares = shares
@@ -62,6 +68,7 @@ extension MachineSettingChange: CustomStringConvertible {
         case .share(let share):
             "share \(share.name) at \(share.folder.path(percentEncoded: false))" + (share.readOnly ? ", read-only" : "")
         case .unshare(let name): "unshare \(name)"
+        case .shortcuts(let profile): "shortcuts \(profile.rawValue)"
         }
     }
 }

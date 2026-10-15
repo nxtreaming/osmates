@@ -16,6 +16,18 @@ struct SharingArgument: ExpressibleByArgument {
     static var allValueStrings: [String] { ClipboardSharing.allCases.map(\.rawValue) }
 }
 
+// How Command reaches a Windows or Linux guest from the window, as an option takes it.
+struct ShortcutsArgument: ExpressibleByArgument {
+    var profile: ShortcutProfile
+
+    init?(argument: String) {
+        guard let profile = ShortcutProfile(rawValue: argument) else { return nil }
+        self.profile = profile
+    }
+
+    static var allValueStrings: [String] { ShortcutProfile.allCases.map(\.rawValue) }
+}
+
 // A share as --share takes it: its name, then = and the folder, which may start with ~ or be relative to the current
 // directory. `.` and `..` go by their names, as the shell's `cd` has them, without looking at the disk.
 struct ShareArgument: ExpressibleByArgument {
@@ -50,6 +62,10 @@ extension VirtualMachineCommand {
                 Mac's content on Edit > Paste in the machine's window), to-mac (what changes in the guest while its \
                 window is in front) or both.
 
+                --shortcuts says how Command reaches a Windows or Linux guest from the machine's window: mac, the \
+                default, makes ⌘C Ctrl+C, ⌘Tab Alt+Tab and ⌘Space the Windows or Super key; pc makes Command the \
+                Windows or Super key. Agents' keys go as named either way. macOS machines get the Mac's keys as they are.
+
                 --share gives a machine a folder of the Mac, which Windows shows under its share drive, such as \
                 Z:\\name. A share of the same name is replaced. --read-only keeps the guest from changing the shares \
                 the command gives. --unshare takes one away. Machines on Virtualization.framework, the library's \
@@ -64,6 +80,9 @@ extension VirtualMachineCommand {
         @Option(help: "off, to-guest, to-mac or both.")
         var clipboard: SharingArgument?
 
+        @Option(help: "mac or pc.")
+        var shortcuts: ShortcutsArgument?
+
         @Option(help: ArgumentHelp("A share's name and its folder on the Mac.", valueName: "name=folder"))
         var share: [ShareArgument] = []
 
@@ -76,7 +95,7 @@ extension VirtualMachineCommand {
         @OptionGroup var output: OutputOptions
 
         func validate() throws {
-            guard clipboard != nil || !share.isEmpty || !unshare.isEmpty else {
+            guard clipboard != nil || shortcuts != nil || !share.isEmpty || !unshare.isEmpty else {
                 throw ValidationError("Name a setting to change, such as --clipboard or --share.")
             }
             guard !readOnly || !share.isEmpty else { throw ValidationError("--read-only goes with --share.") }
@@ -86,7 +105,10 @@ extension VirtualMachineCommand {
             let changes =
                 unshare.map { MachineSettingChange.unshare(name: $0) }
                 + share.map { .share(SharedFolder(name: $0.name, folder: $0.folder, readOnly: readOnly)) }
-                + [clipboard.map { MachineSettingChange.clipboard($0.sharing) }].compactMap(\.self)
+                + [
+                    clipboard.map { MachineSettingChange.clipboard($0.sharing) },
+                    shortcuts.map { MachineSettingChange.shortcuts($0.profile) },
+                ].compactMap(\.self)
             let service = makeService()
             var info: MachineInfo?
             for change in changes {
@@ -100,6 +122,9 @@ extension VirtualMachineCommand {
             var lines: [String] = []
             if clipboard != nil, let status = info.clipboard {
                 lines.append(VirtualMachineToolbox.describe(status))
+            }
+            if let shortcuts {
+                lines.append("Shortcuts: \(VirtualMachineToolbox.describe(shortcuts.profile)).")
             }
             if !share.isEmpty || !unshare.isEmpty {
                 lines.append(VirtualMachineToolbox.describeShares(info))

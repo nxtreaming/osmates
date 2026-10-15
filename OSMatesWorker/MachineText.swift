@@ -64,11 +64,24 @@ enum MachineText {
     static func keys(_ keys: SendKeys) -> String {
         switch keys {
         case .controlAltDelete: String(localized: "Ctrl+Alt+Delete")
+        case .taskManager: String(localized: "Ctrl+Shift+Esc (Task Manager)")
         case .windowsKey: String(localized: "Windows Key")
         case .windowsV: String(localized: "Windows+V (Clipboard History)")
+        case .windowsL: String(localized: "Windows+L (Lock)")
+        case .windowsR: String(localized: "Windows+R (Run)")
+        case .windowsE: String(localized: "Windows+E (File Explorer)")
+        case .windowsD: String(localized: "Windows+D (Desktop)")
+        case .windowsShiftS: String(localized: "Windows+Shift+S (Screenshot)")
         case .altTab: String(localized: "Alt+Tab")
         case .windowsTab: String(localized: "Windows+Tab (Task View)")
         case .printScreen: String(localized: "Print Screen")
+        case .altPrintScreen: String(localized: "Alt+Print Screen")
+        case .insert: String(localized: "Insert")
+        case .pause: String(localized: "Pause")
+        case .break: String(localized: "Break (Ctrl+Pause)")
+        case .scrollLock: String(localized: "Scroll Lock")
+        case .numLock: String(localized: "Num Lock")
+        case .menu: String(localized: "Menu")
         case .commandTab: String(localized: "Command-Tab (App Switcher)")
         case .spotlight: String(localized: "Command-Space (Spotlight)")
         case .missionControl: String(localized: "Mission Control")
@@ -87,6 +100,42 @@ enum MachineText {
         case (.windowsKey, .linux), (.windowsKey, nil):
             String(localized: "The Super key, alone.")
         default: nil
+        }
+    }
+
+    static let lackingKeys = String(localized: "Keys a Mac Keyboard Lacks")
+    static let keyboardShortcuts = String(localized: "Keyboard Shortcuts")
+    static let allowSystemShortcuts = String(localized: "Allow System Shortcuts…")
+
+    static func shortcuts(_ profile: ShortcutProfile) -> String {
+        switch profile {
+        case .mac: String(localized: "Mac Style")
+        case .pc: String(localized: "PC Style")
+        }
+    }
+
+    static func shortcutsHelp(_ profile: ShortcutProfile, system: GuestOperatingSystem?) -> String {
+        switch (profile, system) {
+        case (.mac, _): String(localized: "⌘C is Ctrl+C, ⌘Tab is Alt+Tab")
+        case (.pc, .windows): String(localized: "⌘ is the Windows key")
+        case (.pc, _): String(localized: "⌘ is the Super key")
+        }
+    }
+
+    // The capture notice's second line while the Mac keeps some of its system shortcuts (ADR-0054).
+    static func staysWithMac(_ stays: SystemShortcutPolicy.StaysWithMac) -> String? {
+        switch stays {
+        case .nothing: nil
+        case .systemShortcuts:
+            String(
+                localized:
+                    "⌘Tab, ⌘Space and Mission Control stay with the Mac. Machine > Keyboard Shortcuts > Allow System Shortcuts…"
+            )
+        case .allButCommandTab:
+            String(
+                localized:
+                    "⌘Space and Mission Control stay with the Mac. Machine > Keyboard Shortcuts > Allow System Shortcuts…"
+            )
         }
     }
 

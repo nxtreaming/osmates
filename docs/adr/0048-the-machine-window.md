@@ -21,7 +21,14 @@
   the guest can be asked, since a paused machine still runs. Fixes roadmap FX-07. Point 13 is amended by
   [ADR-0051](0051-firmware-trust-setup-and-tpm-state.md): a TPM state that cannot be saved is a host reason too, ranked
   with the full volume above the person's pause. It amends point 16 too: a stopped window also goes when the machine's
-  start in another worker fails, and when the machine is deleted.
+  start in another worker fails, and when the machine is deleted. Points 1, 5, 7, 9, 12 and 19 are amended by
+  [ADR-0054](0054-keyboard-shortcuts-and-layouts.md): `KeyRouter` emits key transitions after the machine's keyboard
+  shortcuts, Shift, Option and Control no longer wait behind Command, capture's end lets go of buttons too, Send Keys
+  has more keys, and the engine's view takes no keys itself; the Mac's system shortcuts while the window holds the
+  keyboard are ADR-0054's, which hands them to the guest only for a macOS guest on Virtualization.framework, in
+  captured full screen (⌘Tab) or with the worker trusted; captured full screen turns the app switcher off (12); the
+  display's accessibility value says where the system shortcuts go (19). ADR-0054's
+  `USBInputTests.descriptorDeclaresUsagesUpTo0xFF` replaces `keyboardDescriptorCoversUsagesUpTo0x73`.
 - Date: 2026-10-12
 - Evidence: `KeyRouterTests`, `CaptureStateTests`, `FullScreenPresentationTests`, `MachineCommandsTests`,
   `StopPolicyTests`, `DisplayLayoutTests`, `DisplayWindowSizingTests`, `MachineWindowModelTests`, `PersonInputTests`,

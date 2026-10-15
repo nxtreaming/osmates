@@ -208,7 +208,13 @@ extension VirtualMachineCommand {
 
     struct Key: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Press keys, such as return, shift+a, ctrl+c, cmd+space or CTRL+ENTER.")
+            abstract: "Press keys, such as return, shift+a, ctrl+c, cmd+space or CTRL+ENTER.",
+            discussion: """
+                Keys go as named, whatever keyboard shortcuts the machine's window uses for a person. Keys a US \
+                keyboard lacks take their W3C names: intl-backslash (next to left Shift on ISO keyboards), intl-ro, \
+                intl-yen, keypad-comma, lang1 (かな, IME on), lang2 (英数, IME off), kana-mode, convert and \
+                non-convert. Machines on Virtualization.framework have only the keys of Apple's keyboards.
+                """)
 
         @OptionGroup var target: MachineArgument
 

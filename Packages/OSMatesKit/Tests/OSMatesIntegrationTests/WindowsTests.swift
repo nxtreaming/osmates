@@ -1271,6 +1271,9 @@ extension IntegrationTests {
             // After the disk's measures, which encryption would slow; every start from here unlocks the drive.
             try await checksBitLocker(name, in: environment)
 
+            // WG-04: keys by their places on German and Japanese layouts, through two restarts (ADR-0054).
+            try await checksTheKeyboardLayouts(name, in: environment)
+
             // WG-03: the lock screen and signing out, last because signing out ends the session.
             try await checksLockAndSignOut(name, in: environment)
 

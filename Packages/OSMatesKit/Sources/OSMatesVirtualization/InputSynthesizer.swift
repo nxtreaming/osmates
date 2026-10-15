@@ -7,7 +7,8 @@ import OSMatesDomain
 //
 // The events are what the view receives from real hardware: modifier changes carry the device-dependent flag of
 // the key, as hardware events do, and mouse events carry their button number. Keys and buttons that go down stay
-// down in `InputState` until they come up.
+// down in `InputState` until they come up. Every event carries the modifiers the person holds too, so that neither
+// lets go of the other's (ADR-0054).
 @MainActor
 struct InputSynthesizer {
     // Scroll lines per wheel notch. The framework reports one line to a Linux guest as 10 units of
@@ -25,12 +26,25 @@ struct InputSynthesizer {
     let view: NSView
     let display: DisplaySpec
     let state: InputState
+    let keyboard: FrameworkKeyboard
 
-    func perform(_ action: InputAction) async throws {
-        guard let window = view.window else { throw VirtualizationError.displayUnavailable }
-        if let button = action.button, Self.buttonNumber(button) == nil {
-            throw InputError.unsupportedButton(button)
+    // Every key and button is checked first, so that one the machine lacks leaves none of the others down.
+    func perform(_ actions: [InputAction]) async throws {
+        for action in actions {
+            for key in action.keys {
+                _ = try keyCode(key)
+            }
+            if let button = action.button, Self.buttonNumber(button) == nil {
+                throw InputError.unsupportedButton(button)
+            }
         }
+        for action in actions {
+            try await perform(action)
+        }
+    }
+
+    private func perform(_ action: InputAction) async throws {
+        guard let window = view.window else { throw VirtualizationError.displayUnavailable }
         switch action {
         case .press(let keystroke):
             await handOver(to: .keyboard)
@@ -110,7 +124,7 @@ struct InputSynthesizer {
                         wheel3: 0
                     )
                 else { throw VirtualizationError.inputFailed("cannot create a scroll event") }
-                scroll.flags = CGEventFlags(rawValue: UInt64(state.flags.rawValue))
+                scroll.flags = CGEventFlags(rawValue: UInt64(state.combinedFlags.rawValue))
                 guard let event = NSEvent(cgEvent: scroll) else {
                     throw VirtualizationError.inputFailed("cannot create a scroll event")
                 }
@@ -186,28 +200,28 @@ struct InputSynthesizer {
     }
 
     private func down(_ key: Key, in window: NSWindow) throws {
-        let code = try Self.keyCode(key)
+        let code = try keyCode(key)
         if key == .capsLock {
             // Each change of the Caps Lock flag is a press of the key.
             state.flags.formSymmetricDifference(.capsLock)
-            send(key: .flagsChanged, code: code, flags: state.flags, in: window)
+            send(key: .flagsChanged, code: code, flags: state.combinedFlags, in: window)
         } else if key.modifier != nil {
             state.flags.formUnion(Self.flags(key))
-            send(key: .flagsChanged, code: code, flags: state.flags, in: window)
+            send(key: .flagsChanged, code: code, flags: state.combinedFlags, in: window)
         } else {
-            send(key: .keyDown, code: code, characters: Self.characters(key), flags: state.flags, in: window)
+            send(key: .keyDown, code: code, characters: Self.characters(key), flags: state.combinedFlags, in: window)
         }
     }
 
     private func up(_ key: Key, in window: NSWindow) throws {
-        let code = try Self.keyCode(key)
+        let code = try keyCode(key)
         if key == .capsLock {
             return
         } else if key.modifier != nil {
             state.flags.subtract(Self.flags(key))
-            send(key: .flagsChanged, code: code, flags: state.flags, in: window)
+            send(key: .flagsChanged, code: code, flags: state.combinedFlags, in: window)
         } else {
-            send(key: .keyUp, code: code, characters: Self.characters(key), flags: state.flags, in: window)
+            send(key: .keyUp, code: code, characters: Self.characters(key), flags: state.combinedFlags, in: window)
         }
     }
 
@@ -263,7 +277,7 @@ struct InputSynthesizer {
             let base = NSEvent.mouseEvent(
                 with: type,
                 location: windowLocation(of: point),
-                modifierFlags: state.flags,
+                modifierFlags: state.combinedFlags,
                 timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber,
                 context: nil,
@@ -346,7 +360,7 @@ struct InputSynthesizer {
         return independent.union(NSEvent.ModifierFlags(rawValue: MacKeyCodes.deviceFlag(of: key) ?? 0))
     }
 
-    private static func characters(_ key: Key) -> String {
+    static func characters(_ key: Key) -> String {
         switch key {
         case .return: "\r"
         case .tab: "\t"
@@ -358,14 +372,25 @@ struct InputSynthesizer {
     }
 
     // Apple's keyboards have no Print Screen, Scroll Lock, Pause or F21 to F24, so neither has the framework's virtual
-    // keyboard.
-    private static func keyCode(_ key: Key) throws -> Int {
-        guard let code = MacKeyCodes.code(of: key) else { throw InputError.unsupportedKey(key) }
+    // keyboard; its USB keyboard drops some keys Apple's have too.
+    private func keyCode(_ key: Key) throws -> Int {
+        guard let code = keyboard.code(of: key) else { throw InputError.unsupportedKey(key) }
         return Int(code)
     }
 }
 
-// The keys and buttons held down between actions, where the pointer is, and the device input last went to.
+// The machine's keyboard: a Mac's for a macOS guest, a USB one for the others.
+enum FrameworkKeyboard: Hashable, Sendable {
+    case mac, usb
+
+    func code(of key: Key) -> UInt16? {
+        guard self == .mac || !MacKeyCodes.droppedByTheFrameworksUSBKeyboard.contains(key) else { return nil }
+        return MacKeyCodes.code(of: key)
+    }
+}
+
+// The keys and buttons agents hold down between actions, the modifiers the person holds, where the pointer is, and
+// the device input last went to.
 @MainActor
 final class InputState {
     enum Device {
@@ -373,7 +398,12 @@ final class InputState {
     }
 
     var flags = NSEvent.ModifierFlags(rawValue: UInt(NX_NONCOALSESCEDMASK))
+    var personModifiers: Set<Key> = []
     var buttons: [MouseButton] = []
     var pointer: DisplayPoint?
     var device: Device?
+
+    var combinedFlags: NSEvent.ModifierFlags {
+        personModifiers.reduce(flags) { $0.union(InputSynthesizer.flags($1)) }
+    }
 }

@@ -81,21 +81,65 @@ import Testing
         #expect(keystroke == [Data([0x02, 0, 0x04, 0, 0, 0, 0, 0]), Data([0x02, 0, 0, 0, 0, 0, 0, 0])])
     }
 
-    // HID 1.11 section 5.10: a usage past the declared maximum changes nothing, so keypad = (0x67) and F13 to F24
-    // (0x68 to 0x73) need a maximum of 0x73 (ADR-0048).
-    @Test func keyboardDescriptorCoversUsagesUpTo0x73() {
+    // The key array's Logical and Usage Maximum, read item by item (HID 1.11 section 6.2.2): Logical values are
+    // signed, so 255 needs a two-byte item; usages are unsigned.
+    static func keyArrayMaximums() -> (logical: Int, usage: Int)? {
         let descriptor = USBHIDDevice.Profile.keyboard.reportDescriptor
-        let keys = descriptor.indices.dropLast(15).first {
-            Array(descriptor[$0..<$0 + 4]) == [0x95, 0x06, 0x75, 0x08]
+        var index = 0
+        var logical = 0
+        var usage = 0
+        var count = 0
+        var size = 0
+        while index < descriptor.count {
+            let prefix = descriptor[index]
+            let length = [0, 1, 2, 4][Int(prefix & 0x03)]
+            let bytes = Array(descriptor[index + 1..<index + 1 + length])
+            let unsigned = bytes.reversed().reduce(0) { $0 << 8 | Int($1) }
+            let signed = bytes.last.map { $0 & 0x80 != 0 ? unsigned - (1 << (8 * length)) : unsigned } ?? 0
+            switch prefix & 0xFC {
+            case 0x24: logical = signed
+            case 0x28: usage = unsigned
+            case 0x94: count = unsigned
+            case 0x74: size = unsigned
+            case 0x80 where count == 6 && size == 8: return (logical, usage)
+            default: break
+            }
+            index += 1 + length
         }
-        guard let keys else {
-            Issue.record("no six key codes in \(descriptor)")
-            return
+        return nil
+    }
+
+    // HID 1.11 section 5.10: a usage past the declared maximum changes nothing, so the ISO and JIS usages need it past
+    // 0x91 (ADR-0054).
+    @Test func descriptorDeclaresUsagesUpTo0xFF() throws {
+        let maximums = try #require(Self.keyArrayMaximums())
+        #expect(maximums.logical == 0xFF && maximums.usage == 0xFF)
+    }
+
+    @Test func everyKeysUsageIsInTheDeclaredRange() throws {
+        let maximums = try #require(Self.keyArrayMaximums())
+        for key in Key.allCases where key.modifier == nil {
+            let usage = Int(USBInput.usage(key))
+            #expect(usage <= maximums.logical && usage <= maximums.usage, "\(key)")
         }
-        #expect(
-            Array(descriptor[keys + 4..<keys + 16]) == [
-                0x15, 0x00, 0x25, 0x73, 0x05, 0x07, 0x19, 0x00, 0x29, 0x73, 0x81, 0x00,
-            ])
+    }
+
+    // The boot report the firmware reads stays: modifiers, a reserved byte and six keys.
+    @Test func bootReportLayoutIsUnchanged() {
+        let profile = USBHIDDevice.Profile.keyboard
+        #expect(profile.subclass == 1 && profile.bootProtocol == 1 && profile.reportLength == 8)
+        #expect(USBInput.keyboardReport(modifiers: 0x08, keys: [0x64]) == Data([0x08, 0, 0x64, 0, 0, 0, 0, 0]))
+    }
+
+    @Test(.timeLimit(.minutes(1))) func reportsTheISOAndJISUsages() async throws {
+        let usages: [(Key, UInt8)] = [
+            (.intlBackslash, 0x64), (.keypadComma, 0x85), (.intlRo, 0x87), (.kanaMode, 0x88), (.intlYen, 0x89),
+            (.convert, 0x8A), (.nonConvert, 0x8B), (.lang1, 0x90), (.lang2, 0x91),
+        ]
+        for (key, usage) in usages {
+            let reports = try await keyboardReports(of: .press(Keystroke(key)))
+            #expect(reports == [Data([0, 0, usage, 0, 0, 0, 0, 0]), Data([0, 0, 0, 0, 0, 0, 0, 0])], "\(key)")
+        }
     }
 
     @Test(.timeLimit(.minutes(1))) func f13ReachesTheKeyboardReport() async throws {

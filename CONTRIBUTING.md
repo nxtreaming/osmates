@@ -48,8 +48,11 @@ test runner needs. `OSMATES_WINDOWS_ISO` and `OSMATES_MACOS_IPSW`, naming files 
 `InstallUITests`, which install through the app once per item and check the privacy log as `IntegrationTests.Library`
 does. `VirtualizationWindowUITests` and `EngineWindowUITests` run the Linux test guest, which `make uitest` builds,
 and the engine's firmware in a machine's window; they skip while another machine's worker runs, so stop every other
-running machine first. The plan ends a UI test after 20 minutes and an install after 2 hours. CI compiles the UI tests
-with `make build-tests` and does not run them.
+running machine first. `KeyboardShortcutsUITests` posts ⌘Tab and ⌘Space as a keyboard does, which needs the test runner
+trusted for Accessibility too, and checks what the worker's trust gives: run it once before allowing OSMates in Privacy
+& Security > Accessibility, through Machine > Keyboard Shortcuts > Allow System Shortcuts…, and once after. The plan
+ends a UI test after 20 minutes and an install after 2 hours. CI compiles the UI tests with `make build-tests` and does
+not run them.
 
 The agent's Windows tests need a Windows guest with a user signed in, and LocalSystem outside the agent's job: a
 process in that job cannot start one in the user's session. Build them with

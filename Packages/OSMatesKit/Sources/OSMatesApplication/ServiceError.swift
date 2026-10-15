@@ -51,6 +51,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     // What came from the Mac, or what a password manager marked, is not read to agents and the CLI.
     case clipboardWithheld(String)
     case clipboardNotOnThisGuest(String)
+    // macOS machines have no keyboard shortcut style (ADR-0054).
+    case shortcutsNotOnThisGuest(String)
     // A share the machine cannot have, and why (ADR-0043).
     case invalidShare(String)
     // The worker could not open a share's folder.
@@ -144,6 +146,8 @@ extension ServiceError: CustomStringConvertible {
         case .clipboardWithheld(let reason):
             "The guest's clipboard holds \(reason), which OSMates does not read to agents or the CLI."
         case .clipboardNotOnThisGuest(let reason):
+            reason
+        case .shortcutsNotOnThisGuest(let reason):
             reason
         case .invalidShare(let reason):
             reason

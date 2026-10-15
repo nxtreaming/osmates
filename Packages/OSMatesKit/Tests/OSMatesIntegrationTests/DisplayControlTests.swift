@@ -48,6 +48,13 @@ extension IntegrationTests {
             let before = environment.console(of: spec).count
             try IntegrationEnvironment.run(environment.cli, ["vm", command, spec.name] + arguments)
             try await Task.sleep(for: .seconds(2))
+            return events(since: before, on: spec, in: environment)
+        }
+
+        // The input events the guest reported after `before` bytes of its console.
+        func events(since before: Int, on spec: VirtualMachineSpec, in environment: IntegrationEnvironment)
+            -> [InputEvent]
+        {
             let output = environment.console(of: spec).dropFirst(before)
             return output.split(separator: "\n").compactMap { line in
                 guard line.hasPrefix("Event: time"), !line.contains("SYN_REPORT"), !line.contains("EV_MSC") else {
@@ -105,6 +112,41 @@ extension IntegrationTests {
                 shortcut == [
                     .init(code: "KEY_LEFTMETA", value: 1), .init(code: "KEY_Q", value: 1),
                     .init(code: "KEY_Q", value: 0), .init(code: "KEY_LEFTMETA", value: 0),
+                ])
+        }
+
+        // ADR-0054: the framework's USB keyboard takes the ANSI codes of the keys' places, 50 for grave and 10 for the
+        // ISO key next to left Shift. Help, the context menu key and the JIS keys reached no guest through it, so they
+        // are refused, as keys no Mac keyboard has are, and a refused chord leaves its modifier up.
+        @Test(.timeLimit(.minutes(10))) func isoKeysReachALinuxGuestAndTheOthersAreRefused() async throws {
+            let environment = try #require(environment)
+            let spec = try await startMachine(named: "s1-iso", in: environment)
+            defer { environment.stop(spec) }
+
+            let iso = try await events(from: "key", "grave", "intl-backslash", on: spec, in: environment)
+            #expect(
+                iso == [
+                    .init(code: "KEY_GRAVE", value: 1), .init(code: "KEY_GRAVE", value: 0),
+                    .init(code: "KEY_102ND", value: 1), .init(code: "KEY_102ND", value: 0),
+                ])
+            let mark = environment.console(of: spec).count
+            let refused = [
+                "intl-yen", "intl-ro", "keypad-comma", "lang1", "lang2", "kana-mode", "insert", "menu", "shift+insert",
+            ]
+            for keys in refused {
+                do {
+                    try IntegrationEnvironment.run(environment.cli, ["vm", "key", spec.name, keys])
+                    Issue.record("\(keys) was not refused")
+                } catch let failure as CommandFailure {
+                    let key = keys.split(separator: "+").last.map(String.init) ?? keys
+                    #expect(failure.output.contains("This machine's keyboard has no \(key) key."), "\(failure)")
+                }
+            }
+            try IntegrationEnvironment.run(environment.cli, ["vm", "key", spec.name, "a"])
+            try await Task.sleep(for: .seconds(2))
+            #expect(
+                events(since: mark, on: spec, in: environment) == [
+                    .init(code: "KEY_A", value: 1), .init(code: "KEY_A", value: 0),
                 ])
         }
 

@@ -13,7 +13,8 @@ private func overlayWindow(above parent: NSWindow, ignoresMouse: Bool) -> NSWind
     return window
 }
 
-// "Press ⌃⌥ to release the keyboard", near the top of the display for a moment, and read out by VoiceOver.
+// "Press ⌃⌥ to release the keyboard", with what system shortcuts stay with the Mac below it, near the top of the
+// display for a moment, and read out by VoiceOver.
 @MainActor
 final class CaptureNotice {
     private weak var parent: NSWindow?
@@ -26,7 +27,7 @@ final class CaptureNotice {
         self.parent = parent
     }
 
-    func show(over area: NSRect, releasesWithChord: Bool) {
+    func show(over area: NSRect, releasesWithChord: Bool, staysWithMac: String?) {
         guard let parent else { return }
         let text =
             releasesWithChord
@@ -37,19 +38,28 @@ final class CaptureNotice {
         let label = NSTextField(labelWithString: text)
         label.font = .systemFont(ofSize: NSFont.systemFontSize + 2, weight: .medium)
         label.textColor = .labelColor
+        let lines = NSStackView(views: [label])
+        lines.orientation = .vertical
+        lines.spacing = 4
+        if let staysWithMac {
+            let detail = NSTextField(labelWithString: staysWithMac)
+            detail.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+            detail.textColor = .secondaryLabelColor
+            lines.addArrangedSubview(detail)
+        }
         let background = NSVisualEffectView()
         background.material = .hudWindow
         background.blendingMode = .behindWindow
         background.state = .active
         background.wantsLayer = true
         background.layer?.cornerRadius = 12
-        label.translatesAutoresizingMaskIntoConstraints = false
-        background.addSubview(label)
+        lines.translatesAutoresizingMaskIntoConstraints = false
+        background.addSubview(lines)
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 20),
-            label.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -20),
-            label.topAnchor.constraint(equalTo: background.topAnchor, constant: 12),
-            label.bottomAnchor.constraint(equalTo: background.bottomAnchor, constant: -12),
+            lines.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 20),
+            lines.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -20),
+            lines.topAnchor.constraint(equalTo: background.topAnchor, constant: 12),
+            lines.bottomAnchor.constraint(equalTo: background.bottomAnchor, constant: -12),
         ])
         window.contentView = background
         let size = background.fittingSize
@@ -64,7 +74,10 @@ final class CaptureNotice {
         window.orderFront(nil)
         NSAccessibility.post(
             element: parent, notification: .announcementRequested,
-            userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+            userInfo: [
+                .announcement: [text, staysWithMac].compactMap(\.self).joined(separator: ". "),
+                .priority: NSAccessibilityPriorityLevel.high.rawValue,
+            ])
         fade?.cancel()
         fade = Task { [weak self] in
             try? await Task.sleep(for: Self.shown)

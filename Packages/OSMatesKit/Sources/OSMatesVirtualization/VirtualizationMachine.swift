@@ -25,8 +25,11 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     private let guestAgent: VirtualizationEngine.GuestAgentEndpoint?
     private let provisioning: GuestProvisioning?
     let displayView: VZVirtualMachineView?
+    // The person's way to the guest's keyboard from the window, beside agents' input.
+    let personInput: PersonInput?
     private let displayStream: DisplayStream?
     private let input = InputState()
+    private let keyboard: FrameworkKeyboard
     // The scale of the last size asked for, which the display shows once it ends its reconfiguration.
     private var requestedScale: Int?
 
@@ -36,9 +39,11 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         display: DisplaySpec?,
         persistentFiles: [URL] = [],
         guestAgent: VirtualizationEngine.GuestAgentEndpoint? = nil,
-        provisioning: GuestProvisioning? = nil
+        provisioning: GuestProvisioning? = nil,
+        keyboard: FrameworkKeyboard = .usb
     ) {
         self.persistentFiles = persistentFiles
+        self.keyboard = keyboard
         self.guestAgent = guestAgent
         self.provisioning = provisioning
         virtualMachine = VZVirtualMachine(configuration: configuration)
@@ -52,9 +57,11 @@ final class VirtualizationMachine: NSObject, RunningMachine {
             // The display changes size only when asked, so that screenshot pixels stay guest pixels; its window asks.
             view.automaticallyReconfiguresDisplay = false
             displayView = view
+            personInput = PersonInput(view: view, state: input, passesEvents: keyboard == .mac)
             displayStream = display.map { DisplayStream(view: view, width: $0.width, height: $0.height) }
         } else {
             displayView = nil
+            personInput = nil
             displayStream = nil
         }
         super.init()
@@ -243,10 +250,8 @@ final class VirtualizationMachine: NSObject, RunningMachine {
 
     func perform(_ actions: [InputAction]) async throws {
         guard let displayView, let display else { throw VirtualizationError.displayUnavailable }
-        let synthesizer = InputSynthesizer(view: displayView, display: display, state: input)
-        for action in actions {
-            try await synthesizer.perform(action)
-        }
+        try await InputSynthesizer(view: displayView, display: display, state: input, keyboard: keyboard).perform(
+            actions)
     }
 
     // A Mac display without a density is made for its window's screen, so that macOS can draw it sharp (ADR-0048).
