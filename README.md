@@ -57,11 +57,17 @@ service ([ADR-0047](docs/adr/0047-library-window-and-machine-creator.md)).
 A machine's window has the machine's menus and a toolbar: Start, Pause or Resume, Shut Down, Take Snapshot, Keys and,
 for Windows, Clipboard. Click into the display and every key goes to the guest, ⌘Q and ⌘W too; ⌘V still pastes the
 Mac's clipboard into a Windows guest. Control-Option, or Machine > Release Keyboard, gives the keyboard back to the
-Mac. ⌘Tab, ⌘Space and Mission Control stay with macOS; Keys sends them, Ctrl+Alt+Delete and the other keys a Mac
-keeps. Dragging the window changes the guest's resolution on every machine whose guest takes it; full screen hides
-the menu bar and the Dock while the keyboard is captured. Shut Down asks the guest, which may decline, and leaves the
-window with Start once it has shut down; unlike `vm stop`, it never has the agent close Windows' apps. Force Stop asks
-first. Pause holds the machine, its clock standing still ([ADR-0048](docs/adr/0048-the-machine-window.md)).
+Mac. A Windows or Linux machine takes Mac Style keyboard shortcuts unless Machine > Keyboard Shortcuts says PC Style:
+⌘C is Ctrl+C, ⌘Tab Alt+Tab, ⌘Space the Windows or Super key and, on Windows, ⌘Q Alt+F4; in PC Style ⌘ is the Windows
+key. Captured full screen takes ⌘Tab; ⌘Space, Mission Control and ⌘Tab in a window go to the guest once Machine >
+Keyboard Shortcuts > Allow System Shortcuts… has OSMates trusted for Accessibility, which the alert there explains.
+Keys sends what stays with the Mac and keys a Mac keyboard lacks, such as Print Screen and Insert. ISO keys land where
+they are printed; JIS keys need the engine or a macOS guest
+([ADR-0054](docs/adr/0054-keyboard-shortcuts-and-layouts.md)). Dragging the window changes the guest's resolution on
+every machine whose guest takes it; full screen hides the menu bar and the Dock while the keyboard is captured. Shut
+Down asks the guest, which may decline, and leaves the window with Start once it has shut down; unlike `vm stop`, it
+never has the agent close Windows' apps. Force Stop asks first. Pause holds the machine, its clock standing still
+([ADR-0048](docs/adr/0048-the-machine-window.md)).
 
 ## Using a build by hand
 
@@ -109,6 +115,7 @@ echo "$PASSWORD" | "$OSMATES" vm create win --image windows --iso Win11_Arm64.is
 "$OSMATES" vm sign-in win                                # types the password from the Keychain
 "$OSMATES" vm set win --clipboard to-guest               # or off, to-mac, both; at once while it runs
 "$OSMATES" vm set win --share code=$HOME/Projects/code    # Z:\code in the guest; --read-only, --unshare code
+"$OSMATES" vm set win --shortcuts pc                      # ⌘ is the Windows key in the window; mac is the default
 "$OSMATES" vm clipboard read win                         # the guest's clipboard; --image, --files <folder>
 echo hello | "$OSMATES" vm clipboard write win           # or --text, --image, --files <paths>
 ```

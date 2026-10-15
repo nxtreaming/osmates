@@ -3,7 +3,9 @@
 - Status: accepted. Point 5 is amended by [ADR-0044](0044-display-follows-the-window.md) on the engine: coordinates are
   guest pixels of what the display shows when the action runs. Points 1 and 3 are amended by
   [ADR-0048](0048-the-machine-window.md): a Virtualization.framework display takes the size its window or `vm resize`
-  asks for, and screenshots and input use the size it shows.
+  asks for, and screenshots and input use the size it shows. Point 4 is amended by
+  [ADR-0054](0054-keyboard-shortcuts-and-layouts.md): a Linux guest gets events made from the window's key
+  transitions, and agents' keys its USB keyboard drops are refused.
 - Date: 2026-10-07
 - Evidence: [spike S1](../spikes/2026-10-07-s1-display-and-input.md), `IntegrationTests.DisplayControl`
 
