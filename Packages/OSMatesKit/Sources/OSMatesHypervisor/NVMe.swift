@@ -186,7 +186,8 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
     }
 
     // Once this returns, no host call runs, no guest memory is touched and no interrupt raised; what waits for room
-    // is dropped.
+    // is dropped. The image is closed too, so that a bundle deleted once its machine stopped is freed by the trash, not
+    // by the worker's exit (ADR-0053).
     func close() {
         let dropped = registers.withLock {
             isClosed = true
@@ -198,6 +199,7 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
         shutdowns.sync {}
         group.drain()
         interruptQueue.sync {}
+        storage.close()
     }
 
     // With `registers` held: a new generation, without queues or what waits for room. `dropped` finishes the commands

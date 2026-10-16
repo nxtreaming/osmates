@@ -9,6 +9,7 @@ public actor VirtualMachineSupervisor {
         var control: (any MachineControl)?
         // Its owner exited before its worker checked in.
         var isOrphaned = false
+        var stoppedAt: ContinuousClock.Instant?
     }
 
     // A creation this supervisor works on, by its job's task or by watching a worker that installs (ADR-0047).
@@ -43,13 +44,16 @@ public actor VirtualMachineSupervisor {
         public var finalThumbnail: Duration
         // How long an installation may run, not counting the time its machine waits for room (ADR-0046).
         public var installTimeout: Duration
+        // How long a deleted machine's worker gets to end from the machine's stop, before the machine goes anyway.
+        public var workerExit: Duration
 
         public init(
             setupBootTimeout: Duration = .seconds(60), signInSettle: Duration = .seconds(10),
             signInQuiet: Duration = .milliseconds(300),
             signInVerification: Duration = .seconds(20), rejoinGrace: Duration = .seconds(60),
             thumbnailReuse: Duration = .seconds(2), thumbnailSaving: Duration = .seconds(30),
-            finalThumbnail: Duration = .seconds(2), installTimeout: Duration = .seconds(2 * 60 * 60)
+            finalThumbnail: Duration = .seconds(2), installTimeout: Duration = .seconds(2 * 60 * 60),
+            workerExit: Duration = .seconds(10)
         ) {
             self.setupBootTimeout = setupBootTimeout
             self.signInSettle = signInSettle
@@ -60,6 +64,7 @@ public actor VirtualMachineSupervisor {
             self.thumbnailSaving = thumbnailSaving
             self.finalThumbnail = finalThumbnail
             self.installTimeout = installTimeout
+            self.workerExit = workerExit
         }
     }
 
@@ -83,6 +88,15 @@ public actor VirtualMachineSupervisor {
     private var claimedResumes: [VirtualMachineID: JobID?] = [:]
     private var thumbnails: [VirtualMachineID: Thumbnail] = [:]
     private var reporters: [VirtualMachineID: AsyncStream<CreationStep>.Continuation] = [:]
+    // The layout of each library machine's disk image, counted off the request path, and the count under way
+    // (ADR-0053).
+    private var layouts: [VirtualMachineID: DiskLayout] = [:]
+    private var layoutCounts: [VirtualMachineID: UUID] = [:]
+    // Machines whose disk a job compacts, with the job, machines being reverted, and machines a delete holds until it
+    // trashes them: each refuses the others' work.
+    private var compacting: [VirtualMachineID: JobID] = [:]
+    private var reverting: Set<VirtualMachineID> = []
+    private var deleting: Set<VirtualMachineID> = []
 
     static let retainedEvents = 2000
 
@@ -165,13 +179,19 @@ public actor VirtualMachineSupervisor {
             record.status.pauseReason = nil
         }
         record.status.updatedAt = .now
+        if record.status.state.isFinal, !before.state.isFinal {
+            record.stoppedAt = .now
+        }
         records[id] = record
         let after = record.status
         if after.state != before.state || after.detail != before.detail {
             append(.state(after.state, detail: after.detail), for: id, name: after.name)
         }
         if after.state.isFinal, !before.state.isFinal {
-            Task { await removeIfEphemeral(id) }
+            Task {
+                await removeIfEphemeral(id)
+                await countLayoutAfterStop(of: id)
+            }
         }
     }
 
@@ -256,10 +276,37 @@ public actor VirtualMachineSupervisor {
         guard !isActive(id), let machine = try? await library.machines().first(where: { $0.id == id }),
             machine.isEphemeral
         else { return }
-        try? await library.delete(machine)
-        records[id] = nil
-        thumbnails[id] = nil
-        append(.deleted, for: id, name: machine.name)
+        try? await remove(machine)
+    }
+
+    // The machine takes no other work while its worker ends, and goes only if nothing started it meanwhile.
+    private func remove(_ machine: MachineConfiguration) async throws {
+        if isActive(machine.id) {
+            throw ServiceError.machineRunning(machine.name)
+        }
+        try refuseWhileBusy(machine.id, name: machine.name)
+        deleting.insert(machine.id)
+        defer { deleting.remove(machine.id) }
+        await waitForWorker(of: machine.id)
+        if isActive(machine.id) {
+            throw ServiceError.machineRunning(machine.name)
+        }
+        try await library.delete(machine)
+        records[machine.id] = nil
+        thumbnails[machine.id] = nil
+        forgetLayout(of: machine.id)
+        append(.deleted, for: machine.id, name: machine.name)
+    }
+
+    // A worker may hold its machine's files for a moment after it reports the machine stopped; APFS would free them
+    // at its exit, outside the trash. One that keeps its window lets go of them then and stays, so the wait runs from
+    // the stop (ADR-0053).
+    private func waitForWorker(of id: VirtualMachineID) async {
+        guard let record = records[id], let worker = record.status.workerProcessIdentifier else { return }
+        let deadline = (record.stoppedAt ?? .now) + timing.workerExit
+        while launcher.isRunning(worker), ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
     }
 }
 
@@ -284,6 +331,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if isActive(spec.id) {
             throw ServiceError.alreadyRunning(spec.id)
         }
+        try refuseWhileBusy(spec.id, name: spec.name)
         let status = VirtualMachineStatus(id: spec.id, name: spec.name, state: .starting, display: spec.display)
         records[spec.id] = Record(spec: spec, status: status)
         append(.state(.starting, detail: nil), for: spec.id, name: spec.name)
@@ -357,6 +405,12 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         var info = MachineInfo(status: status, configuration: configuration)
         if let configuration {
             info.snapshots = try await library.snapshots(of: configuration)
+            info.disk = await library.diskUsage(of: configuration)
+            info.disk?.layout = layouts[configuration.id]
+            info.compaction = compacting[configuration.id]
+            if layouts[configuration.id] == nil, !isActive(configuration.id), !isBusy(configuration.id) {
+                countLayout(of: configuration)
+            }
         }
         if let record, record.status.state == .running || record.status.state == .paused, let control = record.control {
             if record.spec.display != nil {
@@ -712,7 +766,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 status: records[configuration.id]?.status
                     ?? VirtualMachineStatus(
                         id: configuration.id, name: configuration.name, state: .stopped, display: configuration.display),
-                configuration: configuration)
+                configuration: configuration, compaction: compacting[configuration.id])
         }
         machines += records.values.filter { !known.contains($0.status.id) && !creating.contains($0.status.id) }
             .map { ListedMachine(status: $0.status) }
@@ -993,6 +1047,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     public func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {
         let source = try await library.machine(named: request.source)
+        try refuseWhileBusy(source.id, name: source.name)
         var owner: MachineOwner?
         if let process = request.ownerProcess {
             guard let found = processes.owner(process) else {
@@ -1016,11 +1071,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             let staged = UUID()
             let files = library.stagedClone(of: source, staged)
             do {
-                _ = try await control.snapshot(into: files.url, includingMemory: false)
                 clone = try await namingCreations {
                     try await library.clone(
                         source, files: files, snapshot: nil, as: request.name, isEphemeral: request.isEphemeral,
-                        owner: owner, clipboard: request.clipboard, shares: request.shares)
+                        owner: owner, clipboard: request.clipboard, shares: request.shares,
+                        staging: { _ = try await control.snapshot(into: files.url, includingMemory: false) })
                 }
             } catch {
                 await library.discardStagedClone(of: source, staged)
@@ -1037,12 +1092,14 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if let owner {
             watch(owner, of: clone.id)
         }
+        countLayout(of: clone)
         append(.created, for: clone.id, name: clone.name)
         return clone
     }
 
     public func startMachine(named name: String) async throws -> VirtualMachineStatus {
         let machine = try await library.machine(named: name)
+        try refuseWhileBusy(machine.id, name: machine.name)
         try await refreshSeed(of: machine)
         return try await start(library.startSpec(for: machine))
     }
@@ -1058,17 +1115,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if let creation = try await library.creation(named: name) {
             return try await delete(creation)
         }
-        try await delete(library.machine(named: name))
-    }
-
-    private func delete(_ machine: MachineConfiguration) async throws {
-        if isActive(machine.id) {
-            throw ServiceError.machineRunning(machine.name)
-        }
-        try await library.delete(machine)
-        records[machine.id] = nil
-        thumbnails[machine.id] = nil
-        append(.deleted, for: machine.id, name: machine.name)
+        try await remove(library.machine(named: name))
     }
 
     // A creation stops first: its task ends as cancelled and discards it, or its install worker stops. One that
@@ -1077,7 +1124,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if let task = activeCreations[creation.id]?.task {
             task.cancel()
             if let machine = try? await task.value {
-                try await delete(machine)
+                try await remove(machine)
             }
             return
         }
@@ -1090,7 +1137,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         thumbnails[creation.id] = nil
         guard await library.discardCreation(creation.id) else {
             if let machine = try await library.machines().first(where: { $0.id == creation.id }) {
-                try await delete(machine)
+                try await remove(machine)
             }
             return
         }
@@ -1101,6 +1148,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         -> SnapshotRecord
     {
         let machine = try await library.machine(named: name)
+        try refuseWhileBusy(machine.id, name: machine.name)
         var snapshot = try await library.newSnapshot(named: snapshotName, includingMemory: includingMemory)
         if isActive(machine.id) {
             // The worker takes a person's pause into the snapshot and refuses the host's hold (ADR-0048).
@@ -1128,15 +1176,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     public func revert(_ name: String, to snapshotName: String) async throws -> VirtualMachineStatus {
         let machine = try await library.machine(named: name)
+        try refuseWhileBusy(machine.id, name: machine.name)
         let snapshot = try await library.snapshot(named: snapshotName, of: machine)
-        let wasRunning = isActive(machine.id)
-        if wasRunning {
-            try await stop(machine.id)
-            guard await waitUntilFinal(machine.id, timeout: Self.stopTimeout) else {
-                throw ServiceError.controlFailed("\(machine.name) did not stop.")
-            }
-        }
-        try await library.revert(machine, to: snapshot)
+        let wasRunning = try await revertFiles(of: machine, to: snapshot)
         var spec = library.spec(for: machine)
         if snapshot.includesMemory {
             spec.savedState = library.savedState(of: snapshot, of: machine)
@@ -1149,13 +1191,101 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return VirtualMachineStatus(id: machine.id, name: machine.name, state: .stopped, display: machine.display)
     }
 
+    // A compaction that read the old disk would swap it back over the reverted one.
+    private func revertFiles(of machine: MachineConfiguration, to snapshot: SnapshotRecord) async throws -> Bool {
+        try refuseWhileBusy(machine.id, name: machine.name)
+        reverting.insert(machine.id)
+        defer { reverting.remove(machine.id) }
+        let wasRunning = isActive(machine.id)
+        if wasRunning {
+            try await stop(machine.id)
+            guard await waitUntilFinal(machine.id, timeout: Self.stopTimeout) else {
+                throw ServiceError.controlFailed("\(machine.name) did not stop.")
+            }
+        }
+        try await library.revert(machine, to: snapshot)
+        forgetLayout(of: machine.id)
+        countLayout(of: machine)
+        return wasRunning
+    }
+
     public func deleteSnapshot(_ snapshotName: String, of name: String) async throws {
         let machine = try await library.machine(named: name)
         try await library.deleteSnapshot(library.snapshot(named: snapshotName, of: machine), of: machine)
     }
 
-    // The worker's own stop timeout plus a margin.
-    static let stopTimeout = Duration.seconds(45)
+    // The longest a worker takes to stop, as while a snapshot holds its machine, plus a margin.
+    static let stopTimeout = VirtualMachineRunner.longestShutDown + .seconds(15)
+
+    // MARK: - Disk images in pieces (ADR-0053)
+
+    // Only while the machine is stopped; nothing else of it waits meanwhile.
+    public func compactDisk(named name: String, job: JobID, progress: @escaping @Sendable (Double) -> Void)
+        async throws -> DiskCompaction
+    {
+        let machine = try await library.machine(named: name)
+        try refuseWhileBusy(machine.id, name: machine.name)
+        if isActive(machine.id) {
+            throw ServiceError.compactingRunningMachine(machine.name)
+        }
+        compacting[machine.id] = job
+        append(.compactionStarted(job: job), for: machine.id, name: machine.name)
+        defer {
+            compacting[machine.id] = nil
+            append(.compactionEnded, for: machine.id, name: machine.name)
+        }
+        let (compaction, layout) = try await library.compactDisk(of: machine, progress: progress)
+        forgetLayout(of: machine.id)
+        layouts[machine.id] = layout
+        return compaction
+    }
+
+    // A compaction or a revert counts the disk it leaves, and a delete leaves none.
+    private func isBusy(_ id: VirtualMachineID) -> Bool {
+        compacting[id] != nil || reverting.contains(id) || deleting.contains(id)
+    }
+
+    private func refuseWhileBusy(_ id: VirtualMachineID, name: String) throws {
+        if let job = compacting[id] {
+            throw ServiceError.diskBeingCompacted(name, job: job)
+        }
+        if reverting.contains(id) {
+            throw ServiceError.machineBeingReverted(name)
+        }
+        if deleting.contains(id) {
+            throw ServiceError.machineBeingDeleted(name)
+        }
+    }
+
+    // Up to a second of APFS's metadata on a Windows disk, so never on a request's path; a throwaway clone's disk is
+    // gone before anyone asks.
+    private func countLayout(of machine: MachineConfiguration) {
+        guard !machine.isEphemeral, layoutCounts[machine.id] == nil else { return }
+        let count = UUID()
+        layoutCounts[machine.id] = count
+        Task {
+            let layout = try? await library.layout(of: machine)
+            guard layoutCounts[machine.id] == count else { return }
+            layoutCounts[machine.id] = nil
+            let before = layouts[machine.id]
+            layouts[machine.id] = layout
+            // The library asks for the info of a machine an event names.
+            if let layout, layout != before {
+                append(.diskCounted(extents: layout.extents), for: machine.id, name: machine.name)
+            }
+        }
+    }
+
+    // The disk was reverted, compacted or deleted: what was counted of it, and a count under way, are of the old one.
+    private func forgetLayout(of id: VirtualMachineID) {
+        layouts[id] = nil
+        layoutCounts[id] = nil
+    }
+
+    private func countLayoutAfterStop(of id: VirtualMachineID) async {
+        guard let machine = try? await library.machines().first(where: { $0.id == id }) else { return }
+        countLayout(of: machine)
+    }
 
     private func waitUntilFinal(_ id: VirtualMachineID, timeout: Duration) async -> Bool {
         let deadline = ContinuousClock.now + timeout

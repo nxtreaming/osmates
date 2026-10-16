@@ -30,6 +30,11 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         // A creation started or was resumed, which `creations()` then lists with its progress.
         case creationStarted
         case creationInterrupted(CreationInterruption)
+        // A job compacts the machine's disk, which `library()` lists with the job until it ends (ADR-0053).
+        case compactionStarted(job: JobID)
+        case compactionEnded
+        // osmatesd counted the disk image's pieces, off the request path, and `info` has them now (ADR-0053).
+        case diskCounted(extents: Int)
     }
 
     public var sequence: UInt64
@@ -72,6 +77,9 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible {
         case .deleted: "deleted"
         case .creationStarted: "creating"
         case .creationInterrupted(let interruption): "creation interrupted: \(interruption)"
+        case .compactionStarted(let job): "compacting its disk (job \(job))"
+        case .compactionEnded: "no longer compacting its disk"
+        case .diskCounted(let extents): "its disk image is in \(extents) pieces"
         }
     }
 }
@@ -88,11 +96,15 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     public var clipboard: ClipboardStatus?
     // What the worker serves while the machine runs; the configuration has them while it is stopped.
     public var shares: [ShareStatus]?
+    // A library machine's root disk.
+    public var disk: DiskUsage?
+    // The job compacting that disk (ADR-0053).
+    public var compaction: JobID?
 
     public init(
         status: VirtualMachineStatus, configuration: MachineConfiguration? = nil, display: DisplayState? = nil,
         agent: GuestAgentStatus? = nil, snapshots: [SnapshotRecord] = [], clipboard: ClipboardStatus? = nil,
-        shares: [ShareStatus]? = nil
+        shares: [ShareStatus]? = nil, disk: DiskUsage? = nil, compaction: JobID? = nil
     ) {
         self.status = status
         self.configuration = configuration
@@ -101,6 +113,8 @@ public struct MachineInfo: Codable, Hashable, Sendable {
         self.snapshots = snapshots
         self.clipboard = clipboard
         self.shares = shares
+        self.disk = disk
+        self.compaction = compaction
     }
 }
 

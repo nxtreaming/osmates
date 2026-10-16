@@ -5,9 +5,11 @@ import OSMatesApplication
 import OSMatesDomain
 import OSMatesTPM
 import Synchronization
+import os
 
 // A machine on Hypervisor.framework (ADR-0018). A process has at most one, so it lives in its own worker.
 public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked Sendable {
+    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
     // The stored properties are set before vCPU 0 first powers on and read-only after it; `running` guards the rest.
     public let events: AsyncStream<MachineEvent>
     private let continuation: AsyncStream<MachineEvent>.Continuation
@@ -22,6 +24,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private let resetCount = Atomic(0)
     // Not .global(), which starts nothing while every cooperative thread is busy.
     private let queue = DispatchQueue(label: "com.osmates.hypervisor.machine")
+    // A snapshot's hold, which lasts as long as APFS takes to give the copies their own data (ADR-0053).
+    private let snapshotQueue = DispatchQueue(label: "com.osmates.hypervisor.snapshot", qos: .userInitiated)
+    private let diskImages: any DiskImageCopier
     private var cpus: [VirtualCPU] = []
     private var memory: [(pointer: UnsafeMutableRawPointer, size: Int)] = []
     private var uart: PL011?
@@ -64,12 +69,13 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
 
     init(
         spec: VirtualMachineSpec, boot: FirmwareBoot, powerSource: HypervisorEngine.PowerSource,
-        network: Network? = nil, fileServer: HypervisorEngine.FileServer? = nil,
+        diskImages: any DiskImageCopier, network: Network? = nil, fileServer: HypervisorEngine.FileServer? = nil,
         connectGuestAgent: HypervisorEngine.GuestAgentConnector? = nil
     ) throws {
         self.spec = spec
         self.boot = boot
         self.powerSource = powerSource
+        self.diskImages = diskImages
         identity = MachineIdentity(machine: spec.id)
         self.network = network
         self.fileServer = fileServer
@@ -349,15 +355,19 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         }
     }
 
-    // Without a vCPU in the guest, the TPM and the disks get no new work; returns once none runs it.
+    // Without a vCPU in the guest, the TPM and the disks get no new work; returns once none runs it. The guest's
+    // counter stands still meanwhile (ADR-0053).
     private func holdForSnapshot() {
-        gate.withLock { holds.holdForSnapshot() }
+        gate.withLock {
+            holds.holdForSnapshot()
+            if inGuest == 0 { holds.guestStopped(at: mach_absolute_time()) }
+        }
         waitForVCPUsToLeave()
     }
 
     private func releaseSnapshot() {
         gate.withLock {
-            holds.releaseSnapshot()
+            holds.releaseSnapshot(at: mach_absolute_time())
             gate.broadcast()
         }
     }
@@ -574,14 +584,32 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         continuation.yield(.displayChanged(DisplaySpec(width: width, height: height, scale: display?.scale ?? 1)))
     }
 
-    // With every vCPU held and each disk's commands done and synced (ADR-0013, ADR-0046); a revert is a cold boot.
+    // With every vCPU held and each disk's commands done and synced (ADR-0013, ADR-0046); a revert is a cold boot. The
+    // hold runs off the cooperative pool until each copy has its own data (ADR-0053).
     public func snapshot(into directory: URL, includingMemory: Bool) async throws {
         guard !includingMemory else { throw HypervisorError.unsupported("snapshots with memory") }
         if let stall = gate.withLock({ holds.stalls.first }) {
             throw HypervisorError.snapshotFailed(stall.reason.cause)
         }
-        let writable = disks.filter { !$0.isReadOnly }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            snapshotQueue.async { [self] in
+                continuation.resume(with: Result { try holdAndCopy(into: directory) })
+            }
+        }
+    }
+
+    private func holdAndCopy(into directory: URL) throws {
+        let writable = disks.filter { !$0.isReadOnly }
+        let clock = ContinuousClock()
+        let started = clock.now
+        var splitting = Duration.zero
+        var copies: [String] = []
+        defer {
+            Self.logger.notice(
+                "The snapshot held \(self.spec.name, privacy: .public) for \((clock.now - started) / .seconds(1), format: .fixed(precision: 1), privacy: .public) s, \(splitting / .seconds(1), format: .fixed(precision: 1), privacy: .public) s of it splitting the copies of \(copies.joined(separator: ", "), privacy: .public)"
+            )
+        }
         holdForSnapshot()
         defer { releaseSnapshot() }
         // A command the guest sent before the hold may still be saving the TPM's state.
@@ -589,7 +617,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             if let stall = gate.withLock({ holds.stalls.first }) {
                 throw HypervisorError.snapshotFailed(stall.reason.cause)
             }
-            try await Task.sleep(for: .milliseconds(1))
+            Thread.sleep(forTimeInterval: 0.001)
         }
         defer {
             for disk in writable {
@@ -606,11 +634,17 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
                 throw HypervisorError.snapshotFailed("cannot flush \(disk.path): \(String(cString: strerror(error)))")
             }
         }
-        for disk in writable {
-            try Self.clone(URL(filePath: disk.path), into: directory)
-        }
         try Self.flush(boot.variables)
-        try Self.clone(boot.variables, into: directory)
+        for file in writable.map({ URL(filePath: $0.path) }) + [boot.variables] {
+            let copy = directory.appending(path: file.lastPathComponent)
+            do {
+                splitting += try diskImages.clone(file, to: copy)
+            } catch {
+                throw HypervisorError.snapshotFailed("cannot copy \(file.path): \(String(describing: error))")
+            }
+            copies.append(file.lastPathComponent)
+        }
+        // A folder of a few small files, which COPYFILE_CLONE_FORCE refuses.
         if let tpmState = boot.tpmState {
             try Self.clone(tpmState, into: directory)
         }

@@ -13,6 +13,8 @@ public enum StorageError: Error, Equatable, Sendable {
     // A handed file that cannot be read through its descriptor, and why.
     case handedFileUnreadable(String, String)
     case shortCopy(String, expected: UInt64, copied: UInt64)
+    // Disk images are copied only as clones (ADR-0053).
+    case cannotClone(String)
 }
 
 extension StorageError: CustomStringConvertible {
@@ -36,6 +38,8 @@ extension StorageError: CustomStringConvertible {
             "\(name) could not be read: \(reason)"
         case .shortCopy(let name, let expected, let copied):
             "The copy of \(name) has \(copied) of its \(expected) bytes."
+        case .cannotClone(let path):
+            "The volume holding \(path) cannot clone files."
         }
     }
 }

@@ -45,6 +45,8 @@ public enum JobRequest: Codable, Hashable, Sendable {
     case run(RunRequest)
     case transfer(FileTransfer)
     case clipboard(ClipboardFileTransfer)
+    // Rewrites a stopped machine's disk image in fewer pieces (ADR-0053).
+    case compactDisk(machine: String)
 
     public var kind: JobKind {
         switch self {
@@ -58,6 +60,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .run: .run
         case .transfer: .transfer
         case .clipboard: .clipboard
+        case .compactDisk: .compactDisk
         }
     }
 
@@ -86,6 +89,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
             case (.toGuest, let count): "Put \(count) items on \(transfer.machine)'s clipboard"
             case (.toMac, _): "Copy the files on \(transfer.machine)'s clipboard to \(transfer.paths.first ?? "")"
             }
+        case .compactDisk(let machine): "Compact the disk of \(machine)"
         }
     }
 
@@ -99,6 +103,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .run(let request): request.source
         case .transfer(let transfer): transfer.machine
         case .clipboard(let transfer): transfer.machine
+        case .compactDisk(let machine): machine
         }
     }
 }
@@ -120,6 +125,7 @@ public enum JobKind: String, Codable, Hashable, Sendable {
     case run
     case transfer
     case clipboard
+    case compactDisk = "compact"
 }
 
 public enum MachineReadiness: String, Codable, Hashable, Sendable, CaseIterable {
@@ -165,6 +171,7 @@ public enum JobResult: Codable, Hashable, Sendable {
     case run(RunResult)
     case transfer(TransferResult)
     case clipboard(ClipboardFileCopy)
+    case compaction(DiskCompaction)
 }
 
 // What clients see of a job. It never holds the request itself, which can carry a password.

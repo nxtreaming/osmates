@@ -1,17 +1,19 @@
 import AppKit
 import OSMatesPresentation
 
-// An alert that asks before something is lost for good. The destructive button is not the default, so Return does
-// nothing; Cancel answers Esc and Command-Period (HIG Alerts, HIG Buttons).
+// An alert that asks before something is lost for good, or takes long. A destructive button is not the default, so
+// Return does nothing; Cancel answers Esc and Command-Period (HIG Alerts, HIG Buttons).
 enum Confirmation {
-    static func ask(_ message: String, detail: String, action: String) async -> Bool {
+    static func ask(_ message: String, detail: String, action: String, isDestructive: Bool = true) async -> Bool {
         let alert = NSAlert()
-        alert.alertStyle = .warning
+        alert.alertStyle = isDestructive ? .warning : .informational
         alert.messageText = message
         alert.informativeText = detail
-        let destructive = alert.addButton(withTitle: action)
-        destructive.hasDestructiveAction = true
-        destructive.keyEquivalent = ""
+        let button = alert.addButton(withTitle: action)
+        if isDestructive {
+            button.hasDestructiveAction = true
+            button.keyEquivalent = ""
+        }
         let cancel = alert.addButton(withTitle: String(localized: "Cancel"))
         cancel.keyEquivalent = "\u{1b}"
         // Every confirmation comes from the library window, which is neither key nor main while another app is
@@ -56,6 +58,44 @@ enum Confirmation {
                 String(localized: "Delete “\(item.name)”?"), detail: detail, action: String(localized: "Delete"))
         else { return }
         await model.delete(item)
+    }
+
+    // Nothing is lost, but it takes minutes and room for the disk's data (ADR-0053).
+    static func compact(_ item: LibraryEntry, in model: LibraryModel) async {
+        let plan = await model.compactionPlan(for: item)
+        var detail = String(
+            localized:
+                "OSMates rewrites the disk image in larger pieces, so snapshots and clones pause it for less time.")
+        if let needed = plan?.neededSpace {
+            detail +=
+                " "
+                + String(
+                    localized: "It needs \(CreationText.bytes(needed)) free while it works and takes several minutes.")
+        } else {
+            detail += " " + String(localized: "It takes several minutes.")
+        }
+        if let left = plan?.littleRoomLeft {
+            detail +=
+                " "
+                + String(
+                    localized:
+                        "Only \(CreationText.bytes(left)) would stay free after the copy. How few pieces the disk ends in depends on the free space, so it may stay fragmented."
+                )
+        }
+        if let kept = plan?.keptByCopies {
+            detail +=
+                " "
+                + String(
+                    localized:
+                        "Its snapshots and clones keep the old blocks, so the Mac may use up to \(CreationText.bytes(kept)) more until they are deleted."
+                )
+        }
+        guard
+            await ask(
+                String(localized: "Compact the disk of “\(item.name)”?"), detail: detail,
+                action: String(localized: "Compact"), isDestructive: false)
+        else { return }
+        await model.compact(item)
     }
 
     // Stopping a download loses nothing kept; stopping an installation loses the machine.

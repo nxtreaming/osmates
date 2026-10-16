@@ -14,7 +14,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             """,
         subcommands: [
             Create.self, Clone.self, Start.self, List.self, Info.self, Settings.self, Stop.self, Pause.self,
-            Resume.self, Delete.self,
+            Resume.self, Delete.self, Compact.self,
             Images.self, SignIn.self, Password.self, Resize.self, Logs.self, Events.self,
             Screenshot.self, Text.self, Wait.self, TypeText.self, Key.self, Move.self, Click.self, Drag.self,
             Scroll.self, Exec.self, Copy.self, Clipboard.self,
@@ -80,7 +80,8 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 let status = machine.status
                 let state = status.state.rawValue.padding(toLength: 11, withPad: " ", startingAt: 0)
                 let reason = status.state == .paused ? status.detail.map { "  (\($0))" } ?? "" : ""
-                print("\(status.id)  \(state)  \(status.name)\(reason)")
+                let compaction = machine.compaction.map { "  (compacting its disk, job \($0))" } ?? ""
+                print("\(status.id)  \(state)  \(status.name)\(reason)\(compaction)")
             }
             for creation in listing.creations {
                 switch creation.state {
@@ -96,7 +97,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
 
     struct Info: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Describe a machine: its state, system, guest agent, addresses, screen and snapshots.")
+            abstract: "Describe a machine: its state, system, guest agent, addresses, screen, snapshots and disk.")
 
         @Argument(help: "The machine's name or identifier.")
         var machine: String
@@ -119,8 +120,9 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             discussion: """
                 Returns at once. The guest agent shuts Windows down; other guests, and a Windows whose agent does not \
                 answer, get a press of the power button. A guest still running 30 seconds later is turned off, and \
-                `vm events` says so. A machine paused with `vm pause` or its window resumes first; one the host holds \
-                (a full volume, or a TPM state it cannot save) is turned off at once.
+                `vm events` says so; during a snapshot the 30 seconds start once it ends, up to 2 minutes later. A \
+                machine paused with `vm pause` or its window resumes first; one the host holds (a full volume, or a \
+                TPM state it cannot save) is turned off at once.
                 """)
 
         @Argument(help: "The machine's identifier or name.")
@@ -232,7 +234,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
 
     struct Events: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Print machines' events: state changes, the guest agent, the login screen, prompts.")
+            abstract: "Print machines' events: state changes, the guest agent, the login screen, prompts, compactions.")
 
         @Argument(help: "Only this machine's events.")
         var machine: String?

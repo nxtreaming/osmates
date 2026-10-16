@@ -23,13 +23,18 @@ public actor VirtualMachineRunner {
         public var displayShownWithin: Duration
         // How long the window says the guest was asked to shut down, which it may decline (ADR-0048).
         public var shutDownRequestShown: Duration
+        // How long a snapshot holds a running machine before the window and the machine's state say so, and how long
+        // a shutdown waits for one before the guest's grace starts (ADR-0053).
+        public var snapshotShownAfter: Duration
+        public var snapshotWait: Duration
 
         public init(
             guestAgentWait: Duration = .seconds(60), heartbeatInterval: Duration = .seconds(2),
             heartbeatTimeout: Duration = .seconds(5), agentLostAfter: Duration = .seconds(10),
             unresponsiveAfter: Duration = .seconds(30), agentUpdateWait: Duration = .seconds(180),
             pasteWait: Duration = .seconds(10), displayGuestStep: Duration = .seconds(10),
-            displayShownWithin: Duration = .seconds(5), shutDownRequestShown: Duration = .seconds(120)
+            displayShownWithin: Duration = .seconds(5), shutDownRequestShown: Duration = .seconds(120),
+            snapshotShownAfter: Duration = .seconds(1), snapshotWait: Duration = VirtualMachineRunner.snapshotWait
         ) {
             self.guestAgentWait = guestAgentWait
             self.heartbeatInterval = heartbeatInterval
@@ -41,6 +46,8 @@ public actor VirtualMachineRunner {
             self.displayGuestStep = displayGuestStep
             self.displayShownWithin = displayShownWithin
             self.shutDownRequestShown = shutDownRequestShown
+            self.snapshotShownAfter = snapshotShownAfter
+            self.snapshotWait = snapshotWait
         }
     }
 
@@ -77,6 +84,10 @@ public actor VirtualMachineRunner {
     private var lifecycleWaiters: [CheckedContinuation<Void, Never>] = []
     // A person's pause past its checks, which a shutdown waits for and lifts.
     private var isPausing = false
+    // A snapshot holds the machine: the guest's agent cannot answer, and a shutdown waits for it (ADR-0053).
+    private var isTakingSnapshot = false
+    private var snapshotNotice: Task<Void, Never>?
+    private var isSnapshotShown = false
     private(set) var machine: (any RunningMachine)?
     private var resizing: DisplayResizing?
     // The display the machine last took as shown, from the one it starts with.
@@ -203,7 +214,7 @@ public actor VirtualMachineRunner {
                     }
                 case .displayChanged(let display):
                     publish { $0.display = display }
-                    if pauseReason != nil {
+                    if isGuestHeld {
                         heldShownDisplay = display
                     } else {
                         await displayShows(display)
@@ -288,9 +299,15 @@ public actor VirtualMachineRunner {
         }
     }
 
-    // The worker exits once this returns, so it waits for the run loop to report the final state, up to 5 seconds
-    // after the machine was let go.
-    public func shutDown(timeout: Duration = .seconds(30)) async {
+    public static let snapshotWait = Duration.seconds(120)
+    public static let shutDownGrace = Duration.seconds(30)
+    static let runLoopWait = Duration.seconds(5)
+    // A shutdown that waits for a snapshot, then gives the guest its grace, then waits for the run loop.
+    static let longestShutDown = snapshotWait + shutDownGrace + runLoopWait
+
+    // The worker exits once this returns, so it waits for the run loop to report the final state, up to
+    // `runLoopWait` after the machine was let go.
+    public func shutDown(timeout: Duration = shutDownGrace) async {
         if shutdown == nil {
             shutdown = Task { await stopMachine(timeout: timeout) }
         }
@@ -304,11 +321,13 @@ public actor VirtualMachineRunner {
     // asked once it can be. The person's pause ends first, also one in flight, so that the guest is asked (ADR-0048).
     // A guest the host holds answers neither the agent nor the power button, so it is turned off at once, also when
     // the hold comes during the shutdown (ADR-0046, ADR-0049).
+    // A snapshot under way holds the guest, which gets its whole grace once the snapshot ends (ADR-0053).
     private func stopMachine(timeout: Duration) async {
         guard let machine else { return }
         monitor?.cancel()
         shutDownRequest?.cancel()
-        let deadline = ContinuousClock.now + timeout
+        let snapshotEnded = await waitForSnapshot()
+        let deadline = ContinuousClock.now + (snapshotEnded ? timeout : .zero)
         var isHeldPastTheGrace = false
         if pauseReason == .person || isPausing {
             isHeldPastTheGrace = await !liftPersonsPause(before: deadline)
@@ -333,14 +352,15 @@ public actor VirtualMachineRunner {
                     "The guest did not shut down within \(Self.spoken(timeout)), so the machine was turned off as by "
                         + "a power cut."
                 } else {
-                    "The machine was still starting, restoring or taking a snapshot after \(Self.spoken(timeout)), "
-                        + "so it was turned off as by a power cut."
+                    "The machine was still starting, restoring or taking a snapshot after "
+                        + "\(Self.spoken(snapshotEnded ? timeout : timing.snapshotWait)), so it was turned off as by a "
+                        + "power cut."
                 }
             forcedOff = reason
             log(reason)
             try? await machine.stop()
         }
-        let ended = ContinuousClock.now + .seconds(5)
+        let ended = ContinuousClock.now + Self.runLoopWait
         while !runEnded, ContinuousClock.now < ended {
             try? await Task.sleep(for: .milliseconds(100))
         }
@@ -351,6 +371,16 @@ public actor VirtualMachineRunner {
 
     // The run loop has reported the machine's final state, or is reporting it.
     private var hasLetGo: Bool { runEnded || state.isFinal }
+
+    // False when a snapshot still holds the machine after `snapshotWait`.
+    private func waitForSnapshot() async -> Bool {
+        let deadline = ContinuousClock.now + timing.snapshotWait
+        while isTakingSnapshot {
+            guard ContinuousClock.now < deadline else { return false }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return true
+    }
 
     // A pause in flight holds the lifecycle turn, and so does a snapshot, which can hold it past the grace: false then,
     // and the machine stays paused.
@@ -570,7 +600,7 @@ public actor VirtualMachineRunner {
     // waits for the guest.
     public func windowAsksForDisplay(_ request: DisplaySpec) async -> DisplayResizeResult? {
         guard let resizing else { return nil }
-        guard pauseReason == nil else {
+        guard !isGuestHeld else {
             heldWindowRequest = request
             return nil
         }
@@ -604,8 +634,12 @@ public actor VirtualMachineRunner {
         return true
     }
 
+    // Paused, or held for a snapshot: neither its display driver nor its agent answers (ADR-0053).
+    private var isGuestHeld: Bool { pauseReason != nil || isTakingSnapshot }
+
     // What the display did while the guest was held is taken up now that it runs again.
     private func takeUpHeldDisplay() async {
+        guard !isGuestHeld else { return }
         if let shown = heldShownDisplay {
             heldShownDisplay = nil
             await displayShows(shown)
@@ -1017,11 +1051,11 @@ public actor VirtualMachineRunner {
         var reportedUnresponsive = false
     }
 
-    // An update, an agent refused while it runs, or a paused guest is not silence.
+    // An update, an agent refused while it runs, or a guest paused or held for a snapshot is not silence.
     private func monitorGuest() async {
         var observation = Observation()
         while !Task.isCancelled, let machine, await machine.isRunning {
-            if pauseReason != nil {
+            if pauseReason != nil || isTakingSnapshot {
                 observation.silentSince = nil
                 try? await Task.sleep(for: timing.heartbeatInterval)
                 continue
@@ -1393,15 +1427,72 @@ extension VirtualMachineRunner: MachineControl {
         return result
     }
 
-    // A guest the person paused writes nothing, so its snapshot without memory is crash-consistent (ADR-0048).
+    // A guest the person paused writes nothing, so its snapshot without memory is crash-consistent (ADR-0048). The
+    // hold can last seconds, which a running machine says, and the guest's clock is set after it (ADR-0053).
     public func snapshot(into directory: URL, includingMemory: Bool) async throws -> Bool {
         try await withLifecycleTurn {
+            // The guest's grace has started, and a hold would take from it.
+            guard !isShuttingDown else { throw ServiceError.workerNotReady(id) }
             if let pauseReason, pauseReason != .person {
                 throw ServiceError.machinePaused(id, pauseReason.description)
             }
-            let isWhole = includingMemory ? true : pauseReason == nil ? await flushGuestDisks() : false
-            try await withRunningMachine { try await $0.snapshot(into: directory, includingMemory: includingMemory) }
+            let wasRunning = pauseReason == nil
+            isTakingSnapshot = true
+            if wasRunning {
+                showSnapshotLater()
+            }
+            let isWhole = includingMemory ? true : wasRunning ? await flushGuestDisks() : false
+            if wasRunning {
+                await resizing?.guestPaused()
+            }
+            let outcome = await Result {
+                try await withRunningMachine {
+                    try await $0.snapshot(into: directory, includingMemory: includingMemory)
+                }
+            }
+            isTakingSnapshot = false
+            await endSnapshotNotice()
+            if wasRunning {
+                // A clock step that began before the hold and ends after it leaves the clock to be set again.
+                resumes += 1
+                needsClock = true
+                startClockStep()
+                if pauseReason == nil, !isShuttingDown {
+                    await resizing?.guestResumed()
+                    await takeUpHeldDisplay()
+                }
+            }
+            try outcome.get()
             return isWhole
+        }
+    }
+
+    static let takingSnapshot = "Taking a snapshot."
+
+    private func showSnapshotLater() {
+        let delay = timing.snapshotShownAfter
+        snapshotNotice = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            await self?.showSnapshot()
+        }
+    }
+
+    private func showSnapshot() async {
+        guard isTakingSnapshot, state == .running, pauseReason == nil, !isShuttingDown else { return }
+        isSnapshotShown = true
+        publish { $0.isTakingSnapshot = true }
+        await report(.running, detail: Self.takingSnapshot)
+    }
+
+    private func endSnapshotNotice() async {
+        snapshotNotice?.cancel()
+        snapshotNotice = nil
+        guard isSnapshotShown else { return }
+        isSnapshotShown = false
+        publish { $0.isTakingSnapshot = false }
+        if state == .running, pauseReason == nil {
+            await report(.running, detail: shutDownRequest == nil ? nil : Self.shutDownRequested)
         }
     }
 

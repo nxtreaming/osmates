@@ -6,12 +6,15 @@ extension VirtualMachineToolbox {
     func listMachines(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
         let includeStopped = arguments["include_stopped"]?.boolValue ?? false
         let listing = try await service.library()
-        let machines = listing.machines.map(\.status).filter { includeStopped || !$0.state.isFinal }
-        var lines = machines.map { machine in
+        let listed = listing.machines.filter { includeStopped || !$0.status.state.isFinal }
+        let machines = listed.map(\.status)
+        var lines = listed.map { listed in
+            let machine = listed.status
             let display =
                 machine.display.map { ", display \($0.width) x \($0.height) at scale \($0.scale)" } ?? ", no display"
             let reason = machine.state == .paused ? machine.detail.map { " (\($0))" } ?? "" : ""
-            return "\(machine.name) (\(machine.id)): \(machine.state.rawValue)\(reason)\(display)"
+            let compaction = listed.compaction.map { ", compacting its disk (job \($0))" } ?? ""
+            return "\(machine.name) (\(machine.id)): \(machine.state.rawValue)\(reason)\(display)\(compaction)"
         }
         lines += listing.creations.map(Self.describe)
         return MCPToolResult(
@@ -46,6 +49,14 @@ extension VirtualMachineToolbox {
                 "\(machine.operatingSystem.rawValue), \(machine.cpuCount) CPUs, \(machine.memorySize >> 30) GiB memory, "
                     + "\(machine.diskSize >> 30) GiB disk, account \(machine.account.user)"
                     + (machine.source.map { ", from \($0.image)" } ?? "") + ".")
+            if let job = info.compaction {
+                lines.append("Its disk image is being compacted (job \(job)); wait for it or cancel it.")
+            } else if let disk = info.disk, disk.isFragmented, let extents = disk.layout?.extents {
+                lines.append(
+                    "Its disk image is in \(extents.formatted(.number.locale(Locale(identifier: "en_US")))) pieces on "
+                        + "the Mac, so snapshots and clones pause it longer. Run `osmates vm compact \(machine.name)` "
+                        + "while it is stopped to rewrite it.")
+            }
             if let origin = machine.origin {
                 lines.append("Cloned from \(origin.name)" + (origin.snapshot.map { " at snapshot \($0)" } ?? "") + ".")
             }

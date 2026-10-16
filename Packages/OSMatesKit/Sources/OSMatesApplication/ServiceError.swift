@@ -57,18 +57,37 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case invalidShare(String)
     // The worker could not open a share's folder.
     case shareUnavailable(String)
-    // Before a creation downloads or copies anything (ADR-0047).
-    case insufficientSpace(needed: UInt64, available: UInt64, volume: String)
+    // Before a creation downloads or copies anything (ADR-0047), or a compaction copies a disk's data (ADR-0053).
+    case insufficientSpace(needed: UInt64, available: UInt64, volume: String, purpose: SpacePurpose)
     // A creation holds the name: in progress, or interrupted and waiting for Resume or Delete.
     case creationExists(String, interrupted: Bool)
     // A creation whose copy of its installation file was cut needs the file again.
     case installationFileNeeded(String)
     case mediaUnreadable(String)
+    // A machine whose disk a job compacts, that is being reverted, or whose delete waits for its worker, takes no
+    // start, clone, snapshot, revert, compaction or delete until that ends (ADR-0053).
+    case diskBeingCompacted(String, job: JobID)
+    case machineBeingReverted(String)
+    case machineBeingDeleted(String)
+    case compactingRunningMachine(String)
+}
+
+public enum SpacePurpose: String, Codable, Hashable, Sendable {
+    case creation
+    // The disk's data is written again before the old image goes.
+    case compaction
 }
 
 extension ServiceError: CustomStringConvertible {
     private static func gigabytes(_ bytes: UInt64) -> String {
         bytes.formatted(.byteCount(style: .file))
+    }
+
+    private static func use(of bytes: UInt64, for purpose: SpacePurpose) -> String {
+        switch purpose {
+        case .creation: "creating the machine takes about \(gigabytes(bytes))"
+        case .compaction: "compacting the disk needs about \(gigabytes(bytes)) while it works"
+        }
     }
 
     public var description: String {
@@ -153,9 +172,9 @@ extension ServiceError: CustomStringConvertible {
             reason
         case .shareUnavailable(let reason):
             "The share is unavailable: \(reason)"
-        case .insufficientSpace(let needed, let available, let volume):
-            "\(volume) has \(Self.gigabytes(available)) free, and creating the machine takes about "
-                + "\(Self.gigabytes(needed)). Free \(Self.gigabytes(needed - min(needed, available))) and try again."
+        case .insufficientSpace(let needed, let available, let volume, let purpose):
+            "\(volume) has \(Self.gigabytes(available)) free, and \(Self.use(of: needed, for: purpose)). "
+                + "Free \(Self.gigabytes(needed - min(needed, available))) and try again."
         case .creationExists(let name, interrupted: true):
             "\(name) was being created when it stopped. Resume it with `osmates vm create \(name) --resume`, or "
                 + "delete it with `osmates vm delete \(name)`."
@@ -165,6 +184,14 @@ extension ServiceError: CustomStringConvertible {
             "The copy of \(name) was cut off; hand the file over again to resume, with --iso or --ipsw."
         case .mediaUnreadable(let reason):
             "The installation file cannot be read: \(reason)"
+        case .diskBeingCompacted(let name, let job):
+            "\(name)'s disk is being compacted (job \(job)); wait for it or cancel it."
+        case .machineBeingReverted(let name):
+            "\(name) is being reverted to a snapshot; wait for it."
+        case .machineBeingDeleted(let name):
+            "\(name) is being deleted."
+        case .compactingRunningMachine(let name):
+            "Stop \(name) first: a disk is compacted only while its machine is stopped."
         }
     }
 }

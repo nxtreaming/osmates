@@ -14,6 +14,8 @@ protocol BlockStorage: AnyObject, Sendable {
     func write(from buffer: UnsafeRawBufferPointer, at offset: UInt64) -> TransferResult
     // Moves what was written to permanent storage.
     func synchronize() -> SyncResult
+    // Lets go of the image; nothing reads, writes or syncs it after.
+    func close()
 }
 
 enum TransferResult: Equatable, Sendable {
@@ -37,6 +39,7 @@ final class FileBlockStorage: BlockStorage {
     let isReadOnly: Bool
     private let descriptor: Int32
     private let usesFsync = Atomic(false)
+    private let isClosed = Atomic(false)
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
 
     init(url: URL, readOnly: Bool) throws {
@@ -45,7 +48,7 @@ final class FileBlockStorage: BlockStorage {
         var status = stat()
         guard fstat(descriptor, &status) == 0 else {
             let reason = String(cString: strerror(errno))
-            close(descriptor)
+            Darwin.close(descriptor)
             throw HypervisorError.diskUnavailable(url.path, reason)
         }
         self.descriptor = descriptor
@@ -55,7 +58,12 @@ final class FileBlockStorage: BlockStorage {
     }
 
     deinit {
-        close(descriptor)
+        close()
+    }
+
+    func close() {
+        guard !isClosed.exchange(true, ordering: .relaxed) else { return }
+        Darwin.close(descriptor)
     }
 
     func read(into buffer: UnsafeMutableRawBufferPointer, at offset: UInt64) -> TransferResult {

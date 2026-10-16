@@ -16,6 +16,17 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
         case start, showWindow
     }
 
+    // A job that compacts the machine's disk, and how far it is (ADR-0053).
+    public struct Compaction: Hashable, Sendable {
+        public var job: JobID
+        public var fraction: Double
+
+        public init(job: JobID, fraction: Double = 0) {
+            self.job = job
+            self.fraction = fraction
+        }
+    }
+
     // A creation's identifier is its machine's, so a selection stays on the machine when it joins the library.
     public var id: VirtualMachineID
     public var name: String
@@ -34,6 +45,8 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     public var installationPause: String?
     // False for a machine started from a spec file.
     public var isInLibrary: Bool
+    // While its disk is compacted, a machine neither starts nor goes.
+    public var compaction: Compaction?
 
     public var isCreation: Bool { creation != nil }
     public var isTemporary: Bool { configuration?.isEphemeral == true }
@@ -52,6 +65,10 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     }
 
     public var canStart: Bool {
+        isStoppedInLibrary && compaction == nil
+    }
+
+    private var isStoppedInLibrary: Bool {
         guard isInLibrary, !isCreation else { return false }
         switch state {
         case .stopped, .failed: return true
@@ -59,12 +76,15 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
         }
     }
 
+    // A disk is compacted only while its machine is stopped (ADR-0053).
+    public var canCompact: Bool { canStart }
+
     public var canShutDown: Bool { hasRunningWorker }
     public var canShowWindow: Bool { hasRunningWorker && hasDisplay }
 
     public var canDelete: Bool {
         switch state {
-        case .stopped, .failed: isInLibrary && !isCreation
+        case .stopped, .failed: isInLibrary && !isCreation && compaction == nil
         case .interrupted: true
         default: false
         }
@@ -139,7 +159,8 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
             build: configuration?.source?.build, state: state, pauseReason: status.pauseReason,
             display: status.display ?? configuration?.display,
             worker: status.state.isFinal ? nil : status.workerProcessIdentifier, configuration: configuration,
-            creation: nil, isInLibrary: configuration != nil)
+            creation: nil, isInLibrary: configuration != nil,
+            compaction: machine.compaction.map { LibraryEntry.Compaction(job: $0) })
     }
 
     static func item(for creation: CreationStatus, templates: [MachineTemplate]) -> LibraryEntry {
@@ -154,6 +175,6 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
             id: creation.id, name: creation.name, system: template?.system, systemTitle: template?.title,
             build: creation.creation.restoreImage?.build, state: state, display: request.display ?? template?.display,
             worker: nil, configuration: nil, creation: creation.creation, installationPause: creation.pauseReason,
-            isInLibrary: true)
+            isInLibrary: true, compaction: nil)
     }
 }

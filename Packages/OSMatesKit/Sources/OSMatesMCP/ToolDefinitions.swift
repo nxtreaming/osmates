@@ -88,7 +88,8 @@ extension VirtualMachineToolbox {
             description: """
                 Describes a machine: its state, system, resources, origin, display and frame, its guest agent with \
                 the guest's system and addresses, who is signed in at its screen and any prompt there, its clipboard, \
-                the folders of the Mac it shares with the drive the guest sees them under, and its snapshots.
+                the folders of the Mac it shares with the drive the guest sees them under, and its snapshots. It says \
+                when the machine's disk image is in so many pieces on the Mac that snapshots and clones hold it longer.
                 """,
             inputSchema: object(["vm": vm], required: ["vm"]), annotations: annotations(readOnly: true)),
         MCPTool(
@@ -136,10 +137,11 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "vm_clone", title: "Clone a virtual machine",
             description: """
-                Makes a new machine from another, as it is now (a running one keeps running) or as one of its \
-                snapshots was, in a moment and without copying its disk. The clone has a new name, identity and MAC \
-                address, keeps its source's shared folders of the Mac, which it can change, and does not share the \
-                clipboard. ephemeral deletes it once it stops; bind_to_session stops it when this MCP session ends.
+                Makes a new machine from another, as it is now or as one of its snapshots was, without copying its \
+                disk. A running source keeps running; it is held while its disk is copied, longer when vm_info says \
+                its disk image is in many pieces. The clone has a new name, identity and MAC address, keeps its \
+                source's shared folders of the Mac, which it can change, and does not share the clipboard. ephemeral \
+                deletes it once it stops; bind_to_session stops it when this MCP session ends.
                 """,
             inputSchema: object(
                 [
@@ -175,7 +177,8 @@ extension VirtualMachineToolbox {
             name: "vm_stop", title: "Shut a virtual machine down",
             description: """
                 Asks a machine's guest to shut down and returns at once; a guest still running 30 seconds later is \
-                turned off, which vm_info and the events say. Unsaved work in the guest may be lost.
+                turned off, which vm_info and the events say. During a snapshot the 30 seconds start once it ends, \
+                up to 2 minutes later. Unsaved work in the guest may be lost.
                 """,
             inputSchema: object(["vm": vm], required: ["vm"]),
             annotations: annotations(readOnly: false, destructive: true)),
@@ -237,7 +240,8 @@ extension VirtualMachineToolbox {
                 interrupted or ending in a machine, a machine deleted, state changes, the guest agent connecting, \
                 being updated to the app's build, failing to update or no longer answering, an unresponsive guest, \
                 the login screen, sign-ins, locking, system prompts such as User Account Control, a share the guest \
-                does not see, and the display showing a new size, after which coordinates are of that size. Pass \
+                does not see, the display showing a new size, after which coordinates are of that size, a disk \
+                compaction starting and ending, and the disk image's piece count landing in vm_info. Pass \
                 after to get only newer events, and wait_seconds to wait for one.
                 """,
             inputSchema: object(

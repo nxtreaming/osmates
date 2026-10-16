@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import Synchronization
 import os
 
 public struct FileMachineStore: MachineStore {
@@ -18,15 +19,29 @@ public struct FileMachineStore: MachineStore {
     public let windowsGuestAgent: URL?
     // The folder with a folder for each of `WindowsDriver.all` and WinFsp's, and virtio-win's license.
     public let windowsDrivers: URL?
+    // Where deleted machines, snapshots and disks go (ADR-0053).
+    public let trash: LibraryTrash
+    private let availableCapacity: @Sendable (URL) throws -> UInt64
 
+    // availableCapacity is the library volume's room for data a person asked to store.
     public init(
         library: URL = Self.defaultLibrary, guestAgent: URL? = nil, windowsGuestAgent: URL? = nil,
-        windowsDrivers: URL? = nil
+        windowsDrivers: URL? = nil, availableCapacity: @escaping @Sendable (URL) throws -> UInt64 = Self.capacity,
+        removeTrashed: @escaping @Sendable (URL) throws -> Void = LibraryTrash.removeItem
     ) {
         self.library = library
         self.guestAgent = guestAgent
         self.windowsGuestAgent = windowsGuestAgent
         self.windowsDrivers = windowsDrivers
+        self.availableCapacity = availableCapacity
+        trash = LibraryTrash(library: library, remove: removeTrashed)
+    }
+
+    public static func capacity(of folder: URL) throws -> UInt64 {
+        UInt64(
+            max(
+                try folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+                    .volumeAvailableCapacityForImportantUsage ?? 0, 0))
     }
 
     public func machines() async throws -> [MachineConfiguration] {
@@ -64,11 +79,7 @@ public struct FileMachineStore: MachineStore {
     public func delete(_ id: VirtualMachineID) async throws {
         let bundle = bundle(for: id)
         guard FileManager.default.fileExists(atPath: bundle.url.path) else { throw StorageError.noBundle(id) }
-        do {
-            try FileManager.default.removeItem(at: bundle.url)
-        } catch {
-            throw StorageError.writeFailed(bundle.url.path, error.localizedDescription)
-        }
+        try trash.discard(bundle.url)
     }
 
     public func bundle(for id: VirtualMachineID) -> MachineBundle {
@@ -96,7 +107,7 @@ public struct FileMachineStore: MachineStore {
         let bundle = bundle(for: configuration.id)
         let staging = stagingBundle(for: configuration.id)
         do {
-            try? FileManager.default.removeItem(at: staging.url)
+            try? trash.discard(staging.url)
             try FileManager.default.createDirectory(at: staging.url, withIntermediateDirectories: true)
             let copies: [(URL, URL)] = [
                 (files?.rootDisk ?? original.rootDisk, staging.rootDisk),
@@ -118,7 +129,7 @@ public struct FileMachineStore: MachineStore {
             try configuration.encoded().write(to: staging.configuration, options: .atomic)
             try FileManager.default.moveItem(at: staging.url, to: bundle.url)
         } catch {
-            try? FileManager.default.removeItem(at: staging.url)
+            try? trash.discard(staging.url)
             if let error = error as? StorageError { throw error }
             throw StorageError.writeFailed(bundle.url.path, error.localizedDescription)
         }
@@ -179,9 +190,7 @@ public struct FileMachineStore: MachineStore {
         let staging = try prepareStaging(for: configuration)
         let written = [staging.rootDisk, staging.seed, staging.configuration]
         do {
-            for file in written {
-                try? FileManager.default.removeItem(at: file)
-            }
+            discard(written, of: staging)
             try DiskImageFile.clone(baseImage, to: staging.rootDisk, size: configuration.diskSize)
             try SeedImage.write(seed, guestAgent: guestAgent, to: staging.seed)
             try configuration.encoded().write(to: staging.configuration, options: .atomic)
@@ -195,7 +204,7 @@ public struct FileMachineStore: MachineStore {
     public func stage(_ configuration: MachineConfiguration) async throws -> MachineBundle {
         let staging = try prepareStaging(for: configuration)
         do {
-            try? FileManager.default.removeItem(at: staging.rootDisk)
+            try? trash.discard(staging.rootDisk)
             try DiskImageFile.create(staging.rootDisk, size: configuration.diskSize)
             try configuration.encoded().write(to: staging.configuration, options: .atomic)
         } catch {
@@ -222,11 +231,22 @@ public struct FileMachineStore: MachineStore {
     // A creation keeps its record and what it was handed, for Resume; a staging bundle without a record goes.
     private func abandon(_ staging: MachineBundle, written: [URL]) {
         guard exists(staging.creationRecord) else {
-            try? FileManager.default.removeItem(at: staging.url)
+            try? trash.discard(staging.url)
             return
         }
-        for file in written {
-            try? FileManager.default.removeItem(at: file)
+        discard(written, of: staging)
+    }
+
+    // Disk images and installation files go through the trash (ADR-0053); small files, the answer file's password
+    // among them, go at once.
+    private func discard(_ files: [URL], of bundle: MachineBundle) {
+        let large = [bundle.rootDisk, bundle.auxiliaryStorage, bundle.installationMedia, bundle.restoreImage]
+        for file in files {
+            if large.contains(file) {
+                try? trash.discard(file)
+            } else {
+                try? FileManager.default.removeItem(at: file)
+            }
         }
     }
 
@@ -245,9 +265,7 @@ public struct FileMachineStore: MachineStore {
             throw StorageError.writeFailed(staging.installationMedia.path, "the installation media was not received")
         }
         do {
-            for file in written.dropFirst(2) {
-                try? FileManager.default.removeItem(at: file)
-            }
+            discard(Array(written.dropFirst(2)), of: staging)
             try DiskImageFile.copy(firmware.code, to: staging.firmwareCode)
             var variables = try FirmwareVariableStore(image: Data(contentsOf: firmware.variables))
             variables.enrollSecureBoot()
@@ -297,13 +315,12 @@ public struct FileMachineStore: MachineStore {
     public func restageInstall(_ id: VirtualMachineID) async throws {
         let staging = stagingBundle(for: id)
         guard exists(staging.creationRecord) else { throw StorageError.noBundle(id) }
-        for file in [
-            staging.rootDisk, staging.auxiliaryStorage, staging.hardwareModel, staging.machineIdentifier,
-            staging.variableStore, staging.firmwareCode, staging.tpmState, staging.answerFile, staging.serialLog,
-            staging.thumbnail,
-        ] {
-            try? FileManager.default.removeItem(at: file)
-        }
+        discard(
+            [
+                staging.rootDisk, staging.auxiliaryStorage, staging.hardwareModel, staging.machineIdentifier,
+                staging.variableStore, staging.firmwareCode, staging.tpmState, staging.answerFile, staging.serialLog,
+                staging.thumbnail,
+            ], of: staging)
     }
 
     // The record goes only once the machine is in the library, so that a creation cut before that stays listed.
@@ -315,16 +332,14 @@ public struct FileMachineStore: MachineStore {
             throw StorageError.writeFailed(bundle.url.path, error.localizedDescription)
         }
         // What only the installation read stays out of the library, the answer file's password with it.
-        for file in [bundle.installationMedia, bundle.answerFile, bundle.restoreImage, bundle.creationRecord] {
-            try? FileManager.default.removeItem(at: file)
-        }
+        discard([bundle.installationMedia, bundle.answerFile, bundle.restoreImage, bundle.creationRecord], of: bundle)
     }
 
     @discardableResult
     public func discardStaged(_ id: VirtualMachineID) async -> Bool {
         let staging = stagingBundle(for: id)
         let hadRecord = exists(staging.creationRecord)
-        try? FileManager.default.removeItem(at: staging.url)
+        try? trash.discard(staging.url)
         return hadRecord
     }
 
@@ -344,19 +359,24 @@ public struct FileMachineStore: MachineStore {
     public func receive(
         _ file: HandedFile, at destination: URL, progress: @escaping @Sendable (UInt64, UInt64) -> Void
     ) async throws {
-        try? FileManager.default.removeItem(at: destination)
+        try? trash.discard(destination)
         try await DiskImageFile.copy(file.handle.fileDescriptor, name: file.name, to: destination, progress: progress)
+    }
+
+    public func settleDeletes(within limit: Duration) async -> Bool {
+        guard trash.isRemoving else { return false }
+        let deadline = ContinuousClock.now + limit
+        while trash.isRemoving, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        return true
     }
 
     public func libraryVolume() async throws -> LibraryVolume {
         do {
             try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
-            let values = try library.resourceValues(forKeys: [
-                .volumeAvailableCapacityForImportantUsageKey, .volumeLocalizedNameKey,
-            ])
-            return LibraryVolume(
-                name: values.volumeLocalizedName ?? library.path,
-                available: UInt64(max(values.volumeAvailableCapacityForImportantUsage ?? 0, 0)))
+            let name = try library.resourceValues(forKeys: [.volumeLocalizedNameKey]).volumeLocalizedName
+            return LibraryVolume(name: name ?? library.path, available: try availableCapacity(library))
         } catch {
             throw StorageError.writeFailed(library.path, error.localizedDescription)
         }
@@ -394,10 +414,18 @@ public struct FileMachineStore: MachineStore {
 
     public func snapshots(of id: VirtualMachineID) async throws -> [SnapshotRecord] {
         let folder = bundle(for: id).snapshots
-        let entries = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        let entries =
+            (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.creationDateKey]))
+            ?? []
+        // The manifest keeps whole seconds: the folders, made as each snapshot is taken, order those of one second.
         return entries.filter { !$0.lastPathComponent.hasPrefix(".") }
-            .compactMap { try? SnapshotRecord.decode(Data(contentsOf: SnapshotFiles(url: $0).manifest)) }
-            .sorted { $0.createdAt < $1.createdAt }
+            .compactMap { entry -> (record: SnapshotRecord, made: Date)? in
+                guard let record = try? SnapshotRecord.decode(Data(contentsOf: SnapshotFiles(url: entry).manifest))
+                else { return nil }
+                return (record, (try? entry.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast)
+            }
+            .sorted { ($0.record.createdAt, $0.made) < ($1.record.createdAt, $1.made) }
+            .map(\.record)
     }
 
     public func stageSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async throws {
@@ -435,17 +463,13 @@ public struct FileMachineStore: MachineStore {
     }
 
     public func discardStagedSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async {
-        try? FileManager.default.removeItem(at: bundle(for: id).stagedSnapshot(snapshot).url)
+        try? trash.discard(bundle(for: id).stagedSnapshot(snapshot).url)
     }
 
     public func deleteSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async throws {
         let files = bundle(for: id).snapshot(snapshot)
         guard FileManager.default.fileExists(atPath: files.url.path) else { throw StorageError.noSnapshot(snapshot) }
-        do {
-            try FileManager.default.removeItem(at: files.url)
-        } catch {
-            throw StorageError.writeFailed(files.url.path, error.localizedDescription)
-        }
+        try trash.discard(files.url)
     }
 
     public func revert(_ id: VirtualMachineID, to snapshot: UUID) async throws {
@@ -454,15 +478,19 @@ public struct FileMachineStore: MachineStore {
         guard FileManager.default.fileExists(atPath: files.manifest.path) else {
             throw StorageError.noSnapshot(snapshot)
         }
-        try DiskImageFile.replace(bundle.rootDisk, withCopyOf: files.rootDisk)
+        // The reverted disk shares its data with the snapshot's until its machine starts (ADR-0053).
+        try DiskImageFile.replace(bundle.rootDisk, withCopyOf: files.rootDisk, discard: trash.discard)
         if FileManager.default.fileExists(atPath: files.variableStore.path) {
-            try DiskImageFile.replace(bundle.variableStore, withCopyOf: files.variableStore)
+            try DiskImageFile.replace(bundle.variableStore, withCopyOf: files.variableStore) {
+                try FileManager.default.removeItem(at: $0)
+            }
         } else {
             // The snapshot predates the first boot; the firmware creates a new store.
             try? FileManager.default.removeItem(at: bundle.variableStore)
         }
         if FileManager.default.fileExists(atPath: files.auxiliaryStorage.path) {
-            try DiskImageFile.replace(bundle.auxiliaryStorage, withCopyOf: files.auxiliaryStorage)
+            try DiskImageFile.replace(
+                bundle.auxiliaryStorage, withCopyOf: files.auxiliaryStorage, discard: trash.discard)
         }
         if FileManager.default.fileExists(atPath: files.tpmState.path) {
             try Self.replaceFolder(bundle.tpmState, withCopyOf: files.tpmState)
@@ -488,5 +516,69 @@ public struct FileMachineStore: MachineStore {
             throw StorageError.writeFailed(folder.path, reason)
         }
         try? FileManager.default.removeItem(at: incoming)
+    }
+
+    // MARK: - Disk images in pieces (ADR-0053)
+
+    public func diskUsage(of id: VirtualMachineID) async -> DiskUsage? {
+        var status = stat()
+        guard stat(bundle(for: id).rootDisk.path, &status) == 0 else { return nil }
+        return DiskUsage(size: UInt64(max(status.st_size, 0)), allocated: UInt64(max(status.st_blocks, 0)) * 512)
+    }
+
+    public func layout(of id: VirtualMachineID) async throws -> DiskLayout {
+        let disk = bundle(for: id).rootDisk
+        guard exists(disk) else { throw StorageError.noBundle(id) }
+        return try await DiskImageFile.layout(of: disk)
+    }
+
+    // A partial copy shares nothing and is in pieces of 1 MiB or more, so it goes at once (ADR-0053).
+    public func compactDisk(of id: VirtualMachineID, progress: @escaping @Sendable (UInt64) -> Void) async throws
+        -> UInt64
+    {
+        let bundle = bundle(for: id)
+        let disk = bundle.rootDisk
+        guard exists(disk) else { throw StorageError.noBundle(id) }
+        let compacting = bundle.url.appending(path: ".\(disk.lastPathComponent).compacting")
+        try trash.discard(compacting)
+        let cancellation = Atomic(false)
+        let written: UInt64
+        do {
+            written = try await withTaskCancellationHandler {
+                try await DiskImageFile.compact(
+                    disk, into: compacting, progress: progress, isCancelled: { cancellation.load(ordering: .relaxed) })
+            } onCancel: {
+                cancellation.store(true, ordering: .relaxed)
+            }
+            try Task.checkCancellation()
+            try DiskImageFile.swap(compacting, with: disk)
+        } catch {
+            unlink(compacting.path)
+            throw error
+        }
+        try? trash.discard(compacting)
+        return written
+    }
+
+    // What an earlier osmatesd left: the trash's items, and a revert's or a compaction's copy, which join them.
+    public func reclaim() async {
+        trash.resume()
+        let entries = (try? FileManager.default.contentsOfDirectory(at: library, includingPropertiesForKeys: nil)) ?? []
+        let bundles = entries.filter {
+            $0.pathExtension == MachineBundle.pathExtension || $0.pathExtension == "creating"
+        }
+        for bundle in bundles {
+            let files =
+                (try? FileManager.default.contentsOfDirectory(at: bundle, includingPropertiesForKeys: nil)) ?? []
+            for file in files where file.lastPathComponent.hasPrefix(".") {
+                guard file.pathExtension == "incoming" || file.pathExtension == "compacting" else { continue }
+                do {
+                    try trash.discard(file)
+                } catch {
+                    Self.logger.error(
+                        "Leaving \(file.path, privacy: .public): \(String(describing: error), privacy: .public)")
+                }
+            }
+        }
     }
 }

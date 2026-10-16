@@ -29,7 +29,21 @@ public final class LibraryModel {
     }
 
     public enum Action: Hashable, Sendable {
-        case start, shutDown, delete, cancel, resume, create
+        case start, shutDown, delete, cancel, resume, create, compact
+    }
+
+    // The room a compaction needs, once the disk is counted, what the old blocks keep when snapshots or clones share
+    // them, and the room left after the copy when it is so little that the disk may stay fragmented (ADR-0053).
+    public struct CompactionPlan: Hashable, Sendable {
+        public var neededSpace: UInt64?
+        public var keptByCopies: UInt64?
+        public var littleRoomLeft: UInt64?
+
+        public init(neededSpace: UInt64?, keptByCopies: UInt64? = nil, littleRoomLeft: UInt64? = nil) {
+            self.neededSpace = neededSpace
+            self.keptByCopies = keptByCopies
+            self.littleRoomLeft = littleRoomLeft
+        }
     }
 
     // A request that failed, with the error osmatesd or the connection gave, which the app words.
@@ -87,6 +101,11 @@ public final class LibraryModel {
     private var pendingSelection: String?
     private var thumbnailsShown: [VirtualMachineID: LibraryEntry.State] = [:]
     private var infoRequest: Task<Void, Never>?
+    // Compactions the listing named or that started from here, with their progress, while their jobs run. Each job is
+    // followed once, and the failure of one started here is reported.
+    private var compactions: [VirtualMachineID: LibraryEntry.Compaction] = [:]
+    private var followedCompactions: Set<JobID> = []
+    private var compactionsStartedHere: Set<JobID> = []
 
     // `reconnections` yields when the connection to osmatesd ended, as `DaemonConnection.interruptions` does.
     public init(
@@ -188,7 +207,14 @@ public final class LibraryModel {
         let listing = try await service.library()
         let before = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
         let selectedBefore = selectedItem
-        items = LibraryEntry.items(from: listing, templates: templates)
+        items = LibraryEntry.items(from: listing, templates: templates).map { item in
+            var item = item
+            if let listed = item.compaction, !followedCompactions.contains(listed.job) {
+                followCompaction(listed.job, of: item.id)
+            }
+            item.compaction = compactions[item.id]
+            return item
+        }
         for item in items {
             if let previous = before[item.id],
                 previous.state != item.state || previous.installationPause != item.installationPause
@@ -363,6 +389,73 @@ public final class LibraryModel {
     // What osmatesd and the guest agent know of a machine now: its addresses, its agent, its snapshots.
     public func info(of item: LibraryEntry) async -> MachineInfo? {
         try? await service.info(of: item.id.description)
+    }
+
+    // MARK: - Compaction (ADR-0053)
+
+    // The room is what osmatesd checks before it starts; its clones are the library's machines made from it.
+    public func compactionPlan(for item: LibraryEntry) async -> CompactionPlan? {
+        guard let info = await info(of: item), let disk = info.disk else { return nil }
+        let hasClones = items.contains { $0.configuration?.origin?.machine == item.id }
+        return CompactionPlan(
+            neededSpace: disk.layout?.spaceToCompact,
+            keptByCopies: info.snapshots.isEmpty && !hasClones ? nil : disk.allocated,
+            littleRoomLeft: disk.compactionMayStayFragmented ? disk.roomAfterCompaction : nil)
+    }
+
+    // The job runs in osmatesd, which refuses to start, clone, snapshot, revert or delete the machine meanwhile.
+    public func compact(_ item: LibraryEntry) async {
+        guard item.canCompact else { return }
+        do {
+            let job = try await jobs.startJob(.compactDisk(machine: item.name), media: nil)
+            compactionsStartedHere.insert(job.id)
+            followCompaction(job.id, of: item.id)
+        } catch {
+            fail(.compact, item, error)
+        }
+    }
+
+    public func cancelCompaction(_ item: LibraryEntry) async {
+        guard let compaction = compactions[item.id] else { return }
+        do {
+            try await jobs.cancelJob(compaction.job)
+        } catch {
+            fail(.compact, item, error)
+        }
+    }
+
+    // Whoever started it: osmates vm compact, or this app before it was opened again.
+    private func followCompaction(_ job: JobID, of id: VirtualMachineID) {
+        followedCompactions.insert(job)
+        setCompaction(LibraryEntry.Compaction(job: job), of: id)
+        Task {
+            var status: JobStatus?
+            while status?.state.isFinal != true {
+                guard let current = try? await jobs.job(job, waiting: timing.creationPoll) else { break }
+                status = current
+                if let fraction = current.progress?.fraction, !current.state.isFinal {
+                    setCompaction(LibraryEntry.Compaction(job: job, fraction: fraction), of: id)
+                }
+            }
+            if compactions[id]?.job == job {
+                setCompaction(nil, of: id)
+            }
+            if compactionsStartedHere.remove(job) != nil, let status, status.state == .failed,
+                let failure = status.failure
+            {
+                report(.compact, machine: status.machine, error: failure)
+            }
+            if selection == id {
+                refreshSelectedInfo()
+            }
+        }
+    }
+
+    private func setCompaction(_ compaction: LibraryEntry.Compaction?, of id: VirtualMachineID) {
+        compactions[id] = compaction
+        if let index = items.firstIndex(where: { $0.id == id }) {
+            items[index].compaction = compaction
+        }
     }
 
     // Selects a creation the creator started, once it is listed.
