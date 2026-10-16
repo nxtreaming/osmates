@@ -78,9 +78,7 @@ extension IntegrationTests {
             _ = try environment.guestOutput(name, "sh", "-c", "echo before > /root/marker && sync")
 
             try environment.run(environment.cli, "vm", "pause", name)
-            let started = ContinuousClock.now
-            try environment.run(environment.cli, "snapshot", "create", name, "--name", "held")
-            #expect(ContinuousClock.now - started < .seconds(10), "no wait for a flush the guest cannot answer")
+            try environment.takesAPausedSnapshot(of: name, named: "held")
             try environment.run(environment.cli, "snapshot", "create", name, "--name", "held-memory", "--memory")
 
             #expect(try environment.status(of: spec)?.state == .paused)

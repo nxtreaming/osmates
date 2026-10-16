@@ -370,9 +370,11 @@ final class WindowsRun {
                     throw UnmetNeed(
                         description: "\(step) needs BitLocker on, which is \(protection): run bitlocker first")
                 }
+            case .fragmentedDisk:
+                try await fragmentsTheDisk(unlessAbove: Plan.fragmentedExtents)
             }
         }
-        if !hardwareChecked, !Set(needs).isDisjoint(with: [.agent, .desktop, .bitLocker]) {
+        if !hardwareChecked, !Set(needs).isDisjoint(with: [.agent, .desktop, .bitLocker, .fragmentedDisk]) {
             hardwareChecked = true
             try await checksTheHardware()
         }
@@ -465,6 +467,43 @@ final class WindowsRun {
             withKnownIssue("FX-14: a sign-in at a login screen that had just shown lost the password") { throw failure }
             return false
         }
+    }
+
+    // MARK: - The disk (ADR-0053)
+
+    func stops() async throws {
+        let state = try environment.status(of: try spec)?.state
+        guard let state, !state.isFinal else { return }
+        if state != .stopping {
+            try environment.run(environment.cli, "vm", "stop", name)
+        }
+        try await waitUntilStopped()
+    }
+
+    // FX-21's fragmenting, with the machine stopped: each of 2 rounds clones disk.img and rewrites 200,000 random 4 KiB
+    // blocks of its data with their own bytes, which moves them. With `threshold`, a disk in more extents is left as it
+    // is. Leaves the machine running and its agent answering; returns the disk's extents.
+    @discardableResult
+    func fragmentsTheDisk(unlessAbove threshold: Int? = nil) async throws -> Int {
+        let disk = try bundle.rootDisk
+        if let threshold {
+            let extents = try await IntegrationEnvironment.extents(of: disk)
+            guard extents <= threshold else { return extents }
+            note("the disk was in \(extents) extents and was fragmented first")
+        }
+        // Fragmenting changes disk.img, after which the runner no longer waits for a first start's desktop.
+        if try isUnstarted {
+            try await answers()
+        }
+        try await stops()
+        let started = ContinuousClock.now
+        try IntegrationEnvironment.fragment(disk, rounds: 2, writes: 200_000)
+        let extents = try await IntegrationEnvironment.extents(of: disk)
+        print(
+            "FX-21: \(name)'s disk is in \(extents) extents after "
+                + "\(Plan.duration((ContinuousClock.now - started).seconds)) of fragmenting.")
+        try await answers()
+        return extents
     }
 
     // Only a base run depends on the list, so only a base run stops when it does not settle.

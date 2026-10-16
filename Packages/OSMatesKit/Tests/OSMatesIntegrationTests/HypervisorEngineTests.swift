@@ -674,6 +674,52 @@ extension IntegrationTests {
             #expect(try Self.file(base, holds: "A", at: 0, count: 4 * region), "the clone's source is unchanged")
         }
 
+        // A data disk that still shares its data with a host file gets its own before the guest runs, so that no guest
+        // write waits for APFS; the host file keeps its stream (FX-21, ADR-0053).
+        @Test(.timeLimit(.minutes(10)))
+        func separatesASharedDiskBeforeTheGuestRuns() async throws {
+            let environment = try #require(environment)
+            let unique = UUID().uuidString.prefix(8).lowercased()
+            let host = environment.workDirectory.appending(path: "shared-\(unique).img")
+            let data = environment.workDirectory.appending(path: "shared-\(unique)-data.img")
+            defer { remove([host, data]) }
+            FileManager.default.createFile(atPath: host.path, contents: nil)
+            try #require(truncate(host.path, 1 << 30) == 0)
+            try IntegrationEnvironment.scatter(host, writes: 20_000)
+            #expect(copyfile(host.path, data.path, nil, copyfile_flags_t(COPYFILE_CLONE_FORCE)) == 0)
+            let stream = try IntegrationEnvironment.cloneID(of: host)
+            #expect(try IntegrationEnvironment.fullClones(of: data) == 2)
+
+            let (spec, removable) = try await startLinux(
+                named: "uefi-shared", running: "echo SHARED-PROBE > /dev/ttyAMA0", network: nil,
+                dataDisks: [DiskSpec(image: data)])
+            defer { remove(removable) }
+            defer { environment.stop(spec) }
+
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    try environment.status(of: spec)?.state == .running
+                })
+            #expect(try IntegrationEnvironment.fullClones(of: data) == 1)
+            #expect(try IntegrationEnvironment.cloneID(of: host) == stream)
+            // Only guest code, the firmware's driver first, creates a controller's I/O queues.
+            let queue = "created I/O submission queue"
+            var log = ""
+            #expect(
+                try await environment.eventually(timeout: .seconds(120)) {
+                    log = try environment.run(environment.cli, "vm", "logs", spec.name, "--source", "worker")
+                    return log.contains(queue)
+                }, "\(log.suffix(2000))")
+            let lines = log.split(whereSeparator: \.isNewline)
+            let split = try #require(
+                lines.firstIndex {
+                    $0.contains("\(data.lastPathComponent) shared its data with a clone; splitting it took")
+                },
+                "\(log.suffix(2000))")
+            let guestRan = try #require(lines.firstIndex { $0.contains(queue) })
+            #expect(split < guestRan, "\(lines[split]) came after \(lines[guestRan])")
+        }
+
         // Whether `count` bytes from `offset` repeat `pattern`, from its start.
         private static func file(_ url: URL, holds pattern: String, at offset: Int, count: Int) throws -> Bool {
             let handle = try FileHandle(forReadingFrom: url)

@@ -389,8 +389,8 @@ public struct WindowsBaseManifest: Codable, Hashable, Sendable {
         case reuse(String)
         // The base of that name goes first when `replacing`.
         case make(String, replacing: Bool)
-        // `running` is the base or a clone of it: the suite never stops either, and deleting the base would hold a
-        // running clone's disk (roadmap FX-21).
+        // `running` is the base or a clone of it: the suite never stops either, and deleting the base would have APFS
+        // free its blocks under a running clone's writes (ADR-0053).
         case refuse(String, running: String)
     }
 
@@ -416,8 +416,8 @@ public struct WindowsBaseManifest: Codable, Hashable, Sendable {
         public var deleted: [String]
     }
 
-    // One base stays, the current one. A base that runs, or whose clone runs, stays too: deleting a file whose blocks
-    // a running disk shares holds that machine's I/O (roadmap FX-21). Unfinished bases go.
+    // One base stays, the current one. A base that runs, or whose clone runs, stays too: APFS frees a deleted file's
+    // blocks for tens of seconds, which slows a running machine's syncs (ADR-0053). Unfinished bases go.
     public static func retention(of machines: [LibraryMachine], current: String) -> Retention {
         let origins = Set(machines.filter(\.isRunning).compactMap(\.origin))
         var retention = Retention(kept: [], deleted: [])
