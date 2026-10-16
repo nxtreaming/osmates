@@ -11,7 +11,9 @@
   [ADR-0052](0052-nvme-resets-without-waiting-for-the-host.md): data moves through a buffer of the I/O thread with
   `pread` and `pwrite`, a write completes when `pwrite` returns, and CSTS.RDY and resets no longer wait for transfers
   in flight. The consequence on the TPM's state is amended by
-  [ADR-0051](0051-firmware-trust-setup-and-tpm-state.md): a save of it that fails holds the machine too.
+  [ADR-0051](0051-firmware-trust-setup-and-tpm-state.md): a save of it that fails holds the machine too. Points 9 and
+  10 are amended by [ADR-0053](0053-disk-image-copies-take-the-clone-work.md): the snapshot's hold stops the guest's
+  counter too, and gives each copy its own data before it ends.
 - Date: 2026-10-11
 - Evidence: `NVMeTests`, `BlockStorageTests`, `MachineHoldsTests` and `PCISlotsTests`, also under Thread Sanitizer,
   `VirtualMachineRunnerTests` (`reportsAPauseWhileTheHostDiskIsFull`, `stopsAPausedMachineAtOnce`,

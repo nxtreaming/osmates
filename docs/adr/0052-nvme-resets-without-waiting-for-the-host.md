@@ -3,7 +3,9 @@
 - Status: accepted. Amends [ADR-0046](0046-hypervisor-disk-io.md) points 4, 7 and 8: data moves through a buffer of
   the I/O thread with `pread` and `pwrite`, and CSTS.RDY and a reset no longer wait for transfers in flight. Brings
   NVMe under the rule [ADR-0042](0042-virtio-net.md) set for guest memory. Fixes roadmap FX-19; the host's stall itself
-  is FX-21.
+  is FX-21. Its first two consequences are amended by
+  [ADR-0053](0053-disk-image-copies-take-the-clone-work.md): a clone's or snapshot's copy gets its own data inside the
+  hold, whose guest counter stands still, and deletes leave through the library's trash.
 - Date: 2026-10-13
 - Evidence: `NVMeTests` (`clearsReadyWithinItsTimeoutWhileATransferIsStuck`, `startsAgainWhileATransferIsStuck`,
   `leavesGuestMemoryAloneAfterAReset`, `writesWhatTheCommandHeldWhenItStarted`,

@@ -108,6 +108,7 @@ tar c src | "$OSMATES" vm exec -i dev -- tar x -C /srv   # input and output stre
 "$OSMATES" vm pause dev                                  # holds the guest; vm resume lets it run on
 "$OSMATES" vm stop dev
 "$OSMATES" vm delete dev                                 # also stops and deletes a creation
+"$OSMATES" vm compact dev                                # rewrites a stopped machine's disk image in fewer pieces
 "$OSMATES" vm create dev --resume                        # goes on with an interrupted creation
 echo "$PASSWORD" | "$OSMATES" vm create mac --image macos --password-stdin   # installs the newest macOS
 "$OSMATES" vm start mac
@@ -175,11 +176,17 @@ the one of `vm pause` or the window ([ADR-0048](docs/adr/0048-the-machine-window
 paused for room off at once, and resumes one paused with `vm pause` before it shuts it down
 ([ADR-0049](docs/adr/0049-shut-down-through-the-guest-agent.md)). A machine whose TPM cannot save its state pauses the
 same way until it can, and one whose TPM state was changed outside OSMates does not start: `vm info` names the file and
-the two ways out ([ADR-0051](docs/adr/0051-firmware-trust-setup-and-tpm-state.md)).
-On a busy Mac, a clone, a snapshot or `osmates run` of a running Windows machine, or the deletion of a clone that shares its blocks, can hold its disk while APFS works
-through the image's blocks. Windows waits, resetting its disk controller, and logs stornvme event 129 for each reset.
-The stalls measured reached about half a minute; a longer one can still fail the machine's disk I/O
-([ADR-0052](docs/adr/0052-nvme-resets-without-waiting-for-the-host.md), FX-21 in the [roadmap](docs/roadmap.md)).
+the two ways out ([ADR-0051](docs/adr/0051-firmware-trust-setup-and-tpm-state.md)). A snapshot, a clone or
+`osmates run` of a running machine holds it while APFS gives the copy of its disk data of its own, which takes longer
+the more pieces the image is in and the busier the Mac: a few seconds, up to about 20 for a Windows disk used for
+months. The engine's guest does not see the hold, since its clock stands still; the window says Taking Snapshot. A copy
+of a stopped machine takes that time when it, or its source, next starts, before the guest runs. Deletes return at
+once, and APFS frees the blocks in the background. `vm info` says when a disk is in many pieces; `vm compact` and
+Compact Disk… in the library rewrite a stopped machine's disk in fewer, and need room for its data while they work.
+With less than 20 GiB left after the copy, the disk may stay in many pieces, and both say so before they start
+([ADR-0053](docs/adr/0053-disk-image-copies-take-the-clone-work.md)). What is left of a stall, Windows rides out by
+resetting its disk controller, with stornvme event 129 for each reset
+([ADR-0052](docs/adr/0052-nvme-resets-without-waiting-for-the-host.md)).
 
 `vm create` makes a Linux machine from a vendor cloud image (Debian 13, Ubuntu 26.04 or Fedora 44), configured by
 cloud-init: an account named after you, with sudo and the SSH keys you pass. The first machine from an image
