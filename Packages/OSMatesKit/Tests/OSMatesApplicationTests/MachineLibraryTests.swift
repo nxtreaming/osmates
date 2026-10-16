@@ -205,12 +205,23 @@ import Testing
 
         await #expect(
             throws: ServiceError.insufficientSpace(
-                needed: (24 << 30) + (18 << 30), available: 2 << 30, volume: "Macintosh HD")
+                needed: (24 << 30) + (18 << 30), available: 2 << 30, volume: "Macintosh HD", purpose: .creation)
         ) {
             try await library.beginCreation(macOSRequest(), file: nil)
         }
         #expect(try await library.creations().isEmpty)
         #expect(await images.requests.isEmpty)
+    }
+
+    // A machine deleted to make room gives its space back in the background (ADR-0053).
+    @Test func waitsForDeletesBeforeRefusingACreation() async throws {
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 2 << 30))
+        await store.setDeletesUnderWay(freeing: LibraryVolume(name: "Macintosh HD", available: 60 << 30))
+
+        _ = try await library.beginCreation(macOSRequest(), file: nil)
+
+        #expect(await store.settledDeletes == 1)
+        #expect(try await library.creations().count == 1)
     }
 
     @Test func estimatesTheDownloadTheCopyAndTheSystem() async throws {
@@ -254,7 +265,8 @@ import Testing
         #expect(restoreImages.latestRequests == asked)
         await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 20 << 30))
         await #expect(
-            throws: ServiceError.insufficientSpace(needed: 24 << 30, available: 20 << 30, volume: "Macintosh HD")
+            throws: ServiceError.insufficientSpace(
+                needed: 24 << 30, available: 20 << 30, volume: "Macintosh HD", purpose: .creation)
         ) {
             try await library.checkSpace(for: creation)
         }

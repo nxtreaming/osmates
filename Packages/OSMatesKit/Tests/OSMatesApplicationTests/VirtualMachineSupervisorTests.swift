@@ -21,7 +21,7 @@ import Testing
     func makeSupervisor(
         setupBootTimeout: Duration = .seconds(10), rejoinGrace: Duration = .milliseconds(50),
         thumbnailReuse: Duration = .seconds(2), finalThumbnail: Duration = .seconds(2),
-        installTimeout: Duration = .seconds(2 * 60 * 60)
+        installTimeout: Duration = .seconds(2 * 60 * 60), workerExit: Duration = .seconds(10)
     ) -> VirtualMachineSupervisor {
         VirtualMachineSupervisor(
             networks: networks, launcher: launcher, library: library, processes: processes, processIdentifier: 100,
@@ -30,7 +30,7 @@ import Testing
                 setupBootTimeout: setupBootTimeout, signInSettle: .milliseconds(100), signInQuiet: .milliseconds(1),
                 signInVerification: .seconds(1),
                 rejoinGrace: rejoinGrace, thumbnailReuse: thumbnailReuse, finalThumbnail: finalThumbnail,
-                installTimeout: installTimeout))
+                installTimeout: installTimeout, workerExit: workerExit))
     }
 
     @Test func startLaunchesAWorkerAndReportsStarting() async throws {
@@ -790,6 +790,26 @@ extension VirtualMachineSupervisorTests {
         #expect(await store.clones.last?.files != nil)
     }
 
+    // Each hold of a running machine costs it a pause, so a name the clone cannot have is refused before one.
+    @Test func refusesARunningClonesNameBeforeHoldingTheSource() async throws {
+        let supervisor = makeSupervisor()
+        let source = try await libraryMachine(supervisor)
+        try await run(source, in: supervisor)
+
+        await #expect(
+            throws: ServiceError.invalidSpecification(
+                MachineConfigurationError.invalidName("fx21-cA1").description)
+        ) {
+            try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "fx21-cA1"))
+        }
+        await #expect(throws: ServiceError.machineExists("dev")) {
+            try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "dev"))
+        }
+
+        #expect(control.snapshots.isEmpty)
+        #expect(await store.clones.isEmpty)
+    }
+
     @Test func clonesASnapshot() async throws {
         let supervisor = makeSupervisor()
         _ = try await libraryMachine(supervisor)
@@ -808,12 +828,146 @@ extension VirtualMachineSupervisorTests {
         try await run(clone, in: supervisor, worker: 8)
 
         try await supervisor.report(.stopped, detail: nil, for: clone.id)
+        launcher.exit(8)
 
         for _ in 0..<100 where await store.configurations[clone.id] != nil {
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(await store.configurations[clone.id] == nil)
         #expect(try await supervisor.virtualMachines().map(\.name) == ["dev"])
+    }
+
+    // Its worker may still hold the clone's files, which APFS would then free at its exit, outside the trash.
+    @Test func deletesAThrowawayCloneOnceItsWorkerEnds() async throws {
+        let supervisor = makeSupervisor()
+        _ = try await libraryMachine(supervisor)
+        let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "scratch", isEphemeral: true))
+        try await run(clone, in: supervisor, worker: 8)
+
+        try await supervisor.report(.stopped, detail: nil, for: clone.id)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(await store.configurations[clone.id] != nil, "the worker still runs")
+
+        launcher.exit(8)
+        for _ in 0..<100 where await store.configurations[clone.id] != nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(await store.configurations[clone.id] == nil)
+    }
+
+    @Test func deletesAThrowawayCloneWhoseWorkerDoesNotEnd() async throws {
+        let supervisor = makeSupervisor(workerExit: .milliseconds(200))
+        _ = try await libraryMachine(supervisor)
+        let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "scratch", isEphemeral: true))
+        try await run(clone, in: supervisor, worker: 8)
+
+        try await supervisor.report(.stopped, detail: nil, for: clone.id)
+
+        for _ in 0..<100 where await store.configurations[clone.id] != nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(await store.configurations[clone.id] == nil)
+    }
+
+    // On either engine, a worker may still hold the disk image of the machine it reported stopped.
+    @Test func deletesAStoppedMachineOnceItsWorkerEnds() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await libraryMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 8)
+        try await supervisor.report(.stopped, detail: nil, for: machine.id)
+
+        let deletion = Task { try await supervisor.deleteMachine(named: "dev") }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(await store.configurations[machine.id] != nil, "the worker still runs")
+
+        launcher.exit(8)
+        try await deletion.value
+        #expect(await store.configurations[machine.id] == nil)
+    }
+
+    // A worker that keeps its window after the stop let go of the machine then; a delete later does not wait for it.
+    @Test func deletesAMachineWhoseWorkerKeepsItsWindowWithoutWaitingPastTheStop() async throws {
+        let supervisor = makeSupervisor(workerExit: .milliseconds(500))
+        let machine = try await libraryMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 8)
+        try await supervisor.report(.stopped, detail: nil, for: machine.id)
+        try await Task.sleep(for: .milliseconds(600))
+
+        let started = ContinuousClock.now
+        try await supervisor.deleteMachine(named: "dev")
+
+        #expect(ContinuousClock.now - started < .milliseconds(300))
+        #expect(await store.configurations[machine.id] == nil)
+        #expect(launcher.isRunning(8))
+    }
+
+    // A start from the kept window, or any other work, would land in the bundle the delete then trashes.
+    @Test func refusesWorkOnAMachineWhileItsDeleteWaitsForTheWorker() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await libraryMachine(supervisor)
+        _ = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
+        try await run(machine, in: supervisor, worker: 8)
+        try await supervisor.report(.stopped, detail: nil, for: machine.id)
+        let deletion = Task { try await supervisor.deleteMachine(named: "dev") }
+        try await Task.sleep(for: .milliseconds(300))
+        let refusal = ServiceError.machineBeingDeleted("dev")
+
+        await #expect(throws: refusal) { try await supervisor.startMachine(named: "dev") }
+        await #expect(throws: refusal) { try await supervisor.start(library.spec(for: machine)) }
+        await #expect(throws: refusal) { try await supervisor.compactDisk(named: "dev", job: JobID()) { _ in } }
+        await #expect(throws: refusal) {
+            try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy"))
+        }
+        await #expect(throws: refusal) {
+            try await supervisor.createSnapshot(of: "dev", named: nil, includingMemory: false)
+        }
+        await #expect(throws: refusal) { try await supervisor.revert("dev", to: "clean") }
+        await #expect(throws: refusal) { try await supervisor.deleteMachine(named: "dev") }
+        #expect(launcher.launched == [machine.id])
+        #expect(await store.compactions.isEmpty)
+        #expect(await store.clones.isEmpty)
+        #expect(await store.configurations[machine.id] != nil, "the worker still runs")
+
+        launcher.exit(8)
+        try await deletion.value
+        #expect(await store.configurations[machine.id] == nil)
+        #expect(try await supervisor.virtualMachines().isEmpty)
+        #expect(refusal.description == "dev is being deleted.")
+    }
+
+    @Test func refusesToStartAThrowawayCloneWhileItWaitsForItsWorker() async throws {
+        let supervisor = makeSupervisor()
+        _ = try await libraryMachine(supervisor)
+        let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "scratch", isEphemeral: true))
+        try await run(clone, in: supervisor, worker: 8)
+        try await supervisor.report(.stopped, detail: nil, for: clone.id)
+        try await Task.sleep(for: .milliseconds(300))
+
+        await #expect(throws: ServiceError.machineBeingDeleted("scratch")) {
+            try await supervisor.startMachine(named: "scratch")
+        }
+        #expect(launcher.launched == [clone.id])
+
+        launcher.exit(8)
+        try await eventually { await store.configurations[clone.id] == nil }
+    }
+
+    // Only a worker's report could run it again meanwhile; what runs when the wait ends is not deleted.
+    @Test func keepsAMachineRunningAgainWhenItsDeleteStopsWaiting() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await libraryMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 8)
+        try await supervisor.report(.stopped, detail: nil, for: machine.id)
+        let deletion = Task { try await supervisor.deleteMachine(named: "dev") }
+        try await Task.sleep(for: .milliseconds(300))
+
+        _ = try await supervisor.rejoin(
+            MachineAssignment(spec: library.spec(for: machine)), state: .running, worker: 9, control: control)
+        launcher.exit(8)
+
+        await #expect(throws: ServiceError.machineRunning("dev")) { try await deletion.value }
+        #expect(await store.configurations[machine.id] != nil)
+        #expect(try await supervisor.virtualMachines().first?.state == .running)
     }
 
     @Test func stopsAnOwnedCloneWhenItsOwnerExits() async throws {

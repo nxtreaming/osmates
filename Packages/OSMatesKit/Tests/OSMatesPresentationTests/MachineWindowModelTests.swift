@@ -14,10 +14,11 @@ import Testing
     let supervisor: VirtualMachineSupervisor
     let engine = FakeEngine()
 
+    // This worker keeps its window after a stop, and a delete waits for it up to `workerExit` from the stop.
     init() {
         supervisor = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: launcher, library: .fake(), processes: FakeProcessMonitor(),
-            processIdentifier: 1, version: "1")
+            processIdentifier: 1, version: "1", timing: VirtualMachineSupervisor.Timing(workerExit: .milliseconds(500)))
     }
 
     func until(_ condition: @MainActor () async throws -> Bool) async throws {

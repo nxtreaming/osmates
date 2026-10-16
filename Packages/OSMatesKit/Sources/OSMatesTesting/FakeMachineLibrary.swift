@@ -208,6 +208,22 @@ public actor FakeMachineStore: MachineStore {
         return volume
     }
 
+    // The volume once the deletes under way have finished; nil when none is.
+    public private(set) var volumeAfterDeletes: LibraryVolume?
+    public private(set) var settledDeletes = 0
+
+    public func setDeletesUnderWay(freeing volume: LibraryVolume?) {
+        volumeAfterDeletes = volume
+    }
+
+    public func settleDeletes(within limit: Duration) async -> Bool {
+        guard let freed = volumeAfterDeletes else { return false }
+        settledDeletes += 1
+        volume = freed
+        volumeAfterDeletes = nil
+        return true
+    }
+
     // MARK: - Thumbnails
 
     public private(set) var thumbnails: [VirtualMachineID: MachineThumbnail] = [:]
@@ -251,8 +267,115 @@ public actor FakeMachineStore: MachineStore {
         snapshotRecords[id]?.removeAll { $0.id == snapshot }
     }
 
+    private var holdsReverts = false
+    private var heldReverts: [CheckedContinuation<Void, Never>] = []
+
+    // Reverts wait, before they change anything, until `releaseReverts()`.
+    public func holdReverts() {
+        holdsReverts = true
+    }
+
+    public func releaseReverts() {
+        holdsReverts = false
+        for revert in heldReverts { revert.resume() }
+        heldReverts = []
+    }
+
+    public var heldRevertCount: Int { heldReverts.count }
+
     public func revert(_ id: VirtualMachineID, to snapshot: UUID) async throws {
+        if holdsReverts {
+            await withCheckedContinuation { heldReverts.append($0) }
+        }
         reverts.append((id, snapshot))
+    }
+
+    // MARK: - Disk images in pieces (ADR-0053)
+
+    // A disk's layout until a test sets one.
+    public static let fragmentedLayout = DiskLayout(extents: 300_000, compactedSize: 50 << 30)
+    public private(set) var diskUsages: [VirtualMachineID: DiskUsage] = [:]
+    public private(set) var layouts: [VirtualMachineID: DiskLayout] = [:]
+    // How many times each machine's layout was counted.
+    public private(set) var countings: [VirtualMachineID: Int] = [:]
+    public private(set) var compactions: [VirtualMachineID] = []
+    // What a compaction leaves, and the bytes it copies.
+    public private(set) var compactedLayout = DiskLayout(extents: 60_000, compactedSize: 50 << 30)
+    public private(set) var compactionFailure: (any Error)?
+    private var holdsCountings = false
+    private var heldCountings: [CheckedContinuation<Void, Never>] = []
+    private var holdsCompactions = false
+    private var heldCompactions: [CheckedContinuation<Void, Never>] = []
+
+    public func setDiskUsage(_ usage: DiskUsage?, of id: VirtualMachineID) {
+        diskUsages[id] = usage
+    }
+
+    public func setLayout(_ layout: DiskLayout, of id: VirtualMachineID) {
+        layouts[id] = layout
+    }
+
+    public func setCompactedLayout(_ layout: DiskLayout) {
+        compactedLayout = layout
+    }
+
+    public func setCompactionFailure(_ error: (any Error)?) {
+        compactionFailure = error
+    }
+
+    // Counts wait until `releaseCountings()`, as on a disk in many pieces, and return the layout they began on.
+    public func holdCountings() {
+        holdsCountings = true
+    }
+
+    public func releaseCountings() {
+        holdsCountings = false
+        for counting in heldCountings { counting.resume() }
+        heldCountings = []
+    }
+
+    // Compactions report half their work and wait until `releaseCompactions()` or their cancellation.
+    public func holdCompactions() {
+        holdsCompactions = true
+    }
+
+    public func releaseCompactions() {
+        holdsCompactions = false
+        for compaction in heldCompactions { compaction.resume() }
+        heldCompactions = []
+    }
+
+    public func diskUsage(of id: VirtualMachineID) async -> DiskUsage? {
+        diskUsages[id]
+    }
+
+    public func layout(of id: VirtualMachineID) async throws -> DiskLayout {
+        countings[id, default: 0] += 1
+        let layout = layouts[id] ?? Self.fragmentedLayout
+        if holdsCountings {
+            await withCheckedContinuation { heldCountings.append($0) }
+        }
+        return layout
+    }
+
+    public func compactDisk(of id: VirtualMachineID, progress: @escaping @Sendable (UInt64) -> Void) async throws
+        -> UInt64
+    {
+        compactions.append(id)
+        let total = (layouts[id] ?? Self.fragmentedLayout).compactedSize
+        progress(total / 2)
+        if holdsCompactions {
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { heldCompactions.append($0) }
+            } onCancel: {
+                Task { await self.releaseCompactions() }
+            }
+        }
+        try Task.checkCancellation()
+        if let compactionFailure { throw compactionFailure }
+        progress(total)
+        layouts[id] = compactedLayout
+        return compactedLayout.compactedSize
     }
 }
 

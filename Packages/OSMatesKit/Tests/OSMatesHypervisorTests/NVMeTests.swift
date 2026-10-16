@@ -489,6 +489,32 @@ import Testing
         #expect(run(io(0x02, block: 2048), queue: 1) == 0x80)
     }
 
+    // A bundle deleted once its machine stopped is freed by the trash, not by the worker's exit (ADR-0053).
+    @Test func letsGoOfItsImageWhenClosed() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "osmates-nvme-\(UUID().uuidString)")
+        try Data(count: 1 << 20).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        controller.close()
+        controller = Self.makeController(
+            memory: memory, storage: try FileBlockStorage(url: file, readOnly: false), signals: signals,
+            stalls: stalls)
+        enable()
+        createQueues(1)
+        #expect(run(io(0x01, block: 1), queue: 1) == 0)
+        #expect(try Self.descriptors(of: file) == 1)
+        controller.close()
+        #expect(try Self.descriptors(of: file) == 0)
+    }
+
+    static func descriptors(of file: URL) throws -> Int {
+        let path = try #require(realpath(file.path, nil))
+        defer { free(path) }
+        var name = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        return (0..<getdtablesize()).count { descriptor in
+            fcntl(descriptor, F_GETPATH, &name) != -1 && strcmp(name, path) == 0
+        }
+    }
+
     @Test func processesCommandsOffTheDoorbellThread() {
         enable()
         createQueues(1)

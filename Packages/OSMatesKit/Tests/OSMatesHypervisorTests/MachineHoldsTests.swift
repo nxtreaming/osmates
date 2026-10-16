@@ -15,7 +15,7 @@ import Testing
         #expect(holds.allowsGuest)
         holds.holdForSnapshot()
         _ = holds.stall(Self.first, reason: .volumeFull(path: Self.first))
-        holds.releaseSnapshot()
+        holds.releaseSnapshot(at: 40)
         #expect(!holds.allowsGuest, "a snapshot does not release the hold for space")
         _ = holds.stall(Self.second, reason: .volumeFull(path: Self.second))
         _ = holds.free(Self.first, at: 50)
@@ -23,7 +23,7 @@ import Testing
         _ = holds.free(Self.second, at: 60)
         #expect(holds.allowsGuest)
         #expect(holds.free(Self.second, at: 70) == nil)
-        holds.releaseSnapshot()
+        holds.releaseSnapshot(at: 80)
         #expect(holds.allowsGuest)
     }
 
@@ -31,7 +31,7 @@ import Testing
         var holds = MachineHolds()
         #expect(holds.holdForPerson() == .paused(.person))
         holds.holdForSnapshot()
-        holds.releaseSnapshot()
+        holds.releaseSnapshot(at: 5)
         #expect(!holds.allowsGuest, "a snapshot leaves the person's pause")
         #expect(
             holds.stall(Self.first, reason: .volumeFull(path: Self.first)) == .paused(.volumeFull(path: Self.first)),
@@ -80,27 +80,58 @@ import Testing
         #expect(holds.stalls.isEmpty)
     }
 
-    @Test func freezesTimeForTheStorageHoldAndNotASnapshot() {
+    // ADR-0053: the snapshot's hold stands the counter still too, and is no reason to report.
+    @Test func freezesTheCounterForASnapshot() {
+        var holds = MachineHolds()
+        holds.holdForSnapshot()
+        #expect(!holds.allowsGuest)
+        #expect(holds.frozenTicks(at: 90) == 0, "a vCPU is still in the guest")
+        holds.guestStopped(at: 100)
+        #expect(holds.frozenTicks(at: 160) == 60)
+        #expect(holds.reason == nil)
+    }
+
+    @Test func addsTheSnapshotsFrozenTicksOnRelease() {
+        var holds = MachineHolds()
+        holds.holdForSnapshot()
+        holds.guestStopped(at: 100)
+        holds.releaseSnapshot(at: 400)
+        #expect(holds.frozenTicks == 300)
+        #expect(holds.allowsGuest)
+        // Released before the last vCPU left: the counter never stopped.
+        holds.holdForSnapshot()
+        holds.releaseSnapshot(at: 500)
+        #expect(holds.frozenTicks == 300)
+    }
+
+    @Test func keepsTheCounterFrozenWhenASnapshotEndsDuringAFullVolume() {
         var holds = MachineHolds()
         _ = holds.stall(Self.first, reason: .volumeFull(path: Self.first))
         holds.guestStopped(at: 100)
         _ = holds.free(Self.first, at: 150)
         #expect(holds.frozenTicks == 50)
+        // Overlapping holds: from when the guest stopped for the snapshot to when the last disk has room.
         holds.holdForSnapshot()
-        holds.guestStopped(at: 200)
-        holds.releaseSnapshot()
-        #expect(holds.frozenTicks == 50)
-        // Overlapping holds: from when the guest stopped under the first full disk to when the last has room.
-        _ = holds.stall(Self.first, reason: .volumeFull(path: Self.first))
         holds.guestStopped(at: 400)
-        holds.holdForSnapshot()
-        _ = holds.stall(Self.second, reason: .volumeFull(path: Self.second))
-        holds.guestStopped(at: 420)
-        _ = holds.free(Self.first, at: 430)
-        holds.releaseSnapshot()
-        #expect(holds.frozenTicks == 50, "nothing until the last disk has room")
+        #expect(
+            holds.stall(Self.second, reason: .volumeFull(path: Self.second)) == .paused(.volumeFull(path: Self.second)))
+        holds.releaseSnapshot(at: 430)
+        #expect(holds.frozenTicks == 50, "the volume still holds")
+        #expect(!holds.allowsGuest)
         _ = holds.free(Self.second, at: 500)
         #expect(holds.frozenTicks == 150)
+    }
+
+    @Test func keepsItFrozenWhenTheSnapshotEndsDuringThePersonsPause() {
+        var holds = MachineHolds()
+        _ = holds.holdForPerson()
+        holds.guestStopped(at: 100)
+        holds.holdForSnapshot()
+        holds.releaseSnapshot(at: 200)
+        #expect(holds.frozenTicks == 0)
+        #expect(holds.frozenTicks(at: 250) == 150)
+        #expect(holds.releasePerson(at: 300) == .resumed)
+        #expect(holds.frozenTicks == 200)
     }
 
     @Test func countsTheHoldUnderWay() {
@@ -113,7 +144,7 @@ import Testing
         #expect(holds.frozenTicks(at: 400) == 50)
         holds.holdForSnapshot()
         holds.guestStopped(at: 500)
-        #expect(holds.frozenTicks(at: 600) == 50)
+        #expect(holds.frozenTicks(at: 600) == 150)
     }
 
     // A vCPU still in the guest reads a counter that runs on, so the freeze starts once the last has left.
@@ -142,6 +173,21 @@ import Testing
         #expect(
             tpm.description == "the TPM cannot save its state to /m/tpm/tpm2-00.permall: Permission denied; "
                 + "the machine continues once it can")
+    }
+
+    // A TPM save that fails during a snapshot's hold holds the machine on after it, with the guest's counter still
+    // standing from when the snapshot stopped it (ADR-0051, ADR-0053).
+    @Test func keepsTheCounterFrozenWhenASnapshotEndsDuringATPMStall() {
+        let tpm = PauseReason.tpmStateUnsaved(path: "/m/tpm/tpm2-00.permall", reason: "Permission denied")
+        var holds = MachineHolds()
+        holds.holdForSnapshot()
+        holds.guestStopped(at: 100)
+        #expect(holds.stall("tpm", reason: tpm) == .paused(tpm))
+        holds.releaseSnapshot(at: 150)
+        #expect(!holds.allowsGuest && holds.reason == tpm)
+        #expect(holds.frozenTicks == 0 && holds.frozenTicks(at: 180) == 80)
+        #expect(holds.free("tpm", at: 200) == .resumed)
+        #expect(holds.frozenTicks == 100 && holds.allowsGuest)
     }
 
     @Test func holdsAFailedTPMSaveForRoomOrForItsOwnReason() {

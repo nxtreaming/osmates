@@ -9,10 +9,12 @@ import Testing
     let spec = Fixtures.spec()
     let engine = FakeEngine()
 
+    // A snapshot says so after `snapshotShownAfter`, and a shutdown waits `snapshotWait` for one (ADR-0053).
     func makeRunner(
         _ coordinator: FakeWorkerCoordinator, guestAgentWait: Duration = .seconds(10),
         heartbeatTimeout: Duration = .milliseconds(200), agentUpdateWait: Duration = .seconds(10),
-        pasteWait: Duration = .seconds(10),
+        pasteWait: Duration = .seconds(10), snapshotShownAfter: Duration = .seconds(30),
+        snapshotWait: Duration = .seconds(1),
         guestAgents: Result<[GuestAgentPackage], ServiceError> = .success(FakeGuestAgent.packages)
     ) -> VirtualMachineRunner {
         VirtualMachineRunner(
@@ -20,7 +22,8 @@ import Testing
             timing: VirtualMachineRunner.Timing(
                 guestAgentWait: guestAgentWait, heartbeatInterval: .milliseconds(20),
                 heartbeatTimeout: heartbeatTimeout, agentLostAfter: .milliseconds(100),
-                unresponsiveAfter: .milliseconds(200), agentUpdateWait: agentUpdateWait, pasteWait: pasteWait),
+                unresponsiveAfter: .milliseconds(200), agentUpdateWait: agentUpdateWait, pasteWait: pasteWait,
+                snapshotShownAfter: snapshotShownAfter, snapshotWait: snapshotWait),
             guestAgents: guestAgents, workerLog: { "worker log" })
     }
 
@@ -246,7 +249,8 @@ import Testing
     func runningMachine(
         _ spec: VirtualMachineSpec? = nil, guestAgentWait: Duration = .seconds(10),
         heartbeatTimeout: Duration = .milliseconds(200), agentUpdateWait: Duration = .seconds(10),
-        pasteWait: Duration = .seconds(10),
+        pasteWait: Duration = .seconds(10), snapshotShownAfter: Duration = .seconds(30),
+        snapshotWait: Duration = .seconds(1),
         guestAgents: Result<[GuestAgentPackage], ServiceError> = .success(FakeGuestAgent.packages),
         before start: @escaping @Sendable (FakeGuestAgent) -> Void = { _ in }
     ) async throws -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator) {
@@ -254,7 +258,8 @@ import Testing
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
         let runner = makeRunner(
             coordinator, guestAgentWait: guestAgentWait, heartbeatTimeout: heartbeatTimeout,
-            agentUpdateWait: agentUpdateWait, pasteWait: pasteWait, guestAgents: guestAgents)
+            agentUpdateWait: agentUpdateWait, pasteWait: pasteWait, snapshotShownAfter: snapshotShownAfter,
+            snapshotWait: snapshotWait, guestAgents: guestAgents)
         engine.prepareGuest = start
         let made = engine.machines.count
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }

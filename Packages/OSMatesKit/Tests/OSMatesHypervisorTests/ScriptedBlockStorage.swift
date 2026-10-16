@@ -158,6 +158,8 @@ final class ScriptedBlockStorage: BlockStorage, @unchecked Sendable {
         }
     }
 
+    func close() {}
+
     // With `condition` held: logs the operation, then waits at its gate.
     private func arrive(_ operation: Operation, while gated: () -> Bool) {
         log.append(operation)
