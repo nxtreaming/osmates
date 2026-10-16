@@ -39,6 +39,12 @@ struct LibraryCommands: Commands {
                 if let library, let selected { library.model.showWindow(of: selected) }
             }
             .disabled(selected?.canShowWindow != true)
+            Button("Compact Disk…") {
+                if let library, let selected {
+                    Task { await Confirmation.compact(selected, in: library.model) }
+                }
+            }
+            .disabled(selected?.canCompact != true)
             Divider()
             Button("Delete…") {
                 if let library, let selected {

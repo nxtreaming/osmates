@@ -44,6 +44,9 @@ public protocol MachineStore: Sendable {
     func receive(_ file: HandedFile, at destination: URL, progress: @escaping @Sendable (UInt64, UInt64) -> Void)
         async throws
     func libraryVolume() async throws -> LibraryVolume
+    // Deletes give their space back in the background (ADR-0053): waits up to `limit` for those under way, and is
+    // false when there were none.
+    func settleDeletes(within limit: Duration) async -> Bool
 
     // The newest picture of a machine's screen, in its bundle or its staging bundle.
     func saveThumbnail(_ png: Data, for id: VirtualMachineID) async throws
@@ -57,6 +60,13 @@ public protocol MachineStore: Sendable {
     func discardStagedSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async
     func deleteSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async throws
     func revert(_ id: VirtualMachineID, to snapshot: UUID) async throws
+
+    // What the root disk takes, from one stat; nil when it is missing.
+    func diskUsage(of id: VirtualMachineID) async -> DiskUsage?
+    func layout(of id: VirtualMachineID) async throws -> DiskLayout
+    // Copies the root disk's 1 MiB units with data in order and puts the copy in its place; returns the bytes copied,
+    // which `progress` reports as it goes. A cancelled one keeps the disk as it was (ADR-0053).
+    func compactDisk(of id: VirtualMachineID, progress: @escaping @Sendable (UInt64) -> Void) async throws -> UInt64
 }
 
 public typealias ImageProgress = @Sendable (CreationStep) -> Void

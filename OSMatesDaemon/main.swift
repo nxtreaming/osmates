@@ -73,8 +73,10 @@ let supervisor = VirtualMachineSupervisor(
     version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
 )
 let jobs = JobQueue(service: supervisor, output: FileJobOutputStore(), host: HostFiles())
-// Downloads an earlier osmatesd left go on by themselves; an installation goes on once its worker rejoins.
+// Downloads an earlier osmatesd left go on by themselves; an installation goes on once its worker rejoins. What an
+// earlier osmatesd left to delete goes first (ADR-0053).
 Task {
+    await store.reclaim()
     await supervisor.resume()
     await jobs.resumeCreations()
 }

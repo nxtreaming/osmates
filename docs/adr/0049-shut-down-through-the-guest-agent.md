@@ -6,7 +6,8 @@
   [ADR-0048](0048-the-machine-window.md): the shutdown lifts the person's pause first, also one still being applied,
   and asks the guest as for a running machine; only the host's hold, or a person's pause that cannot be lifted, turns
   the machine off at once. ADR-0048 reads point 4's "once it runs" as once the guest can be asked. ADR-0048's window
-  Shut Down sends no `power/off`.
+  Shut Down sends no `power/off`. Point 4 is amended by [ADR-0053](0053-disk-image-copies-take-the-clone-work.md): a
+  stop during a snapshot waits for it, up to 2 minutes, and the grace starts after it.
 - Date: 2026-10-12
 - Evidence: `VirtualMachineRunnerTests` (`asksTheAgentToPowerTheGuestOff`, `shutDownAsksTheGuestFirst`,
   `pressesThePowerButtonWhenTheAgentRefuses`, `pressesThePowerButtonWhenTheAgentDoesNotAnswer`,

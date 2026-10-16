@@ -95,6 +95,14 @@ extension VirtualMachineToolbox {
             return MCPToolResult(content: [.text("The program \(Self.ending(of: exit)).")])
         case .run(let run):
             return MCPToolResult(content: [.text("The program \(Self.ending(of: run.exit)).")])
+        case .compaction(let compaction):
+            return MCPToolResult(
+                content: [
+                    .text(
+                        "Compacted the disk of \(machine): \(compaction.extentsBefore) pieces before, "
+                            + "\(compaction.extentsAfter) after.")
+                ],
+                structuredContent: (try? JSONValue(encoding: compaction)) ?? [:])
         }
     }
 

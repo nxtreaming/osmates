@@ -482,4 +482,50 @@ extension VirtualMachineRunnerTests {
 
         #expect(!coordinator.events.contains(.agentLost) && !coordinator.events.contains(.guestUnresponsive))
     }
+
+    // A stop during a snapshot waits for it and then gives the guest its whole grace: the engine's guest cannot answer
+    // the agent or the power button while the hold copies its disk (ADR-0053).
+    @Test(.timeLimit(.minutes(1))) func givesTheGuestTheWholeGraceAfterASnapshot() async throws {
+        let (runner, machine, run, coordinator) = try await runningMachine(snapshotWait: .seconds(10))
+        try await eventually { await runner.agentStatus().guest != nil }
+        machine.holdSnapshots()
+        let snapshot = Task { try await runner.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: false) }
+        try await eventually { machine.snapshots.count == 1 }
+
+        let shutDown = Task { await runner.shutDown(timeout: .seconds(1)) }
+        try await Task.sleep(for: .milliseconds(1500))
+        #expect(machine.guest.powerOffs == 0 && machine.stopRequests == 0, "nobody to ask while the hold lasts")
+        machine.releaseSnapshots()
+        _ = try await snapshot.value
+        await shutDown.value
+        await run.value
+
+        #expect(machine.guest.powerOffs == 1)
+        #expect(coordinator.reports.suffix(2) == [Self.asking, .init(state: .stopped)])
+        Self.expectNothingAfterTheFinalReport(coordinator)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func turnsOffAMachineWhoseSnapshotHoldsPastTwoMinutes() async throws {
+        let (runner, machine, run, coordinator) = try await runningMachine(snapshotWait: .milliseconds(300))
+        try await eventually { await runner.agentStatus().guest != nil }
+        machine.holdSnapshots()
+        let snapshot = Task { try await runner.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: false) }
+        try await eventually { machine.snapshots.count == 1 }
+
+        let started = ContinuousClock.now
+        await runner.shutDown(timeout: .seconds(30))
+
+        #expect(ContinuousClock.now - started < .seconds(5), "the grace does not start while the snapshot holds")
+        #expect(machine.guest.powerOffs == 0 && machine.stopRequests == 0)
+        #expect(
+            coordinator.reports.last
+                == .init(
+                    state: .stopped,
+                    detail: "The machine was still starting, restoring or taking a snapshot after 300 milliseconds, "
+                        + "so it was turned off as by a power cut."))
+        machine.releaseSnapshots()
+        _ = try? await snapshot.value
+        await run.value
+        Self.expectNothingAfterTheFinalReport(coordinator)
+    }
 }

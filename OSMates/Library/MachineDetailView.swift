@@ -29,6 +29,23 @@ struct MachineDetailView: View {
                     LabeledContent("CPUs", value: machine.cpuCount.formatted())
                     LabeledContent("Memory", value: CreationText.size(machine.memorySize))
                     LabeledContent("Disk", value: CreationText.size(machine.diskSize))
+                    if let compaction = item.compaction {
+                        LabeledContent("Compacting") {
+                            HStack {
+                                ProgressView(value: compaction.fraction)
+                                    .frame(maxWidth: 160)
+                                Button("Cancel") { Task { await model.cancelCompaction(item) } }
+                            }
+                        }
+                    } else if info?.disk?.isFragmented == true {
+                        Label(
+                            "Fragmented: snapshots and clones pause it longer", systemImage: "exclamationmark.triangle"
+                        )
+                        .foregroundStyle(.secondary)
+                        if item.canCompact {
+                            Button("Compact Disk…") { Task { await Confirmation.compact(item, in: model) } }
+                        }
+                    }
                     LabeledContent("Display", value: CreationText.display(item.display))
                 }
                 Section("Account") {

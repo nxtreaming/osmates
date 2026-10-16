@@ -410,13 +410,21 @@ public actor MachineLibrary {
         _ template: MachineTemplate, diskSize: UInt64, file: InstallationFileInfo?, restoreImage: RestoreImage? = nil,
         fileIsStaged: Bool = false
     ) async throws {
-        let estimate = try await estimate(
+        var estimate = try await estimate(
             template, diskSize: diskSize, file: file, restoreImage: restoreImage, fileIsStaged: fileIsStaged)
+        if !estimate.isEnough, await store.settleDeletes(within: Self.deleteWait) {
+            estimate = try await self.estimate(
+                template, diskSize: diskSize, file: file, restoreImage: restoreImage, fileIsStaged: fileIsStaged)
+        }
         guard estimate.isEnough else {
             throw ServiceError.insufficientSpace(
-                needed: estimate.needed, available: estimate.available, volume: estimate.volumeName)
+                needed: estimate.needed, available: estimate.available, volume: estimate.volumeName,
+                purpose: .creation)
         }
     }
+
+    // A check that comes up short right after a delete waits this long for the space to come back (ADR-0053).
+    static let deleteWait = Duration.seconds(120)
 
     private func downloadSize(of url: URL) async -> UInt64? {
         if let known = downloadSizes[url] { return known }
@@ -534,9 +542,12 @@ public actor MachineLibrary {
 
     // A clone of `source`, from `files` when they hold a snapshot of it. It keeps the source's system, account,
     // password and shares, and gets a new identity: identifier, name, MAC address and machine identifier.
+    // `staging` writes `files` from a running source, which it holds, so it runs once the clone is checked and its name
+    // held (ADR-0053).
     public func clone(
         _ source: MachineConfiguration, files: SnapshotFiles?, snapshot: String?, as name: String, isEphemeral: Bool,
-        owner: MachineOwner?, clipboard: ClipboardSharing? = nil, shares: [SharedFolder]? = nil
+        owner: MachineOwner?, clipboard: ClipboardSharing? = nil, shares: [SharedFolder]? = nil,
+        staging: (@Sendable () async throws -> Void)? = nil
     ) async throws -> MachineConfiguration {
         var clone = source
         clone.clipboard = clipboard ?? source.clipboard
@@ -561,6 +572,7 @@ public actor MachineLibrary {
         }
         try await reserve(name)
         defer { reservedNames.remove(name) }
+        try await staging?()
         try await storing { _ = try await store.clone(clone, from: source.id, files: files, seed: seed(for: clone)) }
         if let password = try password(of: source) {
             try mapStorageErrors { try secrets.store(password, for: clone.id.description) }
@@ -638,6 +650,47 @@ public actor MachineLibrary {
 
     public func revert(_ machine: MachineConfiguration, to snapshot: SnapshotRecord) async throws {
         try await storing { try await store.revert(machine.id, to: snapshot.id) }
+    }
+
+    // MARK: - Disk images in pieces (ADR-0053)
+
+    public func diskUsage(of machine: MachineConfiguration) async -> DiskUsage? {
+        var usage = await store.diskUsage(of: machine.id)
+        usage?.volumeAvailable = try? await store.libraryVolume().available
+        return usage
+    }
+
+    public func layout(of machine: MachineConfiguration) async throws -> DiskLayout {
+        try await storing { try await store.layout(of: machine.id) }
+    }
+
+    // Once the volume has room for the units with data and a margin; returns the new image's layout too.
+    public func compactDisk(of machine: MachineConfiguration, progress: @escaping @Sendable (Double) -> Void)
+        async throws -> (compaction: DiskCompaction, layout: DiskLayout)
+    {
+        let clock = ContinuousClock()
+        let started = clock.now
+        let before = try await layout(of: machine)
+        let needed = before.spaceToCompact
+        var volume = try await storing { try await store.libraryVolume() }
+        if volume.available < needed, await store.settleDeletes(within: Self.deleteWait) {
+            volume = try await storing { try await store.libraryVolume() }
+        }
+        guard volume.available >= needed else {
+            throw ServiceError.insufficientSpace(
+                needed: needed, available: volume.available, volume: volume.name, purpose: .compaction)
+        }
+        let total = before.compactedSize
+        let written = try await storing {
+            try await store.compactDisk(of: machine.id) { copied in
+                progress(total == 0 ? 1 : min(Double(copied) / Double(total), 1))
+            }
+        }
+        let after = try await layout(of: machine)
+        let compaction = DiskCompaction(
+            extentsBefore: before.extents, extentsAfter: after.extents, bytesWritten: written,
+            seconds: (clock.now - started) / .seconds(1))
+        return (compaction, after)
     }
 
     private func mapStorageErrors<Result>(_ operation: () throws -> Result) throws -> Result {

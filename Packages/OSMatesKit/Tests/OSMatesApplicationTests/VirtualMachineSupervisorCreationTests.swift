@@ -267,7 +267,9 @@ extension VirtualMachineSupervisorTests {
         let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy"))
         try await supervisor.deleteMachine(named: "copy")
 
-        let events = try await supervisor.events(after: nil, of: nil, waiting: .zero)
+        // The clone's disk is counted in the background, before or after its delete.
+        let counted = VirtualMachineEvent.Kind.diskCounted(extents: FakeMachineStore.fragmentedLayout.extents)
+        let events = try await supervisor.events(after: nil, of: nil, waiting: .zero).filter { $0.kind != counted }
 
         #expect(events.map(\.kind) == [.creationStarted, .created, .created, .deleted])
         #expect(events.map(\.machine) == [machine.id, machine.id, clone.id, clone.id])

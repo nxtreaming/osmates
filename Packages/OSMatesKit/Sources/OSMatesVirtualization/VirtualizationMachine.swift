@@ -3,10 +3,17 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 import Virtualization
+import os
 
 @MainActor
 final class VirtualizationMachine: NSObject, RunningMachine {
     typealias Rebind = @MainActor (NetworkLease?) async throws -> VirtualizationEngine.NetworkBinding
+
+    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "virtualization")
+    // A snapshot's flushes and clones, which take seconds while APFS gives the copies their own data (ADR-0053), off
+    // the main thread so that the window and its menus stay live, and off the cooperative pool.
+    private static let snapshotQueue = DispatchQueue(
+        label: "com.osmates.virtualization.snapshot", qos: .userInitiated)
 
     // Detaching makes the guest see its link go down (spike S3b); the pause lets it notice.
     static let linkDownInterval = Duration.seconds(2)
@@ -21,7 +28,10 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     private let rebindNetwork: Rebind?
     // What the display shows: the spec's until the end of a reconfiguration says otherwise (ADR-0048).
     private var display: DisplaySpec?
+    private let name: String
     private let persistentFiles: [URL]
+    private let diskImages: any DiskImageCopier
+    private let pausedTime = PausedClock()
     private let guestAgent: VirtualizationEngine.GuestAgentEndpoint?
     private let provisioning: GuestProvisioning?
     let displayView: VZVirtualMachineView?
@@ -34,16 +44,20 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     private var requestedScale: Int?
 
     init(
+        name: String,
         configuration: VZVirtualMachineConfiguration,
         network: (binding: VirtualizationEngine.NetworkBinding, rebind: Rebind)?,
         display: DisplaySpec?,
         persistentFiles: [URL] = [],
+        diskImages: any DiskImageCopier,
         guestAgent: VirtualizationEngine.GuestAgentEndpoint? = nil,
         provisioning: GuestProvisioning? = nil,
         keyboard: FrameworkKeyboard = .usb
     ) {
+        self.name = name
         self.persistentFiles = persistentFiles
         self.keyboard = keyboard
+        self.diskImages = diskImages
         self.guestAgent = guestAgent
         self.provisioning = provisioning
         virtualMachine = VZVirtualMachine(configuration: configuration)
@@ -88,9 +102,11 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     // The person's pause (ADR-0048); the runner sets the guest's clock after it.
     func pause() async throws {
         guard virtualMachine.canPause else { throw VirtualizationError.pauseFailed("the machine cannot pause now") }
+        pausedTime.paused()
         do {
             try await virtualMachine.pause()
         } catch {
+            pausedTime.resumed()
             throw VirtualizationError.pauseFailed(error.localizedDescription)
         }
         eventContinuation.yield(.paused(.person))
@@ -107,6 +123,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         } catch {
             throw VirtualizationError.pauseFailed(error.localizedDescription)
         }
+        pausedTime.resumed()
         eventContinuation.yield(.resumed)
     }
 
@@ -139,45 +156,78 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         }
     }
 
-    // A machine the person paused stays paused.
+    // A machine the person paused stays paused. The framework's calls stay on the main actor; the flushes and clones
+    // run on a queue of their own while the machine is paused (ADR-0053).
     func snapshot(into directory: URL, includingMemory: Bool) async throws {
         let wasPaused = virtualMachine.state == .paused
+        let clock = ContinuousClock()
+        let started = clock.now
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             if !wasPaused {
+                pausedTime.paused()
                 try await virtualMachine.pause()
             }
         } catch {
+            if !wasPaused {
+                pausedTime.resumed()
+            }
             throw VirtualizationError.snapshotFailed(error.localizedDescription)
         }
         // The machine resumes whatever happens while it is paused.
         var failure: (any Error)?
+        var splitting = Duration.zero
         do {
             if includingMemory {
                 try await virtualMachine.saveMachineStateTo(url: directory.appending(path: "state.vzvmsave"))
             }
-            for file in persistentFiles {
-                try Self.flush(file)
-                try Self.clone(file, to: directory.appending(path: file.lastPathComponent))
-            }
+            splitting = try await copyPersistentFiles(into: directory)
         } catch {
             failure = error
         }
         if !wasPaused {
             do {
                 try await virtualMachine.resume()
+                pausedTime.resumed()
             } catch {
                 failure = failure ?? error
             }
         }
+        Self.logger.notice(
+            "The snapshot held \(self.name, privacy: .public) for \((clock.now - started) / .seconds(1), format: .fixed(precision: 1), privacy: .public) s, \(splitting / .seconds(1), format: .fixed(precision: 1), privacy: .public) s of it splitting the copies of \(self.persistentFiles.map(\.lastPathComponent).joined(separator: ", "), privacy: .public)"
+        )
         if let failure {
             throw VirtualizationError.snapshotFailed(
                 (failure as? VirtualizationError)?.description ?? failure.localizedDescription)
         }
     }
 
+    // Returns how long giving the copies their own data took.
+    private func copyPersistentFiles(into directory: URL) async throws -> Duration {
+        let (files, diskImages) = (persistentFiles, diskImages)
+        return try await withCheckedThrowingContinuation { continuation in
+            Self.snapshotQueue.async {
+                continuation.resume(
+                    with: Result {
+                        var splitting = Duration.zero
+                        for file in files {
+                            try Self.flush(file)
+                            do {
+                                splitting += try diskImages.clone(
+                                    file, to: directory.appending(path: file.lastPathComponent))
+                            } catch {
+                                throw VirtualizationError.snapshotFailed(
+                                    "cannot copy \(file.path): \(String(describing: error))")
+                            }
+                        }
+                        return splitting
+                    })
+            }
+        }
+    }
+
     // So that a clone holds every write the guest synced.
-    private static func flush(_ file: URL) throws {
+    private nonisolated static func flush(_ file: URL) throws {
         let descriptor = open(file.path, O_RDWR)
         guard descriptor >= 0 else {
             throw VirtualizationError.snapshotFailed("cannot open \(file.path): \(String(cString: strerror(errno)))")
@@ -185,12 +235,6 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         defer { close(descriptor) }
         guard fcntl(descriptor, F_FULLFSYNC) != -1 else {
             throw VirtualizationError.snapshotFailed("cannot flush \(file.path): \(String(cString: strerror(errno)))")
-        }
-    }
-
-    private static func clone(_ file: URL, to destination: URL) throws {
-        guard copyfile(file.path, destination.path, nil, copyfile_flags_t(COPYFILE_CLONE)) == 0 else {
-            throw VirtualizationError.snapshotFailed("cannot copy \(file.path): \(String(cString: strerror(errno)))")
         }
     }
 
@@ -311,7 +355,10 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         guard descriptor >= 0 else {
             throw VirtualizationError.guestAgentUnreachable(String(cString: strerror(errno)))
         }
-        return try await guestAgent.connect(FileHandle(fileDescriptor: descriptor, closeOnDealloc: true))
+        let pausedTime = pausedTime
+        return try await guestAgent.connect(FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)) {
+            pausedTime.held
+        }
     }
 
     func reconnectNetwork(to sharedNetwork: NetworkLease?) async throws {

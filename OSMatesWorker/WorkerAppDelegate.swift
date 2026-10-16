@@ -6,6 +6,7 @@ import OSMatesGuestAgent
 import OSMatesHypervisor
 import OSMatesPlatform
 import OSMatesPresentation
+import OSMatesStorage
 import OSMatesVirtualization
 import OSMatesXPC
 import os
@@ -33,13 +34,17 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // The worker runs from OSMates.app/Contents/Helpers.
         let resources = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "Resources", directoryHint: .isDirectory)
+        // Both engines copy running disks in their holds and separate shared ones before the guest runs (ADR-0053).
+        let diskImages = APFSDiskImageCopier()
         let virtualization = VirtualizationEngine(
             bindNetwork: NetworkBinder(coordinator: coordinator).bind,
             presentDisplay: { [weak self] view, _, input in self?.present(view, input: input) },
-            guestAgent: VirtualizationEngine.GuestAgentEndpoint(port: GuestAgentChannel.port) { connection in
-                try await GuestAgentClient.connect(over: connection)
+            guestAgent: VirtualizationEngine.GuestAgentEndpoint(port: GuestAgentChannel.port) {
+                connection, frozenTime in
+                try await GuestAgentClient.connect(over: connection, frozenTime: frozenTime)
             },
-            macGuestTools: resources.appending(path: "MacGuestTools", directoryHint: .isDirectory)
+            macGuestTools: resources.appending(path: "MacGuestTools", directoryHint: .isDirectory),
+            diskImages: diskImages
         )
         raiseOpenFileLimit()
         let power = HostPowerSource()
@@ -58,7 +63,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 dragOut: HypervisorEngine.DragOut(
                     take: { [weak self] point in await self?.takeDrag(at: point) ?? [] },
                     copy: { [weak self] file, url in try await self?.copyDragged(file, to: url) }),
-                powerSource: HypervisorEngine.PowerSource(battery: power.battery, onChange: power.onChange)),
+                powerSource: HypervisorEngine.PowerSource(battery: power.battery, onChange: power.onChange),
+                diskImages: diskImages),
         ])
         let guestAgents = Result { try GuestAgentPackages.load(from: resources) }.mapError { error in
             ServiceError.guestAgentUnavailable("The app's guest agents cannot be read: \(error)")
@@ -94,7 +100,12 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 Task { _ = try? await model.learnTraits() }
                 DockPresence.show(for: assignment.spec)
                 NSApp.mainMenu = MainMenu.make(traits: model.traits, clipboardDelegate: self)
+                // App Nap throttles a hidden worker; without .latencyCritical it still clamps it (ADR-0053).
+                let activity = ProcessInfo.processInfo.beginActivity(
+                    options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+                    reason: "Runs a virtual machine")
                 await runner.run(assignment)
+                ProcessInfo.processInfo.endActivity(activity)
             } catch {
                 logger.error("Check-in failed: \(String(describing: error), privacy: .public)")
             }

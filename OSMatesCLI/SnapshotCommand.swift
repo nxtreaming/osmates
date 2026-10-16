@@ -14,8 +14,9 @@ struct SnapshotCommand: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Snapshot a machine's disk, and its memory with --memory.",
             discussion: """
-                A running machine pauses for the snapshot and then keeps running: for a fraction of a second, or \
-                about half a second per GiB of memory in use with --memory.
+                A running machine pauses for the snapshot and then keeps running: for a fraction of a second, longer \
+                for a disk image in many pieces, which `vm info` reports and `vm compact` fixes, and about half a \
+                second more per GiB of memory in use with --memory.
                 """
         )
 

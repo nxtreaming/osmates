@@ -59,15 +59,19 @@ struct FioReport: Decodable {
     var jobs: [Job]
 }
 
-// A small APFS volume on a disk image, which a test can fill without touching the host's own volume.
+// A small volume on a disk image, APFS unless asked otherwise, which a test can fill without touching the host's own
+// volume.
 struct ImageVolume {
     let image: URL
     let mountPoint: URL
 
-    static func attach(size: String, named name: String, at image: URL) throws -> ImageVolume {
+    static func attach(size: String, named name: String, at image: URL, fileSystem: String = "APFS") throws
+        -> ImageVolume
+    {
         let diskutil = URL(filePath: "/usr/sbin/diskutil")
         try IntegrationEnvironment.run(
-            diskutil, ["image", "create", "blank", "--fs", "APFS", "--size", size, "--volumeName", name, image.path])
+            diskutil,
+            ["image", "create", "blank", "--fs", fileSystem, "--size", size, "--volumeName", name, image.path])
         let attached = try IntegrationEnvironment.run(diskutil, ["image", "attach", image.path])
         guard let line = attached.split(separator: "\n").last(where: { $0.contains("/Volumes/") }),
             let start = line.range(of: "/Volumes/")
@@ -179,6 +183,16 @@ extension IntegrationEnvironment {
         let start = Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.down))
         return try run(cli, "vm", "logs", machine, "--source", "worker").split(separator: "\n").filter { line in
             (try? Date(String(line.prefix { $0 != " " }), strategy: .iso8601)).map { $0 >= start } == true
+        }
+    }
+
+    // The snapshot holds the machine's worker logged, in seconds (ADR-0053).
+    func holds(of machine: String) throws -> [Double] {
+        try run(cli, "vm", "logs", machine, "--source", "worker").split(whereSeparator: \.isNewline).compactMap {
+            line in
+            line.firstMatch(of: /The snapshot held (\S+) for ([0-9.]+) s/).flatMap {
+                $0.output.1 == machine ? Double($0.output.2) : nil
+            }
         }
     }
 }
@@ -370,6 +384,28 @@ extension IntegrationEnvironment {
         } else {
             delete(name)
         }
+    }
+
+    func stopsAndWaits(_ name: String) async throws {
+        try run(cli, "vm", "stop", name)
+        #expect(
+            try await eventually(timeout: .seconds(120)) {
+                try virtualMachines().first { $0.name == name }?.state == .stopped
+            }, "\(name) did not stop")
+    }
+
+    // A machine the person paused gets no flush, which its guest cannot answer (ADR-0048). The snapshot still waits in
+    // the hold for its copies' split, which grows with the disk's pieces (ADR-0053), so the bound leaves the hold out.
+    func takesAPausedSnapshot(of name: String, named snapshot: String) throws {
+        let logged = try holds(of: name).count
+        let started = ContinuousClock.now
+        try run(cli, "snapshot", "create", name, "--name", snapshot)
+        let took = (ContinuousClock.now - started) / .seconds(1)
+        let held = Array(try holds(of: name).dropFirst(logged))
+        let outside = took - held.reduce(0, +)
+        #expect(held.count == 1, "the worker logged holds of \(held) s for the snapshot")
+        #expect(outside < 10, "no wait for a flush the guest cannot answer: \(took) s, \(held) s of it held")
+        print("The paused machine's snapshot took \(String(format: "%.1f", took)) s, held \(held) s.")
     }
 
     // Stops a library machine and deletes it once it has stopped, or deletes a creation that did not finish. A worker

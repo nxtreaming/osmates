@@ -172,6 +172,7 @@ struct LibraryView: View {
         case .cancel: String(localized: "The creation of \(name) could not stop")
         case .resume: String(localized: "The creation of \(name) could not resume")
         case .create: String(localized: "\(name) could not be created")
+        case .compact: String(localized: "The disk of \(name) could not be compacted")
         }
     }
 }

@@ -862,6 +862,26 @@ import Testing
         await stop(run)
     }
 
+    // A snapshot holds the guest as a pause does, for as long as its copies take (ADR-0053).
+    @Test func asksForTheWindowsSizeOnceASnapshotEnds() async throws {
+        let (runner, coordinator, run) = try await running()
+        try await settled(coordinator)
+        let machine = try machine
+        machine.holdSnapshots()
+        let snapshot = Task { try await runner.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: false) }
+        try await eventually { machine.snapshots.count == 1 }
+
+        try await ask(runner, 1600, 1000)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(machine.resizes.isEmpty)
+        machine.releaseSnapshots()
+        _ = try await snapshot.value
+
+        try await eventually { machine.guest.displays.last == DisplaySpec(width: 1600, height: 1000) }
+        #expect(machine.resizes == [DisplaySpec(width: 1600, height: 1000)])
+        await stop(run)
+    }
+
     // Whether a user is at the screen is asked once the guest runs again.
     @Test func takesTheSizeShownDuringAPauseOnceResumed() async throws {
         let (_, coordinator, run) = try await running()

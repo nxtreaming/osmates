@@ -130,7 +130,8 @@ extension VirtualMachineCommand {
             abstract: "Make a new machine from another, or from one of its snapshots, without copying its disk.",
             discussion: """
                 The clone gets a new name, identity and MAC address. A running machine is cloned as it is now and \
-                keeps running. --ephemeral deletes the clone once it stops; --owner-pid stops it once that process \
+                keeps running; it is held while its disk is copied, longer when `vm info` says its disk image is in \
+                many pieces. --ephemeral deletes the clone once it stops; --owner-pid stops it once that process \
                 exits, so `--ephemeral --owner-pid $$` makes a machine for the life of a shell.
                 """)
 
@@ -177,6 +178,49 @@ extension VirtualMachineCommand {
         func run() async throws {
             try await makeService().deleteMachine(named: machine)
             print("Deleted \(machine).")
+        }
+    }
+
+    struct Compact: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract:
+                "Rewrite a stopped machine's disk image in fewer pieces, so snapshots and clones pause it for less time.",
+            discussion: """
+                `vm info` says when a disk is in many pieces. The machine keeps its identity, snapshots and clones, \
+                which keep the old blocks until they are deleted. It needs room for the disk's data while it works, \
+                and takes minutes for a disk of tens of GB; Control-C cancels it and keeps the disk as it was. The \
+                copy takes the pieces the free space comes in: with less than 20 GiB left after it, the disk may stay \
+                fragmented, and the command says so before it starts.
+                """)
+
+        @Argument(help: "The machine's name or identifier.")
+        var machine: String
+
+        @OptionGroup var output: OutputOptions
+
+        func run() async throws {
+            let service = makeService()
+            if let disk = try? await service.info(of: machine).disk, disk.compactionMayStayFragmented,
+                let left = disk.roomAfterCompaction
+            {
+                printError(
+                    "Only \(left.formatted(.byteCount(style: .file))) would stay free after the copy. How few pieces "
+                        + "the disk ends in depends on the free space, so it may stay fragmented.")
+            }
+            let job = try await service.startJob(.compactDisk(machine: machine))
+            guard
+                case .compaction(let compaction) = try result(
+                    of: try await follow(job, in: service, quiet: output.json))
+            else { return }
+            if output.json {
+                try output.printJSON(compaction)
+                return
+            }
+            let pieces = { (count: Int) in count.formatted(.number.locale(Locale(identifier: "en_US"))) }
+            print(
+                "Compacted the disk of \(machine) in \(Int(compaction.seconds.rounded())) s: \(pieces(compaction.extentsBefore)) "
+                    + "pieces before, \(pieces(compaction.extentsAfter)) after, "
+                    + "\(compaction.bytesWritten.formatted(.byteCount(style: .file))) written.")
         }
     }
 

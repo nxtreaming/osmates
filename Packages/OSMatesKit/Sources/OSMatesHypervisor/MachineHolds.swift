@@ -1,7 +1,8 @@
 import OSMatesApplication
 import OSMatesDomain
 
-// The guest's counter stands still for every hold but a snapshot's; a store's reason outranks the person's pause.
+// The guest's counter stands still for every hold: a store's stall (ADR-0046, ADR-0051), the person's pause (ADR-0048)
+// and a snapshot's copy (ADR-0053). A store's reason outranks the person's pause; a snapshot is no reason to report.
 struct MachineHolds {
     private var snapshots = 0
     private(set) var stalls: [(key: String, reason: PauseReason)] = []
@@ -10,9 +11,9 @@ struct MachineHolds {
     // Host ticks, as mach_absolute_time counts them, of the frozen holds that have ended.
     private(set) var frozenTicks: UInt64 = 0
 
-    var allowsGuest: Bool { snapshots == 0 && !freezes }
+    var allowsGuest: Bool { !freezes }
 
-    private var freezes: Bool { !stalls.isEmpty || isPausedByPerson }
+    private var freezes: Bool { snapshots > 0 || !stalls.isEmpty || isPausedByPerson }
 
     var reason: PauseReason? {
         stalls.first?.reason ?? (isPausedByPerson ? .person : nil)
@@ -27,8 +28,10 @@ struct MachineHolds {
         snapshots += 1
     }
 
-    mutating func releaseSnapshot() {
+    mutating func releaseSnapshot(at now: UInt64) {
+        let before = reason
         snapshots = max(0, snapshots - 1)
+        _ = change(from: before, at: now)
     }
 
     // No vCPU runs the guest from `now`, so its counter can stop there without going back.

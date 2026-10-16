@@ -134,6 +134,18 @@
     "Cloned From" : {
 
     },
+    "Compact" : {
+
+    },
+    "Compact Disk…" : {
+
+    },
+    "Compact the disk of “%@”?" : {
+
+    },
+    "Compacting" : {
+
+    },
     "Confirm Password" : {
 
     },
@@ -194,6 +206,9 @@
     "Finishing" : {
 
     },
+    "Fragmented: snapshots and clones pause it longer" : {
+
+    },
     "Free %@ to create this machine." : {
 
     },
@@ -221,6 +236,12 @@
     "Interrupted" : {
 
     },
+    "It needs %@ free while it works and takes several minutes." : {
+
+    },
+    "It takes several minutes." : {
+
+    },
     "Its disk and its %lld snapshots are deleted. You can’t undo this." : {
 
     },
@@ -237,6 +258,9 @@
 
     },
     "Its disk, its snapshot and its saved password are deleted. You can’t undo this." : {
+
+    },
+    "Its snapshots and clones keep the old blocks, so the Mac may use up to %@ more until they are deleted." : {
 
     },
     "Linux" : {
@@ -315,6 +339,12 @@
 
     },
     "OSMates restarted while it copied %@. Resume, and choose the file again." : {
+
+    },
+    "OSMates rewrites the disk image in larger pieces, so snapshots and clones pause it for less time." : {
+
+    },
+    "Only %@ would stay free after the copy. How few pieces the disk ends in depends on the free space, so it may stay fragmented." : {
 
     },
     "Open Login Items Settings" : {
@@ -462,6 +492,9 @@
 
     },
     "The disk can grow past the %@ free on the volume." : {
+
+    },
+    "The disk of %@ could not be compacted" : {
 
     },
     "The installation stopped, as when the Mac restarts. Resume starts it over." : {

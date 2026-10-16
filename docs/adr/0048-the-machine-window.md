@@ -28,7 +28,9 @@
   keyboard are ADR-0054's, which hands them to the guest only for a macOS guest on Virtualization.framework, in
   captured full screen (⌘Tab) or with the worker trusted; captured full screen turns the app switcher off (12); the
   display's accessibility value says where the system shortcuts go (19). ADR-0054's
-  `USBInputTests.descriptorDeclaresUsagesUpTo0xFF` replaces `keyboardDescriptorCoversUsagesUpTo0x73`.
+  `USBInputTests.descriptorDeclaresUsagesUpTo0xFF` replaces `keyboardDescriptorCoversUsagesUpTo0x73`. Point 15 is
+  amended by [ADR-0053](0053-disk-image-copies-take-the-clone-work.md): a stop during a snapshot waits for it, up to 2
+  minutes, and the guest's grace starts after it.
 - Date: 2026-10-12
 - Evidence: `KeyRouterTests`, `CaptureStateTests`, `FullScreenPresentationTests`, `MachineCommandsTests`,
   `StopPolicyTests`, `DisplayLayoutTests`, `DisplayWindowSizingTests`, `MachineWindowModelTests`, `PersonInputTests`,

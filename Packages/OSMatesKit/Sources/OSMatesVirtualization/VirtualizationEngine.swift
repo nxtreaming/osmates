@@ -23,11 +23,16 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     public typealias DisplayPresenter = @MainActor (NSView, VirtualMachineSpec, PersonInput) -> Void
 
     // Supplied by the composition root, because the agent's protocol belongs to another adapter (ADR-0016).
+    // `frozenTime` is how long the machine has been paused, which the agent's reply deadlines leave out (ADR-0053).
     public struct GuestAgentEndpoint: Sendable {
-        public var port: UInt32
-        public var connect: @Sendable (FileHandle) async throws -> GuestAgentConnection
+        public typealias Connect =
+            @Sendable (FileHandle, _ frozenTime: @escaping @Sendable () -> Duration) async throws
+            -> GuestAgentConnection
 
-        public init(port: UInt32, connect: @escaping @Sendable (FileHandle) async throws -> GuestAgentConnection) {
+        public var port: UInt32
+        public var connect: Connect
+
+        public init(port: UInt32, connect: @escaping Connect) {
             self.port = port
             self.connect = connect
         }
@@ -37,23 +42,27 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     private let presentDisplay: DisplayPresenter
     private let guestAgent: GuestAgentEndpoint
     private let macGuestTools: URL?
+    private let diskImages: any DiskImageCopier
 
     // - macGuestTools: a folder that macOS guests see at /Volumes/My Shared Files, with the agent's installer.
     public init(
         bindNetwork: @escaping NetworkBinder,
         presentDisplay: @escaping DisplayPresenter,
         guestAgent: GuestAgentEndpoint,
-        macGuestTools: URL? = nil
+        macGuestTools: URL? = nil,
+        diskImages: any DiskImageCopier
     ) {
         self.bindNetwork = bindNetwork
         self.presentDisplay = presentDisplay
         self.guestAgent = guestAgent
         self.macGuestTools = macGuestTools
+        self.diskImages = diskImages
     }
 
     public func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?) async throws
         -> any RunningMachine
     {
+        await diskImages.separateDisks(of: spec)
         var networkBinding: (binding: NetworkBinding, rebind: VirtualizationMachine.Rebind)?
         if let network = spec.network {
             let bindNetwork = bindNetwork
@@ -72,9 +81,9 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         }
         let keyboard: FrameworkKeyboard = if case .macOS = spec.boot { .mac } else { .usb }
         let machine = VirtualizationMachine(
-            configuration: configuration, network: networkBinding, display: spec.display,
-            persistentFiles: persistentFiles, guestAgent: guestAgent, provisioning: spec.provisioning,
-            keyboard: keyboard)
+            name: spec.name, configuration: configuration, network: networkBinding, display: spec.display,
+            persistentFiles: persistentFiles, diskImages: diskImages, guestAgent: guestAgent,
+            provisioning: spec.provisioning, keyboard: keyboard)
         if let view = machine.displayView, let input = machine.personInput {
             presentDisplay(view, spec, input)
         }

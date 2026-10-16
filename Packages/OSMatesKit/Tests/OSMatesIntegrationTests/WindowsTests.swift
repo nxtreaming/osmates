@@ -298,17 +298,40 @@ extension IntegrationTests {
                 }, "the throwaway clone was not deleted")
         }
 
-        // FX-19: keeps the disk busy while the host clones or deletes files that share the machine's blocks.
+        // FX-19: keeps the disk busy while the host clones or deletes files that share the machine's blocks. FX-21: logs
+        // the longest write of each second, timed on the guest's own counter, to writes.txt, with the counter at its
+        // end in seconds.
         static let diskLoad = """
             $ErrorActionPreference = 'Stop'
             New-Item -ItemType Directory -Force C:\\osmates-load | Out-Null
             $p = 'C:\\osmates-load\\load.bin'
             $b = New-Object byte[] (1MB)
             (New-Object Random).NextBytes($b)
+            $w = [Diagnostics.Stopwatch]::new()
+            $c = [Globalization.CultureInfo]::InvariantCulture
+            $hz = [Diagnostics.Stopwatch]::Frequency
+            $worst = 0
+            $at = ''
+            $second = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
             while ($true) {
                 $f = [IO.FileStream]::new($p, [IO.FileMode]::Create, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None, \
             1MB, [IO.FileOptions]::WriteThrough)
-                for ($i = 0; $i -lt 256; $i++) { $f.Write($b, 0, $b.Length) }
+                for ($i = 0; $i -lt 256; $i++) {
+                    $w.Restart()
+                    $f.Write($b, 0, $b.Length)
+                    $w.Stop()
+                    $now = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
+                    if ($now -ne $second) {
+                        $t = "$second $([int]$worst) $at" + [Environment]::NewLine
+                        [IO.File]::AppendAllText('C:\\osmates-load\\writes.txt', $t)
+                        $second = $now
+                        $worst = 0
+                    }
+                    if ($w.Elapsed.TotalMilliseconds -ge $worst) {
+                        $worst = $w.Elapsed.TotalMilliseconds
+                        $at = ([Diagnostics.Stopwatch]::GetTimestamp() / $hz).ToString('F3', $c)
+                    }
+                }
                 $f.Flush($true)
                 $f.Close()
                 $f = [IO.FileStream]::new($p, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None, 1MB, \
@@ -324,10 +347,15 @@ extension IntegrationTests {
         // Through Win32_Process so that it outlives the agent's request.
         func startsADiskLoad(in name: String, _ environment: IntegrationEnvironment) async throws -> String {
             let encoded = Data(Self.diskLoad.utf16.flatMap { [UInt8($0 & 0xFF), UInt8($0 >> 8)] }).base64EncodedString()
-            // A reverted disk may hold the folder of a load that ran when its snapshot was taken.
+            // A step that threw, in this run or an earlier one on the machine, may have left its load running, and a
+            // reverted disk may hold the folder of a load that ran when its snapshot was taken.
             let started = try environment.guestOutput(
                 name, "powershell.exe", "-NoProfile", "-Command",
-                "Remove-Item -Recurse -Force C:\\osmates-load -ErrorAction SilentlyContinue; "
+                "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | "
+                    + "? { $_.ProcessId -ne $PID -and $_.CommandLine -like '*\(encoded.prefix(64))*' } | % { "
+                    + "$p = Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue; "
+                    + "if ($p) { $p.Kill(); [void]$p.WaitForExit(60000) } }; "
+                    + "Remove-Item -Recurse -Force C:\\osmates-load -ErrorAction SilentlyContinue; "
                     + "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments "
                     + "@{CommandLine='powershell.exe -NoProfile -EncodedCommand \(encoded)'}; "
                     + "\"$($r.ReturnValue) $($r.ProcessId)\"")
@@ -351,12 +379,27 @@ extension IntegrationTests {
                     + "Remove-Item -Recurse -Force C:\\osmates-load")
         }
 
-        // FX-19: the guest's clock before a trigger, or its boot when the trigger is one, and how many times Windows
-        // has started. A boot that is the trigger follows what Windows takes for a power cut, the snapshot of a running
-        // machine.
+        // The disk load's pass that ends after the guest's clock reads now.
+        func waitsForALoadPass(_ name: String, after trigger: String, in environment: IntegrationEnvironment)
+            async throws
+        {
+            let now = try environment.guestOutput(
+                name, "powershell.exe", "-NoProfile", "-Command", "[DateTime]::UtcNow.ToString('o')")
+            let passed = """
+                [DateTime]::Parse((Get-Content C:\\osmates-load\\loops.txt -Tail 1)) -gt [DateTime]::Parse('\(now)')
+                """
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", passed) == "True"
+                }, "the load stopped after \(trigger)")
+        }
+
+        // Record numbers only grow, while the guest's clock can run ahead or be set back.
         struct SourceMark {
             var time: String
             var starts: String
+            var system: Int
+            var application: Int
             var isBoot = false
         }
 
@@ -366,49 +409,59 @@ extension IntegrationTests {
             -ErrorAction SilentlyContinue).Count
             """
 
+        static let newestRecords = """
+            @('System', 'Application') | % { $r = Get-WinEvent -LogName $_ -MaxEvents 1 -ErrorAction SilentlyContinue; \
+            if ($r) { $r.RecordId } else { 0 } }
+            """
+
+        // A reverted machine's logs are its snapshot's: its boot's events follow this boot's start event in System,
+        // and in Application the newest record of the mark taken before the snapshot.
+        static let bootRecords = """
+            (Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-Kernel-General';Id=12} \
+            -MaxEvents 1).RecordId - 1; 0
+            """
+
         func marksTheSource(
-            _ name: String, atItsBoot isBoot: Bool = false, in environment: IntegrationEnvironment
+            _ name: String, bootedFrom snapshot: SourceMark? = nil, in environment: IntegrationEnvironment
         ) throws -> SourceMark {
             let time =
-                isBoot
-                ? "(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('o')"
-                : "[DateTime]::UtcNow.ToString('o')"
+                snapshot == nil
+                ? "[DateTime]::UtcNow.ToString('o')"
+                : "(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('o')"
+            let records = snapshot == nil ? Self.newestRecords : Self.bootRecords
             let lines = try environment.guestOutput(
-                name, "powershell.exe", "-NoProfile", "-Command", "\(time); \(Self.starts)"
+                name, "powershell.exe", "-NoProfile", "-Command", "\(time); \(Self.starts); \(records)"
             ).split(whereSeparator: \.isNewline).map(String.init)
-            return SourceMark(time: try #require(lines.first), starts: try #require(lines.last), isBoot: isBoot)
+            try #require(lines.count == 4, "\(lines)")
+            return SourceMark(
+                time: lines[0], starts: lines[1], system: try #require(Int(lines[2]), "\(lines)"),
+                application: try snapshot?.application ?? #require(Int(lines[3]), "\(lines)"), isBoot: snapshot != nil)
         }
 
         // FX-19: after a clone, a snapshot or a clone's deletion, which can hold the running machine's disk on the
         // host for tens of seconds, the machine answers within a minute, the load goes on, it started no more, and its
         // logs have no storage or NTFS event but the resets', no service that ended and no failed page-in (ADR-0052).
         // Other warnings and errors pass: Windows on the engine logs TPM 15, TPM-WMI and DCOM 10016 ones anyway.
+        // FX-21: without resets, when the disk should never have stalled (ADR-0053).
         func checksTheSource(
-            _ name: String, since mark: SourceMark, loaded: Bool, after trigger: String,
+            _ name: String, since mark: SourceMark, loaded: Bool, after trigger: String, allowsResets: Bool = true,
             in environment: IntegrationEnvironment
         ) async throws {
             #expect(
                 try await environment.eventually(timeout: .seconds(60)) {
                     try environment.guestOutput(name, "cmd.exe", "/c", "ver").contains("Microsoft Windows")
                 }, "the source after \(trigger)")
-            let now = try environment.guestOutput(
-                name, "powershell.exe", "-NoProfile", "-Command", "[DateTime]::UtcNow.ToString('o')")
             if loaded {
-                let passed = """
-                    [DateTime]::Parse((Get-Content C:\\osmates-load\\loops.txt -Tail 1)) -gt [DateTime]::Parse('\(now)')
-                    """
-                #expect(
-                    try await environment.eventually(timeout: .seconds(60)) {
-                        try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", passed) == "True"
-                    }, "the load stopped after \(trigger)")
+                try await waitsForALoadPass(name, after: trigger, in: environment)
             }
             #expect(
                 try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", Self.starts)
                     == mark.starts, "Windows started again after \(trigger)")
             let script = """
-                $s = [DateTime]::Parse('\(mark.time)'); \
-                $e = @(@('System', 'Application').ForEach({ Get-WinEvent -FilterHashtable @{LogName=$_; \
-                StartTime=$s; Level=1,2,3} -ErrorAction SilentlyContinue })); \
+                $q = '*[System[(Level=1 or Level=2 or Level=3) and EventRecordID>{0}]]'; \
+                $e = @(Get-WinEvent -LogName System -FilterXPath ($q -f \(mark.system)) -ErrorAction SilentlyContinue) + \
+                @(Get-WinEvent -LogName Application -FilterXPath ($q -f \(mark.application)) \
+                -ErrorAction SilentlyContinue); \
                 $e | % { $_.LogName + '|' + $_.ProviderName + '|' + $_.Id + '|' + \
                 ((($_.Properties | % { $_.Value }) -join ' ') -replace '\\s+', ' ') }
                 """
@@ -424,7 +477,11 @@ extension IntegrationTests {
                 let line = event.joined(separator: " ")
                 switch (log, provider, id) {
                 case ("System", "stornvme", 129), ("System", "disk", 153), ("Application", "esent", 508):
-                    allowed["\(event[1]) \(id)", default: 0] += 1
+                    if allowsResets {
+                        allowed["\(event[1]) \(id)", default: 0] += 1
+                    } else {
+                        failures.append(line)
+                    }
                 case ("System", "microsoft-windows-kernel-power", 41):
                     if !mark.isBoot { failures.append(line) }
                 // Windows reports older dumps again too (spike S10); without a new boot it is not this one.
@@ -706,9 +763,7 @@ extension IntegrationTests {
             let now = "[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()"
             let mark = try marksTheSource(name, in: environment)
             try environment.run(environment.cli, "vm", "pause", name)
-            let started = ContinuousClock.now
-            try environment.run(environment.cli, "snapshot", "create", name, "--name", "paused")
-            #expect(ContinuousClock.now - started < .seconds(10), "a paused guest is not asked to flush")
+            try environment.takesAPausedSnapshot(of: name, named: "paused")
             try await Task.sleep(for: .seconds(30))
             try environment.run(environment.cli, "vm", "resume", name)
 
@@ -1037,6 +1092,14 @@ extension IntegrationTests {
                 "click": { try await showsAClick($0) },
                 "throughput": { try streams($0) },
                 "disk": { try measuresTheDisk($0.name, in: $0.environment) },
+                "disk-fragment": { try await fragmentsTheDisk($0) },
+                "disk-snapshot": { try await takesASnapshot($0) },
+                "disk-clone": { try await clonesTheRunningMachine($0) },
+                "disk-clone-boot": { try await bootsTheCopy($0) },
+                "disk-clone-delete": { try await deletesTheCopy($0) },
+                "disk-desktop-run": { try await runsADesktopProgramInACopy($0) },
+                "disk-snapshot-delete": { try await deletesASnapshot($0) },
+                "disk-compact": { try await compactsTheDisk($0) },
                 "bitlocker": { try await encryptsTheDrive($0) },
                 "keyboard-layouts": { try await checksTheKeyboardLayouts($0) },
                 "lock-and-sign-out": { try await checksLockAndSignOut($0.name, in: $0.environment) },
@@ -1057,12 +1120,14 @@ extension IntegrationTests {
             }
         }
 
-        // From the ISO, from a clone of a base or on a kept clone, as the environment says (ADR-0055).
+        // From the ISO, from a clone of a base or on a kept clone, as the environment says (ADR-0055). Runs without the
+        // disk steps took up to 65 minutes; they took 26 and 41 on a kept clone, their waits for a quiet host included,
+        // which can add up to 30 (ADR-0053).
         @Test(
             .enabled(
                 if: WindowsRun.Settings.current.checksAMachine,
                 "Set OSMATES_WINDOWS_ISO, OSMATES_WINDOWS_BASE or OSMATES_WINDOWS_MACHINE."),
-            .namesItsSteps, .timeLimit(.minutes(120)))
+            .namesItsSteps, .timeLimit(.minutes(150)))
         func checksWindows() async throws {
             let environment = try #require(environment)
             let table = try steps()
@@ -1070,6 +1135,7 @@ extension IntegrationTests {
             let selection = try WindowsRun.Settings.current.steps.map { try WindowsSuitePlan.select($0, from: ids) }
             let run = try await WindowsRun.prepare(in: environment)
             defer {
+                environment.remove(Self.copy(of: run.name))
                 if run.mode != .machine {
                     environment.remove(run.name)
                 }
@@ -1572,8 +1638,8 @@ extension IntegrationTests {
 
         // A snapshot of the running machine's disk, which the agent flushes Windows' cache for first; returning to it
         // boots the disk as it was, without the file written after it. The flush leaves the shares' drive alone,
-        // whose service a flush of its volume would end (ADR-0043). The snapshot is the run's and stays: deleting it
-        // under the guest reverted to it would hold that guest's disk (roadmap FX-21).
+        // whose service a flush of its volume would end (ADR-0043). The snapshot goes through the trash once the checks
+        // are done (ADR-0053): kept, it would hold the old blocks of a kept clone's next compaction.
         func revertsASnapshot(_ run: WindowsRun) async throws {
             let (environment, name) = (run.environment, run.name)
             let before = "C:\\Users\\Public\\before-snapshot.txt"
@@ -1605,7 +1671,7 @@ extension IntegrationTests {
                 }, "the reverted disk")
             #expect(try environment.guestOutput(name, "cmd.exe", "/c", "type \(before)") == run.id)
             // FX-19: the reverted disk's boot is the first write to it after a clone.
-            mark = try marksTheSource(name, atItsBoot: true, in: environment)
+            mark = try marksTheSource(name, bootedFrom: mark, in: environment)
             try await checksTheSource(name, since: mark, loaded: false, after: "a revert", in: environment)
             #expect(try hardware(of: name, in: environment) == identity, "after a revert")
             // WE-12: BitLocker unlocked the reverted drive by itself, with its TPM state reverted beside it.
@@ -1624,6 +1690,8 @@ extension IntegrationTests {
                 try await environment.eventually(timeout: .seconds(120)) {
                     try shownSize(of: name, in: environment) == size
                 }, "the size after a restart")
+            try environment.run(environment.cli, "snapshot", "delete", name, copied)
+            try await environment.emptiesTheTrash(after: "deleting \(copied)")
         }
 
         // A clone is another machine to Windows. FX-19: it is taken, started, stopped and deleted while the source

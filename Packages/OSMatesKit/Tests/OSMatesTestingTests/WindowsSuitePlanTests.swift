@@ -108,9 +108,10 @@ struct WindowsSuitePlanTests {
             steps.map(\.id) == [
                 "install", "secure-boot-store", "first-desktop", "agent", "network", "smbios", "file-copy",
                 "agent-update", "stops", "power-supply", "secure-boot", "display", "pause", "desktop-programs",
-                "desktop-run", "paste", "clipboard", "shares", "click", "throughput", "disk", "bitlocker",
-                "keyboard-layouts", "lock-and-sign-out", "power-button", "snapshot-revert", "clone",
-                "keyboard-bugcheck", "moved-bundle",
+                "desktop-run", "paste", "clipboard", "shares", "click", "throughput", "disk", "disk-fragment",
+                "disk-snapshot", "disk-clone", "disk-clone-boot", "disk-clone-delete", "disk-desktop-run",
+                "disk-snapshot-delete", "disk-compact", "bitlocker", "keyboard-layouts", "lock-and-sign-out",
+                "power-button", "snapshot-revert", "clone", "keyboard-bugcheck", "moved-bundle",
             ])
         #expect(steps.filter { $0.kind == .install }.map(\.id) == ["install"])
         func step(_ id: String) throws -> Plan.Step { try #require(steps.first { $0.id == id }) }
@@ -133,6 +134,45 @@ struct WindowsSuitePlanTests {
             steps, mode: .machine, selection: nil, settings: ["OSMATES_AGENT_VARIANT", "OSMATES_FIO_MSI"],
             madeTheMachine: false, base: Self.manifest())
         #expect(kept.filter { $0.decision != .run }.map(\.step.id) == ["install", "first-desktop"])
+    }
+
+    // FX-21's checks, between fio's measures and BitLocker's encryption (ADR-0053).
+    @Test func listsTheDiskSteps() throws {
+        let ids = Plan.steps.map(\.id)
+        let disk = try Plan.select("disk-fragment...disk-compact", from: ids)
+        #expect(
+            disk == [
+                "disk-fragment", "disk-snapshot", "disk-clone", "disk-clone-boot", "disk-clone-delete",
+                "disk-desktop-run", "disk-snapshot-delete", "disk-compact",
+            ])
+        let first = try #require(ids.firstIndex(of: "disk-fragment"))
+        #expect(ids[first - 1] == "disk" && ids[first + disk.count] == "bitlocker")
+        let steps = Plan.steps.filter { disk.contains($0.id) }
+        #expect(steps.allSatisfy { $0.kind == .anyMachine && $0.setting == nil })
+        #expect(steps.first?.needs == [.agent])
+        #expect(steps.last?.needs == [.fragmentedDisk, .agent])
+        // The disk is fragmented before the machine is started and signed in for the step.
+        #expect(steps.dropFirst().dropLast().allSatisfy { $0.needs == [.fragmentedDisk, .desktop] })
+        #expect(Plan.steps.filter { $0.needs.contains(.fragmentedDisk) }.count == 7)
+        #expect(Plan.fragmentedExtents == 400_000)
+        // A hold's copy and a delete up to its return under a second, a boot under 10; the trash's removal under 10.
+        let (held, booting) = (DiskStepBounds.held, DiskStepBounds.booting)
+        #expect(held == DiskStepBounds(step: 1000) && booting == DiskStepBounds(step: 10_000, target: 2000))
+        #expect(held.deleting.trash == 10_000 && booting.deleting.trash == 10_000)
+        #expect(
+            steps.map(\.writes) == [nil, held, held, booting, held.deleting, booting.deleting, held.deleting, nil])
+        #expect(Plan.steps.filter { $0.writes != nil }.map(\.id) == Array(disk.dropFirst().dropLast()))
+
+        for mode in [Plan.Mode.iso, .base, .machine] {
+            let planned = Plan.plan(
+                Plan.steps, mode: mode, selection: disk, settings: [], madeTheMachine: mode != .machine,
+                base: mode == .iso ? nil : Self.manifest())
+            #expect(planned.filter { $0.decision == .run }.map(\.step.id) == (mode == .iso ? ["install"] : []) + disk)
+        }
+        let alone = Plan.plan(
+            Plan.steps, mode: .machine, selection: ["disk-snapshot-delete"], settings: [], madeTheMachine: false,
+            base: Self.manifest())
+        #expect(alone.filter { $0.decision == .run }.map(\.step.id) == ["disk-snapshot-delete"])
     }
 
     @Test func namesWhatMakesABaseStale() throws {

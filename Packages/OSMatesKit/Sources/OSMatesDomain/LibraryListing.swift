@@ -4,10 +4,13 @@ public struct ListedMachine: Codable, Hashable, Sendable, Identifiable {
     public var status: VirtualMachineStatus
     // Nil for a machine started from a spec file rather than the library.
     public var configuration: MachineConfiguration?
+    // The job that compacts the machine's disk, which nothing else of the machine waits for (ADR-0053).
+    public var compaction: JobID?
 
-    public init(status: VirtualMachineStatus, configuration: MachineConfiguration? = nil) {
+    public init(status: VirtualMachineStatus, configuration: MachineConfiguration? = nil, compaction: JobID? = nil) {
         self.status = status
         self.configuration = configuration
+        self.compaction = compaction
     }
 
     public var id: VirtualMachineID { status.id }

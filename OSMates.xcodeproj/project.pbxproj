@@ -22,6 +22,7 @@
 		1B0000000000000000000018 /* OSMatesHypervisor in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000018 /* OSMatesHypervisor */; };
 		1B0000000000000000000019 /* OSMatesFUSE in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000019 /* OSMatesFUSE */; };
 		1B000000000000000000001A /* OSMatesPresentation in Frameworks */ = {isa = PBXBuildFile; productRef = 1A000000000000000000001A /* OSMatesPresentation */; };
+		1B000000000000000000001B /* OSMatesStorage in Frameworks */ = {isa = PBXBuildFile; productRef = 1A000000000000000000001B /* OSMatesStorage */; };
 		1B0000000000000000000021 /* OSMatesApplication in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000021 /* OSMatesApplication */; };
 		1B0000000000000000000022 /* OSMatesContracts in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000022 /* OSMatesContracts */; };
 		1B0000000000000000000023 /* OSMatesPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000023 /* OSMatesPlatform */; };
@@ -182,6 +183,7 @@
 				1B0000000000000000000018 /* OSMatesHypervisor in Frameworks */,
 				1B0000000000000000000019 /* OSMatesFUSE in Frameworks */,
 				1B000000000000000000001A /* OSMatesPresentation in Frameworks */,
+				1B000000000000000000001B /* OSMatesStorage in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -334,6 +336,7 @@
 				1A0000000000000000000018 /* OSMatesHypervisor */,
 				1A0000000000000000000019 /* OSMatesFUSE */,
 				1A000000000000000000001A /* OSMatesPresentation */,
+				1A000000000000000000001B /* OSMatesStorage */,
 			);
 			productName = OSMatesWorker;
 			productReference = 0D0000000000000000000031 /* OSMatesWorker.app */;
@@ -980,6 +983,10 @@
 		1A000000000000000000001A /* OSMatesPresentation */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesPresentation;
+		};
+		1A000000000000000000001B /* OSMatesStorage */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesStorage;
 		};
 		1A0000000000000000000021 /* OSMatesApplication */ = {
 			isa = XCSwiftPackageProductDependency;

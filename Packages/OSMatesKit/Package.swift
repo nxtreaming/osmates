@@ -60,7 +60,7 @@ let package = Package(
         .testTarget(
             name: "OSMatesImagesTests", dependencies: ["OSMatesImages", "OSMatesDomain"],
             resources: [.copy("Fixtures")]),
-        .testTarget(name: "OSMatesHypervisorTests", dependencies: ["OSMatesHypervisor"]),
+        .testTarget(name: "OSMatesHypervisorTests", dependencies: ["OSMatesHypervisor", "OSMatesTesting"]),
         .testTarget(name: "OSMatesVirtualizationTests", dependencies: ["OSMatesVirtualization", "OSMatesDomain"]),
         .testTarget(name: "OSMatesFUSETests", dependencies: ["OSMatesFUSE", "OSMatesDomain"]),
         .testTarget(name: "OSMatesTPMTests", dependencies: ["OSMatesTPM"]),
@@ -74,6 +74,6 @@ let package = Package(
         // Skipped unless OSMATES_APP points at a signed build; `make integration` sets it.
         .testTarget(
             name: "OSMatesIntegrationTests",
-            dependencies: ["OSMatesDomain", "OSMatesImages", "OSMatesPlatform", "OSMatesTesting"]),
+            dependencies: ["OSMatesDomain", "OSMatesImages", "OSMatesPlatform", "OSMatesStorage", "OSMatesTesting"]),
     ]
 )

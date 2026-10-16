@@ -112,11 +112,12 @@ public struct HypervisorEngine: VirtualMachineEngine {
     private let dropFiles: DropHandler
     private let dragOut: DragOut
     private let powerSource: PowerSource
+    private let diskImages: any DiskImageCopier
 
     public init(
         presentDisplay: @escaping DisplayPresenter, bindNetwork: @escaping NetworkBinder,
         connectGuestAgent: @escaping GuestAgentConnector, makeFileServer: @escaping @Sendable () -> FileServer,
-        dropFiles: @escaping DropHandler, dragOut: DragOut, powerSource: PowerSource
+        dropFiles: @escaping DropHandler, dragOut: DragOut, powerSource: PowerSource, diskImages: any DiskImageCopier
     ) {
         self.presentDisplay = presentDisplay
         self.bindNetwork = bindNetwork
@@ -125,6 +126,7 @@ public struct HypervisorEngine: VirtualMachineEngine {
         self.dropFiles = dropFiles
         self.dragOut = dragOut
         self.powerSource = powerSource
+        self.diskImages = diskImages
     }
 
     public func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?) async throws
@@ -133,6 +135,7 @@ public struct HypervisorEngine: VirtualMachineEngine {
         guard case .firmware(let boot) = spec.boot else {
             throw HypervisorError.unsupported("boot methods other than firmware")
         }
+        await diskImages.separateDisks(of: spec)
         var network: HypervisorMachine.Network?
         if let attachment = spec.network {
             let bindNetwork = bindNetwork
@@ -141,8 +144,8 @@ public struct HypervisorEngine: VirtualMachineEngine {
                 rebind: { lease in try await bindNetwork(attachment, lease) })
         }
         let machine = try HypervisorMachine(
-            spec: spec, boot: boot, powerSource: powerSource, network: network, fileServer: makeFileServer(),
-            connectGuestAgent: connectGuestAgent)
+            spec: spec, boot: boot, powerSource: powerSource, diskImages: diskImages, network: network,
+            fileServer: makeFileServer(), connectGuestAgent: connectGuestAgent)
         if let display = machine.display, spec.display != nil {
             let isWindows = spec.guestSystem == .windows
             let (dropFiles, dragOut) = (isWindows ? dropFiles : nil, isWindows ? dragOut : nil)

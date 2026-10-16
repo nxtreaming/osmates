@@ -1,11 +1,13 @@
 # ADR-0055: The Windows suite runs on a clone of a base install
 
-- Status: accepted. Roadmap QA-08.
+- Status: accepted. Roadmap QA-08. [ADR-0053](0053-disk-image-copies-take-the-clone-work.md) adds FX-21's eight disk
+  steps, their bounds and the fragmented disk they need to point 1, has the revert delete its snapshot, and updates the
+  reasons that named FX-21 in point 8 and the consequences.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `keepsOneBase`, `comparesDevicesWithoutSerials`,
   `namesABaseAfterItsInputs`, `fingerprintsTheAnswerDisc`, `fingerprintsTheVariableStore`, `endsTheRunAtAThrow`,
-  `restartsAnOldWorker`, `signsInAgainAfterAFailedSignIn`, `writesTheStepLines`);
+  `restartsAnOldWorker`, `signsInAgainAfterAFailedSignIn`, `writesTheStepLines`, `listsTheDiskSteps`);
   `IntegrationTests.Windows` (`makesABase`, `checksWindows`).
   On 2026-10-14 with Windows 11 build 26300's ISO:
   - `make windows-base` installed `winbase-409f8a5` in 27 min 12 s by its own clock, `install` taking 25 min 6 s. The
@@ -113,7 +115,7 @@ Update service was stopped.
 
 ## Decision
 
-1. **Named steps.** `checksWindows` runs the 29 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
+1. **Named steps.** `checksWindows` runs the 37 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
    what it needs and the setting it needs, if any; the integration tests give each its body.
    - `install` is the only step a clone cannot run: `vm create` from the ISO, the bundle's files, Setup's discs gone,
      the firmware's first boot from the answer disc, the ISO unchanged, the CLI's clipboard default.
@@ -132,18 +134,28 @@ Update service was stopped.
      ([ADR-0049](0049-shut-down-through-the-guest-agent.md)) that `stops` and `power-button` check against 28 s, and a
      clone's first start catches up on the days since its base was made. A stop that misses 28 s waits for the
      worker's cut at the grace, so the step's other checks and the steps after it still run.
-   - A step sets up the cheap state it checks and compares with what it read at its start, so it runs alone and
-     again on the same machine. The revert writes its own file and names its snapshot after the run, the agent's
-     update and the keyboard's bugchecks count from the step's start, the agent's replacement from the run's start,
-     the clipboard removes the file it makes over the limit before making it again, the bugcheck's setting is armed
-     with a file that says when, the display reads the worker's log from its sign-in on and the newest GPU driver's
-     start, the paste adds a number of its own, since Notepad restores earlier text, and closes Start's search and
-     Notepad, the click opens its own window, the keyboard's layouts put the US hardware layout back and restart
-     first when an earlier run stopped between its two restarts, and end a recorder such a run left, and fio is
+   - A step sets up the cheap state it checks and compares with what it read at its start, so it runs alone and again on
+     the same machine. The revert writes its own file, names its snapshot after the run and deletes it once its checks
+     are done, the agent's update and the keyboard's bugchecks count from the step's start, the agent's replacement from
+     the run's start, the clipboard removes the file it makes over the limit before making it again, the bugcheck's
+     setting is armed with a file that says when, the display reads the worker's log from its sign-in on and the newest
+     GPU driver's start, the paste adds a number of its own, since Notepad restores earlier text, and closes Start's
+     search and Notepad, the click opens its own window, the keyboard's layouts put the US hardware layout back and
+     restart first when an earlier run stopped between its two restarts, and end a recorder such a run left, and fio is
      installed once.
    - `shares` hashes the share's 1 GiB file in 1 MiB reads. A read of the share that viofs fails with "Error
      performing inpage operation" is read again, up to three reads in all, and each failure is a known issue
-     ([ADR-0043](0043-shared-folders.md)). FX-21 has the same handling.
+     ([ADR-0043](0043-shared-folders.md)).
+   - FX-21's eight steps, `disk-fragment` to `disk-compact`, run between `disk` and `bitlocker`
+     ([ADR-0053](0053-disk-image-copies-take-the-clone-work.md)). `disk-fragment` fragments the disk on the host
+     with the machine stopped. The others need a disk in more than 400,000 extents, which the runner fragments the
+     same way first when it is not. Each starts its own load and waits for a quiet host. `disk-snapshot` deletes the
+     disk steps' earlier snapshots first and leaves its own, `disk-clone` leaves its copy, and `disk-clone-boot`,
+     `disk-clone-delete` and `disk-snapshot-delete` take a copy or a snapshot first when there is none. The run
+     deletes the copy at its end. The table gives each step's bounds on the guest's writes: a second from a mark to
+     the step's return and the load's next pass for `disk-snapshot`, `disk-clone` and the two deletions, 10 seconds
+     for `disk-clone-boot` and `disk-desktop-run`, and 10 seconds while the trash removes what a deletion or the run
+     left.
    - A step whose setting is unset is skipped and names it. `make integration` sets them all. The power adapter's
      check stays inside `power-supply`, behind `OSMATES_PULL_ADAPTER`.
    - `keyboard-bugcheck` stays strict: it sends the keys once and never again. It must pass in the base run and the
@@ -200,7 +212,8 @@ Update service was stopped.
    step, through a trait whose issue handler holds the test's ledger. `windows-run-<machine>.json` lists the mode,
    the base, the devices' result, the disk's size and every step's result and time.
 8. **Retention.** One base stays, the one that matches the tree. A base that runs, or whose clone runs, is never
-   deleted, since deleting it would hold that machine's disk (FX-21). The suite never stops a base or its running
+   deleted, since APFS would free its blocks under that machine's writes
+   ([ADR-0053](0053-disk-image-copies-take-the-clone-work.md)). The suite never stops a base or its running
    clone: `make windows-base` asks for it to be stopped, and a running base is never cloned. Unfinished bases go, and
    so do bundles with a manifest that the tree cannot list.
 9. **Where the code is.** What decides is pure and lives in `OSMatesTesting`, beside `PrivacyLog`:
@@ -217,15 +230,16 @@ Update service was stopped.
 - A rerun after a fix skips the install, about 20 minutes, and a changed step can be tried on a kept clone in
   minutes.
 - A failure that only a fresh install shows comes up only in an ISO run, the first or the last of a change.
-- A base run starts with the clone's first write, which can reset the NVMe controller once until FX-21 bounds the
-  wait.
+- A base run's clone pays APFS's split of its disk at its first start, before Windows runs
+  ([ADR-0053](0053-disk-image-copies-take-the-clone-work.md) point 2).
 - A base takes about the space of a Windows install. A clone's `disk.img` counts the blocks it shares with its base,
-  so `bitlocker` and the report give apart the blocks it shares with no other file (`ATTR_CMNEXT_PRIVATESIZE`). Until
-  a snapshot, that is what the clone wrote, which deleting it frees. The run's snapshot shares those blocks, so the
-  report at the end gives only what the clone wrote after it, and deleting the clone frees more.
+  so `bitlocker` and the report give apart the blocks it shares with no other file (`ATTR_CMNEXT_PRIVATESIZE`), which
+  deleting the clone frees. Until `disk-compact`, that is what the clone wrote; the compaction writes the disk's whole
+  data into a file of its own, about the space of an install, and needs that room and 20 GiB more while it runs. While
+  a snapshot lasts, the blocks it shares are not counted.
 - A base started, written or compacted by hand is refused and made again, one install.
 - A change to the hardware Windows sees costs one new base, at the first run that sees it.
-- A kept clone gains one snapshot per run.
+- A kept clone keeps no snapshot of a run, unless the run takes `disk-snapshot` without `disk-snapshot-delete`.
 - A new Windows check is a step in `WindowsSuitePlan.steps`, with its kind, needs and setting, and a body in the
   integration tests.
 - A sign-in at a login screen that has just started can lose its keys, as on the kept clone of the Evidence. The

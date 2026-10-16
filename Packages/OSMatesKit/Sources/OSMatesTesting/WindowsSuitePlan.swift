@@ -15,6 +15,9 @@ public enum WindowsSuitePlan {
         case agent
         case desktop
         case bitLocker
+        // The disk in more than `fragmentedExtents` pieces; the runner fragments it on the host as disk-fragment does
+        // when it is not.
+        case fragmentedDisk
     }
 
     public enum Mode: String, Codable, Hashable, Sendable {
@@ -29,12 +32,18 @@ public enum WindowsSuitePlan {
         public var needs: [Need]
         // The environment variable without which the step is skipped.
         public var setting: String?
+        // What the windows of a step that copies or deletes the running machine's disk hold its writes to (ADR-0053).
+        public var writes: DiskStepBounds?
 
-        public init(_ id: String, kind: Kind = .anyMachine, needs: [Need] = [], setting: String? = nil) {
+        public init(
+            _ id: String, kind: Kind = .anyMachine, needs: [Need] = [], setting: String? = nil,
+            writes: DiskStepBounds? = nil
+        ) {
             self.id = id
             self.kind = kind
             self.needs = needs
             self.setting = setting
+            self.writes = writes
         }
     }
 
@@ -61,6 +70,14 @@ public enum WindowsSuitePlan {
         Step("click", needs: [.desktop]),
         Step("throughput", needs: [.agent]),
         Step("disk", needs: [.agent], setting: "OSMATES_FIO_MSI"),
+        Step("disk-fragment", needs: [.agent]),
+        Step("disk-snapshot", needs: [.fragmentedDisk, .desktop], writes: .held),
+        Step("disk-clone", needs: [.fragmentedDisk, .desktop], writes: .held),
+        Step("disk-clone-boot", needs: [.fragmentedDisk, .desktop], writes: .booting),
+        Step("disk-clone-delete", needs: [.fragmentedDisk, .desktop], writes: DiskStepBounds.held.deleting),
+        Step("disk-desktop-run", needs: [.fragmentedDisk, .desktop], writes: DiskStepBounds.booting.deleting),
+        Step("disk-snapshot-delete", needs: [.fragmentedDisk, .desktop], writes: DiskStepBounds.held.deleting),
+        Step("disk-compact", needs: [.fragmentedDisk, .agent]),
         Step("bitlocker", needs: [.agent]),
         Step("keyboard-layouts", needs: [.desktop]),
         Step("lock-and-sign-out", needs: [.desktop]),
@@ -70,6 +87,11 @@ public enum WindowsSuitePlan {
         Step("keyboard-bugcheck", needs: [.agent]),
         Step("moved-bundle", needs: [.bitLocker]),
     ]
+
+    // FX-21's disk steps run on a disk in more pieces than this (ADR-0053): more than a Windows disk reaches without
+    // disk-fragment's rewrites, 170,320 for the base and 334,613 for a copy of windev, and less than they leave, 704,343
+    // to 971,771.
+    public static let fragmentedExtents = 400_000
 
     public struct UnknownStep: Error, Hashable, CustomStringConvertible {
         public var name: String

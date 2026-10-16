@@ -48,11 +48,13 @@ the ISO, the firmware, the initial variable store, the answer disc or the machin
 started, written, compacted or snapshotted, after 30 days, or once a run saw Windows list other devices; never start
 or compact it, and windev is never one. `OSMATES_WINDOWS_STEPS` picks steps, such as `clipboard`, `display...pause` or
 `bitlocker...`, and `OSMATES_WINDOWS_MACHINE=<name>` runs them on a kept clone of a base, cloned first when
-`OSMATES_WINDOWS_BASE` is set too, which gains one snapshot per run. `INTEGRATION_FILTER` picks the suite or test
-`make integration` runs, such as `IntegrationTests/Windows/checksWindows`. A change to how Windows installs, and the
-last run of every change, run from the ISO. A base takes about the space of an install; a clone takes what it writes,
-which the `bitlocker` step gives apart from the size its `disk.img` holds, until a snapshot shares it. The suite turns
-automatic updates off on the machines it runs on, so update work cannot hold the shutdowns it times.
+`OSMATES_WINDOWS_BASE` is set too. `INTEGRATION_FILTER` picks the suite or test `make integration` runs, such as
+`IntegrationTests/Windows/checksWindows`. A change to how Windows installs, and the last run of every change, run from
+the ISO. A base takes about the space of an install; a clone takes what it writes, which the `bitlocker` step gives
+apart from the size its `disk.img` holds, until a snapshot shares it. The steps `disk-fragment...disk-compact`
+fragment the machine's disk on the host and then compact it, which writes the disk's whole data again and needs that
+room and 20 GiB more while it runs ([ADR-0053](docs/adr/0053-disk-image-copies-take-the-clone-work.md)). The suite
+turns automatic updates off on the machines it runs on, so update work cannot hold the shutdowns it times.
 
 `make uitest` builds and signs the app, registers its daemon, runs `UITests.xctestplan` and unregisters the daemon.
 UI tests drive the app, which needs Automation Mode: authenticate when Xcode asks at the first run, or run

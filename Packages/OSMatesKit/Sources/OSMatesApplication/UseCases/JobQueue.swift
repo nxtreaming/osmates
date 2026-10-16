@@ -118,6 +118,21 @@ public actor JobQueue {
                     .perform(transfer, in: running(transfer.machine), progress: progress))
         case .clipboard(let transfer):
             return .clipboard(try await copyClipboardFiles(transfer, progress: progress))
+        case .compactDisk(let machine):
+            let message = "Compacting the disk of \(machine)"
+            await progress(JobProgress(fraction: 0, message: message))
+            // The store reports from its copy's thread; the newest fraction is enough.
+            let (fractions, reporter) = AsyncStream.makeStream(of: Double.self, bufferingPolicy: .bufferingNewest(1))
+            let reporting = Task {
+                for await fraction in fractions {
+                    await progress(JobProgress(fraction: fraction, message: message))
+                }
+            }
+            defer { reporting.cancel() }
+            let compaction = try await service.compactDisk(named: machine, job: id) { reporter.yield($0) }
+            reporter.finish()
+            await reporting.value
+            return .compaction(compaction)
         }
     }
 

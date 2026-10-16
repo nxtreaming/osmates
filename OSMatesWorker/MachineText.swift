@@ -9,7 +9,10 @@ enum MachineText {
     static func subtitle(_ report: MachineReport) -> String? {
         switch report.state {
         case .starting: String(localized: "Starting")
-        case .running: report.isShutDownRequested ? String(localized: "Shutting Down") : nil
+        case .running:
+            report.isShutDownRequested
+                ? String(localized: "Shutting Down")
+                : report.isTakingSnapshot ? String(localized: "Taking Snapshot") : nil
         case .paused: pause(report.pauseReason)
         case .stopping: String(localized: "Shutting Down")
         case .stopped: String(localized: "Shut Down")

@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesTesting
 import Testing
 import UniformTypeIdentifiers
 
@@ -31,7 +32,8 @@ import UniformTypeIdentifiers
                     setShares: { shares, _ in shares.map { ShareStatus(share: $0) } })
             },
             dropFiles: { _, _ in }, dragOut: HypervisorEngine.DragOut(take: { _ in [] }, copy: { _, _ in }),
-            powerSource: HypervisorEngine.PowerSource(battery: { nil }, onChange: { _ in }))
+            powerSource: HypervisorEngine.PowerSource(battery: { nil }, onChange: { _ in }),
+            diskImages: FakeDiskImageCopier())
         let boot = FirmwareBoot(code: URL(filePath: "/win/firmware.fd"), variables: URL(filePath: "/win/nvram.bin"))
         let spec = VirtualMachineSpec(
             name: "win", cpuCount: 1, memorySize: 64 << 20, boot: .firmware(boot), disks: [],

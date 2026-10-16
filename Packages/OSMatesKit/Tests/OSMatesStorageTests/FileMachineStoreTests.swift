@@ -41,6 +41,14 @@ extension FileMachineStore {
         try? FileManager.default.removeItem(at: root)
     }
 
+    // What the library holds once its trash has removed what went there (ADR-0053).
+    func leftovers() async -> [String] {
+        await store.trash.settle()
+        let trashed = (try? FileManager.default.contentsOfDirectory(atPath: store.trash.folder.path)) ?? []
+        let entries = (try? FileManager.default.contentsOfDirectory(atPath: library.path)) ?? []
+        return trashed + entries.filter { $0 != LibraryTrash.folderName }
+    }
+
     func configuration(name: String = "dev") -> MachineConfiguration {
         MachineConfiguration(
             name: name, cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30,
@@ -91,8 +99,7 @@ extension FileMachineStore {
                 configuration(), rootDiskFrom: baseImage.deletingLastPathComponent().appending(path: "missing.img"),
                 seed: seed)
         }
-        let leftovers = (try? FileManager.default.contentsOfDirectory(atPath: library.path)) ?? []
-        #expect(leftovers.isEmpty)
+        #expect(await leftovers().isEmpty)
     }
 
     @Test func refusesADiskSmallerThanItsImage() async throws {
@@ -350,7 +357,7 @@ extension FileMachineStoreTests {
                 machine, firmware: firmware,
                 answerFile: WindowsAnswerFile(computerName: "WIN", user: "dat", password: "secret", scale: 2))
         }
-        #expect((try? FileManager.default.contentsOfDirectory(atPath: library.path))?.isEmpty ?? true)
+        #expect(await leftovers().isEmpty)
     }
 
     @Test func snapshotsAStoppedMachineAndRevertsToIt() async throws {
@@ -378,6 +385,18 @@ extension FileMachineStoreTests {
         #expect(try reverted.read(upToCount: 4) == Data("BOOT".utf8))
         #expect(try Data(contentsOf: bundle.variableStore) == Data("nvram before".utf8))
         #expect(try FileManager.default.attributesOfItem(atPath: bundle.rootDisk.path)[.size] as? UInt64 == 8 << 30)
+    }
+
+    @Test func listsSnapshotsOfOneSecondInTheOrderTheyWereTaken() async throws {
+        let configuration = configuration()
+        _ = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
+        let second = Date(timeIntervalSince1970: 1_791_955_993)
+        let records = (1...8).map { SnapshotRecord(name: "taken-\($0)", createdAt: second, includesMemory: false) }
+        for record in records {
+            try await store.stageSnapshot(record.id, of: configuration.id)
+            try await store.commitSnapshot(record, of: configuration.id)
+        }
+        #expect(try await store.snapshots(of: configuration.id).map(\.name) == records.map(\.name))
     }
 
     // The TPM's state goes back with the disk it sealed secrets for.

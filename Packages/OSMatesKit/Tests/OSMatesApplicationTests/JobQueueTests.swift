@@ -240,9 +240,10 @@ import Testing
         #expect(control.guest[file: "/tmp/input.txt"] == Data("in".utf8))
         #expect(host[file: "/Users/dat/result.txt"] == Data("out".utf8))
         #expect(try await output.read(.standardOutput, of: job.id, at: 0, length: 10) == Data("ran".utf8))
-        // The clone is stopped and, being ephemeral, deleted once its worker says so.
+        // The clone is stopped and, being ephemeral, deleted once its worker says so and ends.
         #expect(launcher.terminated.contains(21))
         try await supervisor.report(.stopped, detail: nil, for: id)
+        launcher.exit(21)
         for _ in 0..<100 where await store.configurations[id] != nil {
             try await Task.sleep(for: .milliseconds(10))
         }
@@ -278,6 +279,7 @@ import Testing
         try await supervisor.report(.running, detail: nil, for: id)
         let status = try await finished(job)
         try await supervisor.report(.stopped, detail: nil, for: id)
+        launcher.exit(21)
         for _ in 0..<100 where await store.configurations[id] != nil {
             try await Task.sleep(for: .milliseconds(10))
         }
