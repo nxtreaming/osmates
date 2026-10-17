@@ -85,7 +85,7 @@ extension GuestAgentIdentityError: CustomStringConvertible {
     public var description: String {
         switch self {
         case .invalidBuild(let build):
-            "\"\(build.prefix(80))\" is not an agent's build, a SHA-256 in lowercase hexadecimal."
+            "\(GuestText.quoted(build)) is not an agent's build, a SHA-256 in lowercase hexadecimal."
         case .invalidVersion:
             "The agent's version is not 1 to 64 printable characters."
         case .invalidArchitecture:

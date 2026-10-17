@@ -21,6 +21,9 @@ public enum GuestRequest: Codable, Hashable, Sendable {
     case readClipboard(part: ClipboardPart, sequence: UInt64, offset: UInt64, length: Int)
     case stageClipboard(stage: UInt64, offset: UInt64, total: UInt64, data: Data)
     case setClipboard(ClipboardSet)
+    // The guest's controls, and an action on one by ref (ADR-0058).
+    case accessibilityTree(AccessibilityTreeRequest)
+    case elementAction(ElementAction)
 
     // A process the guest ran before a pause goes on after it, so requests about it wait for the guest while the
     // machine is paused; every other request needs the guest now and is refused (ADR-0046).
@@ -29,6 +32,7 @@ public enum GuestRequest: Codable, Hashable, Sendable {
         case .writeInput, .readOutput, .waitForProcess, .signalProcess, .releaseProcess: true
         case .run, .startProcess, .readFile, .writeFile, .fileStatus, .fileDigest, .info, .sessionState: false
         case .clipboardState, .readClipboard, .stageClipboard, .setClipboard: false
+        case .accessibilityTree, .elementAction: false
         }
     }
 
@@ -75,6 +79,10 @@ public enum GuestRequest: Codable, Hashable, Sendable {
             }
         case .setClipboard(let set):
             try set.validate()
+        case .accessibilityTree(let request):
+            try request.validate()
+        case .elementAction(let action):
+            try action.validate()
         }
     }
 
@@ -104,5 +112,7 @@ public enum GuestReply: Codable, Hashable, Sendable {
     case clipboardChunk(ClipboardChunk)
     // The guest clipboard's sequence after a set.
     case clipboardSequence(UInt64)
+    case accessibilityTree(AccessibilityTree)
+    case elementAction(ElementActionResult)
     case done
 }

@@ -108,6 +108,22 @@ extension VirtualMachineService {
         return sequence
     }
 
+    public func accessibilityTree(_ request: AccessibilityTreeRequest, of id: VirtualMachineID) async throws
+        -> AccessibilityTree
+    {
+        guard case .accessibilityTree(let tree) = try await guest(.accessibilityTree(request), in: id) else {
+            throw unexpected()
+        }
+        return tree
+    }
+
+    public func act(_ action: ElementAction, in id: VirtualMachineID) async throws -> ElementActionResult {
+        guard case .elementAction(let result) = try await guest(.elementAction(action), in: id) else {
+            throw unexpected()
+        }
+        return result
+    }
+
     private func unexpected() -> ServiceError {
         ServiceError.controlFailed("The guest agent sent a reply that does not fit the request.")
     }

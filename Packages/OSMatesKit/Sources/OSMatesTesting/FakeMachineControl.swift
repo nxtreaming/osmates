@@ -195,6 +195,17 @@ public final class FakeMachineControl: MachineControl {
         return (try? await guest.flushDisks()) != nil
     }
 
+    // An action on an element draws a new frame, as a dialog that opens does.
+    public var actsChangeTheScreen: Bool {
+        get { acting.withLock { $0 } }
+        set { acting.withLock { $0 = newValue } }
+    }
+
+    private let acting = Mutex(false)
+
+    // A worker keeps one while its agent stays connected.
+    public static let accessibilityEpoch: UInt64 = 0x0123_4567_89ab_cdef
+
     public func guest(_ request: GuestRequest) async throws -> GuestReply {
         switch request {
         case .run(let command): return .commandResult(try await guest.run(command))
@@ -214,6 +225,14 @@ public final class FakeMachineControl: MachineControl {
         case .fileDigest(let path): return .fileDigest(try await guest.digest(ofFile: path))
         case .info: return .info(try await guest.info())
         case .sessionState: return .session(try await guest.sessionState())
+        case .accessibilityTree(let request):
+            return .accessibilityTree(try await guest.accessibilityTree(request, epoch: Self.accessibilityEpoch))
+        case .elementAction(let action):
+            let result = try await guest.act(action, epoch: Self.accessibilityEpoch)
+            if actsChangeTheScreen {
+                state.withLock { $0.frame += 1 }
+            }
+            return .elementAction(result)
         case .clipboardState:
             let state = try await guest.watchClipboard(after: nil, waiting: .zero)
             return .clipboardState(state.withholding == nil ? state : state.withheld)

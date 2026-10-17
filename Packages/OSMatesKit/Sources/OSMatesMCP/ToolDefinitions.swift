@@ -3,7 +3,8 @@ import OSMatesDomain
 // Schemas keep to what every client takes (ADR-0036, `ToolSchemaRules`): an object at the root, one string type per
 // node, string enums only, no combinators. Bounds are documentation; the tools check them.
 extension VirtualMachineToolbox {
-    public static let allTools: [MCPTool] = machineTools + snapshotTools + guestTools + screenTools + jobTools
+    public static let allTools: [MCPTool] =
+        machineTools + snapshotTools + guestTools + screenTools + elementTools + jobTools
 
     private static func object(
         _ properties: [String: JSONValue], required: [String] = [], description: String? = nil
@@ -491,6 +492,54 @@ extension VirtualMachineToolbox {
                     "method": string("Default auto.", ["auto", "keys", "paste"]),
                     "submit": boolean("Press Return after the text; default false."),
                 ], required: ["vm", "text"]),
+            annotations: annotations(readOnly: false, destructive: true, openWorld: true)),
+    ]
+
+    private static let elementTimeout = integer("Seconds the guest may take; default 5.", 1...20)
+
+    private static let elementTools: [MCPTool] = [
+        MCPTool(
+            name: "screen_elements", title: "List the controls on a virtual machine's screen",
+            description: """
+                Lists the controls of a Windows guest's windows through UI Automation, one line per element \
+                indented by depth: its role, name, value, ref, box [x0, y0, x1, y1] in coordinate_space, states and \
+                actions. scope focused (default) reads the window with the focus and its menus and popups, screen \
+                every window front to back, element the subtree of a ref. Each read gives new refs, which act with \
+                element_action until their element changes or goes, the guest agent connects again, 10 minutes pass \
+                with no element request, or 4096 newer refs push them out; boxes go to input_actions as they are. An elevated window shows as denied and a hung one as \
+                unresponsive, without their controls, and a User Account Control prompt fails the call. Linux and \
+                macOS guests do not have it yet.
+                """,
+            inputSchema: object(
+                [
+                    "vm": vm, "scope": string("Default focused.", ["focused", "screen", "element"]),
+                    "ref": string("With scope element: the ref whose subtree to read."),
+                    "max_depth": integer("Default 30.", 1...100),
+                    "max_elements": integer("Every element read counts, also unlisted ones; default 500.", 1...2000),
+                    "include_offscreen": boolean("List elements scrolled or collapsed out of view; default false."),
+                    "coordinate_space": coordinateSpace, "screenshot_width": screenshotWidth,
+                    "timeout_seconds": elementTimeout,
+                ], required: ["vm"]),
+            annotations: annotations(readOnly: true)),
+        MCPTool(
+            name: "element_action", title: "Act on a control of a virtual machine",
+            description: """
+                Acts on an element by a ref from screen_elements, without keys or clicks: invoke presses a button \
+                or a menu item, or else toggles, selects or expands it; toggle, expand, collapse and select use \
+                their own pattern; set_value puts value in a field, or a number in a slider; focus gives it the \
+                keyboard focus; scroll_into_view scrolls it into view. It says whether the effect was verified, \
+                and shows the element after. A ref whose element changed or went fails as stale: read the elements \
+                again.
+                """,
+            inputSchema: object(
+                [
+                    "vm": vm, "ref": string("A ref from screen_elements, such as kqzxw41."),
+                    "action": string(
+                        "What to do.", ElementActionKind.allCases.map(\.toolName)),
+                    "value": string("For set_value: the text, or the number."),
+                    "coordinate_space": coordinateSpace, "screenshot_width": screenshotWidth,
+                    "timeout_seconds": elementTimeout,
+                ], required: ["vm", "ref", "action"]),
             annotations: annotations(readOnly: false, destructive: true, openWorld: true)),
     ]
 

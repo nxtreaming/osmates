@@ -42,6 +42,10 @@ public protocol GuestAgent: Sendable {
     // The files of the drag the user carried off the window, where the pointer stays at the display's edge, ended
     // there with nothing dropped; none when nothing drags files (ADR-0043).
     func takeDraggedFiles(at point: DisplayPoint) async throws -> [GuestDraggedFile]
+    // The controls of the user's windows; `epoch` is the worker's, so refs of an earlier one are stale (ADR-0058).
+    func accessibilityTree(_ request: AccessibilityTreeRequest, epoch: UInt64) async throws -> AccessibilityTree
+    // An action on a ref of an accessibility tree read with the same epoch.
+    func act(_ action: ElementAction, epoch: UInt64) async throws -> ElementActionResult
 }
 
 // A connection to the guest's agent, of whatever build. Only an agent of the app's build serves requests; any other is

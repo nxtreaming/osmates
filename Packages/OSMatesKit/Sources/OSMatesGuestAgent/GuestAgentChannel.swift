@@ -265,19 +265,21 @@ public final class GuestAgentChannel: GuestAgentUpdater {
             throw violation("The agent sent a reply that does not fit its request: \(error)")
         }
         if let error = decoded.error {
+            // An agent's message reaches terminals and models, so its control and bidi characters are escaped.
+            let message = GuestText.escaped(error.message)
             switch error.code {
             case RPCError.helloRequired, RPCError.unsupportedVersion:
-                throw ServiceError.guestAgentUnavailable(error.message)
+                throw ServiceError.guestAgentUnavailable(message)
             case RPCError.busy:
-                throw ServiceError.guestAgentBusy(error.message)
+                throw ServiceError.guestAgentBusy(message)
             case RPCError.noSuchProcess:
-                throw ServiceError.noSuchGuestProcess(error.message)
+                throw ServiceError.noSuchGuestProcess(message)
             case RPCError.outputDiscarded:
                 throw ServiceError.guestOutputDiscarded(available: error.data?.available ?? 0)
             case RPCError.inputClosed:
                 throw ServiceError.guestInputClosed
             case RPCError.unavailable:
-                throw ServiceError.guestFeatureUnavailable(error.message)
+                throw ServiceError.guestFeatureUnavailable(message)
             case RPCError.clipboardChanged:
                 throw ServiceError.clipboardChanged
             case RPCError.notSignedIn:
@@ -285,13 +287,24 @@ public final class GuestAgentChannel: GuestAgentUpdater {
                 guard user.map(Self.isAccountName) != false else {
                     throw violation("The agent named a user at the screen that is not 1 to 256 printable characters.")
                 }
+                if let prompt = error.data?.prompt {
+                    guard prompt == "elevation", let user else {
+                        throw violation("The agent named a prompt \(GuestText.quoted(prompt)) at the screen.")
+                    }
+                    throw ServiceError.guestPromptShows(user: user)
+                }
                 if error.data?.locked == true {
                     guard let user else { throw violation("The agent reported a locked screen without its user.") }
                     throw ServiceError.guestScreenLocked(user: user)
                 }
-                throw ServiceError.guestNotSignedIn(atScreen: user, reason: error.message)
+                throw ServiceError.guestNotSignedIn(atScreen: user, reason: message)
+            case RPCError.stale:
+                guard let ref = error.data?.ref, AccessibilityElement.isRef(ref), let reason = error.data?.reason else {
+                    throw violation("The agent named a stale element without its ref or the reason.")
+                }
+                throw ServiceError.staleElement(ref: ref, reason: GuestText.escaped(GuestText.printable(reason)))
             default:
-                throw ServiceError.guestRequestFailed(error.message)
+                throw ServiceError.guestRequestFailed(message)
             }
         }
         guard let result = decoded.result else { throw violation("The agent sent a reply with no result.") }
@@ -427,11 +440,15 @@ private struct RPCError: Decodable {
     static let unavailable = -32007
     static let notSignedIn = -32008
     static let clipboardChanged = -32009
+    static let stale = -32010
 
     struct Details: Decodable {
         let available: UInt64?
         let user: String?
         let locked: Bool?
+        let prompt: String?
+        let ref: String?
+        let reason: String?
     }
 
     let code: Int
