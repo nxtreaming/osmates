@@ -108,7 +108,8 @@ struct WindowsSuitePlanTests {
             steps.map(\.id) == [
                 "install", "secure-boot-store", "first-desktop", "agent", "network", "smbios", "file-copy",
                 "agent-update", "stops", "power-supply", "secure-boot", "display", "pause", "desktop-programs",
-                "desktop-run", "paste", "clipboard", "shares", "click", "throughput", "disk", "disk-fragment",
+                "desktop-run", "paste", "clipboard", "elements", "shares", "click", "throughput", "disk",
+                "disk-fragment",
                 "disk-snapshot", "disk-clone", "disk-clone-boot", "disk-clone-delete", "disk-desktop-run",
                 "disk-snapshot-delete", "disk-compact", "bitlocker", "keyboard-layouts", "lock-and-sign-out",
                 "power-button", "snapshot-revert", "clone", "keyboard-bugcheck", "moved-bundle",
@@ -119,6 +120,7 @@ struct WindowsSuitePlanTests {
         #expect(try step("first-desktop").needs == [.firstStart])
         #expect(try step("stops").needs == [.desktop])
         #expect(try step("keyboard-layouts") == Plan.Step("keyboard-layouts", needs: [.desktop]))
+        #expect(try step("elements") == Plan.Step("elements", needs: [.desktop]))
         #expect(try step("moved-bundle").needs == [.bitLocker])
         #expect(
             steps.compactMap { step in step.setting.map { "\(step.id) \($0)" } } == [
