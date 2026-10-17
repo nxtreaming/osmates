@@ -47,6 +47,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     let display: MachineDisplay?
     private var gpu: VirtioGPU?
     let input = USBInput()
+    private var usb: XHCIController?
     // After `start`, `network` changes only under `running`'s lock.
     private var network: Network?
     private var networkDevice: VirtioNet?
@@ -163,9 +164,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         // The keyboard, the tablet and the serial port keep their ports; discs take the ones after, where Windows
         // Setup's boot option looks for the first (ADR-0051).
         let devices: [any USBDevice] = [input.keyboard, input.tablet, serialPort]
+        // A remote wakeup waits by the guest's counter, which a hold stops (ADR-0059).
         let usb = XHCIController(
             memory: ram, devices: devices + (try opticalDrives(ports: XHCIController.portCount - devices.count)),
-            interruptLine: interruptLine(forSlot: PCISlots.usb), sendMessage: sendMessage)
+            interruptLine: interruptLine(forSlot: PCISlots.usb), sendMessage: sendMessage,
+            guestClock: { [weak self] in self?.guestTime ?? .zero })
+        self.usb = usb
         let diskSpecs = spec.disks.filter { $0.media == .disk }
         guard let slots = PCISlots(diskCount: diskSpecs.count) else {
             throw HypervisorError.unsupported("more than \(PCISlots.diskLimit) disks")
@@ -456,12 +460,13 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private func finish() {
         powerSource.onChange(nil)
         tpm?.drain()
-        // The disks, the GPU, the network device and the file system work off the vCPU threads, on guest memory that goes
-        // with the machine.
+        // The disks, the GPU, the network device, the file system and the USB controller work off the vCPU threads, on
+        // guest memory that goes with the machine.
         for disk in disks {
             disk.close()
         }
         gpu?.stop()
+        usb?.stop()
         networkDevice?.stop()
         fileSystem?.stop()
         running.withLock { _ in network?.link }?.stop()
@@ -684,7 +689,15 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
 
     // How long the guest's counter has stood still so far.
     private var frozenTime: Duration {
-        let ticks = gate.withLock { holds.frozenTicks(at: mach_absolute_time()) }
+        Self.duration(ofTicks: gate.withLock { holds.frozenTicks(at: mach_absolute_time()) })
+    }
+
+    // The guest's counter, from one reading of the host's, so that it stands exactly still during a hold.
+    private var guestTime: Duration {
+        Self.duration(ofTicks: gate.withLock { holds.guestTicks(at: mach_absolute_time()) })
+    }
+
+    private static func duration(ofTicks ticks: UInt64) -> Duration {
         var timebase = mach_timebase_info_data_t()
         mach_timebase_info(&timebase)
         let product = ticks.multipliedFullWidth(by: UInt64(timebase.numer))

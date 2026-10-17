@@ -24,6 +24,11 @@ struct MachineHolds {
         frozenTicks &+ (frozenSince.map { now &- $0 } ?? 0)
     }
 
+    // The guest's counter at `now`, in host ticks: the same value all through a frozen hold.
+    func guestTicks(at now: UInt64) -> UInt64 {
+        now &- frozenTicks(at: now)
+    }
+
     mutating func holdForSnapshot() {
         snapshots += 1
     }

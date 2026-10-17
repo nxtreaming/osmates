@@ -12,6 +12,9 @@ import Testing
     let loopback = Loopback()
     let controller: XHCIController
     let line = Line()
+    let clock = TestClock()
+    let checks = Checks()
+    let notices = Notices()
     static let base: UInt64 = 0x4000_0000
     static let contexts = base + 0x1000
     static let commands = base + 0x2000
@@ -27,6 +30,31 @@ import Testing
 
     final class Line: Sendable {
         let level = Mutex(false)
+    }
+
+    // The guest's counter, which only the test moves.
+    final class TestClock: Sendable {
+        let now = Mutex(Duration.seconds(100))
+    }
+
+    final class Notices: Sendable {
+        let lines = Mutex<[String]>([])
+    }
+
+    // The checks the controller asked for, which the test fires when it chooses.
+    final class Checks: Sendable {
+        let waiting = Mutex<[(delay: Duration, work: @Sendable () -> Void)]>([])
+
+        var delays: [Duration] { waiting.withLock { $0.map(\.delay) } }
+
+        func fire() {
+            for check in waiting.withLock({ waiting in
+                defer { waiting = [] }
+                return waiting
+            }) {
+                check.work()
+            }
+        }
     }
 
     // A high-speed device that sends back on its bulk IN endpoint what its bulk OUT endpoint took.
@@ -83,13 +111,29 @@ import Testing
     let eventRing = Ring(base: Self.events)
 
     init() {
+        self.init(onItsOwnQueue: false)
+    }
+
+    // With the test's clock and checks, or the host's uptime and the controller's own queue.
+    init(onItsOwnQueue: Bool) {
         let pointer = UnsafeMutableRawPointer.allocate(byteCount: 1 << 20, alignment: 4096)
         pointer.initializeMemory(as: UInt8.self, repeating: 0, count: 1 << 20)
         memory = GuestMemory(base: Self.base, size: 1 << 20, pointer: pointer)
-        let line = line
+        let (line, clock, checks, notices) = (line, clock, checks, notices)
+        let guestClock: @Sendable () -> Duration
+        if onItsOwnQueue {
+            guestClock = { Duration.nanoseconds(Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW))) }
+        } else {
+            guestClock = { clock.now.withLock { $0 } }
+        }
+        let after: @Sendable (Duration, @escaping @Sendable () -> Void) -> Void = { delay, work in
+            checks.waiting.withLock { $0.append((delay, work)) }
+        }
         controller = XHCIController(
             memory: memory, devices: [input.keyboard, input.tablet, loopback],
-            interruptLine: { level in line.level.withLock { $0 = level } }, sendMessage: { _, _ in })
+            interruptLine: { level in line.level.withLock { $0 = level } }, sendMessage: { _, _ in },
+            guestClock: guestClock, after: onItsOwnQueue ? nil : after,
+            notice: { line in notices.lines.withLock { $0.append(line) } })
         controller.writeConfiguration(0b110, at: 0x04, width: 2)
     }
 
@@ -114,6 +158,9 @@ import Testing
         set(0x1030, Self.segmentTable, width: 8)
         set(0x1020, 0b10)
         set(0x40, 0b101)
+        // The reset left CSC on each connected port, which posts its event once the controller runs (4.19.4).
+        #expect(events().map { $0.parameter >> 24 } == [1, 2, 3])
+        set(0x1020, 0b11)
     }
 
     func enqueue(_ ring: Ring, _ parameter: UInt64, status: UInt32 = 0, control: UInt32) {
@@ -209,7 +256,8 @@ import Testing
         return slot
     }
 
-    func configureKeyboard(_ slot: UInt32) throws {
+    // The keyboard or the tablet, whichever the slot is: each has its interrupt IN endpoint at DCI 3.
+    func configureHID(_ slot: UInt32) throws {
         controlTransfer(USBSetup(requestType: 0x00, request: 0x09, value: 1), length: 0)
         #expect(nextEvent()?.status == 1 << 24)
         memory.store(UInt32(0), at: Self.inputContext)
@@ -221,6 +269,110 @@ import Testing
         memory.store(Self.interrupt | 1, at: endpoint + 8)
         let configured = try #require(command(12, parameter: Self.inputContext, slot: slot))
         #expect(configured.status >> 24 == 1)
+    }
+
+    func advance(_ duration: Duration) {
+        clock.now.withLock { $0 += duration }
+    }
+
+    func portRegister(_ port: Int) -> UInt64 {
+        0x440 + UInt64(port - 1) * 0x10
+    }
+
+    func linkState(_ port: Int) -> UInt64 {
+        register(portRegister(port)) >> 5 & 0xF
+    }
+
+    // Writes the Port Link State with LWS, as drivers suspend and resume a port (4.15.1, 4.15.2).
+    func link(port: Int, _ state: UInt64) {
+        set(portRegister(port), 1 << 16 | state << 5 | 1 << 9)
+    }
+
+    func clearLinkChange(port: Int) {
+        set(portRegister(port), 1 << 22 | 1 << 9)
+    }
+
+    func linkChanged(_ port: Int) -> Bool {
+        register(portRegister(port)) & 1 << 22 != 0
+    }
+
+    // A ring the driver starts over at its base, as for a device it enumerates again.
+    func restart(_ ring: Ring) {
+        memory.write(Data(count: 16 * 16), at: ring.base)
+        ring.index = 0
+        ring.cycle = true
+    }
+
+    // An interrupt IN TD that took a report: a full one, or a short one from the tablet.
+    func tookAReport() -> Bool {
+        guard let event = nextEvent(), event.kind == .transferEvent else { return false }
+        return [1, 13].contains(event.status >> 24)
+    }
+
+    // A standard request to the device with no data stage, such as SET_FEATURE: the status stage's completion code.
+    func feature(_ request: UInt8, value: UInt16) -> UInt32? {
+        controlTransfer(USBSetup(requestType: 0x00, request: request, value: value), length: 0)
+        return nextEvent().map { $0.status >> 24 }
+    }
+
+    func status() throws -> Data {
+        controlTransfer(USBSetup(requestType: 0x80, request: 0x00, length: 2), length: 2)
+        #expect(nextEvent()?.status == 1 << 24)
+        return try #require(memory.read(Self.buffer, count: 2))
+    }
+
+    // Stop Endpoint, with SP when software stops it to suspend the device (4.15.1.1): its Transfer Event, then the
+    // command's completion.
+    func stopEndpoint(slot: UInt32, _ endpoint: UInt32, suspend: Bool) -> [TRB] {
+        guard let stopped = command(15, slot: slot, flags: endpoint << 16 | (suspend ? 1 << 23 : 0)) else { return [] }
+        return [stopped] + [nextEvent()].compactMap(\.self)
+    }
+
+    // An 8-byte interrupt IN TD whose buffer is `buffer`.
+    func queueReportTD(into buffer: UInt64) {
+        enqueue(interruptRing, buffer, status: 8, control: 1 << 10 | 1 << 5 | 1 << 2)
+    }
+
+    func ringReports(_ slot: UInt32) {
+        set(0x2000 + UInt64(slot) * 4, 3)
+    }
+
+    func events() -> [TRB] {
+        var events: [TRB] = []
+        while let event = nextEvent() {
+            events.append(event)
+        }
+        return events
+    }
+
+    // A HID device on its port, configured, with DEVICE_REMOTE_WAKEUP set when armed.
+    func configuredHID(port: Int, armed: Bool) throws -> UInt32 {
+        start()
+        let slot = try address(port: UInt32(port), speed: 1, packetSize: 8)
+        try configureHID(slot)
+        if armed {
+            #expect(feature(0x03, value: 1) == 1)
+        }
+        return slot
+    }
+
+    // Two reports on the port's device: a key's press and release, or two positions of the pointer.
+    func twoReports(on port: Int) async throws {
+        if port == 1 {
+            try await input.perform(.press(Keystroke(.a)), width: 800, height: 600)
+        } else {
+            try await input.perform(.move(to: DisplayPoint(x: 10, y: 20)), width: 800, height: 600)
+            try await input.perform(.move(to: DisplayPoint(x: 30, y: 40)), width: 800, height: 600)
+        }
+    }
+
+    static func reports(on port: Int) -> [Data] {
+        port == 1
+            ? [USBInput.keyboardReport(modifiers: 0, keys: [0x04]), USBInput.keyboardReport(modifiers: 0)]
+            : [
+                USBInput.tabletReport(DisplayPoint(x: 10, y: 20), width: 800, height: 600, buttons: 0),
+                USBInput.tabletReport(DisplayPoint(x: 30, y: 40), width: 800, height: 600, buttons: 0),
+            ]
     }
 
     // MARK: - Tests
@@ -278,7 +430,7 @@ import Testing
         #expect(completed.control >> 24 == slot)
         #expect(completed.control >> 16 & 0x1F == 1)
 
-        try configureKeyboard(slot)
+        try configureHID(slot)
         #expect(memory.load(UInt32.self, at: Self.output + 12).map { $0 >> 27 } == 3, "configured")
 
         enqueue(interruptRing, Self.buffer + 0x100, status: 8, control: 1 << 10 | 1 << 5 | 1 << 2)
@@ -301,7 +453,7 @@ import Testing
     @Test func reportsATDLeftOnTheRingWhenItsEndpointStops() async throws {
         start()
         let slot = try addressKeyboard()
-        try configureKeyboard(slot)
+        try configureHID(slot)
 
         // Nothing on the ring: a Force Stopped Event at the dequeue pointer.
         let idle = try #require(command(15, slot: slot, flags: 3 << 16))
@@ -480,5 +632,299 @@ import Testing
         await #expect(throws: InputError.self) {
             try await input.perform(.move(to: DisplayPoint(x: 800, y: 0)), width: 800, height: 600)
         }
+    }
+
+    // MARK: - Suspend and remote wakeup (ADR-0059)
+
+    // Port 1 holds the keyboard, port 2 the tablet. The driver stops the endpoint, suspends the port, and resumes it
+    // once the device signals; the reports then go to the TDs in order, each once.
+    @Test(.timeLimit(.minutes(1)), arguments: [1, 2])
+    func wakesASuspendedPortForInput(port: Int) async throws {
+        let slot = try configuredHID(port: port, armed: true)
+        #expect(try status() == Data([0x02, 0]))
+        queueReportTD(into: Self.buffer + 0x100)
+        ringReports(slot)
+        #expect(nextEvent() == nil)
+        #expect(stopEndpoint(slot: slot, 3, suspend: true).map { $0.status >> 24 } == [26, 1])
+        link(port: port, 3)
+        #expect(linkState(port) == 3)
+        #expect(nextEvent() == nil)
+
+        try await twoReports(on: port)
+        #expect(checks.delays == [XHCIController.wakeDelay])
+        advance(.milliseconds(5))
+        checks.fire()
+        let woken = try #require(nextEvent())
+        #expect(woken.kind == .portStatusChange && woken.parameter >> 24 == UInt64(port))
+        #expect(linkState(port) == 15 && linkChanged(port))
+        #expect(nextEvent() == nil, "no Transfer Event while the port resumes")
+
+        clearLinkChange(port: port)
+        link(port: port, 0)
+        #expect(linkState(port) == 0 && linkChanged(port))
+        #expect(nextEvent()?.kind == .portStatusChange)
+
+        let reports = Self.reports(on: port)
+        ringReports(slot)
+        #expect(tookAReport())
+        #expect(memory.read(Self.buffer + 0x100, count: reports[0].count) == reports[0])
+        queueReportTD(into: Self.buffer + 0x200)
+        ringReports(slot)
+        #expect(tookAReport())
+        #expect(memory.read(Self.buffer + 0x200, count: reports[1].count) == reports[1])
+        queueReportTD(into: Self.buffer + 0x300)
+        ringReports(slot)
+        #expect(nextEvent() == nil, "a third TD waits")
+
+        #expect(feature(0x01, value: 1) == 1)
+        #expect(try status() == Data([0, 0]))
+        #expect(
+            notices.lines.withLock { $0 } == [
+                "xHCI port \(port) suspended, remote wakeup on",
+                "xHCI port \(port) resumed by its device after 5 ms in U3",
+                "xHCI port \(port) back in U0 after 5 ms in U3",
+            ])
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func waitsFiveMillisecondsOfGuestTimeBeforeWaking() async throws {
+        _ = try configuredHID(port: 1, armed: true)
+        try await input.perform(.keyDown(.a), width: 800, height: 600)
+        link(port: 1, 3)
+        #expect(checks.delays == [.milliseconds(5)])
+        #expect(nextEvent() == nil)
+        try await input.perform(.keyUp(.a), width: 800, height: 600)
+        #expect(checks.delays == [.milliseconds(5)], "a second report schedules nothing more")
+
+        advance(.milliseconds(4))
+        checks.fire()
+        #expect(nextEvent() == nil)
+        #expect(checks.delays == [.milliseconds(1)])
+        // The guest's counter stood still, as while the machine holds the guest.
+        checks.fire()
+        #expect(nextEvent() == nil)
+        #expect(checks.delays == [XHCIController.heldRecheck])
+        advance(.milliseconds(1))
+        checks.fire()
+        #expect(nextEvent()?.kind == .portStatusChange)
+        #expect(linkState(1) == 15)
+    }
+
+    // The guest resumes the port itself, writing Resume and then U0 (xHCI 4.15.2.2).
+    @Test(.timeLimit(.minutes(1)))
+    func holdsInputOfAPortSuspendedWithoutRemoteWakeup() async throws {
+        let slot = try configuredHID(port: 1, armed: false)
+        link(port: 1, 3)
+        try await input.perform(.press(Keystroke(.a)), width: 800, height: 600)
+        #expect(checks.delays.isEmpty)
+        #expect(nextEvent() == nil)
+        #expect(linkState(1) == 3)
+
+        link(port: 1, 15)
+        #expect(linkState(1) == 15 && !linkChanged(1))
+        link(port: 1, 0)
+        #expect(linkChanged(1))
+        #expect(nextEvent()?.kind == .portStatusChange)
+
+        queueReportTD(into: Self.buffer + 0x100)
+        queueReportTD(into: Self.buffer + 0x200)
+        ringReports(slot)
+        #expect(tookAReport() && tookAReport())
+        #expect(memory.read(Self.buffer + 0x100, count: 8) == USBInput.keyboardReport(modifiers: 0, keys: [0x04]))
+        #expect(memory.read(Self.buffer + 0x200, count: 8) == USBInput.keyboardReport(modifiers: 0))
+        queueReportTD(into: Self.buffer + 0x300)
+        ringReports(slot)
+        #expect(nextEvent() == nil)
+        #expect(notices.lines.withLock { $0 }.first == "xHCI port 1 suspended, remote wakeup off")
+    }
+
+    // A real controller's schedule goes on for an endpoint the driver did not stop before the suspend.
+    @Test(.timeLimit(.minutes(1)))
+    func servesAWaitingTDWhenItsPortReturnsToU0() async throws {
+        let slot = try configuredHID(port: 1, armed: false)
+        queueReportTD(into: Self.buffer + 0x100)
+        ringReports(slot)
+        #expect(nextEvent() == nil)
+        link(port: 1, 3)
+        try await input.perform(.keyDown(.a), width: 800, height: 600)
+        #expect(nextEvent() == nil)
+
+        link(port: 1, 0)
+        #expect(events().map(\.kind) == [.portStatusChange, .transferEvent])
+        #expect(memory.read(Self.buffer + 0x100, count: 8) == USBInput.keyboardReport(modifiers: 0, keys: [0x04]))
+    }
+
+    // USB 2.0 9.1.1.6: a reset turns remote wakeup off.
+    @Test(.timeLimit(.minutes(1)))
+    func clearsRemoteWakeupOnAPortReset() async throws {
+        _ = try configuredHID(port: 1, armed: true)
+        #expect(try status() == Data([0x02, 0]))
+        #expect(command(10, slot: 1)?.status == 1 << 24)
+        set(portRegister(1), 1 << 17 | 1 << 21 | 1 << 22 | 1 << 9)
+        restart(controlRing)
+        restart(interruptRing)
+        let slot = try address(port: 1, speed: 1, packetSize: 8)
+        try configureHID(slot)
+        #expect(try status() == Data([0, 0]))
+
+        link(port: 1, 3)
+        try await input.perform(.press(Keystroke(.a)), width: 800, height: 600)
+        #expect(checks.delays.isEmpty)
+        #expect(nextEvent() == nil)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func deliversEachReportOnceAcrossTwoSuspends() async throws {
+        let slot = try configuredHID(port: 1, armed: true)
+        var buffers: [UInt64] = []
+        func queue() {
+            let buffer = Self.buffer + 0x100 + UInt64(buffers.count) * 0x10
+            queueReportTD(into: buffer)
+            buffers.append(buffer)
+        }
+        queue()
+        ringReports(slot)
+        for key in [Key.a, .b] {
+            #expect(stopEndpoint(slot: slot, 3, suspend: true).count == 2)
+            link(port: 1, 3)
+            try await input.perform(.press(Keystroke(key)), width: 800, height: 600)
+            advance(XHCIController.wakeDelay)
+            checks.fire()
+            #expect(nextEvent()?.kind == .portStatusChange)
+            clearLinkChange(port: 1)
+            link(port: 1, 0)
+            #expect(nextEvent()?.kind == .portStatusChange)
+            clearLinkChange(port: 1)
+            ringReports(slot)
+            #expect(tookAReport())
+            queue()
+            ringReports(slot)
+            #expect(tookAReport())
+            queue()
+            ringReports(slot)
+            #expect(nextEvent() == nil)
+        }
+
+        let reports = buffers.map { memory.read($0, count: 8) }
+        #expect(
+            reports == [
+                USBInput.keyboardReport(modifiers: 0, keys: [0x04]), USBInput.keyboardReport(modifiers: 0),
+                USBInput.keyboardReport(modifiers: 0, keys: [0x05]), USBInput.keyboardReport(modifiers: 0),
+                Data(count: 8),
+            ])
+    }
+
+    // xHCI 4.19.2: a halted controller posts no event, and its port still resumes with PLC and PCD set; the event
+    // comes when the controller runs again.
+    @Test(.timeLimit(.minutes(1)))
+    func setsResumeWithoutAnEventWhileHalted() async throws {
+        _ = try configuredHID(port: 1, armed: true)
+        for port in 1...3 {
+            set(portRegister(port), 0x7F << 17 | 1 << 9)
+        }
+        link(port: 1, 3)
+        set(0x40, 0b100)
+        #expect(register(0x44) & 1 == 1, "halted")
+        set(0x44, 1 << 4)
+        try await input.perform(.press(Keystroke(.a)), width: 800, height: 600)
+        advance(XHCIController.wakeDelay)
+        checks.fire()
+        #expect(linkState(1) == 15 && linkChanged(1))
+        #expect(register(0x44) & 1 << 4 != 0, "port change detect")
+        #expect(nextEvent() == nil)
+
+        set(0x40, 0b101)
+        let started = try #require(nextEvent())
+        #expect(started.kind == .portStatusChange && started.parameter >> 24 == 1)
+        #expect(nextEvent() == nil)
+        clearLinkChange(port: 1)
+        link(port: 1, 0)
+        #expect(linkState(1) == 0)
+        #expect(nextEvent()?.kind == .portStatusChange)
+    }
+
+    // A port reset ends the suspension, also one asked for in the same write.
+    @Test(.timeLimit(.minutes(1)))
+    func resetsAPortSuspendedInTheSameWrite() async throws {
+        _ = try configuredHID(port: 1, armed: true)
+        set(portRegister(1), 0x7F << 17 | 1 << 9)
+        set(portRegister(1), 1 << 16 | 3 << 5 | 1 << 4 | 1 << 9)
+        #expect(linkState(1) == 0)
+        #expect(nextEvent()?.kind == .portStatusChange)
+        #expect(notices.lines.withLock { $0 }.isEmpty)
+
+        controlTransfer(USBSetup(requestType: 0x00, request: 0x09, value: 1), length: 0)
+        #expect(nextEvent()?.status == 1 << 24)
+        #expect(feature(0x03, value: 1) == 1)
+        try await input.perform(.keyDown(.a), width: 800, height: 600)
+        #expect(!input.keyboard.isWaking)
+        #expect(checks.delays.isEmpty)
+    }
+
+    // Table 4-10: resume signaling on a disabled port has no effect.
+    @Test(.timeLimit(.minutes(1)))
+    func neverWakesADisabledPort() async throws {
+        _ = try configuredHID(port: 1, armed: true)
+        link(port: 1, 3)
+        set(portRegister(1), 1 << 1 | 1 << 9)
+        #expect(register(portRegister(1)) & 0b10 == 0, "disabled")
+        try await input.perform(.press(Keystroke(.a)), width: 800, height: 600)
+        #expect(!input.keyboard.isWaking)
+        advance(XHCIController.wakeDelay)
+        checks.fire()
+        #expect(linkState(1) == 3 && !linkChanged(1))
+        #expect(nextEvent() == nil)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func writesNothingAfterItStops() async throws {
+        _ = try configuredHID(port: 1, armed: true)
+        link(port: 1, 3)
+        try await input.perform(.press(Keystroke(.a)), width: 800, height: 600)
+        #expect(checks.delays == [XHCIController.wakeDelay])
+        let port = register(portRegister(1))
+
+        controller.stop()
+        advance(XHCIController.wakeDelay)
+        checks.fire()
+        try await input.perform(.press(Keystroke(.b)), width: 800, height: 600)
+        #expect(register(portRegister(1)) == port)
+        #expect(nextEvent() == nil)
+        #expect(checks.delays.isEmpty)
+    }
+
+    // A guest that suspends and resumes its port in a loop gets one check and 16 lines a minute.
+    @Test(.timeLimit(.minutes(1)))
+    func boundsChecksAndLinesUnderALinkLoop() async throws {
+        _ = try configuredHID(port: 1, armed: true)
+        try await input.perform(.keyDown(.a), width: 800, height: 600)
+        for _ in 0..<1000 {
+            link(port: 1, 3)
+            link(port: 1, 0)
+        }
+        #expect(checks.delays.count == 1)
+        #expect(notices.lines.withLock { $0.count } == XHCIController.linesPerMinute)
+
+        advance(.seconds(60))
+        link(port: 1, 3)
+        let last = try #require(notices.lines.withLock { $0.last })
+        #expect(
+            last.wholeMatch(of: /xHCI port 1 suspended, remote wakeup on \(1984 more since \d\d:\d\d:\d\d\)/) != nil,
+            "\(last)")
+    }
+
+    // The check runs on the controller's queue by the host's clock, off the thread that wrote the port.
+    @Test(.timeLimit(.minutes(1)))
+    func wakesThePortFromItsOwnQueue() async throws {
+        let fixture = XHCITests(onItsOwnQueue: true)
+        _ = try fixture.configuredHID(port: 1, armed: true)
+        fixture.link(port: 1, 3)
+        try await fixture.input.perform(.press(Keystroke(.a)), width: 800, height: 600)
+        let deadline = ContinuousClock.now + .seconds(10)
+        while fixture.linkState(1) != 15, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        #expect(fixture.linkState(1) == 15)
+        #expect(fixture.nextEvent()?.kind == .portStatusChange)
     }
 }

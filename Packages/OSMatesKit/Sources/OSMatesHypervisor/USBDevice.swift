@@ -49,6 +49,18 @@ protocol USBDevice: AnyObject, Sendable {
     func transferIn(endpoint: Int, length: Int) -> USBTransfer
     // An OUT transfer, or the next part of one that the controller hands over in pieces.
     func transferOut(endpoint: Int, data: Data) -> USBTransfer
+    // DEVICE_REMOTE_WAKEUP as the guest set it (USB 2.0, 9.4.5).
+    var isRemoteWakeupEnabled: Bool { get }
+    // Input waits for the guest, which a suspended device may wake its port for.
+    var hasInput: Bool { get }
+    // Its port went into U3 or left it; a suspended device keeps its address and configuration (USB 2.0, 9.1.1.6).
+    func setSuspended(_ isSuspended: Bool)
+}
+
+extension USBDevice {
+    var isRemoteWakeupEnabled: Bool { false }
+    var hasInput: Bool { false }
+    func setSuspended(_ isSuspended: Bool) {}
 }
 
 enum USBSpeed {
@@ -61,6 +73,13 @@ struct USBStandardRequests {
     var configuration: UInt8 = 0
     // The addresses of the endpoints whose halt feature is set.
     var halted: Set<UInt8> = []
+    var isRemoteWakeupEnabled = false
+    // The configuration declares remote wakeup; without it the feature stalls (USB 2.0, 9.4.9).
+    let canWake: Bool
+
+    init(canWake: Bool = false) {
+        self.canWake = canWake
+    }
 
     enum Reply {
         case data(Data)
@@ -73,7 +92,9 @@ struct USBStandardRequests {
     mutating func handle(_ setup: USBSetup, endpoints: Set<UInt8>) -> Reply {
         let endpoint = UInt8(truncatingIfNeeded: setup.index)
         switch (setup.requestType, setup.request) {
-        case (0x80, 0x00), (0x81, 0x00):
+        case (0x80, 0x00):
+            return .data(Data([isRemoteWakeupEnabled ? 0x02 : 0, 0]))
+        case (0x81, 0x00):
             return .data(Data([0, 0]))
         case (0x82, 0x00):
             guard endpoints.contains(endpoint) else { return .stall }
@@ -86,6 +107,11 @@ struct USBStandardRequests {
         case (0x02, 0x03) where setup.value == 0:
             guard endpoints.contains(endpoint) else { return .stall }
             halted.insert(endpoint)
+            return .data(Data())
+        // Clearing and setting DEVICE_REMOTE_WAKEUP; any other feature of the device, such as TEST_MODE, stalls.
+        case (0x00, 0x01), (0x00, 0x03):
+            guard setup.value == 1, canWake else { return .stall }
+            isRemoteWakeupEnabled = setup.request == 0x03
             return .data(Data())
         case (0x00, 0x05):
             return .data(Data())
