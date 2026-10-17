@@ -108,17 +108,17 @@ struct WindowsSuitePlanTests {
             steps.map(\.id) == [
                 "install", "secure-boot-store", "first-desktop", "agent", "network", "smbios", "file-copy",
                 "agent-update", "stops", "power-supply", "secure-boot", "display", "pause", "desktop-programs",
-                "desktop-run", "paste", "clipboard", "elements", "shares", "click", "throughput", "disk",
-                "disk-fragment",
-                "disk-snapshot", "disk-clone", "disk-clone-boot", "disk-clone-delete", "disk-desktop-run",
-                "disk-snapshot-delete", "disk-compact", "bitlocker", "keyboard-layouts", "lock-and-sign-out",
-                "power-button", "snapshot-revert", "clone", "keyboard-bugcheck", "moved-bundle",
+                "desktop-run", "paste", "clipboard", "elements", "shares", "click", "keyboard-wake", "throughput",
+                "disk", "disk-fragment", "disk-snapshot", "disk-clone", "disk-clone-boot", "disk-clone-delete",
+                "disk-desktop-run", "disk-snapshot-delete", "disk-compact", "bitlocker", "keyboard-layouts",
+                "lock-and-sign-out", "power-button", "snapshot-revert", "clone", "keyboard-bugcheck", "moved-bundle",
             ])
         #expect(steps.filter { $0.kind == .install }.map(\.id) == ["install"])
         func step(_ id: String) throws -> Plan.Step { try #require(steps.first { $0.id == id }) }
         #expect(try step("install").needs.isEmpty && step("secure-boot-store").needs.isEmpty)
         #expect(try step("first-desktop").needs == [.firstStart])
         #expect(try step("stops").needs == [.desktop])
+        #expect(try step("keyboard-wake").needs == [.desktop])
         #expect(try step("keyboard-layouts") == Plan.Step("keyboard-layouts", needs: [.desktop]))
         #expect(try step("elements") == Plan.Step("elements", needs: [.desktop]))
         #expect(try step("moved-bundle").needs == [.bitLocker])

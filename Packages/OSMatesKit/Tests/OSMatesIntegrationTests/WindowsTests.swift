@@ -1102,6 +1102,7 @@ extension IntegrationTests {
                 "elements": { try await checksTheElements($0.name, in: $0.environment) },
                 "shares": { try await checksTheShares($0.name, in: $0.environment) },
                 "click": { try await showsAClick($0) },
+                "keyboard-wake": { try await wakesTheKeyboardAndTablet($0) },
                 "throughput": { try streams($0) },
                 "disk": { try measuresTheDisk($0.name, in: $0.environment) },
                 "disk-fragment": { try await fragmentsTheDisk($0) },
@@ -1134,12 +1135,12 @@ extension IntegrationTests {
 
         // From the ISO, from a clone of a base or on a kept clone, as the environment says (ADR-0055). Runs without the
         // disk steps took up to 65 minutes; they took 26 and 41 on a kept clone, their waits for a quiet host included,
-        // which can add up to 30 (ADR-0053).
+        // which can add up to 30 (ADR-0053). keyboard-wake waits 20 minutes without input (ADR-0059).
         @Test(
             .enabled(
                 if: WindowsRun.Settings.current.checksAMachine,
                 "Set OSMATES_WINDOWS_ISO, OSMATES_WINDOWS_BASE or OSMATES_WINDOWS_MACHINE."),
-            .namesItsSteps, .timeLimit(.minutes(150)))
+            .namesItsSteps, .timeLimit(.minutes(180)))
         func checksWindows() async throws {
             let environment = try #require(environment)
             let table = try steps()
@@ -1740,8 +1741,34 @@ extension IntegrationTests {
             Id=1001} -ErrorAction SilentlyContinue | ? { $_.Properties[0].Value -like '0x000000e2*' }).Count
             """
 
+        // The boot Windows runs and its clock, as FILETIMEs.
+        static let bootAndNow = """
+            "$((Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToFileTimeUtc()) \
+            $([DateTime]::UtcNow.ToFileTimeUtc())"
+            """
+
+        // Kernel-Power 41 since a FILETIME, logged at the start after a stop that was not a shutdown: when, and its
+        // BugcheckCode in decimal, 226 for 0xE2.
+        static func uncleanStarts(since time: Int64) -> String {
+            "Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-Kernel-Power';Id=41;"
+                + "StartTime=[DateTime]::FromFileTimeUtc(\(time))} -ErrorAction SilentlyContinue | % { "
+                + "$d = ([xml]$_.ToXml()).Event.EventData.Data; "
+                + "\"$($_.TimeCreated.ToFileTimeUtc()) $(($d | ? Name -eq 'BugcheckCode').'#text')\" }"
+        }
+
+        // What Windows says of the crash dump: volmgr's events since a FILETIME with their text, and MEMORY.DMP.
+        static func dumpEvents(since time: Int64) -> String {
+            "Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='volmgr';"
+                + "StartTime=[DateTime]::FromFileTimeUtc(\(time))} -ErrorAction SilentlyContinue | % { "
+                + "\"volmgr $($_.Id) $($_.TimeCreated.ToString('o')): $($_.Message -replace '\\s+', ' ')\" }; "
+                + "Get-Item C:\\Windows\\MEMORY.DMP -ErrorAction SilentlyContinue | % { "
+                + "\"MEMORY.DMP $($_.LastWriteTimeUtc.ToString('o')) $($_.Length)\" }"
+        }
+
         // A bugcheck from the keyboard leaves vCPUs inside the interrupts that stopped them, and the machine
         // restarts; each vCPU starts with its GIC CPU interface as at power-on, and Windows boots again.
+        // Judged by that boot and its Kernel-Power 41: a bugcheck soon after a boot can take the last run's WER 1001
+        // out of the System log, so a count of them need not grow (ADR-0059).
         func bugchecksFromTheKeyboard(_ run: WindowsRun) async throws {
             let (environment, name) = (run.environment, run.name)
             if !(try isArmed(name, in: environment)) {
@@ -1753,10 +1780,12 @@ extension IntegrationTests {
                     }, "Windows did not start again with the keyboard's bugcheck")
                 run.note("it set CrashOnCtrlScroll and restarted Windows first")
             }
-            let count = try #require(
-                Int(
-                    try environment.guestOutput(
-                        name, "powershell.exe", "-NoProfile", "-Command", Self.keyboardBugchecks)))
+            let clocks = try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", Self.bootAndNow)
+                .split(separator: " ").compactMap { Int64($0) }
+            try #require(clocks.count == 2, "\(clocks)")
+            let keys = clocks[1]
+            let reports = try powerLog(Self.keyboardBugchecks, of: name, in: environment)
+            let pressed = Date.now
             let session = try MCPSession(cli: environment.cli)
             defer { session.close() }
             let crash = try session.call(
@@ -1769,12 +1798,243 @@ extension IntegrationTests {
                     ],
                 ])
             #expect(crash["isError"] as? Bool != true, "\(crash)")
+
+            // A boot that started after the keys; WMI's boot time of the same boot can move with the guest's clock.
+            var answer = ""
+            var restarted = false
+            _ = try await environment.eventually(timeout: .seconds(300)) {
+                do {
+                    let current = try environment.guestOutput(
+                        name, "powershell.exe", "-NoProfile", "-Command", Self.bootAndNow)
+                    answer = "boot \(current)"
+                    restarted = current.split(separator: " ").first.flatMap { Int64($0) }.map { $0 > keys } == true
+                } catch {
+                    answer = "\(error)"
+                }
+                return restarted
+            }
+            var starts = ""
+            var logged = false
+            if restarted {
+                logged = try await environment.eventually(timeout: .seconds(60)) {
+                    starts = try powerLog(Self.uncleanStarts(since: keys), of: name, in: environment)
+                    return starts.split(whereSeparator: \.isNewline).contains { $0.hasSuffix(" 226") }
+                }
+                let after = (try? powerLog(Self.keyboardBugchecks, of: name, in: environment)) ?? "unread"
+                run.note("WER 1001 0xE2: \(reports) before the keys, \(after) after")
+            }
+            guard !logged else { return }
+            let dump =
+                (try? environment.workerLog(of: name, since: pressed).filter {
+                    $0.contains("Set Features 07h") || $0.contains(" of 32 ")
+                }) ?? []
+            let events = (try? powerLog(Self.dumpEvents(since: keys), of: name, in: environment)) ?? "unread"
+            let detail =
+                "Kernel-Power 41 since the keys: \(starts.isEmpty ? "none" : starts); \(events); the dump writer in the "
+                + "worker's log: \(dump.isEmpty ? "none" : dump.joined(separator: " | "))"
+            let failure =
+                restarted
+                ? "Windows started again without Kernel-Power 41 for the keyboard's bugcheck"
+                : answer.hasPrefix("boot")
+                    ? "Windows did not start again after the keys"
+                    : "the guest agent did not answer after the restart: \(answer)"
+            Issue.record("\(failure); \(detail)")
+        }
+
+        // FX-23: a window of the step's own that writes each key it gets and where each move of the pointer over it
+        // lands on the screen, with the screen's size.
+        static let inputLog = "C:\\Users\\Public\\osmates-fx23-input.txt"
+        static let inputRecorder = """
+            Add-Type -AssemblyName System.Windows.Forms; $p = 'C:\\Users\\Public\\osmates-fx23-input.txt'; \
+            $f = New-Object System.Windows.Forms.Form; $f.Text = 'FX-23'; $f.TopMost = $true; \
+            $f.WindowState = 'Maximized'; $f.KeyPreview = $true; \
+            $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; \
+            $f.Add_KeyDown({ [IO.File]::AppendAllText($p, "key $($_.KeyCode)`r`n") }); \
+            $f.Add_MouseMove({ $c = $f.PointToScreen($_.Location); \
+            [IO.File]::AppendAllText($p, "move $($c.X) $($c.Y) of $($s.Width) $($s.Height)`r`n") }); \
+            [System.Windows.Forms.Application]::Run($f)
+            """
+
+        // The USB keyboard's and tablet's instance IDs, found by the names the devices give, and what Windows keeps of
+        // their power: the Device Parameters values and DEVPKEY_Device_PowerData's most recent state and capabilities
+        // (CM_POWER_DATA).
+        static let inputDevices = """
+            Get-PnpDevice -PresentOnly | ? { $_.InstanceId -like 'USB\\*' } | % { \
+            $n = (Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_BusReportedDeviceDesc \
+            -ErrorAction SilentlyContinue).Data; \
+            if ($n -in 'OSMates USB Keyboard', 'OSMates USB Tablet') { \
+            $k = Get-ItemProperty "HKLM:\\SYSTEM\\CurrentControlSet\\Enum\\$($_.InstanceId)\\Device Parameters"; \
+            $d = (Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_PowerData).Data; \
+            "$n|$($_.InstanceId)|SelectiveSuspendEnabled $($k.SelectiveSuspendEnabled) DeviceSelectiveSuspended \
+            $($k.DeviceSelectiveSuspended) PD_MostRecentPowerState $([BitConverter]::ToUInt32($d, 4)) \
+            PD_Capabilities 0x$([BitConverter]::ToUInt32($d, 8).ToString('x'))" } }
+            """
+
+        struct InputDevice {
+            var name: String
+            var instance: String
+            var power: String
+        }
+
+        func inputDevices(of name: String, in environment: IntegrationEnvironment) throws -> [InputDevice] {
+            try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", Self.inputDevices).split(
+                whereSeparator: \.isNewline
+            ).compactMap { line in
+                let fields = line.split(separator: "|", maxSplits: 2).map(String.init)
+                return fields.count == 3 ? InputDevice(name: fields[0], instance: fields[1], power: fields[2]) : nil
+            }.sorted { $0.name < $1.name }
+        }
+
+        // HID selective suspend (Selective Suspend for HID Over USB Devices on Microsoft Learn), which Windows reads when
+        // it starts the device.
+        func setSelectiveSuspend(
+            _ value: UInt8, of devices: [InputDevice], in name: String, _ environment: IntegrationEnvironment
+        )
+            throws
+        {
+            for device in devices {
+                _ = try environment.guestOutput(
+                    name, "powershell.exe", "-NoProfile", "-Command",
+                    "Set-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Enum\\\(device.instance)\\Device Parameters' "
+                        + "-Name SelectiveSuspendEnabled -Type Binary -Value ([byte[]](\(value))); "
+                        + "pnputil.exe /restart-device '\(device.instance)' | Out-Null")
+            }
+        }
+
+        func recordedInput(in name: String, _ environment: IntegrationEnvironment) throws -> [String] {
+            try environment.guestOutput(name, "cmd.exe", "/c", "type \(Self.inputLog)").split(
+                whereSeparator: \.isNewline
+            )
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        }
+
+        // FX-23 (ADR-0059): keys and a move sent after 10 minutes without input reach a window, once each and in
+        // order: on Windows' defaults, and with HID selective suspend on for the keyboard and the tablet, which Windows
+        // then suspends; their ports wake for the input. The worker's link lines and Windows' power data are notes.
+        func wakesTheKeyboardAndTablet(_ run: WindowsRun) async throws {
+            let (environment, name) = (run.environment, run.name)
+            _ = try? environment.exec(name, ["cmd.exe", "/c", "del /q \(Self.inputLog)"])
+            let devices = try inputDevices(of: name, in: environment)
+            try #require(devices.count == 2, "\(devices)")
+            // Windows' default, which a run of the step that stopped part way can have left on.
+            let changed = devices.filter { $0.power.firstMatch(of: /SelectiveSuspendEnabled (\S*)/)?.1 != "0" }
+            if !changed.isEmpty {
+                run.note("it set SelectiveSuspendEnabled 0 first: \(changed.map { "\($0.name) \($0.power)" })")
+                try setSelectiveSuspend(0, of: changed, in: name, environment)
+            }
+            let recorder = try detach(
+                name, ["--desktop"], ["powershell.exe", "-NoProfile", "-Command", Self.inputRecorder], in: environment)
+            defer {
+                _ = try? environment.run(environment.cli, "job", "cancel", recorder)
+                try? setSelectiveSuspend(0, of: devices, in: name, environment)
+            }
             #expect(
-                try await environment.eventually(timeout: .seconds(300)) {
-                    (try? environment.guestOutput(
-                        name, "powershell.exe", "-NoProfile", "-Command", Self.keyboardBugchecks))
-                        == "\(count + 1)"
-                }, "Windows did not start again after its bugcheck")
+                try await environment.eventually(timeout: .seconds(30)) {
+                    try environment.guestOutput(
+                        name, options: ["--desktop"], "powershell.exe", "-NoProfile", "-Command",
+                        "@(Get-Process powershell | ? MainWindowTitle -eq 'FX-23').Count") == "1"
+                }, "the window that records input")
+            let described = try environment.run(environment.cli, "vm", "info", name)
+            let shown = try #require(described.firstMatch(of: /Display (\d+) x (\d+)/), "\(described)")
+            let display = (width: try #require(Double(shown.output.1)), height: try #require(Double(shown.output.2)))
+            let session = try MCPSession(cli: environment.cli)
+            defer { session.close() }
+
+            func idles(for idle: Duration, phase: String) async throws {
+                _ = try session.call(
+                    "input_actions", ["vm": name, "actions": [["action": "left_click", "coordinate": [400, 300]]]])
+                run.note("\(phase): no input from \(Date.now.formatted(.iso8601))")
+                try await Task.sleep(for: idle)
+            }
+
+            // Types and moves the pointer to `point`: each key once and in order, then one move to the point, within
+            // 5 s. Returns when it sent them.
+            func typesAndMoves(_ text: String, keys: [String], to point: [Int], phase: String) async throws -> Date {
+                let before = try recordedInput(in: name, environment).count
+                let sent = (Date.now, ContinuousClock.now)
+                let typed = try session.call(
+                    "input_actions",
+                    [
+                        "vm": name,
+                        "actions": [["action": "type", "text": text], ["action": "mouse_move", "coordinate": point]],
+                    ])
+                #expect(typed["isError"] as? Bool != true, "\(phase): \(typed)")
+                var lines: [String] = []
+                func moved() -> Bool {
+                    let lastKey = lines.lastIndex { $0.hasPrefix("key") } ?? -1
+                    return lines[(lastKey + 1)...].contains { $0.hasPrefix("move") }
+                }
+                _ = try await environment.eventually(timeout: .seconds(5)) {
+                    lines = Array(try recordedInput(in: name, environment).dropFirst(before))
+                    return lines.filter { $0.hasPrefix("key") }.count >= keys.count && moved()
+                }
+                run.note("\(phase): \(lines.count) lines \(ContinuousClock.now - sent.1) after the input")
+                #expect(lines.filter { $0.hasPrefix("key") } == keys.map { "key \($0)" }, "\(phase): \(lines)")
+                let moves = lines.filter { $0.hasPrefix("move") }
+                #expect(moves.count == 1 && moved(), "\(phase): one move after the keys: \(lines)")
+                // The tablet's point on Windows' screen, scaled from the display's size, within the rounding of both.
+                if let move = moves.last?.wholeMatch(of: /move (-?\d+) (-?\d+) of (\d+) (\d+)/)?.output,
+                    let x = Double(move.1), let y = Double(move.2), let width = Double(move.3),
+                    let height = Double(move.4)
+                {
+                    let target = (
+                        (Double(point[0]) + 0.5) / display.width * width,
+                        (Double(point[1]) + 0.5) / display.height * height
+                    )
+                    #expect(abs(x - target.0) <= 2 && abs(y - target.1) <= 2, "\(phase): \(move.0) for \(target)")
+                } else {
+                    Issue.record("\(phase): no move to read in \(lines)")
+                }
+                return sent.0
+            }
+
+            func linkLines(since date: Date) throws -> [String] {
+                try environment.workerLog(of: name, since: date).filter { $0.contains("xHCI port") }.map(String.init)
+            }
+
+            // The port's last line says it is suspended, its device armed.
+            func isSuspended(_ port: Int, in lines: [String]) -> Bool {
+                lines.last { $0.contains("xHCI port \(port) ") }?.contains("suspended, remote wakeup on") == true
+            }
+
+            // On Windows' defaults, HID selective suspend off.
+            let idleSince = Date.now
+            try await idles(for: .seconds(600), phase: "defaults")
+            _ = try await typesAndMoves("fx23", keys: ["F", "X", "D2", "D3"], to: [700, 500], phase: "defaults")
+            run.note("defaults: \(try inputDevices(of: name, in: environment).map(\.power))")
+            run.note(
+                "defaults: Kernel-Power 566 \((try? powerLog(PowerLog.displayOff, of: name, in: environment)) ?? "unread")"
+            )
+            run.note("defaults: \(try linkLines(since: idleSince).joined(separator: " | "))")
+
+            // With selective suspend on, Windows suspends both devices and arms their remote wakeup.
+            try setSelectiveSuspend(1, of: devices, in: name, environment)
+            var since = Date.now
+            for (round, point) in [(1, [600, 400]), (2, [700, 500])] {
+                let phase = "selective suspend, round \(round)"
+                if round == 1 {
+                    try await idles(for: .seconds(600), phase: phase)
+                } else {
+                    _ = try await environment.eventually(timeout: .seconds(180)) {
+                        let lines = try linkLines(since: since)
+                        return isSuspended(1, in: lines) && isSuspended(2, in: lines)
+                    }
+                }
+                let suspended = try linkLines(since: since)
+                run.note("\(phase): \(try inputDevices(of: name, in: environment).map(\.power))")
+                run.note("\(phase): \(suspended.joined(separator: " | "))")
+                for port in [1, 2] {
+                    #expect(isSuspended(port, in: suspended), "\(phase): port \(port) suspended with remote wakeup on")
+                }
+                since = try await typesAndMoves("ok", keys: ["O", "K"], to: point, phase: phase)
+                let woken = try linkLines(since: since)
+                run.note("\(phase): \(woken.joined(separator: " | "))")
+                for port in [1, 2] {
+                    #expect(
+                        woken.contains { $0.contains("xHCI port \(port) resumed by its device") },
+                        "\(phase): port \(port) woke for the input")
+                }
+            }
         }
 
         // WE-12: nothing measured names where the machine's files are, so BitLocker unlocks a moved bundle.
