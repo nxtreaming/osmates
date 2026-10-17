@@ -231,6 +231,28 @@ pub fn require_unlocked() -> Result<(), RpcError> {
     unlocked(user.as_deref(), locked)
 }
 
+// While consent.exe runs in the console session, the secure desktop shows its prompt, which no program of the user's
+// can read; the user's own desktop shows nothing of it (ADR-0058).
+#[cfg(any(windows, test))]
+fn on_user_desktop(user: Option<&str>, elevating: bool) -> Result<(), RpcError> {
+    match (user, elevating) {
+        (Some(user), true) => Err(RpcError::prompt_shows(user)),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(windows)]
+pub fn require_user_desktop() -> Result<(), RpcError> {
+    let Some(session) = console_session() else {
+        return Ok(());
+    };
+    let (user, _, _) = session_user(session)
+        .map_err(|error| RpcError::system("cannot read the console session", &error))?;
+    let [elevating] = running_in(["consent.exe"], session)
+        .map_err(|error| RpcError::system("cannot list the processes", &error))?;
+    on_user_desktop(user.as_deref(), elevating)
+}
+
 // None while no session is attached to the console, as when one user switches to another.
 #[cfg(windows)]
 pub fn console_session() -> Option<u32> {
@@ -279,14 +301,14 @@ fn session_user(session: u32) -> io::Result<(Option<String>, Option<bool>, bool)
     Ok(((!name.is_empty()).then_some(name), locked, attached))
 }
 
+// Each process of a snapshot, by its id and its executable's name, until `each` breaks.
 #[cfg(windows)]
-fn running_in<const N: usize>(programs: [&str; N], session: u32) -> io::Result<[bool; N]> {
+fn processes(mut each: impl FnMut(u32, &str) -> std::ops::ControlFlow<()>) -> io::Result<()> {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
         TH32CS_SNAPPROCESS,
     };
-    use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
     // SAFETY: no memory requirements; the snapshot is closed below.
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
     if snapshot == INVALID_HANDLE_VALUE {
@@ -296,27 +318,50 @@ fn running_in<const N: usize>(programs: [&str; N], session: u32) -> io::Result<[
         dwSize: size_of::<PROCESSENTRY32W>() as u32,
         ..Default::default()
     };
-    let mut found = [false; N];
     // SAFETY: the snapshot is open, and `entry` says its size.
     let mut more = unsafe { Process32FirstW(snapshot, &mut entry) } != 0;
-    while more && !found.iter().all(|&found| found) {
-        let name = wide_text(&entry.szExeFile);
+    while more && each(entry.th32ProcessID, &wide_text(&entry.szExeFile)).is_continue() {
+        // SAFETY: as above.
+        more = unsafe { Process32NextW(snapshot, &mut entry) } != 0;
+    }
+    // SAFETY: the snapshot is open and owned here.
+    unsafe { CloseHandle(snapshot) };
+    Ok(())
+}
+
+#[cfg(windows)]
+fn running_in<const N: usize>(programs: [&str; N], session: u32) -> io::Result<[bool; N]> {
+    use std::ops::ControlFlow;
+    use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+    let mut found = [false; N];
+    processes(|process, name| {
         if let Some(index) = programs
             .iter()
             .position(|program| name.eq_ignore_ascii_case(program))
         {
             let mut process_session = 0;
             // SAFETY: `process_session` is valid for the call.
-            found[index] |=
-                unsafe { ProcessIdToSessionId(entry.th32ProcessID, &mut process_session) } != 0
-                    && process_session == session;
+            found[index] |= unsafe { ProcessIdToSessionId(process, &mut process_session) } != 0
+                && process_session == session;
         }
-        // SAFETY: as above.
-        more = unsafe { Process32NextW(snapshot, &mut entry) } != 0;
-    }
-    // SAFETY: the snapshot is open and owned here.
-    unsafe { CloseHandle(snapshot) };
+        if found.iter().all(|&found| found) {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    })?;
     Ok(found)
+}
+
+// Every process's executable name, also of those that cannot be opened, such as dwm.exe.
+#[cfg(windows)]
+pub fn process_names() -> io::Result<std::collections::HashMap<u32, String>> {
+    let mut names = std::collections::HashMap::new();
+    processes(|process, name| {
+        names.insert(process, name.to_string());
+        std::ops::ControlFlow::Continue(())
+    })?;
+    Ok(names)
 }
 
 #[cfg(windows)]
@@ -571,6 +616,48 @@ mod tests {
         assert!(unlocked(None, Some(true)).is_ok());
         let locked = unlocked(Some("dat"), Some(true)).unwrap_err();
         assert_eq!(locked, RpcError::screen_locked("dat"));
+    }
+
+    #[test]
+    fn a_prompt_keeps_the_users_desktop_out_of_reach() {
+        assert!(on_user_desktop(Some("dat"), false).is_ok());
+        assert!(on_user_desktop(None, true).is_ok());
+        let prompt = on_user_desktop(Some("dat"), true).unwrap_err();
+        assert_eq!(prompt, RpcError::prompt_shows("dat"));
+        assert_eq!(
+            prompt.data,
+            Some(serde_json::json!({ "user": "dat", "prompt": "elevation" }))
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_process_walk_names_every_process_and_finds_this_one_in_its_session() {
+        use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+        let path = std::env::current_exe().unwrap();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let names = process_names().unwrap();
+        assert!(
+            names
+                .get(&std::process::id())
+                .is_some_and(|listed| listed.eq_ignore_ascii_case(&name)),
+            "{name} in {names:?}"
+        );
+        assert!(
+            names
+                .values()
+                .any(|listed| listed.eq_ignore_ascii_case("dwm.exe")),
+            "{names:?}"
+        );
+        let mut session = 0;
+        // SAFETY: `session` is valid for the call.
+        assert!(unsafe { ProcessIdToSessionId(std::process::id(), &mut session) } != 0);
+        assert_eq!(
+            running_in([name.as_str(), "osmates-no-such-program.exe"], session).unwrap(),
+            [true, false]
+        );
+        assert_eq!(running_in([name.as_str()], session).unwrap(), [true]);
+        assert_eq!(running_in([name.as_str()], session + 1).unwrap(), [false]);
     }
 
     #[test]

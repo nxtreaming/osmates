@@ -1,6 +1,7 @@
 // In the user's session, since no handle can be inherited across sessions (ADR-0041, ADR-0045).
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -193,6 +194,24 @@ struct Answer {
     error: Option<ReplyError>,
 }
 
+// The resident helper ends this long after its last call with no clipboard watch parked and no accessibility request
+// waiting, and while it holds refs 10 minutes after its last accessibility request (ADR-0045, ADR-0058).
+const IDLE: Duration = Duration::from_secs(60);
+
+fn idles(
+    since_call: Duration,
+    parked: bool,
+    busy: bool,
+    holds_refs: bool,
+    since_accessibility: Option<Duration>,
+) -> bool {
+    !parked
+        && !busy
+        && since_call >= IDLE
+        && (!holds_refs
+            || since_accessibility.is_none_or(|since| since >= crate::accessibility::walk::KEEP))
+}
+
 // The JSON and bytes of each frame that carries a call.
 fn call_frames<'a>(
     id: u64,
@@ -297,7 +316,7 @@ mod windows {
     use std::io;
     use std::os::windows::io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle};
     use std::ptr;
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::mpsc::{self, RecvTimeoutError};
     use std::sync::{Arc, Mutex, MutexGuard};
     use std::thread;
@@ -308,7 +327,7 @@ mod windows {
     use windows_sys::Win32::Foundation::{
         CloseHandle, DUPLICATE_CLOSE_SOURCE, DUPLICATE_SAME_ACCESS, DuplicateHandle,
         ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_NO_DATA, ERROR_PIPE_CONNECTED,
-        ERROR_PIPE_NOT_CONNECTED, GENERIC_ALL, GENERIC_READ, GENERIC_WRITE, HANDLE,
+        ERROR_PIPE_NOT_CONNECTED, ERROR_TIMEOUT, GENERIC_ALL, GENERIC_READ, GENERIC_WRITE, HANDLE,
         INVALID_HANDLE_VALUE, STATUS_DLL_INIT_FAILED, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
     };
     use windows_sys::Win32::Security::{
@@ -317,8 +336,8 @@ mod windows {
         SetSecurityDescriptorDacl, SetSecurityDescriptorSacl, WinLocalSystemSid, WinMediumLabelSid,
     };
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, OPEN_EXISTING,
-        PIPE_ACCESS_DUPLEX, ReadFile, SYNCHRONIZE, WriteFile,
+        CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, FlushFileBuffers,
+        OPEN_EXISTING, PIPE_ACCESS_DUPLEX, ReadFile, SYNCHRONIZE, WriteFile,
     };
     use windows_sys::Win32::System::Environment::{
         CreateEnvironmentBlock, DestroyEnvironmentBlock,
@@ -336,8 +355,11 @@ mod windows {
     use windows_sys::Win32::System::Threading::{
         CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, CreateEventW, CreateProcessAsUserW,
         GetCurrentProcess, GetExitCodeProcess, GetProcessId, INFINITE, PROCESS_INFORMATION,
-        PROCESS_QUERY_LIMITED_INFORMATION, STARTUPINFOW, TerminateProcess, WaitForMultipleObjects,
-        WaitForSingleObject,
+        PROCESS_QUERY_LIMITED_INFORMATION, ResetEvent, STARTUPINFOW, SetEvent, TerminateProcess,
+        WaitForMultipleObjects, WaitForSingleObject,
+    };
+    use windows_sys::Win32::UI::HiDpi::{
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         DispatchMessageW, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE,
@@ -345,9 +367,12 @@ mod windows {
     };
 
     use super::{
-        Answer, Calls, Inbox, Request, StartReply, StartRequest, call_frames, display_reply,
-        drag_reply, drop_reply, start_reply,
+        Answer, Calls, IDLE, Inbox, Request, StartReply, StartRequest, call_frames, display_reply,
+        drag_reply, drop_reply, idles, start_reply,
     };
+    use crate::accessibility::queue::Queue;
+    use crate::accessibility::walk::{Accessibility, Job};
+    use crate::accessibility::{ActParams, TreeParams};
     use crate::clipboard::windows::Service;
     use crate::clipboard::{ReadParams, SetParams, WatchParams};
     use crate::display;
@@ -361,7 +386,6 @@ mod windows {
     // Windows scans a program it has not seen before it creates it, which took 24 seconds on Windows 11; the host
     // waits 90 for a start.
     const START_DEADLINE: Duration = Duration::from_secs(60);
-    const IDLE: Duration = Duration::from_secs(60);
     // A program that sets the clipboard and then flushes it, as OleFlushClipboard does, opens it twice, and the second
     // fails while the helper reads. A watch hears of a change once the clipboard has been still this long.
     const SETTLE: Duration = Duration::from_millis(300);
@@ -843,7 +867,7 @@ mod windows {
         }
     }
 
-    // The resident helper of the console session's user, which the agent's clipboard requests share.
+    // The resident helper of the console session's user, which the agent's clipboard and accessibility requests share.
     pub struct Resident {
         session: u32,
         sid: Vec<u8>,
@@ -1364,10 +1388,16 @@ mod windows {
         until: Instant,
     }
 
-    // One thread waits on the pipe and the window's messages together, so a parked watch does not hold up the rest.
+    // One thread waits on the pipe, the window's messages and the UIA thread's answers together, so a parked watch or a
+    // slow tree does not hold up the rest.
     pub fn serve_resident(name: &str) -> io::Result<()> {
+        // Before any window: UI Automation takes and gives physical coordinates to a client that is aware from its start.
+        // SAFETY: no memory requirements.
+        unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
         let pipe = open_pipe(name, FILE_FLAG_OVERLAPPED)?;
         let (reading, writing) = (event()?, event()?);
+        // Set by the UIA thread, which may still hold it as the helper ends.
+        let answered = Arc::new(event()?);
         let writer = End {
             pipe: pipe.as_raw_handle(),
             event: writing.as_raw_handle(),
@@ -1395,6 +1425,9 @@ mod windows {
         let mut parked: Vec<Parked> = Vec::new();
         let mut settled = Instant::now();
         let mut last_call = Instant::now();
+        // Started at the first accessibility request, so the clipboard alone does not start UI Automation.
+        let mut accessibility: Option<Accessible> = None;
+        let mut last_accessibility: Option<Instant> = None;
         let mut reader = Reader::new(&pipe, &reading);
         if !reader.start()? {
             return Ok(());
@@ -1412,15 +1445,21 @@ mod windows {
                 })
                 .chain([last_call + IDLE])
                 .chain((!parked.is_empty() && settled > now).then_some(settled))
+                .chain(
+                    accessibility
+                        .as_ref()
+                        .and_then(|uia| uia.queue.next_deadline()),
+                )
+                .chain(last_accessibility.map(|last| last + crate::accessibility::walk::KEEP))
                 .min()
                 .unwrap_or(now);
             let milliseconds = until.saturating_duration_since(now).as_millis().min(60_000) as u32;
-            let handle = reading.as_raw_handle();
-            // SAFETY: the event is open.
+            let handles = [reading.as_raw_handle(), answered.as_raw_handle()];
+            // SAFETY: the events are open.
             let waited = unsafe {
                 MsgWaitForMultipleObjectsEx(
-                    1,
-                    &handle,
+                    2,
+                    handles.as_ptr(),
                     milliseconds,
                     QS_ALLINPUT,
                     MWMO_INPUTAVAILABLE,
@@ -1476,6 +1515,21 @@ mod windows {
                                 .map(|result| (result, Vec::new()));
                             answer(call.id, outcome)?;
                         }
+                        "tree" | "act" => {
+                            let arrived = Instant::now();
+                            last_accessibility = Some(arrived);
+                            let submitted =
+                                job(&call.method, call.params).and_then(|(job, timeout)| {
+                                    if accessibility.is_none() {
+                                        accessibility = Some(Accessible::start(&answered)?);
+                                    }
+                                    let uia = accessibility.as_ref().expect("started above");
+                                    uia.queue.submit(call.id, job, arrived, timeout)
+                                });
+                            if let Err(error) = submitted {
+                                answer(call.id, Err(error))?;
+                            }
+                        }
                         method => answer(
                             call.id,
                             Err(RpcError::new(
@@ -1488,7 +1542,7 @@ mod windows {
                 if !reader.start()? {
                     return Ok(());
                 }
-            } else if waited == WAIT_OBJECT_0 + 1 {
+            } else if waited == WAIT_OBJECT_0 + 2 {
                 let mut message = MSG::default();
                 // SAFETY: `message` is valid; the window procedure is DefWindowProcW.
                 while unsafe { PeekMessageW(&mut message, ptr::null_mut(), 0, 0, PM_REMOVE) } != 0 {
@@ -1500,6 +1554,33 @@ mod windows {
                 }
             } else if waited == WAIT_FAILED {
                 return Err(io::Error::last_os_error());
+            }
+            if let Some(uia) = &accessibility {
+                // SAFETY: the event is open. Reset before the poll, so an answer after it sets it again.
+                unsafe { ResetEvent(answered.as_raw_handle()) };
+                for (id, outcome) in uia.queue.poll(Instant::now()) {
+                    answer(id, outcome.map(|result| (result, Vec::new())))?;
+                }
+                if uia.queue.stuck(Instant::now()) {
+                    let stuck = RpcError::new(
+                        RpcError::SYSTEM_ERROR,
+                        "a program in the guest is not answering UI Automation",
+                    );
+                    for id in uia.queue.abandon() {
+                        let _ = answer(id, Err(stuck.clone()));
+                    }
+                    let state = service.describe();
+                    for watch in parked.drain(..) {
+                        let _ = answer(watch.id, state.clone().map(|state| (state, Vec::new())));
+                    }
+                    // A stuck COM call holds the UIA thread, and no DLL detach may run behind it; the agent starts
+                    // another helper at its next call.
+                    // SAFETY: the pipe is open; this process ends here.
+                    unsafe {
+                        FlushFileBuffers(pipe.as_raw_handle());
+                        TerminateProcess(GetCurrentProcess(), ERROR_TIMEOUT);
+                    }
+                }
             }
             notice(&mut service, &mut settled);
             let now = Instant::now();
@@ -1527,8 +1608,18 @@ mod windows {
                     answer(id, state.clone().map(|state| (state, Vec::new())))?;
                 }
             }
+            let holds_refs = accessibility.as_ref().is_some_and(Accessible::holds_refs);
+            let busy = accessibility.as_ref().is_some_and(|uia| uia.queue.busy());
             // A call that came as the time ran out is served rather than lost.
-            if parked.is_empty() && !calls.is_open() && last_call.elapsed() >= IDLE {
+            if !calls.is_open()
+                && idles(
+                    last_call.elapsed(),
+                    !parked.is_empty(),
+                    busy,
+                    holds_refs,
+                    last_accessibility.map(|last| last.elapsed()),
+                )
+            {
                 if reader.cancel() {
                     continue;
                 }
@@ -1536,6 +1627,63 @@ mod windows {
                     return Ok(());
                 }
             }
+        }
+    }
+
+    fn job(method: &str, params: Value) -> Result<(Job, Duration), RpcError> {
+        Ok(if method == "tree" {
+            let params: TreeParams = serde_json::from_value(params)?;
+            let timeout = Duration::from_millis(params.timeout_ms);
+            (Job::Tree(params), timeout)
+        } else {
+            let params: ActParams = serde_json::from_value(params)?;
+            let timeout = Duration::from_millis(params.timeout_ms);
+            (Job::Act(params), timeout)
+        })
+    }
+
+    // The UIA thread and whether it holds refs, which keep the helper for 10 minutes.
+    struct Accessible {
+        queue: Queue<Job>,
+        holds: Arc<AtomicBool>,
+    }
+
+    impl Accessible {
+        fn start(answered: &Arc<OwnedHandle>) -> Result<Accessible, RpcError> {
+            let event = Arc::clone(answered);
+            let holds = Arc::new(AtomicBool::new(false));
+            let held = Arc::clone(&holds);
+            let queue = Queue::start(
+                move || {
+                    use std::hash::{BuildHasher, Hasher, RandomState};
+                    let seed = RandomState::new().build_hasher().finish();
+                    let mut started = crate::accessibility::windows::Uia::new()
+                        .map(|uia| Accessibility::new(uia, seed));
+                    move |job: Job, arrived: Instant| {
+                        let outcome = match &mut started {
+                            Ok(accessibility) => accessibility.serve(job, arrived),
+                            Err(error) => Err(RpcError::new(
+                                RpcError::SYSTEM_ERROR,
+                                format!("cannot start UI Automation: {error}"),
+                            )),
+                        };
+                        if let Ok(accessibility) = &started {
+                            held.store(accessibility.refs.holds(), Ordering::Relaxed);
+                        }
+                        outcome
+                    }
+                },
+                // SAFETY: the closure keeps the event open.
+                move || unsafe {
+                    SetEvent(event.as_raw_handle());
+                },
+            )
+            .map_err(|error| RpcError::system("cannot start the UIA thread", &error))?;
+            Ok(Accessible { queue, holds })
+        }
+
+        fn holds_refs(&self) -> bool {
+            self.holds.load(Ordering::Relaxed)
         }
     }
 
@@ -1666,6 +1814,46 @@ mod windows {
             // SAFETY: the helper handle is open.
             let waited = unsafe { WaitForSingleObject(process.as_raw_handle(), 2000) };
             assert_eq!(waited, WAIT_OBJECT_0, "the helper outlived its pipe");
+        }
+
+        // As LocalSystem: a tree of the user's screen, with the clipboard answered meanwhile on the same helper.
+        #[test]
+        fn the_resident_helper_serves_elements_beside_the_clipboard() {
+            let _turn = crate::clipboard::windows::tests::turn();
+            let resident = Resident::current().unwrap();
+            let params = json!({
+                "scope": "screen", "maxElements": 2000, "offscreen": true, "timeoutMs": 10000,
+                "epoch": "0123456789abcdef"
+            });
+            let started = Instant::now();
+            let reading = {
+                let resident = Arc::clone(&resident);
+                thread::spawn(move || {
+                    let answer = resident.call("tree", params, &[], Duration::from_secs(13));
+                    (answer, started.elapsed())
+                })
+            };
+            // The tree's request reaches the helper first, and the watch comes while the UIA thread walks.
+            thread::sleep(Duration::from_millis(50));
+            let watch = resident.call("watch", json!({ "waitMs": 0 }), &[], Duration::ZERO);
+            let watched = started.elapsed();
+            let (tree, read) = reading.join().unwrap();
+            let (state, _) = watch.unwrap();
+            assert!(state["sequence"].is_u64(), "{state}");
+            let (tree, _) = tree.unwrap();
+            println!(
+                "tree: walked {} listed {} in {} ms; the watch answered after {watched:?}, the tree after {read:?}",
+                tree["walked"], tree["listed"], tree["elapsedMs"]
+            );
+            assert!(watched < read, "the watch waited for the tree");
+            let elements = tree["elements"].as_array().unwrap();
+            assert!(
+                elements.iter().any(|element| element["depth"] == 0
+                    && element["app"]
+                        .as_str()
+                        .is_some_and(|app| app.eq_ignore_ascii_case("explorer.exe"))),
+                "no window of explorer.exe"
+            );
         }
     }
 }
@@ -1891,6 +2079,87 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!((call.method.as_str(), bytes.len()), ("watch", 0));
+    }
+
+    #[test]
+    fn the_resident_helper_keeps_its_refs_for_ten_minutes() {
+        let minute = Duration::from_secs(60);
+        assert!(idles(minute, false, false, false, None));
+        assert!(!idles(
+            minute - Duration::from_millis(1),
+            false,
+            false,
+            false,
+            None
+        ));
+        assert!(!idles(minute, true, false, false, None), "a parked watch");
+        assert!(
+            !idles(minute, false, true, false, None),
+            "an accessibility request waits"
+        );
+        assert!(
+            !idles(minute, false, false, true, Some(minute)),
+            "refs held"
+        );
+        assert!(!idles(
+            minute,
+            false,
+            false,
+            true,
+            Some(minute * 10 - Duration::from_millis(1))
+        ));
+        assert!(idles(minute, false, false, true, Some(minute * 10)));
+        assert!(idles(minute, false, false, false, Some(minute)), "no refs");
+    }
+
+    // The helper answers a tree as one flat array, which the agent parses whatever its depth: serde_json stops at 128
+    // nested levels, and the agent ends a helper whose answer it cannot parse.
+    #[test]
+    fn tree_and_act_cross_the_pipe_in_frames() {
+        use crate::accessibility::walk::tests::{FakeSource, button, params, read, rect};
+        use crate::accessibility::{Scope, TreeParams};
+
+        let params_json =
+            serde_json::json!({ "scope": "screen", "maxDepth": 100, "epoch": "0123456789abcdef" });
+        let frames = call_frames(9, "tree", params_json.clone(), &[]);
+        let (call, bytes) = Calls::default()
+            .take(&frames[0].0, Vec::new())
+            .unwrap()
+            .unwrap();
+        assert_eq!((call.id, call.method.as_str(), bytes.len()), (9, "tree", 0));
+        let taken: TreeParams = serde_json::from_value(call.params).unwrap();
+        assert_eq!((taken.scope, taken.max_depth), (Scope::Screen, 100));
+        let act = serde_json::json!({ "ref": "kqzxw41", "action": "setValue", "value": "x", "epoch": "0123456789abcdef" });
+        let frames = call_frames(10, "act", act, &[]);
+        let (call, _) = Calls::default()
+            .take(&frames[0].0, Vec::new())
+            .unwrap()
+            .unwrap();
+        assert!(serde_json::from_value::<crate::accessibility::ActParams>(call.params).is_ok());
+
+        let mut source = FakeSource::new(std::time::Instant::now());
+        let mut parent = source.window(1, 10, "deep", rect(0, 0, 100, 100));
+        for level in 0..150 {
+            parent = source.add(Some(parent), button(&format!("{level}"), 10));
+        }
+        let mut refs = crate::accessibility::refs::Refs::new(1);
+        let mut deep = params(Scope::Screen);
+        deep.max_depth = 100;
+        let tree = read(&mut source, &mut refs, &deep);
+        let answer = serde_json::to_vec(&serde_json::json!({ "id": 9, "result": tree })).unwrap();
+        let mut inbox = Inbox::default();
+        inbox.push(&(answer.len() as u32).to_be_bytes());
+        inbox.push(&0u32.to_be_bytes());
+        inbox.push(&answer);
+        let (json, _) = inbox.next().unwrap().unwrap();
+        let parsed: serde_json::Value = serde_json::from_slice(&json).unwrap();
+        assert_eq!(parsed["result"]["elements"].as_array().unwrap().len(), 101);
+
+        let nested = format!("{}{}", "[".repeat(150), "]".repeat(150));
+        assert!(
+            serde_json::from_str::<serde_json::Value>(&nested).is_err(),
+            "a nested tree would not parse"
+        );
     }
 
     #[test]

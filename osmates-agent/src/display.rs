@@ -108,7 +108,7 @@ pub fn set(params: Params) -> Result<Shown, RpcError> {
 }
 
 #[cfg(windows)]
-pub use windows::{apply, show_only_gpu};
+pub use windows::{apply, gpu_bounds, show_only_gpu};
 
 #[cfg(windows)]
 mod windows {
@@ -292,6 +292,30 @@ mod windows {
                 // SAFETY: a source mode's union holds its source mode.
                 let source = unsafe { mode.Anonymous.sourceMode };
                 (source.width, source.height)
+            }))
+    }
+
+    // The position and size of the active GPU path's source mode. To a per-monitor aware thread desktop coordinates are
+    // the source's pixels, which are the display's at scale 1 and 2 (ADR-0058).
+    pub fn gpu_bounds() -> io::Result<Option<(i32, i32, u32, u32)>> {
+        let (paths, modes) = query(QDC_ONLY_ACTIVE_PATHS)?;
+        let Some(path) = paths.iter().find(|path| is_gpu(path.sourceInfo.adapterId)) else {
+            return Ok(None);
+        };
+        // SAFETY: without QDC_VIRTUAL_MODE_AWARE the index is the whole field.
+        let index = unsafe { path.sourceInfo.Anonymous.modeInfoIdx } as usize;
+        Ok(modes
+            .get(index)
+            .filter(|mode| mode.infoType == DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE)
+            .map(|mode| {
+                // SAFETY: a source mode's union holds its source mode.
+                let source = unsafe { mode.Anonymous.sourceMode };
+                (
+                    source.position.x,
+                    source.position.y,
+                    source.width,
+                    source.height,
+                )
             }))
     }
 

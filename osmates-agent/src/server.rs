@@ -10,11 +10,13 @@ use serde_json::{Value, json};
 use crate::process::PROCESSES;
 use crate::protocol::{self, Request, RpcError};
 use crate::update::{HangUp, Updates};
-use crate::{clipboard, clock, disks, display, dragdrop, files, info, power, session};
+use crate::{
+    accessibility, clipboard, clock, disks, display, dragdrop, files, info, power, session,
+};
 
 pub const MAX_IN_FLIGHT: usize = 64;
 
-const METHODS: [&str; 24] = [
+const METHODS: [&str; 26] = [
     "process/start",
     "process/input",
     "process/output",
@@ -37,6 +39,8 @@ const METHODS: [&str; 24] = [
     "display/set",
     "drop/files",
     "drag/files",
+    "accessibility/tree",
+    "accessibility/act",
     "update/write",
     "update/apply",
 ];
@@ -260,6 +264,8 @@ fn dispatch(method: &str, params: Value, data: &[u8], connection: u64) -> Answer
         "display/set" => answer(display::set(serde_json::from_value(params)?)),
         "drop/files" => answer(dragdrop::files(serde_json::from_value(params)?)),
         "drag/files" => answer(dragdrop::take(serde_json::from_value(params)?)),
+        "accessibility/tree" => answer(accessibility::tree(serde_json::from_value(params)?)),
+        "accessibility/act" => answer(accessibility::act(serde_json::from_value(params)?)),
         _ => Err(RpcError::new(
             RpcError::METHOD_NOT_FOUND,
             format!("there is no method \"{method}\""),
@@ -436,6 +442,8 @@ mod tests {
                 json!({ "paths": [r"C:\a"], "x": 1, "y": 1, "button": 1 }),
             ),
             ("drag/files", json!({ "x": 1, "y": 1, "button": 1 })),
+            ("accessibility/tree", json!({ "scope": "window" })),
+            ("accessibility/act", json!({ "ref": 1 })),
         ];
         assert_eq!(calls.len(), METHODS.len() - 2);
         for (method, mut params) in calls {
@@ -705,6 +713,49 @@ mod tests {
         assert_eq!(host.receive().0["id"], fast);
         assert_eq!(host.receive().0["id"], slow);
         host.call("process/release", json!({ "process": process }));
+    }
+
+    // Linux reads AT-SPI in LX-05 and macOS the AX API in MG-04.
+    #[test]
+    fn accessibility_is_for_windows_only() {
+        let mut host = Host::connect();
+        host.call("hello", json!({ "version": 2 }));
+        let system = if cfg!(target_os = "macos") {
+            "macOS"
+        } else {
+            "Linux"
+        };
+        let expected = format!("the agent cannot read the accessibility tree in {system} guests");
+        let epoch = "0123456789abcdef";
+        for (method, params) in [
+            ("accessibility/tree", json!({ "epoch": epoch })),
+            (
+                "accessibility/act",
+                json!({ "ref": "kqzxw41", "action": "invoke", "epoch": epoch }),
+            ),
+        ] {
+            let response = host.call(method, params);
+            assert_eq!(response["error"]["code"], RpcError::UNAVAILABLE, "{method}");
+            assert_eq!(response["error"]["message"], expected.as_str(), "{method}");
+        }
+        for (method, params) in [
+            (
+                "accessibility/tree",
+                json!({ "epoch": epoch, "maxDepth": 0 }),
+            ),
+            ("accessibility/tree", json!({ "epoch": "now" })),
+            (
+                "accessibility/act",
+                json!({ "ref": "kqzxw41", "action": "invoke", "value": "x", "epoch": epoch }),
+            ),
+        ] {
+            let response = host.call(method, params);
+            assert_eq!(
+                response["error"]["code"],
+                RpcError::INVALID_PARAMS,
+                "{method}"
+            );
+        }
     }
 
     #[test]
