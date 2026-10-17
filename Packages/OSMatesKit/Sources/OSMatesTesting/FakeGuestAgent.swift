@@ -106,6 +106,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var takes: [DisplayPoint] = []
         var holdsDrops = false
         var heldDrops = 0
+        var accessibility = FakeAccessibility()
     }
 
     private let state: Mutex<State>
@@ -873,9 +874,126 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         }
     }
 
+    // MARK: - Accessibility (ADR-0058)
+
+    // The tree the agent answers, with the display size of each answer in turn, the last for every later one.
+    public var accessibilityTree: AccessibilityTree {
+        get { state.withLock { $0.accessibility.tree } }
+        set { state.withLock { $0.accessibility.tree = newValue } }
+    }
+
+    public var accessibilityDisplays: [(width: Int, height: Int)] {
+        get { state.withLock { $0.accessibility.displays } }
+        set { state.withLock { $0.accessibility.displays = newValue } }
+    }
+
+    // What an action answers, by its kind; one not set is an invoke with nothing to compare.
+    public var actionResults: [ElementActionKind: ElementActionResult] {
+        get { state.withLock { $0.accessibility.results } }
+        set { state.withLock { $0.accessibility.results = newValue } }
+    }
+
+    // Both methods answer this, as -32007 in Linux or -32008 while a prompt shows.
+    public var accessibilityRefusal: ServiceError? {
+        get { state.withLock { $0.accessibility.refusal } }
+        set { state.withLock { $0.accessibility.refusal = newValue } }
+    }
+
+    // While set, an act waits, as for a provider that takes its time.
+    public var holdsActs: Bool {
+        get { state.withLock { $0.accessibility.holdsActs } }
+        set {
+            let released: [CheckedContinuation<Void, Never>] = state.withLock { state in
+                state.accessibility.holdsActs = newValue
+                guard !newValue else { return [] }
+                defer { state.accessibility.held = [] }
+                return state.accessibility.held
+            }
+            for continuation in released {
+                continuation.resume()
+            }
+        }
+    }
+
+    public var heldActs: Int {
+        state.withLock { $0.accessibility.heldCount }
+    }
+
+    public var treeRequests: [(request: AccessibilityTreeRequest, epoch: UInt64)] {
+        state.withLock { $0.accessibility.trees }
+    }
+
+    public var acts: [(action: ElementAction, epoch: UInt64)] {
+        state.withLock { $0.accessibility.acts }
+    }
+
+    public func accessibilityTree(_ request: AccessibilityTreeRequest, epoch: UInt64) async throws
+        -> AccessibilityTree
+    {
+        try checkConnected()
+        return try state.withLock { state in
+            if let refusal = state.accessibility.refusal { throw refusal }
+            state.accessibility.trees.append((request, epoch))
+            state.accessibility.epoch = epoch
+            var tree = state.accessibility.tree
+            if let display = state.accessibility.displays.first {
+                (tree.displayWidth, tree.displayHeight) = display
+                if state.accessibility.displays.count > 1 {
+                    state.accessibility.displays.removeFirst()
+                }
+            }
+            tree.scope = request.scope == .focused && tree.scope == .screen ? .screen : request.scope
+            return tree
+        }
+    }
+
+    public static let staleReason =
+        "it is from another session helper or from before the machine's agent connected again"
+
+    // A ref read under another epoch is stale, as a new connection makes the guest's refs.
+    public func act(_ action: ElementAction, epoch: UInt64) async throws -> ElementActionResult {
+        try checkConnected()
+        try state.withLock { state in
+            if let refusal = state.accessibility.refusal { throw refusal }
+            state.accessibility.acts.append((action, epoch))
+            guard state.accessibility.epoch == epoch else {
+                throw ServiceError.staleElement(ref: action.ref, reason: Self.staleReason)
+            }
+        }
+        await withCheckedContinuation { continuation in
+            let free = state.withLock { state -> CheckedContinuation<Void, Never>? in
+                guard state.accessibility.holdsActs else { return continuation }
+                state.accessibility.held.append(continuation)
+                state.accessibility.heldCount += 1
+                return nil
+            }
+            free?.resume()
+        }
+        return state.withLock { state in
+            state.accessibility.results[action.kind]
+                ?? ElementActionResult(
+                    pattern: .invoke, effect: .unknown,
+                    element: state.accessibility.tree.elements.first { $0.ref == action.ref })
+        }
+    }
+
     private func checkConnected() throws {
         guard isConnected else { throw ServiceError.guestAgentUnavailable("The connection is closed.") }
     }
+}
+
+// The accessibility tree of a FakeGuestAgent.
+struct FakeAccessibility: Sendable {
+    var tree = AccessibilityTree(displayWidth: 1920, displayHeight: 1200, scope: .focused, elements: [], walked: 0)
+    var displays: [(width: Int, height: Int)] = []
+    var results: [ElementActionKind: ElementActionResult] = [:]
+    var refusal: ServiceError?
+    var holdsActs = false
+    var held: [CheckedContinuation<Void, Never>] = []
+    var heldCount = 0
+    var epoch: UInt64?
+    var trees: [(AccessibilityTreeRequest, UInt64)] = []
+    var acts: [(ElementAction, UInt64)] = []
 }
 
 // The guest's clipboard of a FakeGuestAgent.

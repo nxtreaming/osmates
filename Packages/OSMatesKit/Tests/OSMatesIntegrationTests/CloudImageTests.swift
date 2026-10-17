@@ -48,6 +48,13 @@ extension IntegrationTests {
                 if boot == 1, let address {
                     #expect(try environment.ssh(address, user: "osmates", key: key, "id -un") == "osmates")
                 }
+                // WG-08: until LX-05 (ADR-0058).
+                if boot == 1 {
+                    let elements = environment.failure(["vm", "elements", name])
+                    #expect(
+                        elements?.contains("the agent cannot read the accessibility tree in Linux guests") == true,
+                        "\(elements ?? "it read the elements")")
+                }
                 // FX-18: Linux's agent leaves the shutdown to the power button, which is no failure (ADR-0049).
                 let mark = try environment.lastEvent(of: name)
                 try environment.run(environment.cli, "vm", "stop", name)

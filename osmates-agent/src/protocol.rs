@@ -112,6 +112,8 @@ impl RpcError {
     pub const NOT_SIGNED_IN: i64 = -32008;
     #[cfg_attr(not(windows), expect(dead_code))]
     pub const CLIPBOARD_CHANGED: i64 = -32009;
+    #[cfg_attr(not(any(windows, test)), expect(dead_code))]
+    pub const STALE: i64 = -32010;
 
     pub fn new(code: i64, message: impl Into<String>) -> Self {
         RpcError {
@@ -157,6 +159,27 @@ impl RpcError {
             code: Self::NOT_SIGNED_IN,
             message: format!("{user}'s screen is locked"),
             data: Some(json!({ "user": user, "locked": true })),
+        }
+    }
+
+    // A User Account Control prompt shows on the secure desktop, which no program of the user's can read (ADR-0058).
+    #[cfg_attr(not(any(windows, test)), expect(dead_code))]
+    pub fn prompt_shows(user: &str) -> Self {
+        RpcError {
+            code: Self::NOT_SIGNED_IN,
+            message: "a User Account Control prompt shows, which no program of the user's can read"
+                .to_string(),
+            data: Some(json!({ "user": user, "prompt": "elevation" })),
+        }
+    }
+
+    // The ref names no element the session helper holds now.
+    #[cfg_attr(not(any(windows, test)), expect(dead_code))]
+    pub fn stale(reference: &str, reason: &str) -> Self {
+        RpcError {
+            code: Self::STALE,
+            message: format!("element {reference} is stale: {reason}"),
+            data: Some(json!({ "ref": reference, "reason": reason })),
         }
     }
 
@@ -264,6 +287,24 @@ mod tests {
         assert_eq!(
             message["error"]["data"],
             json!({ "user": "dat", "locked": true })
+        );
+        let error = RpcError::prompt_shows("dat");
+        let message: Value = serde_json::from_slice(&response(&json!(10), &Err(error))).unwrap();
+        assert_eq!(message["error"]["code"], RpcError::NOT_SIGNED_IN);
+        assert_eq!(
+            message["error"]["data"],
+            json!({ "user": "dat", "prompt": "elevation" })
+        );
+        let error = RpcError::stale("kqzxw41", "it is gone");
+        let message: Value = serde_json::from_slice(&response(&json!(11), &Err(error))).unwrap();
+        assert_eq!(message["error"]["code"], -32010);
+        assert_eq!(
+            message["error"]["message"],
+            "element kqzxw41 is stale: it is gone"
+        );
+        assert_eq!(
+            message["error"]["data"],
+            json!({ "ref": "kqzxw41", "reason": "it is gone" })
         );
     }
 }

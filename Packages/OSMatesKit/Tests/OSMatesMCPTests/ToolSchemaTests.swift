@@ -101,10 +101,14 @@ enum ToolSchemaRules {
         let repository = URL(filePath: #filePath).appending(path: "../../../../..").standardizedFileURL
         let skill = try String(
             contentsOf: repository.appending(path: "plugins/osmates/skills/osmates/SKILL.md"), encoding: .utf8)
-        let named = Set(skill.matches(of: /`((?:vm|job|screen)_[a-z_]+|input_actions|type_text)`/).map { String($0.1) })
+        let named = Set(
+            skill.matches(of: /`((?:vm|job|screen)_[a-z_]+|input_actions|type_text|element_action)`/).map {
+                String($0.1)
+            })
 
         #expect(named.count > 20)
         #expect(named.subtracting(VirtualMachineToolbox.allTools.map(\.name)) == [])
+        #expect(named.isSuperset(of: ["screen_elements", "element_action"]))
     }
 
     @Test func theInstructionsFitInClaudeCode() {

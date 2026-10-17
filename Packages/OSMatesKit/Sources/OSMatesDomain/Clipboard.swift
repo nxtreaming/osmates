@@ -265,9 +265,9 @@ public struct GuestClipboardState: Codable, Hashable, Sendable {
     // The guest is untrusted: a state that could not be the agent's closes the connection.
     public func validate() throws {
         guard GuestFile.isWindowsPath(folder) || folder.hasPrefix("/"), !folder.contains("\0") else {
-            throw ClipboardError.malformed("the staging folder \(folder.debugDescription) is not an absolute path")
+            throw ClipboardError.malformed("the staging folder \(GuestText.quoted(folder)) is not an absolute path")
         }
-        guard (1...256).contains(user.utf8.count), !user.unicodeScalars.contains(where: Self.isControl)
+        guard (1...256).contains(user.utf8.count), !user.unicodeScalars.contains(where: GuestText.isControl)
         else { throw ClipboardError.malformed("the user at the screen is not 1 to 256 printable characters") }
         for digest in [text?.digest, image?.digest, files?.digest].compactMap(\.self) {
             guard Self.isDigest(digest) else { throw ClipboardError.malformed("a digest is not SHA-256") }
@@ -298,10 +298,6 @@ public struct GuestClipboardState: Codable, Hashable, Sendable {
 
     public static func isDigest(_ text: String) -> Bool {
         text.count == 64 && text.allSatisfy { $0.isHexDigit && !$0.isUppercase }
-    }
-
-    static func isControl(_ scalar: Unicode.Scalar) -> Bool {
-        scalar.properties.generalCategory == .control
     }
 }
 
@@ -403,7 +399,7 @@ public struct ClipboardSet: Codable, Hashable, Sendable {
             guard files.count <= ClipboardLimits.maximumFiles else { throw ClipboardError.tooManyFiles(files.count) }
             for path in files {
                 try GuestFile.validate(path: path)
-                guard !path.unicodeScalars.contains(where: GuestClipboardState.isControl) else {
+                guard !path.unicodeScalars.contains(where: GuestText.isControl) else {
                     throw ClipboardError.malformed("\(path.debugDescription) has a control character")
                 }
             }
@@ -424,7 +420,7 @@ public enum WindowsFileName {
     public static func of(_ name: String) throws -> String {
         var scalars = String.UnicodeScalarView()
         for scalar in name.unicodeScalars {
-            guard scalar != "\\", !GuestClipboardState.isControl(scalar) else {
+            guard scalar != "\\", !GuestText.isControl(scalar) else {
                 throw ClipboardError.notAWindowsName(name)
             }
             scalars.append(replaced.contains(scalar) ? "_" : scalar)

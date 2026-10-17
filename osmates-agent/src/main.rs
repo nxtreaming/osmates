@@ -1,3 +1,4 @@
+mod accessibility;
 #[cfg(any(windows, test))]
 mod archive;
 mod clipboard;
@@ -69,8 +70,9 @@ fn main() -> ExitCode {
 
 // `install` puts the agent in Program Files and starts it as a service, which runs it with `service`; `display`
 // makes the virtio GPU's display the only one, at the scale `--scale` gives, 1 or 2; the service runs `session <pipe>`
-// in the user's session for a desktop program and the display, and `session <pipe> resident` for the clipboard; the
-// host runs `archive` on the desktop for the clipboard's files. Without an argument it serves from the console.
+// in the user's session for a desktop program and the display, and `session <pipe> resident` for the clipboard and
+// the accessibility tree; the host runs `archive` on the desktop for the clipboard's files. Without an argument it
+// serves from the console.
 #[cfg(windows)]
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();

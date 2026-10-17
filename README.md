@@ -88,6 +88,8 @@ OSMATES="$APP/Contents/Helpers/osmates"
 "$OSMATES" vm logs dev --source console                  # or worker, or events
 "$OSMATES" vm screenshot <machine> --output screen.png
 "$OSMATES" vm text <machine>                             # the text on the screen, with boxes
+"$OSMATES" vm elements win                               # a Windows window's controls, with refs and boxes
+"$OSMATES" vm act win kqzxw41 set-value "hello"          # or invoke, toggle, expand, select, focus
 "$OSMATES" vm wait <machine> --until stable              # or --since <frame>, for the next change
 "$OSMATES" vm type <machine> "hello\n"                   # --method paste goes through the guest's clipboard
 "$OSMATES" vm key <machine> ctrl+c
@@ -210,11 +212,12 @@ It knows Claude Code, Claude Desktop, Codex, Gemini CLI, Antigravity, Grok Build
 Zed, OpenCode and Xcode. Claude Code can also take the plugin in `plugins/osmates`, which adds a skill:
 `claude plugin marketplace add osmates/osmates`, then `claude plugin install osmates@osmates`.
 
-The 30 tools cover machines, snapshots, programs, files and the clipboard in the guest, the screen and jobs
-([ADR-0036](docs/adr/0036-mcp-surface.md)). A long operation answers within 30 seconds or returns a job
-([ADR-0031](docs/adr/0031-jobs.md)). `input_actions` takes the computer-use actions of Anthropic, OpenAI and Gemini
-as they are, and results say whether their effect was verified
-([ADR-0035](docs/adr/0035-frames-events-and-input.md)).
+The 32 tools cover machines, snapshots, programs, files and the clipboard in the guest, the screen and jobs
+([ADR-0036](docs/adr/0036-mcp-surface.md)). In a Windows guest, `screen_elements` lists the controls of its windows
+with refs and boxes, and `element_action` acts on a ref ([ADR-0058](docs/adr/0058-windows-accessibility-tree.md)). A
+long operation answers within 30 seconds or returns a job ([ADR-0031](docs/adr/0031-jobs.md)). `input_actions` takes
+the computer-use actions of Anthropic, OpenAI and Gemini as they are, and results say whether their effect was
+verified ([ADR-0035](docs/adr/0035-frames-events-and-input.md)).
 
 A spec is a `VirtualMachineSpec` in JSON; `display` (`{"width": 1024, "height": 768, "scale": 1}`) gives the machine a screen,
 a keyboard and a pointer. Coordinates are guest pixels from the top-left corner, as in screenshots.

@@ -66,6 +66,7 @@ public enum WindowsSuitePlan {
         Step("desktop-run", needs: [.desktop]),
         Step("paste", needs: [.desktop]),
         Step("clipboard", needs: [.desktop]),
+        Step("elements", needs: [.desktop]),
         Step("shares", needs: [.desktop]),
         Step("click", needs: [.desktop]),
         Step("throughput", needs: [.agent]),

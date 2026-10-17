@@ -51,6 +51,10 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
 ## Use the screen
 
 - `screen_text` reads the text on the screen with boxes. Try it before reading pixels.
+- In a Windows guest, `screen_elements` lists the controls of the window with the focus, with roles, names, values,
+  refs and boxes. `element_action` invokes, toggles, expands, selects, sets a value or focuses one by its ref, without
+  keys or clicks. Prefer them to pixel clicks for the controls they list. Refs are new at every read: read again
+  after the window changes.
 - `screen_capture` returns an image and a `frame_id`; `region` zooms in at full resolution.
 - `input_actions` takes computer-use actions. Each result says whether the screen changed.
 - After input, `screen_wait` with `until: changed` or `stable` instead of sleeping.

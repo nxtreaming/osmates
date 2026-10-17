@@ -142,7 +142,7 @@ public final class GuestAgentClient: GuestAgent {
     public func info() async throws -> GuestInfo {
         let info: GuestInfo = try await channel.call("guest/info", Empty())
         if let root = info.sharesRoot, !SharePaths.isDriveRoot(root) {
-            throw channel.violation("The agent named \(root.debugDescription) as the shares' drive.")
+            throw channel.violation("The agent named \(GuestText.quoted(root)) as the shares' drive.")
         }
         return info
     }
@@ -162,7 +162,7 @@ public final class GuestAgentClient: GuestAgent {
             "clipboard/watch", WatchClipboardParams(after: sequence, waitMs: Self.milliseconds(wait)),
             timeout: wait + Self.waitMargin * 2)
         guard let origin = ClipboardOrigin(rawValue: message.origin) else {
-            throw channel.violation("The agent named an origin \(message.origin.debugDescription).")
+            throw channel.violation("The agent named an origin \(GuestText.quoted(message.origin)).")
         }
         let state = GuestClipboardState(
             sequence: message.sequence, origin: origin, isConcealed: message.concealed, user: message.user,
@@ -345,11 +345,74 @@ public final class GuestAgentClient: GuestAgent {
             let name = GuestFile.lastComponent(of: file.path)
             guard GuestFile.isWindowsPath(file.path), !file.path.contains("\0"), !["", ".", ".."].contains(name),
                 !name.contains(":"), names.insert(name.lowercased()).inserted, file.count >= 1
-            else { throw channel.violation("The agent took a dragged file \(file.path.debugDescription).") }
+            else { throw channel.violation("The agent took a dragged file \(GuestText.quoted(file.path)).") }
         }
         return taken.files.map {
             GuestDraggedFile(path: $0.path, isFolder: $0.folder, count: $0.count, bytes: $0.bytes)
         }
+    }
+
+    // MARK: - Accessibility (ADR-0058)
+
+    // The agent answers by the request's timeout, and its helper gives up on a stuck provider 2 seconds after it.
+    static let accessibilityMargin = Duration.seconds(15)
+
+    public func accessibilityTree(_ request: AccessibilityTreeRequest, epoch: UInt64) async throws
+        -> AccessibilityTree
+    {
+        let params = TreeParams(
+            scope: request.scope.rawValue, ref: request.ref, maxDepth: request.maximumDepth,
+            maxElements: request.maximumElements, offscreen: request.includesOffscreen,
+            timeoutMs: Self.milliseconds(request.timeout), epoch: Self.hex(epoch))
+        let message: TreeMessage = try await channel.call(
+            "accessibility/tree", params, timeout: request.timeout + Self.accessibilityMargin)
+        do {
+            guard let scope = AccessibilityScope(rawValue: message.scope) else {
+                throw AccessibilityError.invalidTree("scope \(GuestText.quoted(message.scope))")
+            }
+            let truncation = try message.truncated.map { name in
+                guard let truncation = AccessibilityTruncation(rawValue: name) else {
+                    throw AccessibilityError.invalidTree("a cut by \(GuestText.quoted(name))")
+                }
+                return truncation
+            }
+            let tree = AccessibilityTree(
+                displayWidth: message.display.width, displayHeight: message.display.height, scope: scope,
+                elements: try message.elements.map { try $0.element() }, walked: message.walked,
+                listed: message.listed, truncation: truncation, elapsed: .milliseconds(message.elapsedMs))
+            try tree.validate(against: request)
+            return tree
+        } catch let error as AccessibilityError {
+            throw channel.violation(error.description)
+        }
+    }
+
+    public func act(_ action: ElementAction, epoch: UInt64) async throws -> ElementActionResult {
+        let params = ActParams(
+            ref: action.ref, action: action.kind.rawValue, value: action.value,
+            timeoutMs: Self.milliseconds(action.timeout), epoch: Self.hex(epoch))
+        let message: ActMessage = try await channel.call(
+            "accessibility/act", params, timeout: action.timeout + Self.accessibilityMargin)
+        do {
+            guard let pattern = ElementPattern(rawValue: message.pattern) else {
+                throw AccessibilityError.invalidTree("pattern \(GuestText.quoted(message.pattern))")
+            }
+            guard let effect = ElementActionEffect(rawValue: message.effect) else {
+                throw AccessibilityError.invalidTree("an effect \(GuestText.quoted(message.effect))")
+            }
+            let result = ElementActionResult(
+                pattern: pattern, isAnswered: message.answered, effect: effect,
+                element: try message.element.map { try $0.element() })
+            try result.validate(against: action)
+            return result
+        } catch let error as AccessibilityError {
+            throw channel.violation(error.description)
+        }
+    }
+
+    private static func hex(_ epoch: UInt64) -> String {
+        let digits = String(epoch, radix: 16)
+        return String(repeating: "0", count: 16 - digits.count) + digits
     }
 
     private static func milliseconds(_ duration: Duration) -> Int64 {
@@ -591,6 +654,90 @@ private struct WriteParams: Encodable {
     let truncate: Bool
     let mode: UInt16?
     let owner: String?
+}
+
+private struct TreeParams: Encodable {
+    let scope: String
+    let ref: String?
+    let maxDepth: Int
+    let maxElements: Int
+    let offscreen: Bool
+    let timeoutMs: Int64
+    let epoch: String
+}
+
+private struct ElementMessage: Decodable {
+    let ref: String
+    let depth: Int
+    let role: String
+    let native: String
+    let name: String
+    let id: String?
+    let value: String?
+    let valueCut: Bool?
+    let box: [Int]?
+    let states: [String]?
+    let actions: [String]?
+    let app: String?
+    let cut: Bool?
+
+    // The vocabulary of ADR-0058: a role, a state or an action the host does not know breaks the protocol.
+    func element() throws -> AccessibilityElement {
+        guard let role = AccessibilityRole(rawValue: role) else {
+            throw AccessibilityError.invalidTree("a role \(GuestText.quoted(role))")
+        }
+        let states = try (states ?? []).map { name in
+            guard let state = AccessibilityState(rawValue: name) else {
+                throw AccessibilityError.invalidTree("a state \(GuestText.quoted(name))")
+            }
+            return state
+        }
+        let actions = try (actions ?? []).map { name in
+            guard let action = ElementActionKind(rawValue: name) else {
+                throw AccessibilityError.invalidTree("an action \(GuestText.quoted(name))")
+            }
+            return action
+        }
+        var bounds: ElementBox?
+        if let box {
+            guard box.count == 4 else { throw AccessibilityError.invalidTree("a box of \(box.count) numbers") }
+            bounds = ElementBox(x: box[0], y: box[1], width: box[2], height: box[3])
+        }
+        return AccessibilityElement(
+            ref: ref, depth: depth, role: role, native: native, name: name, identifier: id, value: value,
+            isValueCut: valueCut ?? false, box: bounds, states: states, actions: actions, app: app,
+            isCut: cut ?? false)
+    }
+}
+
+private struct TreeMessage: Decodable {
+    struct Display: Decodable {
+        let width: Int
+        let height: Int
+    }
+
+    let display: Display
+    let scope: String
+    let elements: [ElementMessage]
+    let walked: Int
+    let listed: Int
+    let truncated: String?
+    let elapsedMs: Int64
+}
+
+private struct ActParams: Encodable {
+    let ref: String
+    let action: String
+    let value: String?
+    let timeoutMs: Int64
+    let epoch: String
+}
+
+private struct ActMessage: Decodable {
+    let pattern: String
+    let answered: Bool
+    let effect: String
+    let element: ElementMessage?
 }
 
 private struct ClockParams: Encodable {

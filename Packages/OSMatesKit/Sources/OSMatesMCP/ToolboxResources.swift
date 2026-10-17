@@ -159,6 +159,10 @@ extension VirtualMachineToolbox {
         new size, wait until the screen is stable and take a new screenshot before you click.
         - `type_text` types on a US layout, or pastes through the guest's clipboard (`method` `paste`) for other \
         layouts and any characters.
+        - In Windows, `screen_elements` lists the window with the focus as controls with roles, names, values, refs \
+        and boxes, which is exacter than pixels for buttons, fields, lists and menus; `element_action` invokes, \
+        toggles, expands, selects, sets a value or focuses one by its ref, without keys or clicks. Refs are new at \
+        every read; read again after the window changes. A canvas, a game or a drag still needs `input_actions`.
         - `vm_sign_in` types the account's password at a login or lock screen; you never see the password.
 
         ## The guest's clipboard

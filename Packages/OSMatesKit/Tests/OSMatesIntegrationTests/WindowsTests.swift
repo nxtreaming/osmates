@@ -109,10 +109,10 @@ extension IntegrationTests {
             #expect(try environment.event("Pressing the power button", of: name, after: mark) == nil)
         }
 
-        // Windows raises consent prompts of its own, as at the first sign-in, so a step answers only one that shows
-        // after event `start`. Returns that prompt's event, nil when none showed.
-        func answerConsent(
-            shownAfter start: UInt64, with key: String, in name: String, _ environment: IntegrationEnvironment
+        // Windows raises consent prompts of its own, as at the first sign-in, so a step looks only for one that shows
+        // after event `start`. Returns that prompt's event once its screen is still, nil when none showed.
+        func consentShows(
+            after start: UInt64, in name: String, _ environment: IntegrationEnvironment
         ) async throws -> UInt64? {
             var shown: UInt64?
             _ = try await environment.eventually(timeout: .seconds(30)) {
@@ -122,6 +122,13 @@ extension IntegrationTests {
             guard shown != nil else { return nil }
             // The event comes once consent.exe runs, which draws the prompt after that.
             _ = try? environment.run(environment.cli, "vm", "wait", name, "--until", "stable", "--timeout", "10")
+            return shown
+        }
+
+        func answerConsent(
+            shownAfter start: UInt64, with key: String, in name: String, _ environment: IntegrationEnvironment
+        ) async throws -> UInt64? {
+            guard let shown = try await consentShows(after: start, in: name, environment) else { return nil }
             try environment.run(environment.cli, "vm", "key", name, key)
             return shown
         }
@@ -515,6 +522,10 @@ extension IntegrationTests {
                 try await environment.eventually(timeout: .seconds(30)) {
                     try environment.run(environment.cli, "vm", "info", name).contains("screen is locked")
                 }, "the screen did not lock")
+            // WG-08: the agent answers for the lock before it asks the session helper (ADR-0058).
+            let elements = environment.failure(["vm", "elements", name])
+            #expect(
+                elements?.contains("screen in the guest is locked") == true, "\(elements ?? "it read the elements")")
             #expect(
                 environment.failure(["vm", "exec", name, "--desktop", "--", "whoami.exe"]) == nil,
                 "a locked screen stopped a desktop program")
@@ -1088,6 +1099,7 @@ extension IntegrationTests {
                 "desktop-run": { try await runsInAClone($0) },
                 "paste": { try await pastes($0) },
                 "clipboard": { try await checksTheClipboard($0.name, in: $0.environment) },
+                "elements": { try await checksTheElements($0.name, in: $0.environment) },
                 "shares": { try await checksTheShares($0.name, in: $0.environment) },
                 "click": { try await showsAClick($0) },
                 "throughput": { try streams($0) },

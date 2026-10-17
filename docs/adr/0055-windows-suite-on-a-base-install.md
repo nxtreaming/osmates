@@ -2,7 +2,8 @@
 
 - Status: accepted. Roadmap QA-08. [ADR-0053](0053-disk-image-copies-take-the-clone-work.md) adds FX-21's eight disk
   steps, their bounds and the fragmented disk they need to point 1, has the revert delete its snapshot, and updates the
-  reasons that named FX-21 in point 8 and the consequences.
+  reasons that named FX-21 in point 8 and the consequences. [ADR-0058](0058-windows-accessibility-tree.md) adds the
+  `elements` step after `clipboard`.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `keepsOneBase`, `comparesDevicesWithoutSerials`,
@@ -115,7 +116,7 @@ Update service was stopped.
 
 ## Decision
 
-1. **Named steps.** `checksWindows` runs the 37 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
+1. **Named steps.** `checksWindows` runs the 38 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
    what it needs and the setting it needs, if any; the integration tests give each its body.
    - `install` is the only step a clone cannot run: `vm create` from the ISO, the bundle's files, Setup's discs gone,
      the firmware's first boot from the answer disc, the ISO unchanged, the CLI's clipboard default.

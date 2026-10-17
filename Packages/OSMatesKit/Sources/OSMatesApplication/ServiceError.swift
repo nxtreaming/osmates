@@ -41,6 +41,10 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case guestNotSignedIn(atScreen: String?, reason: String? = nil)
     // Windows keeps the user's clipboard from the agent while the screen is locked.
     case guestScreenLocked(user: String)
+    // A User Account Control prompt shows on the secure desktop, which no program of the user's can read (ADR-0058).
+    case guestPromptShows(user: String)
+    // The ref names no element the guest holds now, and why (ADR-0058).
+    case staleElement(ref: String, reason: String)
     case noSuchJob(String)
     // The Keychain has no password for the machine's account.
     case noPassword(machine: String)
@@ -154,6 +158,11 @@ extension ServiceError: CustomStringConvertible {
             "\(user) is signed in at the guest's screen, not the account the program names."
         case .guestScreenLocked(let user):
             "\(user)'s screen in the guest is locked. Unlock it with `osmates vm sign-in <vm>` or vm_sign_in."
+        case .guestPromptShows(let user):
+            "A User Account Control prompt shows in the guest, which no program of \(user)'s can read. Answer it at "
+                + "the machine's window or with `osmates vm key <vm>`."
+        case .staleElement(let ref, let reason):
+            "Element \(ref) is no longer in the guest's accessibility tree: \(reason). Read the elements again."
         case .noSuchJob(let job):
             "There is no job \(job); jobs are kept for an hour after they end, and until osmatesd restarts."
         case .noPassword(let machine):

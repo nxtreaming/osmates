@@ -128,6 +128,8 @@ public actor VirtualMachineRunner {
     private var state = VirtualMachineState.starting
     private var isRejoining = false
     private var rejoinRequested = false
+    // Sent with every accessibility request; a new one makes the guest's refs of the earlier one stale (ADR-0058).
+    private var accessibilityEpoch = UInt64.random(in: .min ... .max)
 
     public init(
         id: VirtualMachineID,
@@ -914,6 +916,7 @@ public actor VirtualMachineRunner {
             _ = await setClock(with: agent)
         }
         guard agent.isConnected else { return false }
+        renewAccessibilityEpoch()
         // Before the agent is ready, so that whoever waits for it finds the event.
         if announcedAgent != identity.build {
             announcedAgent = identity.build
@@ -1568,6 +1571,12 @@ extension VirtualMachineRunner: MachineControl {
         if !request.continuesAProcess {
             try refuseWhilePaused()
         }
+        // After the input already queued, but outside the input turn: UI Automation sends no input, and a guest that
+        // stalls must not hold the person's mouse and keys.
+        if case .elementAction = request {
+            await withInputTurn {}
+            try refuseWhilePaused()
+        }
         return try await withGuestAgent(throughUpdates: true) { agent in
             switch request {
             case .run(let command):
@@ -1599,9 +1608,57 @@ extension VirtualMachineRunner: MachineControl {
                 return .session(try await agent.sessionState())
             case .clipboardState, .readClipboard, .stageClipboard, .setClipboard:
                 return try await serveClipboard(request, with: agent)
+            case .accessibilityTree(let tree):
+                return .accessibilityTree(try await readElements(tree, with: agent))
+            case .elementAction(let action):
+                return .elementAction(try await act(action, with: agent))
             }
             return .done
         }
+    }
+
+    // MARK: - Accessibility (ADR-0058)
+
+    // A connection to the agent, and a restore of the machine's memory, which replays the guest's session helper.
+    func renewAccessibilityEpoch() {
+        accessibilityEpoch = UInt64.random(in: .min ... .max)
+    }
+
+    static let displayChangedSize = "The display changed size while its elements were read; read them again."
+
+    // The boxes are pixels of the display the guest shows, which a resize can change while the tree is read: it is
+    // read once more in the time left.
+    private func readElements(_ request: AccessibilityTreeRequest, with agent: any GuestAgent) async throws
+        -> AccessibilityTree
+    {
+        let started = ContinuousClock.now
+        var request = request
+        for attempt in 1...2 {
+            let tree = try await agent.accessibilityTree(request, epoch: accessibilityEpoch)
+            let shown = try await withRunningMachine { try await $0.displayState() }
+            let took = ContinuousClock.now - started
+            log(
+                "Accessibility tree, scope \(request.scope.rawValue): \(tree.listed) listed of \(tree.walked) walked, "
+                    + "truncated \(tree.truncation?.rawValue ?? "no"), in \(tree.elapsed) in the guest and \(took) in "
+                    + "all.")
+            if tree.displayWidth == shown.width, tree.displayHeight == shown.height {
+                return tree
+            }
+            let left = request.timeout - took
+            guard attempt == 1, left >= AccessibilityLimits.timeouts.lowerBound else { break }
+            request.timeout = left
+        }
+        throw ServiceError.controlFailed(Self.displayChangedSize)
+    }
+
+    private func act(_ action: ElementAction, with agent: any GuestAgent) async throws -> ElementActionResult {
+        let started = ContinuousClock.now
+        let result = try await agent.act(action, epoch: accessibilityEpoch)
+        log(
+            "Accessibility \(action.kind.rawValue) on \(action.ref): \(result.pattern.rawValue), "
+                + "\(result.isAnswered ? "answered" : "not answered in time"), \(result.effect.rawValue), in "
+                + "\(ContinuousClock.now - started).")
+        return result
     }
 
     public func agentStatus() async -> GuestAgentStatus {
