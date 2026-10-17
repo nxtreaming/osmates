@@ -77,7 +77,8 @@ process in that job cannot start one in the user's session. Build them with
 beside the agent's `osmates-agent.exe`, which the tests start as the session helper, and start it with
 `Invoke-CimMethod -ClassName Win32_Process -MethodName Create` from `vm exec`, its output redirected to a file. The
 tests marked `#[ignore]` need the user's desktop, where Windows delivers a drop and a drag: run them with `--ignored`
-from `vm exec --desktop`.
+from `vm exec --desktop`. The accessibility tests among them open windows of their own, and two hang PowerShell forms
+for 10 and 20 seconds, then end them ([ADR-0058](docs/adr/0058-windows-accessibility-tree.md)).
 
 `make contract` runs the clients that `CLIENTS` names (`claude,codex,gemini,cursor` by default), each through its
 own command-line tool, which must be installed and signed in. The first `screen_text` or `vm text` of a new build
