@@ -3,7 +3,9 @@
 - Status: accepted. Roadmap QA-08. [ADR-0053](0053-disk-image-copies-take-the-clone-work.md) adds FX-21's eight disk
   steps, their bounds and the fragmented disk they need to point 1, has the revert delete its snapshot, and updates the
   reasons that named FX-21 in point 8 and the consequences. [ADR-0058](0058-windows-accessibility-tree.md) adds the
-  `elements` step after `clipboard`.
+  `elements` step after `clipboard`. [ADR-0059](0059-usb-remote-wakeup.md) has `keyboard-bugcheck` judge by the boot
+  after the keys and its Kernel-Power 41, as the misses on a kept clone were the previous run's WER 1001 lost from
+  Windows' event log and not lost keys, and adds `keyboard-wake` to point 1.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `keepsOneBase`, `comparesDevicesWithoutSerials`,
@@ -116,7 +118,7 @@ Update service was stopped.
 
 ## Decision
 
-1. **Named steps.** `checksWindows` runs the 38 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
+1. **Named steps.** `checksWindows` runs the 39 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
    what it needs and the setting it needs, if any; the integration tests give each its body.
    - `install` is the only step a clone cannot run: `vm create` from the ISO, the bundle's files, Setup's discs gone,
      the firmware's first boot from the answer disc, the ISO unchanged, the CLI's clipboard default.
@@ -137,13 +139,13 @@ Update service was stopped.
      worker's cut at the grace, so the step's other checks and the steps after it still run.
    - A step sets up the cheap state it checks and compares with what it read at its start, so it runs alone and again on
      the same machine. The revert writes its own file, names its snapshot after the run and deletes it once its checks
-     are done, the agent's update and the keyboard's bugchecks count from the step's start, the agent's replacement from
-     the run's start, the clipboard removes the file it makes over the limit before making it again, the bugcheck's
-     setting is armed with a file that says when, the display reads the worker's log from its sign-in on and the newest
-     GPU driver's start, the paste adds a number of its own, since Notepad restores earlier text, and closes Start's
-     search and Notepad, the click opens its own window, the keyboard's layouts put the US hardware layout back and
-     restart first when an earlier run stopped between its two restarts, and end a recorder such a run left, and fio is
-     installed once.
+     are done, the agent's update counts from the step's start and its replacement from the run's start, the keyboard's
+     bugcheck compares the boot with the guest's clock before its keys, the clipboard removes the file it makes over the
+     limit before making it again, the bugcheck's setting is armed with a file that says when, the display reads the
+     worker's log from its sign-in on and the newest GPU driver's start, the paste adds a number of its own, since
+     Notepad restores earlier text, and closes Start's search and Notepad, the click opens its own window, the
+     keyboard's layouts put the US hardware layout back and restart first when an earlier run stopped between its two
+     restarts, and end a recorder such a run left, and fio is installed once.
    - `shares` hashes the share's 1 GiB file in 1 MiB reads. A read of the share that viofs fails with "Error
      performing inpage operation" is read again, up to three reads in all, and each failure is a known issue
      ([ADR-0043](0043-shared-folders.md)).
@@ -160,8 +162,10 @@ Update service was stopped.
    - A step whose setting is unset is skipped and names it. `make integration` sets them all. The power adapter's
      check stays inside `power-supply`, behind `OSMATES_PULL_ADAPTER`.
    - `keyboard-bugcheck` stays strict: it sends the keys once and never again. It must pass in the base run and the
-     ISO run. On a kept clone its check sometimes misses a bugcheck Windows made. FX-23 owns that check, and
-     passing twice in a row there is FX-23's criterion, not this decision's.
+     ISO run, and twice in a row on a kept clone. It judges by the boot that follows the keys and that boot's
+     Kernel-Power 41 ([ADR-0059](0059-usb-remote-wakeup.md)).
+   - `keyboard-wake`, after `click`, sends keys and a move after 10 minutes without input, on Windows' defaults and
+     with HID selective suspend on ([ADR-0059](0059-usb-remote-wakeup.md)).
 2. **Three modes.**
    - `OSMATES_WINDOWS_ISO` alone installs, as before.
    - `OSMATES_WINDOWS_BASE=<base>` or `auto` needs the ISO too. It clones the base with `vm clone --clipboard off`,
