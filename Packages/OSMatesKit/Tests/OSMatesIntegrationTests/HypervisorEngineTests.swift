@@ -1,5 +1,7 @@
+import CoreGraphics
 import CryptoKit
 import Foundation
+import ImageIO
 import OSMatesDomain
 import OSMatesImages
 import OSMatesPlatform
@@ -785,6 +787,154 @@ extension IntegrationTests {
             }
             #expect(try await environment.eventually(timeout: .seconds(10)) { probed().count >= expected.count })
             #expect(probed() == expected)
+        }
+
+        // ADR-0059: Ubuntu autosuspends the keyboard and the tablet once allowed, which it refuses for a device that
+        // cannot wake, and gets every key and move after each suspend through the device's remote wakeup. A reader of
+        // both evdev nodes writes the devices' power state and their events to the serial console; agetty hangs up the
+        // serial port when it starts, so each line opens it again. usbcore's debug lines say why Linux refused.
+        @Test(.timeLimit(.minutes(15)))
+        func wakesTheSuspendedKeyboardAndTablet() async throws {
+            let environment = try #require(environment)
+            let probe = """
+                python3 - <<'PYTHON'
+                import glob, os, select, struct, subprocess, time
+                def say(*words):
+                    with open('/dev/ttyAMA0', 'w') as console:
+                        print('WAKEPROBE', *words, file=console, flush=True)
+                def read(path):
+                    try:
+                        return open(path).read().strip()
+                    except OSError:
+                        return 'missing'
+                usb = {}
+                for path in glob.glob('/sys/bus/usb/devices/*'):
+                    if read(path + '/idVendor') == '1209' and read(path + '/idProduct') in ('0001', '0002'):
+                        usb[read(path + '/idProduct')] = path
+                for product, path in sorted(usb.items()):
+                    say('WAKEUP', product, read(path + '/power/wakeup'))
+                for led in sorted(glob.glob('/sys/class/leds/input*::*lock/brightness')):
+                    say('LED', led.split('/')[4], read(led))
+                nodes = []
+                for name in glob.glob('/sys/class/input/event*/device/name'):
+                    if 'OSMates USB Keyboard' in read(name) or 'OSMates USB Tablet' in read(name):
+                        nodes.append(os.open('/dev/input/' + name.split('/')[4], os.O_RDONLY | os.O_NONBLOCK))
+                try:
+                    open('/sys/kernel/debug/dynamic_debug/control', 'w').write('module usbcore +p')
+                except OSError as error:
+                    say('DEBUG', error)
+                for path in usb.values():
+                    open(path + '/power/autosuspend_delay_ms', 'w').write('1000')
+                    open(path + '/power/control', 'w').write('auto')
+                say('READY', len(usb), len(nodes))
+                started = time.monotonic()
+                last = None
+                ever = False
+                told = False
+                while True:
+                    for node in select.select(nodes, [], [], 0.05)[0]:
+                        data = os.read(node, 24 * 64)
+                        for offset in range(0, len(data), 24):
+                            _, _, kind, code, value = struct.unpack('qqHHi', data[offset:offset + 24])
+                            if kind == 1 and value in (0, 1):
+                                say('KEY', code, value)
+                            elif kind == 3 and code in (0, 1):
+                                say('ABS', code, value)
+                    states = [read(path + '/power/runtime_status') for path in usb.values()]
+                    if states != last:
+                        say('STATE', round(time.monotonic() - started, 1), *states)
+                        if len(states) == 2 and all(state == 'suspended' for state in states):
+                            say('SUSPENDED')
+                            ever = True
+                        last = states
+                    if not ever and not told and time.monotonic() - started > 60:
+                        say('NOT-SUSPENDED', *states)
+                        for product, path in sorted(usb.items()):
+                            say('POWER', product, *[read(path + '/power/' + name) for name in (
+                                'control', 'wakeup', 'runtime_status', 'runtime_usage', 'runtime_active_kids')])
+                        log = subprocess.run(['dmesg'], capture_output=True, text=True).stdout.splitlines()
+                        for line in [line for line in log if 'usb' in line][-40:]:
+                            say('DMESG', line)
+                        told = True
+                PYTHON
+                """
+            let (spec, files) = try await startLinux(
+                named: "uefi-wake", display: DisplaySpec(width: 1280, height: 800), running: probe, network: nil)
+            defer { remove(files) }
+            defer { environment.stop(spec) }
+            defer { Attachment.record(Self.text(of: environment.console(of: spec)), named: "\(spec.name)-console.txt") }
+            // agetty's prompt can land on the same line ahead of a probe's.
+            func probed() -> [String] {
+                Self.text(of: environment.console(of: spec)).split(separator: "\n").compactMap { line in
+                    line.range(of: "WAKEPROBE ").map { line[$0.upperBound...].trimmingCharacters(in: .whitespaces) }
+                }
+            }
+            #expect(
+                try await environment.eventually(timeout: .seconds(300)) {
+                    probed().contains { $0.hasPrefix("READY") }
+                },
+                "\(Self.text(of: environment.console(of: spec)).suffix(2000))")
+            let started = Date.now
+            print(probed().filter { $0.hasPrefix("WAKEUP") || $0.hasPrefix("LED") || $0.hasPrefix("READY") })
+
+            func linkLines() -> [Substring] {
+                ((try? environment.workerLog(of: spec.name, since: started)) ?? []).filter { $0.contains("xHCI") }
+            }
+
+            // Each cycle waits for both devices to suspend after the last input, then sends input and expects exactly
+            // its events.
+            var cycles = 0
+            var suspensions = 0
+            func afterBothSuspend(_ send: () throws -> Void, expect events: [String]) async throws {
+                let suspended = try await environment.eventually(timeout: .seconds(90)) {
+                    probed().filter { $0 == "SUSPENDED" }.count > suspensions
+                        || probed().contains { $0.hasPrefix("NOT-SUSPENDED") }
+                }
+                try #require(
+                    suspended && !probed().contains { $0.hasPrefix("NOT-SUSPENDED") },
+                    "Ubuntu did not suspend both devices: \(probed().suffix(60)); the worker: \(linkLines())")
+                cycles += 1
+                suspensions = probed().filter { $0 == "SUSPENDED" }.count
+                let before = probed().filter { $0.hasPrefix("KEY") || $0.hasPrefix("ABS") }.count
+                let sent = ContinuousClock.now
+                try send()
+                func seen() -> [String] {
+                    Array(probed().filter { $0.hasPrefix("KEY") || $0.hasPrefix("ABS") }.dropFirst(before))
+                }
+                _ = try await environment.eventually(timeout: .seconds(10)) { seen().count >= events.count }
+                print("Cycle \(cycles): \(seen().count) events in \(ContinuousClock.now - sent).")
+                #expect(seen() == events, "cycle \(cycles)")
+            }
+
+            // KEY_A, KEY_B and KEY_C, each down and up.
+            try await afterBothSuspend(
+                { try environment.run(environment.cli, "vm", "key", spec.name, "a", "b", "c") },
+                expect: [30, 48, 46].flatMap { ["KEY \($0) 1", "KEY \($0) 0"] })
+            // The tablet's X and Y run from 0 to 32767, at the centre of the pixel of the display Ubuntu shows, which its
+            // console leaves at the firmware's mode.
+            let shot = environment.workDirectory.appending(path: "\(spec.name).png")
+            try environment.run(environment.cli, "vm", "screenshot", spec.name, "--output", shot.path)
+            defer { try? FileManager.default.removeItem(at: shot) }
+            let image = try #require(
+                CGImageSourceCreateWithURL(shot as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
+            let (x, y) = (image.width * 3 / 4, image.height * 2 / 3)
+            let scaled = [(x, image.width), (y, image.height)].map {
+                Int(((Double($0.0) + 0.5) / Double($0.1) * 32767).rounded())
+            }
+            try await afterBothSuspend(
+                { try environment.run(environment.cli, "vm", "move", spec.name, "\(x)", "\(y)") },
+                expect: ["ABS 0 \(scaled[0])", "ABS 1 \(scaled[1])"])
+            // KEY_LEFTSHIFT held around KEY_D.
+            try await afterBothSuspend(
+                { try environment.run(environment.cli, "vm", "key", spec.name, "shift+d") },
+                expect: ["KEY 42 1", "KEY 32 1", "KEY 32 0", "KEY 42 0"])
+
+            let lines = try environment.workerLog(of: spec.name, since: started)
+            Attachment.record(lines.joined(separator: "\n"), named: "\(spec.name)-worker.txt")
+            for port in [1, 2] {
+                #expect(lines.contains { $0.contains("xHCI port \(port) suspended, remote wakeup on") }, "port \(port)")
+                #expect(lines.contains { $0.contains("xHCI port \(port) resumed by its device") }, "port \(port)")
+            }
         }
 
         // cloud-init runs `script` as a service at the first boot; returns the files to remove afterwards.

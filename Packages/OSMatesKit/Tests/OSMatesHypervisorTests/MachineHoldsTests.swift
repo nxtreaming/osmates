@@ -67,6 +67,19 @@ import Testing
         #expect(holds.frozenTicks == 800)
     }
 
+    // ADR-0059: a remote wakeup's 5 ms count on this counter, so a check during a hold finds it exactly where it was.
+    @Test func standsTheGuestsCounterStillDuringAHold() {
+        var holds = MachineHolds()
+        #expect(holds.guestTicks(at: 100) == 100)
+        _ = holds.holdForPerson()
+        holds.guestStopped(at: 100)
+        #expect(holds.guestTicks(at: 130) == 100)
+        #expect(holds.guestTicks(at: 977) == 100)
+        _ = holds.releasePerson(at: 1000)
+        #expect(holds.guestTicks(at: 1000) == 100)
+        #expect(holds.guestTicks(at: 1050) == 150)
+    }
+
     // The machine reports each change of the stores that wait in order, naming the one that began first.
     @Test func reportsTwoFullDisksInTheOrderTheyChanged() {
         var holds = MachineHolds()

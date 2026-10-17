@@ -5,7 +5,8 @@
   creation starts or is interrupted. Point 4 is amended by [ADR-0048](0048-the-machine-window.md) (the person's keys
   from the machine's window are one more caller) and [ADR-0054](0054-keyboard-shortcuts-and-layouts.md) (`hold_key`
   lets its keys go when its call is cancelled, and what callers' actions left down goes up when the machine pauses or
-  the worker's session with `osmatesd` ends).
+  the worker's session with `osmatesd` ends). Point 4 is amended by [ADR-0059](0059-usb-remote-wakeup.md): on the
+  engine a report waits up to 1 second while the other device wakes its port.
 - Date: 2026-10-08
 - Evidence: `FrameChangeTests`, `MachineDisplayTests`, `USBInputTests`, `InputTests`,
   `VirtualMachineRunnerTests`, `VirtualMachineSupervisorTests`, `IntegrationTests.DisplayControl`,

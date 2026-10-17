@@ -1,9 +1,10 @@
 import Foundation
 import Synchronization
+import os
 
 // An xHCI 1.2 controller with USB 2.0 root hub ports and one interrupter; section numbers are the specification's.
 final class XHCIController: PCIFunction, @unchecked Sendable {
-    // `state` is guarded by `registers`.
+    // `state`, `stopped`, `wakePending` and `linkLines` are guarded by `registers`.
     static let portCount = 8
     static let slotCount = 16
     private static let operational: UInt64 = 0x40
@@ -16,19 +17,45 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
     private static let trbLimit = 1 << 16
     // A bulk or interrupt TD moves in parts of this size, a multiple of every packet size, however large it is.
     private static let transferPart = 1 << 20
+    // How long a device waits on an idle bus before it signals resume (USB 2.0, 7.1.7.7: TWTRSM).
+    static let wakeDelay = Duration.milliseconds(5)
+    // When the guest's counter stood still since the last check, the next one comes this much later.
+    static let heldRecheck = Duration.milliseconds(50)
+    // Lines about the ports' links a minute, so that a guest that suspends its ports in a loop cannot fill the log.
+    static let linesPerMinute = 16
+    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
 
     private let registers = NSLock()
     private var state: State
     private let memory: GuestMemory
     private let devices: [any USBDevice]
+    // The guest's counter, which stands still while the machine holds the guest.
+    private let guestClock: @Sendable () -> Duration
+    private let after: @Sendable (Duration, @escaping @Sendable () -> Void) -> Void
+    private let notice: @Sendable (String) -> Void
+    // The machine is torn down, and guest memory goes with it.
+    private var stopped = false
+    // Ports with a check of their remote wakeup scheduled; only that check clears the mark.
+    private var wakePending: Set<Int> = []
+    private var linkLines = LinkLines()
 
     init(
         memory: GuestMemory, devices: [any USBDevice], interruptLine: @escaping @Sendable (Bool) -> Void,
-        sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void
+        sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void,
+        guestClock: @escaping @Sendable () -> Duration,
+        after: (@Sendable (Duration, @escaping @Sendable () -> Void) -> Void)? = nil,
+        notice: (@Sendable (String) -> Void)? = nil
     ) {
         precondition(devices.count <= Self.portCount)
         self.memory = memory
         self.devices = devices
+        self.guestClock = guestClock
+        let queue = DispatchQueue(label: "com.osmates.hypervisor.xhci.wake")
+        self.after =
+            after ?? { delay, work in
+                queue.asyncAfter(deadline: .now() + .nanoseconds(Int(delay / .nanoseconds(1))), execute: work)
+            }
+        self.notice = notice ?? { Self.logger.notice("\($0, privacy: .public)") }
         state = State(ports: [])
         super.init(
             vendor: 0x1B36, device: 0x000D, classCode: 0x0C_0330,
@@ -44,6 +71,11 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
 
     override func resetDevice() {
         registers.withLock { resetController() }
+    }
+
+    // Before guest memory goes: from here on no device wake or check writes to it.
+    func stop() {
+        registers.withLock { stopped = true }
     }
 
     // MARK: - State
@@ -110,8 +142,19 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
         var slots: [Int: Slot] = [:]
         var interrupter = Interrupter()
         var started: ContinuousClock.Instant?
+        // When the guest put each port in U3, by its counter, while the port's device is suspended.
+        var suspendedAt: [Duration?] = Array(repeating: nil, count: XHCIController.portCount)
+        // The guest's counter at each port's last check of its remote wakeup.
+        var lastCheck: [Duration?] = Array(repeating: nil, count: XHCIController.portCount)
 
         var running: Bool { command & 1 != 0 }
+    }
+
+    private struct LinkLines {
+        var minute: Duration?
+        var written = 0
+        var leftOut = 0
+        var firstLeftOut = Date.distantPast
     }
 
     private enum Status {
@@ -162,6 +205,9 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
 
     // HCRST (4.2): every register returns to its default and every port reports what is plugged into it.
     private func resetController() {
+        for port in 1...Self.portCount {
+            endSuspension(port)
+        }
         let ports = (0..<Self.portCount).map { index -> UInt32 in
             guard let device = devices.indices.contains(index) ? devices[index] : nil else {
                 return PortStatus.power | LinkState.rxDetect << 5
@@ -303,6 +349,10 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
         if state.running, !wasRunning {
             state.status &= ~Status.halted
             state.started = .now
+            // Change bits set while halted, such as CSC after a reset, post their events now (4.19.2, 4.19.4).
+            for number in 1...Self.portCount where state.ports[number - 1] & PortStatus.changes != 0 {
+                post(.event(.portStatusChange, parameter: UInt64(number) << 24, code: .success))
+            }
         } else if !state.running, wasRunning {
             state.status |= Status.halted
             state.commandRingRunning = false
@@ -342,6 +392,8 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
         }
         status = status & ~PortStatus.wakeEnables | value & PortStatus.wakeEnables
         var notify: UInt32 = 0
+        var suspends = false
+        var resumes = false
         if value & PortStatus.linkWriteStrobe != 0 {
             let current = status >> 5 & 0xF
             let requested = value >> 5 & 0xF
@@ -349,33 +401,134 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
             case LinkState.u0 where current == LinkState.u3 || current == LinkState.resume:
                 status = status & ~PortStatus.linkState | LinkState.u0 << 5
                 notify |= PortStatus.linkChange
+                resumes = true
+            // Software suspends only an enabled port (4.15.1).
             case LinkState.u3 where current < LinkState.u3:
                 status = status & ~PortStatus.linkState | LinkState.u3 << 5
+                suspends = status & PortStatus.enabled != 0
             case LinkState.resume where current == LinkState.u3:
                 status = status & ~PortStatus.linkState | LinkState.resume << 5
             default:
                 break
             }
         }
+        if status & PortStatus.enabled == 0 {
+            endSuspension(number)
+        }
         // A USB 2.0 port reset (4.19.5.1) finishes at once: the port is enabled, in U0.
         if value & PortStatus.reset != 0, status & PortStatus.connected != 0 {
+            endSuspension(number)
             devices[number - 1].reset()
             status = status & ~PortStatus.linkState | PortStatus.enabled | LinkState.u0 << 5
             notify |= PortStatus.resetChange
+            suspends = false
+            resumes = false
         }
         state.ports[number - 1] = status
+        if suspends {
+            suspend(number)
+        } else if resumes, let since = endSuspension(number) {
+            logLink("xHCI port \(number) back in U0 after \(Self.milliseconds(guestClock() - since)) ms in U3")
+        }
         if notify != 0 {
             notifyPort(number, notify)
         }
+        // A real controller's schedule goes on for the endpoints software did not stop.
+        if resumes, state.running {
+            serve(port: number)
+        }
     }
 
-    // A Port Status Change Event when a change bit goes from 0 to 1 (4.19.2).
+    private func suspend(_ number: Int) {
+        guard devices.indices.contains(number - 1) else { return }
+        let device = devices[number - 1]
+        device.setSuspended(true)
+        let now = guestClock()
+        state.suspendedAt[number - 1] = now
+        state.lastCheck[number - 1] = nil
+        logLink("xHCI port \(number) suspended, remote wakeup \(device.isRemoteWakeupEnabled ? "on" : "off")")
+        // Input that came before the suspend wakes the port once the bus has been idle long enough.
+        signalWakeup(number)
+    }
+
+    @discardableResult
+    private func endSuspension(_ number: Int) -> Duration? {
+        guard let since = state.suspendedAt[number - 1] else { return nil }
+        state.suspendedAt[number - 1] = nil
+        state.lastCheck[number - 1] = nil
+        devices[number - 1].setSuspended(false)
+        return since
+    }
+
+    // Remote wakeup (4.15.2.1): a suspended device with input and DEVICE_REMOTE_WAKEUP set signals resume once the bus
+    // has been idle 5 ms by the guest's counter, and its port goes to Resume. Wake enables do not gate it (4.15.2.3).
+    private func signalWakeup(_ number: Int) {
+        let status = state.ports[number - 1]
+        guard status & PortStatus.enabled != 0, status >> 5 & 0xF == LinkState.u3,
+            let since = state.suspendedAt[number - 1]
+        else { return }
+        let device = devices[number - 1]
+        guard device.isRemoteWakeupEnabled, device.hasInput else { return }
+        let now = guestClock()
+        let idle = now - since
+        guard idle >= Self.wakeDelay else {
+            guard !wakePending.contains(number) else { return }
+            wakePending.insert(number)
+            let delay = state.lastCheck[number - 1] == now ? Self.heldRecheck : Self.wakeDelay - idle
+            state.lastCheck[number - 1] = now
+            after(delay) { [weak self] in self?.wakeCheck(port: number) }
+            return
+        }
+        state.ports[number - 1] = status & ~PortStatus.linkState | LinkState.resume << 5
+        logLink("xHCI port \(number) resumed by its device after \(Self.milliseconds(idle)) ms in U3")
+        notifyPort(number, PortStatus.linkChange)
+    }
+
+    private func wakeCheck(port number: Int) {
+        registers.withLock {
+            guard !stopped else { return }
+            wakePending.remove(number)
+            signalWakeup(number)
+            updateInterrupt()
+        }
+    }
+
+    // A Port Status Change Event when a change bit goes from 0 to 1, only while the controller runs (4.19.2); PCD
+    // follows the change bits either way (5.4.2).
     private func notifyPort(_ number: Int, _ changes: UInt32) {
         guard state.ports[number - 1] & changes != changes else { return }
         state.ports[number - 1] |= changes
-        guard state.running else { return }
         state.status |= Status.portChange
+        guard state.running else { return }
         post(.event(.portStatusChange, parameter: UInt64(number) << 24, code: .success))
+    }
+
+    // At most `linesPerMinute` a minute of the guest's counter; the next line after says how many were left out.
+    private func logLink(_ line: String) {
+        let now = guestClock()
+        if let minute = linkLines.minute, now - minute < .seconds(60) {
+            guard linkLines.written < Self.linesPerMinute else {
+                if linkLines.leftOut == 0 { linkLines.firstLeftOut = .now }
+                linkLines.leftOut += 1
+                return
+            }
+        } else {
+            linkLines.minute = now
+            linkLines.written = 0
+        }
+        linkLines.written += 1
+        guard linkLines.leftOut > 0 else {
+            notice(line)
+            return
+        }
+        let since = linkLines.firstLeftOut.formatted(
+            Date.ISO8601FormatStyle(timeZone: .current).time(includingFractionalSeconds: false))
+        notice("\(line) (\(linkLines.leftOut) more since \(since))")
+        linkLines.leftOut = 0
+    }
+
+    private static func milliseconds(_ duration: Duration) -> Int64 {
+        duration.components.seconds * 1000 + duration.components.attoseconds / 1_000_000_000_000_000
     }
 
     // MARK: - Event ring
@@ -491,12 +644,20 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
 
     private func wake(port: Int) {
         registers.withLock {
-            guard state.running else { return }
-            for id in state.slots.keys.sorted() where state.slots[id]?.port == port {
-                var budget = Self.trbLimit
-                serve(slot: id, budget: &budget)
+            guard !stopped else { return }
+            if state.ports[port - 1] >> 5 & 0xF == LinkState.u3 {
+                signalWakeup(port)
+            } else if state.running {
+                serve(port: port)
             }
             updateInterrupt()
+        }
+    }
+
+    private func serve(port: Int) {
+        for id in state.slots.keys.sorted() where state.slots[id]?.port == port {
+            var budget = Self.trbLimit
+            serve(slot: id, budget: &budget)
         }
     }
 

@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 // A HID device with one interrupt IN endpoint and nothing else to configure (USB 2.0 chapter 9, HID 1.11).
 final class USBHIDDevice: USBDevice, @unchecked Sendable {
@@ -15,26 +16,34 @@ final class USBHIDDevice: USBDevice, @unchecked Sendable {
     }
 
     private struct State {
-        var standard = USBStandardRequests()
+        var standard = USBStandardRequests(canWake: USBHIDDevice.attributes & 0x20 != 0)
         var idle: UInt8 = 0
         // Report protocol (1) is the default (HID 1.11, 7.2.6).
         var reportProtocol: UInt8 = 1
         var reports: [Data] = []
         var current: Data
         var output: Data = Data()
+        var suspended = false
+        // Said that input waits for a guest that suspended the device without remote wakeup.
+        var toldWaiting = false
     }
 
     // Reports the guest has not read yet; a device nobody polls loses what comes after them.
     static let queueLimit = 1024
     private static let reportEndpoint: UInt8 = 0x81
+    // Bus powered with remote wakeup (USB 2.0, 9.6.3), as keyboards and mice are.
+    private static let attributes: UInt8 = 0xA0
+    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
     let speed = USBSpeed.full
     let profile: Profile
     private let lock = NSLock()
     private var state: State
     private var wake: (@Sendable () -> Void)?
+    private let notice: @Sendable (String) -> Void
 
-    init(_ profile: Profile) {
+    init(_ profile: Profile, notice: (@Sendable (String) -> Void)? = nil) {
         self.profile = profile
+        self.notice = notice ?? { Self.logger.notice("\($0, privacy: .public)") }
         state = State(current: Data(count: profile.reportLength))
     }
 
@@ -48,18 +57,38 @@ final class USBHIDDevice: USBDevice, @unchecked Sendable {
 
     // Queues an input report while the device is configured, as a device only reports then.
     func send(_ report: Data) {
-        let wake: (@Sendable () -> Void)? = lock.withLock {
+        let (wake, waits): ((@Sendable () -> Void)?, Bool) = lock.withLock {
             state.current = report
-            guard state.standard.configuration != 0, state.reports.count < Self.queueLimit else { return nil }
+            guard state.standard.configuration != 0, state.reports.count < Self.queueLimit else { return (nil, false) }
             state.reports.append(report)
-            return self.wake
+            let waits = state.suspended && !state.standard.isRemoteWakeupEnabled && !state.toldWaiting
+            state.toldWaiting = state.toldWaiting || waits
+            return (self.wake, waits)
+        }
+        if waits {
+            notice("\(profile.name): input waits; the guest suspended it without remote wakeup")
         }
         wake?()
     }
 
-    // Whether the guest has taken every report, or is not set up to take any.
-    var isDrained: Bool {
-        lock.withLock { state.reports.isEmpty || state.standard.configuration == 0 }
+    var isRemoteWakeupEnabled: Bool {
+        lock.withLock { state.standard.isRemoteWakeupEnabled }
+    }
+
+    var hasInput: Bool {
+        lock.withLock { state.standard.configuration != 0 && !state.reports.isEmpty }
+    }
+
+    // Suspended with input and remote wakeup on, so its port is about to resume.
+    var isWaking: Bool {
+        lock.withLock { state.suspended && state.standard.isRemoteWakeupEnabled && !state.reports.isEmpty }
+    }
+
+    func setSuspended(_ isSuspended: Bool) {
+        lock.withLock {
+            state.suspended = isSuspended
+            state.toldWaiting = false
+        }
     }
 
     // The last output report, such as the keyboard's LEDs.
@@ -140,11 +169,11 @@ final class USBHIDDevice: USBDevice, @unchecked Sendable {
             + USBDescriptor.le(UInt16(profile.reportDescriptor.count))
     }
 
-    // Bus powered without remote wakeup, 100 mA; one interface with an interrupt IN endpoint polled every 1 ms.
+    // Bus powered with remote wakeup, 100 mA; one interface with an interrupt IN endpoint polled every 1 ms.
     private var configurationDescriptor: [UInt8] {
         let interface: [UInt8] = [9, 4, 0, 0, 1, 3, profile.subclass, profile.bootProtocol, 0]
         let endpoint: [UInt8] = [7, 5, Self.reportEndpoint, 3] + USBDescriptor.le(8) + [1]
         let total = UInt16(9 + interface.count + hidDescriptor.count + endpoint.count)
-        return [9, 2] + USBDescriptor.le(total) + [1, 1, 0, 0x80, 50] + interface + hidDescriptor + endpoint
+        return [9, 2] + USBDescriptor.le(total) + [1, 1, 0, Self.attributes, 50] + interface + hidDescriptor + endpoint
     }
 }

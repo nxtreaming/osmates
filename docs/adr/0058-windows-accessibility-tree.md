@@ -3,8 +3,7 @@
 - Status: accepted. Roadmap WG-08. Amends point 8 of [ADR-0045](0045-clipboard.md) (what the resident session helper
   serves and when it ends), points 6 and 7 of [ADR-0032](0032-agent-protocol-2.md) (two methods, `-32010`, and `-32008`
   for a User Account Control prompt), point 1 of [ADR-0036](0036-mcp-surface.md) (two tools in the screen group, 32 in
-  all) and point 1 of [ADR-0055](0055-windows-suite-on-a-base-install.md) (the `elements` step after `clipboard`, 38
-  steps).
+  all) and point 1 of [ADR-0055](0055-windows-suite-on-a-base-install.md) (the `elements` step after `clipboard`).
 - Date: 2026-10-17
 - Evidence: the agent's tests on a fake tree (`cd osmates-agent && cargo test`:
   `lists_a_window_in_preorder_with_refs_and_boxes`, `a_deep_tree_is_flat_and_cut_at_its_depth`,

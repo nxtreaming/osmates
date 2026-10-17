@@ -10,6 +10,12 @@ final class USBInput: Sendable {
     // Positions between two points of a drag, so that the guest sees the pointer move while the button is down.
     static let dragSteps = 8
     private let held = Mutex(Held())
+    // How long input waits for the other device while the guest resumes its port (ADR-0059).
+    private let wakeTimeout: Duration
+
+    init(wakeTimeout: Duration = .seconds(1)) {
+        self.wakeTimeout = wakeTimeout
+    }
 
     private struct Held {
         var modifiers: UInt8 = 0
@@ -166,11 +172,17 @@ final class USBInput: Sendable {
 
     // The guest polls the keyboard and the tablet each on its own, so a report on one could overtake an earlier one on
     // the other, and a shift-click arrive as shift, shift up, click. A report waits until the guest has taken the
-    // other device's.
+    // other device's, longer while the other device wakes its port.
     private func send(_ report: Data, on device: USBHIDDevice) async {
         let other = device === keyboard ? tablet : keyboard
-        let deadline = ContinuousClock.now + Self.handoverTimeout
-        while !other.isDrained, ContinuousClock.now < deadline {
+        let start = ContinuousClock.now
+        var deadline = start + Self.handoverTimeout
+        while other.hasInput {
+            let now = ContinuousClock.now
+            if other.isWaking {
+                deadline = max(deadline, min(now + Self.handoverTimeout, start + wakeTimeout))
+            }
+            guard now < deadline else { break }
             try? await Task.sleep(for: .milliseconds(1))
         }
         device.send(report)
