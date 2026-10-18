@@ -6,9 +6,11 @@
   2 and 6 are amended by [ADR-0048](0048-the-machine-window.md): the window draws only new frames, and the keyboard
   declares usages up to `0x73` and takes the person's keys. Point 6 is amended by
   [ADR-0054](0054-keyboard-shortcuts-and-layouts.md): the keyboard declares usages up to `0xFF`, and the person's keys
-  reach it only from the window's router. Points 5 and 6 are amended by [ADR-0059](0059-usb-remote-wakeup.md): the
-  xHCI controller suspends and resumes its USB 2.0 ports, and the keyboard and the tablet declare remote wakeup and
-  wake their port.
+  reach it only from the window's router. Point 4's subsystem NQN, point 7 and the last consequence are amended by
+  [ADR-0057](0057-device-ids.md): the NQN has the UUID form, every function has OSMates' subsystem `1af4:1101`, and
+  the IDs ship as its table records them, unregistered where it says. Points 5 and 6 are amended by
+  [ADR-0059](0059-usb-remote-wakeup.md): the xHCI controller suspends and resumes its USB 2.0 ports, and the keyboard
+  and the tablet declare remote wakeup and wake their port.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.HypervisorEngine`, `XHCITests`, `NVMeTests`, `FirmwareConfigurationTests`; Debian 13's
   cloud kernel on its NVMe disk

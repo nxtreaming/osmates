@@ -1,7 +1,8 @@
 # ADR-0023: Optical discs are DVD-ROM discs in USB mass storage drives
 
 - Status: accepted. Point 1 is amended by [ADR-0042](0042-virtio-net.md): there is no USB network adapter, and discs
-  take the root hub ports after the serial port.
+  take the root hub ports after the serial port. Point 6 is amended by [ADR-0057](0057-device-ids.md): the drive
+  keeps `1209:0003` and the vendor `OSMates`, unregistered, as its table records.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.HypervisorEngine` (EDK2 reads a UDF disc), `OpticalDriveTests`, `USBMassStorageTests`,
   `XHCITests`; Windows 11 Setup installing unattended from its ISO image with the answer file on a second disc;

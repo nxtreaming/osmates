@@ -6,7 +6,8 @@
   [ADR-0044](0044-display-follows-the-window.md): a 64 MiB BAR 0, a size that changes with display events, an EDID
   for any size of the display rule, the GPU's last frame while its framebuffer is replaced, a `display` command that
   takes the scale beside the agent's `display/set`, which sets the topology too, and 2880x1800 at 200% for new
-  machines.
+  machines. The consequence on `0x1AF4` and `OSM` is amended by [ADR-0057](0057-device-ids.md): the GPU has
+  OSMates' subsystem `1af4:1101`, and its table records `OSM`.
 - Date: 2026-10-08
 - Evidence: `VirtioGPUTests`, `MachineDisplayTests`, `WindowsDriverTests`, `FileMachineStoreTests`; Windows 11
   on the development machine binding the driver, drawing its desktop at 1920x1200 and keeping that display over

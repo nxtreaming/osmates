@@ -7,6 +7,7 @@
   after the keys and its Kernel-Power 41, as the misses on a kept clone were the previous run's WER 1001 lost from
   Windows' event log and not lost keys, and adds `keyboard-wake` to point 1. [ADR-0056](0056-ssh.md) adds the step
   `ssh` after `network` to point 1, and has `stops` start the display's minute from a key.
+  [ADR-0057](0057-device-ids.md) adds the `device-ids` step after `smbios` to point 1, 41 steps in all.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `keepsOneBase`, `comparesDevicesWithoutSerials`,
@@ -119,7 +120,7 @@ Update service was stopped.
 
 ## Decision
 
-1. **Named steps.** `checksWindows` runs the 40 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
+1. **Named steps.** `checksWindows` runs the 41 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
    what it needs and the setting it needs, if any; the integration tests give each its body.
    - `install` is the only step a clone cannot run: `vm create` from the ISO, the bundle's files, Setup's discs gone,
      the firmware's first boot from the answer disc, the ISO unchanged, the CLI's clipboard default.
@@ -164,6 +165,8 @@ Update service was stopped.
      the step's return and the load's next pass for `disk-snapshot`, `disk-clone` and the two deletions, 10 seconds
      for `disk-clone-boot` and `disk-desktop-run`, and 10 seconds while the trash removes what a deletion or the run
      left.
+   - `device-ids`, after `smbios`, stops the machine, starts it once with the worker's `TestSerialPortIDs` for its
+     clone, then stops it ([ADR-0057](0057-device-ids.md)).
    - A step whose setting is unset is skipped and names it. `make integration` sets them all. The power adapter's
      check stays inside `power-supply`, behind `OSMATES_PULL_ADAPTER`.
    - `keyboard-bugcheck` stays strict: it sends the keys once and never again. It must pass in the base run and the

@@ -4,7 +4,10 @@
   its agent until it is updated by hand, [ADR-0028](0028-windows-guest-agent.md), point 6 and its consequence that a
   machine keeps its agent, and [ADR-0019](0019-macos-guest-agent.md), points 2 and 4. The consequence on the
   clipboard helper is amended by [ADR-0041](0041-programs-on-the-users-desktop.md) and by
-  [ADR-0045](0045-clipboard.md).
+  [ADR-0045](0045-clipboard.md). Point 3 is amended by [ADR-0057](0057-device-ids.md): the bootstrap holds the USB
+  serial port's product string, `OSMates Serial Port`, which its interface association and communications interface
+  name too and by which the Windows agent finds the port, and not its vendor and product IDs, which may change in a
+  later build; `bootstrap.json` holds the channels.
 - Date: 2026-10-09
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`: `keeps_the_bootstrap`, the `update`, `install` and
   `server` tests), `GuestAgentChannelTests`, `GuestAgentClientTests`, `VirtualMachineRunnerTests`,

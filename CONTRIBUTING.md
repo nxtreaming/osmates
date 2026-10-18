@@ -60,7 +60,10 @@ fragment the machine's disk on the host and then compact it, which writes the di
 room and 20 GiB more while it runs ([ADR-0053](docs/adr/0053-disk-image-copies-take-the-clone-work.md)). The suite
 turns automatic updates off on the machines it runs on, so update work cannot hold the shutdowns it times. The `ssh`
 step adds OpenSSH Server from Windows Update, which took 9 minutes, and leaves it running; on a kept clone that has it,
-the step stops it first ([ADR-0056](docs/adr/0056-ssh.md)).
+the step stops it first ([ADR-0056](docs/adr/0056-ssh.md)). The `device-ids` step gives the clone's serial port other
+IDs for one start through the worker's `TestSerialPortIDs` default, keyed by machine, which only a Debug build reads
+([ADR-0057](docs/adr/0057-device-ids.md)); the step deletes it after, and the suite deletes a leftover one when it
+starts.
 
 `make uitest` builds and signs the app, registers its daemon, runs `UITests.xctestplan` and unregisters the daemon.
 UI tests drive the app, which needs Automation Mode: authenticate when Xcode asks at the first run, or run
@@ -113,6 +116,7 @@ launchctl kickstart -k gui/$(id -u)/com.osmates.OSMates.Daemon
 | Change | Place |
 |---|---|
 | A value, identifier or validation rule | `OSMatesDomain` |
+| An ID a guest sees, such as a USB or PCI ID | `OSMatesHypervisor/DeviceIdentifiers.swift` and the table of [ADR-0057](docs/adr/0057-device-ids.md); the serial port's product string is also part of the bootstrap |
 | Behaviour that coordinates machines, workers or networks | a use case in `OSMatesApplication/UseCases` |
 | Something a use case needs from the outside world | a port in `OSMatesApplication/Ports`, implemented by an adapter and faked in `OSMatesTesting` |
 | A message between processes | `OSMatesContracts` (increment `DaemonContract.version` if its meaning changes) |
