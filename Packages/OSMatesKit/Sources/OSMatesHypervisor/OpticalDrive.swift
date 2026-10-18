@@ -224,7 +224,7 @@ final class OpticalDrive {
     // Standard INQUIRY data as 6.8 has it for a USB drive, and the vital product data pages of SPC-3.
     private func inquiry(_ cdb: [UInt8]) -> SCSIOutcome {
         let limit = Self.be16(cdb, 3)
-        let vendor = Self.ascii("OSMates", count: 8)
+        let vendor = Self.ascii(DeviceIdentifiers.t10Vendor, count: 8)
         let product = Self.ascii("DVD-ROM Drive", count: 16)
         guard cdb[1] & 1 != 0 else {
             guard cdb[2] == 0 else { return fail(.invalidField) }

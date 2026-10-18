@@ -71,7 +71,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     init(
         spec: VirtualMachineSpec, boot: FirmwareBoot, powerSource: HypervisorEngine.PowerSource,
         diskImages: any DiskImageCopier, network: Network? = nil, fileServer: HypervisorEngine.FileServer? = nil,
-        connectGuestAgent: HypervisorEngine.GuestAgentConnector? = nil
+        connectGuestAgent: HypervisorEngine.GuestAgentConnector? = nil,
+        serialPortID: USBDeviceID
     ) throws {
         self.spec = spec
         self.boot = boot
@@ -81,7 +82,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         self.network = network
         self.fileServer = fileServer
         guestAgent = connectGuestAgent
-        serialPort = USBSerialPort(serial: identity.serial(of: "serial/0"))
+        serialPort = USBSerialPort(serial: identity.serial(of: "serial/0"), id: serialPortID)
         console = try Console(log: spec.serialConsoleLog)
         (events, continuation) = AsyncStream.makeStream(of: MachineEvent.self)
         (windowInputs, windowInputContinuation) = AsyncStream.makeStream(of: InputAction.self)
@@ -178,7 +179,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         for (index, disk) in diskSpecs.enumerated() {
             let controller = NVMeController(
                 memory: ram, storage: try FileBlockStorage(url: disk.image, readOnly: disk.readOnly),
-                serial: "OSMATES\(index + 1)", namespaceUUID: identity.uuid(of: "disk/\(index)"),
+                serial: "OSMATES\(index + 1)", namespaceUUID: identity.namespaceUUID(ofDisk: index),
+                subsystemUUID: identity.subsystemUUID(ofDisk: index),
                 interruptLine: interruptLine(forSlot: slots.disk(index)), sendMessage: sendMessage,
                 stalled: { [weak self] path in self?.holdForStorage(path, reason: .volumeFull(path: path)) },
                 recovered: { [weak self] in self?.releaseStorage(disk.image.path) })

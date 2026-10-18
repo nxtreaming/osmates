@@ -2,7 +2,8 @@ import Foundation
 import Hypervisor
 import Synchronization
 
-// A PCI function with a type 0 configuration header (PCI Local Bus 3.0, PCI Express Base 4.0, chapter 7).
+// A PCI function with a type 0 configuration header (PCI Local Bus 3.0, PCI Express Base 4.0, chapter 7) and
+// OSMates' subsystem ID.
 class PCIFunction: @unchecked Sendable {
     // `configuration` and `bars` are guarded by `lock`; subclasses guard their own state.
     struct BAR {
@@ -44,8 +45,7 @@ class PCIFunction: @unchecked Sendable {
 
     // `capabilities` are the function's own, each from its ID on with a next pointer of 0; they follow MSI-X's.
     init(
-        vendor: UInt16, device: UInt16, classCode: UInt32, revision: UInt8 = 0,
-        subsystem: (vendor: UInt16, device: UInt16)? = nil, bars: [Int: BAR] = [:],
+        vendor: UInt16, device: UInt16, classCode: UInt32, revision: UInt8 = 0, bars: [Int: BAR] = [:],
         messageTable: MessageTable? = nil, capabilities: [[UInt8]] = [],
         interruptLine: @escaping @Sendable (Bool) -> Void = { _ in },
         sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void = { _, _ in }
@@ -59,10 +59,8 @@ class PCIFunction: @unchecked Sendable {
         set16(0x02, device)
         // Revision, then the class code in its three bytes.
         set32(0x08, classCode << 8 | UInt32(revision))
-        if let subsystem {
-            set16(0x2C, subsystem.vendor)
-            set16(0x2E, subsystem.device)
-        }
+        set16(0x2C, DeviceIdentifiers.pciSubsystem.vendor)
+        set16(0x2E, DeviceIdentifiers.pciSubsystem.device)
         // Interrupt pin A.
         configuration[0x3D] = 1
         // The status register lists capabilities when a subclass adds them.
@@ -342,7 +340,10 @@ final class PCIHost: MMIODevice, Resettable, @unchecked Sendable {
     // Functions by device number on bus 0, from 1 on; device 0 is the host bridge.
     init(devices: [Int: PCIFunction]) {
         precondition(devices.keys.allSatisfy { (1..<32).contains($0) })
-        functions = devices.merging([0: PCIFunction(vendor: 0x1B36, device: 0x0008, classCode: 0x06_0000)]) { $1 }
+        let bridge = PCIFunction(
+            vendor: DeviceIdentifiers.hostBridge.vendor, device: DeviceIdentifiers.hostBridge.device,
+            classCode: 0x06_0000)
+        functions = devices.merging([0: bridge]) { $1 }
         windows = functions.values.flatMap { function in
             function.barSizes.map { Window(function: function, index: $0.index, size: $0.size) }
         }

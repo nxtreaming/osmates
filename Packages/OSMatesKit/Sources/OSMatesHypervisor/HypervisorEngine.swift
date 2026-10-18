@@ -113,11 +113,15 @@ public struct HypervisorEngine: VirtualMachineEngine {
     private let dragOut: DragOut
     private let powerSource: PowerSource
     private let diskImages: any DiskImageCopier
+    private let serialPortID: @Sendable (VirtualMachineID) -> USBDeviceID?
 
+    // `serialPortID` gives one machine's serial port other IDs, for a test of the guest agent; nil keeps the
+    // engine's own.
     public init(
         presentDisplay: @escaping DisplayPresenter, bindNetwork: @escaping NetworkBinder,
         connectGuestAgent: @escaping GuestAgentConnector, makeFileServer: @escaping @Sendable () -> FileServer,
-        dropFiles: @escaping DropHandler, dragOut: DragOut, powerSource: PowerSource, diskImages: any DiskImageCopier
+        dropFiles: @escaping DropHandler, dragOut: DragOut, powerSource: PowerSource, diskImages: any DiskImageCopier,
+        serialPortID: @escaping @Sendable (VirtualMachineID) -> USBDeviceID? = { _ in nil }
     ) {
         self.presentDisplay = presentDisplay
         self.bindNetwork = bindNetwork
@@ -127,6 +131,7 @@ public struct HypervisorEngine: VirtualMachineEngine {
         self.dragOut = dragOut
         self.powerSource = powerSource
         self.diskImages = diskImages
+        self.serialPortID = serialPortID
     }
 
     public func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?) async throws
@@ -145,7 +150,8 @@ public struct HypervisorEngine: VirtualMachineEngine {
         }
         let machine = try HypervisorMachine(
             spec: spec, boot: boot, powerSource: powerSource, diskImages: diskImages, network: network,
-            fileServer: makeFileServer(), connectGuestAgent: connectGuestAgent)
+            fileServer: makeFileServer(), connectGuestAgent: connectGuestAgent,
+            serialPortID: serialPortID(spec.id) ?? DeviceIdentifiers.serialPort)
         if let display = machine.display, spec.display != nil {
             let isWindows = spec.guestSystem == .windows
             let (dropFiles, dragOut) = (isWindows ? dropFiles : nil, isWindows ? dragOut : nil)

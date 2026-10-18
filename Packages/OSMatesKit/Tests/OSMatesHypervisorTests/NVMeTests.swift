@@ -63,6 +63,7 @@ import Testing
     static let buffer = base + 0x10_0000
     static let lists = base + 0x0C_0000
     static let namespace = UUID(uuidString: "2ED6657D-E927-568B-95E1-2665A8AEA6A2") ?? UUID()
+    static let subsystem = UUID(uuidString: "8F0C2B4A-6D1E-5A73-9B2C-4E5F60718293") ?? UUID()
 
     static func submissionBase(_ queue: Int) -> UInt64 {
         queue == 0 ? adminSubmission : base + 0x1_0000 + UInt64(queue) * 0x4000
@@ -92,7 +93,7 @@ import Testing
         memory: GuestMemory, storage: any BlockStorage, signals: Signals, stalls: Stalls
     ) -> NVMeController {
         let controller = NVMeController(
-            memory: memory, storage: storage, serial: "TEST", namespaceUUID: namespace,
+            memory: memory, storage: storage, serial: "TEST", namespaceUUID: namespace, subsystemUUID: subsystem,
             interruptLine: { signals.setLine($0) }, sendMessage: { signals.send($0, $1) },
             retryInterval: .milliseconds(10),
             stalled: { path in stalls.paths.withLock { $0.append(path) } },
@@ -376,8 +377,15 @@ import Testing
 
         #expect(admin(command(0x06, prp1: Self.buffer, [1])) == 0)
         let identity = memory.read(Self.buffer, count: 4096) ?? Data()
+        // VID and SSVID are the configuration header's vendor and subsystem vendor; the IEEE OUI is 0 (ADR-0057).
+        func word(_ offset: Int) -> UInt64 { UInt64(identity[offset]) | UInt64(identity[offset + 1]) << 8 }
+        #expect(word(0) == controller.readConfiguration(at: 0x00, width: 2) && word(0) == 0x1B36)
+        #expect(word(2) == controller.readConfiguration(at: 0x2C, width: 2) && word(2) == 0x1AF4)
+        #expect(identity[73..<76].allSatisfy { $0 == 0 })
         #expect(String(decoding: identity[24..<36], as: UTF8.self) == "OSMates NVMe")
-        #expect(String(decoding: identity[768..<795], as: UTF8.self) == "nqn.2014-08.org.nvmexpress:")
+        let qualifiedName = "nqn.2014-08.org.nvmexpress:uuid:8f0c2b4a-6d1e-5a73-9b2c-4e5f60718293"
+        #expect(String(decoding: identity[768..<768 + qualifiedName.utf8.count], as: UTF8.self) == qualifiedName)
+        #expect(identity[(768 + qualifiedName.utf8.count)..<1024].allSatisfy { $0 == 0 }, "NUL-terminated")
         #expect(identity[525] == 0b111, "a volatile write cache, flushed for the broadcast namespace too")
         #expect(identity[111] == 1, "an I/O controller")
         #expect(identity[260] == 0b0011, "one firmware slot, read only")

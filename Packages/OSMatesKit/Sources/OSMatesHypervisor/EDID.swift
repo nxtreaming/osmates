@@ -9,8 +9,6 @@ struct EDID {
     let height: Int
     let refreshRate: Int
 
-    // An unregistered PNP ID, as the USB and PCI IDs are (ADR-0020).
-    static let manufacturer = "OSM"
     static let name = "OSMates"
     // A detailed timing's pixel clock is two bytes of 10 kHz.
     static let fastestClock = 655.35
@@ -39,9 +37,11 @@ struct EDID {
 
     var bytes: [UInt8] {
         var block: [UInt8] = [0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00]
-        let letters = Self.manufacturer.utf8.map { UInt16($0 - 0x40) }
+        let letters = DeviceIdentifiers.displayManufacturer.utf8.map { UInt16($0 - 0x40) }
         let vendor = letters[0] << 10 | letters[1] << 5 | letters[2]
-        block += [UInt8(vendor >> 8), UInt8(vendor & 0xFF)] + AML.bytes(UInt16(1)) + AML.bytes(UInt32(0))
+        block +=
+            [UInt8(vendor >> 8), UInt8(vendor & 0xFF)] + AML.bytes(DeviceIdentifiers.displayProduct)
+            + AML.bytes(UInt32(0))
         // Week 0 and the model year 2026, then version 1.4.
         block += [0, UInt8(2026 - 1990), 1, 4]
         // Digital input at 8 bits a primary colour; size unknown; gamma 2.2; sRGB, the preferred mode native.

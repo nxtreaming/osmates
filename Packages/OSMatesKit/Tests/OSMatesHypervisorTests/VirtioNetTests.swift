@@ -761,7 +761,9 @@ import Testing
         let function = PCIFunction(vendor: 0x1AF4, device: 0x1041, classCode: 0x02_0000)
         let host = PCIHost(devices: [4: function])
         #expect(host.read(at: 0, width: 4) == 0x0008_1B36, "the host bridge")
+        #expect(host.read(at: 0x2C, width: 4) == 0x1101_1AF4, "with OSMates' subsystem")
         #expect(host.read(at: 4 << 15, width: 4) == 0x1041_1AF4)
+        #expect(host.read(at: 4 << 15 | 0x2C, width: 4) == 0x1101_1AF4)
         #expect(host.read(at: 3 << 15, width: 4) == 0xFFFF_FFFF, "nothing in slot 3")
     }
 

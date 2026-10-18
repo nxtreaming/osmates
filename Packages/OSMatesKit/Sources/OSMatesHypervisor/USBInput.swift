@@ -367,7 +367,7 @@ final class USBInput: Sendable {
 extension USBHIDDevice.Profile {
     // A boot keyboard, with the report descriptor of HID 1.11 appendix E.6.
     static let keyboard = Self(
-        product: 0x0001, name: "OSMates USB Keyboard", serial: "1", subclass: 1, bootProtocol: 1,
+        id: DeviceIdentifiers.keyboard, name: "OSMates USB Keyboard", serial: "1", subclass: 1, bootProtocol: 1,
         reportDescriptor: [
             0x05, 0x01, 0x09, 0x06, 0xA1, 0x01,
             // Eight modifier bits, then a reserved byte.
@@ -386,7 +386,7 @@ extension USBHIDDevice.Profile {
     // An absolute pointer: five buttons (left, right, middle, back, forward), X and Y from 0 to 32767, a wheel and a
     // horizontal pan.
     static let tablet = Self(
-        product: 0x0002, name: "OSMates USB Tablet", serial: "2", subclass: 0, bootProtocol: 0,
+        id: DeviceIdentifiers.tablet, name: "OSMates USB Tablet", serial: "2", subclass: 0, bootProtocol: 0,
         reportDescriptor: [
             0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x09, 0x01, 0xA1, 0x00,
             0x05, 0x09, 0x19, 0x01, 0x29, 0x05, 0x15, 0x00, 0x25, 0x01, 0x95, 0x05, 0x75, 0x01, 0x81, 0x02,

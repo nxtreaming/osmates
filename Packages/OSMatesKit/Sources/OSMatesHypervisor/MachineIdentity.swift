@@ -19,6 +19,15 @@ struct MachineIdentity {
     func serial(of name: String) -> String {
         String(uuid(of: name).uuidString.filter(\.isHexDigit).prefix(12))
     }
+
+    func namespaceUUID(ofDisk index: Int) -> UUID {
+        uuid(of: "disk/\(index)")
+    }
+
+    // The disk's NVMe subsystem NQN takes it (ADR-0057).
+    func subsystemUUID(ofDisk index: Int) -> UUID {
+        uuid(of: "disk/\(index)/subsystem")
+    }
 }
 
 extension UUID {

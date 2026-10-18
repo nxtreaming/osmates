@@ -8,7 +8,6 @@ import Synchronization
 // raises DCD and DSR while a host process is connected.
 final class USBSerialPort: USBDevice, @unchecked Sendable {
     // `state` and `wake` are guarded by `lock`.
-    static let product: UInt16 = 0x0005
     // Bytes waiting in either direction before the port takes no more.
     static let bufferLimit = 1 << 20
     private static let bulkIn: UInt8 = 0x81
@@ -19,6 +18,7 @@ final class USBSerialPort: USBDevice, @unchecked Sendable {
     private static let defaultLineCoding = Data(le(UInt32(115_200)) + [0, 0, 8])
 
     let speed = USBSpeed.high
+    let id: USBDeviceID
     private let serial: String
     private let lock = NSCondition()
     private var state = State()
@@ -86,8 +86,9 @@ final class USBSerialPort: USBDevice, @unchecked Sendable {
         }
     }
 
-    init(serial: String) {
+    init(serial: String, id: USBDeviceID = DeviceIdentifiers.serialPort) {
         self.serial = serial
+        self.id = id
     }
 
     func connect(wake: @escaping @Sendable () -> Void) {
@@ -328,7 +329,9 @@ final class USBSerialPort: USBDevice, @unchecked Sendable {
         switch type {
         case 1: return Data(deviceDescriptor)
         case 2 where index == 0: return Data(configurationDescriptor(type: 2, packetSize: 512))
-        case 3: return USBDescriptor.string(index, of: [USBDescriptor.manufacturer, "OSMates Serial Port", serial])
+        case 3:
+            return USBDescriptor.string(
+                index, of: [USBDescriptor.manufacturer, DeviceIdentifiers.serialPortProduct, serial])
         case 6: return Data([10, 6] + USBDescriptor.le(0x0200) + [0xEF, 0x02, 0x01, 64, 1, 0])
         case 7 where index == 0: return Data(configurationDescriptor(type: 7, packetSize: 64))
         default: return nil
@@ -337,15 +340,17 @@ final class USBSerialPort: USBDevice, @unchecked Sendable {
 
     // A high-speed device whose two interfaces an association descriptor makes one function.
     private var deviceDescriptor: [UInt8] {
-        [18, 1] + USBDescriptor.le(0x0200) + [0xEF, 0x02, 0x01, 64] + USBDescriptor.le(USBDescriptor.vendor)
-            + USBDescriptor.le(Self.product) + USBDescriptor.le(0x0100) + [1, 2, 3, 1]
+        [18, 1] + USBDescriptor.le(0x0200) + [0xEF, 0x02, 0x01, 64] + USBDescriptor.le(id.vendor)
+            + USBDescriptor.le(id.product) + USBDescriptor.le(0x0100) + [1, 2, 3, 1]
     }
 
     // The communications interface with its functional descriptors and notification endpoint, then the data
     // interface with the bulk pair (CDC 5.2, 5.3; PSTN 5.3).
     private func configurationDescriptor(type: UInt8, packetSize: UInt16) -> [UInt8] {
-        let association: [UInt8] = [8, 0x0B, 0, 2, 0x02, 0x02, 0x00, 0]
-        let communications: [UInt8] = [9, 4, 0, 0, 1, 0x02, 0x02, 0x00, 0]
+        // The function and its communications interface are named with the product string, index 2, which Windows
+        // reports for the function the agent opens whichever of the three strings it takes (ADR-0057).
+        let association: [UInt8] = [8, 0x0B, 0, 2, 0x02, 0x02, 0x00, 2]
+        let communications: [UInt8] = [9, 4, 0, 0, 1, 0x02, 0x02, 0x00, 2]
         let header: [UInt8] = [5, 0x24, 0x00] + USBDescriptor.le(0x0120)
         // No call management, which is for modems.
         let callManagement: [UInt8] = [5, 0x24, 0x01, 0x00, 1]
