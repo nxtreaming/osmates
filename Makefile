@@ -122,8 +122,12 @@ contract: build $(TEST_GUEST)/Image
 		OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
 		swift test --package-path $(PACKAGE) --filter "IntegrationTests/ClientContract"
 
-$(TEST_GUEST)/Image: scripts/make-test-guest.sh scripts/test-guest/init
+# A checkout gives the inputs new mtimes, so the guest is rebuilt only when their hash differs from the one it recorded.
+TEST_GUEST_HASH := $(shell scripts/make-test-guest.sh --inputs-hash)
+$(TEST_GUEST)/Image: $(if $(filter $(TEST_GUEST_HASH),$(shell cat $(TEST_GUEST)/inputs.sha256 2> /dev/null)),,FORCE)
 	scripts/make-test-guest.sh
+
+FORCE:
 
 format:
 	xcrun swift-format format --in-place --recursive --parallel $(SWIFT_SOURCES)
