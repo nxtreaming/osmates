@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesClients
 import OSMatesDomain
 import Testing
 
@@ -297,6 +298,30 @@ extension IntegrationEnvironment {
         ).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    // `osmates ssh <machine> -- <command>`, with no input, the way a person runs it (ADR-0056).
+    func osmatesSSH(_ machine: String, user: String? = nil, renewingHostKey: Bool = false, _ command: String) throws
+        -> String
+    {
+        let options = (user.map { ["--user", $0] } ?? []) + (renewingHostKey ? ["--renew-host-key"] : [])
+        return try Self.run(cli, ["ssh", machine] + options + ["--", "-o", "BatchMode=yes", "-n", command])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    // ssh as the person runs it once the Include is in, from a configuration of the line install writes, with its `~`
+    // and quotes, so that ~/.ssh is left alone.
+    func sshThroughInclude(_ host: String, _ command: String, options: [String] = []) throws -> String {
+        let configuration = workDirectory.appending(path: "ssh-include-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: workDirectory, withIntermediateDirectories: true)
+        let editor = SSHConfigEditor(
+            home: FileManager.default.homeDirectoryForCurrentUser, includedFile: SSHConfigEditor.defaultIncludedFile)
+        try "\(editor.includeLine)\n".write(to: configuration, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: configuration) }
+        return try Self.run(
+            URL(filePath: "/usr/bin/ssh"),
+            ["-F", configuration.path, "-o", "BatchMode=yes", "-n"] + options + [host, command]
+        ).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     func exec(_ machine: String, _ arguments: [String], options: [String] = []) throws -> GuestCommandResult {
         let output = try Self.run(cli, ["vm", "exec", machine, "--json"] + options + ["--"] + arguments)
         return try JSONDecoder().decode(GuestCommandResult.self, from: Data(output.utf8))
@@ -547,7 +572,9 @@ extension IntegrationEnvironment {
             throw CommandFailure(command: command, output: "did not end in \(timeout)")
         }
         guard process.terminationStatus == 0 else {
-            throw CommandFailure(command: command, output: String(bytes: errorData + data, encoding: .utf8) ?? "")
+            throw CommandFailure(
+                command: command, output: String(bytes: errorData + data, encoding: .utf8) ?? "",
+                status: process.terminationStatus)
         }
         return String(bytes: data, encoding: .utf8) ?? ""
     }
@@ -556,6 +583,7 @@ extension IntegrationEnvironment {
 struct CommandFailure: Error, CustomStringConvertible {
     var command: String
     var output: String
+    var status: Int32?
 
     var description: String {
         "`\(command)` failed: \(output)"

@@ -30,7 +30,13 @@ import Testing
                 setupBootTimeout: setupBootTimeout, signInSettle: .milliseconds(100), signInQuiet: .milliseconds(1),
                 signInVerification: .seconds(1),
                 rejoinGrace: rejoinGrace, thumbnailReuse: thumbnailReuse, finalThumbnail: finalThumbnail,
-                installTimeout: installTimeout, workerExit: workerExit))
+                installTimeout: installTimeout, workerExit: workerExit, sshAddressWait: .milliseconds(300),
+                sshAccess: SSHAccess.Timing(hostKeyWait: .milliseconds(100), poll: .milliseconds(10))))
+    }
+
+    // The library's, the image cache's and the folder of OSMates' ssh_config (ADR-0056).
+    static func protectedFolders(_ store: FakeMachineStore) -> [URL] {
+        [store.library, FakeImageProvider().directory, store.sshConfiguration.deletingLastPathComponent()]
     }
 
     @Test func startLaunchesAWorkerAndReportsStarting() async throws {
@@ -181,7 +187,7 @@ import Testing
 
         #expect(
             assignment
-                == MachineAssignment(spec: spec, protectedFolders: [store.library, FakeImageProvider().directory]))
+                == MachineAssignment(spec: spec, protectedFolders: Self.protectedFolders(store)))
         let status = try #require(try await supervisor.virtualMachines().first)
         #expect(status.id == spec.id)
         #expect(status.state == .running)
@@ -830,11 +836,9 @@ extension VirtualMachineSupervisorTests {
         try await supervisor.report(.stopped, detail: nil, for: clone.id)
         launcher.exit(8)
 
-        for _ in 0..<100 where await store.configurations[clone.id] != nil {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        // The record goes after the library's delete, which writes OSMates' ssh_config once the bundle is gone.
+        try await until { try await supervisor.virtualMachines().map(\.name) == ["dev"] }
         #expect(await store.configurations[clone.id] == nil)
-        #expect(try await supervisor.virtualMachines().map(\.name) == ["dev"])
     }
 
     // Its worker may still hold the clone's files, which APFS would then free at its exit, outside the trash.

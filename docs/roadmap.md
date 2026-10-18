@@ -398,6 +398,7 @@ Chung:
 - [ ] **SF-01** (P0, M) Quyền theo VM, mặc định tắt:
   - Scope `observe`, `input`, `exec_user`, `exec_admin`, `guest_files`, `host_transfer`, `snapshots`, `lifecycle`, `network`.
   - Cấp theo client: client có chữ ký được "luôn", còn lại 24 giờ.
+  - Cùng DV-06, mục nào merge sau làm hai phần ADR-0056 để lại ([ADR-0056](adr/0056-ssh.md)): `sshEndpoint` vào `DaemonRequest.allowedRoles` cho app và CLI, từ chối trong session của agent; `SSHHostNames.names(for:taken:reserved:)` không cho tên trần với máy có `creator` khác nil (app và `osmates ssh-config` hiện tên theo listing, không đổi gì).
 - [ ] **SF-02** (P0, M) Duyệt ở host bằng sheet native cho thao tác phá hủy và vượt ranh giới host.
   - Cấp share cho agent là một lần duyệt; tới lúc đó agent có shell vẫn dùng được `osmates vm set --share` ([ADR-0043](adr/0043-shared-folders.md)).
   - Thêm elicitation ở client có hỗ trợ; không tool nào đặt `_meta["anthropic/requiresUserInteraction"]`.
@@ -452,8 +453,15 @@ Chung:
   - Có tài liệu.
 - [ ] **DV-04** (P1, L) Template: image vàng là base DiskImageKit chỉ đọc, overlay ASIF theo VM, stack nông.
 - [ ] **DV-05** (P1, M) Ma trận test: một script chạy trên clone của Windows, Ubuntu, Fedora, macOS N và N-1; báo cáo JUnit.
-- [ ] **DV-06** (P0, S) `osmates ssh` và include vào `~/.ssh/config`; nút mở VS Code Remote-SSH.
-  - Xong khi: `osmates ssh <máy>` mở shell trên máy Linux từ cloud image và máy macOS bật Remote Login; sau khi thêm include, `ssh <máy>` chạy không cần tham số; nút trong app mở VS Code Remote-SSH tới máy.
+- [ ] **DV-06** (P0, M) `osmates ssh` và include vào `~/.ssh/config`; nút mở VS Code Remote-SSH ([ADR-0056](adr/0056-ssh.md)).
+  - Mỗi máy một khóa ed25519 trong bundle, `ssh-keygen` tạo; guest agent thêm vào `authorized_keys` của tài khoản ssh đăng nhập (Windows: `administrators_authorized_keys` với ACL của Microsoft). Clone có khóa và pin riêng; `vm delete` xóa khóa, pin và block `Host` ngay, không chờ `.trash` của FX-21.
+  - Host key đọc qua agent ở lần nối đầu rồi ghim trong bundle với `HostKeyAlias`, `StrictHostKeyChecking yes`; guest không thay được; key đổi thì từ chối tới khi người dùng chạy `osmates ssh <máy> --renew-host-key`; không hỏi lần đầu, không đụng `~/.ssh/known_hosts`.
+  - `ssh` nối qua `ProxyCommand` của `osmates` với `ProxyUseFdpass`: IPv4 từ agent trên subnet của Mac, tối đa 4 địa chỉ trong 15 giây, trao socket cho ssh rồi thoát; không daemon mới, không port forward; không với tới được thì báo lý do, DV-01 thêm tunnel qua agent.
+  - `osmates ssh <máy>` chỉ đọc file của OSMates nên chỉ đưa khóa của máy; `osmates ssh-config install` thêm một `Include` có đánh dấu ở đầu `~/.ssh/config` (xem diff, có backup); `uninstall` hay công tắc trong Settings gỡ đúng phần đó. Agent forwarding tắt, chỉ publickey.
+  - Tên: luôn có `<máy>.osmates`; `<máy>` trần trừ khi cấu hình ssh của người dùng đã khớp tên đó, là `localhost` hay tên Mac, hoặc (sau SF-01) agent tạo máy.
+  - macOS cần Remote Login và agent (MG-01); Windows cần OpenSSH Server, OSMates không cài (first logon chưa có mạng), lỗi đưa đúng lệnh của Microsoft kèm `Set-NetFirewallRule -Name OpenSSH-Server-In-TCP -Profile Any`: rule Windows tạo chỉ phủ profile Private, còn mạng của OSMates bị xếp Public; guest Windows không trả lời thì lỗi đưa riêng lệnh đó.
+  - Xong khi: `osmates ssh <máy>` mở shell trên máy Linux từ cloud image tạo không có `--ssh-key` và trên máy macOS bật Remote Login; sau khi thêm include, `ssh <máy>` chạy không cần tham số, và host key khác key đã ghim thì ssh từ chối; `uninstall` trả `~/.ssh/config` về đúng từng byte; nút trong app mở VS Code Remote-SSH vào thư mục home trong máy.
+  - Còn lại: `IntegrationTests.MacOS` (Remote Login) ở bước Integrate; bước `ssh` của `IntegrationTests.Windows.checksWindows` từ ISO, trên clone của base và hai lần trên clone giữ lại (trên clone Windows 11 24H2 đã chạy: mã thoát 3 và 4, lệnh một dòng, `icacls`, một dòng khóa, rule về Any); các kiểm sau `vm delete` của `IntegrationTests.CloudImages.createsBootsAndDeletesAMachine` (không bundle nào trong `.trash` còn `ssh/`, `ssh-config` không còn tên máy, `osmates ssh` lỗi); chủ dự án kiểm: `LibraryUITests` (`testHeadlessMachineOffersSSH`, `testOpenInTerminalReachesTheMachine`, `testPassesTheAccessibilityAudit`), `osmates ssh-config install --dry-run`, `install`, `ssh <máy> uname -a` và `uninstall` trên `~/.ssh/config` thật với `shasum -a 256` trước và sau, Set Up… và công tắc ssh by Name với file đó, Open in Terminal, Open in VS Code, và lời nhắc Local Network.
 - [ ] **DV-07** (P1, L) SDK Python mỏng.
   - Viết provider OSWorld (5 hàm) và environment Harbor.
   - Trong đó có provider macOS cục bộ với snapshot RAM, thứ benchmark macOS hiện chưa có.
@@ -490,7 +498,10 @@ Linux:
   - Xong khi: Ubuntu Desktop và Fedora Workstation trên VZ phát và thu âm thanh ngay sau khi tạo, không cần cấu hình thêm.
 - [ ] **LX-09** (P2, M) DNS forwarder trong agent qua vsock (ADR-0015).
 - [ ] **LX-10** (P1, S) Image server headless nói rõ là headless; hiện IP và lệnh SSH; mở terminal của người dùng qua `osmates ssh` (DV-06).
-  - Xong khi: máy Linux headless trong thư viện ghi rõ headless và hiện IP cùng lệnh SSH; một click mở terminal mặc định của Mac với `osmates ssh <máy>`.
+  - Nhãn Headless ở hàng của máy và trong trình tạo; mục SSH trong chi tiết máy: địa chỉ, lệnh có nút Copy, Open in Terminal, Open in VS Code; toolbar của máy headless có Open in Terminal thay Show Window; Return hay double-click cũng mở terminal.
+  - Open in Terminal mở một file `.command` tự xóa chạy `osmates ssh <máy>` bằng app mặc định của file `.command`; không cần include, không AppleScript.
+  - Xong khi: máy Linux headless trong thư viện ghi rõ headless và hiện IP cùng lệnh SSH; một click mở terminal mặc định của Mac với `osmates ssh <máy>`, không hỏi host key.
+  - Còn lại: như DV-06; Open in Terminal và Return hay double-click trên máy headless là phần chủ dự án kiểm bằng tay.
 - [ ] **LX-11** (P2, L) Chọn engine theo máy cho Linux: Virtualization.framework (mặc định) hoặc engine riêng, chọn lúc tạo; `vm info` nêu engine và cái máy có hay mất.
   - Engine riêng có pin (WE-10), năm nút chuột, USB passthrough (WE-16); mất Rosetta, mất snapshot RAM tới WE-03 và âm thanh tới WE-07.
   - Agent Linux trên engine qua virtio-vsock (driver inbox của Linux, agent giữ một transport cho cả hai engine) hoặc qua cổng serial USB như Windows; ADR chọn.
@@ -624,7 +635,7 @@ Chung:
   - P0 dù nằm ở mục QA: là hạ tầng cho workflow của item, vì mọi item Windows về sau đều chạy lại suite.
   - Làm trước các item thêm bước vào suite Windows: WE-03, WE-06, WE-07, WE-08, WE-09, WE-15, WE-17, WE-21, WG-05, WG-06, WG-08, WG-09, WG-10, WG-12, UI-04, UI-05.
   - Làm ([ADR-0055](adr/0055-windows-suite-on-a-base-install.md)):
-    - Suite thành bảng 29 bước có tên (`WindowsSuitePlan.steps`, có cả `keyboard-layouts` của WG-04; FX-21 thêm 8 bước đĩa, thành 37; WG-08 thêm `elements`, thành 38; FX-23 thêm `keyboard-wake`, thành 39). Chỉ bước `install` cần bản cài mới, và mỗi bước chạy riêng lẻ được và chạy lại được trên cùng máy.
+    - Suite thành bảng 29 bước có tên (`WindowsSuitePlan.steps`, có cả `keyboard-layouts` của WG-04; FX-21 thêm 8 bước đĩa, thành 37; WG-08 thêm `elements`, thành 38; FX-23 thêm `keyboard-wake`, thành 39; DV-06 thêm `ssh` sau `network`, thành 40). Chỉ bước `install` cần bản cài mới, và mỗi bước chạy riêng lẻ được và chạy lại được trên cùng máy.
     - Các bước restart Windows rồi đăng nhập lại (`stops`, `secure-boot`, `keyboard-layouts`, `snapshot-revert`) đăng nhập qua runner, thử tối đa 3 lần như `osmates run`; `shares` đọc 1 MiB một lần và đọc lại khi viofs báo lỗi in-page, tổng cộng tối đa 3 lần đọc, mỗi lỗi là known issue.
     - Runner tắt automatic update trên máy của lần chạy ngay khi agent trả lời lần đầu ("Configure Automatic Updates" tắt qua giá trị registry `NoAutoUpdate` Microsoft ghi trong tài liệu): Windows shutdown chờ việc update đã bắt đầu, có thể quá grace 30 giây (ADR-0049) mà `stops` và `power-button` đo với 28 giây, và lần start đầu của clone làm bù việc của những ngày từ lúc có base. Lần dừng quá 28 giây thì bước chờ worker tắt máy rồi chạy tiếp, không làm các bước sau thành not run.
     - `make windows-base` cài một base từ ISO, giữ dừng và chưa từng start, tên `winbase-<fingerprint>`, có manifest trong bundle; nếu đã có base khớp thì chỉ báo tên.

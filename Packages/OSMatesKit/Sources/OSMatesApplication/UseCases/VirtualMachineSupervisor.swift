@@ -46,6 +46,10 @@ public actor VirtualMachineSupervisor {
         public var installTimeout: Duration
         // How long a deleted machine's worker gets to end from the machine's stop, before the machine goes anyway.
         public var workerExit: Duration
+        // How long ssh's request waits for the guest's agent and an IPv4 address, and the guest for its host keys
+        // (ADR-0056).
+        public var sshAddressWait: Duration
+        public var sshAccess: SSHAccess.Timing
 
         public init(
             setupBootTimeout: Duration = .seconds(60), signInSettle: Duration = .seconds(10),
@@ -53,8 +57,11 @@ public actor VirtualMachineSupervisor {
             signInVerification: Duration = .seconds(20), rejoinGrace: Duration = .seconds(60),
             thumbnailReuse: Duration = .seconds(2), thumbnailSaving: Duration = .seconds(30),
             finalThumbnail: Duration = .seconds(2), installTimeout: Duration = .seconds(2 * 60 * 60),
-            workerExit: Duration = .seconds(10)
+            workerExit: Duration = .seconds(10), sshAddressWait: Duration = .seconds(30),
+            sshAccess: SSHAccess.Timing = SSHAccess.Timing()
         ) {
+            self.sshAddressWait = sshAddressWait
+            self.sshAccess = sshAccess
             self.setupBootTimeout = setupBootTimeout
             self.signInSettle = signInSettle
             self.signInQuiet = signInQuiet
@@ -687,6 +694,75 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         try await library.setPassword(password, of: library.machine(named: name))
     }
 
+    // MARK: - SSH (ADR-0056)
+
+    // A running library machine, its key authorized for the account and its guest's host keys pinned at the first
+    // request and checked at every later one, with the names and files ssh needs. Nothing connects to the guest here.
+    public func sshEndpoint(of name: String, user: String?, renewHostKey: Bool) async throws -> SSHEndpoint {
+        let (configuration, record) = try await lookUp(name)
+        guard let machine = configuration else {
+            guard record != nil else { throw ServiceError.noSuchMachine(name) }
+            throw ServiceError.sshUnavailable(
+                "\(name) was started from a spec file; ssh reaches the library's machines only.")
+        }
+        let user = user ?? machine.account.user
+        guard Self.isAccountName(user) else {
+            throw ServiceError.invalidInput("\"\(GuestText.printable(user))\" is not an account name.")
+        }
+        try refuseWhileBusy(machine.id, name: machine.name)
+        switch records[machine.id]?.status.state {
+        case .starting?, .running?, .paused?:
+            break
+        default:
+            throw ServiceError.sshUnavailable(
+                "\(machine.name) is not running. Start it with `osmates vm start \(machine.name)`.")
+        }
+        let id = machine.id
+        _ = try await startedMachine(id)
+        let info: GuestInfo
+        do {
+            info = try await readyGuest(id, timeout: timing.sshAddressWait)
+        } catch ServiceError.guestAgentUnavailable(let reason) {
+            throw ServiceError.sshUnavailable(
+                "OSMates sets up ssh to \(machine.name) through its guest agent, which does not answer: \(reason)")
+        }
+        let addresses = SSHRoute.ipv4(info.addresses)
+        guard !addresses.isEmpty else {
+            throw ServiceError.sshUnavailable(
+                "\(machine.name) has no IPv4 address after \(timing.sshAddressWait.components.seconds) seconds; its "
+                    + "network may not be up yet.")
+        }
+        let key = try await library.sshKey(of: machine)
+        let access = SSHAccess(machine: machine.name, system: machine.operatingSystem, timing: timing.sshAccess) {
+            request in try await self.guest(request, in: id)
+        }
+        let home = try await access.authorize("\(key.line) osmates \(machine.name)", as: user)
+        // A renewal replaces the pin whatever it holds, even one that cannot be read.
+        let pinned = renewHostKey ? nil : try await library.pinnedHostKeys(of: machine)
+        let keys = try await access.hostKeys(toPin: pinned == nil)
+        switch SSHHostKeyPin.check(pinned: pinned, read: keys) {
+        case .unpinned:
+            try await library.pin(keys, for: machine)
+        case .matches:
+            break
+        case .changed:
+            throw ServiceError.sshHostKeyChanged(machine.name)
+        }
+        let names = try await library.writeSSHConfiguration()
+        return SSHEndpoint(
+            name: machine.name, hostName: names[id]?.hostName ?? SSHHostNames.qualified(machine.name),
+            system: machine.operatingSystem, home: home, addresses: addresses,
+            configuration: library.sshConfiguration)
+    }
+
+    // ssh's %r, or --user: the guest's account database says whether the account exists.
+    private static func isAccountName(_ user: String) -> Bool {
+        !user.isEmpty && user.utf8.count <= 256
+            && !user.unicodeScalars.contains {
+                $0.properties.generalCategory == .control || $0.properties.isWhitespace
+            }
+    }
+
     // MARK: - Creations (ADR-0047)
 
     public func templates() async throws -> [MachineTemplate] {
@@ -753,20 +829,21 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         creation.request.image == RestoreImage.catalogID ? .installingMacOS(fraction: 0) : .installingWindows
     }
 
-    // The library's machines, machines from spec files, and creations, with a worker that installs a system shown
-    // as its creation.
+    // The library's machines with the names ssh reaches them by, machines from spec files, and creations, with a
+    // worker that installs a system shown as its creation.
     public func library() async throws -> LibraryListing {
         reapExitedWorkers()
         let creations = try await creations()
         let creating = Set(creations.map(\.id))
         let configurations = try await library.machines()
         let known = Set(configurations.map(\.id))
+        let ssh = await library.sshNames(of: configurations)
         var machines = configurations.map { configuration in
             ListedMachine(
                 status: records[configuration.id]?.status
                     ?? VirtualMachineStatus(
                         id: configuration.id, name: configuration.name, state: .stopped, display: configuration.display),
-                configuration: configuration, compaction: compacting[configuration.id])
+                configuration: configuration, compaction: compacting[configuration.id], ssh: ssh[configuration.id])
         }
         machines += records.values.filter { !known.contains($0.status.id) && !creating.contains($0.status.id) }
             .map { ListedMachine(status: $0.status) }

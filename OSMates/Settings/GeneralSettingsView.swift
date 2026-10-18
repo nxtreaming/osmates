@@ -41,6 +41,7 @@ struct GeneralSettingsView: View {
                 Text("Quitting OSMates stops no machine: the background service keeps them running.")
                     .foregroundStyle(.secondary)
             }
+            SSHSettingsSection()
         }
         .formStyle(.grouped)
         .onAppear { background.refresh() }
@@ -52,6 +53,76 @@ struct GeneralSettingsView: View {
         case .requiresApproval: String(localized: "Waiting for approval in Login Items")
         case .notRegistered: String(localized: "Not registered")
         case .notFound: String(localized: "Missing from the app")
+        }
+    }
+}
+
+// The Include in ~/.ssh/config that lets ssh, scp and editors reach machines by name (ADR-0056).
+private struct SSHSettingsSection: View {
+    @Environment(LibraryModel.self) private var library
+
+    var body: some View {
+        Section("SSH") {
+            Toggle(
+                isOn: Binding(
+                    get: { library.isSSHConfigured }, set: { on in Task { await library.setSSHConfigured(on) } })
+            ) {
+                Text("ssh by Name")
+                if library.sshMakesConfigFile {
+                    Text(
+                        "Lets ssh, scp and editors reach machines by name: makes ~/.ssh/config with two lines. Turning this off removes the file."
+                    )
+                } else {
+                    Text(
+                        "Lets ssh, scp and editors reach machines by name: adds two lines at the top of ~/.ssh/config, after copying it to \(library.sshBackup). Turning this off removes exactly those lines."
+                    )
+                }
+            }
+            .disabled(isUnreadable || library.sshIncludeStatus == .installedByHand)
+            .accessibilityIdentifier("settings.ssh")
+            if library.sshIncludeStatus == .installedByHand {
+                Text("You added the Include to ~/.ssh/config yourself, so remove it there to turn this off.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            if !qualifiedOnly.isEmpty {
+                LabeledContent("Reached with .osmates") {
+                    VStack(alignment: .trailing) {
+                        ForEach(qualifiedOnly, id: \.name) { machine in
+                            Text(verbatim: "\(machine.name).osmates")
+                                .help(machine.reason)
+                        }
+                    }
+                }
+                Text("Your ssh configuration or this Mac already uses these machines' names.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            if case .unreadable(let reason) = library.sshIncludeStatus {
+                Label(reason, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
+            } else if let failure = library.sshSettingsFailure {
+                Label(CreationText.failure(failure), systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
+            }
+        }
+        .task { await library.refreshSSH() }
+    }
+
+    private var isUnreadable: Bool {
+        if case .unreadable = library.sshIncludeStatus { true } else { false }
+    }
+
+    private var qualifiedOnly: [(name: String, reason: String)] {
+        library.sshQualifiedOnly.compactMap { names in
+            switch names.withheld {
+            case .pattern(let pattern)?:
+                (names.machine, String(localized: "Your ssh configuration has \(pattern)."))
+            case .reserved?:
+                (names.machine, String(localized: "It is this Mac's name, or localhost."))
+            case nil:
+                nil
+            }
         }
     }
 }

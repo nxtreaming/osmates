@@ -61,6 +61,9 @@ extension VirtualMachineSupervisorTests {
         await #expect(throws: refusal) { try await supervisor.revert("dev", to: "clean") }
         await #expect(throws: refusal) { try await supervisor.deleteMachine(named: "dev") }
         await #expect(throws: refusal) { try await supervisor.compactDisk(named: "dev", job: JobID()) { _ in } }
+        await #expect(throws: refusal) {
+            _ = try await supervisor.sshEndpoint(of: "dev", user: nil, renewHostKey: false)
+        }
         #expect(await store.compactions == [machine.id])
         // Another machine is not held.
         _ = try await supervisor.cloneMachine(CloneRequest(source: "other", name: "copy"))
@@ -104,6 +107,9 @@ extension VirtualMachineSupervisorTests {
         }
         await #expect(throws: refusal) { try await supervisor.revert("dev", to: "clean") }
         await #expect(throws: refusal) { try await supervisor.deleteMachine(named: "dev") }
+        await #expect(throws: refusal) {
+            _ = try await supervisor.sshEndpoint(of: "dev", user: nil, renewHostKey: false)
+        }
         #expect(await store.compactions.isEmpty)
         #expect(launcher.launched.isEmpty)
 

@@ -74,6 +74,10 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case machineBeingReverted(String)
     case machineBeingDeleted(String)
     case compactingRunningMachine(String)
+    // ssh cannot reach the machine yet, and what to do about it (ADR-0056).
+    case sshUnavailable(String)
+    // The guest reports host keys other than those pinned at the machine's first connection.
+    case sshHostKeyChanged(String)
 }
 
 public enum SpacePurpose: String, Codable, Hashable, Sendable {
@@ -201,6 +205,12 @@ extension ServiceError: CustomStringConvertible {
             "\(name) is being deleted."
         case .compactingRunningMachine(let name):
             "Stop \(name) first: a disk is compacted only while its machine is stopped."
+        case .sshUnavailable(let reason):
+            reason
+        case .sshHostKeyChanged(let name):
+            "The host key of \(name) is not the one pinned at its first connection, so ssh refuses it. If the guest's "
+                + "keys were made again, as by a revert to a snapshot from before they were, renew the pin with "
+                + "`osmates ssh \(name) --renew-host-key`."
         }
     }
 }

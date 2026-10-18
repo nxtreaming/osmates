@@ -23,7 +23,7 @@ extension IntegrationTests {
                         environment.cli,
                         [
                             "vm", "create", name, "--image", "macos", "--ipsw", ipsw, "--user", user,
-                            "--password-stdin", "--json",
+                            "--password-stdin", "--remote-login", "--json",
                         ],
                         input: Self.password + "\n", timeout: .seconds(2700)
                     ).utf8))
@@ -72,6 +72,9 @@ extension IntegrationTests {
 
             #expect(try environment.guestOutput(name, "sw_vers", "-productName") == "macOS")
             #expect(try environment.exec(name, ["id", "-un"], options: ["--user", Self.user]).exitCode == 0)
+            // ADR-0056: Remote Login and the agent let `osmates ssh` in, with the host keys of the guest's sshd.
+            #expect(try environment.osmatesSSH(name, "sw_vers -productName") == "macOS")
+            #expect(try environment.exec(name, ["test", "-f", "/etc/ssh/ssh_host_ed25519_key.pub"]).exitCode == 0)
             environment.expectsNoDesktopOrArchitecture(in: name)
             let info = try #require(
                 try decoder.decode(

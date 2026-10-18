@@ -15,6 +15,9 @@ struct MachineRow: View {
                     Text(item.name)
                         .fontWeight(.medium)
                         .lineLimit(1)
+                    if item.isHeadless, !item.isCreation {
+                        badge(Text("Headless"))
+                    }
                     if item.isTemporary {
                         badge(Text("Temporary"))
                     }
@@ -62,6 +65,8 @@ struct MachineRow: View {
     }
 
     private var accessibilityLabel: String {
-        "\(item.name), \(systemTitle), \(CreationText.status(item))"
+        item.isHeadless && !item.isCreation
+            ? String(localized: "\(item.name), \(systemTitle), headless, \(CreationText.status(item))")
+            : "\(item.name), \(systemTitle), \(CreationText.status(item))"
     }
 }

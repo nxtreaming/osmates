@@ -1,0 +1,253 @@
+import ArgumentParser
+import Darwin
+import Foundation
+import OSMatesApplication
+import OSMatesClients
+import OSMatesDomain
+import OSMatesSSH
+import OSMatesXPC
+
+// `osmates ssh`, ssh's hidden `osmates ssh-proxy`, and `osmates ssh-config` (ADR-0056).
+struct SSHCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "ssh",
+        abstract: "Open a shell in a machine with ssh, or run a command there.",
+        discussion: """
+            Runs /usr/bin/ssh with OSMates' own configuration only, so it offers the machine's key and no other, \
+            with or without the Include of `osmates ssh-config install`. Arguments after -- go to ssh, such as a \
+            command: osmates ssh dev -- uname -a. The machine must be running: Linux from the library always takes \
+            it; macOS needs Remote Login and the guest agent; Windows needs OpenSSH Server, whose commands the \
+            error gives, and its key opens administrators' accounts only. The guest's host key is pinned at the \
+            first connection, and a different one is refused until --renew-host-key. Another account needs its \
+            name each time: --user other, or ssh other@dev through the Include.
+            """
+    )
+
+    @Argument(help: "The machine's name or identifier.")
+    var machine: String
+
+    @Option(help: "The account to log in as. Defaults to the machine's account.")
+    var user: String?
+
+    @Flag(help: "Pin the host keys the guest reports now, after they changed in the guest.")
+    var renewHostKey = false
+
+    @Argument(parsing: .postTerminator, help: "Arguments for ssh, after --.")
+    var sshArguments: [String] = []
+
+    func run() async throws {
+        let endpoint = try await makeService().sshEndpoint(of: machine, user: user, renewHostKey: renewHostKey)
+        if renewHostKey {
+            printError("osmates: the pinned host keys of \(endpoint.name) are now those its guest agent reads.")
+        }
+        let arguments =
+            ["ssh", "-F", endpoint.configuration.path] + (user.map { ["-l", $0] } ?? []) + [endpoint.hostName]
+            + sshArguments
+        var pointers = arguments.map { strdup($0) } + [nil]
+        execv("/usr/bin/ssh", &pointers)
+        let reason = String(cString: strerror(errno))
+        for pointer in pointers { free(pointer) }
+        throw ValidationError("/usr/bin/ssh could not be run: \(reason)")
+    }
+}
+
+struct SSHProxyCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "ssh-proxy",
+        abstract: "ssh's ProxyCommand for OSMates' machines, with ProxyUseFdpass.",
+        shouldDisplay: false
+    )
+
+    @Argument var machine: String
+    @Argument var port: UInt16
+    @Argument var user: String
+
+    func run() async throws {
+        var status = stat()
+        guard fstat(STDOUT_FILENO, &status) == 0, status.st_mode & S_IFMT == S_IFSOCK else {
+            printError("osmates: ssh-proxy is ssh's ProxyCommand; run `osmates ssh <machine>` instead.")
+            throw ExitCode(2)
+        }
+        let endpoint: SSHEndpoint
+        do {
+            endpoint = try await makeService().sshEndpoint(of: machine, user: user, renewHostKey: false)
+        } catch {
+            printError("osmates: \(error)")
+            throw ExitCode.failure
+        }
+        let networks = SSHDialer.macNetworks()
+        let candidates = SSHRoute.candidates(
+            endpoint.addresses, subnets: networks.subnets, macAddresses: networks.addresses)
+        guard !candidates.isEmpty else {
+            let addresses = endpoint.addresses.map(\.description).formatted(.list(type: .and))
+            printError(
+                "osmates: \(endpoint.name) reports \(addresses), none on a network of this Mac, so ssh cannot reach "
+                    + "it.")
+            throw ExitCode.failure
+        }
+        let wait = SSHDialer.LocalNetworkWait()
+        let socket: Int32
+        do throws(SSHDialer.DialFailure) {
+            socket = try await SSHDialer().dial(candidates, port: port, waiting: wait) {
+                printError(
+                    "osmates: macOS does not let the app that runs ssh reach the local network. Allow it in "
+                        + "System Settings > Privacy & Security > Local Network; osmates tries again for "
+                        + "\(wait.duration.components.seconds) seconds.")
+            }
+        } catch {
+            switch error {
+            case .unreachable(let failure):
+                printError("osmates: \(failure.reason(reaching: endpoint, port: port))")
+            case .localNetworkDenied:
+                printError(
+                    "osmates: the app that runs ssh still may not reach the local network, so ssh cannot reach "
+                        + "\(endpoint.name).")
+            }
+            throw ExitCode.failure
+        }
+        defer { close(socket) }
+        do {
+            try SSHDialer.send(socket, over: STDOUT_FILENO)
+        } catch {
+            printError("osmates: the connection could not be handed to ssh: \(error)")
+            throw ExitCode.failure
+        }
+    }
+}
+
+struct SSHConfigCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "ssh-config",
+        abstract: "Show, add or remove the Include that lets ssh reach OSMates' machines by name.",
+        discussion: """
+            With the Include in ~/.ssh/config, ssh, scp, rsync and editors reach a library machine as <name> and \
+            <name>.osmates. A name your ssh configuration already matches, localhost or this Mac's own is \
+            reached only as <name>.osmates. The Include comes first in the file, so its machines' options win over \
+            your Host *; it forwards no agent and no X11, and offers the machine's key.
+            """,
+        subcommands: [Show.self, Install.self, Uninstall.self],
+        defaultSubcommand: Show.self
+    )
+
+    struct Show: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Say whether the Include is in ~/.ssh/config, and each machine's names.")
+
+        func run() async throws {
+            let editor = makeEditor()
+            switch editor.status() {
+            case .installed:
+                print("\(abbreviated(editor.file)) includes OSMates' machines: ssh <machine> reaches them.")
+            case .installedByHand:
+                print(
+                    "\(abbreviated(editor.file)) includes OSMates' machines on a line of yours: ssh <machine> reaches "
+                        + "them.")
+            case .notInstalled, .noFile:
+                print(
+                    "\(abbreviated(editor.file)) does not include OSMates' machines. Add them with `osmates "
+                        + "ssh-config install`, or use `osmates ssh <machine>`.")
+            case .unreadable(let reason):
+                print(reason)
+            }
+            try await printNames(from: makeService())
+        }
+    }
+
+    struct Install: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Add the Include of OSMates' machines at the top of ~/.ssh/config.",
+            discussion: """
+                Copies the file to ~/.ssh/config.osmates-backup first, and makes ~/.ssh and the file when they are \
+                missing. --dry-run shows the two lines and changes nothing.
+                """
+        )
+
+        @Flag(help: "Show the change without making it.")
+        var dryRun = false
+
+        func run() async throws {
+            let service = makeService()
+            // osmatesd writes its file when it starts, so the Include never names a missing one.
+            _ = try await service.library()
+            let editor = makeEditor()
+            guard let change = try editor.planInstall() else {
+                print("\(abbreviated(editor.file)) includes OSMates' machines already.")
+                return
+            }
+            guard try perform(change, dryRun: dryRun, with: editor) else { return }
+            if let backup = change.backup {
+                print("The previous file is in \(abbreviated(backup)).")
+            }
+            print("ssh <machine> now reaches OSMates' machines; `osmates ssh-config uninstall` removes the lines.")
+            try await printNames(from: service)
+        }
+    }
+
+    struct Uninstall: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Remove the Include of OSMates' machines from ~/.ssh/config.",
+            discussion: """
+                Removes exactly the lines install added, and the file when install made it and it holds nothing \
+                else. The backup install made stays. An Include you wrote yourself stays too, and the error names it.
+                """
+        )
+
+        @Flag(help: "Show the change without making it.")
+        var dryRun = false
+
+        func run() async throws {
+            let editor = makeEditor()
+            guard let change = try editor.planUninstall() else {
+                print("\(abbreviated(editor.file)) does not include OSMates' machines.")
+                return
+            }
+            if try perform(change, dryRun: dryRun, with: editor) {
+                print("Removed OSMates' machines from \(abbreviated(editor.file)).")
+            }
+        }
+    }
+}
+
+private func makeEditor() -> SSHConfigEditor {
+    SSHConfigEditor(
+        home: FileManager.default.homeDirectoryForCurrentUser, includedFile: SSHConfigEditor.defaultIncludedFile)
+}
+
+private func perform(_ change: ConfigurationChange, dryRun: Bool, with editor: SSHConfigEditor) throws -> Bool {
+    print(abbreviated(change.file))
+    print(change.diff)
+    if change.deletesFile {
+        print("Delete \(abbreviated(change.file)), which install made.")
+    }
+    guard !dryRun else {
+        print("Dry run: nothing was changed.")
+        return false
+    }
+    try editor.apply(change)
+    return true
+}
+
+// Each library machine's names as osmatesd serves them, and why a bare one is not.
+private func printNames(from service: XPCVirtualMachineService) async throws {
+    let machines = try await service.library().machines.compactMap(\.ssh)
+    guard !machines.isEmpty else { return }
+    var rows = [["MACHINE", "NAMES"]]
+    for names in machines {
+        let why: String? =
+            switch names.withheld {
+            case .pattern(let pattern)?: "\(names.machine) matches \(pattern) in your ssh configuration"
+            case .reserved?: "\(names.machine) is this Mac's or localhost"
+            case nil: nil
+            }
+        rows.append([names.machine, names.served.joined(separator: ", ") + (why.map { " (\($0))" } ?? "")])
+    }
+    let width = rows.map { $0[0].count }.max() ?? 0
+    print("")
+    for row in rows {
+        print(row[0].padding(toLength: width, withPad: " ", startingAt: 0) + "  " + row[1])
+    }
+}
+
+private func abbreviated(_ file: URL) -> String {
+    (file.path as NSString).abbreviatingWithTildeInPath
+}

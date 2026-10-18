@@ -31,6 +31,8 @@ public actor FakeMachineStore: MachineStore {
         if let failure { throw failure }
         configurations[id] = nil
         thumbnails[id] = nil
+        sshKeys[id] = nil
+        pins[id] = nil
     }
 
     public func update(_ configuration: MachineConfiguration) async throws {
@@ -377,6 +379,109 @@ public actor FakeMachineStore: MachineStore {
         layouts[id] = compactedLayout
         return compactedLayout.compactedSize
     }
+
+    // MARK: - SSH
+
+    public nonisolated var sshConfiguration: URL { URL(filePath: "/fake/SSH/config") }
+    public private(set) var sshKeys: [VirtualMachineID: SSHPublicKey] = [:]
+    public private(set) var keysMade = 0
+    public private(set) var pins: [VirtualMachineID: (alias: String, keys: [SSHPublicKey])] = [:]
+    public private(set) var writtenSSHConfigurations: [String] = []
+    public var sshConfigurationFailure: (any Error)?
+    public var pinReadFailure: (any Error)?
+    private var holdsSSHWrite = false
+    private var heldSSHWrite: CheckedContinuation<Void, Never>?
+    private var heldSSHWriteWaiters: [CheckedContinuation<Void, Never>] = []
+
+    public func setSSHConfigurationFailure(_ error: (any Error)?) {
+        sshConfigurationFailure = error
+    }
+
+    public func setPinReadFailure(_ error: (any Error)?) {
+        pinReadFailure = error
+    }
+
+    // The next write of the ssh configuration waits in the store until `releaseSSHWrite()`.
+    public func holdSSHWrite() {
+        holdsSSHWrite = true
+    }
+
+    public func untilSSHWriteIsHeld() async {
+        guard heldSSHWrite == nil else { return }
+        await withCheckedContinuation { heldSSHWriteWaiters.append($0) }
+    }
+
+    public func releaseSSHWrite() {
+        heldSSHWrite?.resume()
+        heldSSHWrite = nil
+    }
+
+    // A key of its own for each machine, as ssh-keygen makes them.
+    public func sshKey(for id: VirtualMachineID, name: String) async throws -> SSHPublicKey {
+        if let failure { throw failure }
+        if let key = sshKeys[id] { return key }
+        keysMade += 1
+        let key = try FakeSSHKeys.ed25519(UInt8(truncatingIfNeeded: keysMade))
+        sshKeys[id] = key
+        return key
+    }
+
+    public func pinnedHostKeys(for id: VirtualMachineID) async throws -> [SSHPublicKey]? {
+        if let pinReadFailure { throw pinReadFailure }
+        return pins[id]?.keys
+    }
+
+    public func pinHostKeys(_ keys: [SSHPublicKey], alias: String, for id: VirtualMachineID) async throws {
+        if let failure { throw failure }
+        pins[id] = (alias, keys)
+    }
+
+    public func writeSSHConfiguration(_ text: String) async throws {
+        if holdsSSHWrite {
+            holdsSSHWrite = false
+            await withCheckedContinuation { continuation in
+                heldSSHWrite = continuation
+                for waiter in heldSSHWriteWaiters { waiter.resume() }
+                heldSSHWriteWaiters = []
+            }
+        }
+        if let sshConfigurationFailure { throw sshConfigurationFailure }
+        writtenSSHConfigurations.append(text)
+    }
+}
+
+// Keys of the shape ssh-keygen writes, told apart by one byte.
+public enum FakeSSHKeys {
+    public static let command = URL(filePath: "/Applications/OSMates.app/Contents/Helpers/osmates")
+
+    public static func ed25519(_ seed: UInt8) throws -> SSHPublicKey {
+        try SSHPublicKey(line: line(seed))
+    }
+
+    public static func line(_ seed: UInt8, comment: String = "root@fake") -> String {
+        let type = Array("ssh-ed25519".utf8)
+        var blob = Data([0, 0, 0, UInt8(type.count)] + type + [0, 0, 0, 32])
+        blob.append(Data(repeating: seed, count: 32))
+        return "ssh-ed25519 \(blob.base64EncodedString()) \(comment)"
+    }
+}
+
+// The person's ssh configuration, which a test may change as the person would.
+public final class FakePersonSSHConfiguration: PersonSSHConfiguration {
+    private let state: Mutex<[String]>
+
+    public init(_ patterns: [String] = []) {
+        state = Mutex(patterns)
+    }
+
+    public var patterns: [String] {
+        get { state.withLock { $0 } }
+        set { state.withLock { $0 = newValue } }
+    }
+
+    public func hostPatterns() async -> [String] {
+        patterns
+    }
 }
 
 public enum FakeStoreError: Error {
@@ -609,11 +714,14 @@ extension MachineLibrary {
         secrets: FakeSecretStore = FakeSecretStore(),
         resolvers: FakeHostResolvers = FakeHostResolvers(),
         host: HostCapacity = .fake,
-        defaultUser: String = "dat"
+        defaultUser: String = "dat",
+        personSSH: FakePersonSSHConfiguration = FakePersonSSHConfiguration(),
+        macName: String = "dats-mac"
     ) -> MachineLibrary {
         MachineLibrary(
             store: store, images: images, restoreImages: restoreImages, secrets: secrets, resolvers: resolvers,
-            host: host, defaultUser: defaultUser)
+            host: host, defaultUser: defaultUser, sshCommand: FakeSSHKeys.command, personSSH: personSSH,
+            macName: macName)
     }
 }
 

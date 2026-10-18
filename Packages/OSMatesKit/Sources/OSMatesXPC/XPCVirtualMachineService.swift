@@ -105,6 +105,12 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService {
         try await perform(.setPassword(password, machine: machine), "setPassword")
     }
 
+    public func sshEndpoint(of machine: String, user: String?, renewHostKey: Bool) async throws -> SSHEndpoint {
+        try await send(.sshEndpoint(machine: machine, user: user, renewHostKey: renewHostKey), "sshEndpoint") {
+            if case .sshEndpoint(let endpoint) = $0 { endpoint } else { nil }
+        }
+    }
+
     public func templates() async throws -> [MachineTemplate] {
         try await send(.listTemplates, "listTemplates") {
             if case .templates(let templates) = $0 { templates } else { nil }

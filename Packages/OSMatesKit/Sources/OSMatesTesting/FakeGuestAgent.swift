@@ -100,6 +100,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var endless: Set<String> = []
         var nextProcess = 0
         var sharesRoot: String?
+        var addresses = FakeGuestAgent.info.addresses
         var drops: [(paths: [String], point: DisplayPoint)] = []
         var dropEffect = DropEffect.copy
         var dragged: [GuestDraggedFile] = []
@@ -604,8 +605,14 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     public func info() async throws -> GuestInfo {
         try checkConnected()
         var info = Self.info
-        info.sharesRoot = state.withLock { $0.sharesRoot }
+        (info.sharesRoot, info.addresses) = state.withLock { ($0.sharesRoot, $0.addresses) }
         return info
+    }
+
+    // What the guest reports of its interfaces' addresses.
+    public var addresses: [GuestAddress] {
+        get { state.withLock { $0.addresses } }
+        set { state.withLock { $0.addresses = newValue } }
     }
 
     // Where Windows mounted the shares, once it has (ADR-0043).

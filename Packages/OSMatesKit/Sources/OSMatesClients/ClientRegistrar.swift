@@ -112,37 +112,11 @@ public struct ClientRegistrar: Sendable {
     }
 
     private func write(_ change: ConfigurationChange) throws {
-        guard let updated = change.updated else { return }
-        let manager = FileManager.default
-        let target = change.file.resolvingSymlinksInPath()
-        guard try contents(of: target) == change.original else { throw ClientError.changedSincePlan(change.file) }
-        let mode = (try? manager.attributesOfItem(atPath: target.path))?[.posixPermissions] as? Int ?? 0o600
-        if let backup = change.backup {
-            try? manager.removeItem(at: backup)
-            try manager.copyItem(at: target, to: backup)
-        }
-        let directory = target.deletingLastPathComponent()
-        try manager.createDirectory(at: directory, withIntermediateDirectories: true)
-        let temporary = directory.appending(path: ".\(target.lastPathComponent).osmates-\(UUID().uuidString)")
-        // Created with its final mode, as the contents can hold secrets.
-        let descriptor = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL, mode_t(mode))
-        guard descriptor >= 0 else { throw ClientError.writeFailed(change.file, String(cString: strerror(errno))) }
-        do {
-            let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-            try handle.write(contentsOf: updated)
-            try handle.close()
-            try manager.setAttributes([.posixPermissions: mode], ofItemAtPath: temporary.path)
-            guard rename(temporary.path, target.path) == 0 else {
-                throw ClientError.writeFailed(change.file, String(cString: strerror(errno)))
-            }
-        } catch {
-            try? manager.removeItem(at: temporary)
-            throw error
-        }
+        try ConfigurationFileWriter().apply(change)
     }
 
     private func contents(of file: URL) throws -> Data? {
-        FileManager.default.fileExists(atPath: file.path) ? try Data(contentsOf: file) : nil
+        try ConfigurationFileWriter.contents(of: file)
     }
 
     private func text(of data: Data?, in file: URL) throws -> String {

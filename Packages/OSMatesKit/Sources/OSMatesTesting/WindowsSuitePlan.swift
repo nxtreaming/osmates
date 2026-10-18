@@ -54,6 +54,7 @@ public enum WindowsSuitePlan {
         Step("first-desktop", needs: [.firstStart]),
         Step("agent", needs: [.agent]),
         Step("network", needs: [.agent]),
+        Step("ssh", needs: [.agent]),
         Step("smbios", needs: [.agent]),
         Step("file-copy", needs: [.agent]),
         Step("agent-update", needs: [.agent], setting: "OSMATES_AGENT_VARIANT"),

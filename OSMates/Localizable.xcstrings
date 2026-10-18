@@ -7,6 +7,9 @@
     "%@ could not be deleted" : {
 
     },
+    "%@ could not be reached with ssh" : {
+
+    },
     "%@ could not shut down" : {
 
     },
@@ -22,6 +25,22 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@ of %2$@"
+          }
+        }
+      }
+    },
+    "%@ reports a host key other than the one OSMates pinned at its first connection, so ssh refuses it. Use the new key only if the guest made new keys, as a revert to an older snapshot can." : {
+
+    },
+    "%@ · Downloaded" : {
+
+    },
+    "%@ · Downloads %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · Downloads %2$@"
           }
         }
       }
@@ -56,6 +75,16 @@
         }
       }
     },
+    "%@, %@, headless, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, %2$@, headless, %3$@"
+          }
+        }
+      }
+    },
     "%@, copied first." : {
 
     },
@@ -66,6 +95,9 @@
 
     },
     "%@’s screen in the machine is locked." : {
+
+    },
+    "<name>" : {
 
     },
     "A Windows machine's name has at most %lld characters." : {
@@ -86,7 +118,13 @@
     "Account" : {
 
     },
+    "Add" : {
+
+    },
     "Add Key…" : {
+
+    },
+    "Address" : {
 
     },
     "Addresses" : {
@@ -134,6 +172,9 @@
     "Cloned From" : {
 
     },
+    "Command" : {
+
+    },
     "Compact" : {
 
     },
@@ -150,6 +191,12 @@
 
     },
     "Continue" : {
+
+    },
+    "Copy" : {
+
+    },
+    "Copy the command, to paste it into a terminal" : {
 
     },
     "Copying the installation file, %@" : {
@@ -185,16 +232,10 @@
     "Display" : {
 
     },
-    "Downloaded" : {
-
-    },
     "Downloading" : {
 
     },
     "Downloading, %@" : {
-
-    },
-    "Downloads %@" : {
 
     },
     "Failed" : {
@@ -221,6 +262,12 @@
     "Guest Agent" : {
 
     },
+    "Headless" : {
+
+    },
+    "Headless server, reached over SSH" : {
+
+    },
     "Host Name" : {
 
     },
@@ -234,6 +281,9 @@
 
     },
     "Interrupted" : {
+
+    },
+    "It is this Mac's name, or localhost." : {
 
     },
     "It needs %@ free while it works and takes several minutes." : {
@@ -261,6 +311,21 @@
 
     },
     "Its snapshots and clones keep the old blocks, so the Mac may use up to %@ more until they are deleted." : {
+
+    },
+    "Let ssh Reach Your Machines by Name?" : {
+
+    },
+    "Lets `osmates ssh %@` reach the machine once its guest agent is installed." : {
+
+    },
+    "Lets ssh, scp and editors reach machines by name: adds two lines at the top of ~/.ssh/config, after copying it to %@. Turning this off removes exactly those lines." : {
+
+    },
+    "Lets ssh, scp and editors reach machines by name: makes ~/.ssh/config with two lines. Turning this off removes the file." : {
+
+    },
+    "Lets ssh, scp and editors reach the machine as %@." : {
 
     },
     "Linux" : {
@@ -308,6 +373,9 @@
     "None" : {
 
     },
+    "None (headless)" : {
+
+    },
     "None yet" : {
 
     },
@@ -350,6 +418,15 @@
     "Open Login Items Settings" : {
 
     },
+    "Open a terminal with ssh to the machine" : {
+
+    },
+    "Open in Terminal" : {
+
+    },
+    "Open in VS Code" : {
+
+    },
     "Optional. With a password, macOS creates your account and signs in; without, Setup Assistant runs in the machine's window." : {
 
     },
@@ -371,6 +448,9 @@
     "Quitting OSMates stops no machine: the background service keeps them running." : {
 
     },
+    "Reached with .osmates" : {
+
+    },
     "Register" : {
 
     },
@@ -386,7 +466,16 @@
     "Resume" : {
 
     },
+    "Resume the machine to reach it with ssh" : {
+
+    },
+    "Resume the machine to reach it with ssh." : {
+
+    },
     "Running" : {
+
+    },
+    "SSH" : {
 
     },
     "Saved In" : {
@@ -398,10 +487,16 @@
     "Search" : {
 
     },
+    "Set Up…" : {
+
+    },
     "Shared Networks" : {
 
     },
     "Show Window" : {
+
+    },
+    "Shown while the machine runs" : {
 
     },
     "Shut Down" : {
@@ -420,6 +515,12 @@
 
     },
     "Start the machine" : {
+
+    },
+    "Start the machine to reach it with ssh" : {
+
+    },
+    "Start the machine to reach it with ssh." : {
 
     },
     "Start with a lowercase letter, then use lowercase letters, digits, - and _." : {
@@ -473,10 +574,13 @@
     "The ISO image of Windows 11 for Arm, from Microsoft" : {
 
     },
+    "The Include could not be added to ~/.ssh/config" : {
+
+    },
     "The account cannot be root." : {
 
     },
-    "The account signs in with these SSH keys; it has no password." : {
+    "The account signs in with these SSH keys; it has no password. OSMates also gives the machine a key of its own, for `osmates ssh %@` and the library's Open in Terminal." : {
 
     },
     "The background service does not answer yet." : {
@@ -495,6 +599,9 @@
 
     },
     "The disk of %@ could not be compacted" : {
+
+    },
+    "The host key of %@ changed" : {
 
     },
     "The installation stopped, as when the Mac restarts. Resume starts it over." : {
@@ -528,7 +635,7 @@
     "This leaves the Mac %@ while the machine runs; it may become slow." : {
 
     },
-    "This machine has no display; reach it with SSH or `osmates vm exec`" : {
+    "This machine has no display; reach it with `osmates vm exec`" : {
 
     },
     "This system cannot show that display." : {
@@ -544,6 +651,9 @@
 
     },
     "Try Again" : {
+
+    },
+    "Turn off ssh by Name in Settings to remove exactly those lines." : {
 
     },
     "Unknown system" : {
@@ -570,6 +680,9 @@
     "Use lowercase letters, digits and hyphens, not at the start or the end." : {
 
     },
+    "Use the New Key" : {
+
+    },
     "User" : {
 
     },
@@ -591,10 +704,25 @@
     "Windows" : {
 
     },
+    "Windows needs OpenSSH Server, which OSMates does not install." : {
+
+    },
     "Windows needs a password for its account." : {
 
     },
+    "You added the Include to ~/.ssh/config yourself, so remove it there to turn this off." : {
+
+    },
     "Your Keychain has no password for %@." : {
+
+    },
+    "Your ssh configuration has %@." : {
+
+    },
+    "Your ssh configuration or this Mac already uses the names %@, so those machines are reached with .osmates after their names." : {
+
+    },
+    "Your ssh configuration or this Mac already uses these machines' names." : {
 
     },
     "macOS" : {
@@ -606,7 +734,19 @@
     "macOS from an IPSW File…" : {
 
     },
+    "macOS needs Remote Login and the guest agent." : {
+
+    },
     "osmatesd" : {
+
+    },
+    "ssh by Name" : {
+
+    },
+    "ssh, scp, rsync and VS Code read ~/.ssh/config. OSMates adds these two lines at its top, after copying the file to %@:" : {
+
+    },
+    "ssh, scp, rsync and VS Code read ~/.ssh/config. OSMates makes it with these two lines:" : {
 
     },
     "“%@” is being created. Select it in the library to follow or stop it." : {

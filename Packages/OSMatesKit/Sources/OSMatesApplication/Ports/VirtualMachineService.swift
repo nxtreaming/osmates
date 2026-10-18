@@ -28,6 +28,9 @@ public protocol VirtualMachineService: Sendable {
     // `assumingLocked` says the screen shows the lock screen, for a guest that cannot tell.
     func signIn(_ machine: String, assumingLocked: Bool) async throws -> Verification
     func setPassword(_ password: String, of machine: String) async throws
+    // The machine's key authorized for `user`, the machine's account by default, and its host keys pinned or checked,
+    // for the person's ssh; `renewHostKey` replaces the pin with what the guest reports now (ADR-0056).
+    func sshEndpoint(of machine: String, user: String?, renewHostKey: Bool) async throws -> SSHEndpoint
 
     // What machines can be made from; a creation runs as a job (ADR-0047).
     func templates() async throws -> [MachineTemplate]

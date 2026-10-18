@@ -12,6 +12,13 @@ public actor MachineLibrary {
     private let resolvers: any HostResolvers
     private let defaultUser: String
     private let hostBuild: String?
+    // The CLI ssh runs as its ProxyCommand, the person's ssh configuration, and the names the Mac answers to.
+    private let sshCommand: URL
+    private let personSSH: any PersonSSHConfiguration
+    private let reservedHostNames: Set<String>
+    private var sshWrites = 0
+    private var sshWriting: Task<Void, any Error>?
+    private var servedSSH: (write: Int, names: [VirtualMachineID: SSHNames]) = (0, [:])
     // A name from its check until a creation's record holds it, or while a clone is made.
     private var reservedNames: Set<String> = []
     private var latest: (image: RestoreImage, at: ContinuousClock.Instant)?
@@ -26,9 +33,15 @@ public actor MachineLibrary {
         catalog: [GuestImage] = GuestImage.catalog,
         host: HostCapacity,
         defaultUser: String,
+        sshCommand: URL,
+        personSSH: any PersonSSHConfiguration,
+        macName: String,
         hostBuild: String? = nil
     ) {
         self.hostBuild = hostBuild
+        self.sshCommand = sshCommand
+        self.personSSH = personSSH
+        reservedHostNames = SSHHostNames.reserved(macName: macName)
         self.store = store
         self.images = images
         self.restoreImages = restoreImages
@@ -237,6 +250,7 @@ public actor MachineLibrary {
         }
         try await storing { try await store.stage(machine, rootDiskFrom: base.url, seed: seed) }
         try await storing { try await store.commitStaged(machine.id) }
+        await joinedLibrary(machine)
         return machine
     }
 
@@ -321,6 +335,7 @@ public actor MachineLibrary {
 
     public func commitStaged(_ machine: MachineConfiguration) async throws {
         try await storing { try await store.commitStaged(machine.id) }
+        await joinedLibrary(machine)
     }
 
     // The machine an installation a previous osmatesd started made.
@@ -329,6 +344,7 @@ public actor MachineLibrary {
         guard let machine = try await machines().first(where: { $0.id == id }) else {
             throw ServiceError.unknownMachine(id)
         }
+        await joinedLibrary(machine)
         return machine
     }
 
@@ -509,11 +525,13 @@ public actor MachineLibrary {
     public func delete(_ machine: MachineConfiguration) async throws {
         try await storing { try await store.delete(machine.id) }
         try? secrets.removeSecret(for: machine.id.description)
+        _ = try? await writeSSHConfiguration()
     }
 
-    // Folders no share may hold or be inside: the machines' disks and the images new machines start from (ADR-0043).
+    // Folders no share may hold or be inside: the machines' disks, the images new machines start from (ADR-0043) and
+    // OSMates' ssh_config (ADR-0056).
     public nonisolated var protectedFolders: [URL] {
-        [store.library, images.directory]
+        [store.library, images.directory, store.sshConfiguration.deletingLastPathComponent()]
     }
 
     public nonisolated func checkShares(_ shares: [SharedFolder]) throws {
@@ -577,6 +595,7 @@ public actor MachineLibrary {
         if let password = try password(of: source) {
             try mapStorageErrors { try secrets.store(password, for: clone.id.description) }
         }
+        await joinedLibrary(clone)
         return clone
     }
 
@@ -593,6 +612,85 @@ public actor MachineLibrary {
         -> SnapshotFiles
     {
         store.bundle(for: machine.id).snapshot(snapshot.id)
+    }
+
+    // MARK: - SSH (ADR-0056)
+
+    public nonisolated var sshConfiguration: URL { store.sshConfiguration }
+
+    // The key exists as soon as the machine does, so ssh-keygen does not run while ssh waits for its ProxyCommand.
+    // Neither step fails the operation; the next connection makes what is missing.
+    private func joinedLibrary(_ machine: MachineConfiguration) async {
+        _ = try? await sshKey(of: machine)
+        _ = try? await writeSSHConfiguration()
+    }
+
+    public func sshKey(of machine: MachineConfiguration) async throws -> SSHPublicKey {
+        try await storing { try await store.sshKey(for: machine.id, name: machine.name) }
+    }
+
+    // A pin that cannot be read refuses ssh until the person renews it.
+    public func pinnedHostKeys(of machine: MachineConfiguration) async throws -> [SSHPublicKey]? {
+        do {
+            return try await store.pinnedHostKeys(for: machine.id)
+        } catch {
+            throw ServiceError.sshUnavailable(
+                "The host keys pinned for \(machine.name) cannot be read, so ssh is refused: \(error) Pin the keys its "
+                    + "guest reports now with `osmates ssh \(machine.name) --renew-host-key`.")
+        }
+    }
+
+    public func pin(_ keys: [SSHPublicKey], for machine: MachineConfiguration) async throws {
+        try await storing {
+            try await store.pinHostKeys(keys, alias: SSHConfiguration.alias(of: machine.id), for: machine.id)
+        }
+    }
+
+    // OSMates' ssh_config for the library as it is now, the person's configuration read again, with each machine's
+    // names. Writes reach the store one after another, and one a newer write overtook is dropped, so the file never
+    // goes back to an older library.
+    @discardableResult
+    public func writeSSHConfiguration() async throws -> [VirtualMachineID: SSHNames] {
+        sshWrites += 1
+        let write = sshWrites
+        let machines = try await machines()
+        let patterns = await personSSH.hostPatterns()
+        var names: [VirtualMachineID: SSHNames] = [:]
+        let entries = machines.map { machine in
+            let served = SSHHostNames.names(for: machine, taken: patterns, reserved: reservedHostNames)
+            names[machine.id] = served
+            let bundle = store.bundle(for: machine.id)
+            return SSHHostEntry(
+                names: served, id: machine.id, user: machine.account.user, identity: bundle.sshIdentity,
+                knownHosts: bundle.sshKnownHosts)
+        }
+        guard write == sshWrites else { return names }
+        let text = SSHConfiguration.text(for: entries, command: sshCommand)
+        let previous = sshWriting
+        let writing = Task { [store] in
+            _ = await previous?.result
+            try await store.writeSSHConfiguration(text)
+        }
+        sshWriting = writing
+        try await storing { try await writing.value }
+        if write > servedSSH.write {
+            servedSSH = (write, names)
+        }
+        return names
+    }
+
+    // The names OSMates' file serves for `machines`. The person's configuration is read again, and the file written
+    // again when that changes a name.
+    public func sshNames(of machines: [MachineConfiguration]) async -> [VirtualMachineID: SSHNames] {
+        let patterns = await personSSH.hostPatterns()
+        let changed = machines.contains { machine in
+            servedSSH.names[machine.id]
+                != SSHHostNames.names(for: machine, taken: patterns, reserved: reservedHostNames)
+        }
+        if changed {
+            _ = try? await writeSSHConfiguration()
+        }
+        return servedSSH.names
     }
 
     // MARK: - Snapshots (ADR-0013)

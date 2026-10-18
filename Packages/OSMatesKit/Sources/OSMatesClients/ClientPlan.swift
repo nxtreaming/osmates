@@ -29,6 +29,21 @@ public struct ConfigurationChange: Sendable {
     public let backup: URL?
     let original: Data?
     let updated: Data?
+    // The file goes: what is removed was all of it, and osmates made it.
+    public let deletesFile: Bool
+
+    init(
+        file: URL, before: String?, after: String?, backup: URL?, original: Data?, updated: Data?,
+        deletesFile: Bool = false
+    ) {
+        self.file = file
+        self.before = before
+        self.after = after
+        self.backup = backup
+        self.original = original
+        self.updated = updated
+        self.deletesFile = deletesFile
+    }
 
     public var diff: String {
         (lines(of: before, marked: "-") + lines(of: after, marked: "+")).joined(separator: "\n")

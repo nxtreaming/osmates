@@ -39,6 +39,12 @@ struct LibraryCommands: Commands {
                 if let library, let selected { library.model.showWindow(of: selected) }
             }
             .disabled(selected?.canShowWindow != true)
+            Button("Open in Terminal") { act { await $0.openSSH($1, in: .terminal) } }
+                .disabled(selected?.canOpenSSH != true)
+            if library?.model.hasVSCode == true {
+                Button("Open in VS Code") { act { await $0.openSSH($1, in: .vsCode) } }
+                    .disabled(selected?.canOpenSSH != true)
+            }
             Button("Compact Disk…") {
                 if let library, let selected {
                     Task { await Confirmation.compact(selected, in: library.model) }

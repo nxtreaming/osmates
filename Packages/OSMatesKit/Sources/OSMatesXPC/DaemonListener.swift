@@ -131,6 +131,9 @@ private struct Router: Sendable {
             case .setPassword(let password, let machine):
                 try await service.setPassword(password, of: machine)
                 return (.done, nil)
+            case .sshEndpoint(let machine, let user, let renewHostKey):
+                let endpoint = try await service.sshEndpoint(of: machine, user: user, renewHostKey: renewHostKey)
+                return (.sshEndpoint(endpoint), nil)
             case .listTemplates:
                 return (.templates(try await service.templates()), nil)
             case .latestRestoreImage:

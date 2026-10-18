@@ -30,6 +30,9 @@ public final class LibraryModel {
 
     public enum Action: Hashable, Sendable {
         case start, shutDown, delete, cancel, resume, create, compact
+        // Reaching a machine with ssh, adding the include to ~/.ssh/config, and a host key that changed, which the
+        // person may accept (ADR-0056).
+        case ssh, sshSetup, renewHostKey
     }
 
     // The room a compaction needs, once the disk is counted, what the old blocks keep when snapshots or clones share
@@ -52,6 +55,20 @@ public final class LibraryModel {
         public var action: Action
         public var machine: String?
         public var error: any Error
+        // The app a renewed host key opens.
+        public var sshApp: SSHApp? = nil
+    }
+
+    public enum SSHApp: Hashable, Sendable {
+        case terminal, vsCode
+    }
+
+    // The include sheet, before VS Code, whose Remote-SSH reads ~/.ssh/config, or from Set Up…; it opens `app` on
+    // `machine` once the include is in.
+    public struct SSHSetupRequest: Identifiable, Hashable, Sendable {
+        public let id = UUID()
+        public var machine: VirtualMachineID?
+        public var app: SSHApp?
     }
 
     // A worker whose window to bring forward.
@@ -79,6 +96,7 @@ public final class LibraryModel {
         didSet {
             guard selection != oldValue else { return }
             selectedInfo = nil
+            selectedSSHAddress = nil
             refreshSelectedInfo()
         }
     }
@@ -88,10 +106,20 @@ public final class LibraryModel {
     public private(set) var selectedInfo: MachineInfo?
     // While the window is active, thumbnails of running machines are asked for.
     public var isActive = false
+    public private(set) var sshIncludeStatus = SSHSetup.IncludeStatus.notInstalled
+    public private(set) var hasVSCode = false
+    // Why the include could not be added or removed, for Settings.
+    public private(set) var sshSettingsFailure: (any Error)?
+    public var sshSetupRequest: SSHSetupRequest?
+    // The machine a terminal or VS Code is being opened for, while osmatesd sets ssh up.
+    public private(set) var pendingSSH: VirtualMachineID?
+    // The address ssh dials first for the selected machine, from its guest's and the Mac's networks.
+    public private(set) var selectedSSHAddress: IPv4Address?
 
     private let service: any VirtualMachineService
     private let jobs: any JobService
     private let reconnections: AsyncStream<Void>
+    private let ssh: SSHSetup
     private let timing: Timing
     private var session: Task<Void, Never>?
     private var lastSequence: UInt64?
@@ -109,12 +137,13 @@ public final class LibraryModel {
 
     // `reconnections` yields when the connection to osmatesd ended, as `DaemonConnection.interruptions` does.
     public init(
-        service: any VirtualMachineService, jobs: any JobService, reconnections: AsyncStream<Void>,
+        service: any VirtualMachineService, jobs: any JobService, reconnections: AsyncStream<Void>, ssh: SSHSetup,
         timing: Timing = Timing()
     ) {
         self.service = service
         self.jobs = jobs
         self.reconnections = reconnections
+        self.ssh = ssh
         self.timing = timing
     }
 
@@ -196,6 +225,7 @@ public final class LibraryModel {
             try await reloadListing()
             connectionProblem = nil
             isLoaded = true
+            refreshSSHSetup()
             return true
         } catch {
             connectionProblem = error
@@ -294,6 +324,10 @@ public final class LibraryModel {
         infoRequest = Task {
             guard let info = await info(of: item), !Task.isCancelled else { return }
             selectedInfo = info
+            let networks = ssh.macNetworks()
+            selectedSSHAddress = info.agent?.guest.flatMap {
+                SSHRoute.candidates($0.addresses, subnets: networks.subnets, macAddresses: networks.addresses).first
+            }
         }
     }
 
@@ -346,6 +380,7 @@ public final class LibraryModel {
         switch item.primaryAction {
         case .showWindow: showWindow(of: item)
         case .start: await start(item)
+        case .openTerminal: await openSSH(item, in: .terminal)
         case nil: break
         }
     }
@@ -494,6 +529,114 @@ public final class LibraryModel {
 
     public func report(_ action: Action, machine: String?, error: any Error) {
         failure = Failure(action: action, machine: machine, error: error)
+    }
+
+    // MARK: - SSH (ADR-0056)
+
+    public var isSSHConfigured: Bool { [.installed, .installedByHand].contains(sshIncludeStatus) }
+    public var sshMakesConfigFile: Bool { sshIncludeStatus == .noFile }
+    public var sshIncludeLines: String { sshMakesConfigFile ? ssh.createdLines : ssh.includeLines }
+    public var sshBackup: String { ssh.backup }
+
+    // The include may change outside OSMates, and so may the person's ssh configuration, which osmatesd reads again
+    // for each listing.
+    public func refreshSSH() async {
+        refreshSSHSetup()
+        if isLoaded {
+            try? await reloadListing()
+        }
+    }
+
+    private func refreshSSHSetup() {
+        sshIncludeStatus = ssh.includeStatus()
+        hasVSCode = ssh.vsCodeAvailable()
+    }
+
+    public func setSSHConfigured(_ configured: Bool) async {
+        do {
+            try configured ? ssh.install() : ssh.uninstall()
+            sshSettingsFailure = nil
+        } catch {
+            sshSettingsFailure = error
+        }
+        await refreshSSH()
+    }
+
+    public func sshHostName(of item: LibraryEntry) -> String {
+        item.ssh?.hostName ?? SSHHostNames.qualified(item.name)
+    }
+
+    // The library's machines that ssh reaches as `<name>.osmates` only.
+    public var sshQualifiedOnly: [SSHNames] {
+        items.filter { $0.isInLibrary && !$0.isCreation }.compactMap(\.ssh).filter { $0.withheld != nil }
+    }
+
+    public func sshCommand(of item: LibraryEntry) -> String {
+        isSSHConfigured ? "ssh \(sshHostName(of: item))" : "\(ssh.command) ssh \(item.name)"
+    }
+
+    public func sshAddress(of item: LibraryEntry) -> IPv4Address? {
+        selectedInfo?.status.id == item.id ? selectedSSHAddress : nil
+    }
+
+    // osmatesd authorizes the key and checks the host key first, so problems show before the app opens.
+    public func openSSH(_ item: LibraryEntry, in app: SSHApp) async {
+        guard item.canOpenSSH, pendingSSH == nil else { return }
+        refreshSSHSetup()
+        if app == .vsCode, !isSSHConfigured {
+            sshSetupRequest = SSHSetupRequest(machine: item.id, app: .vsCode)
+            return
+        }
+        await connect(item, in: app, renewingHostKey: false)
+    }
+
+    public func requestSSHSetup() {
+        refreshSSHSetup()
+        sshSetupRequest = SSHSetupRequest()
+    }
+
+    public func confirmSSHSetup() async {
+        guard let request = sshSetupRequest else { return }
+        sshSetupRequest = nil
+        let machine = request.machine.flatMap { self.item($0) }
+        do {
+            try ssh.install()
+        } catch {
+            report(.sshSetup, machine: machine?.name, error: error)
+        }
+        await refreshSSH()
+        if isSSHConfigured, let machine, let app = request.app {
+            await connect(machine, in: app, renewingHostKey: false)
+        }
+    }
+
+    public func cancelSSHSetup() {
+        sshSetupRequest = nil
+    }
+
+    // Use the New Key: the pin becomes what the guest reports now, and the app opens as asked.
+    public func renewHostKey(_ failure: Failure) async {
+        guard failure.action == .renewHostKey, let app = failure.sshApp,
+            let item = items.first(where: { $0.name == failure.machine })
+        else { return }
+        await connect(item, in: app, renewingHostKey: true)
+    }
+
+    private func connect(_ item: LibraryEntry, in app: SSHApp, renewingHostKey: Bool) async {
+        pendingSSH = item.id
+        defer { pendingSSH = nil }
+        do {
+            let endpoint = try await service.sshEndpoint(of: item.name, user: nil, renewHostKey: renewingHostKey)
+            switch app {
+            case .terminal: try ssh.openTerminal(endpoint.name)
+            case .vsCode: try await ssh.openVSCode(endpoint.hostName, endpoint.home)
+            }
+        } catch ServiceError.sshHostKeyChanged(let name) {
+            failure = Failure(
+                action: .renewHostKey, machine: item.name, error: ServiceError.sshHostKeyChanged(name), sshApp: app)
+        } catch {
+            report(.ssh, machine: item.name, error: error)
+        }
     }
 
     private func fail(_ action: Action, _ item: LibraryEntry, _ error: any Error) {

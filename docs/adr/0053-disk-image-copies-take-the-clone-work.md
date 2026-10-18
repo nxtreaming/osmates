@@ -10,7 +10,9 @@
   [ADR-0052](0052-nvme-resets-without-waiting-for-the-host.md), whose controller rides out what is left. Adds eight
   steps and a need for a fragmented disk to point 1 of [ADR-0055](0055-windows-suite-on-a-base-install.md), has its
   revert delete its snapshot, and gives its point 8 and consequences the reasons that remain. Records a grey area under
-  [ADR-0002](0002-public-apis-only.md). Fixes roadmap FX-21.
+  [ADR-0002](0002-public-apis-only.md). Fixes roadmap FX-21. Point 5 is amended by [ADR-0056](0056-ssh.md): a delete
+  removes the bundle's `ssh/`, the machine's SSH key and pinned host keys, at once, before the bundle goes to the
+  trash.
 - Date: 2026-10-14
 - Evidence: `DiskImageFileTests`, `FileMachineStoreTests`; `LibraryTrashTests`, `MachineHoldsTests`, `PausedTimeTests`
   and `DiskImageCopierTests`, also under Thread Sanitizer with `NVMeTests` and `BlockStorageTests`;

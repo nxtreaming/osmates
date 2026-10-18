@@ -67,6 +67,15 @@ public protocol MachineStore: Sendable {
     // Copies the root disk's 1 MiB units with data in order and puts the copy in its place; returns the bytes copied,
     // which `progress` reports as it goes. A cancelled one keeps the disk as it was (ADR-0053).
     func compactDisk(of id: VirtualMachineID, progress: @escaping @Sendable (UInt64) -> Void) async throws -> UInt64
+
+    // OSMates' ssh_config file, outside every bundle (ADR-0056).
+    var sshConfiguration: URL { get }
+    // The machine's SSH key in its bundle, made the first time it is asked for; the private key never leaves the Mac.
+    func sshKey(for id: VirtualMachineID, name: String) async throws -> SSHPublicKey
+    // Nil until the machine's first connection pinned its guest's host keys; a pin that cannot be read throws.
+    func pinnedHostKeys(for id: VirtualMachineID) async throws -> [SSHPublicKey]?
+    func pinHostKeys(_ keys: [SSHPublicKey], alias: String, for id: VirtualMachineID) async throws
+    func writeSSHConfiguration(_ text: String) async throws
 }
 
 public typealias ImageProgress = @Sendable (CreationStep) -> Void

@@ -27,6 +27,7 @@ public enum DaemonRequest: Codable, Sendable {
     case guest(GuestRequest, machine: VirtualMachineID)
     case signIn(machine: String, assumingLocked: Bool)
     case setPassword(String, machine: String)
+    case sshEndpoint(machine: String, user: String?, renewHostKey: Bool)
     case listTemplates
     case latestRestoreImage
     case library
@@ -69,6 +70,7 @@ public enum DaemonReply: Codable, Sendable {
     case displayResize(DisplayResizeResult)
     case guest(GuestReply)
     case verification(Verification)
+    case sshEndpoint(SSHEndpoint)
     case templates([MachineTemplate])
     case restoreImage(RestoreImage)
     case library(LibraryListing)

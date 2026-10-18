@@ -31,14 +31,18 @@ saves the tests' attachments, such as the Windows suite's screenshot of Device s
 `IntegrationTests.Library` resets the app's and the workers' Downloads decisions with `tccutil` and checks the privacy
 log for a request from `osmatesd` or a worker; allow Terminal or Xcode to write into Downloads if macOS asks. The reset
 also forgets the answer for a share in Downloads ([ADR-0043](docs/adr/0043-shared-folders.md)), which macOS asks again
-at the machine's next start; the test fails while a machine with shares runs. `make integration` downloads fio 3.43 for
-Windows into `.cache/test-tools` and checks its SHA-256: the Windows suite measures the disk with it. fio is GPLv2 and
-only for the tests; it is not committed or put in the app. Its thresholds need a quiet host with memory to spare, since
-the disk image goes through the host's page cache. `OSMATES_KEEP_FAILED_MACHINES=1 make integration` keeps the library
-machines of a test that failed as they are, so that a guest's crash dump, such as a Windows bugcheck's, can be read;
-delete them with `osmates vm delete`. On a Mac with a battery, `OSMATES_PULL_ADAPTER=1 make integration` has
-`reportsTheMacsBattery` and the Windows suite ask you to pull the power adapter and plug it back in, and checks that the
-guests follow within 5 seconds ([ADR-0050](docs/adr/0050-hypervisor-battery.md)).
+at the machine's next start; the test fails while a machine with shares runs. `IntegrationTests.CloudImages`,
+`IntegrationTests.MacOS`, the Windows suite's `ssh` step and the library's SSH UI tests connect from the Mac to guests
+with ssh: allow Local Network once for the app macOS names, the terminal that runs `make integration` or OSMates
+([ADR-0056](docs/adr/0056-ssh.md)). They leave `~/.ssh` alone, and reach machines through a configuration of their own
+that includes OSMates'. `make integration` downloads fio 3.43 for Windows into `.cache/test-tools` and checks its
+SHA-256: the Windows suite measures the disk with it. fio is GPLv2 and only for the tests; it is not committed or put in
+the app. Its thresholds need a quiet host with memory to spare, since the disk image goes through the host's page cache.
+`OSMATES_KEEP_FAILED_MACHINES=1 make integration` keeps the library machines of a test that failed as they are, so that
+a guest's crash dump, such as a Windows bugcheck's, can be read; delete them with `osmates vm delete`. On a Mac with a
+battery, `OSMATES_PULL_ADAPTER=1 make integration` has `reportsTheMacsBattery` and the Windows suite ask you to pull the
+power adapter and plug it back in, and checks that the guests follow within 5 seconds
+([ADR-0050](docs/adr/0050-hypervisor-battery.md)).
 
 The Windows suite is a table of named steps ([ADR-0055](docs/adr/0055-windows-suite-on-a-base-install.md)).
 `OSMATES_WINDOWS_ISO=<iso> make windows-base` installs a base from the ISO and keeps it stopped as
@@ -54,7 +58,9 @@ the ISO. A base takes about the space of an install; a clone takes what it write
 apart from the size its `disk.img` holds, until a snapshot shares it. The steps `disk-fragment...disk-compact`
 fragment the machine's disk on the host and then compact it, which writes the disk's whole data again and needs that
 room and 20 GiB more while it runs ([ADR-0053](docs/adr/0053-disk-image-copies-take-the-clone-work.md)). The suite
-turns automatic updates off on the machines it runs on, so update work cannot hold the shutdowns it times.
+turns automatic updates off on the machines it runs on, so update work cannot hold the shutdowns it times. The `ssh`
+step adds OpenSSH Server from Windows Update, which took 9 minutes, and leaves it running; on a kept clone that has it,
+the step stops it first ([ADR-0056](docs/adr/0056-ssh.md)).
 
 `make uitest` builds and signs the app, registers its daemon, runs `UITests.xctestplan` and unregisters the daemon.
 UI tests drive the app, which needs Automation Mode: authenticate when Xcode asks at the first run, or run

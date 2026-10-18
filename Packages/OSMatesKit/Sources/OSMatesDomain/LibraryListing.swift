@@ -6,11 +6,17 @@ public struct ListedMachine: Codable, Hashable, Sendable, Identifiable {
     public var configuration: MachineConfiguration?
     // The job that compacts the machine's disk, which nothing else of the machine waits for (ADR-0053).
     public var compaction: JobID?
+    // The names OSMates' ssh_config serves for a library machine (ADR-0056).
+    public var ssh: SSHNames?
 
-    public init(status: VirtualMachineStatus, configuration: MachineConfiguration? = nil, compaction: JobID? = nil) {
+    public init(
+        status: VirtualMachineStatus, configuration: MachineConfiguration? = nil, compaction: JobID? = nil,
+        ssh: SSHNames? = nil
+    ) {
         self.status = status
         self.configuration = configuration
         self.compaction = compaction
+        self.ssh = ssh
     }
 
     public var id: VirtualMachineID { status.id }

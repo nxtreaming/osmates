@@ -12,6 +12,8 @@
 		1B0000000000000000000003 /* OSMatesPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000003 /* OSMatesPlatform */; };
 		1B0000000000000000000004 /* OSMatesXPC in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000004 /* OSMatesXPC */; };
 		1B0000000000000000000005 /* OSMatesPresentation in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000005 /* OSMatesPresentation */; };
+		1B0000000000000000000006 /* OSMatesClients in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000006 /* OSMatesClients */; };
+		1B0000000000000000000007 /* OSMatesSSH in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000007 /* OSMatesSSH */; };
 		1B0000000000000000000011 /* OSMatesApplication in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000011 /* OSMatesApplication */; };
 		1B0000000000000000000012 /* OSMatesDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000012 /* OSMatesDomain */; };
 		1B0000000000000000000013 /* OSMatesPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000013 /* OSMatesPlatform */; };
@@ -31,6 +33,7 @@
 		1B0000000000000000000026 /* OSMatesStorage in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000026 /* OSMatesStorage */; };
 		1B0000000000000000000027 /* OSMatesImages in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000027 /* OSMatesImages */; };
 		1B0000000000000000000028 /* OSMatesDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000028 /* OSMatesDomain */; };
+		1B0000000000000000000029 /* OSMatesClients in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000029 /* OSMatesClients */; };
 		1B0000000000000000000031 /* OSMatesApplication in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000031 /* OSMatesApplication */; };
 		1B0000000000000000000032 /* OSMatesDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000032 /* OSMatesDomain */; };
 		1B0000000000000000000033 /* OSMatesXPC in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000033 /* OSMatesXPC */; };
@@ -38,6 +41,7 @@
 		1B0000000000000000000035 /* OSMatesMCP in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000035 /* OSMatesMCP */; };
 		1B0000000000000000000036 /* OSMatesClients in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000036 /* OSMatesClients */; };
 		1B0000000000000000000037 /* OSMatesVision in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000037 /* OSMatesVision */; };
+		1B0000000000000000000038 /* OSMatesSSH in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000038 /* OSMatesSSH */; };
 		1B0000000000000000000041 /* OSMatesDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000041 /* OSMatesDomain */; };
 		1B0000000000000000000042 /* OSMatesTesting in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000042 /* OSMatesTesting */; };
 		1B0000000000000000000043 /* OSMatesImages in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000043 /* OSMatesImages */; };
@@ -166,6 +170,8 @@
 				1B0000000000000000000003 /* OSMatesPlatform in Frameworks */,
 				1B0000000000000000000004 /* OSMatesXPC in Frameworks */,
 				1B0000000000000000000005 /* OSMatesPresentation in Frameworks */,
+				1B0000000000000000000006 /* OSMatesClients in Frameworks */,
+				1B0000000000000000000007 /* OSMatesSSH in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -199,6 +205,7 @@
 				1B0000000000000000000026 /* OSMatesStorage in Frameworks */,
 				1B0000000000000000000027 /* OSMatesImages in Frameworks */,
 				1B0000000000000000000028 /* OSMatesDomain in Frameworks */,
+				1B0000000000000000000029 /* OSMatesClients in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -213,6 +220,7 @@
 				1B0000000000000000000035 /* OSMatesMCP in Frameworks */,
 				1B0000000000000000000036 /* OSMatesClients in Frameworks */,
 				1B0000000000000000000037 /* OSMatesVision in Frameworks */,
+				1B0000000000000000000038 /* OSMatesSSH in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -304,6 +312,8 @@
 				1A0000000000000000000003 /* OSMatesPlatform */,
 				1A0000000000000000000004 /* OSMatesXPC */,
 				1A0000000000000000000005 /* OSMatesPresentation */,
+				1A0000000000000000000006 /* OSMatesClients */,
+				1A0000000000000000000007 /* OSMatesSSH */,
 			);
 			productName = OSMates;
 			productReference = 0C0000000000000000000031 /* OSMates.app */;
@@ -366,6 +376,7 @@
 				1A0000000000000000000026 /* OSMatesStorage */,
 				1A0000000000000000000027 /* OSMatesImages */,
 				1A0000000000000000000028 /* OSMatesDomain */,
+				1A0000000000000000000029 /* OSMatesClients */,
 			);
 			productName = osmatesd;
 			productReference = 0E0000000000000000000031 /* osmatesd */;
@@ -394,6 +405,7 @@
 				1A0000000000000000000035 /* OSMatesMCP */,
 				1A0000000000000000000036 /* OSMatesClients */,
 				1A0000000000000000000037 /* OSMatesVision */,
+				1A0000000000000000000038 /* OSMatesSSH */,
 			);
 			productName = osmates;
 			productReference = 0F0000000000000000000031 /* osmates */;
@@ -709,6 +721,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = OSMates;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "OSMates connects ssh in your terminal and editor to your machines.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -730,6 +743,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = OSMates;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "OSMates connects ssh in your terminal and editor to your machines.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -814,6 +828,7 @@
 			buildSettings = {
 				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "OSMates connects ssh in your terminal and editor to your machines.";
 				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates.CLI;
 				PRODUCT_MODULE_NAME = OSMatesCLI;
 				PRODUCT_NAME = osmates;
@@ -826,6 +841,7 @@
 			buildSettings = {
 				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "OSMates connects ssh in your terminal and editor to your machines.";
 				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates.CLI;
 				PRODUCT_MODULE_NAME = OSMatesCLI;
 				PRODUCT_NAME = osmates;
@@ -944,6 +960,14 @@
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesPresentation;
 		};
+		1A0000000000000000000006 /* OSMatesClients */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesClients;
+		};
+		1A0000000000000000000007 /* OSMatesSSH */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesSSH;
+		};
 		1A0000000000000000000011 /* OSMatesApplication */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesApplication;
@@ -1020,6 +1044,10 @@
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesDomain;
 		};
+		1A0000000000000000000029 /* OSMatesClients */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesClients;
+		};
 		1A0000000000000000000031 /* OSMatesApplication */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesApplication;
@@ -1048,6 +1076,10 @@
 		1A0000000000000000000037 /* OSMatesVision */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesVision;
+		};
+		1A0000000000000000000038 /* OSMatesSSH */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesSSH;
 		};
 		1A0000000000000000000041 /* OSMatesDomain */ = {
 			isa = XCSwiftPackageProductDependency;

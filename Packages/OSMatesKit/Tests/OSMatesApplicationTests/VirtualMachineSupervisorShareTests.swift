@@ -69,7 +69,7 @@ extension VirtualMachineSupervisorTests {
         let machine = try await windowsMachine(supervisor)
         _ = try await supervisor.startMachine(named: machine.name)
         let assignment = try await supervisor.checkIn(machine.id, worker: 7, control: control)
-        #expect(assignment.protectedFolders == [store.library, FakeImageProvider().directory])
+        #expect(assignment.protectedFolders == Self.protectedFolders(store))
     }
 
     @Test func refusesSharesThatTheMachineCannotHave() async throws {

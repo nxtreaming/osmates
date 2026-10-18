@@ -2,6 +2,7 @@
 
 import Foundation
 import OSMatesApplication
+import OSMatesClients
 import OSMatesContracts
 import OSMatesDomain
 import OSMatesImages
@@ -52,8 +53,12 @@ let host = HostCapacity(
         cpuCounts: allowed.minimumAllowedCPUCount...allowed.maximumAllowedCPUCount,
         memorySizes: allowed.minimumAllowedMemorySize...allowed.maximumAllowedMemorySize))
 let networks = VmnetNetworkProvider()
+// ssh runs the CLI beside osmatesd as its ProxyCommand, with OSMates' file, which avoids the names the person's own
+// configuration and this Mac use (ADR-0056).
+let sshConfiguration = SSHConfigEditor.defaultIncludedFile
 let store = FileMachineStore(
-    guestAgent: guestAgents[.linux], windowsGuestAgent: guestAgents[.windows], windowsDrivers: windowsDrivers)
+    sshConfiguration: sshConfiguration, guestAgent: guestAgents[.linux], windowsGuestAgent: guestAgents[.windows],
+    windowsDrivers: windowsDrivers)
 let library = MachineLibrary(
     store: store,
     images: ImageCache(),
@@ -62,6 +67,10 @@ let library = MachineLibrary(
     resolvers: SystemResolvers(),
     host: host,
     defaultUser: GuestUserName.suggested(from: NSUserName()),
+    sshCommand: executable.deletingLastPathComponent().appending(path: "osmates"),
+    personSSH: SSHUserConfiguration(
+        home: FileManager.default.homeDirectoryForCurrentUser, excluding: sshConfiguration),
+    macName: LocalHostName.current(),
     hostBuild: ProcessInfo.processInfo.operatingSystemVersionString
 )
 let supervisor = VirtualMachineSupervisor(
@@ -79,6 +88,14 @@ Task {
     await store.reclaim()
     await supervisor.resume()
     await jobs.resumeCreations()
+}
+// ssh reads OSMates' file before its ProxyCommand asks osmatesd anything.
+Task {
+    do {
+        try await library.writeSSHConfiguration()
+    } catch {
+        logger.error("OSMates' ssh configuration cannot be written: \(String(describing: error), privacy: .public)")
+    }
 }
 
 do {
