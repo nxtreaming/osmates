@@ -333,6 +333,71 @@ extension IntegrationTests {
             #expect(server.uploads.withLock { $0 } == [ByteServer.Upload(length: 256 << 20, sha256: String(sent.1))])
         }
 
+        // ADR-0057: Ubuntu's and Debian's kernels see the IDs of the table, which the test spells itself. Every PCI
+        // function, the host bridge too, has OSMates' subsystem 1af4:1101 beside QEMU's and VIRTIO's device IDs; the USB
+        // devices have pid.codes' test IDs and their product strings; the NVMe subsystem NQN has the UUID form; the
+        // drive's T10 vendor is OSMates. A cloud-init seed has the guest say them on the serial console. Debian's cloud
+        // kernel has no xHCI driver, so only Ubuntu sees the USB devices.
+        @Test(.timeLimit(.minutes(15)), arguments: [("ubuntu-26.04", true), ("debian-13", false)])
+        func carriesItsOwnDeviceIDs(image: String, hasUSB: Bool) async throws {
+            let environment = try #require(environment)
+            let folder = environment.workDirectory.appending(
+                path: "ids-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let disc = folder.appendingPathExtension("iso")
+            try environment.run(
+                URL(filePath: "/usr/bin/hdiutil"), "makehybrid", "-quiet", "-ov", "-iso", "-joliet", "-o", disc.path,
+                folder.path)
+            let probe = """
+                {
+                echo IDPROBE-BEGIN
+                echo kernel $(uname -r)
+                for device in /sys/bus/pci/devices/*; do
+                  echo pci $(cat $device/vendor $device/device $device/subsystem_vendor $device/subsystem_device)
+                done
+                for device in /sys/bus/usb/devices/*; do
+                  [ -f $device/idVendor ] && echo usb $(cat $device/idVendor):$(cat $device/idProduct) $(cat $device/product)
+                done
+                echo subsysnqn $(cat /sys/class/nvme/nvme0/subsysnqn)
+                echo sr0 $(cat /sys/block/sr0/device/vendor)
+                echo IDPROBE-END
+                } 2>&1 | while IFS= read -r line; do printf '%s\\n' "$line" > /dev/ttyAMA0; done
+                """
+            let (spec, files) = try await startLinux(
+                named: "uefi-ids", image: image, display: DisplaySpec(width: 1280, height: 800), running: probe,
+                network: .nat(macAddress: try #require(MACAddress("02:05:a7:de:00:ef"))),
+                dataDisks: [.opticalDisc(disc)])
+            defer { remove(files + [folder, disc]) }
+            defer { environment.stop(spec) }
+
+            #expect(
+                try await environment.eventually(timeout: .seconds(300)) {
+                    environment.console(of: spec).contains("IDPROBE-END")
+                }, "\(Self.text(of: environment.console(of: spec)).suffix(2000))")
+            let console = Self.text(of: environment.console(of: spec))
+            Attachment.record(console, named: "\(spec.name)-console.txt")
+            let report = (console.split(separator: "IDPROBE-BEGIN").last ?? "").split(separator: "\n").map {
+                $0.trimmingCharacters(in: .whitespaces)
+            }
+            print("\(image) on the engine: \(report.filter { $0.hasPrefix("kernel") || $0.hasPrefix("subsysnqn") })")
+            let functions = report.filter { $0.hasPrefix("pci ") }.map { $0.dropFirst(4).split(separator: " ") }
+            #expect(
+                functions.map { "\($0[0]):\($0[1])" }.sorted() == [
+                    "0x1af4:0x1041", "0x1af4:0x1050", "0x1af4:0x105a", "0x1b36:0x0008", "0x1b36:0x000d",
+                    "0x1b36:0x0010", "0x1b36:0x0010",
+                ], "\(report)")
+            #expect(functions.allSatisfy { $0.count == 4 && $0[2] == "0x1af4" && $0[3] == "0x1101" }, "\(report)")
+            let qualifiedName = /subsysnqn nqn\.2014-08\.org\.nvmexpress:uuid:[0-9a-f-]{36}/
+            #expect(report.contains { $0.wholeMatch(of: qualifiedName) != nil }, "\(report)")
+            guard hasUSB else { return }
+            #expect(
+                Set(report.filter { $0.hasPrefix("usb 1209:") }) == [
+                    "usb 1209:0001 OSMates USB Keyboard", "usb 1209:0002 OSMates USB Tablet",
+                    "usb 1209:0003 OSMates DVD-ROM Drive", "usb 1209:0005 OSMates Serial Port",
+                ], "\(report)")
+            #expect(report.contains("sr0 OSMates"), "\(report)")
+        }
+
         // A daemon restart moves a machine on a shared network to the network the new daemon makes: the device's link
         // goes down and up, and Ubuntu takes an address there and reaches its new gateway (ADR-0010, ADR-0042).
         @Test(.timeLimit(.minutes(15)))

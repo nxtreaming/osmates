@@ -5,7 +5,7 @@ import os
 final class USBHIDDevice: USBDevice, @unchecked Sendable {
     // `state` and `wake` are guarded by `lock`.
     struct Profile {
-        var product: UInt16
+        var id: USBDeviceID
         var name: String
         var serial: String
         // Boot interface subclass and protocol (HID 1.11, 4.2 and 4.3): 1 and 1 for a keyboard.
@@ -160,8 +160,8 @@ final class USBHIDDevice: USBDevice, @unchecked Sendable {
 
     // A full-speed device with an 8-byte control endpoint, one configuration and three strings.
     private var deviceDescriptor: [UInt8] {
-        [18, 1] + USBDescriptor.le(0x0200) + [0, 0, 0, 8] + USBDescriptor.le(USBDescriptor.vendor)
-            + USBDescriptor.le(profile.product) + USBDescriptor.le(0x0100) + [1, 2, 3, 1]
+        [18, 1] + USBDescriptor.le(0x0200) + [0, 0, 0, 8] + USBDescriptor.le(profile.id.vendor)
+            + USBDescriptor.le(profile.id.product) + USBDescriptor.le(0x0100) + [1, 2, 3, 1]
     }
 
     private var hidDescriptor: [UInt8] {

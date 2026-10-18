@@ -60,8 +60,6 @@ final class TPMInterface: MMIODevice, Resettable, @unchecked Sendable {
     private static let interfaceIdentifier: UInt32 = 1 << 8 | 3 << 11 | 1 << 13 | 1 << 19
     // The PTP FIFO interface version, 64-byte transfers, a dynamic burst count and no interrupts.
     private static let interfaceCapability: UInt32 = 3 << 28 | 3 << 9
-    // libtpms is IBM's implementation, and reports IBM as the TPM's manufacturer.
-    private static let vendorAndDevice: UInt32 = 0x0001 << 16 | 0x1014
 
     init(tpm: any TrustedPlatformModule) {
         self.tpm = tpm
@@ -113,7 +111,7 @@ final class TPMInterface: MMIODevice, Resettable, @unchecked Sendable {
             case 0x30..<0x34:
                 return field(UInt64(Self.interfaceIdentifier), at: register - 0x30, width: width)
             case 0xF00..<0xF04:
-                return field(UInt64(Self.vendorAndDevice), at: register - 0xF00, width: width)
+                return field(UInt64(DeviceIdentifiers.tpmDeviceAndVendor), at: register - 0xF00, width: width)
             case 0xF04:
                 return 1
             default:

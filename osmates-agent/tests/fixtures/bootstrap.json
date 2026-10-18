@@ -1,4 +1,10 @@
 {
+  "channels": {
+    "vsockPort": 1023,
+    "serialPort": {
+      "product": "OSMates Serial Port"
+    }
+  },
   "identity": {
     "arch": "aarch64",
     "build": "ac5878045946f809b0fd28ae2857eefc381a8f8903909dae616ccc424a6b1688",

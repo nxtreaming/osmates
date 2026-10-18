@@ -595,10 +595,12 @@ Chung:
 - [ ] **RL-05** (P0, S) Tracker công khai và nhịp phát hành; phản hồi trong ngày ở tuần đầu.
 - [ ] **RL-06** (P0, M) Màn hình notice mã nguồn mở, SBOM SPDX mỗi bản; kèm license EDK2, libtpms, OpenSSL, virtio-win, Sparkle, `microsoft/secureboot_objects` (dbx của máy Windows, ADR-0051).
   - WinFsp: "WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos" với link repo trong UI và tài liệu, mã nguồn 2.1 kèm mỗi bản (ngoại lệ FLOSS, [ADR-0043](adr/0043-shared-folders.md)).
-- [ ] **RL-07** (P0, S) ID thiết bị của OSMates, không đăng ký ID nào:
+- [x] **RL-07** (P0, S) ID thiết bị của OSMates, không đăng ký ID nào; bảng mọi ID ở [ADR-0057](adr/0057-device-ids.md):
   - Giữ ID code đang dùng, ghi là chưa đăng ký: USB trong dải thử nghiệm, PCI `1b36` (`0008`, `000d`, `0010`), INQUIRY `OSMates` của ổ DVD, EDID `OSM` (ADR-0030).
+  - PCI subsystem `1af4:1101` Red Hat cấp cho OSMates (2026-10-15) trên mọi function.
   - Agent tìm cổng serial theo product string `OSMates` thay cho VID:PID (sửa ADR-0040), nên VID:PID ra khỏi bootstrap cố định và đổi được ở bản sau. Phải xong trước bản phát hành đầu.
   - Xong khi: tài liệu liệt kê mọi ID và trạng thái; test của agent tìm được cổng serial khi VID:PID đổi.
+  - Kết quả: bảng ở ADR-0057; agent tìm cổng theo iProduct `OSMates Serial Port` (không phải `OSMates`), bước `device-ids` qua với `1209:000f`, agent trả lời sau 13 giây; máy Windows và Linux cài trước giữ mạng, ổ và mount.
 - [ ] **RL-14** (P0, M) Public repo khi sản phẩm hoàn chỉnh và chạy tốt end to end: `SECURITY.md`, mẫu issue, quy tắc đóng góp kèm DCO, rà lịch sử không chứa secret.
   - Làm khi M2, M3 và M4 đã đạt tiêu chí "Xong khi" của mốc.
   - Làm cuối M7, sau các việc khác của M7, ngay trước DMG đầu.
@@ -636,7 +638,7 @@ Chung:
   - P0 dù nằm ở mục QA: là hạ tầng cho workflow của item, vì mọi item Windows về sau đều chạy lại suite.
   - Làm trước các item thêm bước vào suite Windows: WE-03, WE-06, WE-07, WE-08, WE-09, WE-15, WE-17, WE-21, WG-05, WG-06, WG-08, WG-09, WG-10, WG-12, UI-04, UI-05.
   - Làm ([ADR-0055](adr/0055-windows-suite-on-a-base-install.md)):
-    - Suite thành bảng 29 bước có tên (`WindowsSuitePlan.steps`, có cả `keyboard-layouts` của WG-04; FX-21 thêm 8 bước đĩa, thành 37; WG-08 thêm `elements`, thành 38; FX-23 thêm `keyboard-wake`, thành 39; DV-06 thêm `ssh` sau `network`, thành 40). Chỉ bước `install` cần bản cài mới, và mỗi bước chạy riêng lẻ được và chạy lại được trên cùng máy.
+    - Suite thành bảng 29 bước có tên (`WindowsSuitePlan.steps`, có cả `keyboard-layouts` của WG-04; FX-21 thêm 8 bước đĩa, thành 37; WG-08 thêm `elements`, thành 38; FX-23 thêm `keyboard-wake`, thành 39; DV-06 thêm `ssh` sau `network`, thành 40; RL-07 thêm `device-ids` sau `smbios`, thành 41). Chỉ bước `install` cần bản cài mới, và mỗi bước chạy riêng lẻ được và chạy lại được trên cùng máy.
     - Các bước restart Windows rồi đăng nhập lại (`stops`, `secure-boot`, `keyboard-layouts`, `snapshot-revert`) đăng nhập qua runner, thử tối đa 3 lần như `osmates run`; `shares` đọc 1 MiB một lần và đọc lại khi viofs báo lỗi in-page, tổng cộng tối đa 3 lần đọc, mỗi lỗi là known issue.
     - Runner tắt automatic update trên máy của lần chạy ngay khi agent trả lời lần đầu ("Configure Automatic Updates" tắt qua giá trị registry `NoAutoUpdate` Microsoft ghi trong tài liệu): Windows shutdown chờ việc update đã bắt đầu, có thể quá grace 30 giây (ADR-0049) mà `stops` và `power-button` đo với 28 giây, và lần start đầu của clone làm bù việc của những ngày từ lúc có base. Lần dừng quá 28 giây thì bước chờ worker tắt máy rồi chạy tiếp, không làm các bước sau thành not run.
     - `make windows-base` cài một base từ ISO, giữ dừng và chưa từng start, tên `winbase-<fingerprint>`, có manifest trong bundle; nếu đã có base khớp thì chỉ báo tên.

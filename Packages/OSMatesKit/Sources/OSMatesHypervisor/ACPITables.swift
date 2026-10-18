@@ -71,7 +71,7 @@ struct ACPITables {
 
         var rootPointer = Data("RSD PTR ".utf8)
         rootPointer.append(0)
-        rootPointer.append(contentsOf: Self.oemID)
+        rootPointer.append(contentsOf: Array(DeviceIdentifiers.acpiOEM.utf8))
         rootPointer.append(2)
         rootPointer.append(contentsOf: AML.bytes(UInt32(0)) + AML.bytes(UInt32(36)) + AML.bytes(UInt64(xsdt)))
         rootPointer.append(contentsOf: [0, 0, 0, 0])
@@ -88,17 +88,15 @@ struct ACPITables {
 
     // MARK: - Tables
 
-    private static let oemID = Array("OSMATE".utf8)
-
     // The checksum stays 0 here; the loader's ADD_CHECKSUM command sets it once pointers are in place.
     static func table(_ signature: String, revision: UInt8, _ body: Data) -> Data {
         var table = Data(signature.utf8)
         table.append(contentsOf: AML.bytes(UInt32(36 + body.count)))
         table.append(contentsOf: [revision, 0])
-        table.append(contentsOf: oemID)
-        table.append(contentsOf: Array("OSMATES ".utf8))
+        table.append(contentsOf: Array(DeviceIdentifiers.acpiOEM.utf8))
+        table.append(contentsOf: Array(DeviceIdentifiers.acpiOEMTable.utf8))
         table.append(contentsOf: AML.bytes(UInt32(1)))
-        table.append(contentsOf: Array("OSMA".utf8))
+        table.append(contentsOf: Array(DeviceIdentifiers.acpiCreator.utf8))
         table.append(contentsOf: AML.bytes(UInt32(1)))
         table.append(body)
         return table

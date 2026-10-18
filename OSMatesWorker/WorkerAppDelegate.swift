@@ -48,6 +48,17 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
         raiseOpenFileLimit()
         let power = HostPowerSource()
+        #if DEBUG
+            // The Windows suite checks that the guest agent finds its port by name alone, on its clone only (ADR-0057).
+            let testSerialPortID: @Sendable (VirtualMachineID) -> USBDeviceID? = { [logger = self.logger] machine in
+                let ids = UserDefaults.standard.dictionary(forKey: "TestSerialPortIDs")
+                guard let id = (ids?[machine.description] as? String).flatMap(USBDeviceID.init) else { return nil }
+                logger.notice("The serial port has the test IDs \(id, privacy: .public)")
+                return id
+            }
+        #else
+            let testSerialPortID: @Sendable (VirtualMachineID) -> USBDeviceID? = { _ in nil }
+        #endif
         let engine = EngineRouter([
             .virtualization: virtualization,
             .hypervisor: HypervisorEngine(
@@ -64,7 +75,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     take: { [weak self] point in await self?.takeDrag(at: point) ?? [] },
                     copy: { [weak self] file, url in try await self?.copyDragged(file, to: url) }),
                 powerSource: HypervisorEngine.PowerSource(battery: power.battery, onChange: power.onChange),
-                diskImages: diskImages),
+                diskImages: diskImages, serialPortID: testSerialPortID),
         ])
         let guestAgents = Result { try GuestAgentPackages.load(from: resources) }.mapError { error in
             ServiceError.guestAgentUnavailable("The app's guest agents cannot be read: \(error)")

@@ -165,7 +165,13 @@ final class WindowsRun {
 
     // MARK: - Preparing
 
+    // ADR-0057: the serial port IDs a Debug build's worker gives a machine, by its identifier. A killed run leaves
+    // them, so a run deletes them before it starts.
+    static let testSerialPortIDs = (domain: "com.osmates.OSMates.Worker", key: "TestSerialPortIDs")
+
     static func prepare(in environment: IntegrationEnvironment) async throws -> WindowsRun {
+        _ = try? environment.run(
+            URL(filePath: "/usr/bin/defaults"), "delete", testSerialPortIDs.domain, testSerialPortIDs.key)
         let settings = Settings.current
         let mode: Plan.Mode = settings.machine != nil ? .machine : settings.base != nil ? .base : .iso
         if settings.base != nil, settings.iso == nil {

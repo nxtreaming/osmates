@@ -423,7 +423,7 @@ import Testing
         controlTransfer(USBSetup(requestType: 0x80, request: 0x06, value: 0x0100, length: 18), length: 18)
         let descriptor = try #require(memory.read(Self.buffer, count: 18))
         #expect(descriptor[0] == 18)
-        #expect(descriptor[8] == 0x09 && descriptor[9] == 0x12, "vendor 0x1209")
+        #expect(Array(descriptor[8..<12]) == [0x09, 0x12, 0x01, 0x00], "the table's keyboard, 1209:0001")
         let completed = try #require(nextEvent())
         #expect(completed.kind == .transferEvent)
         #expect(completed.status == 1 << 24)

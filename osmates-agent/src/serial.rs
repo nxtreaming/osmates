@@ -16,8 +16,14 @@ use windows_sys::Win32::Devices::Communication::{
     SetCommState, SetCommTimeouts, SetupComm,
 };
 use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
-    CM_GET_DEVICE_INTERFACE_LIST_PRESENT, CM_Get_Device_Interface_List_SizeW,
-    CM_Get_Device_Interface_ListW, CR_SUCCESS,
+    CM_GET_DEVICE_INTERFACE_LIST_PRESENT, CM_Get_DevNode_PropertyW,
+    CM_Get_Device_Interface_List_SizeW, CM_Get_Device_Interface_ListW,
+    CM_Get_Device_Interface_PropertyW, CM_LOCATE_DEVNODE_NORMAL, CM_Locate_DevNodeW, CONFIGRET,
+    CR_BUFFER_SMALL, CR_SUCCESS,
+};
+use windows_sys::Win32::Devices::Properties::{
+    DEVPKEY_Device_BusReportedDeviceDesc, DEVPKEY_Device_InstanceId, DEVPROP_TYPE_STRING,
+    DEVPROPTYPE,
 };
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_IO_PENDING, GENERIC_READ, GENERIC_WRITE, GetLastError, HANDLE,
@@ -30,11 +36,9 @@ use windows_sys::Win32::System::IO::{GetOverlappedResult, OVERLAPPED};
 use windows_sys::Win32::System::Ioctl::GUID_DEVINTERFACE_COMPORT;
 use windows_sys::Win32::System::Threading::CreateEventW;
 
+use crate::protocol;
 use crate::server;
 use crate::update::Updates;
-
-// The port's USB vendor and product, as Windows writes them in the device's interface path.
-const DEVICE: &str = "vid_1209&pid_0005";
 
 // How long a read waits for a byte before the agent looks at DCD again.
 const POLL: u32 = 200;
@@ -273,7 +277,8 @@ impl Port {
     }
 }
 
-// The interface path of OSMates' serial port among the present COM port interfaces.
+// The interface path of OSMates' serial port among the present COM port interfaces, by the description its bus
+// reported, which is the port's USB product string (ADR-0057).
 fn path() -> io::Result<Vec<u16>> {
     let mut length = 0;
     // SAFETY: `length` is valid for the call.
@@ -306,12 +311,70 @@ fn path() -> io::Result<Vec<u16>> {
             "the COM ports cannot be listed ({result})"
         )));
     }
-    list.split(|&unit| unit == 0)
-        .find(|path| {
-            String::from_utf16_lossy(path)
-                .to_lowercase()
-                .contains(DEVICE)
-        })
-        .map(|path| path.iter().copied().chain([0]).collect())
+    let ports = list
+        .split(|&unit| unit == 0)
+        .filter(|path| !path.is_empty())
+        .map(|path| {
+            let path: Vec<u16> = path.iter().copied().chain([0]).collect();
+            let description = bus_description(&path);
+            (path, description)
+        });
+    protocol::serial_port(ports)
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "OSMates' serial port is missing"))
+}
+
+// DEVPKEY_Device_BusReportedDeviceDesc of the device that has the NUL-terminated interface path.
+fn bus_description(interface: &[u16]) -> Option<String> {
+    let instance = string_property(|kind, buffer, size| {
+        // SAFETY: `interface` is NUL-terminated, and the buffer holds `size` bytes.
+        unsafe {
+            CM_Get_Device_Interface_PropertyW(
+                interface.as_ptr(),
+                &DEVPKEY_Device_InstanceId,
+                kind,
+                buffer,
+                size,
+                0,
+            )
+        }
+    })?;
+    let instance: Vec<u16> = instance.encode_utf16().chain([0]).collect();
+    let mut node = 0;
+    // SAFETY: `instance` is NUL-terminated and `node` is valid for the call.
+    if unsafe { CM_Locate_DevNodeW(&mut node, instance.as_ptr(), CM_LOCATE_DEVNODE_NORMAL) }
+        != CR_SUCCESS
+    {
+        return None;
+    }
+    string_property(|kind, buffer, size| {
+        // SAFETY: the buffer holds `size` bytes.
+        unsafe {
+            CM_Get_DevNode_PropertyW(
+                node,
+                &DEVPKEY_Device_BusReportedDeviceDesc,
+                kind,
+                buffer,
+                size,
+                0,
+            )
+        }
+    })
+}
+
+// A string property, asked once for its size and once for its value.
+fn string_property(
+    read: impl Fn(*mut DEVPROPTYPE, *mut u8, *mut u32) -> CONFIGRET,
+) -> Option<String> {
+    let (mut kind, mut size) = (0, 0);
+    if read(&mut kind, ptr::null_mut(), &mut size) != CR_BUFFER_SMALL {
+        return None;
+    }
+    let mut buffer = vec![0u16; (size as usize).div_ceil(2)];
+    if read(&mut kind, buffer.as_mut_ptr().cast(), &mut size) != CR_SUCCESS
+        || kind != DEVPROP_TYPE_STRING
+    {
+        return None;
+    }
+    let text = buffer.split(|&unit| unit == 0).next().unwrap_or_default();
+    Some(String::from_utf16_lossy(text))
 }

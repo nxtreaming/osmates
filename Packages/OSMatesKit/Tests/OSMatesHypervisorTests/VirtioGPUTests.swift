@@ -134,7 +134,7 @@ import Testing
     @Test func isAModernVirtioDeviceWithItsStructuresInBAR0() {
         #expect(gpu.readConfiguration(at: 0x00, width: 4) == 0x1050_1AF4, "virtio, device type 16")
         #expect(gpu.readConfiguration(at: 0x08, width: 4) == 0x0380_0001, "a display controller, revision 1")
-        #expect(gpu.readConfiguration(at: 0x2C, width: 4) == 0x1100_1AF4)
+        #expect(gpu.readConfiguration(at: 0x2C, width: 4) == 0x1101_1AF4, "OSMates' subsystem")
         var types: [UInt8: (offset: UInt64, length: UInt64)] = [:]
         var pointer = Int(gpu.readConfiguration(at: 0x34, width: 1))
         var identifiers: [UInt8] = []
@@ -264,6 +264,7 @@ import Testing
         #expect(reply.le(UInt32.self, at: 24) == 128)
         let edid = [UInt8](reply.dropFirst(32).prefix(128))
         #expect(Array(edid[0..<8]) == [0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00])
+        #expect(Array(edid[8..<12]) == [0x3E, 0x6D, 0x01, 0x00], "OSM, product 1 (ADR-0057)")
         #expect(edid.reduce(0, &+) == 0, "the checksum")
         #expect(Array(edid[18..<20]) == [1, 4], "EDID 1.4")
         // The preferred mode: 1920 by 1200 with 160 pixels of blanking, CVT's reduced blanking at 154 MHz.

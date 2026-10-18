@@ -58,7 +58,7 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
         self.notice = notice ?? { Self.logger.notice("\($0, privacy: .public)") }
         state = State(ports: [])
         super.init(
-            vendor: 0x1B36, device: 0x000D, classCode: 0x0C_0330,
+            vendor: DeviceIdentifiers.xhci.vendor, device: DeviceIdentifiers.xhci.device, classCode: 0x0C_0330,
             bars: [0: BAR(size: 0x4000, is64Bit: true)],
             messageTable: MessageTable(bar: 0, table: 0x3000, pending: 0x3800, vectors: 1),
             interruptLine: interruptLine,

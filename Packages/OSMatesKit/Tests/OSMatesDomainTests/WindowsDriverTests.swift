@@ -22,6 +22,31 @@ import Testing
         }
     }
 
+    // The engine's virtio functions carry OSMates' subsystem, 1af4:1101, which no model line names: each line also
+    // lists its device's bare vendor and device, which Windows gives every PCI function as a compatible ID
+    // (ADR-0057).
+    @Test func bindsThroughTheINFsCompatibleID() throws {
+        let repository = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        for driver in WindowsDriver.all {
+            let text = try String(
+                contentsOf: repository.appending(path: "ThirdParty/virtio-win/\(driver.folder)/\(driver.setupFile)"),
+                encoding: .utf8)
+            // A model line: a description, its install section, the hardware ID and the compatible IDs.
+            let modern = text.split(whereSeparator: \.isNewline).compactMap { line -> [String]? in
+                let fields = line.split(separator: "=", maxSplits: 1).last?.split(separator: ",") ?? []
+                let ids = fields.dropFirst().map { $0.trimmingCharacters(in: .whitespaces) }
+                return ids.first?.contains(/^PCI\\VEN_1AF4&DEV_10[4-7]/) == true ? ids : nil
+            }
+            #expect(!modern.isEmpty, "\(driver.setupFile)")
+            for ids in modern {
+                let device = String(ids[0].prefix("PCI\\VEN_1AF4&DEV_1041".count))
+                #expect(ids.dropFirst().contains(device), "\(driver.setupFile): \(ids)")
+                #expect(!ids.contains { $0.contains("SUBSYS_11011AF4") }, "\(driver.setupFile): \(ids)")
+            }
+        }
+    }
+
     // WinFsp's exception covers only its unmodified installer, as its project released it (ADR-0043).
     @Test func carriesWinFspsInstallerUnchanged() throws {
         let repository = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()

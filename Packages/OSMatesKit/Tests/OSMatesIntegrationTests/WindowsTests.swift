@@ -1167,6 +1167,7 @@ extension IntegrationTests {
                 },
                 "ssh": { try checksSSH($0) },
                 "smbios": { try checksTheSMBIOS($0) },
+                "device-ids": { try await checksTheDeviceIDs($0) },
                 "file-copy": { try copiesAFile($0) },
                 "agent-update": { try await replacesAnotherAgent($0) },
                 "stops": { try await stopsThroughTheAgent($0) },
@@ -1441,6 +1442,76 @@ extension IntegrationTests {
                     == ["OSMates", "Virtual Machine Arm64", "Virtual Machine"])
             #expect(installed.processor == "OSMates Virtual CPU" && installed.enabledCores == machine.cpuCount)
             #expect(installed.memory == machine.memorySize, "\(installed)")
+        }
+
+        // ADR-0057: each present PCI, USB and display device without its instance, its service and its problem code.
+        static let deviceIDs = """
+            Get-PnpDevice -PresentOnly | ? { $_.InstanceId -match '^(PCI|USB|DISPLAY)\\\\' } | \
+            % { ($_.InstanceId -replace '\\\\[^\\\\]*$') + '|' + $_.Service + '|' + [int]$_.ConfigManagerErrorCode }
+            """
+
+        // ADR-0057: each present COM port's instance and the description its bus reported, which the agent matches.
+        static let serialPorts = """
+            Get-PnpDevice -PresentOnly -Class Ports | % { $_.InstanceId + '|' + \
+            ($_ | Get-PnpDeviceProperty -KeyName DEVPKEY_Device_BusReportedDeviceDesc).Data }
+            """
+
+        // ADR-0057: Windows sees the IDs of the table, which the test spells itself, with OSMates' subsystem on every
+        // PCI function, and binds each device without a problem. Then the agent finds its port by the product string
+        // alone: with the IDs the worker's test setting gives this machine, which only a Debug build reads, it answers
+        // on a port Windows has not seen.
+        func checksTheDeviceIDs(_ run: WindowsRun) async throws {
+            let (environment, name) = (run.environment, run.name)
+            let devices = try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", Self.deviceIDs)
+                .split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+            let functions = devices.filter { $0.hasPrefix("PCI\\") }
+            #expect(functions.count == 6 && functions.allSatisfy { $0.contains("&SUBSYS_11011AF4&") }, "\(devices)")
+            for device in [
+                "PCI\\VEN_1B36&DEV_0008&SUBSYS_11011AF4&REV_00||0",
+                "PCI\\VEN_1B36&DEV_000D&SUBSYS_11011AF4&REV_00|USBXHCI|0",
+                "PCI\\VEN_1B36&DEV_0010&SUBSYS_11011AF4&REV_00|stornvme|0",
+                "PCI\\VEN_1AF4&DEV_1050&SUBSYS_11011AF4&REV_01|VioGpuDod|0",
+                "PCI\\VEN_1AF4&DEV_1041&SUBSYS_11011AF4&REV_01|netkvm|0",
+                "PCI\\VEN_1AF4&DEV_105A&SUBSYS_11011AF4&REV_01|VirtioFsDrv|0",
+                "USB\\VID_1209&PID_0001|HidUsb|0", "USB\\VID_1209&PID_0002|HidUsb|0",
+                "USB\\VID_1209&PID_0005|usbccgp|0", "USB\\VID_1209&PID_0005&MI_00|usbser|0",
+                "DISPLAY\\OSM0001|monitor|0",
+            ] {
+                #expect(devices.contains(device), "\(device) in \(devices)")
+            }
+            #expect(devices.allSatisfy { $0.hasSuffix("|0") }, "a device with a problem: \(devices)")
+            func serialPorts() throws -> [String] {
+                try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", Self.serialPorts)
+                    .split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+            }
+            let ports = try serialPorts()
+            #expect(
+                ports.contains {
+                    $0.hasPrefix("USB\\VID_1209&PID_0005&MI_00\\") && $0.hasSuffix("|OSMates Serial Port")
+                },
+                "\(ports)")
+
+            let defaults = URL(filePath: "/usr/bin/defaults")
+            let (domain, key) = WindowsRun.testSerialPortIDs
+            try environment.run(environment.cli, "vm", "stop", name)
+            try await run.waitUntilStopped()
+            try environment.run(
+                defaults, "write", domain, key, "-dict-add", try run.configuration().id.description, "1209:000f")
+            defer { _ = try? environment.run(defaults, "delete", domain, key) }
+            try environment.run(environment.cli, "vm", "start", name)
+            #expect(
+                try await environment.eventually(timeout: .seconds(300)) {
+                    try environment.guestOutput(name, "cmd.exe", "/c", "ver").contains("Microsoft Windows")
+                }, "the agent on a port of other IDs")
+            let otherPorts = try serialPorts()
+            #expect(
+                otherPorts.contains {
+                    $0.hasPrefix("USB\\VID_1209&PID_000F&MI_00\\") && $0.hasSuffix("|OSMates Serial Port")
+                }, "\(otherPorts)")
+            #expect(!otherPorts.contains { $0.hasPrefix("USB\\VID_1209&PID_0005&MI_00\\") }, "\(otherPorts)")
+            // The next step starts the machine with its own IDs again.
+            try environment.run(environment.cli, "vm", "stop", name)
+            try await run.waitUntilStopped()
         }
 
         func copiesAFile(_ run: WindowsRun) throws {

@@ -133,8 +133,6 @@ struct USBStandardRequests {
 }
 
 enum USBDescriptor {
-    // pid.codes test IDs, for in-house testing only: a release needs IDs of its own (ADR-0020).
-    static let vendor: UInt16 = 0x1209
     static let manufacturer = "OSMates"
 
     static func le(_ value: UInt16) -> [UInt8] {

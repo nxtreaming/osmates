@@ -64,6 +64,7 @@ import Testing
         #expect(String(decoding: rootPointer[0..<8], as: UTF8.self) == "RSD PTR ")
         #expect(rootPointer[0..<20].reduce(0, &+) == 0)
         #expect(rootPointer.reduce(0, &+) == 0)
+        #expect(String(decoding: rootPointer[9..<15], as: UTF8.self) == "OSMATE", "the OEM ID")
 
         let xsdt = try #require(loaded.table(at: rootPointer.integer(UInt64.self, at: 24)))
         #expect(String(decoding: xsdt[0..<4], as: UTF8.self) == "XSDT")
@@ -71,6 +72,8 @@ import Testing
         for offset in stride(from: 36, to: xsdt.count, by: 8) {
             let table = try #require(loaded.table(at: xsdt.integer(UInt64.self, at: offset)))
             #expect(table.reduce(0, &+) == 0)
+            // The OEM ID, the OEM table ID and the creator ID (ADR-0057).
+            #expect(String(decoding: table[10..<24] + table[28..<32], as: UTF8.self) == "OSMATEOSMATES OSMA")
             signatures.append(String(decoding: table[0..<4], as: UTF8.self))
             if signatures.last == "FACP" {
                 let dsdt = try #require(loaded.table(at: table.integer(UInt64.self, at: 140)))

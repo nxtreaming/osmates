@@ -195,6 +195,7 @@ private func package(_ payload: Data) throws -> GuestAgentPackage {
         let bootstrap = try JSONDecoder().decode(
             Bootstrap.self,
             from: Data(contentsOf: repository.appending(path: "osmates-agent/tests/fixtures/bootstrap.json")))
+        #expect(bootstrap.channels.vsockPort == GuestAgentChannel.port)
         for frame in bootstrap.conversations.flatMap(\.frames) {
             let header = GuestAgentChannel.frame(GuestAgentChannel.Message(json: frame.jsonData, data: frame.bytes))
                 .prefix(8)
@@ -267,6 +268,11 @@ private func package(_ payload: Data) throws -> GuestAgentPackage {
 }
 
 private struct Bootstrap: Decodable {
+    // The serial port's product string is the engine's, which DeviceIdentifiersTests compares (ADR-0057).
+    struct Channels: Decodable {
+        let vsockPort: UInt32
+    }
+
     struct Identity: Decodable {
         let version: String
         let build: String
@@ -301,6 +307,7 @@ private struct Bootstrap: Decodable {
         }
     }
 
+    let channels: Channels
     let identity: Identity
     let failureRecord: Failure
     let conversations: [Conversation]

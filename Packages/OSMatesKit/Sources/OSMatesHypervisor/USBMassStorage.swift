@@ -4,7 +4,6 @@ import Foundation
 // numbers these are. It never stalls a data phase: it pads what it sends and takes all it is sent, as 6.7 allows.
 final class USBMassStorage: USBDevice, @unchecked Sendable {
     // `state` and `drive` are guarded by `lock`.
-    static let product: UInt16 = 0x0003
     private static let bulkIn: UInt8 = 0x81
     private static let bulkOut: UInt8 = 0x02
     private static let commandSignature: UInt32 = 0x4342_5355
@@ -234,8 +233,8 @@ final class USBMassStorage: USBDevice, @unchecked Sendable {
 
     // A high-speed device with a 64-byte control endpoint, one configuration and three strings.
     private var deviceDescriptor: [UInt8] {
-        [18, 1] + USBDescriptor.le(0x0200) + [0, 0, 0, 64] + USBDescriptor.le(USBDescriptor.vendor)
-            + USBDescriptor.le(Self.product) + USBDescriptor.le(0x0100) + [1, 2, 3, 1]
+        [18, 1] + USBDescriptor.le(0x0200) + [0, 0, 0, 64] + USBDescriptor.le(DeviceIdentifiers.opticalDrive.vendor)
+            + USBDescriptor.le(DeviceIdentifiers.opticalDrive.product) + USBDescriptor.le(0x0100) + [1, 2, 3, 1]
     }
 
     // What the device is at full speed (USB 2.0, 9.6.2): the same, with the bulk packets of that speed.

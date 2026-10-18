@@ -106,12 +106,13 @@ struct WindowsSuitePlanTests {
         let steps = Plan.steps
         #expect(
             steps.map(\.id) == [
-                "install", "secure-boot-store", "first-desktop", "agent", "network", "ssh", "smbios", "file-copy",
-                "agent-update", "stops", "power-supply", "secure-boot", "display", "pause", "desktop-programs",
-                "desktop-run", "paste", "clipboard", "elements", "shares", "click", "keyboard-wake", "throughput",
-                "disk", "disk-fragment", "disk-snapshot", "disk-clone", "disk-clone-boot", "disk-clone-delete",
-                "disk-desktop-run", "disk-snapshot-delete", "disk-compact", "bitlocker", "keyboard-layouts",
-                "lock-and-sign-out", "power-button", "snapshot-revert", "clone", "keyboard-bugcheck", "moved-bundle",
+                "install", "secure-boot-store", "first-desktop", "agent", "network", "ssh", "smbios", "device-ids",
+                "file-copy", "agent-update", "stops", "power-supply", "secure-boot", "display", "pause",
+                "desktop-programs", "desktop-run", "paste", "clipboard", "elements", "shares", "click", "keyboard-wake",
+                "throughput", "disk", "disk-fragment", "disk-snapshot", "disk-clone", "disk-clone-boot",
+                "disk-clone-delete", "disk-desktop-run", "disk-snapshot-delete", "disk-compact", "bitlocker",
+                "keyboard-layouts", "lock-and-sign-out", "power-button", "snapshot-revert", "clone",
+                "keyboard-bugcheck", "moved-bundle",
             ])
         #expect(steps.filter { $0.kind == .install }.map(\.id) == ["install"])
         func step(_ id: String) throws -> Plan.Step { try #require(steps.first { $0.id == id }) }

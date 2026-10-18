@@ -82,7 +82,7 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
         let vectors = queueCount + 1
         super.init(
             vendor: 0x1AF4, device: 0x1040 + deviceType, classCode: classCode, revision: 1,
-            subsystem: (0x1AF4, 0x1100), bars: [0: BAR(size: max(barSize, Self.structuresSize), is64Bit: true)],
+            bars: [0: BAR(size: max(barSize, Self.structuresSize), is64Bit: true)],
             messageTable: MessageTable(bar: 0, table: Region.table, pending: Region.pending, vectors: vectors),
             capabilities: capabilities, interruptLine: interruptLine, sendMessage: sendMessage)
     }

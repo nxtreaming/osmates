@@ -83,6 +83,7 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
     private let blocks: UInt64
     private let serial: String
     private let namespaceUUID: UUID
+    private let subsystemUUID: UUID
     private let adminQueue: DispatchQueue
     // Where every completion queue signals and posts what it held.
     private let interruptQueue: DispatchQueue
@@ -140,7 +141,7 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
 
     // `recovered` follows `stalled` once what waited for room has gone through.
     init(
-        memory: GuestMemory, storage: any BlockStorage, serial: String, namespaceUUID: UUID,
+        memory: GuestMemory, storage: any BlockStorage, serial: String, namespaceUUID: UUID, subsystemUUID: UUID,
         interruptLine: @escaping @Sendable (Bool) -> Void, sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void,
         retryInterval: DispatchTimeInterval = .seconds(2),
         stalled: @escaping @Sendable (String) -> Void = { _ in }, recovered: @escaping @Sendable () -> Void = {}
@@ -150,6 +151,7 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
         blocks = storage.size / UInt64(Self.blockSize)
         self.serial = serial
         self.namespaceUUID = namespaceUUID
+        self.subsystemUUID = subsystemUUID
         adminQueue = DispatchQueue(label: "com.osmates.hypervisor.nvme.\(serial)")
         interruptQueue = DispatchQueue(label: "com.osmates.hypervisor.nvme.\(serial).interrupts")
         notices = DispatchQueue(label: "com.osmates.hypervisor.nvme.\(serial).notices")
@@ -162,7 +164,7 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
         self.stalled = stalled
         self.recovered = recovered
         super.init(
-            vendor: 0x1B36, device: 0x0010, classCode: 0x01_0802,
+            vendor: DeviceIdentifiers.nvme.vendor, device: DeviceIdentifiers.nvme.device, classCode: 0x01_0802,
             bars: [0: BAR(size: 0x4000, is64Bit: true)],
             messageTable: MessageTable(bar: 0, table: 0x2000, pending: 0x3000, vectors: Self.vectors),
             interruptLine: interruptLine, sendMessage: sendMessage)
@@ -1152,12 +1154,14 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
             // One LBA format: 512-byte blocks.
             put(UInt32(9) << 16, at: 128)
         case 0x01:
-            put(UInt16(0x1B36), at: 0)
-            put(UInt16(0x1B36), at: 2)
+            // VID and SSVID: the vendors of the ID and SS registers, as NVM Express Base 1.4 asks.
+            put(UInt16(truncatingIfNeeded: readConfiguration(at: 0x00, width: 2)), at: 0)
+            put(UInt16(truncatingIfNeeded: readConfiguration(at: 0x2C, width: 2)), at: 2)
             put(serial, at: 4, length: 20)
             put("OSMates NVMe", at: 24, length: 40)
             put("1.0", at: 64, length: 8)
             data[72] = 6
+            data.replaceSubrange(73..<76, with: DeviceIdentifiers.nvmeIEEE)
             data[77] = 5
             put(UInt32(0x0001_0400), at: 80)
             // An I/O controller: 1.4 reserves 0h.
@@ -1170,11 +1174,8 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
             put(UInt32(1), at: 516)
             // A volatile write cache, and Flush with the broadcast namespace (6.8): 1.4 rules out 00b in bits 2:1.
             data[525] = 0b111
-            // The NQN a controller without one of its own reports (NVM Express Base 1.4, 7.9).
-            let qualifiedName =
-                String(format: "nqn.2014-08.org.nvmexpress:%04x%04x", 0x1B36, 0x1B36)
-                + serial.padding(toLength: 20, withPad: " ", startingAt: 0)
-                + "OSMates NVMe".padding(toLength: 40, withPad: " ", startingAt: 0)
+            // The UUID form of an NQN (NVM Express Base 1.4, 7.9), which needs no domain of OSMates'.
+            let qualifiedName = "nqn.2014-08.org.nvmexpress:uuid:" + subsystemUUID.uuidString.lowercased()
             data.replaceSubrange(768..<768 + qualifiedName.utf8.count, with: Array(qualifiedName.utf8))
         case 0x02:
             put(UInt32(1), at: 0)
