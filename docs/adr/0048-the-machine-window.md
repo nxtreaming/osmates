@@ -37,8 +37,9 @@
   `DisplayCaptureTests`, `MacKeyCodesTests`, `SendKeysTests`, `VirtualMachineStateTests`, `DisplayTests`,
   `MachineTemplateTests`, `DisplayPresetTests` (`macOSDefaultsToRetina`, `fitsTheMainScreen`), `FramebufferKeyTests`,
   `USBInputTests` (`keyboardDescriptorCoversUsagesUpTo0x73`, `f13ReachesTheKeyboardReport`), `RedrawScheduleTests`,
-  `MachineDisplayTests` (`wakesTheViewOncePerFrameItHasNotTaken`), `VirtioGPUTests.tellsOfEachFlushAndCursorMove`,
-  `MachineHoldsTests`, `VirtualCPUTests.aStoppedMachineGoesWithItsVCPUs`, `USBSerialPortTests.aResetEndsTheConnection`,
+  `MachineDisplayTests` (`wakesTheViewOncePerFrameItHasNotTaken`, `wakesTheViewAtTheSameStackDepthFrameAfterFrame`),
+  `VirtioGPUTests.tellsOfEachFlushAndCursorMove`, `MachineHoldsTests`,
+  `VirtualCPUTests.aStoppedMachineGoesWithItsVCPUs`, `USBSerialPortTests.aResetEndsTheConnection`,
   `VirtualMachineRunnerTests` (`pausesAndResumesTheMachine`,
   `snapshotsAPersonPausedMachineWithoutAFlush`, `aResumeWaitsForASnapshotInFlight`, `aLostNetworkKeepsThePause`,
   `shutDownOfAPersonPausedMachineResumesAndAsks`, `aRequestKeepsTheMachineRunning`, `releasesTheMachineWhenItStops`,
@@ -307,7 +308,10 @@ Not chosen:
 17. **Drawing (FX-07).** `FramebufferView` draws from its `NSView.displayLink`. While the GPU shows, the link runs only
     when a frame waits: the GPU's flushes and cursor moves wake it once, and the ramfb is sampled twice a second for
     ADR-0030's fallback. While the ramfb shows, which tells of no change, the link runs at 30 frames a second. A hidden
-    window does nothing. Screenshots and waits read the display as before.
+    window does nothing. Screenshots and waits read the display as before. The display and the ramfb keep their
+    handlers in a struct: an optional closure held as a `Mutex`'s value gains two reabstraction thunks at each
+    `withLock`, in Debug and Release, and at the 8,261st wake a call took 16,524 thunk frames, 528,768 bytes of the
+    GPU queue's 536,576-byte stack, where the rest of the path takes under 8 KiB (FX-32).
 18. **Overlays.** The capture notice ignores the mouse; the paused overlay takes clicks for its Resume button, which
     has no key equivalent, since the overlay cannot become key, and shows only over a window on screen. Both are
     child windows, which the window's ScreenCaptureKit captures and frame stream leave out, so screenshots and frame

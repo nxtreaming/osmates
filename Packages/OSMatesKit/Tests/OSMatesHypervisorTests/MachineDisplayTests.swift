@@ -275,6 +275,21 @@ extension MachineDisplayTests {
         #expect(wakes.withLock { $0 } == 2)
     }
 
+    // 8,261 wakes took the GPU's queue through its stack (FX-32).
+    @Test func wakesTheViewAtTheSameStackDepthFrameAfterFrame() {
+        let depths = Mutex<[Int]>([])
+        display.onChange { depths.withLock { $0.append(Thread.callStackReturnAddresses.count) } }
+
+        for _ in 0..<1000 {
+            display.changed()
+            _ = display.takeWake()
+        }
+
+        let taken = depths.withLock { $0 }
+        #expect(taken.count == 1000)
+        #expect(taken.first == taken.last)
+    }
+
     @Test func wakesNobodyOnceTheViewLeft() {
         let wakes = Mutex(0)
         display.onChange { wakes.withLock { $0 += 1 } }

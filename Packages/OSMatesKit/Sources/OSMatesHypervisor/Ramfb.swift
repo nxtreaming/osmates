@@ -19,7 +19,7 @@ final class Ramfb: Resettable, Sendable {
     private let memory: GuestMemory
     private let current = Mutex<Mode?>(nil)
     // Told when the guest sets a mode, which it does before it draws.
-    private let observer = Mutex<(@Sendable () -> Void)?>(nil)
+    private let observer = Mutex<Callback?>(nil)
 
     init(memory: GuestMemory) {
         self.memory = memory
@@ -35,7 +35,7 @@ final class Ramfb: Resettable, Sendable {
     }
 
     func onConfigure(_ handler: @escaping @Sendable () -> Void) {
-        observer.withLock { $0 = handler }
+        observer.withLock { $0 = Callback(run: handler) }
     }
 
     var file: FirmwareConfiguration.File {
@@ -53,7 +53,7 @@ final class Ramfb: Resettable, Sendable {
             memory.host(mode.address, count: mode.stride * mode.height) != nil
         else { return }
         current.withLock { $0 = mode }
-        observer.withLock { $0 }?()
+        observer.withLock { $0 }?.run()
     }
 
     // The framebuffer's pixels as they are in guest memory now, while `body` runs.
