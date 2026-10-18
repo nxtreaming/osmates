@@ -33,7 +33,7 @@ final class MachineDisplay: Sendable {
     private let state: Mutex<State>
     // A frame the view has not drawn yet, which wakes it once (FX-07).
     private let woken = Atomic(false)
-    private let wake = Mutex<(@Sendable () -> Void)?>(nil)
+    private let wake = Mutex<Callback?>(nil)
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
 
@@ -88,12 +88,12 @@ final class MachineDisplay: Sendable {
 
     // `handler` runs once per wake, on the GPU's thread, for each new frame or cursor move after the view took the last.
     func onChange(_ handler: (@Sendable () -> Void)?) {
-        wake.withLock { $0 = handler }
+        wake.withLock { $0 = handler.map(Callback.init) }
     }
 
     func changed() {
         guard !woken.exchange(true, ordering: .acquiringAndReleasing) else { return }
-        wake.withLock { $0 }?()
+        wake.withLock { $0 }?.run()
     }
 
     // Whether a frame came since the last call.
