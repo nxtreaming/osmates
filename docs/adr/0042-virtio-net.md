@@ -5,7 +5,10 @@
   [ADR-0023](0023-optical-discs.md) point 1, [ADR-0024](0024-windows-machines.md) points 2 and 3,
   [ADR-0028](0028-windows-guest-agent.md) point 1 and [ADR-0030](0030-virtio-gpu.md) points 1 and 2. Point 2 is
   amended by [ADR-0043](0043-shared-folders.md): the file system takes the slot after the network device, and a
-  machine has 27 disks at most.
+  machine has 27 disks at most. Roadmap FX-34 found point 5 right for full frames (`sendsFullFramesWhole`). The
+  1500-byte TCP packets a Windows guest lost were lost past the host: the path dropped TCP packets over 1492 bytes
+  without sending ICMP, while 1500-byte ICMP echoes got through. The Mac's own TCP failed the same way to a server it
+  had no learned path MTU for, and vmnet's NAT does not pass a learned one to guests.
 - Date: 2026-10-10
 - Evidence: `VirtqueueTests`, `VirtioPCITests`, `VirtioNetTests`, `PCISlotsTests`, `EthernetFramesTests`,
   `VirtioGPUTests`, `WindowsDriverTests`, `WindowsAnswerFileTests`, `FileMachineStoreTests`,
