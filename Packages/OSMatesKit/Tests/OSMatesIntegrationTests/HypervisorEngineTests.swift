@@ -743,31 +743,35 @@ extension IntegrationTests {
 
         // ADR-0054: the engine's keyboard declares usages up to 0xFF, so Ubuntu reads the ISO and JIS keys. A reader of
         // the keyboard's evdev node writes each press and release to the serial console.
+        // agetty hangs up the serial port when it starts, so each line opens it again.
         @Test(.timeLimit(.minutes(15)))
         func reportsISOAndJISKeysToUbuntu() async throws {
             let environment = try #require(environment)
             let probe = """
                 python3 - <<'PYTHON'
                 import glob, os, struct
+                def say(*words):
+                    with open('/dev/ttyAMA0', 'w') as console:
+                        print(*words, file=console, flush=True)
                 names = glob.glob('/sys/class/input/event*/device/name')
                 node = next(path.split('/')[4] for path in names if 'USB Keyboard' in open(path).read())
                 events = os.open('/dev/input/' + node, os.O_RDONLY)
-                console = open('/dev/ttyAMA0', 'w')
-                print('KEYPROBE-READY', file=console, flush=True)
+                say('KEYPROBE-READY')
                 while True:
                     _, _, kind, code, value = struct.unpack('qqHHi', os.read(events, 24))
                     if kind == 1 and value in (0, 1):
-                        print('KEYPROBE', code, value, file=console, flush=True)
+                        say('KEYPROBE', code, value)
                 PYTHON
                 """
             let (spec, files) = try await startLinux(
                 named: "uefi-keys", display: DisplaySpec(width: 1280, height: 800), running: probe, network: nil)
             defer { remove(files) }
             defer { environment.stop(spec) }
+            // agetty's output can land on the same line ahead of a probe's.
             func probed() -> [String] {
-                Self.text(of: environment.console(of: spec)).split(separator: "\n").map {
-                    $0.trimmingCharacters(in: .whitespaces)
-                }.filter { $0.hasPrefix("KEYPROBE ") }
+                Self.text(of: environment.console(of: spec)).split(separator: "\n").compactMap { line in
+                    line.range(of: "KEYPROBE ").map { line[$0.lowerBound...].trimmingCharacters(in: .whitespaces) }
+                }
             }
             #expect(
                 try await environment.eventually(timeout: .seconds(300)) {
@@ -778,7 +782,10 @@ extension IntegrationTests {
                 "intl-backslash", "intl-ro", "kana-mode", "intl-yen", "convert", "non-convert", "keypad-comma", "lang1",
                 "lang2", "keypad-equal", "f24",
             ]
-            try IntegrationEnvironment.run(environment.cli, ["vm", "key", spec.name] + keys)
+            // A call per key: the 66 events of one call can reach evdev before the probe reads, past its 64-event buffer.
+            for key in keys {
+                try IntegrationEnvironment.run(environment.cli, ["vm", "key", spec.name, key])
+            }
 
             // KEY_102ND, KEY_RO, KEY_KATAKANAHIRAGANA, KEY_YEN, KEY_HENKAN, KEY_MUHENKAN, KEY_KPCOMMA, KEY_HANGEUL,
             // KEY_HANJA, KEY_KPEQUAL and KEY_F24 of Linux's input-event-codes.h, each down then up.

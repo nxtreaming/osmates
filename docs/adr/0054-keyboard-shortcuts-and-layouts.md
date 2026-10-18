@@ -212,8 +212,9 @@ Not chosen:
   from an ANSI Mac; whether a JIS Mac's own keys reach it is the owner's hand check.
 - Agents' keys never change with the style.
 
-Not run yet: `IntegrationTests.HypervisorEngine` (`reportsISOAndJISKeysToUbuntu`) and `IntegrationTests.DisplayControl`
-(`isoKeysReachALinuxGuestAndTheOthersAreRefused`), whose steps were seen by hand on the Linux test guest above.
+`IntegrationTests.HypervisorEngine` (`reportsISOAndJISKeysToUbuntu`) and `IntegrationTests.DisplayControl`
+(`isoKeysReachALinuxGuestAndTheOthersAreRefused`) passed on 2026-10-18. The first sends one `vm key` per key: the 66
+input events of one call with all 11 keys overflow a slow evdev reader's 64-event buffer.
 
 Not seen on a guest yet, with `KeyboardShortcutsUITests` and the owner's checks as their canaries: that WE-11's held key
 took the path above, which ⌘Tab through a captured engine window several times, then `GetAsyncKeyState` showing no key
