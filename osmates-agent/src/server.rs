@@ -635,6 +635,21 @@ mod tests {
         }
     }
 
+    // The channels of the bootstrap: the vsock port, and the serial port's product string, by which the Windows agent
+    // finds the port whatever its IDs (ADR-0057). GuestAgentChannelTests and the engine's tests read them too.
+    #[test]
+    fn keeps_the_channels() {
+        let fixture: Value =
+            serde_json::from_str(include_str!("../tests/fixtures/bootstrap.json")).unwrap();
+        let channels = &fixture["channels"];
+        assert_eq!(
+            channels["serialPort"]["product"],
+            protocol::SERIAL_PORT_PRODUCT
+        );
+        #[cfg(unix)]
+        assert_eq!(channels["vsockPort"], protocol::PORT);
+    }
+
     // A message may gain fields, such as hello's methods, which the other side ignores.
     fn assert_contains(actual: &Value, expected: &Value) {
         match (actual, expected) {

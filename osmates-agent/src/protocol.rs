@@ -7,6 +7,19 @@ use serde_json::{Value, json};
 #[cfg(unix)]
 pub const PORT: u32 = 1023;
 
+// The product string of the USB serial port the agent serves in Windows. It finds the port by it, whatever the
+// port's vendor and product IDs are (ADR-0040, ADR-0057).
+#[cfg(any(windows, test))]
+pub const SERIAL_PORT_PRODUCT: &str = "OSMates Serial Port";
+
+// The first of the COM ports whose bus-reported description is that string exactly; never another port.
+#[cfg(any(windows, test))]
+pub fn serial_port<P>(ports: impl IntoIterator<Item = (P, Option<String>)>) -> Option<P> {
+    ports.into_iter().find_map(|(port, description)| {
+        (description.as_deref() == Some(SERIAL_PORT_PRODUCT)).then_some(port)
+    })
+}
+
 #[cfg(not(feature = "other-protocol"))]
 pub const VERSIONS: [u32; 1] = [2];
 // For `make integration` only: an agent the host has to replace without a protocol in common (ADR-0040).
@@ -217,6 +230,45 @@ pub fn response(id: &Value, outcome: &Result<Value, RpcError>) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A COM port interface of Windows on a USB device's first interface, with the device's IDs in it.
+    fn com_port(ids: &str) -> String {
+        format!(r"\\?\USB#{ids}&MI_00#7&2a3b4c5d&0&0000#{{86e0d1e0-8089-11d0-9ce4-08003e301f73}}")
+    }
+
+    #[test]
+    fn finds_the_serial_port_by_its_product_string() {
+        let moved = com_port("VID_ABCD&PID_1234");
+        let ports = vec![
+            (
+                r"\\?\ACPI#PNP0501#1#{86e0d1e0-8089-11d0-9ce4-08003e301f73}".to_string(),
+                Some("Communications Port".to_string()),
+            ),
+            (
+                com_port("VID_1209&PID_0005"),
+                Some("USB Serial Device".to_string()),
+            ),
+            (moved.clone(), Some(SERIAL_PORT_PRODUCT.to_string())),
+        ];
+        assert_eq!(serial_port(ports), Some(moved));
+    }
+
+    #[test]
+    fn takes_no_other_port() {
+        for description in [
+            Some("osmates serial port"),
+            Some("OSMates Serial Port "),
+            Some("OSMates"),
+            Some(""),
+            None,
+        ] {
+            let ports = vec![(
+                com_port("VID_1209&PID_0005"),
+                description.map(str::to_string),
+            )];
+            assert_eq!(serial_port(ports), None, "{description:?}");
+        }
+    }
 
     #[test]
     fn messages_round_trip() {
