@@ -5,6 +5,13 @@
   input. Amends point 4 of [ADR-0035](0035-frames-events-and-input.md): a report waits up to 1 second while the other
   device wakes its port. Amends point 1 of [ADR-0055](0055-windows-suite-on-a-base-install.md): `keyboard-bugcheck`
   judges by the boot after the keys and its Kernel-Power 41, and `keyboard-wake` is a new step. Roadmap FX-23.
+  Points 6 and 8, and points 5 and 6 of ADR-0020, are amended by roadmap FX-33: an interrupt endpoint moves one TD per
+  service interval of the guest's counter (xHCI 4.14.2), an action ends once the guest has taken its reports, and input
+  waits for a device while the guest takes them, until 100 ms pass without one taken or since its port returned to U0,
+  1 second while it wakes its port; reports lost to a full queue are logged
+  (`XHCITests.typesALongTextOneReportPerInterval`). On a Windows clone, a 1000-character string reaches a WinForms text
+  box exact, where main delivered 1890 characters; Windows 11 Notepad still drops keys at one report per millisecond
+  (roadmap FX-35).
 - Date: 2026-10-17
 - Evidence: `XHCITests` (`wakesASuspendedPortForInput`, `waitsFiveMillisecondsOfGuestTimeBeforeWaking`,
   `holdsInputOfAPortSuspendedWithoutRemoteWakeup`, `servesAWaitingTDWhenItsPortReturnsToU0`,
