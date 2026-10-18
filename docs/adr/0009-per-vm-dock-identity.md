@@ -1,6 +1,6 @@
 # ADR-0009: A VM's identity in the Dock is its icon and its window, not a generated app
 
-- Status: accepted
+- Status: accepted. Amended by [ADR-0061](0061-app-icon.md): the per-VM icon is the app icon with a name tag.
 - Date: 2026-10-06
 - Evidence: [spike S2](../spikes/2026-10-06-s2-multi-instance-worker.md)
 
