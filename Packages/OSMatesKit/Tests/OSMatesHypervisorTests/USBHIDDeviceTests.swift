@@ -130,4 +130,21 @@ import Testing
         keyboard.send(report)
         #expect(notices.lines.withLock { $0 }.count == 2, "armed, it wakes its port instead")
     }
+
+    // Until the guest takes a report from a full queue.
+    @Test func saysOnceThatInputIsLost() {
+        let keyboard = configured(armed: false)
+        let report = USBInput.keyboardReport(modifiers: 0, keys: [0x04])
+        for _ in 0..<USBHIDDevice.queueLimit + 2 {
+            keyboard.send(report)
+        }
+        let line = "OSMates USB Keyboard: input lost; the guest takes none of the reports that wait"
+        #expect(notices.lines.withLock { $0 } == [line])
+
+        #expect(keyboard.transferIn(endpoint: 1, length: 8) == .completed(report))
+        keyboard.send(report)
+        keyboard.send(report)
+        #expect(notices.lines.withLock { $0 } == [line, line])
+        #expect(keyboard.backlog.waiting == USBHIDDevice.queueLimit && keyboard.backlog.taken == 1)
+    }
 }
