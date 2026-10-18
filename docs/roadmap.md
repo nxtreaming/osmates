@@ -545,6 +545,7 @@ Chung:
 - [ ] **ST-01** (P0, M) Resize đĩa cho cả ba OS: tăng image, agent nới phân vùng (`diskutil apfs resizeContainer`, `growpart`, `Resize-Partition`), kiểm dung lượng sau đó.
 - [ ] **ST-02** (P1, M) Thư viện trên volume bất kỳ, có bookmark, trạng thái "volume offline"; di chuyển VM.
   - Thêm Show in Finder và kiểu package `com.osmates.machine` cho bundle, với luật cho bundle bị Finder nhân đôi (chuyển từ UI-01, ADR-0047); chọn volume trong form của trình tạo máy.
+  - Kiểu package có document icon do hệ thống tạo: `UTTypeIcons` với `UTTypeIconBadgeName` là app icon `OSMates` và `UTTypeIconText` "Machine", như kiểu `com.apple.logarchive` của Console.
   - Xong khi: tạo, chạy, snapshot máy Windows, macOS, Linux trên ổ APFS ngoài; rút ổ khi máy tắt và khi máy chạy rồi cắm lại: máy hiện offline, không bao giờ tạo lại hay ghi đè đĩa.
 - [ ] **ST-03** (P1, S) Chọn định dạng và chế độ cache/sync của đĩa theo OS. ASIF không trả dung lượng trong guest macOS, RAW thì có; đo trước khi chọn.
   - Xong khi: 20 lần force stop lúc guest đang ghi, máy macOS và Linux boot lại sạch, không mất cấu hình người dùng.

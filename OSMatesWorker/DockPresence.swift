@@ -2,6 +2,7 @@ import AppKit
 import OSMatesDomain
 
 // Only the icon can differ between instances: macOS has no public API to rename one running instance (spike S2).
+// Each machine shows the app's own icon with a name tag, so every tile reads as OSMates and still tells itself apart.
 enum DockPresence {
     static func show(for spec: VirtualMachineSpec) {
         NSApp.setActivationPolicy(.regular)
@@ -18,19 +19,27 @@ enum DockPresence {
     }
 
     static func icon(for spec: VirtualMachineSpec) -> NSImage {
-        let size = NSSize(width: 512, height: 512)
-        return NSImage(size: size, flipped: false) { bounds in
-            let tile = bounds.insetBy(dx: 50, dy: 50)
-            color(for: spec.id.rawValue).setFill()
-            NSBezierPath(roundedRect: tile, xRadius: 92, yRadius: 92).fill()
+        let appIcon = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+        let name = initials(of: spec.name)
+        let tagColor = color(for: spec.id.rawValue)
+        return NSImage(size: NSSize(width: 512, height: 512), flipped: false) { bounds in
+            appIcon.draw(in: bounds)
 
-            let attributes: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 180, weight: .semibold),
-                .foregroundColor: NSColor.white,
-            ]
-            let text = NSAttributedString(string: initials(of: spec.name), attributes: attributes)
+            let text = NSAttributedString(
+                string: name,
+                attributes: [.font: NSFont.systemFont(ofSize: 66, weight: .bold), .foregroundColor: NSColor.white])
             let textSize = text.size()
-            text.draw(at: NSPoint(x: tile.midX - textSize.width / 2, y: tile.midY - textSize.height / 2))
+            let height: CGFloat = 100
+            let width = max(height, textSize.width + 56)
+            // Bottom left, on the front window's corner and clear of the pointer.
+            let tag = NSRect(x: 40, y: 22, width: width, height: height)
+            let capsule = NSBezierPath(roundedRect: tag, xRadius: height / 2, yRadius: height / 2)
+            tagColor.setFill()
+            capsule.fill()
+            NSColor.white.setStroke()
+            capsule.lineWidth = 7
+            capsule.stroke()
+            text.draw(at: NSPoint(x: tag.midX - textSize.width / 2, y: tag.midY - textSize.height / 2))
             return true
         }
     }
@@ -43,6 +52,6 @@ enum DockPresence {
 
     private static func color(for id: UUID) -> NSColor {
         let hue = CGFloat(id.uuid.0) / 255
-        return NSColor(calibratedHue: hue, saturation: 0.55, brightness: 0.75, alpha: 1)
+        return NSColor(calibratedHue: hue, saturation: 0.6, brightness: 0.72, alpha: 1)
     }
 }

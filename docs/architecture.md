@@ -52,7 +52,7 @@ Decisions and their reasons are recorded as ADRs in [`docs/adr`](adr/).
 |---|---|---|---|
 | `OSMates.app` | `com.osmates.OSMates` | while the user has it open | the library window, the creator and Settings ([ADR-0047](adr/0047-library-window-and-machine-creator.md)); registering the LaunchAgent; no machine |
 | `osmatesd` | `com.osmates.OSMates.Daemon` | started on demand by launchd, per user | the list of machines and their states; the machine library and the image cache ([ADR-0014](adr/0014-machine-bundles.md), [ADR-0015](adr/0015-linux-machines-from-cloud-images.md)), and the library's trash ([ADR-0053](adr/0053-disk-image-copies-take-the-clone-work.md)); shared vmnet networks ([ADR-0008](adr/0008-vmnet-network-ownership.md)); jobs and their output ([ADR-0031](adr/0031-jobs.md)); the machines' events ([ADR-0035](adr/0035-frames-events-and-input.md)) |
-| `OSMatesWorker.app` | `com.osmates.OSMates.Worker` | one instance per running VM; a stopped machine's window may outlive the machine, until it is closed, started again or deleted ([ADR-0048](adr/0048-the-machine-window.md), [ADR-0051](adr/0051-firmware-trust-setup-and-tpm-state.md)) | the machine's window, its menus, toolbar and keyboard capture ([ADR-0048](adr/0048-the-machine-window.md)); the `VZVirtualMachine`, or the Hypervisor.framework VM ([ADR-0018](adr/0018-hypervisor-engine.md)) with the file server of its shares ([ADR-0043](adr/0043-shared-folders.md)), its own vmnet network, its Dock tile ([ADR-0009](adr/0009-per-vm-dock-identity.md)) |
+| `OSMatesWorker.app` | `com.osmates.OSMates.Worker` | one instance per running VM; a stopped machine's window may outlive the machine, until it is closed, started again or deleted ([ADR-0048](adr/0048-the-machine-window.md), [ADR-0051](adr/0051-firmware-trust-setup-and-tpm-state.md)) | the machine's window, its menus, toolbar and keyboard capture ([ADR-0048](adr/0048-the-machine-window.md)); the `VZVirtualMachine`, or the Hypervisor.framework VM ([ADR-0018](adr/0018-hypervisor-engine.md)) with the file server of its shares ([ADR-0043](adr/0043-shared-folders.md)), its own vmnet network, its Dock tile ([ADR-0009](adr/0009-per-vm-dock-identity.md), [ADR-0061](adr/0061-app-icon.md)) |
 | `osmates` | `com.osmates.OSMates.CLI` | one command, an agent's MCP session (`osmates mcp`), or ssh's ProxyCommand (`osmates ssh-proxy`), which connects to a guest for the person's ssh and hands ssh the socket ([ADR-0056](adr/0056-ssh.md)) | nothing; it is a client of `osmatesd` |
 
 A VM lives exactly as long as the process that owns its `VZVirtualMachine`
@@ -258,7 +258,8 @@ Dependencies are passed through initialisers (Pure DI); there is no container.
 OSMates.xcodeproj/       committed project; one synchronized folder per target; the package in a Packages group; one scheme
 UnitTests.xctestplan     the scheme's test plan: the package's unit test targets (ADR-0038)
 UITests.xctestplan       the scheme's second plan: the app's UI tests, which `make uitest` runs (ADR-0047)
-OSMates/                 app target (SwiftUI): the library, the creator, Settings, the app icon (OSMates.icon)
+OSMates/                 app target (SwiftUI): the library, the creator, Settings
+Icon/                    OSMates.icon, the Icon Composer app icon of the app and the worker (ADR-0061)
 OSMatesUITests/          the app's UI tests (XCTest and XCUIAutomation)
 OSMatesWorker/           worker app target (AppKit); one instance per VM: the machine's window, menus and toolbar
 OSMatesDaemon/           osmatesd target and its LaunchAgent property list
