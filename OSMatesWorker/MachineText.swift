@@ -10,13 +10,46 @@ enum MachineText {
         switch report.state {
         case .starting: String(localized: "Starting")
         case .running:
-            report.isShutDownRequested
-                ? String(localized: "Shutting Down")
-                : report.isTakingSnapshot ? String(localized: "Taking Snapshot") : nil
+            if report.isShutDownRequested {
+                stopping(report)
+            } else if report.isShutDownUnanswered {
+                String(localized: "Did Not Shut Down")
+            } else {
+                report.isTakingSnapshot ? String(localized: "Taking Snapshot") : nil
+            }
         case .paused: pause(report.pauseReason)
-        case .stopping: String(localized: "Shutting Down")
+        case .stopping: stopping(report)
         case .stopped: String(localized: "Shut Down")
         case .failed: String(localized: "Stopped")
+        }
+    }
+
+    // Windows' update screen names its work, which a forced stop can break (ADR-0060).
+    private static func stopping(_ report: MachineReport) -> String {
+        guard let wait = report.shutdownWait, wait.work == .installingUpdates else {
+            return String(localized: "Shutting Down")
+        }
+        return wait.percent.map { String(localized: "Installing Updates, \($0)%") }
+            ?? String(localized: "Installing Updates")
+    }
+
+    // Force Stop's alert, which warns while Windows works on its shutdown (ADR-0060).
+    static func forceStopWarning(_ warning: StopPolicy.ForceStopWarning) -> String {
+        switch warning {
+        case .powerCut:
+            String(
+                localized: "The machine stops at once, as a computer that loses power does. Unsaved work in it is lost."
+            )
+        case .shutdown:
+            String(
+                localized:
+                    "Windows has not finished shutting down. If the machine stops now, Windows may not start normally, and unsaved work in it is lost."
+            )
+        case .updates:
+            String(
+                localized:
+                    "Windows is installing updates. If the machine stops now, Windows may not start again. Force Stop only if Windows has stopped making progress."
+            )
         }
     }
 

@@ -381,4 +381,32 @@ public final class FakeMachineControl: MachineControl {
             }
         }
     }
+
+    private let powerOffs = Mutex<(count: Int, hangs: Bool, refusal: ServiceError?)>((0, false, nil))
+
+    public var powerOffCount: Int {
+        powerOffs.withLock { $0.count }
+    }
+
+    // A worker that never answers power-off, as one whose machine is stuck.
+    public var powerOffHangs: Bool {
+        get { powerOffs.withLock { $0.hangs } }
+        set { powerOffs.withLock { $0.hangs = newValue } }
+    }
+
+    public var powerOffRefusal: ServiceError? {
+        get { powerOffs.withLock { $0.refusal } }
+        set { powerOffs.withLock { $0.refusal = newValue } }
+    }
+
+    public func powerOff() async throws {
+        let (hangs, refusal) = powerOffs.withLock { state in
+            state.count += 1
+            return (state.hangs, state.refusal)
+        }
+        if let refusal { throw refusal }
+        if hangs {
+            try await Task.sleep(for: .seconds(3600))
+        }
+    }
 }

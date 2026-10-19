@@ -125,6 +125,9 @@
     "Delete" : {
 
     },
+    "Did Not Shut Down" : {
+
+    },
     "Display of %@" : {
 
     },
@@ -174,6 +177,12 @@
 
     },
     "Insert" : {
+
+    },
+    "Installing Updates" : {
+
+    },
+    "Installing Updates, %lld%%" : {
 
     },
     "It continues by itself once the Mac’s disk has room. Force Stop is in the Machine menu." : {
@@ -432,6 +441,12 @@
 
     },
     "Windows Key" : {
+
+    },
+    "Windows has not finished shutting down. If the machine stops now, Windows may not start normally, and unsaved work in it is lost." : {
+
+    },
+    "Windows is installing updates. If the machine stops now, Windows may not start again. Force Stop only if Windows has stopped making progress." : {
 
     },
     "Windows+D (Desktop)" : {

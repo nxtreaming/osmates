@@ -5,7 +5,10 @@
   3 are amended by [ADR-0051](0051-firmware-trust-setup-and-tpm-state.md): TPM commands run on their own queue, so a
   snapshot waits for the one in flight, and a revert swaps the TPM's state folder whole. Point 2 is amended by
   [ADR-0053](0053-disk-image-copies-take-the-clone-work.md): the hold clones the disks and the variable store with
-  `COPYFILE_CLONE_FORCE`, gives each copy its own data before it ends, and stops the guest's counter.
+  `COPYFILE_CLONE_FORCE`, gives each copy its own data before it ends, and stops the guest's counter. Point 4 is
+  amended by [ADR-0060](0060-stops-wait-for-windows-servicing.md): new machines set `bootstatuspolicy
+  DisplayBootFailures` and leave Windows RE on, since two reverts in a row of snapshots taken after the sign-in screen
+  boot Windows under that policy; machines made before keep their settings.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.Windows` (opt-in), `FileMachineStoreTests`; Windows 11 reverting to snapshots of its
   running machine twice in a row and booting each time

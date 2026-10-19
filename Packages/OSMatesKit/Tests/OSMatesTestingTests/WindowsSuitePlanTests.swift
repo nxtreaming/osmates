@@ -94,6 +94,22 @@ struct WindowsSuitePlanTests {
         #expect(named[2].decision == .run)
     }
 
+    // servicing-stop runs from the ISO, or when a run names it (ADR-0060).
+    @Test func runsTheServicingStopFromTheISOOrWhenNamed() {
+        let steps = Plan.steps
+        let settings: Set<String> = ["OSMATES_WINDOWS_UPDATE"]
+        func decision(_ mode: Plan.Mode, _ selection: [String]?, settings: Set<String> = settings) -> Plan.Decision? {
+            Plan.plan(steps, mode: mode, selection: selection, settings: settings, madeTheMachine: true)
+                .first { $0.step.id == "servicing-stop" }?.decision
+        }
+
+        #expect(decision(.iso, nil) == .run)
+        #expect(decision(.base, nil) == .skipped("it runs from the ISO, or when OSMATES_WINDOWS_STEPS names it"))
+        #expect(decision(.base, ["servicing-stop"]) == .run)
+        #expect(decision(.machine, ["servicing-stop"]) == .run)
+        #expect(decision(.iso, nil, settings: []) == .skipped("OSMATES_WINDOWS_UPDATE is not set"))
+    }
+
     @Test func skipsForASetting() {
         let unset = Plan.plan(Self.steps, mode: .iso, selection: ["disk"], settings: [], madeTheMachine: true)
         #expect(unset[4].decision == .skipped("OSMATES_FIO_MSI is not set"))
@@ -111,8 +127,8 @@ struct WindowsSuitePlanTests {
                 "desktop-programs", "desktop-run", "paste", "clipboard", "elements", "shares", "shares-reads", "click",
                 "keyboard-wake", "throughput", "disk", "disk-fragment", "disk-snapshot", "disk-clone",
                 "disk-clone-boot", "disk-clone-delete", "disk-desktop-run", "disk-snapshot-delete", "disk-compact",
-                "bitlocker", "keyboard-layouts", "lock-and-sign-out", "power-button", "snapshot-revert", "clone",
-                "keyboard-bugcheck", "moved-bundle",
+                "restart-loop", "bitlocker", "keyboard-layouts", "lock-and-sign-out", "power-button", "snapshot-revert",
+                "clone", "keyboard-bugcheck", "moved-bundle", "servicing-stop",
             ])
         #expect(steps.filter { $0.kind == .install }.map(\.id) == ["install"])
         func step(_ id: String) throws -> Plan.Step { try #require(steps.first { $0.id == id }) }
@@ -129,18 +145,21 @@ struct WindowsSuitePlanTests {
         #expect(try step("moved-bundle").needs == [.bitLocker])
         #expect(
             steps.compactMap { step in step.setting.map { "\(step.id) \($0)" } } == [
-                "agent-update OSMATES_AGENT_VARIANT", "disk OSMATES_FIO_MSI",
+                "agent-update OSMATES_AGENT_VARIANT", "disk OSMATES_FIO_MSI", "servicing-stop OSMATES_WINDOWS_UPDATE",
             ])
+        // FX-29: the restart loop before BitLocker is on, and the stop over a staged update last, BitLocker on.
+        #expect(try step("restart-loop") == Plan.Step("restart-loop", needs: [.agent]))
+        #expect(steps.last?.id == "servicing-stop" && steps.last?.modes == [.iso])
         #expect(
             try Plan.select("bitlocker...lock-and-sign-out", from: steps.map(\.id)) == [
                 "bitlocker", "keyboard-layouts", "lock-and-sign-out",
             ])
 
-        // A kept clone runs every step but install and first-desktop by default.
+        // A kept clone runs every step but install, first-desktop and servicing-stop by default.
+        let settings: Set<String> = ["OSMATES_AGENT_VARIANT", "OSMATES_FIO_MSI", "OSMATES_WINDOWS_UPDATE"]
         let kept = Plan.plan(
-            steps, mode: .machine, selection: nil, settings: ["OSMATES_AGENT_VARIANT", "OSMATES_FIO_MSI"],
-            madeTheMachine: false, base: Self.manifest())
-        #expect(kept.filter { $0.decision != .run }.map(\.step.id) == ["install", "first-desktop"])
+            steps, mode: .machine, selection: nil, settings: settings, madeTheMachine: false, base: Self.manifest())
+        #expect(kept.filter { $0.decision != .run }.map(\.step.id) == ["install", "first-desktop", "servicing-stop"])
     }
 
     // FX-21's checks, between fio's measures and BitLocker's encryption (ADR-0053).
@@ -153,7 +172,7 @@ struct WindowsSuitePlanTests {
                 "disk-desktop-run", "disk-snapshot-delete", "disk-compact",
             ])
         let first = try #require(ids.firstIndex(of: "disk-fragment"))
-        #expect(ids[first - 1] == "disk" && ids[first + disk.count] == "bitlocker")
+        #expect(ids[first - 1] == "disk" && ids[first + disk.count] == "restart-loop")
         let steps = Plan.steps.filter { disk.contains($0.id) }
         #expect(steps.allSatisfy { $0.kind == .anyMachine && $0.setting == nil })
         #expect(steps.first?.needs == [.agent])

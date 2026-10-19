@@ -273,8 +273,8 @@ public struct WindowsAnswerFile: Hashable, Sendable {
         let commands =
             [
                 "bcdedit.exe /set {globalsettings} highestmode on",
-                "bcdedit.exe /set {default} bootstatuspolicy IgnoreAllFailures",
-                "bcdedit.exe /set {default} recoveryenabled Off",
+                // A start that fails before the sign-in screen fails over to Windows RE, which Setup leaves on (ADR-0060).
+                "bcdedit.exe /set {default} bootstatuspolicy DisplayBootFailures",
                 // The power button shuts Windows down instead of hibernating it for Fast Startup, which flushes the
                 // shares' volume and would resume their service with a session the host no longer has (ADR-0043).
                 "powercfg.exe /hibernate off",

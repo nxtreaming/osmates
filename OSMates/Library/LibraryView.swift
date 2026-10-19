@@ -184,11 +184,19 @@ struct LibraryView: View {
 
     private func shutDownHelp(for item: LibraryEntry) -> Text {
         guard item.shutDownStopsAtOnce else {
-            return Text("Ask the guest to shut down; it is stopped after 30 seconds")
+            return Text(
+                "Ask the guest to shut down; it is stopped after 30 seconds, unless Windows is still working on its shutdown"
+            )
         }
         return switch item.pauseReason {
-        case .tpmStateUnsaved: Text("Stop the machine at once: its guest waits for its TPM’s state to be saved")
-        case .volumeFull, .person, nil: Text("Stop the machine at once: its guest waits for room on the Mac’s disk")
+        case .tpmStateUnsaved:
+            Text(
+                "Stop the machine: its guest waits for its TPM’s state to be saved, so it is turned off at once unless Windows is installing updates"
+            )
+        case .volumeFull, .person, nil:
+            Text(
+                "Stop the machine: its guest waits for room on the Mac’s disk, so it is turned off at once unless Windows is installing updates"
+            )
         }
     }
 
@@ -197,6 +205,7 @@ struct LibraryView: View {
         return switch failure.action {
         case .start: String(localized: "\(name) could not start")
         case .shutDown: String(localized: "\(name) could not shut down")
+        case .forceStop: String(localized: "\(name) could not be forced to stop")
         case .delete: String(localized: "\(name) could not be deleted")
         case .cancel: String(localized: "The creation of \(name) could not stop")
         case .resume: String(localized: "The creation of \(name) could not resume")
@@ -221,7 +230,7 @@ struct ItemActions: View {
         if item.canShutDown {
             Button("Shut Down") { Task { await model.shutDown(item) } }
         }
-        if item.state == .running || item.isPaused {
+        if item.state == .running || item.isPaused || item.canForceStop {
             Button("Show Window") { model.showWindow(of: item) }
                 .disabled(!item.canShowWindow)
         }
@@ -232,6 +241,9 @@ struct ItemActions: View {
                 Button("Open in VS Code") { Task { await model.openSSH(item, in: .vsCode) } }
                     .disabled(!item.canOpenSSH)
             }
+        }
+        if item.canForceStop {
+            Button("Force Stop…") { Task { await Confirmation.forceStop(item, in: model) } }
         }
         if item.canCancel {
             Button("Stop Creating") { Task { await Confirmation.cancel(item, in: model) } }

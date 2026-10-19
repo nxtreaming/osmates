@@ -17,6 +17,8 @@ public protocol RunningMachine: Sendable {
     // takes the person's input itself has none.
     var windowInputs: AsyncStream<InputAction> { get }
     var isRunning: Bool { get async }
+    // Bytes the guest has written to its disks since the machine started; nil on an engine that does not count them.
+    var diskWrites: UInt64? { get async }
     // Whether `requestStop` reaches the guest now: not while Virtualization.framework restores, pauses or saves the
     // machine. The engine's press waits out a hold of its vCPUs.
     var canRequestStop: Bool { get async }
@@ -56,6 +58,9 @@ public enum MachineEvent: Sendable, Equatable {
     case resumed
     // The display shows a size of the engine's rule; the guest or a request chose it. A Mac display carries its density.
     case displayChanged(DisplaySpec)
+    // The guest restarted the machine, with the PNG of what a Windows display showed just before (ADR-0060).
+    // Virtualization.framework never sends it.
+    case restarted(lastScreen: Data?)
 }
 
 // What the display device made of a new size.

@@ -16,11 +16,16 @@ public struct MachineReport: Hashable, Sendable {
     public var shortcuts: ShortcutProfile?
     // A snapshot of the running machine has held it for a second or more, and still does (ADR-0053).
     public var isTakingSnapshot: Bool
+    // A stop that waits for Windows (ADR-0060), or the window's Shut Down while Windows shows its update work.
+    public var shutdownWait: ShutdownWait?
+    // The guest still ran when the window's shut-down notice ended (ADR-0060).
+    public var isShutDownUnanswered: Bool
 
     public init(
         state: VirtualMachineState, detail: String? = nil, pauseReason: PauseReason? = nil,
         isShutDownRequested: Bool = false, display: DisplaySpec? = nil, clipboard: ClipboardStatus? = nil,
-        shortcuts: ShortcutProfile? = nil, isTakingSnapshot: Bool = false
+        shortcuts: ShortcutProfile? = nil, isTakingSnapshot: Bool = false, shutdownWait: ShutdownWait? = nil,
+        isShutDownUnanswered: Bool = false
     ) {
         self.state = state
         self.detail = detail
@@ -30,5 +35,7 @@ public struct MachineReport: Hashable, Sendable {
         self.clipboard = clipboard
         self.shortcuts = shortcuts
         self.isTakingSnapshot = isTakingSnapshot
+        self.shutdownWait = shutdownWait
+        self.isShutDownUnanswered = isShutDownUnanswered
     }
 }

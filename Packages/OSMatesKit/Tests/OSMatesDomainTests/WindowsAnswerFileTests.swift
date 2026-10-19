@@ -36,17 +36,16 @@ import Testing
         // The password comes back whole from its escaped form, for the account and for its one automatic logon.
         #expect(try values("//*[local-name()='Password']/*[local-name()='Value']") == ["p<&>\"'word", "p<&>\"'word"])
         #expect(try values("//*[local-name()='AutoLogon']/*[local-name()='LogonCount']") == ["1"])
-        // The boot manager's documented options for the firmware's highest display mode, and for starting Windows after
-        // a failed boot as Microsoft sets virtual machines up for Azure; no hibernation, so no Fast Startup; nothing at
-        // the critical battery level on battery, where the Mac's own sleep holds the machine (ADR-0050); the drivers
-        // of the virtio GPU, network device and file system, WinFsp and the shares' service as upstream sets it up,
-        // with no trigger and restarted when it fails, and the agent, from the disc the answer file is on; the GPU's
-        // display alone at the machine's scale; Secure Boot's servicing (ADR-0051); then the shutdown.
+        // The boot manager's documented options for the firmware's highest display mode, and for Windows RE after a
+        // failed start, which reverts and clean restarts do not trigger (ADR-0060); no hibernation, so no Fast Startup;
+        // nothing at the critical battery level on battery, where the Mac's own sleep holds the machine (ADR-0050);
+        // the drivers of the virtio GPU, network device and file system, WinFsp and the shares' service as upstream
+        // sets it up, with no trigger and restarted when it fails, and the agent, from the disc the answer file is on;
+        // the GPU's display alone at the machine's scale; Secure Boot's servicing (ADR-0051); then the shutdown.
         #expect(
             try values("//*[local-name()='SynchronousCommand']/*[local-name()='CommandLine']") == [
                 "bcdedit.exe /set {globalsettings} highestmode on",
-                "bcdedit.exe /set {default} bootstatuspolicy IgnoreAllFailures",
-                "bcdedit.exe /set {default} recoveryenabled Off",
+                "bcdedit.exe /set {default} bootstatuspolicy DisplayBootFailures",
                 "powercfg.exe /hibernate off",
                 "powercfg.exe /setdcvalueindex SCHEME_CURRENT SUB_BATTERY BATACTIONCRIT 0",
                 Self.onItsDisc(

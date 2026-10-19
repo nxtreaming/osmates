@@ -45,6 +45,12 @@ struct LibraryCommands: Commands {
                 Button("Open in VS Code") { act { await $0.openSSH($1, in: .vsCode) } }
                     .disabled(selected?.canOpenSSH != true)
             }
+            Button("Force Stop…") {
+                if let library, let selected {
+                    Task { await Confirmation.forceStop(selected, in: library.model) }
+                }
+            }
+            .disabled(selected?.canForceStop != true)
             Button("Compact Disk…") {
                 if let library, let selected {
                     Task { await Confirmation.compact(selected, in: library.model) }

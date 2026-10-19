@@ -15,6 +15,7 @@ AGENT_TARGETS := aarch64-unknown-linux-musl aarch64-pc-windows-gnullvm aarch64-a
 ARCH_PROBES   := .cache/arch-probes
 TEST_TOOLS    := .cache/test-tools
 FIO_MSI       := $(TEST_TOOLS)/fio-3.43-x64.msi
+WINDOWS_UPDATE := $(TEST_TOOLS)/windows-update/KB5127648
 ATTACHMENTS   := .cache/integration-attachments
 # CI has no signing identity and passes CODE_SIGNING_ALLOWED=NO instead.
 XCODEBUILD_FLAGS ?= -allowProvisioningUpdates
@@ -79,14 +80,26 @@ $(ARCH_PROBES)/arch-probe-arm64x.exe: scripts/make-arch-probes.sh scripts/arch-p
 
 ## fio, which the Windows suite runs in its guest to measure the disk; GPLv2, for the tests only (ADR-0046).
 $(FIO_MSI): scripts/fetch-test-tools.sh
-	scripts/fetch-test-tools.sh $(TEST_TOOLS)
+	scripts/fetch-test-tools.sh $(TEST_TOOLS) fio
+
+## The cumulative update the Windows suite's servicing-stop installs, 4.5 GB, fetched only for the runs that take the
+## step: from the ISO, or with OSMATES_WINDOWS_STEPS, which can name it in a range (ADR-0060).
+$(WINDOWS_UPDATE)/build.txt: scripts/fetch-test-tools.sh
+	scripts/fetch-test-tools.sh $(TEST_TOOLS) windows-update
+
+WINDOWS_RUN := $(strip $(OSMATES_WINDOWS_ISO)$(OSMATES_WINDOWS_BASE)$(OSMATES_WINDOWS_MACHINE))
+ISO_RUN := $(if $(strip $(OSMATES_WINDOWS_BASE)$(OSMATES_WINDOWS_MACHINE)),,$(strip $(OSMATES_WINDOWS_ISO)))
+ifneq ($(ISO_RUN)$(if $(WINDOWS_RUN),$(strip $(OSMATES_WINDOWS_STEPS))),)
+WINDOWS_TOOLS := $(WINDOWS_UPDATE)/build.txt
+endif
 
 ## Registers the LaunchAgent for the run and unregisters it afterwards.
-integration: build agent-variant $(TEST_GUEST)/Image $(ARCH_PROBES)/arch-probe-arm64x.exe $(FIO_MSI)
+integration: build agent-variant $(TEST_GUEST)/Image $(ARCH_PROBES)/arch-probe-arm64x.exe $(FIO_MSI) $(WINDOWS_TOOLS)
 	mkdir -p $(ATTACHMENTS)
 	OSMATES_APP="$(abspath $(APP))" OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
 		OSMATES_AGENT_VARIANT="$(abspath $(AGENT_VARIANT))" \
 		OSMATES_ARCH_PROBES="$(abspath $(ARCH_PROBES))" OSMATES_FIO_MSI="$(abspath $(FIO_MSI))" \
+		$(if $(WINDOWS_TOOLS),OSMATES_WINDOWS_UPDATE="$(abspath $(WINDOWS_UPDATE))") \
 		swift test --package-path $(PACKAGE) --filter '$(INTEGRATION_FILTER)' \
 		--attachments-path "$(abspath $(ATTACHMENTS))"
 

@@ -43,11 +43,15 @@ public final class FakeEngine: VirtualMachineEngine {
         state.withLock { $0.installations }
     }
 
+    // An installation waits while `holdsStarts` is set.
     public func installMacOS(for spec: VirtualMachineSpec, progress: @escaping @Sendable (Double) -> Void) async throws
     {
         try state.withLock { state in
             if let failure = state.failure { throw failure }
             state.installations.append(spec)
+        }
+        while holdsStarts {
+            try await Task.sleep(for: .milliseconds(10))
         }
         progress(0.5)
         progress(1)
@@ -81,6 +85,8 @@ public final class FakeMachine: RunningMachine {
     private struct State {
         var running = false
         var stopRequests = 0
+        var stops = 0
+        var diskWrites: UInt64? = 0
         var ignoresStopRequests = false
         var reconnections: [NetworkLease?] = []
         var performed: [InputAction] = []
@@ -283,7 +289,20 @@ public final class FakeMachine: RunningMachine {
     }
 
     public func stop() async throws {
+        state.withLock { $0.stops += 1 }
         finish(with: .stopped)
+    }
+
+    public var stops: Int {
+        state.withLock { $0.stops }
+    }
+
+    public var diskWrites: UInt64? {
+        get async { state.withLock { $0.diskWrites } }
+    }
+
+    public func setDiskWrites(_ bytes: UInt64?) {
+        state.withLock { $0.diskWrites = bytes }
     }
 
     // "pause" and "resume", as the runner asked.

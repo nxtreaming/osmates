@@ -35,9 +35,11 @@ public final class XPCWorkerCoordinator: WorkerCoordinator {
     }
 
     public func report(
-        _ state: VirtualMachineState, detail: String?, pauseReason: PauseReason?, for id: VirtualMachineID
+        _ state: VirtualMachineState, detail: String?, pauseReason: PauseReason?, shutdownWait: ShutdownWait?,
+        for id: VirtualMachineID
     ) async throws {
-        let request = DaemonRequest.report(state, detail: detail, pauseReason: pauseReason, machine: id)
+        let request = DaemonRequest.report(
+            state, detail: detail, pauseReason: pauseReason, shutdownWait: shutdownWait, machine: id)
         guard case .done = try await connection.send(request).reply else {
             throw XPCTransportError.unexpectedReply("report")
         }
@@ -95,6 +97,9 @@ public final class XPCWorkerCoordinator: WorkerCoordinator {
                     return .done
                 case .resume:
                     try await control.resume()
+                    return .done
+                case .powerOff:
+                    try await control.powerOff()
                     return .done
                 }
             } catch let error as ServiceError {

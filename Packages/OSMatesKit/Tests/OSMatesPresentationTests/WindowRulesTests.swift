@@ -264,6 +264,32 @@ import Testing
         unknown.origin = nil
         #expect(!StopPolicy.keepsWindow(isTerminating: false, windowIsVisible: true, traits: unknown))
     }
+
+    // Force Stop warns while Windows works on its shutdown, and a Quit then is refused (ADR-0060).
+    @Test func warnsOfWhatAForcedStopBreaks() {
+        let since = Date.now
+        var report = MachineReport(state: .stopping)
+        #expect(StopPolicy.forceStopWarning(report) == .powerCut)
+        #expect(StopPolicy.quitReply(report) == .later)
+
+        report.shutdownWait = ShutdownWait(work: .shuttingDown, since: since)
+        #expect(StopPolicy.forceStopWarning(report) == .shutdown)
+        #expect(StopPolicy.quitReply(report) == .cancel)
+
+        report.shutdownWait = ShutdownWait(work: .installingUpdates, percent: 19, since: since)
+        #expect(StopPolicy.forceStopWarning(report) == .updates)
+        #expect(StopPolicy.quitReply(report) == .cancel)
+    }
+
+    // The window's Shut Down that sees the update screen warns too, but a Quit then starts the stop.
+    @Test func quitsLaterWhileTheMachineRuns() {
+        let report = MachineReport(
+            state: .running, isShutDownRequested: true,
+            shutdownWait: ShutdownWait(work: .installingUpdates, since: .now))
+
+        #expect(StopPolicy.forceStopWarning(report) == .updates)
+        #expect(StopPolicy.quitReply(report) == .later)
+    }
 }
 
 // The display at its aspect ratio in the window (ADR-0048).

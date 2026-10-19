@@ -98,6 +98,34 @@ enum Confirmation {
         await model.compact(item)
     }
 
+    // A machine that shuts down is turned off at once; while Windows works on its shutdown that can leave it unable to
+    // start (ADR-0060).
+    static func forceStop(_ item: LibraryEntry, in model: LibraryModel) async {
+        let detail =
+            switch StopPolicy.forceStopWarning(item.shutdownWait) {
+            case .powerCut:
+                String(
+                    localized:
+                        "The machine stops at once, as a computer that loses power does. Unsaved work in it is lost.")
+            case .shutdown:
+                String(
+                    localized:
+                        "Windows has not finished shutting down. If the machine stops now, Windows may not start normally, and unsaved work in it is lost."
+                )
+            case .updates:
+                String(
+                    localized:
+                        "Windows is installing updates. If the machine stops now, Windows may not start again. Force Stop only if Windows has stopped making progress."
+                )
+            }
+        guard
+            await ask(
+                String(localized: "Force \(item.name) to stop?"), detail: detail,
+                action: String(localized: "Force Stop"))
+        else { return }
+        await model.forceStop(item)
+    }
+
     // Stopping a download loses nothing kept; stopping an installation loses the machine.
     static func cancel(_ item: LibraryEntry, in model: LibraryModel) async {
         if item.cancellingLosesAnInstallation {

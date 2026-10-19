@@ -3,9 +3,9 @@ import Darwin
 import OSMatesApplication
 import OSMatesDomain
 
-/// `WorkerLauncher` that opens a new instance of the worker app for each machine (ADR-0005).
+// A new instance of the worker app for each machine (ADR-0005).
 public struct WorkspaceWorkerLauncher: WorkerLauncher {
-    /// The argument that tells a worker which machine to run: `--machine <identifier>`.
+    // `--machine <identifier>` tells a worker which machine to run.
     public static let machineArgument = "--machine"
 
     private let workerApplication: URL
@@ -29,11 +29,27 @@ public struct WorkspaceWorkerLauncher: WorkerLauncher {
         }
     }
 
-    public func isRunning(_ worker: Int32) -> Bool {
-        kill(worker, 0) == 0 || errno == EPERM
+    public func forceTerminate(_ worker: Int32) async {
+        await MainActor.run { _ = runningWorker(worker)?.forceTerminate() }
     }
 
-    /// The machine a worker was launched for, read from its arguments.
+    public func kill(_ worker: Int32) async {
+        guard await MainActor.run(body: { runningWorker(worker) != nil }) else { return }
+        _ = Darwin.kill(worker, SIGKILL)
+    }
+
+    // Nil for a process identifier the system has since given another app.
+    @MainActor private func runningWorker(_ worker: Int32) -> NSRunningApplication? {
+        guard let application = NSRunningApplication(processIdentifier: worker),
+            application.bundleIdentifier == Bundle(url: workerApplication)?.bundleIdentifier
+        else { return nil }
+        return application
+    }
+
+    public func isRunning(_ worker: Int32) -> Bool {
+        Darwin.kill(worker, 0) == 0 || errno == EPERM
+    }
+
     public static func machine(fromArguments arguments: [String]) -> VirtualMachineID? {
         guard let index = arguments.firstIndex(of: machineArgument), arguments.indices.contains(index + 1) else {
             return nil

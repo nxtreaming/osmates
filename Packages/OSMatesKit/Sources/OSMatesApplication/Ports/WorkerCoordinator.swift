@@ -16,9 +16,12 @@ public protocol WorkerCoordinator: Sendable {
         worker: Int32,
         control: any MachineControl
     ) async throws -> MachineAssignment
-    // `pauseReason` says why a paused machine holds its guest.
-    func report(_ state: VirtualMachineState, detail: String?, pauseReason: PauseReason?, for id: VirtualMachineID)
-        async throws
+    // `pauseReason` says why a paused machine holds its guest, and `shutdownWait` what a stopping one waits for
+    // (ADR-0060).
+    func report(
+        _ state: VirtualMachineState, detail: String?, pauseReason: PauseReason?, shutdownWait: ShutdownWait?,
+        for id: VirtualMachineID
+    ) async throws
     // How far a macOS installation is, from 0 to 1.
     func reportProgress(_ fraction: Double, for id: VirtualMachineID) async throws
     // What the worker saw of the guest: its agent coming and going, the login screen, prompts.

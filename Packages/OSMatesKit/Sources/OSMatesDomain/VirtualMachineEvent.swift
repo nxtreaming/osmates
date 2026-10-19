@@ -35,6 +35,10 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         case compactionEnded
         // osmatesd counted the disk image's pieces, off the request path, and `info` has them now (ADR-0053).
         case diskCounted(extents: Int)
+        // The engine restarted the machine; for Windows, how many quick restarts in a row this makes (ADR-0060).
+        case restarted(inARow: Int?)
+        // What Windows' screen showed before it restarted, read once the restart was counted or later (ADR-0060).
+        case stopCodeShown(WindowsStopCode)
     }
 
     public var sequence: UInt64
@@ -80,6 +84,10 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible {
         case .compactionStarted(let job): "compacting its disk (job \(job))"
         case .compactionEnded: "no longer compacting its disk"
         case .diskCounted(let extents): "its disk image is in \(extents) pieces"
+        case .restarted(let inARow?) where inARow > 0:
+            "the guest restarted (\(inARow) quick restart\(inARow == 1 ? "" : "s") in a row)"
+        case .restarted: "the guest restarted"
+        case .stopCodeShown(let code): "Windows' screen showed \(code) before it restarted"
         }
     }
 }

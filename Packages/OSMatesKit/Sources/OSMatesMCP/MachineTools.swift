@@ -281,8 +281,15 @@ extension VirtualMachineToolbox {
 
     func stopMachine(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
         let machine = try await machine(named: arguments)
-        try await service.stop(machine.id)
-        return MCPToolResult(content: [.text("Asked \(machine.name) to shut down.")])
+        let force = arguments["force"]?.boolValue ?? false
+        try await service.stop(machine.id, force: force)
+        guard !force else { return MCPToolResult(content: [.text("Powered \(machine.name) off.")]) }
+        var text = "Asked \(machine.name) to shut down."
+        let status = try? await service.virtualMachines().first { $0.id == machine.id }
+        if status?.shutdownWait != nil, let detail = status?.detail {
+            text += " " + detail
+        }
+        return MCPToolResult(content: [.text(text)])
     }
 
     func resizeDisplay(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {

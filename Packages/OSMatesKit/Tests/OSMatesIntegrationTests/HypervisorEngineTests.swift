@@ -61,6 +61,10 @@ extension IntegrationTests {
                         && text.hasSuffix("Shell> ")
                 }, "\(Self.text(of: environment.console(of: spec)).suffix(1500))")
             #expect(try environment.status(of: spec)?.state == .running)
+            // ADR-0060: every restart is an event, counted only for Windows.
+            let restarts = try environment.events(of: spec).filter { $0.contains("the guest restarted") }
+            #expect(restarts.count == 1 && restarts.allSatisfy { $0.hasSuffix("the guest restarted") }, "\(restarts)")
+            #expect(try !environment.events(of: spec).contains { $0.contains("Stop code") })
 
             for line in ["set OSMATESKEY after", "echo %OSMATESKEY%-reset"] {
                 try environment.run(environment.cli, "vm", "type", spec.name, line + "\n")

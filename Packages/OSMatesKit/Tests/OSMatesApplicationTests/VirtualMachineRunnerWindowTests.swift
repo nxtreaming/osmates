@@ -171,7 +171,8 @@ extension VirtualMachineRunnerTests {
         #expect(machine.stopRequests == 1 && machine.guest.powerOffs == 0)
     }
 
-    // A guest may decline, as Windows does with unsaved work: the machine runs on, says so for a while, and answers.
+    // A guest may decline, as Windows does with unsaved work: the machine runs on, says so for a while, then that the
+    // guest did not shut down (ADR-0060), and answers.
     @Test func aRequestKeepsTheMachineRunning() async throws {
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
         let runner = VirtualMachineRunner(
@@ -188,7 +189,12 @@ extension VirtualMachineRunnerTests {
         #expect(coordinator.reports.last == .init(state: .running, detail: VirtualMachineRunner.shutDownRequested))
         #expect(!coordinator.reportedStates.contains(.stopping))
         #expect(await runner.reports().first { _ in true }?.isShutDownRequested == true)
+        try await eventually {
+            coordinator.reports.last == .init(state: .running, detail: VirtualMachineRunner.shutDownUnanswered)
+        }
+        #expect(await runner.reports().first { _ in true }?.isShutDownUnanswered == true)
         try await eventually { coordinator.reports.last == .init(state: .running) }
+        #expect(await runner.reports().first { _ in true }?.isShutDownUnanswered == false)
         machine.finish(with: .stopped)
         await run.value
     }

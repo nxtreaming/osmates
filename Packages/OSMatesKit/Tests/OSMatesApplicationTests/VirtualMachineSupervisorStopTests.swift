@@ -1,0 +1,204 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import OSMatesTesting
+import Testing
+
+// Forced stops, and the stops of machines whose disk is thrown away or replaced (ADR-0060).
+extension VirtualMachineSupervisorTests {
+    func checkedIn(_ supervisor: VirtualMachineSupervisor, worker: Int32 = 4242) async throws -> VirtualMachineSpec {
+        let spec = Fixtures.spec()
+        _ = try await supervisor.start(spec)
+        _ = try await supervisor.checkIn(spec.id, worker: worker, control: control)
+        try await supervisor.report(.running, detail: nil, for: spec.id)
+        return spec
+    }
+
+    @Test func aForcedStopPowersOffWithoutTheGuest() async throws {
+        let supervisor = makeSupervisor()
+        let spec = try await checkedIn(supervisor)
+
+        try await supervisor.stop(spec.id, force: true)
+
+        #expect(control.powerOffCount == 1)
+        #expect(launcher.terminated.isEmpty && launcher.forceTerminated.isEmpty)
+        #expect(try await supervisor.virtualMachines().first?.state == .stopping)
+    }
+
+    @Test func aWorkerThatDoesNotAnswerIsForceQuit() async throws {
+        let supervisor = makeSupervisor(powerOffTimeout: .milliseconds(100))
+        let spec = try await checkedIn(supervisor)
+        control.powerOffHangs = true
+
+        let started = ContinuousClock.now
+        try await supervisor.stop(spec.id, force: true)
+
+        #expect(ContinuousClock.now - started < .seconds(2))
+        #expect(launcher.forceTerminated == [4242] && launcher.killed.isEmpty)
+        let status = try #require(try await supervisor.virtualMachines().first)
+        #expect(status.state == .stopped)
+        #expect(status.detail == "Powered off; the worker did not answer and was force-quit.")
+    }
+
+    @Test func aWorkerThatRefusesThePowerOffIsForceQuit() async throws {
+        let supervisor = makeSupervisor()
+        let spec = try await checkedIn(supervisor)
+        control.powerOffRefusal = .workerNotReady(spec.id)
+
+        try await supervisor.stop(spec.id, force: true)
+
+        #expect(control.powerOffCount == 1)
+        #expect(launcher.forceTerminated == [4242] && launcher.killed.isEmpty)
+    }
+
+    // The worker's SIGTERM handler has a bound of its own; a worker past it is killed, as launchd does.
+    @Test func aForceQuitWorkerThatOutlastsItsBoundIsKilled() async throws {
+        let supervisor = makeSupervisor(powerOffTimeout: .milliseconds(100), forceQuitTimeout: .milliseconds(300))
+        let spec = try await checkedIn(supervisor)
+        control.powerOffHangs = true
+        launcher.outlastForceQuit(4242)
+
+        let started = ContinuousClock.now
+        try await supervisor.stop(spec.id, force: true)
+
+        #expect(ContinuousClock.now - started >= .milliseconds(400))
+        #expect(launcher.forceTerminated == [4242] && launcher.killed == [4242])
+        let status = try #require(try await supervisor.virtualMachines().first)
+        #expect(status.state == .stopped)
+        #expect(status.detail == "Powered off; the worker did not answer and was force-quit.")
+    }
+
+    @Test func aForcedStopOfAMacInstallationIsRefused() async throws {
+        let supervisor = makeSupervisor()
+        var spec = Fixtures.spec()
+        spec.name = "mac"
+        spec.boot = .macOS(
+            MacOSBoot(
+                hardwareModel: URL(filePath: "/fake/hardware-model.bin"),
+                auxiliaryStorage: URL(filePath: "/fake/auxiliary-storage.bin"),
+                restoreImage: URL(filePath: "/fake/restore.ipsw")))
+        spec.disks = [DiskSpec(image: URL(filePath: "/fake/disk.img"))]
+        spec.display = DisplaySpec(width: 1024, height: 768)
+        _ = try await supervisor.start(spec)
+        _ = try await supervisor.checkIn(spec.id, worker: 4242, control: control)
+
+        await #expect(
+            throws: ServiceError.controlFailed(
+                "mac is installing macOS; stop it without --force to cancel the installation.")
+        ) { try await supervisor.stop(spec.id, force: true) }
+
+        #expect(control.powerOffCount == 0 && launcher.forceTerminated.isEmpty)
+    }
+
+    @Test func aForcedStopOfAMachineWithoutAWorkerIsNotReady() async throws {
+        let supervisor = makeSupervisor()
+        let spec = Fixtures.spec()
+        _ = try await supervisor.start(spec)
+
+        await #expect(throws: ServiceError.workerNotReady(spec.id)) { try await supervisor.stop(spec.id, force: true) }
+        #expect(control.powerOffCount == 0)
+    }
+
+    @Test func revertForcesOnlyPastTheOldBound() async throws {
+        let supervisor = makeSupervisor(stopTimeout: .milliseconds(300))
+        let machine = try await createMachine(in: supervisor)
+        _ = try await runMachine(machine, in: supervisor)
+        _ = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
+
+        let revert = Task { try await supervisor.revert("dev", to: "clean") }
+        try await eventually { launcher.terminated == [7] }
+        #expect(control.powerOffCount == 0, "a plain stop first")
+        try await eventually { control.powerOffCount == 1 }
+        try await supervisor.report(.stopped, detail: nil, for: machine.id)
+        launcher.exit(7)
+        let status = try await revert.value
+
+        #expect(status.state == .starting)
+        #expect(await store.reverts.map(\.machine) == [machine.id])
+    }
+
+    @Test func aRevertThatAPlainStopEndsIsNotForced() async throws {
+        let supervisor = makeSupervisor(stopTimeout: .seconds(5))
+        let machine = try await createMachine(in: supervisor)
+        _ = try await runMachine(machine, in: supervisor)
+        _ = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
+
+        let revert = Task { try await supervisor.revert("dev", to: "clean") }
+        try await eventually { launcher.terminated == [7] }
+        try await supervisor.report(.stopped, detail: nil, for: machine.id)
+        launcher.exit(7)
+        _ = try await revert.value
+
+        #expect(control.powerOffCount == 0)
+    }
+
+    @Test func anEphemeralStopForcesOnlyPastTheOldBound() async throws {
+        let supervisor = makeSupervisor(stopTimeout: .milliseconds(300))
+        _ = try await libraryMachine(supervisor)
+        let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "scratch", isEphemeral: true))
+        try await run(clone, in: supervisor, worker: 8)
+
+        try await supervisor.stop(clone.id)
+
+        #expect(launcher.terminated == [8] && control.powerOffCount == 0)
+        try await eventually { control.powerOffCount == 1 }
+    }
+
+    @Test func aStopOfAKeptMachineIsNeverForced() async throws {
+        let supervisor = makeSupervisor(stopTimeout: .milliseconds(100))
+        let machine = try await libraryMachine(supervisor)
+        try await run(machine, in: supervisor)
+
+        try await supervisor.stop(machine.id)
+        try await Task.sleep(for: .milliseconds(400))
+
+        #expect(control.powerOffCount == 0)
+    }
+
+    @Test func deletingAnInstallingCreationForcesPastTheBound() async throws {
+        let supervisor = makeSupervisor(stopTimeout: .milliseconds(300))
+        let creation = try createWindows(in: supervisor)
+        let id = try await launchedWorker()
+        _ = try await supervisor.checkIn(id, worker: 9, control: control)
+        try await supervisor.report(.running, detail: nil, for: id)
+
+        try await supervisor.deleteMachine(named: "win")
+        _ = try? await creation.value
+
+        #expect(launcher.terminated == [9])
+        try await eventually { control.powerOffCount == 1 }
+    }
+
+    @Test func showsTheScreenOfAStopThatWaitsForWindows() async throws {
+        let supervisor = makeSupervisor()
+        var spec = Fixtures.spec()
+        spec.display = DisplaySpec(width: 1024, height: 768)
+        _ = try await supervisor.start(spec)
+        _ = try await supervisor.checkIn(spec.id, worker: 4242, control: control)
+        try await supervisor.report(.running, detail: nil, for: spec.id)
+
+        try await supervisor.stop(spec.id)
+        await #expect(throws: ServiceError.workerNotReady(spec.id)) { try await supervisor.screenshot(of: spec.id) }
+        try await supervisor.report(
+            .stopping, detail: "Windows is installing updates",
+            shutdownWait: ShutdownWait(work: .installingUpdates, since: .now), for: spec.id)
+
+        _ = try await supervisor.screenshot(of: spec.id)
+        _ = try await supervisor.displayState(of: spec.id)
+    }
+
+    @Test func aReportCarriesTheShutdownWait() async throws {
+        let supervisor = makeSupervisor()
+        let spec = try await checkedIn(supervisor)
+        let wait = ShutdownWait(work: .installingUpdates, percent: 19, since: .now)
+
+        try await supervisor.report(
+            .stopping, detail: "Windows is installing updates", shutdownWait: wait, for: spec.id)
+        #expect(try await supervisor.virtualMachines().first?.shutdownWait == wait)
+        try await supervisor.report(.stopped, detail: nil, for: spec.id)
+
+        #expect(try await supervisor.virtualMachines().first?.shutdownWait == nil)
+        let details = try await supervisor.events(after: nil, of: spec.id, waiting: .zero).map(\.kind)
+        #expect(details.contains(.state(.stopping, detail: "Windows is installing updates")))
+    }
+}

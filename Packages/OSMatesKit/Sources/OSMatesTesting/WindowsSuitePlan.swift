@@ -34,16 +34,19 @@ public enum WindowsSuitePlan {
         public var setting: String?
         // What the windows of a step that copies or deletes the running machine's disk hold its writes to (ADR-0053).
         public var writes: DiskStepBounds?
+        // The modes whose runs take the step unless OSMATES_WINDOWS_STEPS names it; nil for all.
+        public var modes: Set<Mode>?
 
         public init(
             _ id: String, kind: Kind = .anyMachine, needs: [Need] = [], setting: String? = nil,
-            writes: DiskStepBounds? = nil
+            writes: DiskStepBounds? = nil, modes: Set<Mode>? = nil
         ) {
             self.id = id
             self.kind = kind
             self.needs = needs
             self.setting = setting
             self.writes = writes
+            self.modes = modes
         }
     }
 
@@ -83,6 +86,7 @@ public enum WindowsSuitePlan {
         Step("disk-desktop-run", needs: [.fragmentedDisk, .desktop], writes: DiskStepBounds.booting.deleting),
         Step("disk-snapshot-delete", needs: [.fragmentedDisk, .desktop], writes: DiskStepBounds.held.deleting),
         Step("disk-compact", needs: [.fragmentedDisk, .agent]),
+        Step("restart-loop", needs: [.agent]),
         Step("bitlocker", needs: [.agent]),
         Step("keyboard-layouts", needs: [.desktop]),
         Step("lock-and-sign-out", needs: [.desktop]),
@@ -91,6 +95,9 @@ public enum WindowsSuitePlan {
         Step("clone", needs: [.agent]),
         Step("keyboard-bugcheck", needs: [.agent]),
         Step("moved-bundle", needs: [.bitLocker]),
+        // Stages a cumulative update, so it runs from the ISO, and from a base when OSMATES_WINDOWS_STEPS names it, as
+        // a change to the stop path, the answer file or the agent's power methods does (ADR-0060).
+        Step("servicing-stop", needs: [.agent], setting: "OSMATES_WINDOWS_UPDATE", modes: [.iso]),
     ]
 
     // FX-21's disk steps run on a disk in more pieces than this (ADR-0053): more than a Windows disk reaches without
@@ -169,6 +176,10 @@ public enum WindowsSuitePlan {
                 selection?.contains(step.id)
                 ?? (mode != .machine || madeTheMachine || !step.needs.contains(.firstStart))
             guard selected else { return Planned(step: step, decision: .notSelected) }
+            if selection == nil, let modes = step.modes, !modes.contains(mode) {
+                return Planned(
+                    step: step, decision: .skipped("it runs from the ISO, or when OSMATES_WINDOWS_STEPS names it"))
+            }
             if let setting = step.setting, !settings.contains(setting) {
                 return Planned(step: step, decision: .skipped("\(setting) is not set"))
             }

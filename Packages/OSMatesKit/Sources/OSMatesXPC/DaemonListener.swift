@@ -97,8 +97,8 @@ private struct Router: Sendable {
                 return (.status(try await service.status()), nil)
             case .start(let spec):
                 return (.virtualMachine(try await service.start(spec)), nil)
-            case .stop(let id):
-                try await service.stop(id)
+            case .stop(let id, let force):
+                try await service.stop(id, force: force)
                 return (.done, nil)
             case .pause(let id):
                 try await service.pause(id)
@@ -189,8 +189,9 @@ private struct Router: Sendable {
                 let renewed = try await coordinator.rejoin(
                     assignment, state: state, worker: worker, control: try control(of: peer))
                 return (.assignment(renewed), renewed.sharedNetwork.flatMap(networkObject))
-            case .report(let state, let detail, let pauseReason, let id):
-                try await coordinator.report(state, detail: detail, pauseReason: pauseReason, for: id)
+            case .report(let state, let detail, let pauseReason, let shutdownWait, let id):
+                try await coordinator.report(
+                    state, detail: detail, pauseReason: pauseReason, shutdownWait: shutdownWait, for: id)
                 return (.done, nil)
             case .reportProgress(let fraction, let id):
                 try await coordinator.reportProgress(fraction, for: id)

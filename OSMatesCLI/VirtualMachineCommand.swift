@@ -122,18 +122,36 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 Returns at once. The guest agent shuts Windows down; other guests, and a Windows whose agent does not \
                 answer, get a press of the power button. A guest still running 30 seconds later is turned off, and \
                 `vm events` says so; during a snapshot the 30 seconds start once it ends, up to 2 minutes later. A \
-                machine paused with `vm pause` or its window resumes first; one the host holds (a full volume, or a \
-                TPM state it cannot save) is turned off at once.
+                Windows whose agent took the shutdown, or that shows that it is installing updates, is not turned off \
+                then: it gets as long as it writes to its disk or its update progresses, up to 2 hours, and `vm info` \
+                shows how far it is. A machine paused with `vm pause` or its window resumes first; one the host holds (a full \
+                volume, or a TPM state it cannot save) is turned off at once, unless Windows is at such work. --force \
+                turns the machine off at once.
                 """)
 
         @Argument(help: "The machine's identifier or name.")
         var machine: String
 
+        @Flag(
+            name: .long,
+            help:
+                "Turn the machine off at once, as a power cut; while Windows installs updates this can leave it unable to start."
+        )
+        var force = false
+
         func run() async throws {
             let service = makeService()
             let match = try await runningMachine(machine, in: service)
-            try await service.stop(match.id)
+            try await service.stop(match.id, force: force)
+            if force {
+                print("Powered \(match.name) off.")
+                return
+            }
             print("Asked \(match.name) to shut down.")
+            let status = try? await service.virtualMachines().first { $0.id == match.id }
+            if status?.shutdownWait != nil, let detail = status?.detail {
+                print(detail)
+            }
         }
     }
 

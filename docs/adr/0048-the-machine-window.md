@@ -30,7 +30,12 @@
   display's accessibility value says where the system shortcuts go (19). ADR-0054's
   `USBInputTests.descriptorDeclaresUsagesUpTo0xFF` replaces `keyboardDescriptorCoversUsagesUpTo0x73`. Point 15 is
   amended by [ADR-0053](0053-disk-image-copies-take-the-clone-work.md): a stop during a snapshot waits for it, up to 2
-  minutes, and the guest's grace starts after it.
+  minutes, and the guest's grace starts after it. Points 15 and 16 are amended by
+  [ADR-0060](0060-stops-wait-for-windows-servicing.md): Shut Down turns a Windows display on with the pointer before
+  its press, its notice stays while Windows shows its update work and then says the guest did not shut down, Force
+  Stop warns while Windows works on its shutdown, a Quit that meets such a wait is refused, a forced stop through
+  osmatesd ends the worker, Force Quit's SIGTERM turns the machine off as a forced stop does, and the library shows the
+  window of a machine that shuts down and can force its stop.
 - Date: 2026-10-12
 - Evidence: `KeyRouterTests`, `CaptureStateTests`, `FullScreenPresentationTests`, `MachineCommandsTests`,
   `StopPolicyTests`, `DisplayLayoutTests`, `DisplayWindowSizingTests`, `MachineWindowModelTests`, `PersonInputTests`,
