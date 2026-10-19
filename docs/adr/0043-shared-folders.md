@@ -9,7 +9,9 @@
   what a paused machine does with shares, drops, drags and the window's input. Point 11 is amended by
   [ADR-0048](0048-the-machine-window.md): the view takes the person's keys too, modifiers among them, in the same input
   turns, so Shift and Control select several files. Point 6 is amended by [ADR-0056](0056-ssh.md): the folder of
-  OSMates' ssh configuration is protected too.
+  OSMates' ssh configuration is protected too. The read failure in Consequences is
+  [ADR-0062](0062-share-reads-that-viofs-fails.md)'s: the guest agent reads again, and the suite records it, until
+  virtio-win ships its fix.
 - Date: 2026-10-11
 - Evidence: `FUSEServerTests`, `VirtioFileSystemTests`, `FramebufferDropTests`, `PCISlotsTests`, `SharedFolderTests`,
   `MachineSettingChangeTests`, `WindowsAnswerFileTests`, `WindowsDriverTests`, `FileMachineStoreTests`,
@@ -272,8 +274,10 @@ leaves, and `NSFilePromiseProvider` hands the receiver a file that is written on
   Copying a deeper tree into a share fails partway, and Vietnamese names, two or three bytes a letter, reach it
   sooner.
 - A read of a share's file in Windows can fail with "Error performing inpage operation", the `viofs` lock of Context:
-  most often for a program that reads in small pieces while the Mac is busy. Reading again works. A copy reads 1 MiB
-  at a time.
+  most often with several reads of a share at once and while the Mac is busy. The Mac's file is not affected, and
+  reading again works. `vm copy` of a file and `vm clipboard read --files` read again by themselves; a folder copy can
+  still fail. From the code alone a read could rarely return wrong bytes without an error; no test has shown it.
+  virtio-win tracks it in issue 1659 ([ADR-0062](0062-share-reads-that-viofs-fails.md)).
 - Two machines can share one folder, and see each other's writes within a second, with no locks between them.
 - A snapshot and a revert cover the disks, not the shares: what a guest wrote to a share stays.
 - The display, the network and the shares rest on attestation signatures, which Microsoft calls testing ones. If

@@ -9,7 +9,8 @@
   `ssh` after `network` to point 1, and has `stops` start the display's minute from a key.
   [ADR-0057](0057-device-ids.md) adds the `device-ids` step after `smbios` to point 1, 41 steps in all. Roadmap FX-31
   adds to point 1, in place, that the first start's restart can cut the agent's update short, which the worker sends
-  again.
+  again. [ADR-0062](0062-share-reads-that-viofs-fails.md) adds `shares-reads` after `shares` to point 1, 42 steps in
+  all, and names FX-25 in `shares`' known issue.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `keepsOneBase`, `comparesDevicesWithoutSerials`,
@@ -122,7 +123,7 @@ Update service was stopped.
 
 ## Decision
 
-1. **Named steps.** `checksWindows` runs the 41 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
+1. **Named steps.** `checksWindows` runs the 42 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
    what it needs and the setting it needs, if any; the integration tests give each its body.
    - `install` is the only step a clone cannot run: `vm create` from the ISO, the bundle's files, Setup's discs gone,
      the firmware's first boot from the answer disc, the ISO unchanged, the CLI's clipboard default.
@@ -155,7 +156,9 @@ Update service was stopped.
      restarts, and end a recorder such a run left, and fio is installed once.
    - `shares` hashes the share's 1 GiB file in 1 MiB reads. A read of the share that viofs fails with "Error
      performing inpage operation" is read again, up to three reads in all, and each failure is a known issue
-     ([ADR-0043](0043-shared-folders.md)).
+     ([ADR-0043](0043-shared-folders.md)). `shares-reads` shares a folder `reads` of its own with a 1 GiB file, reads
+     it with two readers and an agent copy at once, checks every hash, and records FX-25's in-page error as an
+     intermittent known issue ([ADR-0062](0062-share-reads-that-viofs-fails.md)).
    - `ssh`, after `network`, adds OpenSSH Server with Microsoft's line from `osmates ssh`'s error and checks the
      machine's key and the firewall rule ([ADR-0056](0056-ssh.md)). On a machine that has the server from an earlier
      run it stops it and sets it to Manual first, and checks the stopped server's line.

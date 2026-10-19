@@ -172,12 +172,18 @@ to the Mac when they change in the guest while its window is in front. `--clipbo
 Machines that agents make or clone do not share the clipboard with the Mac ([ADR-0045](docs/adr/0045-clipboard.md)).
 `vm set --share name=folder` gives the machine a folder of the Mac, at once while it runs: Windows shows it under a
 drive labelled `osmates`, `Z:` unless that letter is taken, through virtio-win's `viofs` and WinFsp, which the first
-logon installs. `--read-only` keeps the guest from changing it, and `vm info` lists the shares. A clone keeps its
-source's shares; `osmates run` and `vm_run` get none, and no agent tool adds one. Files dragged from Finder onto the
-machine's window drop where they land in Windows: a file in a share as its path there, others copied in first. The
-window passes the pointer to Windows, and files dragged in Windows off the window go on as a drag on the Mac: a file in
-a share as the Mac's own, others copied once dropped. Machines on Virtualization.framework, the library's Linux and
-macOS ones, have no shares until DV-02 ([ADR-0043](docs/adr/0043-shared-folders.md)).
+logon installs. `--read-only` keeps the guest from changing it, and `vm info` lists the shares. Until virtio-win
+releases its fix ([issue 1659](https://github.com/virtio-win/kvm-guest-drivers-windows/issues/1659)), a program's read
+of a share in Windows can fail with "Error performing inpage operation", more often with several reads at once and
+while the Mac is busy. The Mac's file is not affected, and reading again works. `vm copy` of a file and
+`vm clipboard read --files` read again by themselves; `vm copy` of a folder can still fail, and copying it again works.
+From the code alone a read could rarely return wrong data without an error, which no test has shown
+([ADR-0062](docs/adr/0062-share-reads-that-viofs-fails.md)). A clone keeps its source's shares; `osmates run` and
+`vm_run` get none, and no agent tool adds one. Files dragged from Finder onto the machine's window drop where they land
+in Windows: a file in a share as its path there, others copied in first. The window passes the pointer to Windows, and
+files dragged in Windows off the window go on as a drag on the Mac: a file in a share as the Mac's own, others copied
+once dropped. Machines on Virtualization.framework, the library's Linux and macOS ones, have no shares until DV-02
+([ADR-0043](docs/adr/0043-shared-folders.md)).
 
 When the volume that holds a Windows machine's disk fills, the machine pauses: `vm list` and `vm info` show it
 `paused` and why, new requests to the guest are refused until there is room again, and it goes on by itself with
