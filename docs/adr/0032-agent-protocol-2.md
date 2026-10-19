@@ -6,6 +6,8 @@
   [ADR-0043](0043-shared-folders.md): Windows' `disk/flush` writes the volumes on a disk. `power/off` is added by
   [ADR-0049](0049-shut-down-through-the-guest-agent.md). [ADR-0058](0058-windows-accessibility-tree.md) adds
   `accessibility/tree` and `accessibility/act`, `-32010` for a stale ref and `-32008` for a User Account Control prompt.
+  [ADR-0062](0062-share-reads-that-viofs-fails.md) adds to point 4: the Windows agent reads again a read that fails
+  with `ERROR_SWAPERROR`, three reads in all.
 - Date: 2026-10-08
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`), `GuestAgentClientTests`, `XHCITests`,
   `USBSerialPortTests`, `IntegrationTests.AgentCore`, `IntegrationTests.Windows`, `IntegrationTests.MacOS`

@@ -108,10 +108,10 @@ struct WindowsSuitePlanTests {
             steps.map(\.id) == [
                 "install", "secure-boot-store", "first-desktop", "agent", "network", "ssh", "smbios", "device-ids",
                 "file-copy", "agent-update", "stops", "power-supply", "secure-boot", "display", "pause",
-                "desktop-programs", "desktop-run", "paste", "clipboard", "elements", "shares", "click", "keyboard-wake",
-                "throughput", "disk", "disk-fragment", "disk-snapshot", "disk-clone", "disk-clone-boot",
-                "disk-clone-delete", "disk-desktop-run", "disk-snapshot-delete", "disk-compact", "bitlocker",
-                "keyboard-layouts", "lock-and-sign-out", "power-button", "snapshot-revert", "clone",
+                "desktop-programs", "desktop-run", "paste", "clipboard", "elements", "shares", "shares-reads", "click",
+                "keyboard-wake", "throughput", "disk", "disk-fragment", "disk-snapshot", "disk-clone",
+                "disk-clone-boot", "disk-clone-delete", "disk-desktop-run", "disk-snapshot-delete", "disk-compact",
+                "bitlocker", "keyboard-layouts", "lock-and-sign-out", "power-button", "snapshot-revert", "clone",
                 "keyboard-bugcheck", "moved-bundle",
             ])
         #expect(steps.filter { $0.kind == .install }.map(\.id) == ["install"])
@@ -124,6 +124,8 @@ struct WindowsSuitePlanTests {
         #expect(try step("ssh") == Plan.Step("ssh", needs: [.agent]))
         #expect(try step("keyboard-layouts") == Plan.Step("keyboard-layouts", needs: [.desktop]))
         #expect(try step("elements") == Plan.Step("elements", needs: [.desktop]))
+        // FX-25: the agent's copy beside two readers needs no desktop (ADR-0062).
+        #expect(try step("shares-reads") == Plan.Step("shares-reads", needs: [.agent]))
         #expect(try step("moved-bundle").needs == [.bitLocker])
         #expect(
             steps.compactMap { step in step.setting.map { "\(step.id) \($0)" } } == [

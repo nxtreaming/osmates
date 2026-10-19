@@ -1,13 +1,18 @@
 import CryptoKit
 import Foundation
 import OSMatesDomain
+import Synchronization
 import Testing
 
 // WG-02, ADR-0043: viofs and WinFsp, which the answer file installed, are attestation-signed and load; virtiofs.exe
 // runs as the service upstream sets up, restarted when it fails, after a stop and a start; shares come and go while the
 // machine runs, under a drive the agent names, for the service and for the user's desktop alike; a 1 GiB file round
 // trips, a rename stays inside its share, names are found ignoring case, and a read-only share answers Access denied.
+// shares-reads: two readers and an agent copy of one file at once, every read hash-checked (FX-25, ADR-0062).
 extension IntegrationTests.Windows {
+    static let viofsReads: Comment =
+        "FX-25: viofs locks a read's buffer outside the reader's context (virtio-win #1659)"
+
     func checksTheShares(_ name: String, in environment: IntegrationEnvironment) async throws {
         let drivers = try environment.guestOutput(name, "pnputil.exe", "/enum-drivers")
             .replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n\n")
@@ -39,34 +44,12 @@ extension IntegrationTests.Windows {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         }
         defer { try? FileManager.default.removeItem(at: folders) }
-        var big = Data(count: 1 << 30)
-        big.withUnsafeMutableBytes { bytes in
-            var generator = SystemRandomNumberGenerator()
-            for index in stride(from: 0, to: bytes.count, by: 8) {
-                bytes.storeBytes(of: generator.next(), toByteOffset: index, as: UInt64.self)
-            }
-        }
-        try big.write(to: work.appending(path: "big.bin"))
-        let digest = SHA256.hash(data: big).map { String(format: "%02x", $0) }.joined()
-        big = Data()
+        let digest = try bigFile(at: work.appending(path: "big.bin"))
         try Data("read me".utf8).write(to: work.appending(path: "README.TXT"))
         try Data("kept".utf8).write(to: docs.appending(path: "kept.txt"))
         try FileManager.default.createDirectory(at: docs.appending(path: "empty"), withIntermediateDirectories: true)
 
-        let added = ContinuousClock.now
-        try environment.run(environment.cli, "vm", "set", name, "--share", "work=\(work.path(percentEncoded: false))")
-        var named: String?
-        _ = try await environment.eventually(timeout: .seconds(60)) {
-            named = try environment.run(environment.cli, "vm", "info", name)
-                .firstMatch(of: /under ([A-Z]:\\) in the guest/).map { String($0.1) }
-            return named != nil
-        }
-        let root = try #require(named, "the agent names the shares' drive")
-        #expect(
-            try await environment.eventually(timeout: .seconds(10)) {
-                try environment.guestOutput(name, "cmd.exe", "/c", "dir", "/b", "\(root)").contains("work")
-            }, "a share added while the machine runs")
-        print("The share appeared in the guest \(ContinuousClock.now - added) after vm set.")
+        let root = try await addsAShare("work", folder: work, to: name, in: environment)
         #expect(
             try environment.guestOutput(name, options: ["--desktop"], "cmd.exe", "/c", "dir", "/b", "\(root)work")
                 .contains("big.bin"), "the user's desktop sees the drive too")
@@ -112,7 +95,57 @@ extension IntegrationTests.Windows {
         try environment.run(environment.cli, "vm", "set", name, "--unshare", "work")
     }
 
-    // viofs fails a read that reaches it before its queue lets the last request go (ADR-0043): it is tried again.
+    func checksTheShareReads(_ name: String, in environment: IntegrationEnvironment) async throws {
+        let folder = environment.workDirectory.appending(
+            path: "\(name)-reads-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let digest = try bigFile(at: folder.appending(path: "big.bin"))
+        defer { _ = try? environment.run(environment.cli, "vm", "set", name, "--unshare", "reads") }
+        // A share of this name that a stopped run left is replaced.
+        let root = try await addsAShare("reads", folder: folder, to: name, in: environment)
+        let file = "\(root)reads\\big.bin"
+        let copy = environment.workDirectory.appending(path: "\(folder.lastPathComponent).bin")
+        var inPage: [CommandFailure] = []
+        for round in 1...3 {
+            let started = ContinuousClock.now
+            // Get-FileHash reads 4 KiB at a time; the agent reads the copy's failed reads again (ADR-0062).
+            let outcomes = await Self.atOnce(3) { reader in
+                let began = ContinuousClock.now
+                let read = Result { () throws -> String in
+                    if reader < 2 { return try sha256(of: file, in: name, environment) }
+                    defer { try? FileManager.default.removeItem(at: copy) }
+                    try environment.run(environment.cli, "vm", "copy", "\(name):\(file)", copy.path)
+                    return try WindowsLibrary.sha256(of: copy)
+                }
+                return (read, ContinuousClock.now - began)
+            }
+            var results: [String] = []
+            for (reader, (read, took)) in outcomes.enumerated() {
+                let who = reader < 2 ? "reader \(reader + 1)" : "the copy"
+                let seconds = String(format: "%.0f s", took.seconds)
+                switch read {
+                case .success(let sha256):
+                    #expect(sha256 == digest, "round \(round): \(who) read other bytes")
+                    results.append("\(who) \(sha256 == digest ? "had the hash" : "read other bytes") in \(seconds)")
+                case .failure(let failure as CommandFailure)
+                where reader < 2 && failure.output.contains("Error performing inpage operation"):
+                    inPage.append(failure)
+                    results.append("\(who) failed with the in-page error in \(seconds)")
+                case .failure(let error):
+                    Issue.record(error, "round \(round): \(who)")
+                    results.append("\(who) failed in \(seconds)")
+                }
+            }
+            let seconds = String(format: "%.0f s", (ContinuousClock.now - started).seconds)
+            print("shares-reads round \(round), \(seconds): \(results.joined(separator: ", ")).")
+        }
+        withKnownIssue(Self.viofsReads, isIntermittent: true) {
+            if let failure = inPage.first { throw failure }
+        }
+    }
+
+    // viofs fails a read it hands over from its completion DPC (FX-25, ADR-0062): it is read again.
     func readsTheShare(_ name: String, _ arguments: [String], in environment: IntegrationEnvironment) throws -> String {
         var attempt = 1
         while true {
@@ -121,9 +154,57 @@ extension IntegrationTests.Windows {
             } catch let failure as CommandFailure
                 where attempt < 3 && failure.output.contains("Error performing inpage operation")
             {
-                withKnownIssue("viofs failed a read that waited behind another request") { throw failure }
+                withKnownIssue(Self.viofsReads) { throw failure }
                 attempt += 1
             }
+        }
+    }
+
+    // Returns the drive Windows shows the shares under.
+    func addsAShare(_ share: String, folder: URL, to name: String, in environment: IntegrationEnvironment)
+        async throws -> String
+    {
+        let added = ContinuousClock.now
+        try environment.run(
+            environment.cli, "vm", "set", name, "--share", "\(share)=\(folder.path(percentEncoded: false))")
+        var named: String?
+        _ = try await environment.eventually(timeout: .seconds(60)) {
+            named = try environment.run(environment.cli, "vm", "info", name)
+                .firstMatch(of: /under ([A-Z]:\\) in the guest/).map { String($0.1) }
+            return named != nil
+        }
+        let root = try #require(named, "the agent names the shares' drive")
+        #expect(
+            try await environment.eventually(timeout: .seconds(10)) {
+                try environment.guestOutput(name, "cmd.exe", "/c", "dir", "/b", "\(root)").contains(share)
+            }, "a share added while the machine runs")
+        print("The share \(share) appeared in the guest \(ContinuousClock.now - added) after vm set.")
+        return root
+    }
+
+    func bigFile(at url: URL) throws -> String {
+        var big = Data(count: 1 << 30)
+        big.withUnsafeMutableBytes { bytes in
+            var generator = SystemRandomNumberGenerator()
+            for index in stride(from: 0, to: bytes.count, by: 8) {
+                bytes.storeBytes(of: generator.next(), toByteOffset: index, as: UInt64.self)
+            }
+        }
+        try big.write(to: url)
+        return SHA256.hash(data: big).map { String(format: "%02x", $0) }.joined()
+    }
+
+    // Blocking calls at once, on a thread of their own rather than Swift's pool, which they would hold for minutes.
+    static func atOnce<Value: Sendable>(_ count: Int, _ body: @escaping @Sendable (Int) -> Value) async -> [Value] {
+        await withCheckedContinuation { continuation in
+            Thread {
+                let values = Mutex([Value?](repeating: nil, count: count))
+                DispatchQueue.concurrentPerform(iterations: count) { index in
+                    let value = body(index)
+                    values.withLock { $0[index] = value }
+                }
+                continuation.resume(returning: values.withLock { $0.compactMap(\.self) })
+            }.start()
         }
     }
 }

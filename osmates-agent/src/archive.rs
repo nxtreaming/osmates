@@ -377,7 +377,8 @@ fn add(output: &mut impl Write, path: &Path, name: &str) -> io::Result<()> {
         let size = metadata.len();
         let file = File::open(path).map_err(|error| about(path, error))?;
         entry(output, name, b'0', size, 0o644, modified)?;
-        let copied = io::copy(&mut file.take(size), output).map_err(|error| about(path, error))?;
+        let copied = io::copy(&mut crate::files::Reading::new(file).take(size), output)
+            .map_err(|error| about(path, error))?;
         if copied != size {
             return Err(invalid(format!(
                 "{} changed while it was read",

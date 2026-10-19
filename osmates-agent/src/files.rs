@@ -94,7 +94,7 @@ pub fn read(params: ReadParams) -> Result<(Chunk, Vec<u8>), RpcError> {
     let mut data = vec![0u8; params.length];
     let mut filled = 0;
     while filled < data.len() {
-        match read_at(&file, &mut data[filled..], params.offset + filled as u64) {
+        match read_at_again(&file, &mut data[filled..], params.offset + filled as u64) {
             Ok(0) => break,
             Ok(count) => filled += count,
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
@@ -174,7 +174,7 @@ pub fn digest(params: PathParams) -> Result<Digest, RpcError> {
     }
     let failure =
         |action: &str, error| RpcError::system(&format!("cannot {action} {path}"), &error);
-    let mut file = File::open(&path).map_err(|error| failure("open", error))?;
+    let mut file = Reading::new(File::open(&path).map_err(|error| failure("open", error))?);
     let mut hasher = Sha256::new();
     let mut buffer = vec![0u8; 64 * 1024];
     let mut size = 0;
@@ -260,6 +260,56 @@ fn read_at(file: &File, buffer: &mut [u8], offset: u64) -> std::io::Result<usize
 #[cfg(windows)]
 fn read_at(file: &File, buffer: &mut [u8], offset: u64) -> std::io::Result<usize> {
     file.seek_read(buffer, offset)
+}
+
+// viofs fails a read it hands over from its completion DPC with this, and the same read again works (ADR-0062).
+#[cfg(windows)]
+fn failed_page_in(error: &std::io::Error) -> bool {
+    error.raw_os_error() == Some(windows_sys::Win32::Foundation::ERROR_SWAPERROR as i32)
+}
+
+#[cfg(not(windows))]
+fn failed_page_in(_: &std::io::Error) -> bool {
+    false
+}
+
+const READS: usize = 3;
+
+fn again(
+    mut read: impl FnMut() -> std::io::Result<usize>,
+    transient: impl Fn(&std::io::Error) -> bool,
+) -> std::io::Result<usize> {
+    let mut reads = 1;
+    loop {
+        match read() {
+            Err(error) if reads < READS && transient(&error) => reads += 1,
+            result => return result,
+        }
+    }
+}
+
+fn read_at_again(file: &File, buffer: &mut [u8], offset: u64) -> std::io::Result<usize> {
+    again(|| read_at(file, buffer, offset), failed_page_in)
+}
+
+// Reads at its own offset rather than the file's position, so a read that failed leaves nothing to undo.
+pub struct Reading {
+    file: File,
+    offset: u64,
+}
+
+impl Reading {
+    pub fn new(file: File) -> Self {
+        Self { file, offset: 0 }
+    }
+}
+
+impl Read for Reading {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let count = read_at_again(&self.file, buffer, self.offset)?;
+        self.offset += count as u64;
+        Ok(count)
+    }
 }
 
 #[cfg(unix)]
@@ -423,5 +473,79 @@ mod tests {
         assert_eq!(error.code, RpcError::INVALID_PARAMS);
         let error = write_chunk(&path, 0, b"x", true, Some(0o10000)).unwrap_err();
         assert_eq!(error.code, RpcError::INVALID_PARAMS);
+    }
+}
+
+#[cfg(test)]
+mod reading {
+    use super::*;
+    use std::io::{Seek, SeekFrom};
+
+    fn page_in() -> std::io::Error {
+        std::io::Error::other("page-in")
+    }
+
+    #[test]
+    fn reads_again_after_a_failed_page_in() {
+        let mut calls = 0;
+        let result = again(
+            || {
+                calls += 1;
+                if calls < 3 { Err(page_in()) } else { Ok(7) }
+            },
+            |_| true,
+        );
+        assert_eq!(result.unwrap(), 7);
+        assert_eq!(calls, 3);
+    }
+
+    #[test]
+    fn stops_after_three_reads() {
+        let mut calls = 0;
+        let result = again(
+            || {
+                calls += 1;
+                Err(page_in())
+            },
+            |_| true,
+        );
+        assert_eq!(result.unwrap_err().to_string(), "page-in");
+        assert_eq!(calls, 3);
+    }
+
+    #[test]
+    fn does_not_read_again_after_another_error() {
+        let mut calls = 0;
+        let result = again(
+            || {
+                calls += 1;
+                Err(page_in())
+            },
+            |_| false,
+        );
+        assert!(result.is_err());
+        assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn reads_on_from_its_own_offset() {
+        let path =
+            std::env::temp_dir().join(format!("osmates-agent-reading-{}", std::process::id()));
+        let contents: Vec<u8> = (0..(1 << 20) + 3)
+            .map(|index| (index % 251) as u8)
+            .collect();
+        std::fs::write(&path, &contents).unwrap();
+        let mut file = File::open(&path).unwrap();
+        file.seek(SeekFrom::End(0)).unwrap();
+        let mut reading = Reading::new(file);
+        let mut read = Vec::new();
+        reading
+            .by_ref()
+            .take(1 << 20)
+            .read_to_end(&mut read)
+            .unwrap();
+        std::io::copy(&mut reading, &mut read).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(read, contents);
     }
 }

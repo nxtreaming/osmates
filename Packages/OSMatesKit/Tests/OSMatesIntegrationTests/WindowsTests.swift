@@ -1181,6 +1181,7 @@ extension IntegrationTests {
                 "clipboard": { try await checksTheClipboard($0.name, in: $0.environment) },
                 "elements": { try await checksTheElements($0.name, in: $0.environment) },
                 "shares": { try await checksTheShares($0.name, in: $0.environment) },
+                "shares-reads": { try await checksTheShareReads($0.name, in: $0.environment) },
                 "click": { try await showsAClick($0) },
                 "keyboard-wake": { try await wakesTheKeyboardAndTablet($0) },
                 "throughput": { try streams($0) },
@@ -1216,7 +1217,7 @@ extension IntegrationTests {
         // From the ISO, from a clone of a base or on a kept clone, as the environment says (ADR-0055). Runs without the
         // disk steps took up to 65 minutes; they took 26 and 41 on a kept clone, their waits for a quiet host included,
         // which can add up to 30 (ADR-0053). Adding OpenSSH Server in `ssh` took 9 (ADR-0056). keyboard-wake waits 20
-        // minutes without input (ADR-0059).
+        // minutes without input (ADR-0059). `shares-reads` took 2 minutes, and up to 10 beside a busy host (ADR-0062).
         @Test(
             .enabled(
                 if: WindowsRun.Settings.current.checksAMachine,
