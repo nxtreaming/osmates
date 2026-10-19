@@ -133,11 +133,14 @@ extension IntegrationEnvironment {
         try run(cli, "vm", "events", machine).components(separatedBy: .newlines)
     }
 
-    // `vm events <name>` finds a machine from a spec file only until it stops, so its lines are picked from every
-    // machine's by the name column.
+    // `vm events <name>` loses a spec file's machine once it stops and a creation once its worker exits.
     func events(of spec: VirtualMachineSpec) throws -> [String] {
+        try events(named: spec.name)
+    }
+
+    func events(named name: String) throws -> [String] {
         try run(cli, "vm", "events").components(separatedBy: .newlines).filter {
-            $0.components(separatedBy: "  ").dropFirst(2).first == spec.name
+            $0.components(separatedBy: "  ").dropFirst(2).first == name
         }
     }
 
@@ -433,9 +436,16 @@ extension IntegrationEnvironment {
         print("The paused machine's snapshot took \(String(format: "%.1f", took)) s, held \(held) s.")
     }
 
-    // Stops a library machine and deletes it once it has stopped, or deletes a creation that did not finish. A worker
-    // still running after a minute is killed.
+    // A creation is deleted without a stop, which would count as its installation's end (ADR-0063).
     func delete(_ name: String) {
+        if let creation = try? listing().creations.first(where: { $0.name == name }) {
+            _ = try? run(cli, "vm", "delete", name)
+            let left = workers(of: creation.id)
+            if !left.isEmpty {
+                Issue.record("\(name)'s worker \(left) still ran when `vm delete` returned")
+            }
+            return
+        }
         _ = try? run(cli, "vm", "stop", name)
         for second in 0..<90 {
             guard let machines = try? virtualMachines(), let machine = machines.first(where: { $0.name == name })
@@ -451,6 +461,46 @@ extension IntegrationEnvironment {
             }
             Thread.sleep(forTimeInterval: 1)
         }
+    }
+
+    // The workers that run a machine, by the arguments a worker is launched with.
+    func workers(of id: VirtualMachineID) -> [Int32] {
+        guard let found = try? run(URL(filePath: "/usr/bin/pgrep"), "-f", "OSMatesWorker --machine \(id)") else {
+            return []
+        }
+        return found.split(whereSeparator: \.isNewline).compactMap { Int32($0) }
+    }
+
+    // A cut of osmatesd must leave these running (ADR-0010).
+    func runningMachines() throws -> [(name: String, worker: Int32)] {
+        try virtualMachines().compactMap { status in
+            guard status.state == .running || status.state == .paused, let worker = status.workerProcessIdentifier
+            else { return nil }
+            return (status.name, worker)
+        }
+    }
+
+    func info(of name: String) throws -> MachineInfo {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(MachineInfo.self, from: Data(run(cli, "vm", "info", name, "--json").utf8))
+    }
+
+    // A `vm create` that runs while the test looks at its creation.
+    func startCreating(_ arguments: [String], input: String? = nil) throws -> Process {
+        let process = Process()
+        process.executableURL = cli
+        process.arguments = ["vm", "create"] + arguments
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = Pipe()
+        let standardInput = Pipe()
+        process.standardInput = standardInput
+        try process.run()
+        if let input {
+            standardInput.fileHandleForWriting.write(Data(input.utf8))
+        }
+        try standardInput.fileHandleForWriting.close()
+        return process
     }
 
     // Asking starts the daemon if it is not running.

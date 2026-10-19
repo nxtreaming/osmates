@@ -1297,15 +1297,29 @@ extension IntegrationTests {
             let size = WindowsSuitePlan.gigabytes(WindowsLibrary.allocatedBytes(of: files))
             Attachment.record(try manifest.encoded(), named: "windows-base.json")
             let took = WindowsSuitePlan.duration((ContinuousClock.now - started).seconds)
-            print("Windows base: made \(name) in \(took); it takes \(size) and lists \(devices.count) devices.")
+            // Nothing starts a base, so its install worker has to have ended by itself (ADR-0063).
+            let workers = environment.workers(of: try #require(run.machine).id)
+            #expect(workers.isEmpty, "the base's install worker \(workers) still runs")
+            print(
+                "Windows base: made \(name) in \(took); it takes \(size) and lists \(devices.count) devices; "
+                    + (workers.isEmpty ? "no worker left." : "its worker \(workers) still runs."))
         }
 
         // A throwaway clone's first start, which every clone of the base repeats, to the desktop and the agent: the
         // devices Windows lists then are the base's.
         func devicesOfAFirstStart(of base: String, in environment: IntegrationEnvironment) async throws -> [String] {
             let clone = "it-win-\(UUID().uuidString.prefix(6).lowercased())"
-            try environment.run(environment.cli, "vm", "clone", base, clone, "--clipboard", "off", "--json")
-            defer { environment.delete(clone) }
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let made = try decoder.decode(
+                MachineConfiguration.self,
+                from: Data(
+                    environment.run(environment.cli, "vm", "clone", base, clone, "--clipboard", "off", "--json").utf8))
+            defer {
+                environment.delete(clone)
+                let left = environment.workers(of: made.id)
+                #expect(left.isEmpty, "the first start's clone was deleted with its worker \(left) running")
+            }
             try environment.run(environment.cli, "vm", "start", clone)
             try #require(
                 try await environment.eventually(timeout: .seconds(600)) {
@@ -1342,6 +1356,8 @@ extension IntegrationTests {
                         input: Self.password + "\n", timeout: .seconds(3600)
                     ).utf8))
             try run.made(machine)
+            // Setup's own shutdown ends the install worker before the machine joins the library (ADR-0063).
+            #expect(environment.workers(of: machine.id).isEmpty, "the install worker outlived vm create")
             let bundle = try run.bundle
             #expect(machine.operatingSystem == .windows)
             for file in [bundle.configuration, bundle.rootDisk, bundle.firmwareCode, bundle.variableStore] {

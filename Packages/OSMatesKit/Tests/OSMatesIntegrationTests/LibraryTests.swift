@@ -30,25 +30,6 @@ extension IntegrationTests {
             return received
         }
 
-        // A `vm create` that runs while the test looks at its creation.
-        func startCreating(_ arguments: [String], input: String? = nil, in environment: IntegrationEnvironment) throws
-            -> Process
-        {
-            let process = Process()
-            process.executableURL = environment.cli
-            process.arguments = ["vm", "create"] + arguments
-            process.standardOutput = FileHandle.nullDevice
-            process.standardError = Pipe()
-            let standardInput = Pipe()
-            process.standardInput = standardInput
-            try process.run()
-            if let input {
-                standardInput.fileHandleForWriting.write(Data(input.utf8))
-            }
-            try standardInput.fileHandleForWriting.close()
-            return process
-        }
-
         // What a `vm create` that ended said, for a creation that never showed.
         func refusal(of process: Process) -> String {
             guard !process.isRunning, let error = process.standardError as? Pipe else { return "" }
@@ -127,9 +108,9 @@ extension IntegrationTests {
                 // A Windows machine's name has at most 15 characters.
                 let name = "it-canary-\(UUID().uuidString.prefix(5).lowercased())"
                 defer { environment.remove(name) }
-                let creating = try startCreating(
+                let creating = try environment.startCreating(
                     [name, "--image", "windows", "--iso", iso.path, "--user", "osmates", "--password-stdin"],
-                    input: "Canary-1\n", in: environment)
+                    input: "Canary-1\n")
                 defer { creating.terminate() }
                 let copied = try await environment.eventually(timeout: .seconds(30)) {
                     guard let status = try creation(name, in: environment) else { return false }
@@ -150,8 +131,8 @@ extension IntegrationTests {
             forget("fedora-44")
             let name = "it-resume-\(UUID().uuidString.prefix(6).lowercased())"
             defer { environment.remove(name) }
-            let creating = try startCreating(
-                [name, "--image", "fedora-44", "--memory", "2G", "--disk", "8G"], in: environment)
+            let creating = try environment.startCreating(
+                [name, "--image", "fedora-44", "--memory", "2G", "--disk", "8G"])
             defer { creating.terminate() }
             var before: UInt64 = 0
             #expect(
@@ -182,7 +163,7 @@ extension IntegrationTests {
             forget("debian-13")
             let name = "it-cancel-\(UUID().uuidString.prefix(6).lowercased())"
             defer { environment.remove(name) }
-            let creating = try startCreating([name, "--memory", "2G", "--disk", "8G"], in: environment)
+            let creating = try environment.startCreating([name, "--memory", "2G", "--disk", "8G"])
             defer { creating.terminate() }
             #expect(
                 try await environment.eventually(timeout: .seconds(300)) {
