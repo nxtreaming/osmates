@@ -754,7 +754,7 @@ public actor VirtualMachineRunner {
 
     private struct FailedUpdate {
         var reason: String
-        // False when the agent did not say why, so that a reason it gives later is still reported.
+        // False when the wait ran out: a later reason is still reported, and an agent naming none is tried again.
         var isTheAgents: Bool
     }
 
@@ -864,10 +864,11 @@ public actor VirtualMachineRunner {
             return await handOut(connection, identity)
         }
         let pair = UpdatePair(from: identity.build, to: package.agentBuild)
-        if let failure = failedUpdates[pair] {
-            if !failure.isTheAgents, let late = identity.failedUpdate, late.build == package.agentBuild {
-                failedUpdates[pair] = FailedUpdate(reason: late.reason, isTheAgents: true)
-                await record(.agentUpdateFailed(reason: late.reason))
+        let named = Self.failure(named: identity, updatingTo: package)
+        if let failure = failedUpdates[pair], failure.isTheAgents || named != nil {
+            if !failure.isTheAgents, let named {
+                failedUpdates[pair] = FailedUpdate(reason: named, isTheAgents: true)
+                await record(.agentUpdateFailed(reason: named))
             }
             setAgent(.refused(refusal(of: identity, updatingTo: package, connection: connection.updater)))
             return true
@@ -927,9 +928,7 @@ public actor VirtualMachineRunner {
         return true
     }
 
-    // Sends the package and waits for an agent of the app's build. A connection lost before update/apply is sent
-    // again, which also clears a failure the agent recorded before; after it, the pair counts as tried. False to
-    // connect again.
+    // After update/apply, only a restart leaves the old build naming no failure (ADR-0040). False to connect again.
     private func update(
         _ connection: GuestAgentConnection, _ from: GuestAgentIdentity, to package: GuestAgentPackage,
         on machine: any RunningMachine
@@ -940,7 +939,6 @@ public actor VirtualMachineRunner {
         announcedAgent = nil
         await record(.agentUpdating(from: from.description, to: package.description))
         var current = (connection: connection, identity: from)
-        var applied = false
         while true {
             let updater = current.connection.updater
             guard ContinuousClock.now < deadline else {
@@ -948,6 +946,7 @@ public actor VirtualMachineRunner {
                 await fail(pair, current.identity, updater, package, reason, isTheAgents: false)
                 return true
             }
+            var applied = false
             do {
                 try await updater.send(package)
                 if updater.isConnected {
@@ -975,13 +974,21 @@ public actor VirtualMachineRunner {
                 return await adopt(next, on: machine)
             }
             if applied {
-                let failed = identity.failedUpdate.flatMap { $0.build == package.agentBuild ? $0.reason : nil }
-                let reason = failed ?? "the agent is still \(identity) and did not say why"
-                await fail(pair, identity, next.updater, package, reason, isTheAgents: failed != nil)
-                return true
+                if let reason = Self.failure(named: identity, updatingTo: package) {
+                    await fail(pair, identity, next.updater, package, reason, isTheAgents: true)
+                    return true
+                }
+                log(
+                    "The guest agent \(identity) answered after update/apply without the update or a failure, as "
+                        + "after the guest restarted; sending the update again.")
             }
             current = (next, identity)
         }
+    }
+
+    // The reason an agent that kept running, or was put back, gives for an update to the package (ADR-0040).
+    private static func failure(named identity: GuestAgentIdentity, updatingTo package: GuestAgentPackage) -> String? {
+        identity.failedUpdate.flatMap { $0.build == package.agentBuild ? $0.reason : nil }
     }
 
     private func fail(
