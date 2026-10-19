@@ -198,7 +198,8 @@ extension VirtualMachineRunner {
     // An agent that answers gets power/off once it is ready, and again at most every `lateAgentEvery`: Windows
     // answers that it already shuts down, and one that aborted the shutdown starts it again. True when it was asked.
     private func askAgain(_ stop: inout WindowsStop, at now: SuspendingClock.Instant) async -> Bool {
-        if !stop.accepted {
+        // A restart closes the agent's connection, and Windows may boot back to its desktop.
+        if !stop.accepted || stop.restarted {
             startConnectStep()
         }
         guard let agent = readyAgent(), stop.lastPowerOff.map({ now - $0 >= timing.lateAgentEvery }) ?? true else {

@@ -33,8 +33,9 @@
   `keepsAPressedWaitThroughAFailedRead`, `readsTheScreenAgainAfterARestartInAPressedWait`,
   `waitsForAWindowsThatRestartsInAPressedStop`, `readsTheScreenOfAWindowsHeldBeforeTheStop`,
   `turnsOffAHeldWindowsWithoutUpdateWork`, `cutsAPressedStopWithoutUpdateWork`, `givesALateAgentPowerOff`,
-  `repeatsPowerOffAtMostOnceAMinute`, `powerOffEndsAWait`, `forceStopEndsAWait`, `reportsTheWaitAgainOnRejoin`,
-  `keepsTheWindowsShutDownNoticeWhileUpdatesShow`, `movesThePointerBeforeThePress`, `linuxKeepsTheGrace`,
+  `repeatsPowerOffAtMostOnceAMinute`, `asksTheAgentAgainAfterARestartInAnAcceptedStop`, `powerOffEndsAWait`,
+  `forceStopEndsAWait`, `reportsTheWaitAgainOnRejoin`, `keepsTheWindowsShutDownNoticeWhileUpdatesShow`,
+  `movesThePointerBeforeThePress`, `linuxKeepsTheGrace`,
   `stopsAWindowsMachineThatRestartsFiveTimesBeforeItsAgent`, `turnsOffAtOnceWhileTheReadIsSlow`,
   `countsAStopCodeAfterTheAgentAnswered`, `doesNotCountUpdateRestarts`, `doesNotCountLongBoots`,
   `recordsRestartsOfOtherGuestsWithoutACount`, `aLoopEndsAWaitingStop`, `preparesTheRecognizerForWindowsOnly`,
@@ -140,7 +141,8 @@ without reinstallation" (Apple Platform Security). Debian's and Ubuntu's unatten
    The grace, the stall and the cap are measured on the suspending clock, so a sleep of the Mac counts toward none of
    them. A restart during the stop is progress, and a pressed stop whose guest restarts waits as for update work. An
    agent that answers during the stop gets `power/off`, at most once a minute, which restarts a shutdown that Windows
-   aborted. A wait that began on a pressed stop lasts until two reads in a row, 20 seconds apart, find the update
+   aborted. A restart during the stop lets the next boot's agent be asked again, as Windows may boot back to its
+   desktop. A wait that began on a pressed stop lasts until two reads in a row, 20 seconds apart, find the update
    screen gone; then the worker presses again, says so, and gives a new grace. Other guests keep ADR-0049.
 3. **Force.** `osmates vm stop --force`, `vm_stop` with `force`, and Force Stop in the window and in the library turn
    the machine off at once, also during a wait. osmatesd asks the worker's `powerOff`, which reports `stopped`, and

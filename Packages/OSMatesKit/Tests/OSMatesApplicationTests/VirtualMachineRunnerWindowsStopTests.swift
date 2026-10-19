@@ -448,6 +448,45 @@ extension VirtualMachineRunnerTests {
         #expect(powerOffs <= 1 + Int(elapsed / every))
     }
 
+    // Windows can boot back to its desktop; a screen without English update work is not pressed meanwhile.
+    @Test(.timeLimit(.minutes(1))) func asksTheAgentAgainAfterARestartInAnAcceptedStop() async throws {
+        let every = Duration.seconds(3)
+        let recognizer = FakeTextRecognizer()
+        let (runner, machine, run, coordinator) = try await windowsMachine(
+            recognizer: recognizer, timing: Self.windowsTiming(lateAgentEvery: every)
+        ) { $0.powerOffOutcome = .ignored }
+        try await eventually { await runner.agentStatus().guest != nil }
+        let writes = keepWriting(machine)
+        defer { writes.cancel() }
+
+        let started = ContinuousClock.now
+        let stop = Task { await runner.shutDown(timeout: .seconds(1)) }
+        for _ in 0..<500 where machine.guest.powerOffs == 0 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        machine.guest.isReachable = false
+        machine.guest.disconnect()
+        machine.emit(.restarted(lastScreen: Data([0x89, 0x50])))
+        try await waitFor(coordinator, Self.isWaiting(.shuttingDown))
+        for _ in 0..<500 where restartCounts(coordinator).isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let reads = recognizer.reads
+        for _ in 0..<500 where recognizer.reads < reads + 3 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(machine.stopRequests == 0)
+        machine.guest.powerOffOutcome = .powersOff
+        machine.guest.isReachable = true
+        await stop.value
+        await run.value
+
+        #expect(machine.guest.powerOffs == 2)
+        #expect(machine.stopRequests == 0 && machine.stops == 0)
+        #expect(coordinator.reports.last == .init(state: .stopped))
+        #expect(ContinuousClock.now - started >= every)
+    }
+
     @Test(.timeLimit(.minutes(1))) func powerOffEndsAWait() async throws {
         let (runner, machine, run, coordinator) = try await windowsMachine { $0.powerOffOutcome = .ignored }
         try await eventually { await runner.agentStatus().guest != nil }
