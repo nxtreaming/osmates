@@ -50,8 +50,9 @@ double-click starts a stopped machine and brings a running one's window forward,
 headless one. A machine without a display is marked Headless, and its detail, like every library machine's, has an
 SSH section: the address, the command with Copy, Open in Terminal, which runs `osmates ssh <name>` in your default
 terminal, and Open in VS Code, which opens the account's home over Remote-SSH and first offers to add the Include
-below when it is missing ([ADR-0056](docs/adr/0056-ssh.md)). A machine's window belongs to its
-own process, and comes back from the Dock when it was closed. New Machine… (⌘N) chooses a system: Debian, Ubuntu or
+below when it is missing ([ADR-0056](docs/adr/0056-ssh.md)). A machine that shuts down keeps Show
+Window and has Force Stop…, which warns while Windows installs updates. A machine's window belongs to its own process,
+and comes back from the Dock when it was closed. New Machine… (⌘N) chooses a system: Debian, Ubuntu or
 Fedora, macOS from Apple or from an IPSW file, or Windows 11 for Arm from Microsoft's ISO image. Its form takes the
 name, CPUs, memory, disk, display and account, says what is wrong as you type, and shows the space the machine needs
 on the library's volume. The installation file can stay in Downloads: the app hands it to the background service,
@@ -71,8 +72,10 @@ they are printed; JIS keys need the engine or a macOS guest
 ([ADR-0054](docs/adr/0054-keyboard-shortcuts-and-layouts.md)). Dragging the window changes the guest's resolution on
 every machine whose guest takes it; full screen hides the menu bar and the Dock while the keyboard is captured. Shut
 Down asks the guest, which may decline, and leaves the window with Start once it has shut down; unlike `vm stop`, it
-never has the agent close Windows' apps. Force Stop asks first. Pause holds the machine, its clock standing still
-([ADR-0048](docs/adr/0048-the-machine-window.md)).
+never has the agent close Windows' apps. It wakes Windows' display before it presses the power button, says Installing
+Updates while Windows does, and Did Not Shut Down when the guest still runs 2 minutes later. Force Stop asks first, and
+warns while Windows works on its shutdown. Pause holds the machine, its clock standing still
+([ADR-0048](docs/adr/0048-the-machine-window.md), [ADR-0060](docs/adr/0060-stops-wait-for-windows-servicing.md)).
 
 ## Using a build by hand
 
@@ -154,7 +157,16 @@ keeps current itself, a TPM 2.0 whose state is checked at
 each start and never left half written ([ADR-0051](docs/adr/0051-firmware-trust-setup-and-tpm-state.md)), a NAT network
 ([ADR-0042](docs/adr/0042-virtio-net.md)) and a power button
 ([ADR-0027](docs/adr/0027-power-button.md)). `vm stop` has the guest agent shut Windows down, and presses the power
-button when the agent cannot ([ADR-0049](docs/adr/0049-shut-down-through-the-guest-agent.md)). On a Mac with a
+button when the agent cannot ([ADR-0049](docs/adr/0049-shut-down-through-the-guest-agent.md)). A Windows whose agent
+took the shutdown, or that shows that it installs updates, is not turned off while it makes progress, for up to 2
+hours: `vm info` says how far it is, and `vm stop --force` turns the machine off at once, at the risk of a Windows that
+does not start again. Without its agent, Windows gets 30 seconds after the press unless it shows that it installs
+updates. A Windows that restarts 5 times in a row, each within 3 minutes and before its agent answered or with a
+stop code on its screen, is turned off, and `vm info` names the stop code. Windows machines made now fail over to Windows RE after two failed starts, as a PC does.
+Windows RE waits there, or rolls back an update that a cut left half done; Windows then boots, after a restart or at
+the next start ([ADR-0060](docs/adr/0060-stops-wait-for-windows-servicing.md)). With BitLocker on, Windows RE may ask
+for the drive's recovery key; `manage-bde -protectors -get C:` shows it while Windows still starts, and a key saved to
+a Microsoft account is at aka.ms/myrecoverykey. On a Mac with a
 battery, Windows sees a battery and an AC adapter that follow the Mac's
 ([ADR-0050](docs/adr/0050-hypervisor-battery.md)). Windows sees the machine's identifier, which `vm info` shows, as
 its SMBIOS UUID; a clone gets its own ([ADR-0039](docs/adr/0039-hypervisor-smbios.md)). Setup installs the guest

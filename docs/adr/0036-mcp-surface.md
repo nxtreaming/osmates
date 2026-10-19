@@ -3,7 +3,8 @@
 - Status: accepted. Point 1 is amended by [ADR-0044](0044-display-follows-the-window.md), with `vm_resize` among the
   machines, and by [ADR-0045](0045-clipboard.md), with `vm_read_clipboard` and `vm_write_clipboard` in the guest
   group: 30 tools, and by [ADR-0058](0058-windows-accessibility-tree.md), with `screen_elements` and `element_action`
-  in the screen group: 32 tools.
+  in the screen group: 32 tools. [ADR-0060](0060-stops-wait-for-windows-servicing.md) gives `vm_stop` a `force`
+  argument.
 - Date: 2026-10-08
 - Evidence: `ToolSchemaTests`, `MCPServerTests`, `VirtualMachineToolboxTests`, `OSMatesClientsTests`,
   `VisionTextRecognizerTests`, `IntegrationTests.AgentProtocol`, `IntegrationTests.ClientContract`

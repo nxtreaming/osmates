@@ -4,7 +4,9 @@
   [ADR-0041](0041-programs-on-the-users-desktop.md), and points 3 and 7 by [ADR-0045](0045-clipboard.md) and by
   [ADR-0043](0043-shared-folders.md): a clone keeps its source's shares, and a throwaway run has none. Points 2 and 5
   are amended by [ADR-0053](0053-disk-image-copies-take-the-clone-work.md): a running source's copy gets its own data
-  inside the hold, and a deleted clone leaves through the library's trash.
+  inside the hold, and a deleted clone leaves through the library's trash. Point 5 is amended by
+  [ADR-0060](0060-stops-wait-for-windows-servicing.md): the stop of an ephemeral machine is forced once it outlasts
+  ADR-0049's old bound.
 - Date: 2026-10-08
 - Evidence: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`,
   `IntegrationTests.AgentCore` (`clonesRunningMachines`, `runsInAThrowawayClone`)

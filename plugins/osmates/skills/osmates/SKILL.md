@@ -32,6 +32,8 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
 - A snapshot, a clone or `vm_run` of a running machine holds it while its disk is copied: up to tens of seconds when
   `vm_info` says the disk image is in many pieces. Compacting it is the user's call, with `osmates vm compact` while
   the machine is stopped.
+- A Windows `vm_stop` can wait while Windows installs updates, up to 2 hours: poll `vm_info`, whose status says how
+  far it is. Pass `force` only when the user asks or `vm_info` shows no progress; cut there, Windows may not start.
 
 ## Run commands and move files
 

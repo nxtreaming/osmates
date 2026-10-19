@@ -6,7 +6,9 @@
   from the machine's window are one more caller) and [ADR-0054](0054-keyboard-shortcuts-and-layouts.md) (`hold_key`
   lets its keys go when its call is cancelled, and what callers' actions left down goes up when the machine pauses or
   the worker's session with `osmatesd` ends). Point 4 is amended by [ADR-0059](0059-usb-remote-wakeup.md): on the
-  engine a report waits up to 1 second while the other device wakes its port.
+  engine a report waits up to 1 second while the other device wakes its port. Point 7 is amended by
+  [ADR-0060](0060-stops-wait-for-windows-servicing.md): events say when the guest restarted, how many quick restarts
+  in a row that makes for Windows, and the stop code Windows' screen showed.
 - Date: 2026-10-08
 - Evidence: `FrameChangeTests`, `MachineDisplayTests`, `USBInputTests`, `InputTests`,
   `VirtualMachineRunnerTests`, `VirtualMachineSupervisorTests`, `IntegrationTests.DisplayControl`,

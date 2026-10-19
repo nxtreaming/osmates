@@ -7,7 +7,11 @@
   and asks the guest as for a running machine; only the host's hold, or a person's pause that cannot be lifted, turns
   the machine off at once. ADR-0048 reads point 4's "once it runs" as once the guest can be asked. ADR-0048's window
   Shut Down sends no `power/off`. Point 4 is amended by [ADR-0053](0053-disk-image-copies-take-the-clone-work.md): a
-  stop during a snapshot waits for it, up to 2 minutes, and the grace starts after it.
+  stop during a snapshot waits for it, up to 2 minutes, and the grace starts after it. Points 4 and 5 and the
+  consequences on the grace are amended by [ADR-0060](0060-stops-wait-for-windows-servicing.md): a Windows machine on
+  the engine whose agent has taken the shutdown, or that shows its update work, is not turned off at the grace or while
+  the host holds it, but waits while it makes progress, up to 2 hours; input turns its display on before a press; the
+  grace does not count a sleep of the Mac; a stop can be forced.
 - Date: 2026-10-12
 - Evidence: `VirtualMachineRunnerTests` (`asksTheAgentToPowerTheGuestOff`, `shutDownAsksTheGuestFirst`,
   `pressesThePowerButtonWhenTheAgentRefuses`, `pressesThePowerButtonWhenTheAgentDoesNotAnswer`,

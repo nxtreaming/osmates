@@ -10,7 +10,10 @@
   [ADR-0057](0057-device-ids.md) adds the `device-ids` step after `smbios` to point 1, 41 steps in all. Roadmap FX-31
   adds to point 1, in place, that the first start's restart can cut the agent's update short, which the worker sends
   again. [ADR-0062](0062-share-reads-that-viofs-fails.md) adds `shares-reads` after `shares` to point 1, 42 steps in
-  all, and names FX-25 in `shares`' known issue.
+  all, and names FX-25 in `shares`' known issue. [ADR-0060](0060-stops-wait-for-windows-servicing.md) adds
+  `restart-loop` before `bitlocker` and `servicing-stop` last, which runs from the ISO or when named, 44 steps in all,
+  and replaces the consequence that update work cannot hold the shutdowns the suite times: the runner still turns
+  automatic updates off, and `servicing-stop` stages an update on purpose.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `keepsOneBase`, `comparesDevicesWithoutSerials`,
@@ -123,7 +126,7 @@ Update service was stopped.
 
 ## Decision
 
-1. **Named steps.** `checksWindows` runs the 42 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
+1. **Named steps.** `checksWindows` runs the 44 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
    what it needs and the setting it needs, if any; the integration tests give each its body.
    - `install` is the only step a clone cannot run: `vm create` from the ISO, the bundle's files, Setup's discs gone,
      the firmware's first boot from the answer disc, the ISO unchanged, the CLI's clipboard default.
