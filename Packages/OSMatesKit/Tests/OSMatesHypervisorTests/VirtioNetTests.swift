@@ -105,6 +105,19 @@ import Testing
         return Array(network.frames.dropFirst(before))
     }
 
+    // NetKVM: header and parsed headers, then two pieces, indirect. Linux: header and linear part, then a fragment.
+    func send(_ header: [UInt8], _ frame: [UInt8], headers: Int, linux: Bool) -> [[UInt8]] {
+        let bytes = header + frame
+        let cuts = [0] + (linux ? [12 + 128] : [12 + headers, 12 + headers + 1001]) + [bytes.count]
+        let buffers = zip(cuts, cuts.dropFirst()).map { driver.buffer(Array(bytes[$0..<$1])) }
+        let before = network.frames.count
+        driver.post(on: 1, readable: buffers, indirect: !linux)
+        driver.notify(1)
+        device.drain()
+        #expect(driver.used(on: 1).map(\.written) == [0])
+        return Array(network.frames.dropFirst(before))
+    }
+
     // Receive buffers of `length` bytes, in one descriptor, or as NetKVM makes them: in pages of an indirect table.
     @discardableResult
     func post(_ count: Int, buffersOf length: Int, inPages: Bool = false) -> [[VirtioDriver.Buffer]] {
@@ -242,6 +255,42 @@ import Testing
         var check = completed.first ?? []
         check.replaceSubrange(40..<42, with: TestFrames.be16(TestFrames.fold(pseudo)))
         #expect(field == ~TestFrames.fold(TestFrames.sum(Array(check[34...]))))
+    }
+
+    // Full frames as NetKVM and Linux send them, with each offered offload, reach the link whole (FX-34).
+    @Test(arguments: [false, true])
+    func sendsFullFramesWhole(linux: Bool) {
+        start(linux ? Self.linux : Self.netkvm)
+        let options = linux ? TestFrames.timestamp : []
+        func full(ipv6: Bool = false, tagged: Bool = false, checksum: Bool = true) -> [UInt8] {
+            let payload = TestFrames.payload(1500 - (ipv6 ? 40 : 20) - 20 - options.count)
+            return TestFrames.tcp(
+                TestFrames.TCP(options: options, payload: payload), ipv6: ipv6, tagged: tagged, checksum: checksum)
+        }
+        let headers = 14 + 20 + 20 + options.count
+        let partial = { (start: UInt16) in TestFrames.header(flags: 1, start: start, offset: 16) }
+        #expect(send(TestFrames.header(), full(), headers: headers, linux: linux) == [full()])
+        #expect(send(partial(34), full(checksum: false), headers: headers, linux: linux) == [full()])
+        #expect(
+            send(partial(38), full(tagged: true, checksum: false), headers: headers + 4, linux: linux)
+                == [full(tagged: true)])
+        #expect(
+            send(partial(54), full(ipv6: true, checksum: false), headers: headers + 20, linux: linux)
+                == [full(ipv6: true)])
+        for ipv6 in [false, true] {
+            let transport = 14 + (ipv6 ? 40 : 20)
+            let size = 1514 - transport - 20 - options.count
+            let payload = TestFrames.payload(size + 124)
+            let large = TestFrames.tcp(
+                TestFrames.TCP(flags: 0x18, options: options, payload: payload), ipv6: ipv6, checksum: false)
+            let header = TestFrames.header(
+                flags: 1, gso: ipv6 ? 4 : 1, headerLength: UInt16(transport + 20 + options.count),
+                segmentSize: UInt16(size), start: UInt16(transport), offset: 16)
+            let segments = send(header, large, headers: transport + 20 + options.count, linux: linux)
+            #expect(segments.first == full(ipv6: ipv6))
+            #expect(segments.count == 2 && segments.allSatisfy(TestFrames.checksumsHold))
+            #expect(segments.flatMap { $0[(transport + 20 + options.count)...] } == payload)
+        }
     }
 
     @Test func dropsFramesTheDriverDescribedWrongly() throws {
