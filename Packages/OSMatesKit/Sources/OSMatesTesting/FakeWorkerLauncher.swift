@@ -2,7 +2,7 @@ import OSMatesApplication
 import OSMatesDomain
 import Synchronization
 
-// A `WorkerLauncher` that records launches and terminations and pretends workers run until told otherwise.
+// Records launches and terminations, and pretends workers run until told otherwise.
 public final class FakeWorkerLauncher: WorkerLauncher {
     private struct State {
         var launched: [VirtualMachineID] = []
@@ -12,6 +12,7 @@ public final class FakeWorkerLauncher: WorkerLauncher {
         var outlastingForceQuit: Set<Int32> = []
         var exited: Set<Int32> = []
         var failure: (any Error)?
+        var nextWorker: Int32 = 9
     }
 
     private let state = Mutex(State())
@@ -34,12 +35,18 @@ public final class FakeWorkerLauncher: WorkerLauncher {
         state.withLock { $0.killed }
     }
 
+    // The process identifier `launch` hands out, a running one even when a worker of it exited before.
+    public var nextWorker: Int32 {
+        get { state.withLock { $0.nextWorker } }
+        set { state.withLock { $0.nextWorker = newValue } }
+    }
+
     // Makes every later `launch` throw `error`.
     public func fail(with error: any Error) {
         state.withLock { $0.failure = error }
     }
 
-    // A worker that exits on its own, for example after a crash.
+    // A worker that exits on its own, as after a crash.
     public func exit(_ worker: Int32) {
         _ = state.withLock { $0.exited.insert(worker) }
     }
@@ -49,10 +56,12 @@ public final class FakeWorkerLauncher: WorkerLauncher {
         _ = state.withLock { $0.outlastingForceQuit.insert(worker) }
     }
 
-    public func launch(_ id: VirtualMachineID) async throws {
+    public func launch(_ id: VirtualMachineID) async throws -> Int32 {
         try state.withLock { state in
             if let failure = state.failure { throw failure }
             state.launched.append(id)
+            state.exited.remove(state.nextWorker)
+            return state.nextWorker
         }
     }
 
@@ -60,12 +69,15 @@ public final class FakeWorkerLauncher: WorkerLauncher {
         state.withLock { $0.terminated.append(worker) }
     }
 
-    public func forceTerminate(_ worker: Int32) async {
+    @discardableResult
+    public func forceTerminate(_ worker: Int32) async -> Bool {
         state.withLock { state in
+            guard worker > 0, !state.exited.contains(worker) else { return false }
             state.forceTerminated.append(worker)
             if !state.outlastingForceQuit.contains(worker) {
                 state.exited.insert(worker)
             }
+            return true
         }
     }
 
@@ -77,6 +89,6 @@ public final class FakeWorkerLauncher: WorkerLauncher {
     }
 
     public func isRunning(_ worker: Int32) -> Bool {
-        state.withLock { !$0.exited.contains(worker) }
+        state.withLock { worker > 0 && !$0.exited.contains(worker) }
     }
 }

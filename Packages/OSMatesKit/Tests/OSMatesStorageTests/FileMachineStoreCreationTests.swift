@@ -142,12 +142,14 @@ extension FileMachineStoreTests {
         try await store.beginCreation(creation)
         try Data("IPSW".utf8).write(to: store.stagingBundle(for: machine.id).restoreImage)
         _ = try await store.stage(machine)
+        try Data("{\"pid\":9}".utf8).write(to: store.stagingBundle(for: machine.id).workerLock)
 
         try await store.commitStaged(machine.id)
 
         let bundle = store.bundle(for: machine.id)
         #expect(try await store.machines() == [machine])
         #expect(!exists(bundle.restoreImage) && !exists(bundle.creationRecord))
+        #expect(!exists(bundle.workerLock), "the installation's worker held it (ADR-0063)")
         #expect(try await store.creations().isEmpty)
     }
 

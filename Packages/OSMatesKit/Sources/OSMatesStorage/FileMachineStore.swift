@@ -342,8 +342,13 @@ public struct FileMachineStore: MachineStore {
         } catch {
             throw StorageError.writeFailed(bundle.url.path, error.localizedDescription)
         }
-        // What only the installation read stays out of the library, the answer file's password with it.
-        discard([bundle.installationMedia, bundle.answerFile, bundle.restoreImage, bundle.creationRecord], of: bundle)
+        // The answer file's password and the install worker's lock stay out of the library (ADR-0063).
+        discard(
+            [
+                bundle.installationMedia, bundle.answerFile, bundle.restoreImage, bundle.creationRecord,
+                bundle.workerLock,
+            ],
+            of: bundle)
     }
 
     @discardableResult

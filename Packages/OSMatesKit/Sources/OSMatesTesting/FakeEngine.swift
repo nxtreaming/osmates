@@ -43,23 +43,69 @@ public final class FakeEngine: VirtualMachineEngine {
         state.withLock { $0.installations }
     }
 
-    // An installation waits while `holdsStarts` is set.
+    private let holds = Mutex<(installs: Bool, machines: Bool, waiting: [CheckedContinuation<Void, Never>])>(
+        (false, false, []))
+
+    // macOS installations run, after their first progress, until released, as a long installation does.
+    public func holdInstallations() {
+        holds.withLock { $0.installs = true }
+    }
+
+    public func releaseInstallations() {
+        release { $0.installs = false }
+    }
+
+    // Machines are made only once released, as while the engine prepares their devices.
+    public func holdMachines() {
+        holds.withLock { $0.machines = true }
+    }
+
+    public func releaseMachines() {
+        release { $0.machines = false }
+    }
+
+    private func release(
+        _ change: (inout (installs: Bool, machines: Bool, waiting: [CheckedContinuation<Void, Never>]))
+            -> Void
+    ) {
+        let waiting = holds.withLock { holds in
+            change(&holds)
+            defer { holds.waiting = [] }
+            return holds.waiting
+        }
+        for continuation in waiting {
+            continuation.resume()
+        }
+    }
+
+    private func pass(_ isHeld: @escaping @Sendable ((installs: Bool, machines: Bool)) -> Bool) async {
+        while holds.withLock({ isHeld(($0.installs, $0.machines)) }) {
+            await withCheckedContinuation { continuation in
+                let waits = holds.withLock { holds in
+                    guard isHeld((holds.installs, holds.machines)) else { return false }
+                    holds.waiting.append(continuation)
+                    return true
+                }
+                if !waits { continuation.resume() }
+            }
+        }
+    }
+
     public func installMacOS(for spec: VirtualMachineSpec, progress: @escaping @Sendable (Double) -> Void) async throws
     {
         try state.withLock { state in
             if let failure = state.failure { throw failure }
             state.installations.append(spec)
         }
-        while holdsStarts {
-            try await Task.sleep(for: .milliseconds(10))
-        }
         progress(0.5)
+        await pass { $0.installs }
         progress(1)
     }
 
     public func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?) async throws
         -> any RunningMachine
     {
+        await pass { $0.machines }
         let machine = try state.withLock { state in
             if let failure = state.failure { throw failure }
             let machine = FakeMachine(spec: spec, sharedNetwork: sharedNetwork)
@@ -110,6 +156,7 @@ public final class FakeMachine: RunningMachine {
         var starting = 0
         var snapshotting = 0
         var runsWhileHeld = false
+        var failsStopsWhileStarting = false
         var refusesResumes = false
         var shareChanges: [[SharedFolder]] = []
         var protectedFolders: [URL] = []
@@ -288,8 +335,16 @@ public final class FakeMachine: RunningMachine {
         }
     }
 
+    // As Virtualization.framework's machine, which stops only once it runs or is paused.
+    public func failStopsWhileStarting() {
+        state.withLock { $0.failsStopsWhileStarting = true }
+    }
+
     public func stop() async throws {
         state.withLock { $0.stops += 1 }
+        try state.withLock { state in
+            if state.failsStopsWhileStarting, state.starting > 0 { throw FakeMachineError.cannotStop }
+        }
         finish(with: .stopped)
     }
 
@@ -526,5 +581,6 @@ public enum FakeMachineError: Error {
     case connectionRefused
     case noShares
     case cannotRequestStop
+    case cannotStop
     case cannotResume
 }

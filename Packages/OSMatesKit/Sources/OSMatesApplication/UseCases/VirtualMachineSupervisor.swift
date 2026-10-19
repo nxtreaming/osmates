@@ -12,6 +12,16 @@ public actor VirtualMachineSupervisor {
         var stoppedAt: ContinuousClock.Instant?
         // A forced stop asked its worker to power the machine off (ADR-0060).
         var poweringOff = false
+        // The worker osmatesd launched, which a worker that exits before it checks in is known by.
+        var launched: Int32?
+        // Once a creation starts to end, no check-in or rejoin takes the record (ADR-0063).
+        var installation: MachineAssignment.Installation?
+        var isEnding = false
+
+        // The pid it reported, or the one osmatesd launched.
+        func isWorker(_ worker: Int32) -> Bool {
+            status.workerProcessIdentifier == worker || launched == worker
+        }
     }
 
     // A creation this supervisor works on, by its job's task or by watching a worker that installs (ADR-0047).
@@ -46,28 +56,29 @@ public actor VirtualMachineSupervisor {
         public var finalThumbnail: Duration
         // How long an installation may run, not counting the time its machine waits for room (ADR-0046).
         public var installTimeout: Duration
-        // How long a deleted machine's worker gets to end from the machine's stop, before the machine goes anyway.
+        // A deleted machine's or a creation's worker gets this from the stop to exit (ADR-0063).
         public var workerExit: Duration
-        // How long ssh's request waits for the guest's agent and an IPv4 address, and the guest for its host keys
-        // (ADR-0056).
-        public var sshAddressWait: Duration
-        public var sshAccess: SSHAccess.Timing
-        // Before the force-quit, then before the kill (ADR-0060).
+        // How long a worker gets to turn its machine off, and a force-quit one to exit before it is killed (ADR-0060,
+        // ADR-0063).
         public var powerOffTimeout: Duration
         public var forceQuitTimeout: Duration
         // ADR-0049's old bound plus a margin, past which a stop that discards the disk is forced (ADR-0060).
         public var stopTimeout: Duration
+        // How long ssh's request waits for the guest's agent and an IPv4 address, and the guest for its host keys
+        // (ADR-0056).
+        public var sshAddressWait: Duration
+        public var sshAccess: SSHAccess.Timing
 
         public init(
             setupBootTimeout: Duration = .seconds(60), signInSettle: Duration = .seconds(10),
             signInQuiet: Duration = .milliseconds(300),
-            signInVerification: Duration = .seconds(20), rejoinGrace: Duration = .seconds(60),
+            signInVerification: Duration = .seconds(20), rejoinGrace: Duration = VirtualMachineSupervisor.rejoinGrace,
             thumbnailReuse: Duration = .seconds(2), thumbnailSaving: Duration = .seconds(30),
             finalThumbnail: Duration = .seconds(2), installTimeout: Duration = .seconds(2 * 60 * 60),
-            workerExit: Duration = .seconds(10), sshAddressWait: Duration = .seconds(30),
-            sshAccess: SSHAccess.Timing = SSHAccess.Timing(), powerOffTimeout: Duration = .seconds(5),
+            workerExit: Duration = .seconds(10), powerOffTimeout: Duration = .seconds(5),
             forceQuitTimeout: Duration = VirtualMachineRunner.longestTermination + .seconds(5),
-            stopTimeout: Duration = VirtualMachineRunner.longestShutDown + .seconds(15)
+            stopTimeout: Duration = VirtualMachineRunner.longestShutDown + .seconds(15),
+            sshAddressWait: Duration = .seconds(30), sshAccess: SSHAccess.Timing = SSHAccess.Timing()
         ) {
             self.sshAddressWait = sshAddressWait
             self.sshAccess = sshAccess
@@ -116,8 +127,12 @@ public actor VirtualMachineSupervisor {
     private var compacting: [VirtualMachineID: JobID] = [:]
     private var reverting: Set<VirtualMachineID> = []
     private var deleting: Set<VirtualMachineID> = []
+    // Creations whose install worker osmatesd ends, which no worker can rejoin meanwhile (ADR-0063).
+    private var endingInstalls: Set<VirtualMachineID> = []
 
     static let retainedEvents = 2000
+    // Also how long an installation's worker waits for a daemon that takes it back (ADR-0063).
+    public static let rejoinGrace = Duration.seconds(60)
 
     public init(
         networks: any NetworkProvider,
@@ -147,15 +162,16 @@ public actor VirtualMachineSupervisor {
             }
         }
         let ephemeral = machines.filter(\.isEphemeral).map(\.id)
+        let creations = (try? await library.creations()) ?? []
         // A creation that failed stays interrupted by its own failure.
-        for creation in (try? await library.creations()) ?? [] where creation.failure == nil {
+        for creation in creations where creation.failure == nil {
             if creation.needsInstallationFile {
                 interrupt(creation, .installationFileNeeded(creation.installationFile?.name ?? creation.name))
             } else if creation.phase == .install, records[creation.id] == nil {
                 pendingInstalls.insert(creation.id)
             }
         }
-        guard !ephemeral.isEmpty || !pendingInstalls.isEmpty else { return }
+        guard !ephemeral.isEmpty || creations.contains(where: { $0.phase == .install }) else { return }
         Task {
             try? await Task.sleep(for: timing.rejoinGrace)
             for id in ephemeral {
@@ -165,14 +181,23 @@ public actor VirtualMachineSupervisor {
         }
     }
 
+    // A worker that hangs and never rejoined may still hold a creation's files (ADR-0063).
     private func interruptStoppedInstalls() async {
         let creations = (try? await library.creations()) ?? []
+        for creation in creations where creation.phase == .install && !isTakenBack(creation.id) {
+            await endInstallWorker(of: creation.id, name: creation.name)
+        }
         for id in pendingInstalls where activeCreations[id] == nil {
             if let creation = creations.first(where: { $0.id == id }) {
                 interrupt(creation, .installerStopped)
             }
         }
         pendingInstalls = []
+    }
+
+    private func isTakenBack(_ id: VirtualMachineID) -> Bool {
+        activeCreations[id] != nil || claimedResumes[id] != nil || records[id] != nil || deleting.contains(id)
+            || endingInstalls.contains(id)
     }
 
     private func interrupt(_ creation: MachineCreation, _ interruption: CreationInterruption) {
@@ -185,7 +210,7 @@ public actor VirtualMachineSupervisor {
         let creations = (try? await library.creations()) ?? []
         return creations.filter { creation in
             creation.phase != .install && !creation.needsInstallationFile && creation.failure == nil
-                && !isWorkedOn(creation.id) && interruptions[creation.id] == nil
+                && !isWorkedOn(creation.id) && interruptions[creation.id] == nil && !deleting.contains(creation.id)
         }
         .map(\.name)
     }
@@ -260,16 +285,22 @@ public actor VirtualMachineSupervisor {
         return control
     }
 
+    // A worker that exits before it checks in is known by the process osmatesd launched. A creation's end records its
+    // worker's force-quit itself and drops the record once the worker has gone (ADR-0063).
     private func reapExitedWorkers() {
-        for (id, record) in records where !record.status.state.isFinal {
-            guard let worker = record.status.workerProcessIdentifier, !launcher.isRunning(worker) else { continue }
+        for (id, record) in records where !record.status.state.isFinal && !record.isEnding {
+            let reported = record.status.workerProcessIdentifier
+            guard let worker = reported ?? record.launched, !launcher.isRunning(worker) else { continue }
             update(id) { status in
                 if record.poweringOff {
                     status.state = .stopped
                     status.detail = "Powered off; the worker did not answer and was force-quit."
                 } else {
                     status.state = .failed
-                    status.detail = "The worker exited without reporting a final state."
+                    status.detail =
+                        reported == nil
+                        ? "The worker exited before it checked in."
+                        : "The worker exited without reporting a final state."
                 }
             }
         }
@@ -338,10 +369,16 @@ public actor VirtualMachineSupervisor {
     // the stop (ADR-0053).
     private func waitForWorker(of id: VirtualMachineID) async {
         guard let record = records[id], let worker = record.status.workerProcessIdentifier else { return }
-        let deadline = (record.stoppedAt ?? .now) + timing.workerExit
+        await waitForExit(of: worker, until: (record.stoppedAt ?? .now) + timing.workerExit)
+    }
+
+    // True once the worker has exited. Not from a cancelled task, whose sleeps would end at once.
+    @discardableResult
+    private func waitForExit(of worker: Int32, until deadline: ContinuousClock.Instant) async -> Bool {
         while launcher.isRunning(worker), ContinuousClock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(100))
+            try? await Task.sleep(for: .milliseconds(50))
         }
+        return !launcher.isRunning(worker)
     }
 }
 
@@ -357,6 +394,12 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     public func start(_ spec: VirtualMachineSpec) async throws -> VirtualMachineStatus {
+        try await launch(spec, installation: nil)
+    }
+
+    private func launch(_ spec: VirtualMachineSpec, installation: MachineAssignment.Installation?) async throws
+        -> VirtualMachineStatus
+    {
         do {
             try spec.validate()
         } catch {
@@ -368,10 +411,13 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         try refuseWhileBusy(spec.id, name: spec.name)
         let status = VirtualMachineStatus(id: spec.id, name: spec.name, state: .starting, display: spec.display)
-        records[spec.id] = Record(spec: spec, status: status)
+        records[spec.id] = Record(spec: spec, status: status, installation: installation)
         append(.state(.starting, detail: nil), for: spec.id, name: spec.name)
         do {
-            try await launcher.launch(spec.id)
+            let worker = try await launcher.launch(spec.id)
+            if worker > 0 {
+                records[spec.id]?.launched = worker
+            }
         } catch {
             update(spec.id) { status in
                 status.state = .failed
@@ -385,7 +431,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // An ephemeral machine's stop is forced once it outlasts ADR-0049's old bound (ADR-0060).
     public func stop(_ id: VirtualMachineID, force: Bool) async throws {
         if force {
-            return try await powerOff(id)
+            return try await forceStop(id)
         }
         try await requestStop(id)
         if await isEphemeral(id) {
@@ -403,7 +449,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         await launcher.terminate(worker)
     }
 
-    private func powerOff(_ id: VirtualMachineID) async throws {
+    private func forceStop(_ id: VirtualMachineID) async throws {
         reapExitedWorkers()
         guard let record = records[id], !record.status.state.isFinal else { throw ServiceError.unknownMachine(id) }
         guard let worker = record.status.workerProcessIdentifier, let control = record.control else {
@@ -416,25 +462,33 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         await keepFinalThumbnail(of: id)
         records[id]?.poweringOff = true
         update(id) { $0.state = .stopping }
-        await forcePowerOff(control, worker: worker)
+        if await powerOff(control) != nil {
+            await forceQuit(worker)
+        }
     }
 
-    // The worker turns the machine off at once. One that does not answer in time is force-quit, whose SIGTERM it
-    // answers as a forced stop within its own bound, and killed once it outlasts that, as launchd does (ADR-0060).
-    private nonisolated func forcePowerOff(_ control: any MachineControl, worker: Int32) async {
+    // The worker turns the machine off at once, the one path of a forced stop and of a creation's end (ADR-0060,
+    // ADR-0063). Nil once it has, else what it did instead.
+    private nonisolated func powerOff(_ control: any MachineControl) async -> String? {
         do {
             try await withDeadline(timing.powerOffTimeout) { try await control.powerOff() }
-            return
+            return nil
+        } catch is DeadlineExceeded {
+            return "did not turn its machine off within \(VirtualMachineRunner.spoken(timing.powerOffTimeout))."
         } catch {
-            await launcher.forceTerminate(worker)
+            return "could not turn its machine off: \(error)"
         }
-        let deadline = ContinuousClock.now + timing.forceQuitTimeout
-        while launcher.isRunning(worker), ContinuousClock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(100))
-        }
-        if launcher.isRunning(worker) {
+    }
+
+    // SIGTERM, which the worker answers as a forced stop within its own bound; one that outlasts it is killed, as
+    // launchd does (ADR-0060). False when the worker had exited already.
+    @discardableResult
+    private func forceQuit(_ worker: Int32) async -> Bool {
+        guard await launcher.forceTerminate(worker) else { return false }
+        if await !waitForExit(of: worker, until: .now + timing.forceQuitTimeout) {
             await launcher.kill(worker)
         }
+        return true
     }
 
     // A machine whose disk is thrown away or replaced stops as any stop does, so that Windows' shutdown writes the
@@ -446,7 +500,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     private func forceUnlessStopped(_ id: VirtualMachineID) async -> Bool {
         if await waitUntilFinal(id, timeout: timing.stopTimeout) { return true }
-        try? await powerOff(id)
+        try? await forceStop(id)
         return await waitUntilFinal(id, timeout: .seconds(10))
     }
 
@@ -907,6 +961,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if let active = activeCreations[creation.id] {
             return CreationStatus(creation: active.record, state: .inProgress(step: active.step, job: active.job))
         }
+        if deleting.contains(creation.id) {
+            return CreationStatus(creation: creation, state: .inProgress(step: .stopping, job: nil))
+        }
         if let job = claimedResumes[creation.id] {
             return CreationStatus(creation: creation, state: .inProgress(step: .preparing, job: job))
         }
@@ -960,6 +1017,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     private func isWorkedOn(_ id: VirtualMachineID) -> Bool {
         activeCreations[id] != nil || pendingInstalls.contains(id) || claimedResumes[id] != nil
+            || endingInstalls.contains(id)
     }
 
     // The library knows a name is a creation's; whether that creation runs or waits for Resume or Delete is known here.
@@ -978,6 +1036,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         -> MachineConfiguration
     {
         guard let creation = try await library.creation(named: name) else { throw ServiceError.noSuchMachine(name) }
+        if deleting.contains(creation.id) {
+            throw ServiceError.machineBeingDeleted(creation.name)
+        }
         guard !isWorkedOn(creation.id) else {
             throw ServiceError.creationExists(creation.name, interrupted: false)
         }
@@ -1034,7 +1095,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return JobProgress(active.step, pauseReason: installationPause(of: active.record.id))
     }
 
+    // A step its reporter sent before the creation began to stop comes too late.
     private func setStep(_ step: CreationStep, of id: VirtualMachineID) {
+        guard activeCreations[id]?.step != .stopping else { return }
         activeCreations[id]?.step = step
     }
 
@@ -1052,18 +1115,29 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             append(.created, for: id, name: machine.name)
             return machine
         } catch {
-            await stopWorker(of: id)
-            records[id] = nil
-            activeCreations[id] = nil
-            if error is CancellationError || Task.isCancelled {
-                await library.discardCreation(id)
-                thumbnails[id] = nil
-                append(.deleted, for: id, name: creation.name)
-                throw CancellationError()
-            }
-            await fail(creation, error)
-            throw error
+            try await end(creation, after: error)
         }
+    }
+
+    // The worker goes first, so that neither a discard nor Resume meets it (ADR-0063).
+    private func end(_ creation: MachineCreation, after error: any Error) async throws -> Never {
+        let id = creation.id
+        if records[id] != nil {
+            setStep(.stopping, of: id)
+        }
+        await endInstallWorker(of: id, name: creation.name)
+        let isCancelled = error is CancellationError || Task.isCancelled
+        records[id] = nil
+        if isCancelled {
+            await library.discardCreation(id)
+            thumbnails[id] = nil
+            activeCreations[id] = nil
+            append(.deleted, for: id, name: creation.name)
+            throw CancellationError()
+        }
+        await fail(creation, error)
+        activeCreations[id] = nil
+        throw error
     }
 
     // The record keeps the failure, so that the creation stays interrupted after osmatesd restarts.
@@ -1080,6 +1154,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         var creation = creation
         let template = try library.template(named: creation.request.image)
         if resuming, creation.phase == .install {
+            await endInstallWorker(of: creation.id, name: creation.name)
             try await library.restage(creation)
         }
         if let media {
@@ -1113,16 +1188,19 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
     }
 
-    // Runs `spec` until its machine stops; the staged bundle then joins the library.
+    // The staged bundle joins the library only once its worker has exited.
     private func install(
         _ system: String, in machine: MachineConfiguration, with spec: VirtualMachineSpec,
         progress: ImageProgress, afterStart: () async throws -> Void = {}, failure: () -> String? = { nil }
     ) async throws {
-        _ = try await start(spec)
+        _ = try await launch(spec, installation: MachineAssignment.Installation(lock: library.workerLock(of: spec.id)))
         try await afterStart()
         try await waitUntilInstalled(machine.id, system: system, failure: failure)
-        records[machine.id] = nil
         progress(.finishing)
+        await endInstallWorker(of: machine.id, name: machine.name)
+        records[machine.id] = nil
+        // A job cancelled while the worker exited discards the creation, as `vm create` says.
+        try Task.checkCancellation()
         try await library.commitStaged(machine)
     }
 
@@ -1157,21 +1235,6 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
     }
 
-    // The creation's record goes at once, so the worker itself is forced once it outlasts ADR-0049's old bound, as a
-    // Windows Setup that waits on its shutdown would (ADR-0060).
-    private func stopWorker(of id: VirtualMachineID) async {
-        guard let record = records[id], !record.status.state.isFinal,
-            let worker = record.status.workerProcessIdentifier
-        else { return }
-        await launcher.terminate(worker)
-        guard let control = record.control else { return }
-        Task {
-            try? await Task.sleep(for: timing.stopTimeout)
-            guard launcher.isRunning(worker) else { return }
-            await forcePowerOff(control, worker: worker)
-        }
-    }
-
     // An install worker that rejoined a restarted daemon goes on; its machine joins the library when it stops.
     private func adoptInstall(_ creation: MachineCreation) {
         pendingInstalls.remove(creation.id)
@@ -1184,23 +1247,16 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let system = creation.request.image == RestoreImage.catalogID ? "macOS" : "Windows"
         do {
             try await waitUntilInstalled(creation.id, system: system)
-            records[creation.id] = nil
             setStep(.finishing, of: creation.id)
+            await endInstallWorker(of: creation.id, name: creation.name)
+            records[creation.id] = nil
+            try Task.checkCancellation()
             let machine = try await library.commitCreation(creation.id)
             activeCreations[creation.id] = nil
             append(.created, for: creation.id, name: machine.name)
             return machine
         } catch {
-            await stopWorker(of: creation.id)
-            records[creation.id] = nil
-            activeCreations[creation.id] = nil
-            if error is CancellationError || Task.isCancelled {
-                await library.discardCreation(creation.id)
-                append(.deleted, for: creation.id, name: creation.name)
-                throw CancellationError()
-            }
-            await fail(creation, error)
-            throw error
+            try await end(creation, after: error)
         }
     }
 
@@ -1212,6 +1268,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             reapExitedWorkers()
             if let failure = setupFailure(of: spec) {
                 throw ServiceError.launchFailed(failure)
+            }
+            // A worker that ended says why, as one that exited before it checked in does.
+            if let status = records[spec.id]?.status, status.state.isFinal, let detail = status.detail {
+                throw ServiceError.launchFailed(detail)
             }
             guard ContinuousClock.now < deadline, records[spec.id]?.status.state.isFinal == false else {
                 throw ServiceError.launchFailed("The firmware did not start Windows Setup.")
@@ -1228,6 +1288,61 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         return "The firmware could not start Windows Setup\(status.isEmpty ? "" : " (\(status))"). It needs "
             + "Microsoft's ISO image of Windows 11 for Arm."
+    }
+
+    // MARK: - A creation's worker (ADR-0063)
+
+    private func endInstallWorker(of id: VirtualMachineID, name: String) async {
+        endingInstalls.insert(id)
+        defer { endingInstalls.remove(id) }
+        records[id]?.isEnding = true
+        // In a task of its own: a cancelled creation's task would end every sleep at once.
+        await Task { await self.endWorkers(of: id, name: name) }.value
+    }
+
+    private func endWorkers(of id: VirtualMachineID, name: String) async {
+        var ended: Int32?
+        if let record = records[id], let worker = record.launched ?? record.status.workerProcessIdentifier,
+            launcher.isRunning(worker)
+        {
+            ended = worker
+            await end(worker, of: record, name: name)
+        }
+        if let holder = await library.installWorker(of: id), holder != ended, launcher.isRunning(holder) {
+            await forceQuit(
+                holder, of: id, name: name,
+                because: "osmatesd force-quit a worker that still held \(name)'s staged files.")
+        }
+    }
+
+    // A worker without a session cannot be asked, and one that does not turn its machine off is not waited for.
+    private func end(_ worker: Int32, of record: Record, name: String) async {
+        let id = record.spec.id
+        let forced = "osmatesd force-quit the worker, which"
+        guard let control = record.control else {
+            return await forceQuit(worker, of: id, name: name, because: "\(forced) had not checked in.")
+        }
+        if !record.status.state.isFinal, let failure = await powerOff(control) {
+            return await forceQuit(worker, of: id, name: name, because: "\(forced) \(failure)")
+        }
+        let stopped = records[id]?.stoppedAt ?? .now
+        guard await !waitForExit(of: worker, until: stopped + timing.workerExit) else { return }
+        let limit = VirtualMachineRunner.spoken(timing.workerExit)
+        await forceQuit(
+            worker, of: id, name: name, because: "\(forced) had not exited \(limit) after its machine stopped.")
+    }
+
+    // Only a force-quit that acted is recorded: a worker that exited meanwhile ended by itself.
+    private func forceQuit(_ worker: Int32, of id: VirtualMachineID, name: String, because reason: String) async {
+        guard await forceQuit(worker) else { return }
+        if records[id] != nil {
+            update(id) { status in
+                status.state = .stopped
+                status.detail = reason
+            }
+        } else {
+            append(.state(.stopped, detail: reason), for: id, name: name)
+        }
     }
 
     public func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {
@@ -1303,31 +1418,34 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         try await remove(library.machine(named: name))
     }
 
-    // A creation stops first: its task ends as cancelled and discards it, or its install worker stops. One that
-    // joined the library before the delete reached it is a machine, which goes as the delete asked.
+    // A creation that joined the library before the delete reached it goes as a machine.
     private func delete(_ creation: MachineCreation) async throws {
-        if let task = activeCreations[creation.id]?.task {
+        let id = creation.id
+        if let task = activeCreations[id]?.task {
             task.cancel()
             if let machine = try? await task.value {
+                return try await remove(machine)
+            }
+            guard try await library.creation(named: creation.name)?.id == id else { return }
+        }
+        // Marked before the first wait, so that a rejoin or a resume meanwhile finds it going.
+        guard !deleting.contains(id) else { throw ServiceError.machineBeingDeleted(creation.name) }
+        deleting.insert(id)
+        await endInstallWorker(of: id, name: creation.name)
+        records[id] = nil
+        activeCreations[id] = nil
+        interruptions[id] = nil
+        pendingInstalls.remove(id)
+        thumbnails[id] = nil
+        let discarded = await library.discardCreation(id)
+        deleting.remove(id)
+        guard discarded else {
+            if let machine = try await library.machines().first(where: { $0.id == id }) {
                 try await remove(machine)
             }
             return
         }
-        if (try? await stopDiscarding(creation.id)) == nil {
-            _ = await waitUntilFinal(creation.id, timeout: timing.stopTimeout)
-        }
-        records[creation.id] = nil
-        activeCreations[creation.id] = nil
-        interruptions[creation.id] = nil
-        pendingInstalls.remove(creation.id)
-        thumbnails[creation.id] = nil
-        guard await library.discardCreation(creation.id) else {
-            if let machine = try await library.machines().first(where: { $0.id == creation.id }) {
-                try await remove(machine)
-            }
-            return
-        }
-        append(.deleted, for: creation.id, name: creation.name)
+        append(.deleted, for: id, name: creation.name)
     }
 
     public func createSnapshot(of name: String, named snapshotName: String?, includingMemory: Bool) async throws
@@ -1590,27 +1708,18 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 }
 
 extension VirtualMachineSupervisor: WorkerCoordinator {
+    // A creation's worker that checks in once its creation began to end quits (ADR-0063).
     public func checkIn(_ id: VirtualMachineID, worker: Int32, control: any MachineControl) async throws
         -> MachineAssignment
     {
-        guard let record = records[id] else { throw ServiceError.unknownMachine(id) }
+        try Self.checkProcess(worker)
+        guard let record = records[id], !record.isEnding else { throw ServiceError.unknownMachine(id) }
         update(id) { $0.workerProcessIdentifier = worker }
         records[id]?.control = control
         if record.isOrphaned {
             Task { await ownerExited(id) }
         }
-
-        var sharedNetwork: NetworkLease?
-        if case .vmnet(let network, .daemon, _) = record.spec.network {
-            do {
-                sharedNetwork = try await networks.acquire(network)
-            } catch {
-                throw ServiceError.networkUnavailable(String(describing: error))
-            }
-            records[id]?.sharedNetwork = sharedNetwork
-        }
-        return MachineAssignment(
-            spec: record.spec, sharedNetwork: sharedNetwork, protectedFolders: library.protectedFolders)
+        return try await leaseNetwork(of: record.spec)
     }
 
     public func rejoin(
@@ -1619,16 +1728,17 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         worker: Int32,
         control: any MachineControl
     ) async throws -> MachineAssignment {
+        try Self.checkProcess(worker)
         let spec = assignment.spec
-        if let record = records[spec.id] {
-            // Only the connection was interrupted; this supervisor still owns the machine and its network.
+        // Only the connection was interrupted; this supervisor still owns the machine and its network.
+        if let record = records[spec.id], assignment.installation == nil || record.isWorker(worker) {
+            guard !record.isEnding else { throw ServiceError.installationEnded("\(spec.name)'s creation ended") }
             update(spec.id) { status in
                 status.state = state
                 status.workerProcessIdentifier = worker
             }
             records[spec.id]?.control = control
-            return MachineAssignment(
-                spec: record.spec, sharedNetwork: record.sharedNetwork, protectedFolders: library.protectedFolders)
+            return try self.assignment(of: spec.id)
         }
 
         do {
@@ -1638,26 +1748,79 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         }
         var status = VirtualMachineStatus(id: spec.id, name: spec.name, state: state, display: spec.display)
         status.workerProcessIdentifier = worker
-        records[spec.id] = Record(spec: spec, status: status, control: control)
-        append(.state(state, detail: nil), for: spec.id, name: spec.name)
-        if let creation = try? await library.creations().first(where: { $0.id == spec.id }),
-            activeCreations[spec.id] == nil
-        {
+        if let installation = assignment.installation {
+            let creation = try await liveCreation(installed: spec, by: worker)
+            records[spec.id] = Record(spec: spec, status: status, control: control, installation: installation)
+            append(.state(state, detail: nil), for: spec.id, name: spec.name)
             adoptInstall(creation)
+        } else {
+            records[spec.id] = Record(spec: spec, status: status, control: control)
+            append(.state(state, detail: nil), for: spec.id, name: spec.name)
         }
-
         // A network ends with the process that created it (ADR-0008), so a restarted supervisor makes a new one.
+        return try await leaseNetwork(of: spec)
+    }
+
+    private static func checkProcess(_ worker: Int32) throws {
+        guard worker > 0 else {
+            throw ServiceError.invalidInput("\(worker) is not the process identifier of a worker.")
+        }
+    }
+
+    // Every assignment osmatesd returns comes from its record, so that none drops the installation.
+    private func assignment(of id: VirtualMachineID) throws -> MachineAssignment {
+        guard let record = records[id] else { throw ServiceError.unknownMachine(id) }
+        return MachineAssignment(
+            spec: record.spec, sharedNetwork: record.sharedNetwork, protectedFolders: library.protectedFolders,
+            installation: record.installation)
+    }
+
+    private func leaseNetwork(of spec: VirtualMachineSpec) async throws -> MachineAssignment {
         if case .vmnet(let network, .daemon, _) = spec.network {
-            let lease: NetworkLease
             do {
-                lease = try await networks.acquire(network)
+                let lease = try await networks.acquire(network)
+                records[spec.id]?.sharedNetwork = lease
             } catch {
                 throw ServiceError.networkUnavailable(String(describing: error))
             }
-            records[spec.id]?.sharedNetwork = lease
-            return MachineAssignment(spec: spec, sharedNetwork: lease, protectedFolders: library.protectedFolders)
         }
-        return MachineAssignment(spec: spec, protectedFolders: library.protectedFolders)
+        return try assignment(of: spec.id)
+    }
+
+    // Checked again after the wait for the record, so that a delete, a resume or another worker meanwhile wins.
+    private func liveCreation(installed spec: VirtualMachineSpec, by worker: Int32) async throws -> MachineCreation {
+        try refuseTakingBack(spec)
+        let creation = try await library.creations().first { $0.id == spec.id }
+        let holder = await library.installWorker(of: spec.id)
+        try refuseTakingBack(spec)
+        guard let creation, creation.phase == .install else {
+            throw ServiceError.installationEnded("\(spec.name)'s creation ended")
+        }
+        if let failure = creation.failure {
+            // The refusal's text ends the sentence with its own period.
+            let reason = failure.hasSuffix(".") ? String(failure.dropLast()) : failure
+            throw ServiceError.installationEnded("\(creation.name)'s creation failed: \(reason)")
+        }
+        if let holder, holder != worker {
+            throw ServiceError.installationEnded("another worker installs \(creation.name)")
+        }
+        return creation
+    }
+
+    private func refuseTakingBack(_ spec: VirtualMachineSpec) throws {
+        let (id, name) = (spec.id, spec.name)
+        if deleting.contains(id) {
+            throw ServiceError.installationEnded("\(name)'s creation is being deleted")
+        }
+        if endingInstalls.contains(id) {
+            throw ServiceError.installationEnded("\(name)'s creation ended")
+        }
+        if claimedResumes[id] != nil {
+            throw ServiceError.installationEnded("a resume installs \(name) again")
+        }
+        if activeCreations[id] != nil || records[id] != nil {
+            throw ServiceError.installationEnded("another worker installs \(name)")
+        }
     }
 
     public func report(

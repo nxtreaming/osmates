@@ -110,6 +110,7 @@ public enum WorkerRequest: Codable, Sendable {
     case shares
     case pause
     case resume
+    // A forced stop, and a creation's end, turn the machine off at once (ADR-0060, ADR-0063).
     case powerOff
 }
 

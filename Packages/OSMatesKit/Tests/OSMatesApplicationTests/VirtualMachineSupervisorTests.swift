@@ -12,29 +12,31 @@ import Testing
     let images = FakeImageProvider()
     let secrets = FakeSecretStore()
     let processes = FakeProcessMonitor(running: [4242])
+    let bundleLock = FakeBundleLock()
     let library: MachineLibrary
 
     init() {
-        library = .fake(store: store, images: images, secrets: secrets)
+        library = .fake(store: store, images: images, secrets: secrets, bundleLock: bundleLock)
     }
 
+    // `launcher` stands for a daemon of its own, as one that died before the test's restart (ADR-0063).
     func makeSupervisor(
         setupBootTimeout: Duration = .seconds(10), rejoinGrace: Duration = .milliseconds(50),
         thumbnailReuse: Duration = .seconds(2), finalThumbnail: Duration = .seconds(2),
         installTimeout: Duration = .seconds(2 * 60 * 60), workerExit: Duration = .seconds(10),
-        powerOffTimeout: Duration = .seconds(5), forceQuitTimeout: Duration = .seconds(15),
-        stopTimeout: Duration = .seconds(65)
+        powerOffTimeout: Duration = .milliseconds(100), forceQuitTimeout: Duration = .milliseconds(100),
+        stopTimeout: Duration = .seconds(65), launcher: FakeWorkerLauncher? = nil
     ) -> VirtualMachineSupervisor {
         VirtualMachineSupervisor(
-            networks: networks, launcher: launcher, library: library, processes: processes, processIdentifier: 100,
-            version: "1.0",
+            networks: networks, launcher: launcher ?? self.launcher, library: library, processes: processes,
+            processIdentifier: 100, version: "1.0",
             timing: VirtualMachineSupervisor.Timing(
                 setupBootTimeout: setupBootTimeout, signInSettle: .milliseconds(100), signInQuiet: .milliseconds(1),
                 signInVerification: .seconds(1),
                 rejoinGrace: rejoinGrace, thumbnailReuse: thumbnailReuse, finalThumbnail: finalThumbnail,
-                installTimeout: installTimeout, workerExit: workerExit, sshAddressWait: .milliseconds(300),
-                sshAccess: SSHAccess.Timing(hostKeyWait: .milliseconds(100), poll: .milliseconds(10)),
-                powerOffTimeout: powerOffTimeout, forceQuitTimeout: forceQuitTimeout, stopTimeout: stopTimeout))
+                installTimeout: installTimeout, workerExit: workerExit, powerOffTimeout: powerOffTimeout,
+                forceQuitTimeout: forceQuitTimeout, stopTimeout: stopTimeout, sshAddressWait: .milliseconds(300),
+                sshAccess: SSHAccess.Timing(hostKeyWait: .milliseconds(100), poll: .milliseconds(10))))
     }
 
     // The library's, the image cache's and the folder of OSMates' ssh_config (ADR-0056).
@@ -569,7 +571,8 @@ extension VirtualMachineSupervisorTests {
 }
 
 extension VirtualMachineSupervisorTests {
-    func launchedWorker() async throws -> VirtualMachineID {
+    func launchedWorker(by launcher: FakeWorkerLauncher? = nil) async throws -> VirtualMachineID {
+        let launcher = launcher ?? self.launcher
         for _ in 0..<200 where launcher.launched.isEmpty {
             try await Task.sleep(for: .milliseconds(10))
         }
@@ -592,6 +595,7 @@ extension VirtualMachineSupervisorTests {
             ]
         }
         try await supervisor.report(.stopped, detail: "macOS is installed.", for: id)
+        launcher.exit(9)
         return try await creation.value
     }
 
@@ -614,6 +618,7 @@ extension VirtualMachineSupervisorTests {
         let id = try await launchedWorker()
         _ = try await supervisor.checkIn(id, worker: 9, control: control)
         try await supervisor.report(.failed, detail: "The installer failed.", for: id)
+        launcher.exit(9)
 
         await #expect(throws: ServiceError.launchFailed("The installer failed.")) { try await creation.value }
         #expect(await store.records[id] != nil, "the record stays for Resume and Delete")
@@ -656,8 +661,9 @@ extension VirtualMachineSupervisorTests {
         try await Task.sleep(for: .milliseconds(300))
         #expect(try await state(of: "win", in: supervisor) == .inProgress(step: .installingWindows, job: nil))
 
-        // Setup shuts the machine down when it is done.
+        // Setup shuts the machine down when it is done, and the worker quits.
         try await supervisor.report(.stopped, detail: nil, for: id)
+        launcher.exit(9)
         let machine = try await creation.value
         #expect(machine.operatingSystem == .windows)
         #expect(await store.configurations[machine.id] == machine)
@@ -666,8 +672,14 @@ extension VirtualMachineSupervisorTests {
         #expect(control.performed.isEmpty)
     }
 
+    // The worker turns its machine off when asked and quits.
+    func exitsOnPowerOff(_ worker: Int32 = 9) {
+        control.onPowerOff = { [launcher] in launcher.exit(worker) }
+    }
+
     @Test func keepsAWindowsCreationWhoseFirmwareNeverStartsSetup() async throws {
         let supervisor = makeSupervisor(setupBootTimeout: .milliseconds(200))
+        exitsOnPowerOff()
         let creation = try createWindows(in: supervisor)
         let id = try await launchedWorker()
         _ = try await supervisor.checkIn(id, worker: 9, control: control)
@@ -676,7 +688,7 @@ extension VirtualMachineSupervisorTests {
         await #expect(throws: ServiceError.launchFailed("The firmware did not start Windows Setup.")) {
             try await creation.value
         }
-        #expect(launcher.terminated == [9])
+        #expect(control.powerOffCount == 1 && launcher.terminated.isEmpty && launcher.forceTerminated.isEmpty)
         #expect(control.performed.isEmpty)
         #expect(try await supervisor.virtualMachines().isEmpty)
         #expect(
@@ -690,6 +702,7 @@ extension VirtualMachineSupervisorTests {
 
     @Test func failsAWindowsCreationWhoseFirmwareCannotLoadSetup() async throws {
         let supervisor = makeSupervisor()
+        exitsOnPowerOff()
         let creation = try createWindows(in: supervisor)
         let id = try await launchedWorker()
         _ = try await supervisor.checkIn(id, worker: 9, control: control)
@@ -698,7 +711,7 @@ extension VirtualMachineSupervisorTests {
         store.setConsole("BdsDxe: failed to load Boot0080 \"Windows Setup\" \(Self.setupPath): Not Found\r\n", of: id)
 
         await #expect(throws: ServiceError.launchFailed(Self.cannotStartSetup)) { try await creation.value }
-        #expect(launcher.terminated == [9])
+        #expect(control.powerOffCount == 1 && launcher.forceTerminated.isEmpty)
         #expect(
             try await supervisor.creations().map(\.state) == [
                 .interrupted(.failed("The worker could not be launched: \(Self.cannotStartSetup)"))
@@ -708,6 +721,7 @@ extension VirtualMachineSupervisorTests {
     // A loader that started returns to the firmware when it fails, which then boots the next option.
     @Test func failsAWindowsCreationWhoseSetupLoaderReturns() async throws {
         let supervisor = makeSupervisor()
+        exitsOnPowerOff()
         let creation = try createWindows(in: supervisor)
         let id = try await launchedWorker()
         _ = try await supervisor.checkIn(id, worker: 9, control: control)
@@ -720,7 +734,7 @@ extension VirtualMachineSupervisorTests {
             of: id)
 
         await #expect(throws: ServiceError.launchFailed(Self.cannotStartSetup)) { try await creation.value }
-        #expect(launcher.terminated == [9])
+        #expect(control.powerOffCount == 1 && launcher.forceTerminated.isEmpty)
         #expect(control.performed.isEmpty)
     }
 
@@ -1040,6 +1054,7 @@ extension VirtualMachineSupervisorTests {
         try await supervisor.report(.running, detail: nil, for: id)
         store.setConsole(Self.startsSetup, of: id)
         try await supervisor.report(.stopped, detail: nil, for: id)
+        launcher.exit(9)
         return try await creation.value
     }
 

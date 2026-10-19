@@ -77,6 +77,7 @@ enum CreationText {
         case .installing:
             return system == .windows ? String(localized: "Installing Windows") : String(localized: "Installing macOS")
         case .finishing: return String(localized: "Finishing")
+        case .stopping: return String(localized: "Stopping the installation")
         }
     }
 

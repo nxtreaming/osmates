@@ -290,6 +290,16 @@ import Testing
         #expect(StopPolicy.forceStopWarning(report) == .updates)
         #expect(StopPolicy.quitReply(report) == .later)
     }
+
+    // Its machine joins the library once the worker has exited, and starts in a new window (ADR-0063).
+    @Test func anInstallationsWindowNeverStays() {
+        var installation = library
+        installation.origin = .installation
+        #expect(!StopPolicy.keepsWindow(isTerminating: false, windowIsVisible: true, traits: installation))
+        let stopped = MachineCommands(MachineReport(state: .stopped), traits: installation)
+        #expect(stopped.primary == .start && !stopped.canDoPrimary)
+        #expect(!installation.isLibraryMachine)
+    }
 }
 
 // The display at its aspect ratio in the window (ADR-0048).

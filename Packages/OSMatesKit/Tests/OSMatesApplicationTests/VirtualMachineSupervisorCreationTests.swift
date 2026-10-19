@@ -22,24 +22,6 @@ extension VirtualMachineSupervisorTests {
         try await supervisor.creations().first { $0.name == name }?.state
     }
 
-    @Test func cancellingAnInstallStopsTheWorkerAndDiscardsTheStagedMachine() async throws {
-        let supervisor = makeSupervisor()
-        let creation = try createWindows(in: supervisor)
-        let id = try await launchedWorker()
-        _ = try await supervisor.checkIn(id, worker: 9, control: control)
-        try await supervisor.report(.running, detail: nil, for: id)
-
-        creation.cancel()
-
-        await #expect(throws: CancellationError.self) { try await creation.value }
-        #expect(launcher.terminated == [9])
-        #expect(await store.records.isEmpty)
-        #expect(await store.staged.isEmpty)
-        #expect(secrets.keys.isEmpty)
-        #expect(try await supervisor.creations().isEmpty)
-        #expect(try await supervisor.events(after: nil, of: id, waiting: .zero).last?.kind == .deleted)
-    }
-
     @Test func deletingACreationCancelsItsTask() async throws {
         let supervisor = makeSupervisor()
         await images.holdRequests()
@@ -72,32 +54,25 @@ extension VirtualMachineSupervisorTests {
             try await state(of: "mac", in: supervisor) == .inProgress(step: .installingMacOS(fraction: 0.25), job: nil)
         }
         try await supervisor.report(.stopped, detail: "macOS is installed.", for: id)
+        launcher.exit(9)
         _ = try await creation.value
     }
 
     @Test func adoptsARejoiningInstallWorkerAndCommitsWhenItStops() async throws {
-        // What a daemon that restarted during Setup finds: the record, the staged machine and its worker.
-        let first = makeSupervisor()
-        let creation = try createWindows(in: first)
-        let id = try await launchedWorker()
-        let assignment = try await first.checkIn(id, worker: 9, control: control)
-        try await first.report(.running, detail: nil, for: id)
-        store.setConsole(Self.startsSetup, of: id)
-        let record = try #require(await store.records[id])
-        let staged = try #require(await store.staged[id])
-        let media = store.stagingBundle(for: id).installationMedia
-        creation.cancel()
-        _ = try? await creation.value
-        await store.record(record, received: [media: Data("ISO".utf8)])
-        _ = try await store.stage(staged)
+        let (id, assignment) = try await installationLeftBehind()
+        #expect(assignment.installation == MachineAssignment.Installation(lock: library.workerLock(of: id)))
 
         let restarted = makeSupervisor()
         await restarted.resume()
-        _ = try await restarted.rejoin(assignment, state: .running, worker: 9, control: control)
+        let renewed = try await restarted.rejoin(assignment, state: .running, worker: 9, control: control)
 
+        #expect(renewed.installation == assignment.installation)
         #expect(try await state(of: "win", in: restarted) == .inProgress(step: .installingWindows, job: nil))
         #expect(try await restarted.library().machines.isEmpty, "the worker shows as its creation")
         try await restarted.report(.stopped, detail: nil, for: id)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(await store.configurations[id] == nil, "the worker still runs")
+        launcher.exit(9)
         try await until { try await restarted.creations().isEmpty }
         #expect(await store.configurations[id]?.name == "win")
         #expect(try await restarted.events(after: nil, of: id, waiting: .zero).last?.kind == .created)
@@ -219,7 +194,7 @@ extension VirtualMachineSupervisorTests {
     }
 
     @Test func listsTheLibraryWithInstallWorkersInTheirCreations() async throws {
-        let supervisor = makeSupervisor()
+        let supervisor = makeSupervisor(workerExit: .milliseconds(200))
         let machine = try await libraryMachine(supervisor)
         let creation = try createWindows(in: supervisor)
         let id = try await launchedWorker()
@@ -276,7 +251,7 @@ extension VirtualMachineSupervisorTests {
     }
 
     @Test func refusesASettingChangeWhileACreationInstalls() async throws {
-        let supervisor = makeSupervisor()
+        let supervisor = makeSupervisor(workerExit: .milliseconds(200))
         let creation = try createWindows(in: supervisor)
         let id = try await launchedWorker()
         _ = try await supervisor.checkIn(id, worker: 9, control: control)

@@ -140,6 +140,23 @@ import Testing
         await run.value
     }
 
+    // ADR-0063: the machine joins the library only once the install worker has exited.
+    @Test func anInstallationKnowsItsOriginWithoutAsking() async throws {
+        let spec = VirtualMachineSpec(
+            name: "win", cpuCount: 4, memorySize: 8 << 30,
+            boot: .uefi(UEFIBoot(variableStore: URL(filePath: "/win/nvram.bin"))), guestSystem: .windows)
+        let service = ForwardingService(supervisor)
+        let runner = VirtualMachineRunner(
+            id: spec.id, worker: 7, coordinator: FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec)),
+            engine: engine, guestAgents: .success(FakeGuestAgent.packages))
+        let model = MachineWindowModel(spec: spec, runner: runner, service: service, worker: 7, origin: .installation)
+
+        #expect(try await model.learnTraits() == .installation)
+        #expect(service.calls("info") == 0)
+        await #expect(throws: ServiceError.creationExists("win", interrupted: false)) { try await model.start() }
+        #expect(service.calls("start") == 0 && service.calls("startMachine") == 0)
+    }
+
     // Until osmatesd says where the machine comes from, a stopped window offers no Start.
     @Test func asksAgainForTraitsOsmatesdDidNotGive() async throws {
         let (_, machine, run) = try await running()

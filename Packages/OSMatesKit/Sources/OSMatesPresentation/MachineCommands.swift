@@ -8,11 +8,13 @@ public struct MachineTraits: Hashable, Sendable {
         // A throwaway clone is one osmatesd deletes once it stops.
         case library(isEphemeral: Bool)
         case specFile
+        // A creation's install window, which offers no Start (ADR-0063).
+        case installation
     }
 
     public var engine: VirtualMachineEngineKind
     public var system: GuestOperatingSystem?
-    // What osmatesd says of the machine; nil until it has.
+    // From osmatesd, or for an installation from its assignment; nil until known.
     public var origin: Origin?
 
     public init(engine: VirtualMachineEngineKind, system: GuestOperatingSystem?, origin: Origin? = nil) {

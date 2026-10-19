@@ -9,6 +9,7 @@ struct CreationProgressTests {
             (.verifying, .verifying, nil), (.unpacking, .unpacking, nil),
             (.copyingInstallationFile(copied: 3, total: 4), .copying, 0.75),
             (.installingMacOS(fraction: 0.5), .installing, 0.5), (.finishing, .finishing, nil),
+            (.stopping, .stopping, nil),
         ]
         for (step, phase, fraction) in cases {
             let progress = CreationProgress(step)

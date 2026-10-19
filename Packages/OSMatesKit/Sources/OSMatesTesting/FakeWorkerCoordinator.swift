@@ -27,6 +27,7 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
         public var sharedNetwork: NetworkLease?
         // The display of the worker's assignment.
         public var display: DisplaySpec?
+        public var installation: MachineAssignment.Installation?
     }
 
     // The error thrown by rejoins that `failNextRejoins(_:)` makes fail.
@@ -39,8 +40,12 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
         var reports: [Report] = []
         var events: [VirtualMachineEvent.Kind] = []
         var failingRejoins = 0
+        var failsRejoins = false
+        var rejoinRefusal: ServiceError?
         var replacementNetwork: NetworkLease?
+        var rejoinAnswer: MachineAssignment?
         var holdsReports = false
+        var answered: [MachineAssignment] = []
     }
 
     private let assignment: MachineAssignment
@@ -80,6 +85,34 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
         state.withLock { $0.failingRejoins = count }
     }
 
+    // Every later rejoin throws `Unreachable`, as while no daemon runs.
+    public func failRejoins() {
+        state.withLock { $0.failsRejoins = true }
+    }
+
+    // Every later rejoin throws `refusal`, as a daemon that does not take the worker back.
+    public func refuseRejoins(with refusal: ServiceError) {
+        state.withLock { $0.rejoinRefusal = refusal }
+    }
+
+    public func acceptRejoins() {
+        state.withLock { state in
+            state.failsRejoins = false
+            state.rejoinRefusal = nil
+            state.failingRejoins = 0
+        }
+    }
+
+    // The assignments the rejoins that succeeded returned.
+    public var answeredRejoins: [MachineAssignment] {
+        state.withLock { $0.answered }
+    }
+
+    // Makes later rejoins answer with `assignment`, as a daemon that answers from a record of its own.
+    public func answerRejoins(with assignment: MachineAssignment) {
+        state.withLock { $0.rejoinAnswer = assignment }
+    }
+
     // Makes later rejoins answer with `lease`, as a restarted supervisor that created the network again does.
     public func replaceSharedNetwork(with lease: NetworkLease) {
         state.withLock { $0.replacementNetwork = lease }
@@ -101,21 +134,27 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
         worker: Int32,
         control: any MachineControl
     ) async throws -> MachineAssignment {
-        let replacement = try self.state.withLock { recorded in
+        try self.state.withLock { recorded in
             recorded.control = control
             recorded.rejoins.append(
                 Rejoin(
                     state: state, worker: worker, sharedNetwork: assignment.sharedNetwork,
-                    display: assignment.spec.display))
+                    display: assignment.spec.display, installation: assignment.installation))
+            if let refusal = recorded.rejoinRefusal {
+                throw refusal
+            }
+            if recorded.failsRejoins {
+                throw Unreachable()
+            }
             if recorded.failingRejoins > 0 {
                 recorded.failingRejoins -= 1
                 throw Unreachable()
             }
-            return recorded.replacementNetwork
+            var renewed = recorded.rejoinAnswer ?? assignment
+            renewed.sharedNetwork = recorded.replacementNetwork ?? renewed.sharedNetwork
+            recorded.answered.append(renewed)
+            return renewed
         }
-        return MachineAssignment(
-            spec: assignment.spec, sharedNetwork: replacement ?? assignment.sharedNetwork,
-            protectedFolders: assignment.protectedFolders)
     }
 
     // While set, a report is recorded and then waits, as one to a supervisor that is slow to answer.

@@ -31,9 +31,10 @@ public final class MachineWindowModel {
     private let worker: Int32
     private let timing: Timing
 
+    // `origin` is known without osmatesd for an installation, from its assignment.
     public init(
         spec: VirtualMachineSpec, runner: VirtualMachineRunner, service: any VirtualMachineService, worker: Int32,
-        timing: Timing = Timing()
+        origin: MachineTraits.Origin? = nil, timing: Timing = Timing()
     ) {
         self.spec = spec
         self.runner = runner
@@ -41,7 +42,7 @@ public final class MachineWindowModel {
         self.worker = worker
         self.timing = timing
         report = MachineReport(state: .starting, display: spec.display)
-        traits = MachineTraits(engine: spec.boot.engine, system: spec.system)
+        traits = MachineTraits(engine: spec.boot.engine, system: spec.system, origin: origin)
     }
 
     public var commands: MachineCommands {
@@ -147,6 +148,8 @@ public final class MachineWindowModel {
             var spec = spec
             spec.savedState = nil
             _ = try await service.start(spec)
+        case .installation:
+            throw ServiceError.creationExists(spec.name, interrupted: false)
         }
         return try await runsElsewhere(after: since, within: timing.startWait)
     }

@@ -101,8 +101,13 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
         }
     }
 
+    // A creation whose worker ends is cancelled already (ADR-0063).
     public var canCancel: Bool {
-        if case .creating = state { true } else { false }
+        switch state {
+        case .creating(.stopping, _): false
+        case .creating: true
+        default: false
+        }
     }
 
     public var canResume: Bool {

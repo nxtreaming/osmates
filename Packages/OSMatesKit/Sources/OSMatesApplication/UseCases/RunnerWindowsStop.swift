@@ -404,24 +404,27 @@ extension VirtualMachineRunner {
         isForcingStop = true
         forcedState = .failed
         shutdownWait = nil
-        forcedOff = Self.loopDetail(inARow, quickBoot: restarts.quickBoot, code: code)
+        forcedOff = Self.loopDetail(inARow, quickBoot: restarts.quickBoot, code: code, readsLate: installation == nil)
         log(forcedOff ?? "")
         shutDownRequest?.cancel()
         try? await machine.stop()
     }
 
-    static func loopDetail(_ inARow: Int, quickBoot: Duration, code: WindowsStopCode?) -> String {
+    static func loopDetail(_ inARow: Int, quickBoot: Duration, code: WindowsStopCode?, readsLate: Bool) -> String {
         "Windows restarted \(inARow) times in a row, each within \(spoken(quickBoot)) of starting, so OSMates turned it "
             + "off. "
             + (code.map { "Its screen showed \($0)." }
-                ?? "Its screen was not read yet; vm events shows its stop code once it is.")
+                ?? (readsLate
+                    ? "Its screen was not read yet; vm events shows its stop code once it is."
+                    : "Its screen was not read in time."))
     }
 
-    // A read that lands after a loop stopped the machine still reaches the events.
+    // A read that lands after a loop stopped the machine still reaches the events, except an installation's: its
+    // creation's end gives the worker 10 seconds (ADR-0063).
     func finishRestartReads() async {
         guard forcedState == .failed else { return }
         await restartCount?.value
-        guard let late = lateStopCodes else { return }
+        guard installation == nil, let late = lateStopCodes else { return }
         _ = try? await withDeadline(timing.screenReadWait) { await late.value }
     }
 }

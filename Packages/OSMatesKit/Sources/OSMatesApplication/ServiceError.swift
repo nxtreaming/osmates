@@ -74,6 +74,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case machineBeingReverted(String)
     case machineBeingDeleted(String)
     case compactingRunningMachine(String)
+    // The worker of an installation whose creation is no longer live ends on this refusal (ADR-0063).
+    case installationEnded(String)
     // ssh cannot reach the machine yet, and what to do about it (ADR-0056).
     case sshUnavailable(String)
     // The guest reports host keys other than those pinned at the machine's first connection.
@@ -205,6 +207,8 @@ extension ServiceError: CustomStringConvertible {
             "\(name) is being deleted."
         case .compactingRunningMachine(let name):
             "Stop \(name) first: a disk is compacted only while its machine is stopped."
+        case .installationEnded(let reason):
+            "osmatesd does not take the installation back: \(reason)."
         case .sshUnavailable(let reason):
             reason
         case .sshHostKeyChanged(let name):

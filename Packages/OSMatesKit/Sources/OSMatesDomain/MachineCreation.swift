@@ -12,6 +12,8 @@ public enum CreationStep: Codable, Hashable, Sendable, CustomStringConvertible {
     // Windows Setup reports no progress.
     case installingWindows
     case finishing
+    // The creation was cancelled, deleted or failed, and its install worker ends first (ADR-0063).
+    case stopping
 
     public var fraction: Double? {
         switch self {
@@ -39,6 +41,7 @@ public enum CreationStep: Codable, Hashable, Sendable, CustomStringConvertible {
         case .installingMacOS(let fraction): "Installing macOS, \(Int((Self.clamped(fraction) ?? 0) * 100))%"
         case .installingWindows: "Installing Windows"
         case .finishing: "Finishing"
+        case .stopping: "Stopping the installation"
         }
     }
 }

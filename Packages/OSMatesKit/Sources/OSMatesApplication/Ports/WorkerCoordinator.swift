@@ -7,7 +7,8 @@ public protocol WorkerCoordinator: Sendable {
     // machine. Returns the machine to run and, for a machine on a shared network, the lease on that network.
     func checkIn(_ id: VirtualMachineID, worker: Int32, control: any MachineControl) async throws -> MachineAssignment
     // Called by a worker whose connection to the supervisor was interrupted, for example because `osmatesd`
-    // restarted. A supervisor that no longer knows the machine adopts it. Returns the machine's assignment; its
+    // restarted. A supervisor that no longer knows the machine adopts it, an installation only while its creation is
+    // live; otherwise it throws `ServiceError.installationEnded` (ADR-0063). Returns the machine's assignment; its
     // `sharedNetwork` differs from `assignment.sharedNetwork` when the supervisor had to create the network
     // again, and the worker then moves the machine to the new network.
     func rejoin(
@@ -29,16 +30,32 @@ public protocol WorkerCoordinator: Sendable {
 }
 
 public struct MachineAssignment: Codable, Hashable, Sendable {
+    // The worker installs a creation's system, holds `lock` until it ends and ends with the creation (ADR-0063).
+    public struct Installation: Codable, Hashable, Sendable {
+        public var lock: URL
+
+        public init(lock: URL) {
+            self.lock = lock
+        }
+    }
+
     public var spec: VirtualMachineSpec
     // Set when the machine joins a network that the supervisor owns (`NetworkOwnership.daemon`).
     public var sharedNetwork: NetworkLease?
     // Folders no share may hold or be inside, as osmatesd has them: the machine library and the image cache
     // (ADR-0043).
     public var protectedFolders: [URL]
+    public var installation: Installation?
 
-    public init(spec: VirtualMachineSpec, sharedNetwork: NetworkLease? = nil, protectedFolders: [URL] = []) {
+    public init(
+        spec: VirtualMachineSpec, sharedNetwork: NetworkLease? = nil, protectedFolders: [URL] = [],
+        installation: Installation? = nil
+    ) {
         self.spec = spec
         self.sharedNetwork = sharedNetwork
         self.protectedFolders = protectedFolders
+        self.installation = installation
     }
+
+    public var isInstallation: Bool { installation != nil }
 }

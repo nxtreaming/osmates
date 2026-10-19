@@ -77,7 +77,27 @@ public actor FakeMachineStore: MachineStore {
         records[creation.id] = creation
     }
 
+    private var heldUpdates: [CheckedContinuation<Void, Never>]?
+
+    // Updates of creation records wait until `releaseCreationUpdates()`.
+    public func holdCreationUpdates() {
+        heldUpdates = heldUpdates ?? []
+    }
+
+    public func releaseCreationUpdates() {
+        let waiting = heldUpdates ?? []
+        heldUpdates = nil
+        for update in waiting { update.resume() }
+    }
+
+    public var creationUpdatesHeld: Int {
+        heldUpdates?.count ?? 0
+    }
+
     public func updateCreation(_ creation: MachineCreation) async throws {
+        if heldUpdates != nil {
+            await withCheckedContinuation { heldUpdates?.append($0) }
+        }
         guard records[creation.id] != nil else { throw FakeStoreError.noCreation }
         records[creation.id] = creation
     }
@@ -90,6 +110,13 @@ public actor FakeMachineStore: MachineStore {
 
     public func creations() async throws -> [MachineCreation] {
         records.values.sorted { $0.startedAt < $1.startedAt }
+    }
+
+    private var discarding: @Sendable (VirtualMachineID) -> Void = { _ in }
+
+    // Runs as a creation's staged files are discarded or restaged.
+    public func onDiscard(_ action: @escaping @Sendable (VirtualMachineID) -> Void) {
+        discarding = action
     }
 
     public func stage(_ configuration: MachineConfiguration, rootDiskFrom baseImage: URL, seed: CloudInitSeed)
@@ -120,6 +147,7 @@ public actor FakeMachineStore: MachineStore {
     }
 
     public func restageInstall(_ id: VirtualMachineID) async throws {
+        discarding(id)
         restaged.append(id)
         staged[id] = nil
         answerFiles[id] = nil
@@ -134,8 +162,27 @@ public actor FakeMachineStore: MachineStore {
         received[bundle.restoreImage] = nil
     }
 
+    // Discards wait until `releaseDiscards()`, as while the trash takes a bundle.
+    public func holdDiscards() {
+        heldDiscards = heldDiscards ?? []
+    }
+
+    public func releaseDiscards() {
+        let waiting = heldDiscards ?? []
+        heldDiscards = nil
+        for discard in waiting { discard.resume() }
+    }
+
+    public var discardsHeld: Int {
+        heldDiscards?.count ?? 0
+    }
+
     @discardableResult
     public func discardStaged(_ id: VirtualMachineID) async -> Bool {
+        if heldDiscards != nil {
+            await withCheckedContinuation { heldDiscards?.append($0) }
+        }
+        discarding(id)
         staged[id] = nil
         let hadRecord = records.removeValue(forKey: id) != nil
         let bundle = stagingBundle(for: id)
@@ -160,6 +207,7 @@ public actor FakeMachineStore: MachineStore {
     private var volumeIsUnreadable = false
     private var holdsCopies = false
     private var heldCopies: [CheckedContinuation<Void, Never>] = []
+    private var heldDiscards: [CheckedContinuation<Void, Never>]?
 
     public func setVolume(_ volume: LibraryVolume) {
         self.volume = volume
@@ -716,12 +764,12 @@ extension MachineLibrary {
         host: HostCapacity = .fake,
         defaultUser: String = "dat",
         personSSH: FakePersonSSHConfiguration = FakePersonSSHConfiguration(),
-        macName: String = "dats-mac"
+        macName: String = "dats-mac", bundleLock: FakeBundleLock = FakeBundleLock()
     ) -> MachineLibrary {
         MachineLibrary(
             store: store, images: images, restoreImages: restoreImages, secrets: secrets, resolvers: resolvers,
-            host: host, defaultUser: defaultUser, sshCommand: FakeSSHKeys.command, personSSH: personSSH,
-            macName: macName)
+            bundleLock: bundleLock, host: host, defaultUser: defaultUser, sshCommand: FakeSSHKeys.command,
+            personSSH: personSSH, macName: macName)
     }
 }
 
