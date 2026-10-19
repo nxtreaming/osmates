@@ -23,6 +23,8 @@ const POLL: Duration = Duration::from_millis(250);
 // What Windows answers while a program still runs the file, here the clipboard helper.
 const SHARING_VIOLATION: i32 = 32;
 const ACCESS_DENIED: i32 = 5;
+// What the service control manager answers once Windows shuts down.
+const SHUTDOWN_IN_PROGRESS: i32 = 1115;
 
 pub trait ServiceManager {
     type Config;
@@ -86,10 +88,10 @@ impl<S: ServiceManager, F: Files, C: Clock> Installation<'_, S, F, C> {
     // The reason of a failure is also in update-failure.json, for the agent that serves next.
     pub fn run(&self) -> Result<(), String> {
         let target = self.directory.join(TARGET);
-        let exists = self
-            .service
-            .exists()
-            .map_err(|error| format!("cannot open the service: {error}"))?;
+        let exists = match self.service.exists() {
+            Err(error) if is_shutdown(&error) => return Err(self.outlast(None, error)),
+            exists => exists.map_err(|error| format!("cannot open the service: {error}"))?,
+        };
         self.files
             .create_dir_all(self.directory)
             .map_err(|error| format!("cannot create {}: {error}", self.directory.display()))?;
@@ -107,14 +109,18 @@ impl<S: ServiceManager, F: Files, C: Clock> Installation<'_, S, F, C> {
     fn update(&self, target: &Path) -> Result<(), String> {
         let (previous, next) = (self.directory.join(PREVIOUS), self.directory.join(NEXT));
         let _ = self.files.remove(&next);
-        let config = self
-            .service
-            .config()
-            .map_err(|error| self.fail(format!("cannot read the service's settings: {error}")))?;
-        let process = self
-            .service
-            .process()
-            .map_err(|error| self.fail(format!("cannot find the service's process: {error}")))?;
+        let config = match self.service.config() {
+            Err(error) if is_shutdown(&error) => return Err(self.outlast(None, error)),
+            config => config.map_err(|error| {
+                self.fail(format!("cannot read the service's settings: {error}"))
+            })?,
+        };
+        let process = match self.service.process() {
+            Err(error) if is_shutdown(&error) => return Err(self.outlast(None, error)),
+            process => process.map_err(|error| {
+                self.fail(format!("cannot find the service's process: {error}"))
+            })?,
+        };
         if let Err(error) = self
             .files
             .copy(target, &previous)
@@ -123,6 +129,11 @@ impl<S: ServiceManager, F: Files, C: Clock> Installation<'_, S, F, C> {
             return Err(self.fail_in_place(format!("cannot keep a copy of the agent: {error}")));
         }
         if let Err(error) = self.service.stop(STOP) {
+            if is_shutdown(&error) {
+                let _ = self.files.remove(&previous);
+                let _ = self.files.remove(&next);
+                return Err(self.outlast(process.as_ref(), error));
+            }
             let reason = self.fail_in_place(format!("the agent did not stop: {error}"));
             let _ = self.service.start();
             return Err(reason);
@@ -151,6 +162,7 @@ impl<S: ServiceManager, F: Files, C: Clock> Installation<'_, S, F, C> {
                 .start()
                 .map_err(|error| format!("cannot start the agent again: {error}"));
         }
+        let shutting_down = started.as_ref().is_err_and(is_shutdown);
         let mut reason = match started {
             Err(error) => format!("the new agent did not start: {error}"),
             Ok(()) => format!(
@@ -163,9 +175,26 @@ impl<S: ServiceManager, F: Files, C: Clock> Installation<'_, S, F, C> {
             reason += &format!(", and the old one cannot be put back: {error}");
         }
         let _ = self.service.restore(&config);
+        if shutting_down {
+            return Err(reason);
+        }
         let reason = self.fail(reason);
         let _ = self.service.start();
         Err(reason)
+    }
+
+    // The shutdown, not the new agent, ends the update: no record, and no exit the old agent could report as a failure.
+    fn outlast(&self, process: Option<&S::Process>, error: io::Error) -> String {
+        match process {
+            Some(process) => {
+                while !self.service.wait(process, EXIT) {
+                    self.clock.sleep(POLL);
+                }
+            }
+            // The shutdown ends `install` in this sleep.
+            None => self.clock.sleep(Duration::MAX),
+        }
+        format!("Windows is shutting down: {error}")
     }
 
     // The old agent is still in place, so its copy goes too.
@@ -218,6 +247,10 @@ impl<S: ServiceManager, F: Files, C: Clock> Installation<'_, S, F, C> {
     }
 }
 
+fn is_shutdown(error: &io::Error) -> bool {
+    error.raw_os_error() == Some(SHUTDOWN_IN_PROGRESS)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -248,6 +281,11 @@ mod tests {
         stop_fails: bool,
         refuses_move_back: bool,
         new_fails_to_start: bool,
+        // Windows begins to shut down at this call, and the service control manager refuses every call from it on.
+        shuts_down_at: Option<&'static str>,
+        shutting_down: bool,
+        // The old agent's process outlives this many waits.
+        outlives_waits: usize,
     }
 
     impl Guest {
@@ -291,6 +329,21 @@ mod tests {
         fn steps(&self) -> Vec<String> {
             self.state.borrow().log.clone()
         }
+
+        fn settings(&self) -> Option<&'static str> {
+            self.state.borrow().service
+        }
+
+        fn refuses_during_a_shutdown(&self, call: &str) -> io::Result<()> {
+            let mut state = self.state.borrow_mut();
+            if state.shuts_down_at == Some(call) {
+                state.shutting_down = true;
+            }
+            if state.shutting_down {
+                return Err(io::Error::from_raw_os_error(SHUTDOWN_IN_PROGRESS));
+            }
+            Ok(())
+        }
     }
 
     fn directory() -> PathBuf {
@@ -310,20 +363,24 @@ mod tests {
         type Process = ();
 
         fn exists(&self) -> io::Result<bool> {
+            self.refuses_during_a_shutdown("exists")?;
             Ok(self.state.borrow().service.is_some())
         }
 
         fn config(&self) -> io::Result<&'static str> {
             self.log("config");
+            self.refuses_during_a_shutdown("config")?;
             Ok(self.state.borrow().service.unwrap())
         }
 
         fn process(&self) -> io::Result<Option<()>> {
+            self.refuses_during_a_shutdown("process")?;
             Ok(self.state.borrow().running.then_some(()))
         }
 
         fn stop(&self, _: Duration) -> io::Result<()> {
             self.log("stop");
+            self.refuses_during_a_shutdown("stop")?;
             let mut state = self.state.borrow_mut();
             if state.stop_fails {
                 return Err(io::ErrorKind::TimedOut.into());
@@ -342,6 +399,11 @@ mod tests {
 
         fn wait(&self, _: &(), _: Duration) -> bool {
             self.log("wait");
+            let mut state = self.state.borrow_mut();
+            if state.outlives_waits > 0 {
+                state.outlives_waits -= 1;
+                return false;
+            }
             true
         }
 
@@ -353,12 +415,14 @@ mod tests {
 
         fn configure(&self, program: &Path) -> io::Result<()> {
             self.log(format!("configure {}", name(program)));
+            self.refuses_during_a_shutdown("configure")?;
             self.state.borrow_mut().service = Some("new settings");
             Ok(())
         }
 
         fn restore(&self, config: &&'static str) -> io::Result<()> {
             self.log(format!("restore {config}"));
+            self.refuses_during_a_shutdown("restore")?;
             self.state.borrow_mut().service = Some(config);
             Ok(())
         }
@@ -370,6 +434,9 @@ mod tests {
             state
                 .log
                 .push(format!("start {}", running.unwrap_or_default()));
+            drop(state);
+            self.refuses_during_a_shutdown("start")?;
+            let mut state = self.state.borrow_mut();
             if state.new_fails_to_start && new {
                 return Err(io::ErrorKind::PermissionDenied.into());
             }
@@ -451,7 +518,13 @@ mod tests {
         }
 
         fn sleep(&self, duration: Duration) {
-            self.state.borrow_mut().elapsed += duration;
+            let mut state = self.state.borrow_mut();
+            if duration == Duration::MAX {
+                assert!(state.shutting_down, "a sleep for good outside a shutdown");
+                state.log.push("sleep for good".into());
+                return;
+            }
+            state.elapsed += duration;
         }
     }
 
@@ -608,6 +681,71 @@ mod tests {
         assert_eq!(guest.steps().last().unwrap(), "start old");
         assert_eq!(guest.file(PREVIOUS), None);
         assert_eq!(guest.file(NEXT), None);
+    }
+
+    // FX-31: Windows' shutdown is no failure of the new agent, so the old one serves after the boot naming none.
+    #[test]
+    fn a_shutdown_at_the_stop_outlasts_the_old_agent_without_a_record() {
+        let guest = Guest::with(|state| {
+            state.shuts_down_at = Some("stop");
+            state.outlives_waits = 2;
+        });
+
+        let reason = guest.install().unwrap_err();
+
+        assert!(reason.starts_with("Windows is shutting down"), "{reason}");
+        assert_eq!(guest.steps()[3..], ["stop", "wait", "wait", "wait"]);
+        assert_eq!(guest.file(TARGET).as_deref(), Some("old"));
+        assert_eq!(guest.file(PREVIOUS), None);
+        assert_eq!(guest.file(NEXT), None);
+        assert_eq!(guest.file(FAILURE_RECORD), None);
+    }
+
+    #[test]
+    fn a_shutdown_before_the_process_is_known_sleeps_for_good_without_a_record() {
+        for call in ["exists", "config", "process"] {
+            let guest = Guest::with(|state| state.shuts_down_at = Some(call));
+
+            let reason = guest.install().unwrap_err();
+
+            assert!(
+                reason.starts_with("Windows is shutting down"),
+                "{call}: {reason}"
+            );
+            assert_eq!(guest.steps().last().unwrap(), "sleep for good", "{call}");
+            assert!(
+                !guest.steps().iter().any(|step| step.starts_with("copy")),
+                "{call}"
+            );
+            assert_eq!(guest.file(TARGET).as_deref(), Some("old"), "{call}");
+            assert_eq!(guest.file(FAILURE_RECORD), None, "{call}");
+        }
+    }
+
+    #[test]
+    fn a_shutdown_after_the_move_puts_the_old_agent_back_without_a_record() {
+        let guest = Guest::with(|state| state.shuts_down_at = Some("start"));
+
+        let reason = guest.install().unwrap_err();
+
+        assert!(
+            reason.starts_with("the new agent did not start"),
+            "{reason}"
+        );
+        assert_eq!(
+            guest.steps()[7..],
+            [
+                "start new",
+                "stop",
+                "move osmates-agent-previous.exe osmates-agent.exe",
+                "restore old settings",
+            ]
+        );
+        assert_eq!(guest.file(TARGET).as_deref(), Some("old"));
+        assert_eq!(guest.file(PREVIOUS), None);
+        assert_eq!(guest.file(NEXT), None);
+        assert_eq!(guest.file(FAILURE_RECORD), None);
+        assert_eq!(guest.settings(), Some("new settings"));
     }
 
     #[test]

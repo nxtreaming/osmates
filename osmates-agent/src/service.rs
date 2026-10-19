@@ -1,6 +1,7 @@
 // The agent as the Windows service OSMatesAgent, which runs as LocalSystem from Program Files (ADR-0028), and the
 // service control manager and files that `install` puts a new agent in its place with (install.rs, ADR-0040).
 
+use std::cell::OnceCell;
 use std::ffi::{OsStr, c_void};
 use std::fs::File;
 use std::io::{self, Write};
@@ -133,7 +134,7 @@ pub fn install() -> io::Result<()> {
         ));
     }
     Installation {
-        service: &Manager(Handle::open_manager()?),
+        service: &Manager::default(),
         files: &WindowsFiles,
         clock: &SystemClock,
         directory: &directory,
@@ -144,14 +145,30 @@ pub fn install() -> io::Result<()> {
     .map_err(io::Error::other)
 }
 
-struct Manager(Handle);
+// Opened at the first call, so that `install` handles a refusal to open it as any call's.
+#[derive(Default)]
+struct Manager(OnceCell<Handle>);
+
+impl Manager {
+    fn manager(&self) -> io::Result<&Handle> {
+        if let Some(manager) = self.0.get() {
+            return Ok(manager);
+        }
+        let manager = Handle::open_manager()?;
+        Ok(self.0.get_or_init(|| manager))
+    }
+
+    fn service(&self) -> io::Result<Handle> {
+        self.manager()?.open_service()
+    }
+}
 
 impl install::ServiceManager for Manager {
     type Config = Config;
     type Process = OwnedHandle;
 
     fn exists(&self) -> io::Result<bool> {
-        match self.0.open_service() {
+        match self.service() {
             Ok(_) => Ok(true),
             Err(error) if error.raw_os_error() == Some(ERROR_SERVICE_DOES_NOT_EXIST as i32) => {
                 Ok(false)
@@ -161,12 +178,12 @@ impl install::ServiceManager for Manager {
     }
 
     fn config(&self) -> io::Result<Config> {
-        Config::read(&self.0.open_service()?)
+        Config::read(&self.service()?)
     }
 
     // Windows gives the process id only while the service runs.
     fn process(&self) -> io::Result<Option<OwnedHandle>> {
-        let service = self.0.open_service()?;
+        let service = self.service()?;
         let mut status = SERVICE_STATUS_PROCESS::default();
         let mut needed = 0;
         // SAFETY: `status` is a SERVICE_STATUS_PROCESS of the size passed.
@@ -199,7 +216,7 @@ impl install::ServiceManager for Manager {
     }
 
     fn stop(&self, timeout: Duration) -> io::Result<()> {
-        self.0.open_service()?.stop(timeout)
+        self.service()?.stop(timeout)
     }
 
     fn wait(&self, process: &OwnedHandle, timeout: Duration) -> bool {
@@ -209,19 +226,19 @@ impl install::ServiceManager for Manager {
     }
 
     fn create(&self, program: &Path) -> io::Result<()> {
-        self.0.create_service(program).map(drop)
+        self.manager()?.create_service(program).map(drop)
     }
 
     fn configure(&self, program: &Path) -> io::Result<()> {
-        Config::of_this_build(program).apply(&self.0.open_service()?)
+        Config::of_this_build(program).apply(&self.service()?)
     }
 
     fn restore(&self, config: &Config) -> io::Result<()> {
-        config.apply(&self.0.open_service()?)
+        config.apply(&self.service()?)
     }
 
     fn start(&self) -> io::Result<()> {
-        let service = self.0.open_service()?;
+        let service = self.service()?;
         // SAFETY: no arguments.
         if unsafe { StartServiceW(service.0, 0, ptr::null()) } == 0 {
             let error = io::Error::last_os_error();
