@@ -8,15 +8,18 @@ set -euo pipefail
 #
 # Everything comes from official Alpine Linux files. The minirootfs is verified against its published SHA-256
 # checksum, and the kernel and evtest packages against the repository index signed with the keys in that
-# minirootfs (scripts/fetch-alpine-packages.swift). Output: .cache/guest-images/test-guest/{Image,initramfs.cpio.gz}
+# minirootfs (scripts/fetch-alpine-packages.swift). Output: .cache/guest-images/test-guest/{Image,initramfs.cpio.gz,
+# kernel-version,inputs.sha256}. inputs.sha256 holds what --inputs-hash prints, the hash of this script,
+# scripts/fetch-alpine-packages.swift and scripts/test-guest; make rebuilds the guest when the two differ.
 #
-# Usage: make-test-guest.sh
+# Usage: make-test-guest.sh [--inputs-hash]
 
 ALPINE_VERSION="3.24.2"
 ALPINE_BRANCH="v${ALPINE_VERSION%.*}"
 ALPINE_MIRROR="https://dl-cdn.alpinelinux.org/alpine/$ALPINE_BRANCH"
 ROOTFS="alpine-minirootfs-$ALPINE_VERSION-aarch64.tar.gz"
 # The kernel package comes first; the others are installed into the root file system.
+# Not pinned: each package comes in the version the mirror's $ALPINE_BRANCH index lists at build time.
 PACKAGES=(linux-virt evtest e2fsprogs e2fsprogs-libs libblkid libcom_err libeconf libuuid)
 # Kernel modules the guest loads, with their dependencies resolved from modules.dep:
 # the network for DHCP over virtio, USB input devices with evdev, virtio-gpu for the display, and ext4 on a
@@ -26,6 +29,15 @@ MODULES=(af_packet virtio_net evdev xhci-pci usbhid hid-generic virtio-gpu virti
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DOWNLOADS="$REPO_ROOT/.cache/guest-images/alpine-$ALPINE_VERSION"
 OUTPUT="$REPO_ROOT/.cache/guest-images/test-guest"
+
+inputs_hash() {
+    (cd "$REPO_ROOT" && shasum -a 256 scripts/make-test-guest.sh scripts/fetch-alpine-packages.swift \
+        scripts/test-guest/*) | shasum -a 256 | cut -d ' ' -f 1
+}
+if [ "${1:-}" = "--inputs-hash" ]; then
+    inputs_hash
+    exit 0
+fi
 
 download_release() {
     local file="$1" url="$ALPINE_MIRROR/releases/aarch64/$1"
@@ -49,7 +61,9 @@ extract_kernel() {
     local offset size
     offset=$(read_le32 "$zboot" 8)
     size=$(read_le32 "$zboot" 12)
-    tail -c +"$((offset + 1))" "$zboot" | head -c "$size" | gzip -dc > "$image"
+    # Each dd reads exactly its bytes from the one descriptor, so no reader quits early and SIGPIPEs its writer.
+    { dd bs="$offset" count=1 iflag=fullblock status=none of=/dev/null \
+        && dd bs="$size" count=1 iflag=fullblock status=none; } < "$zboot" | gzip -dc > "$image"
     # An ARM64 Image carries the magic "ARM\x64" at offset 56.
     [ "$(dd if="$image" bs=1 skip=56 count=3 2> /dev/null)" = "ARM" ] || { echo "ERROR: extracted kernel is not an ARM64 Image" >&2; exit 1; }
 }
@@ -67,12 +81,17 @@ add_module() {
     load_order+=("$path")
 }
 
+# Hashed before any input is read, so an input changed during the build leaves a stale hash and make rebuilds.
+inputs=$(inputs_hash)
+
 mkdir -p "$DOWNLOADS"
 download_release "$ROOTFS"
 
-rm -rf "$OUTPUT"
-mkdir -p "$OUTPUT/build/root" "$OUTPUT/build/kernel"
-build="$OUTPUT/build"
+# Built next to the output and swapped in when complete, so a failed build keeps the previous guest.
+staging=$(mktemp -d "$OUTPUT.XXXXXX")
+trap 'rm -rf "$staging" "$staging.old"' EXIT
+build="$staging/build"
+mkdir -p "$build/root" "$build/kernel"
 tar -xzf "$DOWNLOADS/$ROOTFS" -C "$build/root"
 
 packages=()
@@ -89,9 +108,10 @@ for package in "${packages[@]:1}"; do
 done
 
 tar -xzf "$kernel_package" -C "$build/kernel" boot/vmlinuz-virt lib/modules
-extract_kernel "$build/kernel/boot/vmlinuz-virt" "$OUTPUT/Image"
+extract_kernel "$build/kernel/boot/vmlinuz-virt" "$staging/Image"
 
 module_root=$(find "$build/kernel/lib/modules" -mindepth 1 -maxdepth 1 -type d | head -n 1)
+basename "$module_root" > "$staging/kernel-version"
 for module in "${MODULES[@]}"; do
     path=$(grep -E "/$module\.ko(\.gz)?:" "$module_root/modules.dep" | cut -d: -f1)
     [ -n "$path" ] || { echo "ERROR: module $module not found in $kernel_package" >&2; exit 1; }
@@ -105,8 +125,11 @@ for path in "${load_order[@]}"; do
 done
 install -m 0755 "$REPO_ROOT/scripts/test-guest/init" "$build/root/init"
 
-(cd "$build/root" && find . | cpio -o -H newc -R 0:0 --quiet | gzip -9 > "$OUTPUT/initramfs.cpio.gz")
+(cd "$build/root" && find . | cpio -o -H newc -R 0:0 --quiet | gzip -9 > "$staging/initramfs.cpio.gz")
 rm -rf "$build"
+echo "$inputs" > "$staging/inputs.sha256"
+[ ! -e "$OUTPUT" ] || mv "$OUTPUT" "$staging.old"
+mv "$staging" "$OUTPUT"
 
 echo "$OUTPUT/Image"
 echo "$OUTPUT/initramfs.cpio.gz"
