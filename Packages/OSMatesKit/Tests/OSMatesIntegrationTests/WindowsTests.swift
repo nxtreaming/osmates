@@ -1194,6 +1194,7 @@ extension IntegrationTests {
                 "disk-desktop-run": { try await runsADesktopProgramInACopy($0) },
                 "disk-snapshot-delete": { try await deletesASnapshot($0) },
                 "disk-compact": { try await compactsTheDisk($0) },
+                "restart-loop": { try await stopsARestartLoop($0) },
                 "bitlocker": { try await encryptsTheDrive($0) },
                 "keyboard-layouts": { try await checksTheKeyboardLayouts($0) },
                 "lock-and-sign-out": { try await checksLockAndSignOut($0.name, in: $0.environment) },
@@ -1202,6 +1203,7 @@ extension IntegrationTests {
                 "clone": { try await clonesWhileItWrites($0) },
                 "keyboard-bugcheck": { try await bugchecksFromTheKeyboard($0) },
                 "moved-bundle": { try await unlocksAMovedBundle($0) },
+                "servicing-stop": { try await stopsOverAStagedUpdate($0) },
             ]
         }
 
@@ -1218,11 +1220,12 @@ extension IntegrationTests {
         // disk steps took up to 65 minutes; they took 26 and 41 on a kept clone, their waits for a quiet host included,
         // which can add up to 30 (ADR-0053). Adding OpenSSH Server in `ssh` took 9 (ADR-0056). keyboard-wake waits 20
         // minutes without input (ADR-0059). `shares-reads` took 2 minutes, and up to 10 beside a busy host (ADR-0062).
+        // servicing-stop stages an update on the machine and a clone, and starts both again (ADR-0060).
         @Test(
             .enabled(
                 if: WindowsRun.Settings.current.checksAMachine,
                 "Set OSMATES_WINDOWS_ISO, OSMATES_WINDOWS_BASE or OSMATES_WINDOWS_MACHINE."),
-            .namesItsSteps, .timeLimit(.minutes(180)))
+            .namesItsSteps, .timeLimit(.minutes(270)))
         func checksWindows() async throws {
             let environment = try #require(environment)
             let table = try steps()
@@ -2222,6 +2225,341 @@ extension IntegrationTests {
                 try await environment.eventually(timeout: .seconds(60)) {
                     try environment.status(of: movedSpec)?.state == .stopped
                 })
+        }
+
+        // MARK: - FX-29 (ADR-0060)
+
+        static let withoutItsDisk = [
+            "reg.exe", "add", "HKLM\\SYSTEM\\CurrentControlSet\\Services\\stornvme", "/v", "Start", "/t", "REG_DWORD",
+            "/d", "4", "/f",
+        ]
+        static let failedStartsIgnored = [
+            ["bcdedit.exe", "/set", "{default}", "bootstatuspolicy", "IgnoreAllFailures"],
+            ["bcdedit.exe", "/set", "{default}", "recoveryenabled", "Off"],
+        ]
+
+        // A Windows that cannot reach its disk stops at INACCESSIBLE_BOOT_DEVICE at every start. With failed starts
+        // ignored, as machines made before FX-29 have them, the worker turns it off after 5 quick restarts and names
+        // the stop code; with the answer file's policy Windows RE takes the failed start first.
+        func stopsARestartLoop(_ run: WindowsRun) async throws {
+            let (environment, name) = (run.environment, run.name)
+            let entry = try environment.guestOutput(name, "bcdedit.exe", "/enum", "{default}")
+            try await loopsUntilTheWorkerStopsIt("\(name)-loop-a", from: name, in: environment)
+            if entry.contains(/bootstatuspolicy\s+DisplayBootFailures/) {
+                #expect(entry.contains(/recoveryenabled\s+Yes/), "\(entry)")
+                try await failsOverToRecovery("\(name)-loop-b", from: name, in: environment)
+            } else {
+                run.note(
+                    "\(name) ignores failed starts, as a machine made before FX-29 does, so Windows RE is not checked")
+            }
+        }
+
+        // A clone of the run's machine that restarts into a start without its disk; `ignoringFailures` sets the pair
+        // of machines made before FX-29.
+        func breaksTheStart(
+            of clone: String, from name: String, ignoringFailures: Bool, in environment: IntegrationEnvironment
+        ) async throws -> UInt64 {
+            try environment.run(environment.cli, "vm", "clone", name, clone)
+            try environment.run(environment.cli, "vm", "start", clone)
+            try #require(
+                try await environment.eventually(timeout: .seconds(600)) {
+                    try environment.guestOutput(clone, "cmd.exe", "/c", "ver").contains("Microsoft Windows")
+                }, "\(clone)'s agent did not answer")
+            try IntegrationEnvironment.run(environment.cli, ["vm", "exec", clone, "--"] + Self.withoutItsDisk)
+            if ignoringFailures {
+                for command in Self.failedStartsIgnored {
+                    try IntegrationEnvironment.run(environment.cli, ["vm", "exec", clone, "--"] + command)
+                }
+            }
+            let mark = try environment.lastEvent(of: clone)
+            _ = try? environment.exec(clone, ["shutdown.exe", "/r", "/t", "0"])
+            return mark
+        }
+
+        func status(of name: String, in environment: IntegrationEnvironment) throws -> VirtualMachineStatus? {
+            try environment.virtualMachines().first { $0.name == name }
+        }
+
+        // The quick restarts `vm events` counts, in order.
+        func restartCounts(of name: String, after mark: UInt64, in environment: IntegrationEnvironment) throws -> [Int]
+        {
+            try environment.events(of: name, after: mark).compactMap { line in
+                guard let match = line.firstMatch(of: /the guest restarted \((\d+) quick restarts? in a row\)/) else {
+                    return line.contains("the guest restarted") ? 0 : nil
+                }
+                return Int(match.output.1)
+            }
+        }
+
+        func removeForced(_ name: String, in environment: IntegrationEnvironment) {
+            _ = try? environment.run(environment.cli, "vm", "stop", name, "--force")
+            environment.remove(name)
+        }
+
+        // `vm stop --force` turns the machine off at once, its worker answering, and ends the worker.
+        func forcesTheStop(of name: String, in environment: IntegrationEnvironment) async throws {
+            let worker = try #require(try status(of: name, in: environment)?.workerProcessIdentifier)
+            let forced = ContinuousClock.now
+            let answer = try environment.run(environment.cli, "vm", "stop", name, "--force")
+            #expect(answer.trimmingCharacters(in: .whitespacesAndNewlines) == "Powered \(name) off.")
+            let stopped = try await environment.eventually(timeout: .seconds(10)) {
+                try status(of: name, in: environment)?.state == .stopped
+            }
+            #expect(stopped, "\(name) was not stopped 10 s after vm stop --force")
+            let detail = try status(of: name, in: environment)?.detail ?? ""
+            #expect(!detail.contains("did not answer"), "\(detail)")
+            #expect(
+                try await environment.eventually(timeout: .seconds(10)) { kill(worker, 0) != 0 },
+                "\(name)'s worker \(worker) still runs")
+            print(
+                "FX-29: vm stop --force stopped \(name) in "
+                    + "\(WindowsSuitePlan.duration((ContinuousClock.now - forced).seconds)).")
+        }
+
+        func loopsUntilTheWorkerStopsIt(
+            _ clone: String, from name: String, in environment: IntegrationEnvironment
+        ) async throws {
+            defer { removeForced(clone, in: environment) }
+            let mark = try await breaksTheStart(of: clone, from: name, ignoringFailures: true, in: environment)
+            let failed = try await environment.eventually(timeout: .seconds(360)) {
+                try status(of: clone, in: environment)?.state == .failed
+            }
+            let counts = try restartCounts(of: clone, after: mark, in: environment)
+            #expect(failed, "the worker did not stop \(clone) within 6 minutes: \(counts)")
+            let detail = try status(of: clone, in: environment)?.detail ?? ""
+            #expect(detail.hasPrefix("Windows restarted 5 times in a row"), "\(detail)")
+            #expect(counts.suffix(5) == [1, 2, 3, 4, 5], "\(counts)")
+            // The read of the last frame may land after the count.
+            #expect(
+                try await environment.eventually(timeout: .seconds(180)) {
+                    try environment.events(of: clone, after: mark).contains { line in
+                        line.contains("Windows' screen showed Stop code:")
+                            && (line.contains("INACCESSIBLE_BOOT_DEVICE") || line.contains("(0x7B)"))
+                    }
+                }, "no event named INACCESSIBLE_BOOT_DEVICE")
+            #expect(detail.contains("INACCESSIBLE_BOOT_DEVICE") || detail.contains("0x7B"), "\(detail)")
+        }
+
+        func failsOverToRecovery(_ clone: String, from name: String, in environment: IntegrationEnvironment)
+            async throws
+        {
+            defer { removeForced(clone, in: environment) }
+            let mark = try await breaksTheStart(of: clone, from: name, ignoringFailures: false, in: environment)
+            let recovers = try await environment.eventually(timeout: .seconds(360)) {
+                try ForcedStartOutcome.showsWindowsRE(environment.screenText(of: clone))
+            }
+            #expect(recovers, "\(clone) did not reach Windows RE: \((try? environment.screenText(of: clone)) ?? "")")
+            #expect(try status(of: clone, in: environment)?.state == .running)
+            #expect(try restartCounts(of: clone, after: mark, in: environment).allSatisfy { $0 < GuestRestarts.limit })
+            try await forcesTheStop(of: clone, in: environment)
+        }
+
+        // The build Windows runs, as "26300.9711".
+        func build(of name: String, in environment: IntegrationEnvironment) throws -> String {
+            try environment.guestOutput(
+                name, "powershell.exe", "-NoProfile", "-Command",
+                "$v = Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion'; "
+                    + "\"$($v.CurrentBuild).$($v.UBR)\"")
+        }
+
+        static func isOlder(_ build: String, than pin: String) -> Bool {
+            let (have, want) = (
+                build.split(separator: ".").compactMap { Int($0) }, pin.split(separator: ".").compactMap { Int($0) }
+            )
+            return have.lexicographicallyPrecedes(want)
+        }
+
+        // One of Microsoft's pending-restart checks, which says a staged update waits for the restart.
+        func rebootPending(_ name: String, in environment: IntegrationEnvironment) throws -> Bool {
+            try environment.guestOutput(
+                name, "powershell.exe", "-NoProfile", "-Command",
+                "Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending'"
+            )
+                == "True"
+        }
+
+        // The System log's events of these ids since a time of the guest's clock, as a FILETIME.
+        func systemEvents(ids: [Int], since: String, of name: String, in environment: IntegrationEnvironment) throws
+            -> Int
+        {
+            let list = ids.map(String.init).joined(separator: ",")
+            return Int(
+                try environment.guestOutput(
+                    name, "powershell.exe", "-NoProfile", "-Command",
+                    "@(Get-WinEvent -FilterHashtable @{LogName='System';Id=\(list);"
+                        + "StartTime=[DateTime]::FromFileTimeUtc(\(since))} -ErrorAction SilentlyContinue).Count"))
+                ?? -1
+        }
+
+        static let dismResult = "C:\\Users\\Public\\osmates-dism.txt"
+
+        // Copies the update's packages into the guest and runs DISM on them in the background.
+        func stage(_ packages: [URL], on name: String, in environment: IntegrationEnvironment) throws {
+            _ = try? environment.exec(name, ["cmd.exe", "/c", "mkdir C:\\osmates-update & del /q \(Self.dismResult)"])
+            for package in packages {
+                try environment.run(
+                    environment.cli, "vm", "copy", package.path, "\(name):C:\\osmates-update\\", timeout: .seconds(1800)
+                )
+            }
+            // DISM's exit code; 3010 asks for the restart that applies the update.
+            let install =
+                packages.map { "C:\\osmates-update\\\($0.lastPathComponent)" }.map {
+                    "& DISM.exe /Online /Add-Package /PackagePath:\($0) /NoRestart /Quiet; "
+                        + "if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) { Set-Content \(Self.dismResult) $LASTEXITCODE; exit }; "
+                }.joined() + "Set-Content \(Self.dismResult) 0"
+            _ = try detach(name, [], ["powershell.exe", "-NoProfile", "-Command", install], in: environment)
+        }
+
+        func waitForTheStaging(on name: String, in environment: IntegrationEnvironment) async throws {
+            var code = ""
+            #expect(
+                try await environment.eventually(timeout: .seconds(3600)) {
+                    code = (try? environment.guestOutput(name, "cmd.exe", "/c", "type \(Self.dismResult)")) ?? ""
+                    return !code.isEmpty
+                }, "DISM did not end within an hour on \(name)")
+            try #require(code == "0", "DISM answered \(code) on \(name)")
+            try #require(try rebootPending(name, in: environment), "DISM staged nothing for the restart on \(name)")
+        }
+
+        // A cumulative update staged with DISM is applied in Windows' shutdown, which the stop waits for: it says that
+        // Windows installs updates, does not cut the machine, and Windows starts again with the update's build. A clone
+        // staged with it repeats the incident.
+        func stopsOverAStagedUpdate(_ run: WindowsRun) async throws {
+            let (environment, name, spec) = (run.environment, run.name, try run.spec)
+            let folder = URL(filePath: try #require(IntegrationEnvironment.setting("OSMATES_WINDOWS_UPDATE")))
+            let pin = try String(contentsOf: folder.appending(path: "build.txt"), encoding: .utf8)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let before = try build(of: name, in: environment)
+            guard Self.isOlder(before, than: pin) else {
+                Issue.record(
+                    "Windows is at \(before), not older than the pin's \(pin), so the step proves nothing; update fetch-test-tools.sh"
+                )
+                return
+            }
+            let forced = "\(name)-forced"
+            try environment.run(environment.cli, "vm", "clone", name, forced)
+            defer { removeForced(forced, in: environment) }
+            try environment.run(environment.cli, "vm", "start", forced, "--wait", "agent")
+            let started = try environment.guestOutput(
+                name, "powershell.exe", "-NoProfile", "-Command", "[DateTime]::UtcNow.ToFileTimeUtc()")
+            let packages = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+                .filter { $0.pathExtension == "msu" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+            for machine in [name, forced] {
+                try stage(packages, on: machine, in: environment)
+            }
+            for machine in [name, forced] {
+                try await waitForTheStaging(on: machine, in: environment)
+            }
+            let mark = try environment.lastEvent(of: name)
+            try environment.run(environment.cli, "vm", "stop", name)
+            try await Task.sleep(for: .seconds(35))
+            try #require(
+                try environment.status(of: spec)?.state == .stopping,
+                "the update did not hold the shutdown past the grace, so nothing was proved")
+            let stopped = try await environment.eventually(timeout: .seconds(3600)) {
+                try environment.status(of: spec)?.state.isFinal == true
+            }
+            #expect(stopped, "Windows did not power off within an hour")
+            let events = try environment.events(of: name, after: mark)
+            #expect(events.contains { $0.contains("stopping: Windows is installing updates") }, "\(events)")
+            #expect(!events.contains { $0.contains("power cut") }, "\(events)")
+            #expect(try environment.status(of: spec)?.state == .stopped)
+            try environment.run(environment.cli, "vm", "start", name)
+            try #require(
+                try await environment.eventually(timeout: .seconds(1200)) {
+                    try environment.guestOutput(name, "cmd.exe", "/c", "ver").contains("Microsoft Windows")
+                }, "the agent did not answer within 20 minutes of the start")
+            #expect(try build(of: name, in: environment) == pin)
+            #expect(try systemEvents(ids: [41, 6008], since: started, of: name, in: environment) == 0, "a power cut")
+            #expect(try !rebootPending(name, in: environment))
+            let next = ContinuousClock.now
+            try environment.run(environment.cli, "vm", "stop", name)
+            #expect(
+                try await environment.eventually(timeout: .seconds(28)) {
+                    try environment.status(of: spec)?.state == .stopped
+                }, "the next stop took longer than 28 s")
+            print(
+                "FX-29: the stop after the update took "
+                    + "\(WindowsSuitePlan.duration((ContinuousClock.now - next).seconds)).")
+            try await startsAfterAStopForcedInTheUpdate(forced, in: environment)
+        }
+
+        // The incident on purpose: the stop forced once Windows shows 15% or more of its update work. The next start
+        // boots Windows, reaches Windows RE, asks for the recovery key of the drive the bitlocker step encrypted, or
+        // ends as a restart loop that names its stop code; it never restarts on without a word. Windows RE's Startup
+        // Repair can roll the update back and turn the machine off, and the start after that boots Windows.
+        func startsAfterAStopForcedInTheUpdate(_ clone: String, in environment: IntegrationEnvironment) async throws {
+            let repairedBefore = try startupRepair(of: clone, in: environment).written
+            let mark = try environment.lastEvent(of: clone)
+            try environment.run(environment.cli, "vm", "stop", clone)
+            var percent = 0
+            _ = try await environment.eventually(timeout: .seconds(1800)) {
+                let status = try status(of: clone, in: environment)
+                percent = status?.shutdownWait?.percent ?? 0
+                return percent >= 15 || status?.state.isFinal == true
+            }
+            let events = (try? environment.events(of: clone, after: mark)) ?? []
+            try #require(percent >= 15, "Windows showed no 15% before it stopped, so nothing was repeated: \(events)")
+            try await forcesTheStop(of: clone, in: environment)
+            let restarted = try environment.lastEvent(of: clone)
+            try environment.run(environment.cli, "vm", "start", clone)
+            let outcome = try await startOutcome(of: clone, in: environment)
+            let counts = try restartCounts(of: clone, after: restarted, in: environment)
+            #expect(outcome != nil, "\(clone) did not boot, reach Windows RE, ask for a key or turn off: \(counts)")
+            var met = outcome.map(String.init(describing:)) ?? ""
+            if outcome == .turnedItselfOff {
+                try environment.run(environment.cli, "vm", "start", clone)
+                let next = try await startOutcome(of: clone, in: environment)
+                #expect(
+                    next == .bootedWindows,
+                    "the start after \(clone) turned itself off: \(next.map(String.init(describing:)) ?? "nothing")")
+                if next == .bootedWindows {
+                    let repair = try startupRepair(of: clone, in: environment)
+                    #expect(repair.written != repairedBefore, "Startup Repair wrote no log after the forced stop")
+                    met =
+                        "turned itself off after Windows RE's Startup Repair (\(repair.actions.joined(separator: "; "))), "
+                        + "and the start after it booted Windows"
+                }
+            } else {
+                #expect(outcome?.isAnswer == true, "\(met)")
+            }
+            print("FX-29: forced at \(percent)%, the next start of \(clone): \(met); quick restarts \(counts).")
+        }
+
+        // What a start met within 20 minutes; nil for nothing.
+        func startOutcome(of name: String, in environment: IntegrationEnvironment) async throws -> ForcedStartOutcome? {
+            var outcome: ForcedStartOutcome?
+            _ = try await environment.eventually(timeout: .seconds(1200)) {
+                if let status = try status(of: name, in: environment),
+                    let ended = ForcedStartOutcome(state: status.state, detail: status.detail)
+                {
+                    outcome = ended
+                } else if (try? environment.guestOutput(name, "cmd.exe", "/c", "ver"))?.contains("Microsoft Windows")
+                    == true
+                {
+                    outcome = .bootedWindows
+                } else {
+                    outcome = ForcedStartOutcome(screen: (try? environment.screenText(of: name)) ?? "")
+                }
+                return outcome != nil
+            }
+            return outcome
+        }
+
+        static let startupRepairLog = "C:\\Windows\\System32\\LogFiles\\Srt\\SrtTrail.txt"
+
+        // When Startup Repair last wrote its log, as a FILETIME or "0", and the repairs the log names.
+        func startupRepair(of name: String, in environment: IntegrationEnvironment) throws
+            -> (written: String, actions: [String])
+        {
+            let log = Self.startupRepairLog
+            let written = try environment.guestOutput(
+                name, "powershell.exe", "-NoProfile", "-Command",
+                "if (Test-Path '\(log)') { (Get-Item '\(log)').LastWriteTimeUtc.ToFileTimeUtc() } else { 0 }")
+            guard written != "0" else { return (written, []) }
+            let text = try environment.guestOutput(
+                name, "powershell.exe", "-NoProfile", "-Command", "Get-Content -Raw '\(log)'")
+            return (written, ForcedStartOutcome.repairs(inStartupRepairLog: text))
         }
     }
 }

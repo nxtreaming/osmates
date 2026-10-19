@@ -64,6 +64,13 @@ the step stops it first ([ADR-0056](docs/adr/0056-ssh.md)). The `device-ids` ste
 IDs for one start through the worker's `TestSerialPortIDs` default, keyed by machine, which only a Debug build reads
 ([ADR-0057](docs/adr/0057-device-ids.md)); the step deletes it after, and the suite deletes a leftover one when it
 starts.
+`restart-loop` boots a clone of the machine without its disk driver, and `servicing-stop` stages a pinned cumulative
+update with DISM on the machine and a clone, stops the machine over it and forces the clone's stop in it; on a clone
+of the base DISM took 7 minutes and the stop 1 to 6. The step runs from the ISO, and from a base or on a kept clone
+only when `OSMATES_WINDOWS_STEPS` names it: name it in the base run of a change to the stop path, the answer file or
+the agent's power methods. A selection runs only the steps it names, so a full base run sets `...` or a range that
+ends with `servicing-stop`. For any run that sets `OSMATES_WINDOWS_STEPS`, and for ISO runs, `make integration`
+downloads the update, 4.5 GB, into `.cache/test-tools` once and checks its SHA-256 ([ADR-0060](docs/adr/0060-stops-wait-for-windows-servicing.md)).
 
 `make uitest` builds and signs the app, registers its daemon, runs `UITests.xctestplan` and unregisters the daemon.
 UI tests drive the app, which needs Automation Mode: authenticate when Xcode asks at the first run, or run
@@ -91,7 +98,9 @@ for 10 and 20 seconds, then end them ([ADR-0058](docs/adr/0058-windows-accessibi
 
 `make contract` runs the clients that `CLIENTS` names (`claude,codex,gemini,cursor` by default), each through its
 own command-line tool, which must be installed and signed in. The first `screen_text` or `vm text` of a new build
-takes minutes, while the system prepares Vision's text model for the binary. Vision reads no text in a virtual Mac,
+takes minutes, while the system prepares Vision's text model for the binary. A worker readies Vision in the background
+when a Windows machine starts, for the screens it reads during a stop and after a restart
+([ADR-0060](docs/adr/0060-stops-wait-for-windows-servicing.md)). Vision reads no text in a virtual Mac,
 so its unit test runs only on a real one, not in CI.
 
 Signing uses the development team in `Configs/Shared.xcconfig`. To build without signing, run
