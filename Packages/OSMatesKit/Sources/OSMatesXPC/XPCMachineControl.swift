@@ -74,6 +74,10 @@ struct XPCMachineControl: MachineControl {
         try await send(.resume) { if case .done = $0 { () } else { nil } }
     }
 
+    func powerOff() async throws {
+        try await send(.powerOff) { if case .done = $0 { () } else { nil } }
+    }
+
     private func send<Value>(_ request: WorkerRequest, _ extract: (WorkerReply) -> Value?) async throws -> Value {
         let reply: WorkerReply
         do {

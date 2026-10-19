@@ -124,6 +124,8 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
     private let copied = NSCondition()
     // Reads and writes in a host call.
     private let hostCalls = Atomic(0)
+    // What the guest's writes put in the image, which a Windows stop watches for progress (ADR-0060).
+    private let written = Atomic<UInt64>(0)
 
     static let blockSize = 512
     // A vector for the admin queue and one for each of up to 31 I/O completion queues.
@@ -557,7 +559,17 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
         defer { run(writes.end(token)) }
         let data = UnsafeMutableRawBufferPointer(rebasing: buffer[..<transfer.ranges.count])
         guard copy(fetched.generation, { transfer.ranges.gather(into: data) }) else { return nil }
-        return hostCall(transfer) { storage.write(from: UnsafeRawBufferPointer(data), at: transfer.offset) }
+        let result = hostCall(transfer) { storage.write(from: UnsafeRawBufferPointer(data), at: transfer.offset) }
+        switch result {
+        case .done: written.add(UInt64(transfer.ranges.count), ordering: .relaxed)
+        case .full(let transferred): written.add(UInt64(transferred), ordering: .relaxed)
+        case .failed: break
+        }
+        return result
+    }
+
+    var bytesWritten: UInt64 {
+        written.load(ordering: .relaxed)
     }
 
     private func hostCall(_ transfer: Transfer, _ call: () -> TransferResult) -> TransferResult {

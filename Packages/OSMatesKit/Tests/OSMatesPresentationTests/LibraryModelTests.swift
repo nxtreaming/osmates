@@ -235,6 +235,43 @@ import Testing
         running.cancel()
     }
 
+    // A machine that shuts down keeps its window and can be forced off; while Windows works it says so (ADR-0060).
+    @Test func forcesTheStopOfAMachineThatShutsDown() async throws {
+        let desk = try await machine("desk", display: DisplaySpec(width: 1280, height: 800))
+        try await runMachine(desk)
+        let model = makeModel()
+        let running = try await run(model)
+        let wait = ShutdownWait(work: .installingUpdates, percent: 19, since: .now)
+
+        try await supervisor.report(
+            .stopping, detail: "Windows is installing updates", shutdownWait: wait, for: desk.id)
+        try await until { item(model, "desk")?.waitsForWindows == true }
+        let stopping = try #require(item(model, "desk"))
+        #expect(stopping.canForceStop && stopping.canShowWindow && !stopping.canShutDown)
+        #expect(stopping.shutdownWait == wait)
+
+        await model.forceStop(stopping)
+
+        #expect(control.powerOffCount == 1)
+        #expect(service.calls("forceStop") == 1)
+        running.cancel()
+    }
+
+    @Test func aRunningMachineCannotBeForcedFromTheLibrary() async throws {
+        let desk = try await machine("desk", display: DisplaySpec(width: 1280, height: 800))
+        try await runMachine(desk)
+        let model = makeModel()
+        let running = try await run(model)
+        try await until { item(model, "desk")?.state == .running }
+
+        let item = try #require(item(model, "desk"))
+        #expect(!item.canForceStop && !item.waitsForWindows)
+        await model.forceStop(item)
+
+        #expect(control.powerOffCount == 0)
+        running.cancel()
+    }
+
     @Test func returnStartsAStoppedMachineAndShowsARunningOne() async throws {
         let desk = try await machine("desk", display: DisplaySpec(width: 1280, height: 800))
         let model = makeModel()

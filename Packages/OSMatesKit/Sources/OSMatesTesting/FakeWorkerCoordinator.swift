@@ -8,11 +8,16 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
         public var state: VirtualMachineState
         public var detail: String?
         public var pauseReason: PauseReason?
+        public var shutdownWait: ShutdownWait?
 
-        public init(state: VirtualMachineState, detail: String? = nil, pauseReason: PauseReason? = nil) {
+        public init(
+            state: VirtualMachineState, detail: String? = nil, pauseReason: PauseReason? = nil,
+            shutdownWait: ShutdownWait? = nil
+        ) {
             self.state = state
             self.detail = detail
             self.pauseReason = pauseReason
+            self.shutdownWait = shutdownWait
         }
     }
 
@@ -120,9 +125,13 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
     }
 
     public func report(
-        _ state: VirtualMachineState, detail: String?, pauseReason: PauseReason?, for id: VirtualMachineID
+        _ state: VirtualMachineState, detail: String?, pauseReason: PauseReason?, shutdownWait: ShutdownWait?,
+        for id: VirtualMachineID
     ) async throws {
-        self.state.withLock { $0.reports.append(Report(state: state, detail: detail, pauseReason: pauseReason)) }
+        self.state.withLock { recorded in
+            recorded.reports.append(
+                Report(state: state, detail: detail, pauseReason: pauseReason, shutdownWait: shutdownWait))
+        }
         while holdsReports {
             try await Task.sleep(for: .milliseconds(10))
         }

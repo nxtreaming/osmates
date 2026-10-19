@@ -112,6 +112,10 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         get async { running.withLock { $0 } && !isStopping }
     }
 
+    public var diskWrites: UInt64? {
+        get async { disks.reduce(0) { $0 + $1.bytesWritten } }
+    }
+
     var isStopping: Bool {
         stopping.load(ordering: .sequentiallyConsistent)
     }
@@ -316,6 +320,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             Thread.sleep(forTimeInterval: 0.01)
         }
         guard !isStopping, resets == generation else { return }
+        // The frame before the reset is Windows' stop screen when it crashed, which the runner reads (ADR-0060).
+        let lastScreen = spec.guestSystem == .windows ? display?.png(maxPixelSize: 1920)?.data : nil
         do {
             try check(hv_gic_reset(), "hv_gic_reset")
         } catch {
@@ -333,6 +339,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         }
         ram.write(deviceTree, at: MemoryMap.ram)
         _ = cpus[0].powerOn(entry: MemoryMap.codeFlash, context: MemoryMap.ram, generation: generation)
+        continuation.yield(.restarted(lastScreen: lastScreen))
     }
 
     func fail(_ reason: String) {
@@ -483,7 +490,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     }
 
     // A press of the power button. The firmware takes no interrupt, so it is dropped there, and a Windows whose display
-    // is off only turns the display on (ADR-0049).
+    // is off only turns the display on, which the runner's input does first (ADR-0049, ADR-0060).
     public func requestStop() async throws {
         guard await canRequestStop else { return }
         genericEvents?.press()

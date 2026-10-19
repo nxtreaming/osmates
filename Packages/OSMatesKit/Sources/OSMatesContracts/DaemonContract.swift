@@ -13,7 +13,7 @@ public enum DaemonContract {
 public enum DaemonRequest: Codable, Sendable {
     case status
     case start(VirtualMachineSpec)
-    case stop(VirtualMachineID)
+    case stop(VirtualMachineID, force: Bool)
     case pause(VirtualMachineID)
     case resume(VirtualMachineID)
     case listVirtualMachines
@@ -54,7 +54,9 @@ public enum DaemonRequest: Codable, Sendable {
 
     case checkIn(VirtualMachineID, worker: Int32)
     case rejoin(MachineAssignment, state: VirtualMachineState, worker: Int32)
-    case report(VirtualMachineState, detail: String?, pauseReason: PauseReason?, machine: VirtualMachineID)
+    case report(
+        VirtualMachineState, detail: String?, pauseReason: PauseReason?, shutdownWait: ShutdownWait?,
+        machine: VirtualMachineID)
     case reportProgress(Double, machine: VirtualMachineID)
     case record(VirtualMachineEvent.Kind, machine: VirtualMachineID)
 }
@@ -108,6 +110,7 @@ public enum WorkerRequest: Codable, Sendable {
     case shares
     case pause
     case resume
+    case powerOff
 }
 
 public enum WorkerReply: Codable, Sendable {

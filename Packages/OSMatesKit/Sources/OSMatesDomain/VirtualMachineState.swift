@@ -56,6 +56,8 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
     public var pauseReason: PauseReason?
     // What screenshots and input coordinates refer to.
     public var display: DisplaySpec?
+    // A stop that waits for Windows, while it does (ADR-0060).
+    public var shutdownWait: ShutdownWait?
     public var updatedAt: Date
 
     public init(
@@ -66,6 +68,7 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
         detail: String? = nil,
         pauseReason: PauseReason? = nil,
         display: DisplaySpec? = nil,
+        shutdownWait: ShutdownWait? = nil,
         updatedAt: Date = .now
     ) {
         self.id = id
@@ -75,6 +78,7 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
         self.detail = detail
         self.pauseReason = pauseReason
         self.display = display
+        self.shutdownWait = shutdownWait
         self.updatedAt = updatedAt
     }
 }

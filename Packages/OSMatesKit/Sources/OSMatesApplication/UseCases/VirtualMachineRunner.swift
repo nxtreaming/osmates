@@ -27,6 +27,20 @@ public actor VirtualMachineRunner {
         // a shutdown waits for one before the guest's grace starts (ADR-0053).
         public var snapshotShownAfter: Duration
         public var snapshotWait: Duration
+        // A Windows stop's watch, stall and cap (ADR-0060); CBS gives its preshutdown an hour in 15-minute blocks.
+        public var shutdownWatch: Duration
+        public var windowsShutdownStall: Duration
+        public var windowsShutdownCap: Duration
+        // Keeps the minutes in the wait's detail true.
+        public var waitDetailEvery: Duration
+        // power/off again restarts a shutdown Windows aborted.
+        public var lateAgentEvery: Duration
+        // Vision's first read of a new build takes minutes.
+        public var screenReadWait: Duration
+        public var restartReadWait: Duration
+        public var stopReadPause: Duration
+        public var restartQuickBoot: Duration
+        public var displayWake: Duration
 
         public init(
             guestAgentWait: Duration = .seconds(60), heartbeatInterval: Duration = .seconds(2),
@@ -34,7 +48,12 @@ public actor VirtualMachineRunner {
             unresponsiveAfter: Duration = .seconds(30), agentUpdateWait: Duration = .seconds(180),
             pasteWait: Duration = .seconds(10), displayGuestStep: Duration = .seconds(10),
             displayShownWithin: Duration = .seconds(5), shutDownRequestShown: Duration = .seconds(120),
-            snapshotShownAfter: Duration = .seconds(1), snapshotWait: Duration = VirtualMachineRunner.snapshotWait
+            snapshotShownAfter: Duration = .seconds(1), snapshotWait: Duration = VirtualMachineRunner.snapshotWait,
+            shutdownWatch: Duration = .seconds(20), windowsShutdownStall: Duration = .seconds(10 * 60),
+            windowsShutdownCap: Duration = .seconds(2 * 60 * 60), waitDetailEvery: Duration = .seconds(60),
+            lateAgentEvery: Duration = .seconds(60), screenReadWait: Duration = .seconds(180),
+            restartReadWait: Duration = .seconds(30), stopReadPause: Duration = .seconds(2),
+            restartQuickBoot: Duration = GuestRestarts.quickBoot, displayWake: Duration = .seconds(2)
         ) {
             self.guestAgentWait = guestAgentWait
             self.heartbeatInterval = heartbeatInterval
@@ -48,6 +67,16 @@ public actor VirtualMachineRunner {
             self.shutDownRequestShown = shutDownRequestShown
             self.snapshotShownAfter = snapshotShownAfter
             self.snapshotWait = snapshotWait
+            self.shutdownWatch = shutdownWatch
+            self.windowsShutdownStall = windowsShutdownStall
+            self.windowsShutdownCap = windowsShutdownCap
+            self.waitDetailEvery = waitDetailEvery
+            self.lateAgentEvery = lateAgentEvery
+            self.screenReadWait = screenReadWait
+            self.restartReadWait = restartReadWait
+            self.stopReadPause = stopReadPause
+            self.restartQuickBoot = restartQuickBoot
+            self.displayWake = displayWake
         }
     }
 
@@ -63,14 +92,15 @@ public actor VirtualMachineRunner {
     private let guestAgents: Result<[GuestAgentPackage], ServiceError>
     // The Mac's pasteboard and files, which only a worker with a window has (ADR-0045).
     let clipboardHost: ClipboardHost?
+    let screenReader: (any TextRecognizer)?
     var clipboard = RunnerClipboard()
     // What the guest sees of the machine's shares (ADR-0043).
     var shareStatuses: [ShareStatus] = []
 
-    private var isPerformingInput = false
+    var isPerformingInput = false
     private var inputWaiters: [CheckedContinuation<Void, Never>] = []
     // Where input last put the pointer; the engine forgets it when Windows' mode changes (ADR-0044).
-    private var pointer: DisplayPoint?
+    var pointer: DisplayPoint?
     // A mode Windows changed to, which the pointer has yet to go back into.
     private var pointerReturnsInto: DisplaySpec?
     // What callers' actions left down, which a pause and the end of osmatesd's session let go (ADR-0054).
@@ -113,19 +143,39 @@ public actor VirtualMachineRunner {
     // The worker's one shutdown, which later requests wait for (ADR-0049).
     private var shutdown: Task<Void, Never>?
     // The window's Force Stop, which turns the machine off at once, also during a shutdown (ADR-0048).
-    private var isForcingStop = false
-    // Why a shutdown turned the machine off, which the run loop reports with the machine's stop.
-    private var forcedOff: String?
+    var isForcingStop = false
+    // Why a shutdown turned the machine off, which the run loop reports with the machine's stop, in the state it names.
+    var forcedOff: String?
+    var forcedState = VirtualMachineState.stopped
+    // A forced stop through osmatesd, or the worker's termination, ends the worker with the machine (ADR-0060).
+    public private(set) var stopEndsWorker = false
     private var runEnded = false
     // A shut down the window asked the guest for, which ends the notice when the time is up (ADR-0048).
-    private var shutDownRequest: Task<Void, Never>?
+    var shutDownRequest: Task<Void, Never>?
+    // The window's notice that the guest did not shut down, while it shows (ADR-0060).
+    var unansweredNotice: Task<Void, Never>?
+    // What a stop waits for while Windows works on its shutdown, or the update work the window's Shut Down saw, with
+    // the detail last reported for it (ADR-0060).
+    var shutdownWait: ShutdownWait?
+    var waitDetail: String?
+    // Screen reads, one at a time, and the read of a Windows stop under way, with what it found once it lands.
+    var screenReads: Task<Void, Never>?
+    var stopReadInFlight = false
+    var landedStopRead: [ScreenText]??
+    // Restarts of the guest, the count of the last, which waits for the read of its frame, and the stop codes read
+    // after their restart was counted (ADR-0060).
+    var restarts = GuestRestarts()
+    // A restart during a Windows stop, which the stop takes in.
+    var restartedInStop = false
+    var restartCount: Task<Void, Never>?
+    var lateStopCodes: Task<Void, Never>?
     private var reportListeners: [UUID: AsyncStream<MachineReport>.Continuation] = [:]
     private var currentReport = MachineReport(state: .starting)
     private var clipboardReports: Task<Void, Never>?
     private var monitor: Task<Void, Never>?
     private(set) var assignment: MachineAssignment?
     // Reported again to a restarted supervisor on rejoin().
-    private var state = VirtualMachineState.starting
+    private(set) var state = VirtualMachineState.starting
     private var isRejoining = false
     private var rejoinRequested = false
     // Sent with every accessibility request; a new one makes the guest's refs of the earlier one stale (ADR-0058).
@@ -141,7 +191,8 @@ public actor VirtualMachineRunner {
         guestAgents: Result<[GuestAgentPackage], ServiceError>,
         workerLog: @escaping @Sendable () async throws -> String = { "" },
         log: @escaping @Sendable (String) -> Void = { _ in },
-        clipboardHost: ClipboardHost? = nil
+        clipboardHost: ClipboardHost? = nil,
+        screenReader: (any TextRecognizer)? = nil
     ) {
         self.id = id
         self.worker = worker
@@ -153,6 +204,8 @@ public actor VirtualMachineRunner {
         readWorkerLog = workerLog
         self.log = log
         self.clipboardHost = clipboardHost
+        self.screenReader = screenReader
+        restarts = GuestRestarts(quickBoot: timing.restartQuickBoot)
     }
 
     public func checkIn() async throws -> MachineAssignment {
@@ -176,6 +229,15 @@ public actor VirtualMachineRunner {
         do {
             let machine = try await engine.makeMachine(for: assignment.spec, sharedNetwork: assignment.sharedNetwork)
             self.machine = machine
+            // Vision prepares its model for each new binary, which takes minutes, before a stop or a restart needs it.
+            if isWindowsOnEngine, let screenReader {
+                let log = log
+                Task {
+                    let started = ContinuousClock.now
+                    await screenReader.prepare()
+                    log("Text recognition is ready, \(ContinuousClock.now - started) after the machine was made.")
+                }
+            }
             // Apart from the machine's events, which can wait seconds for the agent.
             let windowInputReader = Task { await readWindowInputs(from: machine) }
             defer { windowInputReader.cancel() }
@@ -197,6 +259,7 @@ public actor VirtualMachineRunner {
             } else {
                 try await machine.start()
             }
+            restarts.machineStarted(at: .now)
             await report(.running)
             if !isShuttingDown {
                 monitor = Task { await monitorGuest() }
@@ -204,7 +267,7 @@ public actor VirtualMachineRunner {
             for await event in machine.events {
                 switch event {
                 case .stopped:
-                    await report(.stopped, detail: forcedOff)
+                    await report(forcedState, detail: forcedOff)
                 case .failed(let reason):
                     await report(.failed, detail: reason)
                 case .networkLost(let reason):
@@ -225,12 +288,16 @@ public actor VirtualMachineRunner {
                     await enterPause(reason)
                 case .resumed:
                     await leavePause()
+                case .restarted(let lastScreen):
+                    await noteRestart(lastScreen)
                 }
             }
             monitor?.cancel()
             connectStep?.cancel()
             clockStep?.cancel()
             shutDownRequest?.cancel()
+            unansweredNotice?.cancel()
+            await finishRestartReads()
         } catch {
             await report(.failed, detail: String(describing: error))
         }
@@ -291,6 +358,9 @@ public actor VirtualMachineRunner {
                 if let pauseReason {
                     await report(.paused, detail: pauseReason.description)
                 }
+                if state == .stopping, shutdownWait != nil {
+                    await report(.stopping, detail: waitDetail)
+                }
                 assignment = renewed
                 failedAttempts = 0
             } catch {
@@ -305,7 +375,7 @@ public actor VirtualMachineRunner {
     public static let shutDownGrace = Duration.seconds(30)
     static let runLoopWait = Duration.seconds(5)
     // A shutdown that waits for a snapshot, then gives the guest its grace, then waits for the run loop.
-    static let longestShutDown = snapshotWait + shutDownGrace + runLoopWait
+    public static let longestShutDown = snapshotWait + shutDownGrace + runLoopWait
 
     // The worker exits once this returns, so it waits for the run loop to report the final state, up to
     // `runLoopWait` after the machine was let go.
@@ -317,47 +387,52 @@ public actor VirtualMachineRunner {
     }
 
     // Once a shutdown starts or Force Stop turns the machine off, the runner reports only stopping and final states.
-    private var isShuttingDown: Bool { shutdown != nil || isForcingStop }
+    var isShuttingDown: Bool { shutdown != nil || isForcingStop }
 
     // A machine that cannot be asked yet, or not for a moment, as while it starts, restores or takes a snapshot, is
     // asked once it can be. The person's pause ends first, also one in flight, so that the guest is asked (ADR-0048).
     // A guest the host holds answers neither the agent nor the power button, so it is turned off at once, also when
-    // the hold comes during the shutdown (ADR-0046, ADR-0049).
+    // the hold comes during the shutdown (ADR-0046, ADR-0049), unless Windows works on its shutdown (ADR-0060).
     // A snapshot under way holds the guest, which gets its whole grace once the snapshot ends (ADR-0053).
     private func stopMachine(timeout: Duration) async {
         guard let machine else { return }
+        let started = SuspendingClock.now
+        let since = Date.now
         monitor?.cancel()
+        let shownWork = shutdownWait.map { WindowsScreen.UpdateWork(percent: $0.percent) }
         shutDownRequest?.cancel()
+        shutDownRequest = nil
+        unansweredNotice?.cancel()
+        unansweredNotice = nil
+        shutdownWait = nil
         let snapshotEnded = await waitForSnapshot()
-        let deadline = ContinuousClock.now + (snapshotEnded ? timeout : .zero)
+        let deadline = SuspendingClock.now + (snapshotEnded ? timeout : .zero)
         var isHeldPastTheGrace = false
         if pauseReason == .person || isPausing {
             isHeldPastTheGrace = await !liftPersonsPause(before: deadline)
         }
-        if pauseReason != nil, !isHeldPastTheGrace {
-            await report(.stopping, detail: "Turning the paused machine off.")
-        }
-        var asked = false
-        while !hasLetGo, pauseReason == nil, ContinuousClock.now < deadline {
-            if !asked, await machine.canRequestStop {
-                asked = true
-                await askToShutDown(machine)
-            } else {
-                try? await Task.sleep(for: .milliseconds(100))
+        let grace = Grace(
+            timeout: timeout, ends: deadline, snapshotEnded: snapshotEnded, isHeldPastTheGrace: isHeldPastTheGrace)
+        let reason: String?
+        if isWindowsOnEngine {
+            reason = await stopWindows(machine, grace, started: started, since: since, shown: shownWork)
+        } else {
+            if pauseReason != nil, !isHeldPastTheGrace {
+                await report(.stopping, detail: "Turning the paused machine off.")
             }
-        }
-        if !hasLetGo {
-            let reason =
-                if let pauseReason, !isHeldPastTheGrace {
-                    "The machine was paused, so it was turned off as by a power cut: \(pauseReason.cause)."
-                } else if asked {
-                    "The guest did not shut down within \(Self.spoken(timeout)), so the machine was turned off as by "
-                        + "a power cut."
+            var asked = false
+            while !hasLetGo, !isForcingStop, pauseReason == nil, SuspendingClock.now < deadline {
+                if !asked, await machine.canRequestStop {
+                    asked = true
+                    _ = await askToShutDown(machine)
                 } else {
-                    "The machine was still starting, restoring or taking a snapshot after "
-                        + "\(Self.spoken(snapshotEnded ? timeout : timing.snapshotWait)), so it was turned off as by a "
-                        + "power cut."
+                    try? await Task.sleep(for: .milliseconds(100))
                 }
+            }
+            reason = hasLetGo || isForcingStop ? nil : cutReason(asked: asked, grace)
+        }
+        if let reason, !hasLetGo, !isForcingStop {
+            shutdownWait = nil
             forcedOff = reason
             log(reason)
             try? await machine.stop()
@@ -367,12 +442,35 @@ public actor VirtualMachineRunner {
             try? await Task.sleep(for: .milliseconds(100))
         }
         if !hasLetGo {
-            await report(.stopped, detail: forcedOff)
+            await report(forcedState, detail: forcedOff)
+        }
+    }
+
+    // The guest's grace in a stop, and what decides how a machine still running at its end is turned off. The Mac's
+    // sleep does not count toward it.
+    struct Grace {
+        var timeout: Duration
+        var ends: SuspendingClock.Instant
+        var snapshotEnded: Bool
+        var isHeldPastTheGrace: Bool
+    }
+
+    // Why a machine still running after the grace, or held by the host, is turned off (ADR-0049).
+    func cutReason(asked: Bool, _ grace: Grace) -> String {
+        if let pauseReason, !grace.isHeldPastTheGrace {
+            "The machine was paused, so it was turned off as by a power cut: \(pauseReason.cause)."
+        } else if asked {
+            "The guest did not shut down within \(Self.spoken(grace.timeout)), so the machine was turned off as by a "
+                + "power cut."
+        } else {
+            "The machine was still starting, restoring or taking a snapshot after "
+                + "\(Self.spoken(grace.snapshotEnded ? grace.timeout : timing.snapshotWait)), so it was turned off as by a "
+                + "power cut."
         }
     }
 
     // The run loop has reported the machine's final state, or is reporting it.
-    private var hasLetGo: Bool { runEnded || state.isFinal }
+    var hasLetGo: Bool { runEnded || state.isFinal }
 
     // False when a snapshot still holds the machine after `snapshotWait`.
     private func waitForSnapshot() async -> Bool {
@@ -386,11 +484,11 @@ public actor VirtualMachineRunner {
 
     // A pause in flight holds the lifecycle turn, and so does a snapshot, which can hold it past the grace: false then,
     // and the machine stays paused.
-    private func liftPersonsPause(before deadline: ContinuousClock.Instant) async -> Bool {
+    private func liftPersonsPause(before deadline: SuspendingClock.Instant) async -> Bool {
         let (turns, turn) = AsyncStream.makeStream(of: Bool.self)
         Task {
             let isInTime = await withLifecycleTurn {
-                guard ContinuousClock.now < deadline else { return false }
+                guard SuspendingClock.now < deadline else { return false }
                 if !hasLetGo, pauseReason == .person {
                     try? await liftPersonsPause()
                 }
@@ -399,7 +497,7 @@ public actor VirtualMachineRunner {
             turn.yield(isInTime)
         }
         let grace = Task {
-            try await Task.sleep(until: deadline, clock: .continuous)
+            try await Task.sleep(until: deadline, clock: .suspending)
             turn.yield(false)
         }
         defer { grace.cancel() }
@@ -409,20 +507,35 @@ public actor VirtualMachineRunner {
         return false
     }
 
+    enum ShutdownAsk {
+        case accepted
+        case pressed
+        // Paused, or stopped while the agent was asked.
+        case interrupted
+    }
+
+    static let askingTheAgent = "Asking the guest agent to shut the guest down."
+
     // The agent of the app's build first, and the power button when none is ready or it does not say yes in time.
     // After its yes nothing more is sent, and a pause meanwhile ends the wait.
-    private func askToShutDown(_ machine: any RunningMachine) async {
+    func askToShutDown(_ machine: any RunningMachine) async -> ShutdownAsk {
         var press = "Pressing the power button."
+        // Windows' update screen shows how far its shutdown is, which a display the power plan turned off hides.
+        if isWindowsOnEngine {
+            await wakeDisplay(machine)
+        }
         if let agent = readyAgent() {
-            await report(.stopping, detail: "Asking the guest agent to shut the guest down.")
+            await report(.stopping, detail: Self.askingTheAgent)
             switch await askToPowerOff(agent) {
-            case .accepted, .paused:
-                return
+            case .accepted:
+                return .accepted
+            case .paused:
+                return .interrupted
             case .declined:
                 break
             case .failed(let reason):
                 // The guest closes the agent's connection as it powers off, before the run loop hears of the stop.
-                guard await machine.isRunning else { return }
+                guard await machine.isRunning else { return .interrupted }
                 press =
                     "Pressing the power button; the guest agent could not shut the guest down: "
                     + GuestText.printable(reason)
@@ -430,9 +543,10 @@ public actor VirtualMachineRunner {
         }
         await report(.stopping, detail: press)
         try? await machine.requestStop()
+        return .pressed
     }
 
-    private enum PowerOffAnswer: Sendable {
+    enum PowerOffAnswer: Sendable {
         case accepted
         // Agents for Linux and macOS leave the shutdown to the power button (-32007).
         case declined
@@ -440,7 +554,7 @@ public actor VirtualMachineRunner {
         case paused
     }
 
-    private func askToPowerOff(_ agent: any GuestAgent) async -> PowerOffAnswer {
+    func askToPowerOff(_ agent: any GuestAgent) async -> PowerOffAnswer {
         let timeout = timing.heartbeatTimeout
         return await withTaskGroup(of: PowerOffAnswer.self) { group in
             group.addTask {
@@ -498,20 +612,25 @@ public actor VirtualMachineRunner {
         try? await coordinator.reportProgress(Double(percent) / 100, for: id)
     }
 
-    private func report(_ state: VirtualMachineState, detail: String? = nil) async {
+    func report(_ state: VirtualMachineState, detail: String? = nil) async {
         // A lost network's, a rejoin's or a pause's report would show a machine that is stopping as running or paused
         // again.
         if !state.isFinal, self.state.isFinal || (isShuttingDown && state != .stopping) { return }
         self.state = state
         let pauseReason = state == .paused ? pauseReason : nil
+        let wait = state == .stopping ? shutdownWait : nil
+        let isShutDownRequested = state == .running && shutDownRequest != nil
+        let shownWait = wait ?? (isShutDownRequested ? shutdownWait : nil)
         publish { report in
             report.state = state
             report.detail = detail
             report.pauseReason = pauseReason
-            report.isShutDownRequested = state == .running && shutDownRequest != nil
+            report.isShutDownRequested = isShutDownRequested
+            report.shutdownWait = shownWait
+            report.isShutDownUnanswered = state == .running && unansweredNotice != nil
         }
         // The machine keeps running when the supervisor is unreachable; rejoin() reports the state later.
-        try? await coordinator.report(state, detail: detail, pauseReason: pauseReason, for: id)
+        try? await coordinator.report(state, detail: detail, pauseReason: pauseReason, shutdownWait: wait, for: id)
     }
 
     // MARK: - The machine's window (ADR-0048)
@@ -558,9 +677,12 @@ public actor VirtualMachineRunner {
     }
 
     static let shutDownRequested = "The guest was asked to shut down."
+    static let shutDownUnanswered =
+        "The guest did not shut down when it was asked; Force Stop turns the machine off at once."
 
     // The window's Shut Down: the guest is asked, and may decline, as for unsaved work; the machine runs on, and says
-    // so for a while. A person's pause ends first; the host's refuses it, and Force Stop is left.
+    // so for a while, and then that the guest did not shut down. A person's pause ends first; the host's refuses it,
+    // and Force Stop is left.
     public func requestShutDown() async throws {
         guard let machine, await machine.isRunning, !isShuttingDown else { throw ServiceError.workerNotReady(id) }
         if let pauseReason, pauseReason != .person {
@@ -569,23 +691,34 @@ public actor VirtualMachineRunner {
         if pauseReason == .person {
             try await resume()
         }
-        try await withRunningMachine { try await $0.requestStop() }
+        try await withRunningMachine { try await pressPowerButton($0) }
         guard await machine.isRunning, !isShuttingDown else { return }
         shutDownRequest?.cancel()
-        let shown = timing.shutDownRequestShown
-        shutDownRequest = Task { [weak self] in
-            try? await Task.sleep(for: shown)
-            guard !Task.isCancelled else { return }
-            await self?.endShutDownRequest()
-        }
+        unansweredNotice?.cancel()
+        unansweredNotice = nil
+        shutDownRequest = Task { [weak self] in await self?.followShutDownRequest() }
         if pauseReason == nil {
             await report(.running, detail: Self.shutDownRequested)
         }
     }
 
-    private func endShutDownRequest() async {
+    func endShutDownRequest() async {
         shutDownRequest = nil
-        guard state == .running, let machine, await machine.isRunning else { return }
+        shutdownWait = nil
+        guard state == .running, let machine, await machine.isRunning, !isShuttingDown else { return }
+        let shown = timing.shutDownRequestShown
+        unansweredNotice = Task { [weak self] in
+            try? await Task.sleep(for: shown)
+            guard !Task.isCancelled else { return }
+            await self?.endUnansweredNotice()
+        }
+        log(Self.shutDownUnanswered)
+        await report(.running, detail: Self.shutDownUnanswered)
+    }
+
+    private func endUnansweredNotice() async {
+        unansweredNotice = nil
+        guard state == .running, shutDownRequest == nil else { return }
         await report(.running)
     }
 
@@ -594,8 +727,41 @@ public actor VirtualMachineRunner {
         guard let machine, await machine.isRunning else { return }
         isForcingStop = true
         shutDownRequest?.cancel()
+        unansweredNotice?.cancel()
+        shutdownWait = nil
         await report(.stopping)
         try? await machine.stop()
+    }
+
+    // A forced stop through osmatesd, which ends the worker with the machine, also while a stop waits for Windows
+    // (ADR-0060). osmatesd refuses it during a macOS installation.
+    public func powerOff() async throws {
+        guard machine != nil else { throw ServiceError.workerNotReady(id) }
+        stopEndsWorker = true
+        await forceStop()
+    }
+
+    static let terminated = "The machine was turned off as by a power cut: its worker was terminated."
+    // How long the worker's SIGTERM handler waits for `terminate()` before it exits anyway.
+    public static let longestTermination = runLoopWait + .seconds(5)
+
+    // The worker was terminated, as by Force Quit, whose SIGTERM would end the vCPUs with the process: the machine
+    // stops as a forced stop does, so that its disks are written, and osmatesd hears why (ADR-0060).
+    public func terminate() async {
+        stopEndsWorker = true
+        guard let machine, await machine.isRunning, !hasLetGo else { return }
+        if !isForcingStop {
+            isForcingStop = true
+            forcedState = .stopped
+            forcedOff = Self.terminated
+            shutdownWait = nil
+            log(Self.terminated)
+            try? await machine.stop()
+        }
+        let ended = ContinuousClock.now + Self.runLoopWait
+        while !runEnded, ContinuousClock.now < ended {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
     }
 
     // A size the window asks for: nil when a later request replaced it or nothing changes. While the guest is held it
@@ -715,7 +881,7 @@ public actor VirtualMachineRunner {
         return session.user != nil && !session.showsLoginScreen
     }
 
-    private func readyAgent() -> (any GuestAgent)? {
+    func readyAgent() -> (any GuestAgent)? {
         guard case .ready(let agent, _) = agent, agent.isConnected else { return nil }
         return agent
     }
@@ -761,7 +927,8 @@ public actor VirtualMachineRunner {
     static let guestAgentRetryInterval = Duration.milliseconds(500)
 
     static func spoken(_ duration: Duration) -> String {
-        duration.formatted(Duration.UnitsFormatStyle(allowedUnits: [.minutes, .seconds, .milliseconds], width: .wide))
+        duration.formatted(
+            Duration.UnitsFormatStyle(allowedUnits: [.hours, .minutes, .seconds, .milliseconds], width: .wide))
     }
 
     // Waits for an agent of the app's build. A guest request also waits for an update in progress.
@@ -808,7 +975,7 @@ public actor VirtualMachineRunner {
     }
 
     // One step at a time connects, updates an agent of another build and hands out the connection (ADR-0040).
-    private func startConnectStep() {
+    func startConnectStep() {
         guard connectStep == nil, let machine else { return }
         connectStep = Task { await runConnectStep(on: machine) }
     }
@@ -845,6 +1012,7 @@ public actor VirtualMachineRunner {
 
     // Hands out an agent of the app's build, updates one of another, or refuses it. False to connect again.
     private func adopt(_ connection: GuestAgentConnection, on machine: any RunningMachine) async -> Bool {
+        restarts.agentAnswered()
         guard let identity = connection.identity else {
             let problem =
                 "The guest agent does not say which build it is; agents from before ADR-0040 have to be installed "

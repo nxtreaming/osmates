@@ -99,6 +99,9 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         virtualMachine.canRequestStop
     }
 
+    // Virtualization.framework does not count a guest's writes.
+    var diskWrites: UInt64? { nil }
+
     // The person's pause (ADR-0048); the runner sets the guest's clock after it.
     func pause() async throws {
         guard virtualMachine.canPause else { throw VirtualizationError.pauseFailed("the machine cannot pause now") }

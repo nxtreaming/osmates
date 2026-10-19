@@ -436,8 +436,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = String(localized: "Force \(model.spec.name) to stop?")
-        alert.informativeText = String(
-            localized: "The machine stops at once, as a computer that loses power does. Unsaved work in it is lost.")
+        alert.informativeText = MachineText.forceStopWarning(StopPolicy.forceStopWarning(model.report))
         let force = alert.addButton(withTitle: String(localized: "Force Stop"))
         force.hasDestructiveAction = true
         force.keyEquivalent = ""

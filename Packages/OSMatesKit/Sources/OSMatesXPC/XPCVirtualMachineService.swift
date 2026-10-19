@@ -33,8 +33,8 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService {
         try await send(.start(spec), "start") { if case .virtualMachine(let status) = $0 { status } else { nil } }
     }
 
-    public func stop(_ id: VirtualMachineID) async throws {
-        try await perform(.stop(id), "stop")
+    public func stop(_ id: VirtualMachineID, force: Bool) async throws {
+        try await perform(.stop(id, force: force), "stop")
     }
 
     public func pause(_ id: VirtualMachineID) async throws {

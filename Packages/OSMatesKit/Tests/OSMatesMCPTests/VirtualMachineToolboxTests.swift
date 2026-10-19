@@ -48,6 +48,25 @@ import Testing
         return try await harness.callTool("input_actions", .object(arguments))
     }
 
+    @Test func stopsAMachineOrPowersItOff() async throws {
+        try await startMachine()
+
+        let asked = try await harness.callTool("vm_stop", ["vm": "alpine"])
+        #expect(text(asked) == "Asked alpine to shut down.")
+        let id = try #require(try await harness.supervisor.virtualMachines().first?.id)
+        let wait = ShutdownWait(work: .installingUpdates, percent: 19, since: .now)
+        try await harness.supervisor.report(
+            .stopping, detail: "Windows is installing updates (19%, 4 min so far).", shutdownWait: wait, for: id)
+
+        let waiting = try await harness.callTool("vm_stop", ["vm": "alpine"])
+        #expect(text(waiting) == "Asked alpine to shut down. Windows is installing updates (19%, 4 min so far).")
+        let info = try await harness.callTool("vm_info", ["vm": "alpine"])
+        #expect(info["structuredContent"]?["status"]?["shutdownWait"]?["percent"] == 19)
+        let forced = try await harness.callTool("vm_stop", ["vm": "alpine", "force": true])
+        #expect(text(forced) == "Powered alpine off.")
+        #expect(control.powerOffCount == 1)
+    }
+
     @Test func listsMachinesWithTheirDisplays() async throws {
         try await startMachine()
 

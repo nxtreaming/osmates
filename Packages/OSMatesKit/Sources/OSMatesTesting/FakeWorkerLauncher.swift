@@ -2,11 +2,14 @@ import OSMatesApplication
 import OSMatesDomain
 import Synchronization
 
-/// A `WorkerLauncher` that records launches and terminations and pretends workers run until told otherwise.
+// A `WorkerLauncher` that records launches and terminations and pretends workers run until told otherwise.
 public final class FakeWorkerLauncher: WorkerLauncher {
     private struct State {
         var launched: [VirtualMachineID] = []
         var terminated: [Int32] = []
+        var forceTerminated: [Int32] = []
+        var killed: [Int32] = []
+        var outlastingForceQuit: Set<Int32> = []
         var exited: Set<Int32> = []
         var failure: (any Error)?
     }
@@ -23,14 +26,27 @@ public final class FakeWorkerLauncher: WorkerLauncher {
         state.withLock { $0.terminated }
     }
 
-    /// Makes every later `launch` throw `error`.
+    public var forceTerminated: [Int32] {
+        state.withLock { $0.forceTerminated }
+    }
+
+    public var killed: [Int32] {
+        state.withLock { $0.killed }
+    }
+
+    // Makes every later `launch` throw `error`.
     public func fail(with error: any Error) {
         state.withLock { $0.failure = error }
     }
 
-    /// Simulates a worker that exits on its own, for example after a crash.
+    // A worker that exits on its own, for example after a crash.
     public func exit(_ worker: Int32) {
         _ = state.withLock { $0.exited.insert(worker) }
+    }
+
+    // A worker whose SIGTERM handler never returns, which only `kill` ends; others end at `forceTerminate`.
+    public func outlastForceQuit(_ worker: Int32) {
+        _ = state.withLock { $0.outlastingForceQuit.insert(worker) }
     }
 
     public func launch(_ id: VirtualMachineID) async throws {
@@ -42,6 +58,22 @@ public final class FakeWorkerLauncher: WorkerLauncher {
 
     public func terminate(_ worker: Int32) async {
         state.withLock { $0.terminated.append(worker) }
+    }
+
+    public func forceTerminate(_ worker: Int32) async {
+        state.withLock { state in
+            state.forceTerminated.append(worker)
+            if !state.outlastingForceQuit.contains(worker) {
+                state.exited.insert(worker)
+            }
+        }
+    }
+
+    public func kill(_ worker: Int32) async {
+        state.withLock { state in
+            state.killed.append(worker)
+            state.exited.insert(worker)
+        }
     }
 
     public func isRunning(_ worker: Int32) -> Bool {

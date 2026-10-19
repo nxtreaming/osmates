@@ -49,6 +49,8 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     public var compaction: Compaction?
     // The names osmatesd's ssh_config serves for a library machine (ADR-0056).
     public var ssh: SSHNames? = nil
+    // What a stop waits for while Windows works on its shutdown (ADR-0060).
+    public var shutdownWait: ShutdownWait? = nil
 
     public var isCreation: Bool { creation != nil }
     public var isTemporary: Bool { configuration?.isEphemeral == true }
@@ -84,7 +86,10 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     public var canCompact: Bool { canStart }
 
     public var canShutDown: Bool { hasRunningWorker }
-    public var canShowWindow: Bool { hasRunningWorker && hasDisplay }
+    // A machine that shuts down keeps its window, and its stop can be forced (ADR-0060).
+    public var canShowWindow: Bool { (hasRunningWorker || canForceStop) && hasDisplay }
+    public var canForceStop: Bool { state == .stopping && worker != nil }
+    public var waitsForWindows: Bool { state == .stopping && shutdownWait != nil }
     // ssh reaches a running library machine; a paused guest answers nothing.
     public var canOpenSSH: Bool { isInLibrary && !isCreation && state == .running && worker != nil }
 
@@ -168,7 +173,8 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
             display: status.display ?? configuration?.display,
             worker: status.state.isFinal ? nil : status.workerProcessIdentifier, configuration: configuration,
             creation: nil, isInLibrary: configuration != nil,
-            compaction: machine.compaction.map { LibraryEntry.Compaction(job: $0) }, ssh: machine.ssh)
+            compaction: machine.compaction.map { LibraryEntry.Compaction(job: $0) }, ssh: machine.ssh,
+            shutdownWait: status.shutdownWait)
     }
 
     static func item(for creation: CreationStatus, templates: [MachineTemplate]) -> LibraryEntry {

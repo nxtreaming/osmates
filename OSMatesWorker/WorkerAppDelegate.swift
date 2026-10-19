@@ -8,6 +8,7 @@ import OSMatesPlatform
 import OSMatesPresentation
 import OSMatesStorage
 import OSMatesVirtualization
+import OSMatesVision
 import OSMatesXPC
 import os
 
@@ -21,6 +22,9 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var copiesOut = 0
     // osmatesd asked the worker to end, or the person quit it: the window goes with the machine (ADR-0048).
     private var isTerminating = false
+    // A Quit answered once the machine has stopped, unless the stop comes to wait for Windows first (ADR-0060).
+    private var pendingQuit = false
+    private var terminationSignal: TerminationSignal?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let id = WorkspaceWorkerLauncher.machine(fromArguments: ProcessInfo.processInfo.arguments) else {
@@ -90,8 +94,14 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let runner = VirtualMachineRunner(
             id: id, worker: getpid(), coordinator: coordinator, engine: engine, guestAgents: guestAgents,
             workerLog: { try ProcessLog.entries() }, log: { logger.notice("\($0, privacy: .public)") },
-            clipboardHost: clipboard)
+            clipboardHost: clipboard, screenReader: VisionTextRecognizer())
         self.runner = runner
+        watchForTermination(of: runner)
+        Task {
+            for await report in await runner.reports() where StopPolicy.quitReply(report) == .cancel {
+                refusePendingQuit()
+            }
+        }
 
         // When osmatesd exits, the machine keeps running and rejoins the supervisor that launchd starts next.
         Task {
@@ -125,14 +135,15 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     // A window on screen stays after a stop from itself or the guest, with Start; otherwise the worker ends with the
-    // machine.
+    // machine, as after a forced stop through osmatesd.
     private func machineStopped() async {
-        if !isTerminating {
+        let endsWorker = await runner?.stopEndsWorker ?? false
+        if !isTerminating, !endsWorker {
             _ = try? await model?.learnTraits()
         }
         guard let model, let windowController, let window = windowController.window,
             StopPolicy.keepsWindow(
-                isTerminating: isTerminating, windowIsVisible: window.isVisible && !window.isMiniaturized,
+                isTerminating: isTerminating || endsWorker, windowIsVisible: window.isVisible && !window.isMiniaturized,
                 traits: model.traits)
         else {
             runner = nil
@@ -278,14 +289,39 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         windowController?.menuNeedsUpdate(menu)
     }
 
-    // osmatesd stops a machine by ending its worker, and Quit does the same: the guest is asked first.
+    // osmatesd stops a machine by ending its worker, and Quit does the same: the guest is asked first. While the stop
+    // waits for Windows the Quit is refused, so that a logout of the Mac does not wait for it, and the worker quits
+    // once the guest has powered off (ADR-0060).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         isTerminating = true
         guard let runner else { return .terminateNow }
+        if let model, StopPolicy.quitReply(model.report) == .cancel {
+            Task { await runner.shutDown() }
+            return .terminateCancel
+        }
+        pendingQuit = true
         Task {
             await runner.shutDown()
+            guard pendingQuit else { return }
+            pendingQuit = false
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
+    }
+
+    private func refusePendingQuit() {
+        guard pendingQuit else { return }
+        pendingQuit = false
+        NSApp.reply(toApplicationShouldTerminate: false)
+    }
+
+    // Force Quit sends SIGTERM, which would end the vCPUs with the process: the machine stops as by a forced stop, its
+    // disks written, and osmatesd hears why before the worker exits (ADR-0060).
+    private func watchForTermination(of runner: VirtualMachineRunner) {
+        let logger = logger
+        terminationSignal = TerminationSignal(bound: VirtualMachineRunner.longestTermination) { @Sendable in
+            logger.notice("The worker was terminated; turning the machine off")
+            await runner.terminate()
+        }
     }
 }

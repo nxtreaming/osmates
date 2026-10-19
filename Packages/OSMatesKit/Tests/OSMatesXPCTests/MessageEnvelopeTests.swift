@@ -189,6 +189,53 @@ import XPC
     }
 }
 
+// Forced stops, the wait for Windows and the restarts it reports (ADR-0060).
+extension MessageEnvelopeTests {
+    @Test func roundTripsForcedStopsAndShutdownWaits() throws {
+        let id = VirtualMachineID()
+        let wait = ShutdownWait(
+            work: .installingUpdates, percent: 19, since: Date(timeIntervalSince1970: 1_792_200_000))
+        let stop = try MessageEnvelope.decode(
+            DaemonRequest.self, from: MessageEnvelope.encode(DaemonRequest.stop(id, force: true)))
+        let report = try MessageEnvelope.decode(
+            DaemonRequest.self,
+            from: MessageEnvelope.encode(
+                DaemonRequest.report(.stopping, detail: "updates", pauseReason: nil, shutdownWait: wait, machine: id)))
+        let powerOff = try MessageEnvelope.decode(
+            WorkerRequest.self, from: MessageEnvelope.encode(WorkerRequest.powerOff))
+        guard case .stop(let stopped, let force) = stop.body,
+            case .report(.stopping, "updates", nil, let reported, let machine) = report.body,
+            case .powerOff = powerOff.body
+        else {
+            Issue.record("Decoded \(stop.body), \(report.body) and \(powerOff.body)")
+            return
+        }
+        #expect(stopped == id && force && machine == id && reported == wait)
+        let status = VirtualMachineStatus(id: id, name: "win", state: .stopping, shutdownWait: wait)
+        let listed = try MessageEnvelope.decode(
+            DaemonReply.self, from: MessageEnvelope.encode(DaemonReply.virtualMachines([status])))
+        guard case .virtualMachines(let statuses) = listed.body else {
+            Issue.record("Decoded \(listed.body)")
+            return
+        }
+        #expect(statuses == [status])
+        let events: [VirtualMachineEvent] = [
+            VirtualMachineEvent(sequence: 1, machine: id, name: "win", kind: .restarted(inARow: 2)),
+            VirtualMachineEvent(sequence: 2, machine: id, name: "win", kind: .restarted(inARow: nil)),
+            VirtualMachineEvent(
+                sequence: 3, machine: id, name: "win",
+                kind: .stopCodeShown(WindowsStopCode(name: "PHASE1_INITIALIZATION_FAILED", code: 0x32))),
+        ]
+        let replied = try MessageEnvelope.decode(
+            DaemonReply.self, from: MessageEnvelope.encode(DaemonReply.events(events)))
+        guard case .events(let decoded) = replied.body else {
+            Issue.record("Decoded \(replied.body)")
+            return
+        }
+        #expect(decoded == events)
+    }
+}
+
 // A file handed to osmatesd travels as a descriptor (ADR-0047).
 extension MessageEnvelopeTests {
     @Test func carriesAFileDescriptorAttachment() throws {

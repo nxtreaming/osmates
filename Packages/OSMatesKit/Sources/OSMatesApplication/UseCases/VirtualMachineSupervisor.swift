@@ -10,6 +10,8 @@ public actor VirtualMachineSupervisor {
         // Its owner exited before its worker checked in.
         var isOrphaned = false
         var stoppedAt: ContinuousClock.Instant?
+        // A forced stop asked its worker to power the machine off (ADR-0060).
+        var poweringOff = false
     }
 
     // A creation this supervisor works on, by its job's task or by watching a worker that installs (ADR-0047).
@@ -50,6 +52,11 @@ public actor VirtualMachineSupervisor {
         // (ADR-0056).
         public var sshAddressWait: Duration
         public var sshAccess: SSHAccess.Timing
+        // Before the force-quit, then before the kill (ADR-0060).
+        public var powerOffTimeout: Duration
+        public var forceQuitTimeout: Duration
+        // ADR-0049's old bound plus a margin, past which a stop that discards the disk is forced (ADR-0060).
+        public var stopTimeout: Duration
 
         public init(
             setupBootTimeout: Duration = .seconds(60), signInSettle: Duration = .seconds(10),
@@ -58,7 +65,9 @@ public actor VirtualMachineSupervisor {
             thumbnailReuse: Duration = .seconds(2), thumbnailSaving: Duration = .seconds(30),
             finalThumbnail: Duration = .seconds(2), installTimeout: Duration = .seconds(2 * 60 * 60),
             workerExit: Duration = .seconds(10), sshAddressWait: Duration = .seconds(30),
-            sshAccess: SSHAccess.Timing = SSHAccess.Timing()
+            sshAccess: SSHAccess.Timing = SSHAccess.Timing(), powerOffTimeout: Duration = .seconds(5),
+            forceQuitTimeout: Duration = VirtualMachineRunner.longestTermination + .seconds(5),
+            stopTimeout: Duration = VirtualMachineRunner.longestShutDown + .seconds(15)
         ) {
             self.sshAddressWait = sshAddressWait
             self.sshAccess = sshAccess
@@ -72,6 +81,9 @@ public actor VirtualMachineSupervisor {
             self.finalThumbnail = finalThumbnail
             self.installTimeout = installTimeout
             self.workerExit = workerExit
+            self.powerOffTimeout = powerOffTimeout
+            self.forceQuitTimeout = forceQuitTimeout
+            self.stopTimeout = stopTimeout
         }
     }
 
@@ -185,6 +197,9 @@ public actor VirtualMachineSupervisor {
         if record.status.state != .paused {
             record.status.pauseReason = nil
         }
+        if record.status.state != .stopping {
+            record.status.shutdownWait = nil
+        }
         record.status.updatedAt = .now
         if record.status.state.isFinal, !before.state.isFinal {
             record.stoppedAt = .now
@@ -249,8 +264,13 @@ public actor VirtualMachineSupervisor {
         for (id, record) in records where !record.status.state.isFinal {
             guard let worker = record.status.workerProcessIdentifier, !launcher.isRunning(worker) else { continue }
             update(id) { status in
-                status.state = .failed
-                status.detail = "The worker exited without reporting a final state."
+                if record.poweringOff {
+                    status.state = .stopped
+                    status.detail = "Powered off; the worker did not answer and was force-quit."
+                } else {
+                    status.state = .failed
+                    status.detail = "The worker exited without reporting a final state."
+                }
             }
         }
     }
@@ -275,8 +295,16 @@ public actor VirtualMachineSupervisor {
             records[id]?.isOrphaned = true
             return
         }
+        if await isEphemeral(id) {
+            _ = try? await stopDiscarding(id)
+            return
+        }
         update(id) { $0.state = .stopping }
         await launcher.terminate(worker)
+    }
+
+    private func isEphemeral(_ id: VirtualMachineID) async -> Bool {
+        (try? await library.machines().first { $0.id == id })?.isEphemeral ?? false
     }
 
     private func removeIfEphemeral(_ id: VirtualMachineID) async {
@@ -354,7 +382,18 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return records[spec.id]?.status ?? status
     }
 
-    public func stop(_ id: VirtualMachineID) async throws {
+    // An ephemeral machine's stop is forced once it outlasts ADR-0049's old bound (ADR-0060).
+    public func stop(_ id: VirtualMachineID, force: Bool) async throws {
+        if force {
+            return try await powerOff(id)
+        }
+        try await requestStop(id)
+        if await isEphemeral(id) {
+            Task { _ = await self.forceUnlessStopped(id) }
+        }
+    }
+
+    private func requestStop(_ id: VirtualMachineID) async throws {
         reapExitedWorkers()
         guard let record = records[id], !record.status.state.isFinal else { throw ServiceError.unknownMachine(id) }
         guard let worker = record.status.workerProcessIdentifier else { throw ServiceError.workerNotReady(id) }
@@ -362,6 +401,53 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         await keepFinalThumbnail(of: id)
         update(id) { $0.state = .stopping }
         await launcher.terminate(worker)
+    }
+
+    private func powerOff(_ id: VirtualMachineID) async throws {
+        reapExitedWorkers()
+        guard let record = records[id], !record.status.state.isFinal else { throw ServiceError.unknownMachine(id) }
+        guard let worker = record.status.workerProcessIdentifier, let control = record.control else {
+            throw ServiceError.workerNotReady(id)
+        }
+        if case .macOS(let boot) = record.spec.boot, boot.restoreImage != nil {
+            throw ServiceError.controlFailed(
+                "\(record.spec.name) is installing macOS; stop it without --force to cancel the installation.")
+        }
+        await keepFinalThumbnail(of: id)
+        records[id]?.poweringOff = true
+        update(id) { $0.state = .stopping }
+        await forcePowerOff(control, worker: worker)
+    }
+
+    // The worker turns the machine off at once. One that does not answer in time is force-quit, whose SIGTERM it
+    // answers as a forced stop within its own bound, and killed once it outlasts that, as launchd does (ADR-0060).
+    private nonisolated func forcePowerOff(_ control: any MachineControl, worker: Int32) async {
+        do {
+            try await withDeadline(timing.powerOffTimeout) { try await control.powerOff() }
+            return
+        } catch {
+            await launcher.forceTerminate(worker)
+        }
+        let deadline = ContinuousClock.now + timing.forceQuitTimeout
+        while launcher.isRunning(worker), ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        if launcher.isRunning(worker) {
+            await launcher.kill(worker)
+        }
+    }
+
+    // A machine whose disk is thrown away or replaced stops as any stop does, so that Windows' shutdown writes the
+    // shares, and is forced only past ADR-0049's old bound. False when it still runs then.
+    private func stopDiscarding(_ id: VirtualMachineID) async throws -> Bool {
+        try await requestStop(id)
+        return await forceUnlessStopped(id)
+    }
+
+    private func forceUnlessStopped(_ id: VirtualMachineID) async -> Bool {
+        if await waitUntilFinal(id, timeout: timing.stopTimeout) { return true }
+        try? await powerOff(id)
+        return await waitUntilFinal(id, timeout: .seconds(10))
     }
 
     // The worker holds or lets go of the guest and reports the state; it refuses to resume a hold of the host's
@@ -509,11 +595,24 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     public func screenshot(of id: VirtualMachineID) async throws -> Screenshot {
-        try await controllableMachine(id, allowingPaused: true).screenshot(maxPixelSize: nil)
+        try await machineShowingItsScreen(id).screenshot(maxPixelSize: nil)
     }
 
     public func displayState(of id: VirtualMachineID) async throws -> DisplayState {
-        try await controllableMachine(id, allowingPaused: true).displayState()
+        try await machineShowingItsScreen(id).displayState()
+    }
+
+    // A paused machine shows its screen, and so does one whose stop waits for Windows, as Windows' update screen says
+    // how far it is (ADR-0060).
+    private func machineShowingItsScreen(_ id: VirtualMachineID) async throws -> any MachineControl {
+        reapExitedWorkers()
+        if let record = records[id], record.status.state == .stopping, record.status.shutdownWait != nil,
+            let control = record.control
+        {
+            guard record.spec.display != nil else { throw ServiceError.displayUnavailable(id) }
+            return control
+        }
+        return try await controllableMachine(id, allowingPaused: true)
     }
 
     public func waitForDisplay(of id: VirtualMachineID, until condition: DisplayCondition, timeout: Duration)
@@ -1058,10 +1157,19 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
     }
 
+    // The creation's record goes at once, so the worker itself is forced once it outlasts ADR-0049's old bound, as a
+    // Windows Setup that waits on its shutdown would (ADR-0060).
     private func stopWorker(of id: VirtualMachineID) async {
-        guard let status = records[id]?.status, !status.state.isFinal, let worker = status.workerProcessIdentifier
+        guard let record = records[id], !record.status.state.isFinal,
+            let worker = record.status.workerProcessIdentifier
         else { return }
         await launcher.terminate(worker)
+        guard let control = record.control else { return }
+        Task {
+            try? await Task.sleep(for: timing.stopTimeout)
+            guard launcher.isRunning(worker) else { return }
+            await forcePowerOff(control, worker: worker)
+        }
     }
 
     // An install worker that rejoined a restarted daemon goes on; its machine joins the library when it stops.
@@ -1205,8 +1313,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             }
             return
         }
-        await stopWorker(of: creation.id)
-        _ = await waitUntilFinal(creation.id, timeout: Self.stopTimeout)
+        if (try? await stopDiscarding(creation.id)) == nil {
+            _ = await waitUntilFinal(creation.id, timeout: timing.stopTimeout)
+        }
         records[creation.id] = nil
         activeCreations[creation.id] = nil
         interruptions[creation.id] = nil
@@ -1275,8 +1384,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         defer { reverting.remove(machine.id) }
         let wasRunning = isActive(machine.id)
         if wasRunning {
-            try await stop(machine.id)
-            guard await waitUntilFinal(machine.id, timeout: Self.stopTimeout) else {
+            guard try await stopDiscarding(machine.id) else {
                 throw ServiceError.controlFailed("\(machine.name) did not stop.")
             }
         }
@@ -1290,9 +1398,6 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let machine = try await library.machine(named: name)
         try await library.deleteSnapshot(library.snapshot(named: snapshotName, of: machine), of: machine)
     }
-
-    // The longest a worker takes to stop, as while a snapshot holds its machine, plus a margin.
-    static let stopTimeout = VirtualMachineRunner.longestShutDown + .seconds(15)
 
     // MARK: - Disk images in pieces (ADR-0053)
 
@@ -1556,13 +1661,15 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
     }
 
     public func report(
-        _ state: VirtualMachineState, detail: String?, pauseReason: PauseReason? = nil, for id: VirtualMachineID
+        _ state: VirtualMachineState, detail: String?, pauseReason: PauseReason? = nil,
+        shutdownWait: ShutdownWait? = nil, for id: VirtualMachineID
     ) async throws {
         guard let record = records[id] else { throw ServiceError.unknownMachine(id) }
         update(id) { status in
             status.state = state
             status.detail = detail
             status.pauseReason = pauseReason
+            status.shutdownWait = shutdownWait
         }
         if state == .running, record.spec.provisioning != nil {
             records[id]?.spec.provisioning = nil

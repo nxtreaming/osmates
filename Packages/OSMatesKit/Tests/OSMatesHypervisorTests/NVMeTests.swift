@@ -742,6 +742,20 @@ import Testing
         #expect(run(command(0x00, namespace: 1), queue: 1) == 0x280)
     }
 
+    // What a Windows stop watches for progress (ADR-0060).
+    @Test func countsTheBytesOfWritesThatWentThrough() {
+        enable()
+        createQueues(1)
+
+        #expect(run(io(0x02, block: 1), queue: 1) == 0)
+        #expect(controller.bytesWritten == 0, "reads do not count")
+        #expect(run(io(0x01, block: 1, count: 2), queue: 1) == 0)
+        #expect(controller.bytesWritten == 1024)
+        storage.failNext("write", with: EIO)
+        #expect(run(io(0x01, block: 4), queue: 1) == 0x280)
+        #expect(controller.bytesWritten == 1024, "a failed write does not count")
+    }
+
     // MARK: - Checks
 
     @Test func refusesLBARangesThatOverflow() {

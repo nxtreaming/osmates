@@ -90,6 +90,13 @@ enum ToolSchemaRules {
         #expect(ToolSchemaRules.violations(of: tool) == [])
     }
 
+    @Test func vmStopTakesForce() throws {
+        let stop = try #require(VirtualMachineToolbox.allTools.first { $0.name == "vm_stop" })
+
+        #expect(stop.inputSchema["properties"]?["force"]?["type"] == "boolean")
+        #expect(stop.inputSchema["required"] == ["vm"])
+    }
+
     @Test func toolNamesAreUnique() {
         let names = VirtualMachineToolbox.allTools.map(\.name)
 

@@ -5,7 +5,8 @@ public protocol VirtualMachineService: Sendable {
     func status() async throws -> ServiceStatus
     // Returns status `starting` until the worker reports otherwise.
     func start(_ spec: VirtualMachineSpec) async throws -> VirtualMachineStatus
-    func stop(_ id: VirtualMachineID) async throws
+    // Asks the guest to shut down; with `force`, turns the machine off at once, as a power cut (ADR-0060).
+    func stop(_ id: VirtualMachineID, force: Bool) async throws
     // The person's pause of a running machine, and its end; neither is an agent's tool (ADR-0048).
     func pause(_ id: VirtualMachineID) async throws
     func resume(_ id: VirtualMachineID) async throws
@@ -73,6 +74,12 @@ public protocol JobService: Sendable {
         async throws -> GuestOutputChunk
     func cancelJob(_ id: JobID) async throws
     func jobs() async throws -> [JobStatus]
+}
+
+extension VirtualMachineService {
+    public func stop(_ id: VirtualMachineID) async throws {
+        try await stop(id, force: false)
+    }
 }
 
 extension JobService {

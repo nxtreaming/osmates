@@ -179,9 +179,17 @@ extension VirtualMachineToolbox {
             description: """
                 Asks a machine's guest to shut down and returns at once; a guest still running 30 seconds later is \
                 turned off, which vm_info and the events say. During a snapshot the 30 seconds start once it ends, \
-                up to 2 minutes later. Unsaved work in the guest may be lost.
+                up to 2 minutes later. A Windows whose guest agent took the shutdown, or that shows it is installing \
+                updates, is waited for while it makes progress, up to 2 hours; vm_info's status says how far it is. \
+                Unsaved work in the guest may be lost.
                 """,
-            inputSchema: object(["vm": vm], required: ["vm"]),
+            inputSchema: object(
+                [
+                    "vm": vm,
+                    "force": boolean(
+                        "Powers the machine off at once without asking the guest; it loses what it has not written "
+                            + "and, while Windows installs updates, can leave Windows unable to start."),
+                ], required: ["vm"]),
             annotations: annotations(readOnly: false, destructive: true)),
         MCPTool(
             name: "vm_sign_in", title: "Sign in to a virtual machine",

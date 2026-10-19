@@ -49,6 +49,10 @@ enum CreationText {
 
     // A row's word for a machine's state, or a creation's step, which a search matches.
     static func status(_ item: LibraryEntry) -> String {
+        if item.waitsForWindows, let wait = item.shutdownWait, wait.work == .installingUpdates {
+            return wait.percent.map { String(localized: "Installing Updates, \($0)%") }
+                ?? String(localized: "Installing Updates")
+        }
         guard let progress = item.progress else { return state(item.state) }
         let text = self.progress(progress, system: item.system)
         return item.installationPause == nil ? text : String(localized: "\(text), paused")

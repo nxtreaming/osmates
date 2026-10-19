@@ -21,7 +21,9 @@ import Testing
     func makeSupervisor(
         setupBootTimeout: Duration = .seconds(10), rejoinGrace: Duration = .milliseconds(50),
         thumbnailReuse: Duration = .seconds(2), finalThumbnail: Duration = .seconds(2),
-        installTimeout: Duration = .seconds(2 * 60 * 60), workerExit: Duration = .seconds(10)
+        installTimeout: Duration = .seconds(2 * 60 * 60), workerExit: Duration = .seconds(10),
+        powerOffTimeout: Duration = .seconds(5), forceQuitTimeout: Duration = .seconds(15),
+        stopTimeout: Duration = .seconds(65)
     ) -> VirtualMachineSupervisor {
         VirtualMachineSupervisor(
             networks: networks, launcher: launcher, library: library, processes: processes, processIdentifier: 100,
@@ -31,7 +33,8 @@ import Testing
                 signInVerification: .seconds(1),
                 rejoinGrace: rejoinGrace, thumbnailReuse: thumbnailReuse, finalThumbnail: finalThumbnail,
                 installTimeout: installTimeout, workerExit: workerExit, sshAddressWait: .milliseconds(300),
-                sshAccess: SSHAccess.Timing(hostKeyWait: .milliseconds(100), poll: .milliseconds(10))))
+                sshAccess: SSHAccess.Timing(hostKeyWait: .milliseconds(100), poll: .milliseconds(10)),
+                powerOffTimeout: powerOffTimeout, forceQuitTimeout: forceQuitTimeout, stopTimeout: stopTimeout))
     }
 
     // The library's, the image cache's and the folder of OSMates' ssh_config (ADR-0056).

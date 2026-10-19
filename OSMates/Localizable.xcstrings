@@ -7,6 +7,9 @@
     "%@ could not be deleted" : {
 
     },
+    "%@ could not be forced to stop" : {
+
+    },
     "%@ could not be reached with ssh" : {
 
     },
@@ -136,7 +139,7 @@
     "Apple did not answer: %@" : {
 
     },
-    "Ask the guest to shut down; it is stopped after 30 seconds" : {
+    "Ask the guest to shut down; it is stopped after 30 seconds, unless Windows is still working on its shutdown" : {
 
     },
     "Asking Apple for the newest macOS…" : {
@@ -247,6 +250,15 @@
     "Finishing" : {
 
     },
+    "Force %@ to stop?" : {
+
+    },
+    "Force Stop" : {
+
+    },
+    "Force Stop…" : {
+
+    },
     "Fragmented: snapshots and clones pause it longer" : {
 
     },
@@ -272,6 +284,12 @@
 
     },
     "Installation File" : {
+
+    },
+    "Installing Updates" : {
+
+    },
+    "Installing Updates, %lld%%" : {
 
     },
     "Installing Windows" : {
@@ -550,10 +568,10 @@
     "Stop installing macOS?" : {
 
     },
-    "Stop the machine at once: its guest waits for its TPM’s state to be saved" : {
+    "Stop the machine: its guest waits for its TPM’s state to be saved, so it is turned off at once unless Windows is installing updates" : {
 
     },
-    "Stop the machine at once: its guest waits for room on the Mac’s disk" : {
+    "Stop the machine: its guest waits for room on the Mac’s disk, so it is turned off at once unless Windows is installing updates" : {
 
     },
     "Stopped" : {
@@ -611,6 +629,9 @@
 
     },
     "The machine is deleted." : {
+
+    },
+    "The machine stops at once, as a computer that loses power does. Unsaved work in it is lost." : {
 
     },
     "The newest macOS this Mac runs: %@ (%@)" : {
@@ -702,6 +723,12 @@
 
     },
     "Windows" : {
+
+    },
+    "Windows has not finished shutting down. If the machine stops now, Windows may not start normally, and unsaved work in it is lost." : {
+
+    },
+    "Windows is installing updates. If the machine stops now, Windows may not start again. Force Stop only if Windows has stopped making progress." : {
 
     },
     "Windows needs OpenSSH Server, which OSMates does not install." : {

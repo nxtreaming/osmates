@@ -29,7 +29,7 @@ public final class LibraryModel {
     }
 
     public enum Action: Hashable, Sendable {
-        case start, shutDown, delete, cancel, resume, create, compact
+        case start, shutDown, forceStop, delete, cancel, resume, create, compact
         // Reaching a machine with ssh, adding the include to ~/.ssh/config, and a host key that changed, which the
         // person may accept (ADR-0056).
         case ssh, sshSetup, renewHostKey
@@ -356,7 +356,8 @@ public final class LibraryModel {
         }
     }
 
-    // The guest is asked to shut down, and the machine is stopped after 30 seconds.
+    // The guest is asked to shut down, and the machine is stopped after 30 seconds, unless Windows works on its
+    // shutdown (ADR-0060).
     public func shutDown(_ item: LibraryEntry) async {
         guard item.canShutDown else { return }
         do {
@@ -364,6 +365,17 @@ public final class LibraryModel {
             try await reloadListing()
         } catch {
             fail(.shutDown, item, error)
+        }
+    }
+
+    // A machine that shuts down is turned off at once, as a power cut.
+    public func forceStop(_ item: LibraryEntry) async {
+        guard item.canForceStop else { return }
+        do {
+            try await service.stop(item.id, force: true)
+            try await reloadListing()
+        } catch {
+            fail(.forceStop, item, error)
         }
     }
 
