@@ -35,7 +35,9 @@
   its press, its notice stays while Windows shows its update work and then says the guest did not shut down, Force
   Stop warns while Windows works on its shutdown, a Quit that meets such a wait is refused, a forced stop through
   osmatesd ends the worker, Force Quit's SIGTERM turns the machine off as a forced stop does, and the library shows the
-  window of a machine that shuts down and can force its stop.
+  window of a machine that shuts down and can force its stop. Point 16 is amended by
+  [ADR-0063](0063-a-creations-worker-ends-with-its-creation.md): an installation's window knows it from its assignment
+  and never stays.
 - Date: 2026-10-12
 - Evidence: `KeyRouterTests`, `CaptureStateTests`, `FullScreenPresentationTests`, `MachineCommandsTests`,
   `StopPolicyTests`, `DisplayLayoutTests`, `DisplayWindowSizingTests`, `MachineWindowModelTests`, `PersonInputTests`,

@@ -3,7 +3,9 @@
 - Status: accepted. Points 1 and 2 are amended by [ADR-0047](0047-library-window-and-machine-creator.md): an IPSW is
   handed to `osmatesd` as a descriptor and installed from its copy in the staging bundle. Point 4 is amended by
   [ADR-0048](0048-the-machine-window.md): a new machine's Mac display is 2880 x 1800 at scale 2, 160 pixels per inch,
-  and its window can make it for the screen it is on.
+  and its window can make it for the screen it is on. Point 2 is amended by
+  [ADR-0063](0063-a-creations-worker-ends-with-its-creation.md): the bundle joins the library once the install worker
+  has exited.
 - Date: 2026-10-07
 - Evidence: `IntegrationTests.MacOS` (opt-in), `MachineLibraryTests`, `VirtualMachineSupervisorTests`; spike S1 and
   S4 for display, input and snapshots of macOS guests

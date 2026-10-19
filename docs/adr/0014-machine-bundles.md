@@ -2,7 +2,9 @@
 
 - Status: accepted. Amended by [ADR-0047](0047-library-window-and-machine-creator.md): a bundle keeps `thumbnail.png`,
   a creation's staging bundle its `creation.json`, and point 2's package type moves to ST-02. Point 2 is amended by
-  [ADR-0056](0056-ssh.md): a bundle keeps `ssh/`, the machine's SSH key and its guest's pinned host keys.
+  [ADR-0056](0056-ssh.md): a bundle keeps `ssh/`, the machine's SSH key and its guest's pinned host keys. A staging
+  bundle holds `worker.lock` while its installation runs
+  ([ADR-0063](0063-a-creations-worker-ends-with-its-creation.md)).
 - Date: 2026-10-07
 - Evidence: the bundle layouts of four open-source tools on Virtualization.framework; probe [P1](../spikes/probes/p1); `IntegrationTests.CloudImages`, `OSMatesStorageTests`
 

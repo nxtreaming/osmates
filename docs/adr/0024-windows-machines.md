@@ -10,7 +10,9 @@
   [ADR-0051](0051-firmware-trust-setup-and-tpm-state.md): the first logon asks Windows for its Secure Boot servicing,
   and the answer disc, in the first drive with the media's boot files, boots Setup without a key. Point 3 is amended by
   [ADR-0060](0060-stops-wait-for-windows-servicing.md): the first logon sets `bootstatuspolicy DisplayBootFailures`
-  and no longer turns Windows RE off.
+  and no longer turns Windows RE off. Point 4 is amended by
+  [ADR-0063](0063-a-creations-worker-ends-with-its-creation.md): the bundle joins the library once the install worker
+  has exited.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.Windows` (opt-in), `MachineLibraryTests`, `VirtualMachineSupervisorTests`,
   `FileMachineStoreTests`, `WindowsAnswerFileTests`; spike S6

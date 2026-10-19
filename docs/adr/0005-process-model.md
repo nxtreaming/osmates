@@ -1,7 +1,9 @@
 # ADR-0005: UI app, supervising LaunchAgent and one worker app per VM
 
 - Status: accepted. Verified by spikes S2 and S3 (`docs/spikes`). Shared networks are narrowed by ADR-0008. Point 3
-  is amended by [ADR-0048](0048-the-machine-window.md): a worker may keep its window after its machine stops.
+  is amended by [ADR-0048](0048-the-machine-window.md): a worker may keep its window after its machine stops. Point 2 is
+  amended by [ADR-0063](0063-a-creations-worker-ends-with-its-creation.md): the supervisor ends a creation's worker with
+  its creation.
 - Date: 2026-10-06
 
 ## Context
