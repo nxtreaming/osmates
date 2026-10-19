@@ -10,8 +10,10 @@ final class USBInput: Sendable {
     // Positions between two points of a drag, so that the guest sees the pointer move while the button is down.
     static let dragSteps = 8
     private let held = Mutex(Held())
-    // How long input waits for the other device while the guest resumes its port (ADR-0059).
+    // How long input waits for a device while the guest resumes its port (ADR-0059).
     private let wakeTimeout: Duration
+    // The count of each device's reports the guest had taken when input last stopped waiting for it.
+    private let stalls = Mutex<[ObjectIdentifier: Int]>([:])
 
     init(wakeTimeout: Duration = .seconds(1)) {
         self.wakeTimeout = wakeTimeout
@@ -28,12 +30,17 @@ final class USBInput: Sendable {
         held.withLock { $0.pointer }
     }
 
-    // How long input waits for the guest to take the other device's reports, which a guest without a driver for it
-    // never does.
-    static let handoverTimeout = Duration.milliseconds(100)
+    // How long input waits for a guest that takes none of a device's reports, as one without a driver for it.
+    static let idleTimeout = Duration.milliseconds(100)
 
     // `width` and `height` are the display's current size, which points are in.
     func perform(_ action: InputAction, width: Int, height: Int) async throws {
+        try await sendReports(of: action, width: width, height: height)
+        await wait(for: keyboard, toHoldAtMost: 0)
+        await wait(for: tablet, toHoldAtMost: 0)
+    }
+
+    private func sendReports(of action: InputAction, width: Int, height: Int) async throws {
         for point in action.points {
             guard point.x >= 0, point.y >= 0, point.x < width, point.y < height else {
                 throw InputError.pointOutsideDisplay(point, width: width, height: height)
@@ -172,20 +179,37 @@ final class USBInput: Sendable {
 
     // The guest polls the keyboard and the tablet each on its own, so a report on one could overtake an earlier one on
     // the other, and a shift-click arrive as shift, shift up, click. A report waits until the guest has taken the
-    // other device's, longer while the other device wakes its port.
+    // other device's, and for room in its own device's queue.
     private func send(_ report: Data, on device: USBHIDDevice) async {
-        let other = device === keyboard ? tablet : keyboard
-        let start = ContinuousClock.now
-        var deadline = start + Self.handoverTimeout
-        while other.hasInput {
-            let now = ContinuousClock.now
-            if other.isWaking {
-                deadline = max(deadline, min(now + Self.handoverTimeout, start + wakeTimeout))
-            }
-            guard now < deadline else { break }
-            try? await Task.sleep(for: .milliseconds(1))
-        }
+        await wait(for: device === keyboard ? tablet : keyboard, toHoldAtMost: 0)
+        await wait(for: device, toHoldAtMost: USBHIDDevice.queueLimit - 1)
         device.send(report)
+    }
+
+    // Progress based: input waits as long as the guest takes reports; a guest that never polls costs one timeout.
+    private func wait(for device: USBHIDDevice, toHoldAtMost limit: Int) async {
+        let id = ObjectIdentifier(device)
+        var last = device.backlog
+        guard last.waiting > limit, stalls.withLock({ $0[id] }) != last.taken else { return }
+        var progress = ContinuousClock.now
+        var wasWaking = device.isWaking
+        while true {
+            try? await Task.sleep(for: .milliseconds(1))
+            let backlog = device.backlog
+            guard backlog.waiting > limit else { return }
+            let now = ContinuousClock.now
+            let isWaking = device.isWaking
+            // After U0 the guest still needs its resume recovery (USB 2.0, 7.1.7.7) and a doorbell.
+            if backlog.taken != last.taken || wasWaking && !isWaking {
+                progress = now
+            }
+            last = backlog
+            wasWaking = isWaking
+            if now - progress >= (isWaking ? wakeTimeout : Self.idleTimeout) {
+                stalls.withLock { $0[id] = backlog.taken }
+                return
+            }
+        }
     }
 
     // MARK: - Reports

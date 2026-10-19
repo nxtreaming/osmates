@@ -21,11 +21,15 @@ final class USBHIDDevice: USBDevice, @unchecked Sendable {
         // Report protocol (1) is the default (HID 1.11, 7.2.6).
         var reportProtocol: UInt8 = 1
         var reports: [Data] = []
+        // Reports the guest has taken, which input watches to tell that it still takes them.
+        var taken = 0
         var current: Data
         var output: Data = Data()
         var suspended = false
         // Said that input waits for a guest that suspended the device without remote wakeup.
         var toldWaiting = false
+        // Said that input is lost until the guest takes a report.
+        var toldLost = false
     }
 
     // Reports the guest has not read yet; a device nobody polls loses what comes after them.
@@ -57,16 +61,20 @@ final class USBHIDDevice: USBDevice, @unchecked Sendable {
 
     // Queues an input report while the device is configured, as a device only reports then.
     func send(_ report: Data) {
-        let (wake, waits): ((@Sendable () -> Void)?, Bool) = lock.withLock {
+        let (wake, line): ((@Sendable () -> Void)?, String?) = lock.withLock {
             state.current = report
-            guard state.standard.configuration != 0, state.reports.count < Self.queueLimit else { return (nil, false) }
+            guard state.standard.configuration != 0 else { return (nil, nil) }
+            guard state.reports.count < Self.queueLimit else {
+                defer { state.toldLost = true }
+                return (nil, state.toldLost ? nil : "input lost; the guest takes none of the reports that wait")
+            }
             state.reports.append(report)
             let waits = state.suspended && !state.standard.isRemoteWakeupEnabled && !state.toldWaiting
             state.toldWaiting = state.toldWaiting || waits
-            return (self.wake, waits)
+            return (self.wake, waits ? "input waits; the guest suspended it without remote wakeup" : nil)
         }
-        if waits {
-            notice("\(profile.name): input waits; the guest suspended it without remote wakeup")
+        if let line {
+            notice("\(profile.name): \(line)")
         }
         wake?()
     }
@@ -77,6 +85,10 @@ final class USBHIDDevice: USBDevice, @unchecked Sendable {
 
     var hasInput: Bool {
         lock.withLock { state.standard.configuration != 0 && !state.reports.isEmpty }
+    }
+
+    var backlog: (waiting: Int, taken: Int) {
+        lock.withLock { (state.standard.configuration != 0 ? state.reports.count : 0, state.taken) }
     }
 
     // Suspended with input and remote wakeup on, so its port is about to resume.
@@ -100,7 +112,10 @@ final class USBHIDDevice: USBDevice, @unchecked Sendable {
         lock.withLock {
             guard endpoint == 1, state.standard.configuration != 0 else { return .pending }
             guard !state.standard.halted.contains(Self.reportEndpoint) else { return .stalled }
-            return state.reports.isEmpty ? .pending : .completed(state.reports.removeFirst())
+            guard !state.reports.isEmpty else { return .pending }
+            state.taken += 1
+            state.toldLost = false
+            return .completed(state.reports.removeFirst())
         }
     }
 

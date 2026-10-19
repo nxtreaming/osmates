@@ -4,7 +4,7 @@ import os
 
 // An xHCI 1.2 controller with USB 2.0 root hub ports and one interrupter; section numbers are the specification's.
 final class XHCIController: PCIFunction, @unchecked Sendable {
-    // `state`, `stopped`, `wakePending` and `linkLines` are guarded by `registers`.
+    // `state`, `stopped`, `checks` and `linkLines` are guarded by `registers`.
     static let portCount = 8
     static let slotCount = 16
     private static let operational: UInt64 = 0x40
@@ -19,7 +19,7 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
     private static let transferPart = 1 << 20
     // How long a device waits on an idle bus before it signals resume (USB 2.0, 7.1.7.7: TWTRSM).
     static let wakeDelay = Duration.milliseconds(5)
-    // When the guest's counter stood still since the last check, the next one comes this much later.
+    // A check that finds the guest's counter where it was when the check was asked for comes back this much later.
     static let heldRecheck = Duration.milliseconds(50)
     // Lines about the ports' links a minute, so that a guest that suspends its ports in a loop cannot fill the log.
     static let linesPerMinute = 16
@@ -35,8 +35,8 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
     private let notice: @Sendable (String) -> Void
     // The machine is torn down, and guest memory goes with it.
     private var stopped = false
-    // Ports with a check of their remote wakeup scheduled; only that check clears the mark.
-    private var wakePending: Set<Int> = []
+    // Checks scheduled and not yet run; only a check clears its own mark, so each waits at most once.
+    private var checks: Set<Check> = []
     private var linkLines = LinkLines()
 
     init(
@@ -97,6 +97,15 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
         var progress = 0
         // The TD at the dequeue pointer went to its device, which had nothing for it yet.
         var isWaiting = false
+        // An interrupt endpoint's service interval, and the guest's counter from which it may move its next TD.
+        var interval: Duration?
+        var due: Duration?
+    }
+
+    // Work that waits for the guest's counter.
+    private enum Check: Hashable {
+        case wakeup(port: Int)
+        case service(slot: Int, endpoint: Int)
     }
 
     private struct Slot {
@@ -144,8 +153,6 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
         var started: ContinuousClock.Instant?
         // When the guest put each port in U3, by its counter, while the port's device is suspended.
         var suspendedAt: [Duration?] = Array(repeating: nil, count: XHCIController.portCount)
-        // The guest's counter at each port's last check of its remote wakeup.
-        var lastCheck: [Duration?] = Array(repeating: nil, count: XHCIController.portCount)
 
         var running: Bool { command & 1 != 0 }
     }
@@ -443,9 +450,7 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
         guard devices.indices.contains(number - 1) else { return }
         let device = devices[number - 1]
         device.setSuspended(true)
-        let now = guestClock()
-        state.suspendedAt[number - 1] = now
-        state.lastCheck[number - 1] = nil
+        state.suspendedAt[number - 1] = guestClock()
         logLink("xHCI port \(number) suspended, remote wakeup \(device.isRemoteWakeupEnabled ? "on" : "off")")
         // Input that came before the suspend wakes the port once the bus has been idle long enough.
         signalWakeup(number)
@@ -455,7 +460,6 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
     private func endSuspension(_ number: Int) -> Duration? {
         guard let since = state.suspendedAt[number - 1] else { return nil }
         state.suspendedAt[number - 1] = nil
-        state.lastCheck[number - 1] = nil
         devices[number - 1].setSuspended(false)
         return since
     }
@@ -469,14 +473,9 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
         else { return }
         let device = devices[number - 1]
         guard device.isRemoteWakeupEnabled, device.hasInput else { return }
-        let now = guestClock()
-        let idle = now - since
+        let idle = guestClock() - since
         guard idle >= Self.wakeDelay else {
-            guard !wakePending.contains(number) else { return }
-            wakePending.insert(number)
-            let delay = state.lastCheck[number - 1] == now ? Self.heldRecheck : Self.wakeDelay - idle
-            state.lastCheck[number - 1] = now
-            after(delay) { [weak self] in self?.wakeCheck(port: number) }
+            schedule(.wakeup(port: number), in: Self.wakeDelay - idle)
             return
         }
         state.ports[number - 1] = status & ~PortStatus.linkState | LinkState.resume << 5
@@ -484,11 +483,30 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
         notifyPort(number, PortStatus.linkChange)
     }
 
-    private func wakeCheck(port number: Int) {
+    private func schedule(_ check: Check, in delay: Duration) {
+        guard checks.insert(check).inserted else { return }
+        let asked = guestClock()
+        after(delay) { [weak self] in self?.run(check, asked: asked) }
+    }
+
+    private func run(_ check: Check, asked: Duration) {
         registers.withLock {
             guard !stopped else { return }
-            wakePending.remove(number)
-            signalWakeup(number)
+            checks.remove(check)
+            // The machine holds the guest.
+            guard guestClock() != asked else {
+                schedule(check, in: Self.heldRecheck)
+                return
+            }
+            switch check {
+            case .wakeup(let port):
+                signalWakeup(port)
+            case .service(let slot, let endpoint):
+                var budget = Self.trbLimit
+                if state.running, transfer(slot: slot, endpoint: endpoint, budget: &budget) {
+                    serve(slot: slot, budget: &budget)
+                }
+            }
             updateInterrupt()
         }
     }
@@ -782,12 +800,19 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
             let ring = Ring(dequeue: context.qword(8) & ~0xF, cycle: context.dword(2) & 1 != 0)
             context.setDword(0, context.dword(0) & ~0b111 | EndpointState.running.rawValue)
             memory.write(context, at: slot.context + 0x20 * UInt64(endpoint))
-            slot.endpoints[endpoint] = Endpoint(state: .running, ring: ring)
+            slot.endpoints[endpoint] = Endpoint(state: .running, ring: ring, interval: Self.interval(of: context))
         }
         let entries = add & 1 != 0 ? slotContext.dword(0) >> 27 : UInt32(slot.endpoints.keys.max() ?? 1)
         setSlotContext(slot, entries: entries, state: slot.endpoints.count > 1 ? 3 : 2)
         state.slots[id] = slot
         return .success
+    }
+
+    // An interrupt endpoint's service interval, 2^Interval x 125 µs (6.2.3.6).
+    private static func interval(of context: Data) -> Duration? {
+        let type = context.dword(1) >> 3 & 0b111
+        guard type == 3 || type == 7 else { return nil }
+        return .microseconds(125 << Int(min(context.dword(0) >> 16 & 0xFF, 15)))
     }
 
     // Evaluate Context (4.6.7): the slot's exit latency and interrupter, and the control endpoint's packet size.
@@ -916,8 +941,14 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
             state.ports[slot.port - 1] & PortStatus.enabled != 0, state.ports[slot.port - 1] >> 5 & 0xF == LinkState.u0
         else { return false }
         let device = devices[slot.port - 1]
+        // A host polls an interrupt endpoint once per service interval (4.14.2), however fast its driver posts TDs.
+        let now = endpoint.interval.map { _ in guestClock() }
         var progressed = false
         tds: while budget > 0, let td = fetchTD(endpoint.ring, control: number == 1) {
+            if let now, let due = endpoint.due, now < due {
+                schedule(.service(slot: id, endpoint: number), in: due - now)
+                break tds
+            }
             budget -= td.trbs.count
             let outcome =
                 number == 1
@@ -930,6 +961,9 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
                 endpoint.ring = td.next
                 endpoint.progress = 0
                 endpoint.isWaiting = false
+                if let now, let interval = endpoint.interval {
+                    endpoint.due = now + interval
+                }
                 progressed = true
                 report(td.trbs, slot: id, endpoint: number, code: code, actual: actual)
             case .stalled:

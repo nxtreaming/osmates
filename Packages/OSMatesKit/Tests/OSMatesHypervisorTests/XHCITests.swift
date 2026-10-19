@@ -263,8 +263,10 @@ import Testing
         memory.store(UInt32(0), at: Self.inputContext)
         memory.store(UInt32(0b1001), at: Self.inputContext + 4)
         memory.store(UInt32(3 << 27 | 1 << 20), at: Self.inputContext + 0x20)
-        // DCI 3, endpoint 1 IN: interrupt IN type, 8-byte packets.
+        // DCI 3, endpoint 1 IN: interrupt IN type, 8-byte packets, an interval of 2^3 x 125 µs as Windows and Linux
+        // give a full-speed bInterval of 1 ms.
         let endpoint = Self.inputContext + 0x20 * 4
+        memory.store(UInt32(3 << 16), at: endpoint)
         memory.store(UInt32(3 << 1 | 7 << 3 | 8 << 16), at: endpoint + 4)
         memory.store(Self.interrupt | 1, at: endpoint + 8)
         let configured = try #require(command(12, parameter: Self.inputContext, slot: slot))
@@ -445,6 +447,9 @@ import Testing
 
         enqueue(interruptRing, Self.buffer + 0x100, status: 8, control: 1 << 10 | 1 << 5 | 1 << 2)
         set(0x2000 + 4, 3)
+        #expect(nextEvent() == nil, "the next report waits for the endpoint's interval")
+        advance(.milliseconds(1))
+        checks.fire()
         #expect(nextEvent()?.status == 1 << 24)
         #expect(memory.read(Self.buffer + 0x100, count: 8) == Data([0x02, 0, 0x04, 0, 0, 0, 0, 0]))
     }
@@ -669,6 +674,7 @@ import Testing
         #expect(tookAReport())
         #expect(memory.read(Self.buffer + 0x100, count: reports[0].count) == reports[0])
         queueReportTD(into: Self.buffer + 0x200)
+        advance(.milliseconds(1))
         ringReports(slot)
         #expect(tookAReport())
         #expect(memory.read(Self.buffer + 0x200, count: reports[1].count) == reports[1])
@@ -729,7 +735,10 @@ import Testing
         queueReportTD(into: Self.buffer + 0x100)
         queueReportTD(into: Self.buffer + 0x200)
         ringReports(slot)
-        #expect(tookAReport() && tookAReport())
+        #expect(tookAReport())
+        advance(.milliseconds(1))
+        checks.fire()
+        #expect(tookAReport())
         #expect(memory.read(Self.buffer + 0x100, count: 8) == USBInput.keyboardReport(modifiers: 0, keys: [0x04]))
         #expect(memory.read(Self.buffer + 0x200, count: 8) == USBInput.keyboardReport(modifiers: 0))
         queueReportTD(into: Self.buffer + 0x300)
@@ -798,6 +807,7 @@ import Testing
             ringReports(slot)
             #expect(tookAReport())
             queue()
+            advance(.milliseconds(1))
             ringReports(slot)
             #expect(tookAReport())
             queue()
@@ -926,5 +936,129 @@ import Testing
         }
         #expect(fixture.linkState(1) == 15)
         #expect(fixture.nextEvent()?.kind == .portStatusChange)
+    }
+
+    // MARK: - Input at the endpoint's interval (FX-33)
+
+    // A model of Windows' class queue (KeyboardDataQueueSize, 100): past 100 between two reads the oldest are lost.
+    struct ClassQueue {
+        var slots = [Data](repeating: Data(), count: 100)
+        var written = 0
+        var read = 0
+
+        mutating func put(_ report: Data) {
+            slots[written % slots.count] = report
+            written += 1
+        }
+
+        mutating func take() -> [Data] {
+            defer { read = written }
+            return (read..<written).map { slots[$0 % slots.count] }
+        }
+    }
+
+    // Two TDs on the interrupt endpoint, as Windows keeps them, with each one's buffer by its address.
+    func postReportTDs(_ slot: UInt32) -> [UInt64: UInt64] {
+        var buffers: [UInt64: UInt64] = [:]
+        for buffer in [Self.buffer + 0x100, Self.buffer + 0x200] {
+            buffers[Self.interrupt + UInt64(interruptRing.index * 16)] = buffer
+            queueReportTD(into: buffer)
+        }
+        ringReports(slot)
+        return buffers
+    }
+
+    // Reads as Windows does: each TD goes again from the interrupt that completed it, interrupts 125 µs apart.
+    func readReports(
+        _ count: Int, slot: UInt32, port: Int, buffers: [UInt64: UInt64]
+    ) throws -> (reports: [Data], times: [Duration]) {
+        var buffers = buffers
+        var queue = ClassQueue()
+        var reports: [Data] = []
+        var times: [Duration] = []
+        for _ in 0..<10_000 where reports.count < count {
+            defer { advance(.microseconds(125)) }
+            checks.fire()
+            while let event = nextEvent() {
+                if event.kind == .portStatusChange {
+                    clearLinkChange(port: port)
+                    if linkState(port) == 15 {
+                        link(port: port, 0)
+                        ringReports(slot)
+                    }
+                } else if [1, 13].contains(event.status >> 24),
+                    let buffer = buffers.removeValue(forKey: event.parameter)
+                {
+                    queue.put(try #require(memory.read(buffer, count: port == 1 ? 8 : 7)))
+                    times.append(clock.now.withLock { $0 })
+                    buffers[Self.interrupt + UInt64(interruptRing.index * 16)] = buffer
+                    queueReportTD(into: buffer)
+                    ringReports(slot)
+                }
+            }
+            reports += queue.take()
+        }
+        return (reports, times)
+    }
+
+    static func oneInterval(apart times: [Duration]) -> Bool {
+        zip(times, times.dropFirst()).allSatisfy { $1 - $0 >= .milliseconds(1) }
+    }
+
+    // The characters of `text` that the keyboard reports press, Shift held or not.
+    static func typed(_ reports: [Data], of text: String) throws -> String {
+        var characters: [Int: Character] = [:]
+        for (character, keystroke) in zip(text, try USKeyboardLayout.keystrokes(typing: text)) {
+            let shift = keystroke.modifiers.contains(.shift) ? 0x100 : 0
+            characters[Int(USBInput.usage(keystroke.key)) | shift] = character
+        }
+        var down: Set<UInt8> = []
+        var typed = ""
+        for report in reports {
+            let keys = Set(report.dropFirst(2).filter { $0 != 0 })
+            let shift = report[report.startIndex] & 0x22 != 0 ? 0x100 : 0
+            for key in keys.subtracting(down) {
+                typed.append(characters[Int(key) | shift] ?? "?")
+            }
+            down = keys
+        }
+        return typed
+    }
+
+    // FX-33's text, typed while Windows has the keyboard suspended with remote wakeup on: each report reaches the
+    // reader once, in order, an interval after the one before.
+    @Test(.timeLimit(.minutes(1)))
+    func typesALongTextOneReportPerInterval() async throws {
+        let text = "IeuS3Tk02ZY6BWzhlsoEBXBpyQzqck8gkN5Ua_Ns8k6t-JY1#USIFNQniMh4xfoPLaBUxuJrSXq8Fu3klju31G6BVJuA"
+        let sent = try USKeyboardLayout.keystrokes(typing: text).reduce(0) { $0 + 2 + 2 * $1.modifiers.count }
+        let slot = try configuredHID(port: 1, armed: true)
+        let buffers = postReportTDs(slot)
+        #expect(stopEndpoint(slot: slot, 3, suspend: true).count == 2)
+        link(port: 1, 3)
+
+        try await input.perform(.type(text), width: 800, height: 600)
+        let (reports, times) = try readReports(sent, slot: slot, port: 1, buffers: buffers)
+
+        let typed = try Self.typed(reports, of: text)
+        #expect(typed == text)
+        #expect(reports.count == sent)
+        #expect(Self.oneInterval(apart: times))
+    }
+
+    // A drag across 20 points gives the tablet 155 reports.
+    @Test(.timeLimit(.minutes(1)))
+    func dragsOneReportPerInterval() async throws {
+        let slot = try configuredHID(port: 2, armed: false)
+        let buffers = postReportTDs(slot)
+        let path = (0..<20).map { DisplayPoint(x: 10 + 30 * $0, y: 300) }
+
+        try await input.perform(.drag(path: path, button: .left, modifiers: []), width: 800, height: 600)
+        let steps = (path.count - 1) * USBInput.dragSteps
+        let (reports, times) = try readReports(steps + 3, slot: slot, port: 2, buffers: buffers)
+
+        #expect(reports.map { $0[$0.startIndex] } == [0] + Array(repeating: 1, count: steps + 1) + [0])
+        let xs = reports.map { Int($0[$0.startIndex + 1]) | Int($0[$0.startIndex + 2]) << 8 }
+        #expect(xs == xs.sorted() && Set(xs).count == steps + 1)
+        #expect(Self.oneInterval(apart: times))
     }
 }

@@ -50,25 +50,30 @@ import Testing
         }
     }
 
-    // The keyboard is suspended with remote wakeup on, and the guest polls it 300 ms after its Shift starts waking the
-    // port, longer than the 100 ms a report waits for the other device (ADR-0059).
-    @Test(.timeLimit(.minutes(1))) func aShiftClickKeepsItsOrderWhileTheKeyboardWakes() async throws {
-        let input = USBInput(wakeTimeout: .seconds(30))
-        Self.configure(input, armed: true)
+    // The guest polls the keyboard, then the tablet, every millisecond. It resumes the keyboard's port 300 ms after
+    // input starts waking it, longer than `idleTimeout`, and takes its reports 20 ms after that (ADR-0059).
+    static func takenAcrossAWake(_ actions: [InputAction], count: Int) async throws -> [String] {
+        let input = USBInput()
+        configure(input, armed: true)
         input.keyboard.setSuspended(true)
         let taken = Mutex<[String]>([])
         let deadline = ContinuousClock.now + .seconds(30)
         Thread {
             var wakingSince: ContinuousClock.Instant?
-            while taken.withLock({ $0.count }) < 5, ContinuousClock.now < deadline {
+            var resumedAt: ContinuousClock.Instant?
+            while taken.withLock({ $0.count }) < count, ContinuousClock.now < deadline {
                 if wakingSince == nil, input.keyboard.isWaking {
                     wakingSince = .now
                 }
-                if let since = wakingSince, ContinuousClock.now - since >= .milliseconds(300) {
+                if resumedAt == nil, let since = wakingSince, ContinuousClock.now - since >= .milliseconds(300) {
                     input.keyboard.setSuspended(false)
-                    if case .completed(let report) = input.keyboard.transferIn(endpoint: 1, length: 8) {
-                        taken.withLock { $0.append(report[0] == 0 ? "shift up" : "shift down") }
-                    }
+                    resumedAt = .now
+                }
+                if let resumed = resumedAt, ContinuousClock.now - resumed >= .milliseconds(20),
+                    case .completed(let report) = input.keyboard.transferIn(endpoint: 1, length: 8)
+                {
+                    let name = report == USBInput.keyboardReport(modifiers: 0) ? "keys up" : "keys down"
+                    taken.withLock { $0.append(name) }
                 }
                 if case .completed(let report) = input.tablet.transferIn(endpoint: 1, length: 7) {
                     taken.withLock { $0.append(report[0] == 0 ? "pointer" : "button down") }
@@ -77,14 +82,28 @@ import Testing
             }
         }.start()
 
-        try await input.perform(
-            .click(at: DisplayPoint(x: 10, y: 10), button: .left, count: 1, modifiers: [.shift]), width: 800,
-            height: 600)
-        while taken.withLock({ $0.count }) < 5, ContinuousClock.now < deadline {
+        for action in actions {
+            try await input.perform(action, width: 800, height: 600)
+        }
+        while taken.withLock({ $0.count }) < count, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(1))
         }
+        return taken.withLock { $0 }
+    }
 
-        #expect(taken.withLock { $0 } == ["shift down", "pointer", "button down", "pointer", "shift up"])
+    @Test(.timeLimit(.minutes(1))) func aShiftClickKeepsItsOrderWhileTheKeyboardWakes() async throws {
+        let click = InputAction.click(at: DisplayPoint(x: 10, y: 10), button: .left, count: 1, modifiers: [.shift])
+
+        let taken = try await Self.takenAcrossAWake([click], count: 5)
+
+        #expect(taken == ["keys down", "pointer", "button down", "pointer", "keys up"])
+    }
+
+    // `keyboard-wake`'s shape: keys, then a move in the next action.
+    @Test(.timeLimit(.minutes(1))) func keysThenAMoveKeepTheirOrderWhileTheKeyboardWakes() async throws {
+        let taken = try await Self.takenAcrossAWake([.type("ab"), .move(to: DisplayPoint(x: 10, y: 10))], count: 5)
+
+        #expect(taken == ["keys down", "keys up", "keys down", "keys up", "pointer"])
     }
 
     // A device the guest never resumes holds the other device's input for the wake timeout, not longer.
@@ -103,6 +122,50 @@ import Testing
         #expect(
             input.tablet.transferIn(endpoint: 1, length: 7)
                 == .completed(USBInput.tabletReport(DisplayPoint(x: 10, y: 10), width: 800, height: 600, buttons: 0)))
+    }
+
+    // More reports than the keyboard's queue holds, for a guest that takes them slower than input makes them: none is
+    // lost, and the action ends once the guest has them all (FX-33).
+    @Test(.timeLimit(.minutes(1))) func waitsForRoomAndForTheGuestToTakeEveryReport() async throws {
+        let text = String(repeating: "abcdefghijklmnopqrstuvwxyz", count: 24)
+        let expected = try USKeyboardLayout.keystrokes(typing: text).flatMap {
+            [
+                USBInput.keyboardReport(modifiers: 0, keys: [USBInput.usage($0.key)]),
+                USBInput.keyboardReport(modifiers: 0),
+            ]
+        }
+        #expect(expected.count > USBHIDDevice.queueLimit)
+        let input = input
+        let taken = Mutex<[Data]>([])
+        let deadline = ContinuousClock.now + .seconds(30)
+        Thread {
+            while taken.withLock({ $0.count }) < expected.count, ContinuousClock.now < deadline {
+                if case .completed(let report) = input.keyboard.transferIn(endpoint: 1, length: 8) {
+                    taken.withLock { $0.append(report) }
+                }
+                usleep(20)
+            }
+        }.start()
+
+        try await input.perform(.type(text), width: 800, height: 600)
+
+        #expect(input.keyboard.backlog.waiting == 0)
+        while taken.withLock({ $0.count }) < expected.count, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        #expect(taken.withLock { $0 } == expected)
+    }
+
+    // A guest that takes none of the keyboard's reports holds input once, not at every action.
+    @Test(.timeLimit(.minutes(1))) func waitsOnceForAGuestThatTakesNothing() async throws {
+        let start = ContinuousClock.now
+        try await input.perform(.press(Keystroke(.a)), width: 800, height: 600)
+        let first = ContinuousClock.now - start
+        try await input.perform(.press(Keystroke(.b)), width: 800, height: 600)
+        let second = ContinuousClock.now - start - first
+
+        #expect(first >= USBInput.idleTimeout && second < USBInput.idleTimeout, "\(first), \(second)")
+        #expect(input.keyboard.backlog.waiting == 4)
     }
 
     // The keyboard's reports for an action that uses no other device.
