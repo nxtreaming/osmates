@@ -26,7 +26,7 @@ public protocol MachineControl: Sendable {
     // The person's pause, from `osmates vm pause` as from the window; resume refuses a hold of the host's (ADR-0048).
     func pause() async throws
     func resume() async throws
-    // Turns the machine off at once, as a power cut, also while a stop waits for Windows; the worker then ends
-    // (ADR-0060).
+    // Turns the machine off at once without asking the guest, also while a stop waits for Windows, and ends a macOS
+    // installation; the worker then ends (ADR-0060, ADR-0063).
     func powerOff() async throws
 }

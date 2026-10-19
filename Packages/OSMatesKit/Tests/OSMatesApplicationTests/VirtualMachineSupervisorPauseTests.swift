@@ -72,7 +72,7 @@ extension VirtualMachineSupervisorTests {
 
     // The install worker's pause shows in its creation, and goes once there is room.
     @Test func showsAPausedInstallationInItsCreation() async throws {
-        let supervisor = makeSupervisor()
+        let supervisor = makeSupervisor(workerExit: .milliseconds(200))
         let creation = try createWindows(in: supervisor)
         let id = try await launchedWorker()
         _ = try await supervisor.checkIn(id, worker: 9, control: control)
@@ -106,6 +106,7 @@ extension VirtualMachineSupervisorTests {
         try await Task.sleep(for: .milliseconds(1500))
         try await supervisor.report(.running, detail: nil, for: id)
         try await supervisor.report(.stopped, detail: nil, for: id)
+        launcher.exit(9)
 
         let machine = try await creation.value
         #expect(await store.configurations[machine.id] == machine)

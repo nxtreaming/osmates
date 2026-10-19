@@ -48,7 +48,10 @@ struct Harness {
         let client = client
         supervisor = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(), library: .fake(store: store),
-            processes: FakeProcessMonitor(running: [99]), processIdentifier: 1, version: "1")
+            processes: FakeProcessMonitor(running: [99]), processIdentifier: 1, version: "1",
+            timing: VirtualMachineSupervisor.Timing(
+                workerExit: .milliseconds(200), powerOffTimeout: .milliseconds(100),
+                forceQuitTimeout: .milliseconds(100)))
         jobs = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem())
         server = MCPServer(
             toolbox: VirtualMachineToolbox(

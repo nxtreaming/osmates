@@ -10,7 +10,10 @@
   the rows, thumbnails and creations of points 6, 7 and 15. Points 4 and 6 are amended by
   [ADR-0056](0056-ssh.md): Return or a double-click on a running headless machine opens a terminal, a headless
   library machine's toolbar shows Open in Terminal in place of Show Window, its row is marked Headless, and a library
-  machine's detail has an SSH section.
+  machine's detail has an SSH section. Points 14 and 15 are amended by
+  [ADR-0063](0063-a-creations-worker-ends-with-its-creation.md): a cancel or delete turns the installation off at once
+  and returns once its worker has exited, a creation shows Stopping the installation while its worker ends, and a
+  restarted daemon takes back only a live installation.
 - Date: 2026-10-12
 - Evidence: `MachineTemplateTests`, `MachineRequestValidationTests`, `StorageEstimateTests`, `MachineCreationTests`,
   `DisplayPresetTests`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueCreationTests`,

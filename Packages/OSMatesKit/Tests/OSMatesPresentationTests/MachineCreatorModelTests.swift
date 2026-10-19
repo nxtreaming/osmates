@@ -19,7 +19,10 @@ import Testing
         supervisor = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: launcher,
             library: .fake(store: store, images: images, restoreImages: restoreImages), processes: FakeProcessMonitor(),
-            processIdentifier: 1, version: "1")
+            processIdentifier: 1, version: "1",
+            timing: VirtualMachineSupervisor.Timing(
+                workerExit: .milliseconds(200), powerOffTimeout: .milliseconds(100),
+                forceQuitTimeout: .milliseconds(100)))
         jobs = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem())
         service = ForwardingService(supervisor)
     }

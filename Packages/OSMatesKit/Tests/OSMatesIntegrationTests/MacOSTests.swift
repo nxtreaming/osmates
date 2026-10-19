@@ -30,6 +30,8 @@ extension IntegrationTests {
             let bundle = MachineBundle(library: IntegrationTests.CloudImages.library, id: machine.id)
             let spec = machine.spec(in: bundle)
             defer { environment.remove(name) }
+            // The machine joins the library once its install worker has exited (ADR-0063).
+            #expect(environment.workers(of: machine.id).isEmpty, "the install worker outlived vm create")
             #expect(machine.operatingSystem == .macOS)
             #expect(machine.display == DisplaySpec(width: 2880, height: 1800, scale: 2), "made for a Retina screen")
             for file in [

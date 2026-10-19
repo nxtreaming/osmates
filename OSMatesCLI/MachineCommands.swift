@@ -170,7 +170,9 @@ extension VirtualMachineCommand {
 
     struct Delete: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Delete a stopped machine and its disk, or stop and delete a creation.")
+            abstract: "Delete a stopped machine and its disk, or stop and delete a creation.",
+            discussion:
+                "A creation's installation is turned off at once, and the delete returns once its process has quit.")
 
         @Argument(help: "The machine's or the creation's name or identifier.")
         var machine: String

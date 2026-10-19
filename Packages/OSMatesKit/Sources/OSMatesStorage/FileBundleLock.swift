@@ -1,0 +1,77 @@
+import Darwin
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+
+// flock(2) locks, which the kernel drops with their holder but which name none, so the holder writes its pid (ADR-0063).
+public struct FileBundleLock: BundleLock {
+    // A reader holds its shared lock only while it reads, and a holder writes its pid right after it locks.
+    static let retry = Duration.seconds(1)
+
+    public init() {}
+
+    public func acquire(at file: URL, holder: Int32) async throws -> any BundleLease {
+        let deadline = ContinuousClock.now + Self.retry
+        while true {
+            let descriptor = open(file.path, O_CREAT | O_RDWR | O_CLOEXEC | O_EXLOCK | O_NONBLOCK, 0o644)
+            if descriptor >= 0 {
+                let lease = FileBundleLease(descriptor: descriptor)
+                try lease.write(WorkerLock(pid: holder), to: file)
+                return lease
+            }
+            let code = errno
+            switch code {
+            case EWOULDBLOCK where ContinuousClock.now < deadline && !Task.isCancelled:
+                try? await Task.sleep(for: .milliseconds(20))
+            case EWOULDBLOCK:
+                throw BundleLockError.held(await self.holder(at: file))
+            case ENOTSUP, EOPNOTSUPP:
+                throw BundleLockError.unsupported(file)
+            default:
+                throw BundleLockError.failed(file, String(cString: strerror(code)))
+            }
+        }
+    }
+
+    public func holder(at file: URL) async -> WorkerLock? {
+        let deadline = ContinuousClock.now + Self.retry
+        while true {
+            let descriptor = open(file.path, O_RDONLY | O_CLOEXEC | O_SHLOCK | O_NONBLOCK)
+            if descriptor >= 0 {
+                close(descriptor)
+                return nil
+            }
+            guard errno == EWOULDBLOCK else { return nil }
+            if let data = try? Data(contentsOf: file), !data.isEmpty,
+                let lock = try? JSONDecoder().decode(WorkerLock.self, from: data)
+            {
+                return lock
+            }
+            guard ContinuousClock.now < deadline, !Task.isCancelled else { return nil }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+    }
+}
+
+// The descriptor, and the lock with it, stays open until the lease goes or the process exits.
+final class FileBundleLease: BundleLease {
+    private let descriptor: Int32
+
+    init(descriptor: Int32) {
+        self.descriptor = descriptor
+    }
+
+    deinit {
+        close(descriptor)
+    }
+
+    func write(_ lock: WorkerLock, to file: URL) throws {
+        let data = try JSONEncoder().encode(lock)
+        let written = data.withUnsafeBytes { bytes in
+            ftruncate(descriptor, 0) == 0 ? pwrite(descriptor, bytes.baseAddress, bytes.count, 0) : -1
+        }
+        guard written == data.count else {
+            throw BundleLockError.failed(file, String(cString: strerror(errno)))
+        }
+    }
+}

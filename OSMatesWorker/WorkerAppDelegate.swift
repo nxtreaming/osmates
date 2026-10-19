@@ -91,10 +91,12 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let clipboard = ClipboardHost(
             pasteboard: pasteboard, files: HostFiles(),
             folder: FileManager.default.temporaryDirectory.appending(path: "OSMates Clipboard/\(id)").path)
+        // An installation holds its staging bundle's lock for as long as the worker runs (ADR-0063).
         let runner = VirtualMachineRunner(
-            id: id, worker: getpid(), coordinator: coordinator, engine: engine, guestAgents: guestAgents,
-            workerLog: { try ProcessLog.entries() }, log: { logger.notice("\($0, privacy: .public)") },
-            clipboardHost: clipboard, screenReader: VisionTextRecognizer())
+            id: id, worker: getpid(), coordinator: coordinator, engine: engine, bundleLock: FileBundleLock(),
+            guestAgents: guestAgents, workerLog: { try ProcessLog.entries() },
+            log: { logger.notice("\($0, privacy: .public)") }, clipboardHost: clipboard,
+            screenReader: VisionTextRecognizer())
         self.runner = runner
         watchForTermination(of: runner)
         Task {
@@ -114,8 +116,10 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Task {
             do {
                 let assignment = try await runner.checkIn()
+                // An installation's window never stays: the worker ends with its creation (ADR-0063).
                 let model = MachineWindowModel(
-                    spec: assignment.spec, runner: runner, service: service, worker: getpid())
+                    spec: assignment.spec, runner: runner, service: service, worker: getpid(),
+                    origin: assignment.isInstallation ? .installation : nil)
                 self.model = model
                 Task { await model.follow() }
                 Task { _ = try? await model.learnTraits() }

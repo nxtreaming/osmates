@@ -19,7 +19,9 @@ import Testing
             networks: FakeNetworkProvider(), launcher: launcher,
             library: .fake(store: store, images: images, secrets: secrets), processes: FakeProcessMonitor(),
             processIdentifier: 1, version: "1",
-            timing: VirtualMachineSupervisor.Timing(rejoinGrace: .seconds(10)))
+            timing: VirtualMachineSupervisor.Timing(
+                rejoinGrace: .seconds(10), workerExit: .milliseconds(200), powerOffTimeout: .milliseconds(100),
+                forceQuitTimeout: .milliseconds(100)))
         jobs = JobQueue(
             service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem(),
             progressInterval: .milliseconds(10))

@@ -43,7 +43,7 @@ extension VirtualMachineSupervisorTests {
     @Test func aWorkerThatRefusesThePowerOffIsForceQuit() async throws {
         let supervisor = makeSupervisor()
         let spec = try await checkedIn(supervisor)
-        control.powerOffRefusal = .workerNotReady(spec.id)
+        control.onPowerOff = { throw ServiceError.workerNotReady(spec.id) }
 
         try await supervisor.stop(spec.id, force: true)
 
@@ -155,18 +155,21 @@ extension VirtualMachineSupervisorTests {
         #expect(control.powerOffCount == 0)
     }
 
-    @Test func deletingAnInstallingCreationForcesPastTheBound() async throws {
-        let supervisor = makeSupervisor(stopTimeout: .milliseconds(300))
+    // A creation's end does not wait for Windows: its disk is discarded (ADR-0063).
+    @Test func deletingAnInstallingCreationPowersItOffAtOnce() async throws {
+        let supervisor = makeSupervisor(stopTimeout: .seconds(5))
         let creation = try createWindows(in: supervisor)
         let id = try await launchedWorker()
         _ = try await supervisor.checkIn(id, worker: 9, control: control)
         try await supervisor.report(.running, detail: nil, for: id)
+        exitsOnPowerOff()
+        let started = ContinuousClock.now
 
         try await supervisor.deleteMachine(named: "win")
         _ = try? await creation.value
 
-        #expect(launcher.terminated == [9])
-        try await eventually { control.powerOffCount == 1 }
+        #expect(ContinuousClock.now - started < .seconds(2))
+        #expect(control.powerOffCount == 1 && launcher.terminated.isEmpty && launcher.forceTerminated.isEmpty)
     }
 
     @Test func showsTheScreenOfAStopThatWaitsForWindows() async throws {

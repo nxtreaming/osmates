@@ -382,7 +382,7 @@ public final class FakeMachineControl: MachineControl {
         }
     }
 
-    private let powerOffs = Mutex<(count: Int, hangs: Bool, refusal: ServiceError?)>((0, false, nil))
+    private let powerOffs = Mutex<(count: Int, hangs: Bool, onPowerOff: @Sendable () throws -> Void)>((0, false, {}))
 
     public var powerOffCount: Int {
         powerOffs.withLock { $0.count }
@@ -394,19 +394,20 @@ public final class FakeMachineControl: MachineControl {
         set { powerOffs.withLock { $0.hangs = newValue } }
     }
 
-    public var powerOffRefusal: ServiceError? {
-        get { powerOffs.withLock { $0.refusal } }
-        set { powerOffs.withLock { $0.refusal = newValue } }
+    // What the worker does when asked, as exiting or losing its session; a throw answers with that error.
+    public var onPowerOff: @Sendable () throws -> Void {
+        get { powerOffs.withLock { $0.onPowerOff } }
+        set { powerOffs.withLock { $0.onPowerOff = newValue } }
     }
 
     public func powerOff() async throws {
-        let (hangs, refusal) = powerOffs.withLock { state in
+        let (hangs, action) = powerOffs.withLock { state in
             state.count += 1
-            return (state.hangs, state.refusal)
+            return (state.hangs, state.onPowerOff)
         }
-        if let refusal { throw refusal }
         if hangs {
             try await Task.sleep(for: .seconds(3600))
         }
+        try action()
     }
 }

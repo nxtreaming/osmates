@@ -10,6 +10,7 @@ public actor MachineLibrary {
     private let restoreImages: any RestoreImageCatalog
     private let secrets: any SecretStore
     private let resolvers: any HostResolvers
+    private let bundleLock: any BundleLock
     private let defaultUser: String
     private let hostBuild: String?
     // The CLI ssh runs as its ProxyCommand, the person's ssh configuration, and the names the Mac answers to.
@@ -30,6 +31,7 @@ public actor MachineLibrary {
         restoreImages: any RestoreImageCatalog,
         secrets: any SecretStore,
         resolvers: any HostResolvers,
+        bundleLock: any BundleLock,
         catalog: [GuestImage] = GuestImage.catalog,
         host: HostCapacity,
         defaultUser: String,
@@ -47,6 +49,7 @@ public actor MachineLibrary {
         self.restoreImages = restoreImages
         self.secrets = secrets
         self.resolvers = resolvers
+        self.bundleLock = bundleLock
         self.catalog = catalog
         templates = MachineTemplate.catalog(images: catalog)
         self.host = host
@@ -346,6 +349,16 @@ public actor MachineLibrary {
         }
         await joinedLibrary(machine)
         return machine
+    }
+
+    // The lock an installation's worker holds on the staging bundle, and the process that holds it (ADR-0063).
+    public nonisolated func workerLock(of id: VirtualMachineID) -> URL {
+        store.stagingBundle(for: id).workerLock
+    }
+
+    public func installWorker(of id: VirtualMachineID) async -> Int32? {
+        guard let pid = await bundleLock.holder(at: workerLock(of: id))?.pid, pid > 0 else { return nil }
+        return pid
     }
 
     // A creation's staging bundle goes, its record with it, and its password. False when it had no record, as when

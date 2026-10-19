@@ -65,6 +65,7 @@ let library = MachineLibrary(
     restoreImages: RestoreImages(),
     secrets: KeychainSecretStore(),
     resolvers: SystemResolvers(),
+    bundleLock: FileBundleLock(),
     host: host,
     defaultUser: GuestUserName.suggested(from: NSUserName()),
     sshCommand: executable.deletingLastPathComponent().appending(path: "osmates"),

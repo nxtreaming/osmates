@@ -44,6 +44,38 @@ import XPC
         #expect(xpc_equal(attachment, object))
     }
 
+    // What an installation's end sends between osmatesd and its worker; its power-off is a forced stop's (ADR-0063).
+    @Test func carriesAnInstallationAndItsEnd() throws {
+        let spec = VirtualMachineSpec(
+            name: "win", cpuCount: 4, memorySize: 8 << 30,
+            boot: .uefi(UEFIBoot(variableStore: URL(filePath: "/m/nvram.bin"))))
+        let assignment = MachineAssignment(
+            spec: spec, installation: MachineAssignment.Installation(lock: URL(filePath: "/m/.x.creating/worker.lock")))
+
+        let reply = try MessageEnvelope.decode(
+            DaemonReply.self, from: MessageEnvelope.encode(DaemonReply.assignment(assignment)))
+        guard case .assignment(let carried) = reply.body else { throw XPCTransportError.malformedMessage("") }
+        #expect(carried == assignment && carried.isInstallation)
+
+        let refusal = try MessageEnvelope.decode(
+            DaemonReply.self,
+            from: MessageEnvelope.encode(DaemonReply.failure(.installationEnded("win's creation ended"))))
+        guard case .failure(.installationEnded("win's creation ended")) = refusal.body else {
+            throw XPCTransportError.malformedMessage("")
+        }
+
+        let stopping = CreationStatus(
+            creation: MachineCreation(
+                request: MachineRequest(
+                    name: "win", image: "windows-11", cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30)),
+            state: .inProgress(step: .stopping, job: nil))
+        let listing = try MessageEnvelope.decode(
+            DaemonReply.self,
+            from: MessageEnvelope.encode(DaemonReply.library(LibraryListing(machines: [], creations: [stopping]))))
+        guard case .library(let library) = listing.body else { throw XPCTransportError.malformedMessage("") }
+        #expect(library.creations == [stopping])
+    }
+
     @Test func rejectsAnotherProtocolVersion() throws {
         var dictionary = try MessageEnvelope.encode(DaemonRequest.status)
         dictionary[MessageEnvelope.versionKey] = Int64(DaemonContract.version + 1)

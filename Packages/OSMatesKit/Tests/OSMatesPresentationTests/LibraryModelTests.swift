@@ -20,11 +20,15 @@ import Testing
     let ssh = SSHRecorder()
     let person = FakePersonSSHConfiguration()
 
+    // A cancelled or deleted creation's fake worker, which runs until told, is force-quit soon (ADR-0063).
+    static let timing = VirtualMachineSupervisor.Timing(
+        workerExit: .milliseconds(200), powerOffTimeout: .milliseconds(100), forceQuitTimeout: .milliseconds(100))
+
     init() {
         library = .fake(store: store, images: images, personSSH: person)
         supervisor = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: launcher, library: library, processes: FakeProcessMonitor(),
-            processIdentifier: 1, version: "1", startedAt: Date(timeIntervalSince1970: 1000))
+            processIdentifier: 1, version: "1", startedAt: Date(timeIntervalSince1970: 1000), timing: Self.timing)
         jobs = JobQueue(
             service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem(),
             progressInterval: .milliseconds(10))
@@ -171,7 +175,7 @@ import Testing
             as: VirtualMachineSupervisor(
                 networks: FakeNetworkProvider(), launcher: launcher, library: library,
                 processes: FakeProcessMonitor(), processIdentifier: 2, version: "1",
-                startedAt: Date(timeIntervalSince1970: 2000)))
+                startedAt: Date(timeIntervalSince1970: 2000), timing: Self.timing))
 
         try await until { item(model, "quiet") != nil && model.status?.processIdentifier == 2 }
         running.cancel()
@@ -558,6 +562,20 @@ import Testing
 
         #expect(item.installationPause == Self.fullVolume)
         #expect(item.state == .creating(.installingWindows, job: nil) && item.canCancel)
+    }
+
+    // A creation whose worker ends was cancelled already (ADR-0063).
+    @Test func cannotCancelACreationThatStops() throws {
+        let request = MachineRequest(
+            name: "win", image: "windows-11", cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30)
+        let status = CreationStatus(
+            creation: MachineCreation(request: request), state: .inProgress(step: .stopping, job: nil))
+
+        let item = try #require(
+            LibraryEntry.items(from: LibraryListing(machines: [], creations: [status]), templates: []).first)
+
+        #expect(item.state == .creating(.stopping, job: nil))
+        #expect(!item.canCancel && !item.canDelete && !item.cancellingLosesAnInstallation)
     }
 
     // An installation's screen stands still while its machine is paused, as a paused machine's does.

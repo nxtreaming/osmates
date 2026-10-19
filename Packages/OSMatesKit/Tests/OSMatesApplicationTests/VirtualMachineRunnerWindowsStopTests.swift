@@ -49,7 +49,7 @@ extension VirtualMachineRunnerTests {
 
     func windowsMachine(
         system: GuestOperatingSystem = .windows, recognizer: FakeTextRecognizer = FakeTextRecognizer(),
-        timing: VirtualMachineRunner.Timing = windowsTiming(),
+        timing: VirtualMachineRunner.Timing = windowsTiming(), installation: MachineAssignment.Installation? = nil,
         before start: @escaping @Sendable (FakeGuestAgent) -> Void = { _ in }
     ) async throws -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator) {
         var spec = spec
@@ -57,7 +57,8 @@ extension VirtualMachineRunnerTests {
             FirmwareBoot(code: URL(filePath: "/firmware/code.fd"), variables: URL(filePath: "/machine/nvram.bin")))
         spec.guestSystem = system
         spec.display = DisplaySpec(width: 800, height: 600)
-        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+        let assignment = MachineAssignment(spec: spec, installation: installation)
+        let coordinator = FakeWorkerCoordinator(assignment: assignment)
         let runner = VirtualMachineRunner(
             id: spec.id, worker: 77, coordinator: coordinator, engine: engine, retryDelays: [.milliseconds(1)],
             timing: timing, guestAgents: .success(FakeGuestAgent.packages), screenReader: recognizer)
@@ -66,7 +67,7 @@ extension VirtualMachineRunnerTests {
             start(guest)
         }
         let made = engine.machines.count
-        let run = Task { await runner.run(MachineAssignment(spec: spec)) }
+        let run = Task { await runner.run(assignment) }
         try await eventually { coordinator.reportedStates == [.running] }
         let machine = try #require(engine.machines.dropFirst(made).first)
         return (runner, machine, run, coordinator)
@@ -495,13 +496,13 @@ extension VirtualMachineRunnerTests {
 
         let stop = Task { await runner.shutDown(timeout: .seconds(1)) }
         try await waitFor(coordinator, Self.isWaiting(.shuttingDown))
-        try await runner.powerOff()
+        await runner.powerOff()
         await stop.value
         await run.value
 
         #expect(machine.stops == 1)
         #expect(await runner.stopEndsWorker)
-        #expect(coordinator.reports.last == .init(state: .stopped))
+        #expect(coordinator.reports.last == .init(state: .stopped, detail: VirtualMachineRunner.poweredOff))
     }
 
     @Test(.timeLimit(.minutes(1))) func forceStopEndsAWait() async throws {
@@ -736,33 +737,20 @@ extension VirtualMachineRunnerTests {
 
     // MARK: - Forced stops and the worker's end
 
+    // A forced stop's and a creation's end alike (ADR-0063).
     @Test(.timeLimit(.minutes(1))) func powerOffStopsTheMachineWithoutAskingTheGuest() async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent()
 
-        try await runner.powerOff()
+        await runner.powerOff()
         await run.value
 
         #expect(machine.stops == 1 && machine.stopRequests == 0 && machine.guest.powerOffs == 0)
-        #expect(coordinator.reports.suffix(2) == [.init(state: .stopping), .init(state: .stopped)])
+        #expect(
+            coordinator.reports.suffix(2) == [
+                .init(state: .stopping), .init(state: .stopped, detail: VirtualMachineRunner.poweredOff),
+            ])
+        Self.expectNothingAfterTheFinalReport(coordinator)
         #expect(await runner.stopEndsWorker)
-    }
-
-    @Test(.timeLimit(.minutes(1))) func powerOffBeforeTheMachineIsMadeIsNotReady() async throws {
-        var spec = spec
-        spec.boot = .macOS(
-            MacOSBoot(
-                hardwareModel: URL(filePath: "/fake/hardware-model.bin"),
-                auxiliaryStorage: URL(filePath: "/fake/auxiliary-storage.bin"),
-                restoreImage: URL(filePath: "/fake/restore.ipsw")))
-        spec.name = "mac"
-        let runner = makeRunner(FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec)))
-        engine.holdsStarts = true
-        let installing = Task { [spec] in await runner.run(MachineAssignment(spec: spec)) }
-        try await eventually { await runner.assignment != nil }
-
-        await #expect(throws: ServiceError.workerNotReady(spec.id)) { try await runner.powerOff() }
-        engine.holdsStarts = false
-        await installing.value
     }
 
     @Test(.timeLimit(.minutes(1))) func forceStopKeepsTheWorker() async throws {

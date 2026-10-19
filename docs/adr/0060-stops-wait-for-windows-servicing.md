@@ -13,7 +13,11 @@
   stop through osmatesd ends the worker, and Force Quit's SIGTERM stops the machine as a forced stop does. Adds two
   steps to point 1 of [ADR-0055](0055-windows-suite-on-a-base-install.md) and replaces its consequence on servicing.
   Amends point 4 of [ADR-0029](0029-hypervisor-snapshots.md) and point 3 of [ADR-0024](0024-windows-machines.md):
-  new Windows machines fail over to Windows RE after a failed start.
+  new Windows machines fail over to Windows RE after a failed start. Points 3, 4 and 7 are amended by
+  [ADR-0063](0063-a-creations-worker-ends-with-its-creation.md): a creation's end shares the forced stop's power-off,
+  which reports "osmatesd turned the machine off." and ends a macOS installation, and its force-quit, the deletion of
+  an installing creation turns its machine off at once instead of stopping as `vm stop` does, and an installation's
+  worker does not wait for a stop code read after a restart loop, whose detail then promises none.
 - Date: 2026-10-18
 - Evidence: `WindowsScreenTests`, `GuestRestartsTests`, `ShutdownWaitTests`, `DeadlineTests`,
   `TextRecognitionDeadlineTests`, `TerminationSignalTests`, `NVMeTests.countsTheBytesOfWritesThatWentThrough`,
@@ -25,7 +29,7 @@
   `aWorkerThatRefusesThePowerOffIsForceQuit`, `aForceQuitWorkerThatOutlastsItsBoundIsKilled`,
   `aForcedStopOfAMacInstallationIsRefused`, `aForcedStopOfAMachineWithoutAWorkerIsNotReady`,
   `revertForcesOnlyPastTheOldBound`, `aRevertThatAPlainStopEndsIsNotForced`, `anEphemeralStopForcesOnlyPastTheOldBound`,
-  `aStopOfAKeptMachineIsNeverForced`, `deletingAnInstallingCreationForcesPastTheBound`,
+  `aStopOfAKeptMachineIsNeverForced`,
   `showsTheScreenOfAStopThatWaitsForWindows`, `aReportCarriesTheShutdownWait`), `VirtualMachineRunnerTests`
   (`waitsForAWindowsThatTookTheShutdown`, `showsTheUpdatePercent`, `cutsAShutdownWithoutProgress`, `cutsAtTheCap`,
   `keepsWaitingWhileTheDiskIsWritten`, `cutsAFlatUpdateScreenAtTheStall`, `keepsAHeldWindowsShutdownHeld`,
@@ -39,7 +43,7 @@
   `stopsAWindowsMachineThatRestartsFiveTimesBeforeItsAgent`, `turnsOffAtOnceWhileTheReadIsSlow`,
   `countsAStopCodeAfterTheAgentAnswered`, `doesNotCountUpdateRestarts`, `doesNotCountLongBoots`,
   `recordsRestartsOfOtherGuestsWithoutACount`, `aLoopEndsAWaitingStop`, `preparesTheRecognizerForWindowsOnly`,
-  `powerOffStopsTheMachineWithoutAskingTheGuest`, `powerOffBeforeTheMachineIsMadeIsNotReady`, `forceStopKeepsTheWorker`,
+  `powerOffStopsTheMachineWithoutAskingTheGuest`, `forceStopKeepsTheWorker`,
   `terminationTurnsTheMachineOffAndSaysWhy`, `terminationDuringAStopSaysWhy`), and ADR-0049's runner tests unchanged;
   `IntegrationTests.Windows` steps `restart-loop` and `servicing-stop`, `IntegrationTests.HypervisorEngine`
   (`resetsAndBootsAgain` with its `restarted` event). Checks on throwaway clones of the suite's base, Windows 11 26H2

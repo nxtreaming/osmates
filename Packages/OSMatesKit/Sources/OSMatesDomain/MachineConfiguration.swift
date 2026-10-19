@@ -257,6 +257,8 @@ public struct MachineBundle: Hashable, Sendable {
     public var restoreImage: URL { url.appending(path: "restore.ipsw") }
     // A creation's record, in its staging bundle until the machine joins the library (ADR-0047).
     public var creationRecord: URL { url.appending(path: "creation.json") }
+    // Held by the worker that installs into a staging bundle (ADR-0063).
+    public var workerLock: URL { url.appending(path: "worker.lock") }
     // The newest picture of the machine's screen, which a stopped machine shows.
     public var thumbnail: URL { url.appending(path: "thumbnail.png") }
     // The machine's own SSH key, which never leaves the Mac, and the guest's host keys pinned at the first connection

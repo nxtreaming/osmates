@@ -9,45 +9,53 @@ public struct WorkspaceWorkerLauncher: WorkerLauncher {
     public static let machineArgument = "--machine"
 
     private let workerApplication: URL
+    // A process identifier may name another app by the time it is acted on.
+    private let workerIdentifier: String?
 
     public init(workerApplication: URL) {
         self.workerApplication = workerApplication
+        workerIdentifier = Bundle(url: workerApplication)?.bundleIdentifier
     }
 
-    public func launch(_ id: VirtualMachineID) async throws {
+    public func launch(_ id: VirtualMachineID) async throws -> Int32 {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.createsNewApplicationInstance = true
         configuration.activates = false
         configuration.addsToRecentItems = false
         configuration.arguments = [Self.machineArgument, id.description]
-        _ = try await NSWorkspace.shared.openApplication(at: workerApplication, configuration: configuration)
+        return try await NSWorkspace.shared.openApplication(at: workerApplication, configuration: configuration)
+            .processIdentifier
     }
 
     public func terminate(_ worker: Int32) async {
         await MainActor.run {
-            _ = NSRunningApplication(processIdentifier: worker)?.terminate()
+            _ = self.application(worker)?.terminate()
         }
     }
 
-    public func forceTerminate(_ worker: Int32) async {
-        await MainActor.run { _ = runningWorker(worker)?.forceTerminate() }
+    @discardableResult
+    public func forceTerminate(_ worker: Int32) async -> Bool {
+        await MainActor.run {
+            self.application(worker)?.forceTerminate() ?? false
+        }
     }
 
     public func kill(_ worker: Int32) async {
-        guard await MainActor.run(body: { runningWorker(worker) != nil }) else { return }
+        guard await MainActor.run(body: { self.application(worker) != nil }) else { return }
         _ = Darwin.kill(worker, SIGKILL)
     }
 
-    // Nil for a process identifier the system has since given another app.
-    @MainActor private func runningWorker(_ worker: Int32) -> NSRunningApplication? {
-        guard let application = NSRunningApplication(processIdentifier: worker),
-            application.bundleIdentifier == Bundle(url: workerApplication)?.bundleIdentifier
-        else { return nil }
-        return application
+    // kill(2) with pid 0 or below addresses process groups.
+    public func isRunning(_ worker: Int32) -> Bool {
+        worker > 0 && (Darwin.kill(worker, 0) == 0 || errno == EPERM)
     }
 
-    public func isRunning(_ worker: Int32) -> Bool {
-        Darwin.kill(worker, 0) == 0 || errno == EPERM
+    @MainActor
+    private func application(_ worker: Int32) -> NSRunningApplication? {
+        guard worker > 0, let workerIdentifier, let application = NSRunningApplication(processIdentifier: worker),
+            application.bundleIdentifier == workerIdentifier, !application.isTerminated
+        else { return nil }
+        return application
     }
 
     public static func machine(fromArguments arguments: [String]) -> VirtualMachineID? {

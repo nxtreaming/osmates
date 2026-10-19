@@ -54,14 +54,18 @@ or compact it, and windev is never one. `OSMATES_WINDOWS_STEPS` picks steps, suc
 `bitlocker...`, and `OSMATES_WINDOWS_MACHINE=<name>` runs them on a kept clone of a base, cloned first when
 `OSMATES_WINDOWS_BASE` is set too. `INTEGRATION_FILTER` picks the suite or test `make integration` runs, such as
 `IntegrationTests/Windows/checksWindows`. A change to how Windows installs, and the last run of every change, run from
-the ISO. A base takes about the space of an install; a clone takes what it writes, which the `bitlocker` step gives
-apart from the size its `disk.img` holds, until a snapshot shares it. The steps `disk-fragment...disk-compact`
-fragment the machine's disk on the host and then compact it, which writes the disk's whole data again and needs that
-room and 20 GiB more while it runs ([ADR-0053](docs/adr/0053-disk-image-copies-take-the-clone-work.md)). The suite
-turns automatic updates off on the machines it runs on, so update work cannot hold the shutdowns it times. The `ssh`
-step adds OpenSSH Server from Windows Update, which took 9 minutes, and leaves it running; on a kept clone that has it,
-the step stops it first ([ADR-0056](docs/adr/0056-ssh.md)). The `device-ids` step gives the clone's serial port other
-IDs for one start through the worker's `TestSerialPortIDs` default, keyed by machine, which only a Debug build reads
+the ISO. With `OSMATES_WINDOWS_ISO`, `IntegrationTests.Library` also starts four Windows creations and ends them by a
+daemon restart then a delete, by Control-C, by an unregistered daemon and with a stopped worker through a restart,
+checking that each worker is gone ([ADR-0063](docs/adr/0063-a-creations-worker-ends-with-its-creation.md)); they cut
+`osmatesd` for up to two minutes, and refuse to run while another creation is in progress. A base takes about the space
+of an install; a clone takes what it writes, which the `bitlocker` step gives apart from the size its `disk.img` holds,
+until a snapshot shares it. The steps `disk-fragment...disk-compact` fragment the machine's disk on the host and then
+compact it, which writes the disk's whole data again and needs that room and 20 GiB more while it runs
+([ADR-0053](docs/adr/0053-disk-image-copies-take-the-clone-work.md)). The suite turns automatic updates off on the
+machines it runs on, so update work cannot hold the shutdowns it times. The `ssh` step adds OpenSSH Server from Windows
+Update, which took 9 minutes, and leaves it running; on a kept clone that has it, the step stops it first
+([ADR-0056](docs/adr/0056-ssh.md)). The `device-ids` step gives the clone's serial port other IDs for one start through
+the worker's `TestSerialPortIDs` default, keyed by machine, which only a Debug build reads
 ([ADR-0057](docs/adr/0057-device-ids.md)); the step deletes it after, and the suite deletes a leftover one when it
 starts.
 `restart-loop` boots a clone of the machine without its disk driver, and `servicing-stop` stages a pinned cumulative

@@ -41,6 +41,8 @@ public actor VirtualMachineRunner {
         public var stopReadPause: Duration
         public var restartQuickBoot: Duration
         public var displayWake: Duration
+        // How long an installation goes on without a daemon that takes it back (ADR-0063).
+        public var installRejoinLimit: Duration
 
         public init(
             guestAgentWait: Duration = .seconds(60), heartbeatInterval: Duration = .seconds(2),
@@ -53,7 +55,8 @@ public actor VirtualMachineRunner {
             windowsShutdownCap: Duration = .seconds(2 * 60 * 60), waitDetailEvery: Duration = .seconds(60),
             lateAgentEvery: Duration = .seconds(60), screenReadWait: Duration = .seconds(180),
             restartReadWait: Duration = .seconds(30), stopReadPause: Duration = .seconds(2),
-            restartQuickBoot: Duration = GuestRestarts.quickBoot, displayWake: Duration = .seconds(2)
+            restartQuickBoot: Duration = GuestRestarts.quickBoot, displayWake: Duration = .seconds(2),
+            installRejoinLimit: Duration = VirtualMachineSupervisor.rejoinGrace
         ) {
             self.guestAgentWait = guestAgentWait
             self.heartbeatInterval = heartbeatInterval
@@ -77,6 +80,7 @@ public actor VirtualMachineRunner {
             self.stopReadPause = stopReadPause
             self.restartQuickBoot = restartQuickBoot
             self.displayWake = displayWake
+            self.installRejoinLimit = installRejoinLimit
         }
     }
 
@@ -84,6 +88,7 @@ public actor VirtualMachineRunner {
     private let worker: Int32
     let coordinator: any WorkerCoordinator
     private let engine: any VirtualMachineEngine
+    private let bundleLock: (any BundleLock)?
     private let retryDelays: [Duration]
     let timing: Timing
     private let readWorkerLog: @Sendable () async throws -> String
@@ -180,12 +185,23 @@ public actor VirtualMachineRunner {
     private var rejoinRequested = false
     // Sent with every accessibility request; a new one makes the guest's refs of the earlier one stale (ADR-0058).
     private var accessibilityEpoch = UInt64.random(in: .min ... .max)
+    // Every rejoin sends the first assignment's installation; the lease is held for the runner's life (ADR-0063).
+    private(set) var installation: MachineAssignment.Installation?
+    private var bundleLease: (any BundleLease)?
+    // An installation osmatesd refused or none took back reports only to its window: a report carries just the
+    // machine's id, which another worker may install by then (ADR-0063).
+    private var isDetached = false
+    // osmatesd turned the machine off: one not started yet never starts.
+    private var isPoweredOff = false
+    // A macOS installation under way, which the installer's end or `endInstallation(_:)` resumes once.
+    private var installerEnd: CheckedContinuation<InstallerOutcome, Never>?
 
     public init(
         id: VirtualMachineID,
         worker: Int32,
         coordinator: any WorkerCoordinator,
         engine: any VirtualMachineEngine,
+        bundleLock: (any BundleLock)? = nil,
         retryDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(5), .seconds(10)],
         timing: Timing = Timing(),
         guestAgents: Result<[GuestAgentPackage], ServiceError>,
@@ -198,6 +214,7 @@ public actor VirtualMachineRunner {
         self.worker = worker
         self.coordinator = coordinator
         self.engine = engine
+        self.bundleLock = bundleLock
         self.retryDelays = retryDelays
         self.timing = timing
         self.guestAgents = guestAgents
@@ -208,20 +225,28 @@ public actor VirtualMachineRunner {
         restarts = GuestRestarts(quickBoot: timing.restartQuickBoot)
     }
 
+    // An installation rejoins from here on, before its machine runs (ADR-0063).
     public func checkIn() async throws -> MachineAssignment {
-        try await coordinator.checkIn(id, worker: worker, control: self)
+        let assignment = try await coordinator.checkIn(id, worker: worker, control: self)
+        self.assignment = assignment
+        installation = assignment.installation
+        return assignment
     }
 
     // Ends with the machine, which it lets go, with the window's reports.
     public func run(_ assignment: MachineAssignment) async {
         defer { runEnded = true }
         self.assignment = assignment
+        installation = installation ?? assignment.installation
         publish {
             $0.display = assignment.spec.display
             $0.shortcuts = ShortcutProfile.effective(assignment.spec.shortcuts, for: assignment.spec.system)
         }
         await startClipboard(assignment.spec.clipboard ?? .off)
         defer { finishReports() }
+        if let installation = assignment.installation, await !holdStagedFiles(installation) {
+            return
+        }
         if case .macOS(let boot) = assignment.spec.boot, boot.restoreImage != nil {
             await install(assignment.spec)
             return
@@ -229,6 +254,7 @@ public actor VirtualMachineRunner {
         do {
             let machine = try await engine.makeMachine(for: assignment.spec, sharedNetwork: assignment.sharedNetwork)
             self.machine = machine
+            guard !isPoweredOff else { return await report(.stopped, detail: forcedOff) }
             // Vision prepares its model for each new binary, which takes minutes, before a stop or a restart needs it.
             if isWindowsOnEngine, let screenReader {
                 let log = log
@@ -260,6 +286,9 @@ public actor VirtualMachineRunner {
                 try await machine.start()
             }
             restarts.machineStarted(at: .now)
+            if isPoweredOff, !isForcingStop {
+                await forceStop()
+            }
             await report(.running)
             if !isShuttingDown {
                 monitor = Task { await monitorGuest() }
@@ -338,7 +367,7 @@ public actor VirtualMachineRunner {
         await takeUpHeldDisplay()
     }
 
-    // Every caller's session ended with osmatesd, so what their actions left down goes up.
+    // The suspending clock keeps a Mac's sleep out of an installation's `installRejoinLimit` (ADR-0063).
     public func rejoin() async {
         letGoOfCallersInputAfterTheTurn()
         rejoinRequested = true
@@ -347,11 +376,13 @@ public actor VirtualMachineRunner {
         defer { isRejoining = false }
 
         var failedAttempts = 0
-        while rejoinRequested, let current = assignment, let machine, await machine.isRunning {
+        var unanswered: SuspendingClock.Instant?
+        while rejoinRequested, !isDetached, var current = assignment, await isAlive {
             rejoinRequested = false
+            current.installation = installation
             do {
-                let renewed = try await coordinator.rejoin(current, state: state, worker: worker, control: self)
-                if renewed.sharedNetwork != current.sharedNetwork {
+                var renewed = try await coordinator.rejoin(current, state: state, worker: worker, control: self)
+                if renewed.sharedNetwork != current.sharedNetwork, let machine {
                     try await machine.reconnectNetwork(to: renewed.sharedNetwork)
                     await report(state, detail: "Joined a new shared network after osmatesd restarted.")
                 }
@@ -361,13 +392,79 @@ public actor VirtualMachineRunner {
                 if state == .stopping, shutdownWait != nil {
                     await report(.stopping, detail: waitDetail)
                 }
+                renewed.installation = installation
                 assignment = renewed
                 failedAttempts = 0
+                unanswered = nil
+            } catch ServiceError.installationEnded(let reason) where installation != nil {
+                return await endInstallation(ServiceError.installationEnded(reason).description)
             } catch {
                 rejoinRequested = true
-                try? await Task.sleep(for: delay(afterFailedAttempts: failedAttempts))
+                let delay = delay(afterFailedAttempts: failedAttempts)
                 failedAttempts += 1
+                guard installation != nil else {
+                    try? await Task.sleep(for: delay)
+                    continue
+                }
+                let since = unanswered ?? SuspendingClock.now
+                unanswered = since
+                let deadline = since + timing.installRejoinLimit
+                try? await Task.sleep(until: min(SuspendingClock.now + delay, deadline), clock: .suspending)
+                if SuspendingClock.now >= deadline {
+                    let limit = Self.spoken(timing.installRejoinLimit)
+                    return await endInstallation("No osmatesd took the installation back within \(limit).")
+                }
             }
+        }
+    }
+
+    // An installation from its check-in until its run ends, a machine that runs, or a macOS installation under way.
+    private var isAlive: Bool {
+        get async {
+            if installation != nil { return !runEnded }
+            guard installerEnd == nil else { return true }
+            return await machine?.isRunning ?? false
+        }
+    }
+
+    private func endInstallation(_ reason: String) async {
+        isDetached = true
+        log(reason)
+        await turnOff(because: reason)
+    }
+
+    // At once, without the guest: a machine not started yet never starts, and a macOS installation ends. A forced stop
+    // under way, as a restart loop's or the worker's termination, keeps its own reason.
+    private func turnOff(because reason: String) async {
+        if installerEnd != nil {
+            return endInstaller(.ended(reason))
+        }
+        guard !isPoweredOff else { return }
+        isPoweredOff = true
+        guard !isForcingStop else { return }
+        forcedOff = reason
+        await forceStop()
+    }
+
+    // Another worker's lock on the staged files ends the run.
+    private func holdStagedFiles(_ installation: MachineAssignment.Installation) async -> Bool {
+        guard let bundleLock, bundleLease == nil else { return true }
+        do {
+            bundleLease = try await bundleLock.acquire(at: installation.lock, holder: worker)
+            return true
+        } catch BundleLockError.unsupported {
+            log(
+                "The volume of \(installation.lock.path) has no advisory locks; the installation runs without its lock."
+            )
+            return true
+        } catch BundleLockError.held(let holder) {
+            let process = holder.map { " (process \($0.pid))" } ?? ""
+            let name = assignment?.spec.name ?? id.description
+            await report(.failed, detail: "Another worker\(process) holds \(name)'s staged files.")
+            return false
+        } catch {
+            await report(.failed, detail: String(describing: error))
+            return false
         }
     }
 
@@ -588,26 +685,45 @@ public actor VirtualMachineRunner {
 
     private var reportedProgress = -1
 
-    // Fractions reach osmatesd in order, and before the final state.
+    enum InstallerOutcome: Sendable {
+        case finished(Result<Void, any Error>)
+        case ended(String)
+    }
+
+    // The installer's task is left to the process's exit: Virtualization raises on a cancel before it starts.
     private func install(_ spec: VirtualMachineSpec) async {
+        guard !isPoweredOff else { return await report(.failed, detail: forcedOff) }
         let (fractions, reporter) = AsyncStream.makeStream(of: Double.self, bufferingPolicy: .bufferingNewest(100))
         let reporting = Task {
             for await fraction in fractions {
                 await self.reportInstallation(fraction)
             }
         }
-        let outcome = await Result { try await engine.installMacOS(for: spec) { reporter.yield($0) } }
+        let engine = engine
+        let outcome = await withCheckedContinuation { ended in
+            installerEnd = ended
+            Task {
+                let result = await Result { try await engine.installMacOS(for: spec) { reporter.yield($0) } }
+                self.endInstaller(.finished(result))
+            }
+        }
         reporter.finish()
         await reporting.value
         switch outcome {
-        case .success: await report(.stopped, detail: "macOS is installed.")
-        case .failure(let error): await report(.failed, detail: String(describing: error))
+        case .finished(.success): await report(.stopped, detail: "macOS is installed.")
+        case .finished(.failure(let error)): await report(.failed, detail: String(describing: error))
+        case .ended(let reason): await report(.failed, detail: reason)
         }
+    }
+
+    private func endInstaller(_ outcome: InstallerOutcome) {
+        installerEnd?.resume(returning: outcome)
+        installerEnd = nil
     }
 
     private func reportInstallation(_ fraction: Double) async {
         let percent = Int(fraction * 100)
-        guard percent > reportedProgress, state == .starting else { return }
+        guard percent > reportedProgress, state == .starting, !isDetached else { return }
         reportedProgress = percent
         try? await coordinator.reportProgress(Double(percent) / 100, for: id)
     }
@@ -629,6 +745,7 @@ public actor VirtualMachineRunner {
             report.shutdownWait = shownWait
             report.isShutDownUnanswered = state == .running && unansweredNotice != nil
         }
+        guard !isDetached else { return }
         // The machine keeps running when the supervisor is unreachable; rejoin() reports the state later.
         try? await coordinator.report(state, detail: detail, pauseReason: pauseReason, shutdownWait: wait, for: id)
     }
@@ -722,7 +839,8 @@ public actor VirtualMachineRunner {
         await report(.running)
     }
 
-    // The window's Force Stop, as from a power cut.
+    // The window's Force Stop and osmatesd's power-off, as from a power cut. Virtualization's machine refuses a stop
+    // while it starts, which then counts as none: once started, a machine osmatesd turned off is stopped again.
     public func forceStop() async {
         guard let machine, await machine.isRunning else { return }
         isForcingStop = true
@@ -730,15 +848,21 @@ public actor VirtualMachineRunner {
         unansweredNotice?.cancel()
         shutdownWait = nil
         await report(.stopping)
-        try? await machine.stop()
+        do {
+            try await machine.stop()
+        } catch {
+            isForcingStop = false
+        }
     }
 
-    // A forced stop through osmatesd, which ends the worker with the machine, also while a stop waits for Windows
-    // (ADR-0060). osmatesd refuses it during a macOS installation.
-    public func powerOff() async throws {
-        guard machine != nil else { throw ServiceError.workerNotReady(id) }
+    static let poweredOff = "osmatesd turned the machine off."
+
+    // osmatesd's forced stop and a creation's end, also while a stop waits for Windows: the worker ends with the
+    // machine (ADR-0060, ADR-0063). osmatesd refuses a forced stop of a macOS installation, which only a creation's end
+    // turns off.
+    public func powerOff() async {
         stopEndsWorker = true
-        await forceStop()
+        await turnOff(because: Self.poweredOff)
     }
 
     static let terminated = "The machine was turned off as by a power cut: its worker was terminated."
@@ -776,6 +900,7 @@ public actor VirtualMachineRunner {
     }
 
     func record(_ event: VirtualMachineEvent.Kind) async {
+        guard !isDetached else { return }
         try? await coordinator.record(event, for: id)
     }
 
