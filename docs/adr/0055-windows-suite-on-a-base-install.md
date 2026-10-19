@@ -7,7 +7,9 @@
   after the keys and its Kernel-Power 41, as the misses on a kept clone were the previous run's WER 1001 lost from
   Windows' event log and not lost keys, and adds `keyboard-wake` to point 1. [ADR-0056](0056-ssh.md) adds the step
   `ssh` after `network` to point 1, and has `stops` start the display's minute from a key.
-  [ADR-0057](0057-device-ids.md) adds the `device-ids` step after `smbios` to point 1, 41 steps in all.
+  [ADR-0057](0057-device-ids.md) adds the `device-ids` step after `smbios` to point 1, 41 steps in all. Roadmap FX-31
+  adds to point 1, in place, that the first start's restart can cut the agent's update short, which the worker sends
+  again.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `keepsOneBase`, `comparesDevicesWithoutSerials`,
@@ -126,7 +128,9 @@ Update service was stopped.
      the firmware's first boot from the answer disc, the ISO unchanged, the CLI's clipboard default.
    - The runner starts the machine, waits for the agent, signs in and wakes the display for the steps that need it.
      A machine's first start restarts Windows once, which ends the agent's first connection, and signs in by itself,
-     so the runner waits for that desktop, as `first-desktop` does, before it asks the agent. It signs in up to
+     so the runner waits for that desktop, as `first-desktop` does, before it asks the agent. A clone's agent, older
+     than the build, is being updated when that restart comes in some runs; the worker sends the update again after
+     the boot ([ADR-0040](0040-guest-agent-updates-itself.md) point 10, roadmap FX-31). It signs in up to
      three times, as `osmates run` does ([ADR-0041](0041-programs-on-the-users-desktop.md)), and the step's line
      names each sign-in that failed. Each failed sign-in it tries again is a known issue that names FX-14. It
      refuses a step whose need it cannot meet, such as BitLocker for `moved-bundle` or a first start on a machine the

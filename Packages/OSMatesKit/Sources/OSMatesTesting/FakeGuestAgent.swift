@@ -22,6 +22,8 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         case busy
         // The old agent comes back, saying why or not.
         case keepsItsBuild(reason: String?)
+        // The guest restarts after update/apply: the old agent answers after the boot, naming no failure.
+        case restarts
         // Another build comes back.
         case becomes(GuestAgentIdentity)
         // Nothing answers again.
@@ -250,6 +252,10 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
                 state.identity?.failedUpdate = reason.map {
                     GuestAgentFailedUpdate(build: package.agentBuild, reason: $0)
                 }
+            case .restarts:
+                state.identity?.failedUpdate = nil
+                state.connected = false
+                throw ServiceError.guestAgentUnavailable("The guest closed the connection.")
             case .becomes(let other):
                 state.identity = other
                 state.speaksProtocol = true

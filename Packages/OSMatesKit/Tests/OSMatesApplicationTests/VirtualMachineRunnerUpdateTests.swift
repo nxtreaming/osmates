@@ -135,14 +135,100 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test func anOldBuildWithoutAReasonIsAFailure() async throws {
-        let (runner, machine, run, coordinator) = try await runningOldAgent(outcomes: [.keepsItsBuild(reason: nil)])
+    // A restart before update/apply, before its answer and after it.
+    @Test(arguments: [
+        (FakeGuestAgent.UpdateOutcome.dropsTransfer(), 1), (.restarts, 2), (.keepsItsBuild(reason: nil), 2),
+    ])
+    func sendsAnUpdateARestartCutShortAgain(cut: FakeGuestAgent.UpdateOutcome, applies: Int) async throws {
+        let (runner, machine, run, coordinator) = try await runningOldAgent(outcomes: [cut])
 
-        await #expect(throws: ServiceError.self) { try await runner.guest(.run(GuestCommand(["true"]))) }
+        _ = try await runner.guest(.run(GuestCommand(["true"])))
 
+        #expect(machine.guest.identity == Self.app)
+        #expect(machine.guest.sentPackages.count == 2)
+        #expect(machine.guest.appliedPackages.count == applies)
+        #expect(!coordinator.events.contains { if case .agentUpdateFailed = $0 { true } else { false } })
         #expect(
-            coordinator.events.contains(
-                .agentUpdateFailed(reason: "the agent is still 0.2.0 (01010101) and did not say why")))
+            coordinator.events.prefix(2) == [
+                .agentUpdating(from: "0.2.0 (01010101)", to: "0.2.0 (aaaaaaaa)"),
+                .agentConnected(agent: "0.2.0 (aaaaaaaa)"),
+            ])
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    @Test func sendsAgainUntilTheWaitHasPassed() async throws {
+        let (runner, machine, run, coordinator) = try await runningOldAgent(outcomes: [.restarts, .restarts])
+        _ = try await runner.guest(.run(GuestCommand(["true"])))
+        #expect(machine.guest.appliedPackages.count == 3)
+        #expect(!coordinator.events.contains { if case .agentUpdateFailed = $0 { true } else { false } })
+        machine.finish(with: .stopped)
+        await run.value
+
+        let (late, lateMachine, lateRun, lateCoordinator) = try await runningOldAgent(
+            agentUpdateWait: .milliseconds(300), outcomes: Array(repeating: .restarts, count: 10_000))
+        let started = ContinuousClock.now
+        await #expect {
+            try await late.guest(.run(GuestCommand(["true"])))
+        } throws: { error in
+            isUnavailable(error, saying: "the update did not finish within 300 milliseconds")
+        }
+        #expect(ContinuousClock.now - started < .seconds(5))
+        #expect(lateMachine.guest.appliedPackages.count > 1)
+        #expect(
+            lateCoordinator.events.filter { if case .agentUpdateFailed = $0 { true } else { false } } == [
+                .agentUpdateFailed(reason: "the update did not finish within 300 milliseconds")
+            ])
+        lateMachine.finish(with: .stopped)
+        await lateRun.value
+    }
+
+    @Test func aFailureTheAgentNamesAfterARestartEndsTheUpdate() async throws {
+        let (runner, machine, run, coordinator) = try await runningOldAgent(
+            agentUpdateWait: .seconds(30), outcomes: [.restarts, .keepsItsBuild(reason: "disk full")])
+
+        let started = ContinuousClock.now
+        await #expect {
+            try await runner.guest(.run(GuestCommand(["true"])))
+        } throws: { error in
+            isUnavailable(error, saying: "disk full")
+        }
+
+        #expect(ContinuousClock.now - started < .seconds(5))
+        #expect(machine.guest.appliedPackages.count == 2)
+        #expect(coordinator.events.contains(.agentUpdateFailed(reason: "disk full")))
+
+        machine.guest.disconnect()
+        await #expect {
+            try await runner.guest(.run(GuestCommand(["true"])))
+        } throws: { error in
+            isUnavailable(error, saying: "disk full")
+        }
+        #expect(machine.guest.appliedPackages.count == 2)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    @Test func triesAPairARestartFailedAgain() async throws {
+        let (runner, machine, run, coordinator) = try await runningOldAgent(
+            agentUpdateWait: .milliseconds(300), outcomes: Array(repeating: .restarts, count: 10_000))
+        await #expect(throws: ServiceError.self) { try await runner.guest(.run(GuestCommand(["true"]))) }
+        let applied = machine.guest.appliedPackages.count
+
+        machine.guest.updateOutcomes = []
+        // As at the guest's next restart.
+        machine.guest.disconnect()
+        _ = try await runner.guest(.run(GuestCommand(["true"])))
+
+        #expect(machine.guest.identity == Self.app)
+        #expect(machine.guest.appliedPackages.count == applied + 1)
+        let events = coordinator.events
+        let failed = try #require(events.firstIndex { if case .agentUpdateFailed = $0 { true } else { false } })
+        #expect(
+            events[(failed + 1)...].prefix(2) == [
+                .agentUpdating(from: "0.2.0 (01010101)", to: "0.2.0 (aaaaaaaa)"),
+                .agentConnected(agent: "0.2.0 (aaaaaaaa)"),
+            ])
         machine.finish(with: .stopped)
         await run.value
     }

@@ -7,7 +7,8 @@
   [ADR-0045](0045-clipboard.md). Point 3 is amended by [ADR-0057](0057-device-ids.md): the bootstrap holds the USB
   serial port's product string, `OSMates Serial Port`, which its interface association and communications interface
   name too and by which the Windows agent finds the port, and not its vendor and product IDs, which may change in a
-  later build; `bootstrap.json` holds the channels.
+  later build; `bootstrap.json` holds the channels. Roadmap FX-31 amends points 8, 9 and 10 in place: a restart of the
+  guest during an update is no failure of it, and the update is sent again after the boot.
 - Date: 2026-10-09
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`: `keeps_the_bootstrap`, the `update`, `install` and
   `server` tests), `GuestAgentChannelTests`, `GuestAgentClientTests`, `VirtualMachineRunnerTests`,
@@ -25,7 +26,23 @@
   seconds, with its clock set. On Windows, the System log holds no 7000, 7009, 7023, 7031 or 7034 for OSMates Agent
   through these runs, and no 7036 for any service; after them, `C:\Program Files\OSMates` held only `osmates-agent.exe`.
   Not done: a power cut inside Windows' `install`, between the service's stop and the new agent's first `hello`, which
-  takes under a second
+  takes under a second. Roadmap FX-31, 2026-10-18 and 19: `VirtualMachineRunnerTests`
+  (`sendsAnUpdateARestartCutShortAgain`, `sendsAgainUntilTheWaitHasPassed`,
+  `aFailureTheAgentNamesAfterARestartEndsTheUpdate`, `triesAPairARestartFailedAgain`) and the `install` tests
+  `a_shutdown_at_the_stop_outlasts_the_old_agent_without_a_record`,
+  `a_shutdown_before_the_process_is_known_sleeps_for_good_without_a_record` and
+  `a_shutdown_after_the_move_puts_the_old_agent_back_without_a_record`. On a Windows clone, with the agent of
+  `OSMATES_AGENT_VARIANT` installed, `shutdown /r /t 0 /f` once the update's `install` started while a handle kept the
+  old executable from being replaced: the app of 067b3da refused that agent, which named 'the new agent did not start: A
+  system shutdown is in progress. (os error 1115)'. With an earlier draft of this change, agent 8205a223, the old agent
+  served after the boot naming no failure, and the update sent again ended 19 seconds after the `updating` event, twice,
+  and 20 seconds when restarted once the update's file appeared. The final agent 1e6225ff, on a clone of
+  `winbase-b53f485` with Windows Update off, ended the same three trials in 14, 14 and 13 seconds. With Windows Update
+  on, its preshutdown held the restart about 18 seconds, `install`'s 15-second move on the held file failed first, and
+  the worker refused the agent for that named failure. Three suite runs in a row on new clones of `winbase-409f8a5`,
+  whose agent 6893db37 was older than the build, passed `first-desktop` and `agent`, each update ending in 6 to 11
+  seconds, and the third passed every step but `install`; a run from the ISO passed every step. Not done: a shutdown
+  that reaches `install` before the service has stopped, which no run hit.
 
 ## Context
 
@@ -125,9 +142,18 @@ Control, when it is on, blocks unsigned code it cannot vouch for.
 
    A file sits under the service's name at every step. If `install` fails before it stops the service, the old
    agent serves again. Setup's first logon runs the same command, with nothing to back up.
-9. **Failures.** An agent that kept running, or was put back, says why in its next `hello`. On Windows the reason
-   goes through `update-failure.json` beside the agent, since the agent put back is a new process. The next
-   `update/write` at offset 0 clears it.
+
+   Once Windows shuts down, the service control manager refuses the calls `install` makes, from opening it to starting
+   the service, with `ERROR_SHUTDOWN_IN_PROGRESS`. That is the shutdown's doing, not the new agent's: `install` then
+   writes no failure record. Refused before the old agent has stopped, it removes the copies it made and does not exit
+   while that agent runs, since the agent waits for `install` and would serve on with its exit as the reason: it waits
+   for the agent's process with no limit, or, before it has the process, until the shutdown ends `install` too. Refused
+   the new agent's settings or start, it moves `-previous` back and tries to restore the settings, which the service
+   control manager refuses as well, so the service keeps any settings `configure` wrote, the same for every build so
+   far. The old agent serves after the boot naming no failure, and the host sends the update again (point 10).
+9. **Failures.** An agent that kept running, or was put back, says why in its next `hello`, but for one put back
+   because Windows shut down (point 8). On Windows the reason goes through `update-failure.json` beside the agent,
+   since the agent put back is a new process. The next `update/write` at offset 0 clears it.
 10. **Host.** The worker connects, updates and hands out connections in one step, one step at a time:
     - it picks the package by the machine's system, and a `hello` that names another system or architecture is a
       fault;
@@ -135,8 +161,14 @@ Control, when it is on, blocks unsigned code it cannot vouch for.
       again. An agent of the app's build ends it, however it got there. A transfer cut short before `update/apply` is
       sent again within those 3 minutes, which also clears a failure an earlier attempt recorded, and so is one the
       agent answers with -32003 while a connection the worker gave up on still owns the update;
+    - after `update/apply`, the old build that answers again without naming a failure of this update gets it again
+      within those 3 minutes. By point 9 only an end of its process before the update took leaves that, such as a
+      restart of the guest, which a Windows clone's first start can bring
+      ([ADR-0055](0055-windows-suite-on-a-base-install.md)). The update fails when the agent names a failure or the 3
+      minutes pass, never because the guest restarted;
     - it tries each pair of builds once while it runs; starting the machine again tries again. A reason that comes
-      after it gave up is still recorded;
+      after it gave up is still recorded. A pair that failed only because the 3 minutes passed is tried again when an
+      agent of that build answers later without naming a failure;
     - an agent it could not update serves no requests. They fail with the reason, cut to 1 KiB of printable text.
       The worker keeps that agent's connection open and idle, and looks again once the agent has gone;
     - requests wait for the update. Status, the heartbeat and the flush before a snapshot do not wait; they see the
@@ -178,6 +210,9 @@ Control, when it is on, blocks unsigned code it cannot vouch for.
 - The guest has no agent while an update runs, on Windows for up to about two and a half minutes, the sum of
   `install`'s waits, when the new one fails its check. From the `updating` event to the new agent's answer, an update
   took about 3 seconds on Linux, 9 to 23 on macOS and 1 to 13 on Windows.
+- A restart of the guest during an update, as a Windows clone's first start can bring, costs the update a boot and a
+  second transfer within the 3 minutes: 13 to 20 seconds on Windows from the `updating` event to the new agent's
+  answer. The worker log says when it sent an update again.
 - The macOS agent's build also depends on the folder it is built in, through the linker's UUID. Signed with an
   identity, it stays while `target/macos-signed` keeps that identity's copy, which is signed again only when the
   binary changes: a clean build, or a build of another commit and then of this one again, gives a new build, so
