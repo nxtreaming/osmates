@@ -70,6 +70,7 @@ public enum WindowsSuitePlan {
         Step("clipboard", needs: [.desktop]),
         Step("elements", needs: [.desktop]),
         Step("shares", needs: [.desktop]),
+        Step("shares-reads", needs: [.agent]),
         Step("click", needs: [.desktop]),
         Step("keyboard-wake", needs: [.desktop]),
         Step("throughput", needs: [.agent]),
