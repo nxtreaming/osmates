@@ -49,9 +49,7 @@ extension IntegrationTests.Windows {
     func reads(_ text: String, inside box: ElementBox, of name: String, in environment: IntegrationEnvironment) throws
         -> Bool
     {
-        let lines = try JSONDecoder().decode(
-            [ScreenText].self, from: Data(environment.run(environment.cli, "vm", "text", name, "--json").utf8))
-        return lines.contains { line in
+        try environment.screenLines(of: name).contains { line in
             line.text.contains(text) && line.x >= box.x && line.y >= box.y && line.x + line.width <= box.x + box.width
                 && line.y + line.height <= box.y + box.height
         }

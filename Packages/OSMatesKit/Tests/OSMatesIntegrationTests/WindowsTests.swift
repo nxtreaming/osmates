@@ -815,8 +815,8 @@ extension IntegrationTests {
                     defer { session.close() }
                     let position = try session.call(
                         "input_actions", ["vm": name, "actions": [["action": "cursor_position"]]])
-                    let text = ((position["content"] as? [[String: Any]]) ?? []).compactMap { $0["text"] as? String }
-                    #expect(text.joined().contains("X=1599, Y=999"), "\(text)")
+                    let text = MCPSession.text(of: position)
+                    #expect(text.contains("X=1599, Y=999"), "\(text)")
                     #expect(try screenProbe(name, in: environment).hasSuffix(" 1599,999"), "Windows' pointer")
                 }
             }
@@ -1725,7 +1725,7 @@ extension IntegrationTests {
             let click = try session.call(
                 "input_actions", ["vm": name, "actions": [["action": "left_click", "coordinate": [960, 600]]]])
             let latency = ContinuousClock.now - clicked
-            let report = ((click["content"] as? [[String: Any]]) ?? []).compactMap { $0["text"] as? String }.joined()
+            let report = MCPSession.text(of: click)
             #expect(report.contains("Verified"), "\(report)")
             #expect(latency < .milliseconds(200), "a new frame after \(latency)")
         }

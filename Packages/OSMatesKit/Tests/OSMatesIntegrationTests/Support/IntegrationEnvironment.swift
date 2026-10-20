@@ -368,11 +368,13 @@ extension IntegrationEnvironment {
         return String(decoding: result.standardOutput, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    // The text on a machine's screen, as `osmates vm text` reads it.
+    // The lines on a machine's screen, as `osmates vm text` reads them.
+    func screenLines(of machine: String) throws -> [ScreenText] {
+        try JSONDecoder().decode([ScreenText].self, from: Data(run(cli, "vm", "text", machine, "--json").utf8))
+    }
+
     func screenText(of machine: String) throws -> String {
-        let lines = try JSONDecoder().decode(
-            [ScreenText].self, from: Data(run(cli, "vm", "text", machine, "--json").utf8))
-        return lines.map(\.text).joined(separator: "\n")
+        try screenLines(of: machine).map(\.text).joined(separator: "\n")
     }
 
     // 1 GiB of random data in a file, and its SHA-256.
