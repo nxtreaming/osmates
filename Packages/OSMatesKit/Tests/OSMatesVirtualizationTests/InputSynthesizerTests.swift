@@ -2,11 +2,13 @@ import AppKit
 import IOKit.hidsystem
 import OSMatesDomain
 import Testing
+import Virtualization
 
 @testable import OSMatesVirtualization
 
-// Agents' keys on Virtualization.framework's keyboards: the ANSI codes of the keys' places, what the USB keyboard
-// drops refused, and the person's held modifiers in every event (ADR-0054).
+// Agents' input on Virtualization.framework's devices: the ANSI codes of the keys' places, what the USB keyboard
+// drops refused, the person's held modifiers in every event (ADR-0054), and scrolls as wheel events of the window at
+// their point in each pointing device's lines (ADR-0067).
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct InputSynthesizerTests {
     let record = InputRecord()
@@ -14,16 +16,19 @@ import Testing
     let window: NSWindow
     let view: RecordingView
 
+    // Never ordered in; a window that is not deferred has its number.
     init() {
         window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [.titled], backing: .buffered,
-            defer: true)
+            defer: false)
         view = RecordingView(record)
         window.contentView = view
     }
 
-    func synthesizer(_ keyboard: FrameworkKeyboard = .usb) -> InputSynthesizer {
-        InputSynthesizer(view: view, display: DisplaySpec(width: 100, height: 100), state: state, keyboard: keyboard)
+    func synthesizer(_ keyboard: FrameworkKeyboard = .usb, _ pointer: FrameworkPointer = .usb) -> InputSynthesizer {
+        InputSynthesizer(
+            view: view, display: DisplaySpec(width: 100, height: 100), state: state, keyboard: keyboard,
+            pointer: pointer)
     }
 
     @Test func theNewKeysUseTheANSIConvention() async throws {
@@ -66,5 +71,137 @@ import Testing
         #expect(record.names.first == "flags \(MacKeyCodes.code(of: .shift)!) \(control | shift)")
         #expect(record.names.contains("click \(control | shift)"))
         #expect(record.names.last == "flags \(MacKeyCodes.code(of: .shift)!) \(control)", "Shift up, Control kept")
+    }
+
+    // A Mac wheel's detent, wherever the Mac's pointer is.
+    @Test func aScrollIsAWheelEventOfTheWindowAtItsPoint() async throws {
+        try await synthesizer(.mac, .trackpad).perform([
+            .scroll(at: DisplayPoint(x: 25, y: 75), deltaX: -2, deltaY: 3, modifiers: [])
+        ])
+        #expect(record.names == ["move", "scroll 3 -2 0 false 0 0 0"])
+        let scroll = try #require(record.scrolls.first)
+        #expect(window.windowNumber > 0)
+        #expect(scroll.windowNumber == window.windowNumber)
+        #expect(scroll.locationInWindow == NSPoint(x: 25.5, y: 24.5), "the centre of the pixel")
+        #expect(try Self.wheel(scroll) == Self.wheel(Self.plainWheel(vertical: 3, horizontal: -2)))
+    }
+
+    @Test func aLinuxScrollKeepsItsLines() async throws {
+        try await synthesizer().perform([
+            .scroll(at: DisplayPoint(x: 25, y: 75), deltaX: -1, deltaY: 2, modifiers: [])
+        ])
+        #expect(record.names == ["move", "scroll -24 -12 0 false 0 0 0"])
+        let scroll = try #require(record.scrolls.first)
+        #expect(scroll.windowNumber == window.windowNumber)
+        #expect(scroll.locationInWindow == NSPoint(x: 25.5, y: 24.5))
+        #expect(try Self.wheel(scroll) == Self.wheel(Self.plainWheel(vertical: -24, horizontal: -12)))
+    }
+
+    // 1000 notches are 12000 lines, which one USB report and Linux's sum wrap.
+    @Test func aLinuxScrollOfTheMostNotchesGoesInWheelsItsReportHolds() async throws {
+        try await synthesizer().perform([
+            .scroll(at: DisplayPoint(x: 25, y: 75), deltaX: 0, deltaY: 1000, modifiers: [])
+        ])
+        let wheels = Array(repeating: "scroll -3264 0 0 false 0 0 0", count: 3) + ["scroll -2208 0 0 false 0 0 0"]
+        #expect(record.names == ["move"] + wheels)
+        #expect(record.scrolls.allSatisfy { $0.windowNumber == window.windowNumber })
+    }
+
+    // AppKit turns a wheel held with Shift sideways, as it does a Mac mouse's.
+    @Test func aScrollCarriesTheHeldModifiers() async throws {
+        state.personModifiers = [.control]
+        try await synthesizer(.mac, .trackpad).perform([
+            .scroll(at: DisplayPoint(x: 5, y: 5), deltaX: 0, deltaY: 1, modifiers: [.shift])
+        ])
+        let control = NSEvent.ModifierFlags.control.rawValue | UInt(NX_DEVICELCTLKEYMASK)
+        let shift = NSEvent.ModifierFlags.shift.rawValue | UInt(NX_DEVICELSHIFTKEYMASK)
+        let code = MacKeyCodes.code(of: .shift)!
+        #expect(
+            record.names == [
+                "flags \(code) \(control | shift)", "move", "scroll 0 1 0 false 0 0 \(control | shift)",
+                "flags \(code) \(control)",
+            ])
+    }
+
+    // The deltas of each axis in lines, fixed point and points, whether it is continuous, and what AppKit reads.
+    static func wheel(_ event: NSEvent) -> [Double] {
+        let integers: [CGEventField] = [
+            .scrollWheelEventDeltaAxis1, .scrollWheelEventDeltaAxis2, .scrollWheelEventPointDeltaAxis1,
+            .scrollWheelEventPointDeltaAxis2, .scrollWheelEventIsContinuous,
+        ]
+        let fixedPoint: [CGEventField] = [.scrollWheelEventFixedPtDeltaAxis1, .scrollWheelEventFixedPtDeltaAxis2]
+        return integers.map { Double(event.cgEvent?.getIntegerValueField($0) ?? -1) }
+            + fixedPoint.map { event.cgEvent?.getDoubleValueField($0) ?? -1 }
+            + [event.deltaX, event.deltaY, event.scrollingDeltaX, event.scrollingDeltaY]
+    }
+
+    // A Mac wheel's line event, with no window and no modifiers.
+    static func plainWheel(vertical: Int32, horizontal: Int32) throws -> NSEvent {
+        let wheel = try #require(
+            CGEvent(
+                scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: vertical, wheel2: horizontal,
+                wheel3: 0))
+        wheel.flags = []
+        return try #require(NSEvent(cgEvent: wheel))
+    }
+}
+
+// The devices of the configurations `VirtualMachineConfigurationBuilder` makes for macOS and for Linux (ADR-0067).
+@Suite struct FrameworkDevicesTests {
+    @Test func aMacOSMachineHasTheMacKeyboardAndTrackpad() {
+        #expect(FrameworkKeyboard([VZMacKeyboardConfiguration()]) == .mac)
+        #expect(FrameworkPointer([VZMacTrackpadConfiguration()]) == .trackpad)
+    }
+
+    @Test func otherMachinesHaveUSBDevices() {
+        #expect(FrameworkKeyboard([VZUSBKeyboardConfiguration()]) == .usb)
+        #expect(FrameworkPointer([VZUSBScreenCoordinatePointingDeviceConfiguration()]) == .usb)
+        #expect(FrameworkKeyboard([]) == .usb)
+        #expect(FrameworkPointer([]) == .usb)
+    }
+}
+
+// The lines of a wheel notch: 12 for a Linux guest's USB pointer, as the guest counts them, and one for a macOS
+// guest's trackpad, as a Mac's wheel turns (ADR-0067).
+@Suite struct FrameworkPointerTests {
+    @Test(arguments: [(2.0, -24), (-1, 12), (0.5, -6), (0.01, -1), (0.35, -5)] as [(Double, Int32)])
+    func aUSBPointerTurnsTwelveLinesANotch(notches: Double, lines: Int32) {
+        #expect(FrameworkPointer.usb.lines(deltaX: 0, deltaY: notches) == (lines, 0))
+        #expect(FrameworkPointer.usb.lines(deltaX: notches, deltaY: 0) == (0, -lines))
+    }
+
+    // With natural scrolling a positive line scrolls a macOS guest down and right.
+    @Test(
+        arguments: [
+            (3.0, 3), (-3, -3), (0.5, 1), (-0.01, -1), (2.0000001, 2), (1.25, 2), (-1.5, -2), (1000, 1000),
+        ] as [(Double, Int32)])
+    func theMacTrackpadTurnsALineANotch(notches: Double, lines: Int32) {
+        #expect(FrameworkPointer.trackpad.lines(deltaX: 0, deltaY: notches) == (lines, 0))
+        #expect(FrameworkPointer.trackpad.lines(deltaX: notches, deltaY: 0) == (0, lines))
+    }
+
+    @Test(
+        arguments: [(1.0 / 3 * 12, 4), (4.0000009, 4), (4.000002, 5), (-0.000001, 0), (-0.1, -1), (0, 0)]
+            as [(Double, Int32)])
+    func aPartOfALineIsALine(lines: Double, whole: Int32) {
+        #expect(FrameworkPointer.wholeLines(lines) == whole)
+    }
+
+    // Linux sums a wheel in 16 bits with up to 119 units a notch left, so a wheel has at most 3264 lines, 272 notches.
+    @Test func aUSBScrollGoesInWheelsItsReportHolds() {
+        #expect(
+            Self.wheels(.usb, -1000, 1000) == [[-3264, -3264], [-3264, -3264], [-3264, -3264], [-2208, -2208]])
+        #expect(Self.wheels(.usb, 1, 1000) == [[-3264, 12], [-3264, 0], [-3264, 0], [-2208, 0]])
+        #expect(Self.wheels(.usb, 0, 272) == [[-3264, 0]])
+        #expect(Self.wheels(.usb, 0, 273) == [[-3264, 0], [-12, 0]])
+        #expect(Self.wheels(.usb, 0.5, 0) == [[0, 6]])
+    }
+
+    @Test func theMacTrackpadTakesTheMostNotchesInOneWheel() {
+        #expect(Self.wheels(.trackpad, 1000, -1000) == [[-1000, 1000]])
+    }
+
+    static func wheels(_ pointer: FrameworkPointer, _ deltaX: Double, _ deltaY: Double) -> [[Int32]] {
+        pointer.wheels(deltaX: deltaX, deltaY: deltaY).map { [$0.vertical, $0.horizontal] }
     }
 }
