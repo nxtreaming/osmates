@@ -5,7 +5,8 @@
   [ADR-0048](0048-the-machine-window.md): a new machine's Mac display is 2880 x 1800 at scale 2, 160 pixels per inch,
   and its window can make it for the screen it is on. Point 2 is amended by
   [ADR-0063](0063-a-creations-worker-ends-with-its-creation.md): the bundle joins the library once the install worker
-  has exited.
+  has exited. Point 1 is amended by [ADR-0068](0068-the-newest-restore-image-is-looked-up-in-a-process-of-its-own.md):
+  `osmatesd` looks the newest restore image up in a process of its own.
 - Date: 2026-10-07
 - Evidence: `IntegrationTests.MacOS` (opt-in), `MachineLibraryTests`, `VirtualMachineSupervisorTests`; spike S1 and
   S4 for display, input and snapshots of macOS guests
