@@ -200,9 +200,7 @@ extension IntegrationTests {
                 else { return result }
                 return try session.call("job_status", ["job": job, "wait_seconds": 30])
             }
-            func text(_ result: [String: Any]) -> String {
-                ((result["content"] as? [[String: Any]]) ?? []).compactMap { $0["text"] as? String }.joined()
-            }
+            let text = MCPSession.text(of:)
 
             #expect(text(try call("vm_snapshot", ["vm": name, "name": "clean"])).contains("Took snapshot"))
             #expect(text(try call("vm_exec", ["vm": name, "argv": ["touch", "/root/later"]])).contains("status 0"))
@@ -241,7 +239,11 @@ final class MCPSession: @unchecked Sendable {
         try process.run()
     }
 
+    // A call with no answer ends the process, as `IntegrationEnvironment.run` ends a command: a time limit cannot end a
+    // test that waits on a pipe.
     func call(_ tool: String, _ arguments: [String: Any]) throws -> [String: Any] {
+        let timeout = IntegrationEnvironment.commandTimeout
+        guard process.isRunning else { throw CommandFailure(command: "osmates mcp", output: "has ended") }
         nextID += 1
         let request: [String: Any] = [
             "jsonrpc": "2.0", "id": nextID, "method": "tools/call",
@@ -253,6 +255,10 @@ final class MCPSession: @unchecked Sendable {
                 ],
             ],
         ]
+        let started = ContinuousClock.now
+        let deadline = DispatchWorkItem { [process] in process.terminate() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + Double(timeout.components.seconds), execute: deadline)
+        defer { deadline.cancel() }
         input.fileHandleForWriting.write(try JSONSerialization.data(withJSONObject: request) + Data("\n".utf8))
         while true {
             if let newline = buffer.firstIndex(of: UInt8(ascii: "\n")) {
@@ -266,9 +272,17 @@ final class MCPSession: @unchecked Sendable {
                 continue
             }
             let data = output.fileHandleForReading.availableData
-            guard !data.isEmpty else { throw CommandFailure(command: "osmates mcp", output: "closed its output") }
+            guard !data.isEmpty else {
+                process.waitUntilExit()
+                let ended = ContinuousClock.now - started >= timeout ? "did not answer \(tool) in \(timeout)" : nil
+                throw CommandFailure(command: "osmates mcp", output: ended ?? "closed its output")
+            }
             buffer.append(data)
         }
+    }
+
+    static func text(of result: [String: Any]) -> String {
+        ((result["content"] as? [[String: Any]]) ?? []).compactMap { $0["text"] as? String }.joined()
     }
 
     func close() {

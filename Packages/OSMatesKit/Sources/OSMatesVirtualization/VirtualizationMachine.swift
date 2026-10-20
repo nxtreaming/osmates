@@ -40,6 +40,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     private let displayStream: DisplayStream?
     private let input = InputState()
     private let keyboard: FrameworkKeyboard
+    private let pointer: FrameworkPointer
     // The scale of the last size asked for, which the display shows once it ends its reconfiguration.
     private var requestedScale: Int?
 
@@ -52,11 +53,13 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         diskImages: any DiskImageCopier,
         guestAgent: VirtualizationEngine.GuestAgentEndpoint? = nil,
         provisioning: GuestProvisioning? = nil,
-        keyboard: FrameworkKeyboard = .usb
+        keyboard: FrameworkKeyboard,
+        pointer: FrameworkPointer
     ) {
         self.name = name
         self.persistentFiles = persistentFiles
         self.keyboard = keyboard
+        self.pointer = pointer
         self.diskImages = diskImages
         self.guestAgent = guestAgent
         self.provisioning = provisioning
@@ -297,8 +300,9 @@ final class VirtualizationMachine: NSObject, RunningMachine {
 
     func perform(_ actions: [InputAction]) async throws {
         guard let displayView, let display else { throw VirtualizationError.displayUnavailable }
-        try await InputSynthesizer(view: displayView, display: display, state: input, keyboard: keyboard).perform(
-            actions)
+        try await InputSynthesizer(
+            view: displayView, display: display, state: input, keyboard: keyboard, pointer: pointer
+        ).perform(actions)
     }
 
     // A Mac display without a density is made for its window's screen, so that macOS can draw it sharp (ADR-0048).

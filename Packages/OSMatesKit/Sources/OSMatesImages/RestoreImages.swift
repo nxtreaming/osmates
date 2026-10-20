@@ -3,16 +3,66 @@ import OSMatesApplication
 import OSMatesDomain
 import Virtualization
 
-// Loading a restore image needs the com.apple.security.virtualization entitlement, which osmatesd has.
+// A lookup of the newest image runs in its own process: one whose installation service ended fails them (ADR-0068).
 public struct RestoreImages: RestoreImageCatalog {
-    public init() {}
+    public static let argument = "--latest-restore-image"
 
-    public func latest() async throws -> RestoreImage {
-        try Self.describe(await VZMacOSRestoreImage.latestSupported)
+    let executable: URL
+
+    public init(executable: URL) {
+        self.executable = executable
     }
 
+    public func latest() async throws -> RestoreImage {
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = [Self.argument]
+        process.standardInput = FileHandle.nullDevice
+        let output = Pipe()
+        let errors = Pipe()
+        process.standardOutput = output
+        process.standardError = errors
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                process.terminationHandler = { _ in continuation.resume() }
+                do {
+                    try process.run()
+                } catch {
+                    continuation.resume(throwing: ImageError.restoreImageLookupFailed(error.localizedDescription))
+                }
+            }
+        } onCancel: {
+            if process.isRunning { process.terminate() }
+        }
+        try Task.checkCancellation()
+        // The lookup prints one line each way, which the pipes hold until it is read here.
+        let printed = output.fileHandleForReading.readDataToEndOfFile()
+        let said = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        guard process.terminationReason == .exit, process.terminationStatus == EXIT_SUCCESS else {
+            throw ImageError.restoreImageLookupFailed(
+                said.isEmpty ? "The lookup ended with status \(process.terminationStatus)." : said)
+        }
+        do {
+            return try JSONDecoder().decode(RestoreImage.self, from: printed)
+        } catch {
+            throw ImageError.restoreImageLookupFailed("The lookup printed no restore image: \(error)")
+        }
+    }
+
+    // Loading a restore image needs the com.apple.security.virtualization entitlement, which osmatesd has.
     public func image(at file: URL) async throws -> RestoreImage {
         try Self.describe(await VZMacOSRestoreImage.image(from: file))
+    }
+
+    public static func answerLatest() async -> Int32 {
+        do {
+            FileHandle.standardOutput.write(
+                try JSONEncoder().encode(try describe(await VZMacOSRestoreImage.latestSupported)))
+            return EXIT_SUCCESS
+        } catch {
+            FileHandle.standardError.write(Data(String(describing: error).utf8))
+            return EXIT_FAILURE
+        }
     }
 
     private static func describe(_ image: VZMacOSRestoreImage) throws -> RestoreImage {

@@ -2,16 +2,19 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// Installs macOS from an IPSW file, which takes several minutes: set OSMATES_MACOS_IPSW to run it.
+// Installs macOS, which takes several minutes: set OSMATES_MACOS_IPSW to an IPSW file to run it, or to `latest` for
+// the newest image this Mac supports, which osmatesd downloads into its image cache once.
 extension IntegrationTests {
     @Suite(.enabled(if: IntegrationEnvironment.setting("OSMATES_MACOS_IPSW") != nil, "Set OSMATES_MACOS_IPSW."))
     struct MacOS {
         let environment = IntegrationEnvironment.current
 
-        @Test(.timeLimit(.minutes(60)))
+        // Two hours for a create with `latest`, which downloads the image the first time, and half an hour after it.
+        @Test(.timeLimit(.minutes(150)))
         func installsProvisionsAndRunsMacOS() async throws {
             let environment = try #require(environment)
             let ipsw = try #require(IntegrationEnvironment.setting("OSMATES_MACOS_IPSW"))
+            let latest = ipsw == "latest"
             let name = "it-macos-\(UUID().uuidString.prefix(8).lowercased())"
             let user = Self.user
             let decoder = JSONDecoder()
@@ -21,11 +24,9 @@ extension IntegrationTests {
                 from: Data(
                     IntegrationEnvironment.run(
                         environment.cli,
-                        [
-                            "vm", "create", name, "--image", "macos", "--ipsw", ipsw, "--user", user,
-                            "--password-stdin", "--remote-login", "--json",
-                        ],
-                        input: Self.password + "\n", timeout: .seconds(2700)
+                        ["vm", "create", name, "--image", "macos"] + (latest ? [] : ["--ipsw", ipsw])
+                            + ["--user", user, "--password-stdin", "--remote-login", "--json"],
+                        input: Self.password + "\n", timeout: .seconds(latest ? 7200 : 2700)
                     ).utf8))
             let bundle = MachineBundle(library: IntegrationTests.CloudImages.library, id: machine.id)
             let spec = machine.spec(in: bundle)
@@ -50,19 +51,21 @@ extension IntegrationTests {
             }
             #expect(loggedIn, "the desktop did not appear")
 
-            // Installs the agent from the shared folder through the keyboard, as a person would.
-            for step: [String] in [
-                ["key", "cmd+space"], ["type", "Terminal"], ["key", "return"],
-                ["type", "sudo installer -pkg '/Volumes/My Shared Files/OSMates Agent.pkg' -target /\n"],
-                ["type", Self.password + "\n"],
-            ] {
-                try IntegrationEnvironment.run(environment.cli, ["vm", step[0], name, step[1]])
-                try await Task.sleep(for: .seconds(3))
-            }
+            // Installs the agent through the keyboard, as a person would, each line once the screen asks for it.
+            let screen = MacScreen(
+                machine: name, height: try #require(machine.display).height, environment: environment)
+            try await screen.opensTerminal(user: user)
+            try await screen.type(
+                "sudo installer -pkg '/Volumes/My Shared Files/OSMates Agent.pkg' -target /\n", to: "Terminal")
+            // sudo drops what is typed before it asks.
             #expect(
-                try await environment.eventually(timeout: .seconds(60)) {
+                try await screen.shows(timeout: .seconds(60)) { $0.contains { $0.text.contains("Password:") } },
+                "sudo's prompt: \(screen.textOrError())")
+            try await screen.type(Self.password + "\n", to: "Terminal")
+            #expect(
+                try await environment.eventually(timeout: .seconds(120)) {
                     try environment.screenText(of: name).contains("The install was successful")
-                })
+                }, "the agent's install: \(screen.textOrError())")
 
             // macOS, like Linux, lets only root listen on a vsock port below 1024, which keeps the agent's port.
             let bind = """
@@ -121,6 +124,8 @@ extension IntegrationTests {
             // AG-06: text in any layout arrives through the signed-in user's clipboard, here in Terminal.
             try environment.run(environment.cli, "vm", "type", name, "--method", "paste", "echo Xin chào")
             #expect(try await environment.eventually { try environment.screenText(of: name).contains("Xin chào") })
+
+            try await scrollsFinderAndSystemSettings(screen)
 
             // AG-17: macOS does not tell whether its screen is locked, so nothing is typed until the caller says it
             // is; then the password from the Keychain brings Terminal's window back.

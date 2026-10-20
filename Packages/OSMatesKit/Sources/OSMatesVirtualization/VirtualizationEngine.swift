@@ -79,11 +79,11 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         case .macOS(let boot): persistentFiles.append(boot.auxiliaryStorage)
         case .linuxKernel, .firmware: break
         }
-        let keyboard: FrameworkKeyboard = if case .macOS = spec.boot { .mac } else { .usb }
         let machine = VirtualizationMachine(
             name: spec.name, configuration: configuration, network: networkBinding, display: spec.display,
             persistentFiles: persistentFiles, diskImages: diskImages, guestAgent: guestAgent,
-            provisioning: spec.provisioning, keyboard: keyboard)
+            provisioning: spec.provisioning, keyboard: FrameworkKeyboard(configuration.keyboards),
+            pointer: FrameworkPointer(configuration.pointingDevices))
         if let view = machine.displayView, let input = machine.personInput {
             presentDisplay(view, spec, input)
         }

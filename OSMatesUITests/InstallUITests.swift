@@ -13,7 +13,7 @@ final class InstallUITests: XCTestCase {
     override func setUp() async throws {
         continueAfterFailure = false
         try XCTSkipIf(
-            Self.file("OSMATES_WINDOWS_ISO") == nil && Self.file("OSMATES_MACOS_IPSW") == nil,
+            Self.file("OSMATES_WINDOWS_ISO") == nil && Self.macOSIPSW == nil,
             "Installs run once per item, with OSMATES_WINDOWS_ISO or OSMATES_MACOS_IPSW set.")
         executionTimeAllowance = 2 * 60 * 60
         try UITestSupport.resetDownloadsDecisions()
@@ -24,6 +24,11 @@ final class InstallUITests: XCTestCase {
     // `make uitest` passes the variable on empty when it is not set.
     private static func file(_ variable: String) -> String? {
         ProcessInfo.processInfo.environment[variable].flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    // `latest` is the integration suite's newest image, not a file in ~/Downloads.
+    private static var macOSIPSW: String? {
+        file("OSMATES_MACOS_IPSW").flatMap { $0 == "latest" ? nil : $0 }
     }
 
     override func tearDown() async throws {
@@ -83,7 +88,7 @@ final class InstallUITests: XCTestCase {
 
     @MainActor
     func testInstallsMacOSFromAnIPSWInDownloads() throws {
-        let ipsw = Self.file("OSMATES_MACOS_IPSW")
+        let ipsw = Self.macOSIPSW
         try XCTSkipIf(ipsw == nil, "OSMATES_MACOS_IPSW names an IPSW in ~/Downloads.")
         let machine = try install("macos-file", file: ipsw ?? "", password: "osmates-ui")
 

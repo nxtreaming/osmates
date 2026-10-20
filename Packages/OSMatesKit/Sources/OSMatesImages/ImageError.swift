@@ -12,6 +12,7 @@ public enum ImageError: Error, Equatable, Sendable {
     case writeFailed(String, String)
     case insecureSource(URL)
     case unsupportedRestoreImage(String)
+    case restoreImageLookupFailed(String)
 }
 
 extension ImageError: CustomStringConvertible {
@@ -38,6 +39,8 @@ extension ImageError: CustomStringConvertible {
             "\(url.absoluteString) does not come over HTTPS."
         case .unsupportedRestoreImage(let build):
             "This Mac cannot run macOS \(build)."
+        case .restoreImageLookupFailed(let reason):
+            reason
         }
     }
 }

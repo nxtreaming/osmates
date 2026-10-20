@@ -11,6 +11,7 @@ final class InputRecord {
     var entries: [(String, ContinuousClock.Instant)] = []
     // The keyboard type of each key-down and key-up.
     var keyboardTypes: [Int64] = []
+    var scrolls: [NSEvent] = []
 
     var names: [String] { entries.map(\.0) }
 
@@ -62,6 +63,26 @@ final class RecordingView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {}
+
+    override func mouseMoved(with event: NSEvent) {
+        record.add("move")
+    }
+
+    // The vertical and horizontal lines, whether it is continuous and precise, its phase and momentum phase, and its
+    // flags.
+    override func scrollWheel(with event: NSEvent) {
+        record.scrolls.append(event)
+        let fields = [
+            CGEventField.scrollWheelEventDeltaAxis1, .scrollWheelEventDeltaAxis2, .scrollWheelEventIsContinuous,
+        ].map { String(event.cgEvent?.getIntegerValueField($0) ?? -1) }
+        let phases = [CGEventField.scrollWheelEventScrollPhase, .scrollWheelEventMomentumPhase].map {
+            String(event.cgEvent?.getIntegerValueField($0) ?? -1)
+        }
+        let flags = event.modifierFlags.rawValue & Self.shown
+        record.add(
+            (["scroll"] + fields + ["\(event.hasPreciseScrollingDeltas)"] + phases + ["\(flags)"]).joined(
+                separator: " "))
+    }
 
     // The independent and device-dependent flags of Shift, Control and Command.
     static let shown =

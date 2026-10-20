@@ -167,7 +167,7 @@ extension IntegrationTests {
             #expect(typed.filter { $0.value == 1 }.map(\.code) == expected)
         }
 
-        @Test func pointerActionsLandOnTheGuestPixel() async throws {
+        @Test(.timeLimit(.minutes(10))) func pointerActionsLandOnTheGuestPixel() async throws {
             let environment = try #require(environment)
             let spec = try await startMachine(named: "s1-pointer", in: environment)
             defer { environment.stop(spec) }
@@ -194,10 +194,16 @@ extension IntegrationTests {
                 from: "scroll", "250", "150", "--dy", "2", "--dx", "-1", on: spec, in: environment)
             #expect(scroll.filter { $0.code == "REL_WHEEL" }.map(\.value).reduce(0, +) == -2)
             #expect(scroll.filter { $0.code == "REL_HWHEEL" }.map(\.value).reduce(0, +) == -1)
+            // FX-30: a scroll lands at its point wherever the Mac's pointer is.
+            let scrollX = try #require(scroll.last { $0.code == "ABS_X" }?.value)
+            let scrollY = try #require(scroll.last { $0.code == "ABS_Y" }?.value)
+            #expect(
+                pixel(scrollX, across: Self.display.width) == 250 && pixel(scrollY, across: Self.display.height) == 150,
+                "\(scroll)")
         }
 
         // AG-08: modifiers held during pointer actions, the buttons there are, scrolls by part of a notch.
-        @Test func pointerActionsHoldModifiersAndScrollByPartOfANotch() async throws {
+        @Test(.timeLimit(.minutes(10))) func pointerActionsHoldModifiersAndScrollByPartOfANotch() async throws {
             let environment = try #require(environment)
             let spec = try await startMachine(named: "m1-pointer", in: environment)
             defer { environment.stop(spec) }
@@ -219,6 +225,10 @@ extension IntegrationTests {
 
             let half = try await events(from: "scroll", "250", "150", "--dy", "0.5", on: spec, in: environment)
             #expect(half.filter { $0.code == "REL_WHEEL_HI_RES" }.map(\.value).reduce(0, +) == -60)
+
+            // FX-30: the most notches a scroll takes, 12000 lines; on main the Mac trackpad's framework trapped on that.
+            let most = try await events(from: "scroll", "250", "150", "--dy", "1000", on: spec, in: environment)
+            #expect(most.filter { $0.code == "REL_WHEEL" }.map(\.value).reduce(0, +) == -1000, "\(most.suffix(8))")
         }
 
         // ADR-0048: input and screenshots follow the size the display shows; its window owns its scale.

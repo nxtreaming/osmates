@@ -1,19 +1,18 @@
 import AppKit
 import IOKit.hidsystem
 import OSMatesDomain
+import Virtualization
 
 // Turns input actions into the AppKit events that `VZVirtualMachineView` turns into the reports of the guest's
-// USB keyboard and pointing device (spike S1, ADR-0011).
+// keyboard and pointing device (spike S1, ADR-0011).
 //
 // The events are what the view receives from real hardware: modifier changes carry the device-dependent flag of
-// the key, as hardware events do, and mouse events carry their button number. Keys and buttons that go down stay
-// down in `InputState` until they come up. Every event carries the modifiers the person holds too, so that neither
-// lets go of the other's (ADR-0054).
+// the key, as hardware events do, and mouse events carry their button number. A scroll goes as wheel events of
+// the window at the action's point, in the lines of the guest's pointing device (ADR-0067). Keys and buttons that go
+// down stay down in `InputState` until they come up. Every event carries the modifiers the person holds too, so that
+// neither lets go of the other's (ADR-0054).
 @MainActor
 struct InputSynthesizer {
-    // Scroll lines per wheel notch. The framework reports one line to a Linux guest as 10 units of
-    // `REL_WHEEL_HI_RES`, and Linux counts 120 units as one notch.
-    static let linesPerNotch = 12.0
     // Pointer positions between two points of a drag, so that the guest sees the pointer move while the button is
     // down.
     static let dragSteps = 8
@@ -27,6 +26,7 @@ struct InputSynthesizer {
     let display: DisplaySpec
     let state: InputState
     let keyboard: FrameworkKeyboard
+    let pointer: FrameworkPointer
 
     // Every key and button is checked first, so that one the machine lacks leaves none of the others down.
     func perform(_ actions: [InputAction]) async throws {
@@ -111,24 +111,14 @@ struct InputSynthesizer {
                 }
             }
         case .scroll(let point, let deltaX, let deltaY, let modifiers):
+            let wheels = pointer.wheels(deltaX: deltaX, deltaY: deltaY)
             try await holding(modifiers, in: window) {
                 move(to: point, in: window)
-                // A positive line scrolls up and to the right in the guest.
-                guard
-                    let scroll = CGEvent(
-                        scrollWheelEvent2Source: nil,
-                        units: .line,
-                        wheelCount: 2,
-                        wheel1: Int32((-deltaY * Self.linesPerNotch).rounded()),
-                        wheel2: Int32((deltaX * Self.linesPerNotch).rounded()),
-                        wheel3: 0
-                    )
-                else { throw VirtualizationError.inputFailed("cannot create a scroll event") }
-                scroll.flags = CGEventFlags(rawValue: UInt64(state.combinedFlags.rawValue))
-                guard let event = NSEvent(cgEvent: scroll) else {
-                    throw VirtualizationError.inputFailed("cannot create a scroll event")
+                for (index, wheel) in wheels.enumerated() {
+                    // Apart, as a drag's moves are, so that the guest gets each wheel in a report of its own.
+                    if index > 0 { try await Task.sleep(for: Self.dragStepInterval) }
+                    try send(wheel: wheel, at: point, in: window)
                 }
-                view.scrollWheel(with: event)
             }
         }
     }
@@ -272,20 +262,7 @@ struct InputSynthesizer {
         clickCount: Int = 1,
         in window: NSWindow
     ) {
-        let isPress = [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(type)
-        guard
-            let base = NSEvent.mouseEvent(
-                with: type,
-                location: windowLocation(of: point),
-                modifierFlags: state.combinedFlags,
-                timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber,
-                context: nil,
-                eventNumber: 0,
-                clickCount: type == .mouseMoved ? 0 : clickCount,
-                pressure: isPress ? 1 : 0
-            ), let copy = base.cgEvent?.copy()
-        else { return }
+        guard let copy = mouseEvent(type, at: point, clickCount: clickCount, in: window) else { return }
         // NSEvent.mouseEvent leaves the button number at 0; the view reads it to tell the buttons apart.
         copy.setIntegerValueField(.mouseEventButtonNumber, value: Int64(Self.buttonNumber(button) ?? 0))
         guard let event = NSEvent(cgEvent: copy) else { return }
@@ -301,6 +278,55 @@ struct InputSynthesizer {
         case .otherMouseUp: view.otherMouseUp(with: event)
         default: view.otherMouseDragged(with: event)
         }
+    }
+
+    // The window's mouse event made a wheel event: `CGEvent(scrollWheelEvent2Source:)` alone has no window and the
+    // location of the Mac's pointer. A wheel's detent: lines, no phase, no momentum, not continuous.
+    private func send(wheel lines: (vertical: Int32, horizontal: Int32), at point: DisplayPoint, in window: NSWindow)
+        throws
+    {
+        guard
+            let wheel = CGEvent(
+                scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: lines.vertical,
+                wheel2: lines.horizontal, wheel3: 0),
+            let scroll = mouseEvent(.mouseMoved, at: point, in: window)
+        else { throw VirtualizationError.inputFailed("cannot create a scroll event") }
+        scroll.type = .scrollWheel
+        for (field, isFixedPoint) in Self.wheelFields {
+            if isFixedPoint {
+                scroll.setDoubleValueField(field, value: wheel.getDoubleValueField(field))
+            } else {
+                scroll.setIntegerValueField(field, value: wheel.getIntegerValueField(field))
+            }
+        }
+        guard let event = NSEvent(cgEvent: scroll) else {
+            throw VirtualizationError.inputFailed("cannot create a scroll event")
+        }
+        view.scrollWheel(with: event)
+    }
+
+    private static let wheelFields: [(CGEventField, isFixedPoint: Bool)] = [
+        (.scrollWheelEventDeltaAxis1, false), (.scrollWheelEventDeltaAxis2, false),
+        (.scrollWheelEventFixedPtDeltaAxis1, true), (.scrollWheelEventFixedPtDeltaAxis2, true),
+        (.scrollWheelEventPointDeltaAxis1, false), (.scrollWheelEventPointDeltaAxis2, false),
+        (.scrollWheelEventIsContinuous, false),
+    ]
+
+    private func mouseEvent(_ type: NSEvent.EventType, at point: DisplayPoint, clickCount: Int = 1, in window: NSWindow)
+        -> CGEvent?
+    {
+        let isPress = [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(type)
+        return NSEvent.mouseEvent(
+            with: type,
+            location: windowLocation(of: point),
+            modifierFlags: state.combinedFlags,
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 0,
+            clickCount: type == .mouseMoved ? 0 : clickCount,
+            pressure: isPress ? 1 : 0
+        )?.cgEvent?.copy()
     }
 
     // The centre of a guest pixel in window coordinates. The view maps its bounds onto the whole display.
@@ -379,9 +405,62 @@ struct InputSynthesizer {
     }
 }
 
+// The machine's pointing device: the Mac trackpad for a macOS guest, a USB one for the others (ADR-0067).
+enum FrameworkPointer: Hashable, Sendable {
+    // A Mac wheel's detent is a line; with a macOS guest's natural scrolling a positive line scrolls down and right.
+    case trackpad
+    // The framework reports a line to Linux as 10 units of `REL_WHEEL_HI_RES`, and Linux counts 120 a notch. A
+    // positive line scrolls up and right.
+    case usb
+
+    init(_ devices: [VZPointingDeviceConfiguration]) {
+        self = devices.contains { $0 is VZMacTrackpadConfiguration } ? .trackpad : .usb
+    }
+
+    func lines(deltaX: Double, deltaY: Double) -> (vertical: Int32, horizontal: Int32) {
+        switch self {
+        case .trackpad: (Self.wholeLines(deltaY), Self.wholeLines(deltaX))
+        case .usb: (Self.wholeLines(-deltaY * 12), Self.wholeLines(deltaX * 12))
+        }
+    }
+
+    var mostLinesAWheel: Int32 {
+        switch self {
+        // 1000 lines scrolled a macOS guest; 12000 trapped the framework.
+        case .trackpad: 1000
+        // Linux sums `REL_WHEEL_HI_RES`, 10 a line, in 16 bits with up to 119 a notch left: 272 notches.
+        case .usb: 3264
+        }
+    }
+
+    // A scroll's wheel events, none with more lines than the device's report takes.
+    func wheels(deltaX: Double, deltaY: Double) -> [(vertical: Int32, horizontal: Int32)] {
+        let (vertical, horizontal) = lines(deltaX: deltaX, deltaY: deltaY)
+        let most = mostLinesAWheel
+        let count = max(1, (max(abs(vertical), abs(horizontal)) + most - 1) / most)
+        return (0..<count).map { index in
+            (Self.part(of: vertical, index, most), Self.part(of: horizontal, index, most))
+        }
+    }
+
+    private static func part(of lines: Int32, _ index: Int32, _ most: Int32) -> Int32 {
+        lines.signum() * min(most, max(0, abs(lines) - index * most))
+    }
+
+    // A part of a line still turns the wheel a line.
+    static func wholeLines(_ lines: Double) -> Int32 {
+        let nearest = lines.rounded()
+        return Int32(abs(lines - nearest) <= 1e-6 ? nearest : lines.rounded(.awayFromZero))
+    }
+}
+
 // The machine's keyboard: a Mac's for a macOS guest, a USB one for the others.
 enum FrameworkKeyboard: Hashable, Sendable {
     case mac, usb
+
+    init(_ keyboards: [VZKeyboardConfiguration]) {
+        self = keyboards.contains { $0 is VZMacKeyboardConfiguration } ? .mac : .usb
+    }
 
     func code(of key: Key) -> UInt16? {
         guard self == .mac || !MacKeyCodes.droppedByTheFrameworksUSBKeyboard.contains(key) else { return nil }
