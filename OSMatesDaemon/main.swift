@@ -15,6 +15,12 @@ import os
 
 let logger = Logger(subsystem: "com.osmates.OSMates", category: "daemon")
 
+// A lookup of the newest restore image, in a process of its own (ADR-0068).
+if CommandLine.arguments.dropFirst() == [RestoreImages.argument] {
+    Task { exit(await RestoreImages.answerLatest()) }
+    dispatchMain()
+}
+
 // The daemon runs from OSMates.app/Contents/Helpers, next to the worker app.
 guard let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() else {
     logger.fault("osmatesd cannot locate its own executable")
@@ -62,7 +68,7 @@ let store = FileMachineStore(
 let library = MachineLibrary(
     store: store,
     images: ImageCache(),
-    restoreImages: RestoreImages(),
+    restoreImages: RestoreImages(executable: executable),
     secrets: KeychainSecretStore(),
     resolvers: SystemResolvers(),
     bundleLock: FileBundleLock(),
