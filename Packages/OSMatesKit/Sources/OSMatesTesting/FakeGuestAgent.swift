@@ -99,6 +99,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var displayScale = 1
         var sessionScale = 1
         var session = GuestSessionState(isGraphical: true, user: "dat")
+        var holdsSessionState = false
         var endless: Set<String> = []
         var nextProcess = 0
         var sharesRoot: String?
@@ -682,8 +683,17 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         }
     }
 
+    // While set, session/state waits, as in an agent that does not answer.
+    public var holdsSessionState: Bool {
+        get { state.withLock { $0.holdsSessionState } }
+        set { state.withLock { $0.holdsSessionState = newValue } }
+    }
+
     public func sessionState() async throws -> GuestSessionState {
         try checkConnected()
+        while holdsSessionState {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         return session
     }
 

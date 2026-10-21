@@ -44,11 +44,11 @@ extension VirtualMachineRunnerTests {
         let (runner, machine, run, _) = try await runningMachine()
         try await eventually { await runner.agentStatus().guest != nil }
         try await runner.pause()
-        #expect(machine.guest.clockSettings.isEmpty)
+        #expect(machine.guest.clockSettings.count == 1, "the agent's first answer")
 
         try await runner.resume()
 
-        try await eventually { !machine.guest.clockSettings.isEmpty }
+        try await eventually { machine.guest.clockSettings.count == 2 }
         machine.finish(with: .stopped)
         await run.value
     }

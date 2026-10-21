@@ -159,6 +159,7 @@ public final class FakeMachine: RunningMachine {
         var failsStopsWhileStarting = false
         var refusesResumes = false
         var shareChanges: [[SharedFolder]] = []
+        var realTimeClockOffsets: [RealTimeClockOffset] = []
         var protectedFolders: [URL] = []
         var unopenableFolders: Set<URL> = []
         var screenshotSizes: [Int?] = []
@@ -574,12 +575,27 @@ extension FakeMachine {
             }
         }
     }
+
+    // Each offset the machine's clock changed to, in order; as the engine's, it ignores the one it counts.
+    public var realTimeClockOffsets: [RealTimeClockOffset] {
+        state.withLock { $0.realTimeClockOffsets }
+    }
+
+    public func setRealTimeClock(_ offset: RealTimeClockOffset) async throws {
+        guard spec.boot.engine == .hypervisor else { throw FakeMachineError.noRealTimeClock }
+        state.withLock { state in
+            if state.realTimeClockOffsets.last != offset {
+                state.realTimeClockOffsets.append(offset)
+            }
+        }
+    }
 }
 
 public enum FakeMachineError: Error {
     case noDisplay
     case connectionRefused
     case noShares
+    case noRealTimeClock
     case cannotRequestStop
     case cannotStop
     case cannotResume

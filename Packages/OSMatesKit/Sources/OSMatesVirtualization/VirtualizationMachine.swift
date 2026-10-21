@@ -340,6 +340,10 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         return []
     }
 
+    func setRealTimeClock(_ offset: RealTimeClockOffset) async throws {
+        throw VirtualizationError.realTimeClockUnavailable
+    }
+
     func connectGuestAgent() async throws -> GuestAgentConnection {
         guard let guestAgent, let device = virtualMachine.socketDevices.first as? VZVirtioSocketDevice else {
             throw VirtualizationError.guestAgentUnreachable("the machine has no socket device")

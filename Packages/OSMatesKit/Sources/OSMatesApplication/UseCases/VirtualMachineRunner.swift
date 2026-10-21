@@ -135,11 +135,14 @@ public actor VirtualMachineRunner {
     // The agent the events last said connected. An update clears it, so the agent after it is announced even when
     // it is the build that served before.
     private var announcedAgent: GuestAgentBuild?
-    // A machine restored from memory, or resumed from a pause, has a clock that stood still meanwhile.
-    private var needsClock = false
-    // Pauses that have ended. A clock set that an agent answers only after another pause leaves the clock behind.
-    private var resumes = 0
+    // Every run sets the guest's clock at the agent's first answer, and again after a restore, a pause, a snapshot's
+    // hold or a restart of the guest (ADR-0065).
+    private var needsClock = true
+    // Times the clock fell behind. A clock set that an agent answers only after another leaves the clock behind.
+    private var clockLapses = 0
     private var clockStep: Task<Void, Never>?
+    // The offset from UTC the agent last reported for Windows' zone, logged once a change (ADR-0065).
+    private var reportedZoneOffset: Int?
     // Why the machine is paused, while it is; reported again to a restarted supervisor.
     private(set) var pauseReason: PauseReason?
     // The window's last request for a display, and the last display shown, while paused: both wait for the guest.
@@ -280,7 +283,6 @@ public actor VirtualMachineRunner {
             }
             if let savedState = assignment.spec.savedState {
                 try await machine.restore(from: savedState)
-                needsClock = true
                 startConnectStep()
             } else {
                 try await machine.start()
@@ -318,6 +320,8 @@ public actor VirtualMachineRunner {
                 case .resumed:
                     await leavePause()
                 case .restarted(let lastScreen):
+                    // The guest read the real-time clock's whole seconds as it started again.
+                    clockFellBehind()
                     await noteRestart(lastScreen)
                 }
             }
@@ -360,8 +364,7 @@ public actor VirtualMachineRunner {
         await clipboard.sync?.observePause(nil)
         guard !isShuttingDown else { return }
         await resizing?.guestResumed()
-        resumes += 1
-        needsClock = true
+        clockFellBehind()
         await report(.running, detail: shutDownRequest == nil ? nil : Self.shutDownRequested)
         startClockStep()
         await takeUpHeldDisplay()
@@ -651,12 +654,17 @@ public actor VirtualMachineRunner {
         case paused
     }
 
+    // Windows' zone is read first, within the same wait, so that its clock keeps the zone it shuts down in (ADR-0065).
     func askToPowerOff(_ agent: any GuestAgent) async -> PowerOffAnswer {
         let timeout = timing.heartbeatTimeout
         return await withTaskGroup(of: PowerOffAnswer.self) { group in
             group.addTask {
                 do {
-                    try await Self.withTimeout(timeout) { try await agent.powerOff() }
+                    try await Self.withTimeout(timeout) {
+                        await self.keepClock(with: agent)
+                        try Task.checkCancellation()
+                        try await agent.powerOff()
+                    }
                     return .accepted
                 } catch ServiceError.guestFeatureUnavailable {
                     return .declined
@@ -917,14 +925,53 @@ public actor VirtualMachineRunner {
 
     // True when the agent answered.
     private func setClock(with agent: any GuestAgent) async -> Bool {
-        let resumes = self.resumes
+        let lapses = clockLapses
         do {
             try await agent.setClock(to: .now)
         } catch {
             return false
         }
-        if resumes == self.resumes { needsClock = false }
+        if lapses == clockLapses { needsClock = false }
         return true
+    }
+
+    private func clockFellBehind() {
+        clockLapses += 1
+        needsClock = true
+    }
+
+    // Windows on the engine never writes its clock, so the host keeps its zone's offset (ADR-0065).
+    private func keepClock(with agent: any GuestAgent) async {
+        guard isWindowsOnEngine,
+            let session = try? await Self.withTimeout(timing.heartbeatTimeout, { try await agent.sessionState() })
+        else { return }
+        await keepClock(in: session)
+    }
+
+    private func keepClock(in session: GuestSessionState) async {
+        guard isWindowsOnEngine, let reported = session.utcOffset, let machine else { return }
+        let isChange = reported != reportedZoneOffset
+        reportedZoneOffset = reported
+        guard let offset = RealTimeClockOffset(zoneOffset: reported) else {
+            if isChange {
+                log(
+                    "The guest agent reports Windows \(reported) s from UTC, beyond any zone; the clock keeps its time."
+                )
+            }
+            return
+        }
+        // The clock ignores the offset it already counts, and loading every read puts right two loads that crossed.
+        do {
+            try await machine.setRealTimeClock(offset)
+        } catch {
+            if isChange {
+                log("The machine's clock cannot keep Windows' zone: \(error)")
+            }
+            return
+        }
+        if isChange {
+            log("The machine's clock keeps Windows' local time, \(reported) s from UTC.")
+        }
     }
 
     // Paused, or held for a snapshot: neither its display driver nor its agent answers (ADR-0053).
@@ -1218,6 +1265,7 @@ public actor VirtualMachineRunner {
         }
         setAgent(.ready(agent, identity))
         await resizing?.agentConnected()
+        await keepClock(with: agent)
         return true
     }
 
@@ -1372,6 +1420,7 @@ public actor VirtualMachineRunner {
                         await record(.agentConnected(agent: identity.description))
                     }
                     startClockStep()
+                    await keepClock(in: session)
                     observation.connected = true
                     observation.silentSince = nil
                     observation.reportedLost = false
@@ -1757,8 +1806,7 @@ extension VirtualMachineRunner: MachineControl {
             await endSnapshotNotice()
             if wasRunning {
                 // A clock step that began before the hold and ends after it leaves the clock to be set again.
-                resumes += 1
-                needsClock = true
+                clockFellBehind()
                 startClockStep()
                 if pauseReason == nil, !isShuttingDown {
                     await resizing?.guestResumed()
