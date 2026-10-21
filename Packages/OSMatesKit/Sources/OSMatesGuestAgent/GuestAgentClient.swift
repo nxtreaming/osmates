@@ -151,7 +151,8 @@ public final class GuestAgentClient: GuestAgent {
         let session: Session = try await channel.call("session/state", Empty())
         return GuestSessionState(
             isGraphical: session.graphical, user: session.user, showsLoginScreen: session.loginScreen,
-            isLocked: session.locked, dialogs: session.dialogs.compactMap(GuestDialog.init(rawValue:)))
+            isLocked: session.locked, dialogs: session.dialogs.compactMap(GuestDialog.init(rawValue:)),
+            utcOffset: session.utcOffset)
     }
 
     // MARK: - Clipboard (ADR-0045)
@@ -492,6 +493,7 @@ private struct Session: Decodable {
     let loginScreen: Bool
     let locked: Bool?
     let dialogs: [String]
+    let utcOffset: Int?
 }
 
 private struct WatchClipboardParams: Encodable {

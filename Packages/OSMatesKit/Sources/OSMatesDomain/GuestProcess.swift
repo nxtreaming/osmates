@@ -159,16 +159,20 @@ public struct GuestSessionState: Codable, Hashable, Sendable {
     // Nil when the guest cannot tell.
     public var isLocked: Bool?
     public var dialogs: [GuestDialog]
+    // Windows' local time less UTC, in seconds, which its clock on the screen shows; nil from a guest that keeps its
+    // real-time clock in UTC (ADR-0065).
+    public var utcOffset: Int?
 
     public init(
         isGraphical: Bool, user: String? = nil, showsLoginScreen: Bool = false, isLocked: Bool? = nil,
-        dialogs: [GuestDialog] = []
+        dialogs: [GuestDialog] = [], utcOffset: Int? = nil
     ) {
         self.isGraphical = isGraphical
         self.user = user
         self.showsLoginScreen = showsLoginScreen
         self.isLocked = isLocked
         self.dialogs = dialogs
+        self.utcOffset = utcOffset
     }
 
     // Whether someone is signed in and can use the screen. Nil when someone is signed in and the guest cannot tell
