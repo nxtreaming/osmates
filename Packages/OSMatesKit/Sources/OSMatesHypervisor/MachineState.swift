@@ -1,0 +1,122 @@
+import Darwin
+import Foundation
+
+// What a machine saves beside its memory, in a binary property list, so that the GIC's data and the registers stay raw
+// (ADR-0064). The host writes it, and a restore still checks every value, as a file can be damaged or edited.
+struct MachineState: Codable, Equatable, Sendable {
+    // Nothing is released yet, so a change of shape changes the format without a new number.
+    static let currentFormat = 1
+
+    var format = Self.currentFormat
+    var savedAt: Date
+    // The host's macOS build, for the machine's listing and for a framework that refuses the GIC's data.
+    var hostBuild: String
+    var processor: ProcessorIdentity
+    // The guest's virtual counter, which stood still from the hold on.
+    var guestCounter: UInt64
+    // How many times the machine had reset, which each vCPU's power state counts from.
+    var resets: Int
+    var interruptController: InterruptController.SavedState
+    var cpus: [VirtualCPU.SavedState]
+
+    // What a restore checks the saved state against.
+    struct Host: Equatable, Sendable {
+        var processor: ProcessorIdentity
+        var cpuCount: Int
+        var interrupts: InterruptController.Layout
+        // SME's streaming vector length in bytes, nil without SME.
+        var streamingVectorLength: Int?
+        // The system registers a new vCPU of the machine reads and takes back, by Hypervisor.framework's numbers.
+        var systemRegisters: Set<UInt32>
+    }
+
+    // Why the state cannot be restored on `host`, each reason naming what differs.
+    func problems(on host: Host) -> [String] {
+        guard format == Self.currentFormat else {
+            return ["it was saved in format \(format), and this build reads format \(Self.currentFormat)"]
+        }
+        var problems = processor.problems(on: host.processor)
+        if cpus.count != host.cpuCount {
+            problems.append("it has \(cpus.count) vCPUs and the machine \(host.cpuCount)")
+        }
+        for (index, cpu) in cpus.enumerated() {
+            problems += cpu.problems(at: index, on: host)
+            if case .on(let generation) = cpu.power, generation != resets {
+                problems.append(
+                    "vCPU \(index) is on from reset \(generation), and the machine had reset \(resets) times")
+            }
+        }
+        // As in a save during a reset, which nothing would finish.
+        if !cpus.contains(where: { $0.power.start(atReset: resets) != nil }) {
+            problems.append("no vCPU is on or about to start")
+        }
+        problems += interruptController.problems(on: host.interrupts, cpuCount: cpus.count)
+        return problems
+    }
+
+    func encoded() throws -> Data {
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        return try encoder.encode(self)
+    }
+
+    static func decoded(from data: Data) throws -> MachineState {
+        do {
+            return try PropertyListDecoder().decode(MachineState.self, from: data)
+        } catch {
+            throw HypervisorError.savedStateUnusable("its machine state cannot be read: \(error)")
+        }
+    }
+
+    // Readable by the user only, and on permanent storage when it returns; on a failure no file is left.
+    func write(to url: URL) throws {
+        let data = try encoded()
+        let descriptor = open(url.path, O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { throw Self.failure("cannot create", url) }
+        var isComplete = false
+        defer {
+            close(descriptor)
+            if !isComplete { unlink(url.path) }
+        }
+        let written = data.withUnsafeBytes { bytes in
+            var offset = 0
+            while offset < bytes.count {
+                let result = Darwin.write(descriptor, bytes.baseAddress.map { $0 + offset }, bytes.count - offset)
+                guard result > 0 else { return false }
+                offset += result
+            }
+            return true
+        }
+        guard written, fcntl(descriptor, F_FULLFSYNC) != -1 else { throw Self.failure("cannot write", url) }
+        isComplete = true
+    }
+
+    static func read(from url: URL) throws -> MachineState {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch {
+            throw HypervisorError.savedStateUnusable("cannot read \(url.path): \(error.localizedDescription)")
+        }
+        return try decoded(from: data)
+    }
+
+    private static func failure(_ what: String, _ url: URL) -> HypervisorError {
+        .snapshotFailed("\(what) \(url.path): \(String(cString: strerror(errno)))")
+    }
+
+    // The host's macOS build, such as 26A434.
+    static var currentHostBuild: String {
+        var size = 0
+        guard sysctlbyname("kern.osversion", nil, &size, nil, 0) == 0, size > 0 else { return "" }
+        var bytes = [UInt8](repeating: 0, count: size)
+        guard sysctlbyname("kern.osversion", &bytes, &size, nil, 0) == 0 else { return "" }
+        return String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+    }
+}
+
+// A register as Hypervisor.framework numbers it: the system register's encoding or the GIC register's offset.
+struct RegisterValue: Codable, Equatable, Sendable {
+    var id: UInt32
+    var value: UInt64
+}

@@ -19,8 +19,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private let boot: FirmwareBoot
     private let console: Console
     private let running = Mutex(false)
-    // Every vCPU reads these on every exit.
-    private let stopping = Atomic(false)
+    // Every vCPU reads it on every exit.
     private let resetCount = Atomic(0)
     // Not .global(), which starts nothing while every cooperative thread is busy.
     private let queue = DispatchQueue(label: "com.osmates.hypervisor.machine")
@@ -34,10 +33,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     // What a reset starts over: the devices with state, and the device tree the firmware reads.
     private var resettable: [any Resettable] = []
     private var deviceTree = Data()
-    // While anything holds the vCPUs none runs the guest; `inGuest` counts those that do.
-    private let gate = NSCondition()
-    private var holds = MachineHolds()
-    private var inGuest = 0
+    let gate = MachineGate()
     private var disks: [NVMeController] = []
     private var tpm: TPMInterface?
     private var realTimeClock: PL031?
@@ -117,10 +113,6 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         get async { disks.reduce(0) { $0 + $1.bytesWritten } }
     }
 
-    var isStopping: Bool {
-        stopping.load(ordering: .sequentiallyConsistent)
-    }
-
     var resets: Int {
         resetCount.load(ordering: .sequentiallyConsistent)
     }
@@ -176,7 +168,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         let usb = XHCIController(
             memory: ram, devices: devices + (try opticalDrives(ports: XHCIController.portCount - devices.count)),
             interruptLine: interruptLine(forSlot: PCISlots.usb), sendMessage: sendMessage,
-            guestClock: { [weak self] in self?.guestTime ?? .zero })
+            guestClock: { [weak self] in self?.gate.guestTime ?? .zero })
         self.usb = usb
         let diskSpecs = spec.disks.filter { $0.media == .disk }
         guard let slots = PCISlots(diskCount: diskSpecs.count) else {
@@ -315,11 +307,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private func restart(generation: Int) {
         // A vCPU leaves the guest when kicked, and finds the reset before it enters again.
         while cpus.contains(where: \.isPoweredOn), !isStopping {
-            for cpu in cpus {
-                cpu.wake()
-            }
-            var handles = cpus.map(\.handle)
-            hv_vcpus_exit(&handles, UInt32(handles.count))
+            VirtualCPU.kick(cpus)
             Thread.sleep(forTimeInterval: 0.01)
         }
         guard !isStopping, resets == generation else { return }
@@ -350,100 +338,40 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         stopThreads()
     }
 
-    func enterGuest() -> UInt64? {
-        gate.withLock {
-            while !holds.allowsGuest, !isStopping {
-                gate.wait()
-            }
-            guard !isStopping else { return nil }
-            inGuest += 1
-            return holds.frozenTicks
-        }
-    }
-
-    // Only a hold waits for the last vCPU to leave.
-    func leaveGuest() {
-        gate.withLock {
-            inGuest -= 1
-            guard inGuest == 0, !holds.allowsGuest else { return }
-            holds.guestStopped(at: mach_absolute_time())
-            gate.broadcast()
-        }
-    }
-
-    // Without a vCPU in the guest, the TPM and the disks get no new work; returns once none runs it. The guest's
-    // counter stands still meanwhile (ADR-0053).
-    private func holdForSnapshot() {
-        gate.withLock {
-            holds.holdForSnapshot()
-            if inGuest == 0 { holds.guestStopped(at: mach_absolute_time()) }
-        }
-        waitForVCPUsToLeave()
-    }
-
-    private func releaseSnapshot() {
-        gate.withLock {
-            holds.releaseSnapshot(at: mach_absolute_time())
-            gate.broadcast()
-        }
-    }
-
-    private func waitForVCPUsToLeave() {
-        var handles = cpus.map(\.handle)
-        while gate.withLock({ inGuest > 0 }), !isStopping {
-            kickCPUs(&handles)
-            gate.withLock { _ = gate.wait(until: Date.now.addingTimeInterval(0.01)) }
-        }
-    }
-
     // The person's pause: the guest's counter stands still from when the last vCPU leaves, as for a full volume; returns
     // once none runs the guest (ADR-0048).
     public func pause() async throws {
         guard running.withLock({ $0 }), !isStopping else {
             throw HypervisorError.unsupported("pausing a stopped machine")
         }
-        gate.withLock {
-            let event = holds.holdForPerson()
-            if inGuest == 0 { holds.guestStopped(at: mach_absolute_time()) }
-            if let event { continuation.yield(event) }
+        gate.change { holds, _ in
+            if let event = holds.holdForPerson() { continuation.yield(event) }
         }
         await withCheckedContinuation { continuation in
             queue.async { [self] in
-                waitForVCPUsToLeave()
+                gate.waitForVCPUsToLeave(cpus)
                 continuation.resume()
             }
         }
     }
 
     public func resume() async throws {
-        gate.withLock {
-            if let event = holds.releasePerson(at: mach_absolute_time()) { continuation.yield(event) }
-            gate.broadcast()
+        gate.change { holds, now in
+            if let event = holds.releasePerson(at: now) { continuation.yield(event) }
         }
-    }
-
-    private func kickCPUs(_ handles: inout [hv_vcpu_t]) {
-        for cpu in cpus {
-            cpu.wake()
-        }
-        hv_vcpus_exit(&handles, UInt32(handles.count))
     }
 
     // Each store calls from a queue of its own, so the events go out under `gate`, in the order the holds changed.
     private func holdForStorage(_ key: String, reason: PauseReason) {
-        gate.withLock {
-            let event = holds.stall(key, reason: reason)
-            if inGuest == 0 { holds.guestStopped(at: mach_absolute_time()) }
-            if let event { continuation.yield(event) }
+        gate.change { holds, _ in
+            if let event = holds.stall(key, reason: reason) { continuation.yield(event) }
         }
-        var handles = cpus.map(\.handle)
-        kickCPUs(&handles)
+        VirtualCPU.kick(cpus)
     }
 
     private func releaseStorage(_ key: String) {
-        gate.withLock {
-            if let event = holds.free(key, at: mach_absolute_time()) { continuation.yield(event) }
-            gate.broadcast()
+        gate.change { holds, now in
+            if let event = holds.free(key, at: now) { continuation.yield(event) }
         }
     }
 
@@ -459,14 +387,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private static let tpmStateKey = "tpm"
 
     private func stopThreads() {
-        stopping.store(true, ordering: .sequentiallyConsistent)
+        gate.stop()
         tpm?.stop()
-        gate.withLock { gate.broadcast() }
-        for cpu in cpus {
-            cpu.wake()
-        }
-        var handles = cpus.map(\.handle)
-        hv_vcpus_exit(&handles, UInt32(handles.count))
+        VirtualCPU.kick(cpus)
     }
 
     private func finish() {
@@ -607,7 +530,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     // hold runs off the cooperative pool until each copy has its own data (ADR-0053).
     public func snapshot(into directory: URL, includingMemory: Bool) async throws {
         guard !includingMemory else { throw HypervisorError.unsupported("snapshots with memory") }
-        if let stall = gate.withLock({ holds.stalls.first }) {
+        if let stall = gate.read({ holds, _ in holds.stalls.first }) {
             throw HypervisorError.snapshotFailed(stall.reason.cause)
         }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -629,11 +552,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
                 "The snapshot held \(self.spec.name, privacy: .public) for \((clock.now - started) / .seconds(1), format: .fixed(precision: 1), privacy: .public) s, \(splitting / .seconds(1), format: .fixed(precision: 1), privacy: .public) s of it splitting the copies of \(copies.joined(separator: ", "), privacy: .public)"
             )
         }
-        holdForSnapshot()
-        defer { releaseSnapshot() }
+        // Without a vCPU in the guest, the TPM and the disks get no new work.
+        gate.holdForSnapshot(cpus)
+        defer { gate.releaseSnapshot() }
         // A command the guest sent before the hold may still be saving the TPM's state.
         while tpm?.isExecuting == true {
-            if let stall = gate.withLock({ holds.stalls.first }) {
+            if let stall = gate.read({ holds, _ in holds.stalls.first }) {
                 throw HypervisorError.snapshotFailed(stall.reason.cause)
             }
             Thread.sleep(forTimeInterval: 0.001)
@@ -713,24 +637,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
 
     public func connectGuestAgent() async throws -> GuestAgentConnection {
         guard let guestAgent, await isRunning else { throw HypervisorError.guestAgentUnreachable("the machine is off") }
-        return try await guestAgent(serialPort.open()) { [weak self] in self?.frozenTime ?? .zero }
-    }
-
-    // How long the guest's counter has stood still so far.
-    private var frozenTime: Duration {
-        Self.duration(ofTicks: gate.withLock { holds.frozenTicks(at: mach_absolute_time()) })
-    }
-
-    // The guest's counter, from one reading of the host's, so that it stands exactly still during a hold.
-    private var guestTime: Duration {
-        Self.duration(ofTicks: gate.withLock { holds.guestTicks(at: mach_absolute_time()) })
-    }
-
-    private static func duration(ofTicks ticks: UInt64) -> Duration {
-        var timebase = mach_timebase_info_data_t()
-        mach_timebase_info(&timebase)
-        let product = ticks.multipliedFullWidth(by: UInt64(timebase.numer))
-        return .nanoseconds(UInt64(timebase.denom).dividingFullWidth(product).quotient)
+        return try await guestAgent(serialPort.open()) { [weak self] in self?.gate.frozenTime ?? .zero }
     }
 
     // MARK: - Memory
