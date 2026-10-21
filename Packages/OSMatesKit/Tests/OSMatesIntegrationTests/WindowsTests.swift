@@ -1167,6 +1167,7 @@ extension IntegrationTests {
                 },
                 "ssh": { try checksSSH($0) },
                 "smbios": { try checksTheSMBIOS($0) },
+                "clock": { try await checksTheRealTimeClock($0) },
                 "device-ids": { try await checksTheDeviceIDs($0) },
                 "file-copy": { try copiesAFile($0) },
                 "agent-update": { try await replacesAnotherAgent($0) },
@@ -1360,7 +1361,10 @@ extension IntegrationTests {
             #expect(environment.workers(of: machine.id).isEmpty, "the install worker outlived vm create")
             let bundle = try run.bundle
             #expect(machine.operatingSystem == .windows)
-            for file in [bundle.configuration, bundle.rootDisk, bundle.firmwareCode, bundle.variableStore] {
+            // The installation's run wrote the clock at its stop (ADR-0065).
+            for file in [
+                bundle.configuration, bundle.rootDisk, bundle.firmwareCode, bundle.variableStore, bundle.realTimeClock,
+            ] {
                 #expect(FileManager.default.fileExists(atPath: file.path), "missing \(file.lastPathComponent)")
             }
             // Setup's discs, the answer file's password with them, are gone.
@@ -1821,9 +1825,10 @@ extension IntegrationTests {
         }
 
         // A snapshot of the running machine's disk, which the agent flushes Windows' cache for first; returning to it
-        // boots the disk as it was, without the file written after it. The flush leaves the shares' drive alone,
-        // whose service a flush of its volume would end (ADR-0043). The snapshot goes through the trash once the checks
-        // are done (ADR-0053): kept, it would hold the old blocks of a kept clone's next compaction.
+        // boots the disk as it was, without the file written or the zone set after it, and puts its clock back
+        // (ADR-0065). The flush leaves the shares' drive alone, whose service a flush of its volume would end
+        // (ADR-0043). The snapshot goes through the trash once the checks are done (ADR-0053): kept, it would hold the
+        // old blocks of a kept clone's next compaction.
         func revertsASnapshot(_ run: WindowsRun) async throws {
             let (environment, name) = (run.environment, run.name)
             let before = "C:\\Users\\Public\\before-snapshot.txt"
@@ -1840,6 +1845,23 @@ extension IntegrationTests {
             let copied = "copied-\(run.id)"
             let snapshot = try environment.run(environment.cli, "snapshot", "create", name, "--name", copied)
             #expect(!snapshot.contains("power cut"), "\(snapshot)")
+            // FX-26: the snapshot holds the clock as the bundle keeps it, but for the second the bundle's file waits.
+            let listed = try run.decoder.decode(
+                [SnapshotRecord].self,
+                from: Data(environment.run(environment.cli, "snapshot", "list", name, "--json").utf8))
+            let files = try run.bundle.snapshot(try #require(listed.first { $0.name == copied }).id)
+            let held = try Self.clock(at: files.realTimeClock)
+            let kept = try Self.clock(at: try run.bundle.realTimeClock)
+            #expect(abs(held - kept) <= 2, "the snapshot's clock \(held), the bundle's \(kept)")
+            // Another zone after the snapshot moves the bundle's clock, and the revert puts the snapshot's back.
+            let (zone, moved): (String, Int64) =
+                abs(held - 25200) > 2 ? ("SE Asia Standard Time", 25200) : ("Tokyo Standard Time", 32400)
+            _ = try powerLog("tzutil.exe /s \"\(zone)\"", of: name, in: environment)
+            let bundle = try run.bundle
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    (try? Self.clock(at: bundle.realTimeClock)) == moved
+                }, "the bundle's clock in \(zone)")
             #expect(
                 try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", sharesService)
                     == serving && serving != "0", "\(serving)")
@@ -1847,6 +1869,10 @@ extension IntegrationTests {
             try stopsTheDiskLoad(load, in: name, environment)
             try environment.run(environment.cli, "vm", "exec", name, "--", "cmd.exe", "/c", "echo after>\(after)")
             try environment.run(environment.cli, "snapshot", "revert", name, copied)
+            // Read before the reverted Windows answers, whose zone the worker loads again.
+            let reverted = try Self.clock(at: bundle.realTimeClock)
+            #expect(
+                abs(reverted - held) <= 2, "after the revert \(reverted), the snapshot's \(held), \(zone)'s \(moved)")
             #expect(
                 try await environment.eventually(timeout: .seconds(300)) {
                     let listing = try environment.run(
@@ -1854,6 +1880,8 @@ extension IntegrationTests {
                     return listing.contains("before-snapshot.txt") && !listing.contains("after-snapshot.txt")
                 }, "the reverted disk")
             #expect(try environment.guestOutput(name, "cmd.exe", "/c", "type \(before)") == run.id)
+            let revertedZone = try guestZone(of: name, in: environment)
+            #expect(abs(revertedZone.offset - held) <= 2, "\(revertedZone), the zone the snapshot kept")
             // FX-19: the reverted disk's boot is the first write to it after a clone.
             mark = try marksTheSource(name, bootedFrom: mark, in: environment)
             try await checksTheSource(name, since: mark, loaded: false, after: "a revert", in: environment)
