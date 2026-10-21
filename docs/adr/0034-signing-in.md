@@ -1,7 +1,9 @@
 # ADR-0034: OSMates types the account's password, and never on a guess
 
 - Status: accepted. Point 2 is amended by [ADR-0037](0037-sign-in-waits-for-the-screen.md), points 3 and 4 by
-  [ADR-0041](0041-programs-on-the-users-desktop.md).
+  [ADR-0041](0041-programs-on-the-users-desktop.md). Point 3 is amended by
+  [ADR-0065](0065-windows-clock-keeps-local-time.md): Windows' `session/state` also gives its offset from UTC, which
+  the worker keeps the machine's clock at.
 - Date: 2026-10-08
 - Evidence: `VirtualMachineSupervisorTests`, `MachineLibraryTests`, `IntegrationTests.Windows`,
   `IntegrationTests.MacOS`

@@ -8,7 +8,9 @@
   serial port's product string, `OSMates Serial Port`, which its interface association and communications interface
   name too and by which the Windows agent finds the port, and not its vendor and product IDs, which may change in a
   later build; `bootstrap.json` holds the channels. Roadmap FX-31 amends points 8, 9 and 10 in place: a restart of the
-  guest during an update is no failure of it, and the update is sent again after the boot.
+  guest during an update is no failure of it, and the update is sent again after the boot. Point 10's clock is
+  amended by [ADR-0065](0065-windows-clock-keeps-local-time.md): the worker sets it on every run's first connection
+  and on the first after a restart of the guest.
 - Date: 2026-10-09
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`: `keeps_the_bootstrap`, the `update`, `install` and
   `server` tests), `GuestAgentChannelTests`, `GuestAgentClientTests`, `VirtualMachineRunnerTests`,

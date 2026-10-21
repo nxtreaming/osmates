@@ -1,6 +1,7 @@
 # ADR-0018: Windows runs on OSMates' own engine on Hypervisor.framework
 
-- Status: accepted
+- Status: accepted. Decision 2 is amended by [ADR-0065](0065-windows-clock-keeps-local-time.md): the PL031 keeps the
+  time the guest or the worker set it to in the machine's bundle, and its counter wraps at 32 bits.
 - Date: 2026-10-07
 - Evidence: `IntegrationTests.HypervisorEngine`, `OSMatesHypervisorTests`, `DebianArchiveTests`, the opt-in
   `DebianFirmwareTests`; spike S6. The opt-in `IntegrationTests.Windows` bugchecks Windows from the keyboard and

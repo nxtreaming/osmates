@@ -12,7 +12,8 @@
   [ADR-0060](0060-stops-wait-for-windows-servicing.md): the first logon sets `bootstatuspolicy DisplayBootFailures`
   and no longer turns Windows RE off. Point 4 is amended by
   [ADR-0063](0063-a-creations-worker-ends-with-its-creation.md): the bundle joins the library once the install worker
-  has exited.
+  has exited. Point 3 is amended by [ADR-0065](0065-windows-clock-keeps-local-time.md): the answer file sets the time
+  zone in specialize too.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.Windows` (opt-in), `MachineLibraryTests`, `VirtualMachineSupervisorTests`,
   `FileMachineStoreTests`, `WindowsAnswerFileTests`; spike S6

@@ -11,7 +11,9 @@
   consequences on the grace are amended by [ADR-0060](0060-stops-wait-for-windows-servicing.md): a Windows machine on
   the engine whose agent has taken the shutdown, or that shows its update work, is not turned off at the grace or while
   the host holds it, but waits while it makes progress, up to 2 hours; input turns its display on before a press; the
-  grace does not count a sleep of the Mac; a stop can be forced.
+  grace does not count a sleep of the Mac; a stop can be forced. Point 1 is amended by
+  [ADR-0065](0065-windows-clock-keeps-local-time.md): for Windows on the engine the worker reads `session/state` before
+  `power/off`, within the same 5 seconds.
 - Date: 2026-10-12
 - Evidence: `VirtualMachineRunnerTests` (`asksTheAgentToPowerTheGuestOff`, `shutDownAsksTheGuestFirst`,
   `pressesThePowerButtonWhenTheAgentRefuses`, `pressesThePowerButtonWhenTheAgentDoesNotAnswer`,

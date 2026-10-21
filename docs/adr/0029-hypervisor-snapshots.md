@@ -8,7 +8,9 @@
   `COPYFILE_CLONE_FORCE`, gives each copy its own data before it ends, and stops the guest's counter. Point 4 is
   amended by [ADR-0060](0060-stops-wait-for-windows-servicing.md): new machines set `bootstatuspolicy
   DisplayBootFailures` and leave Windows RE on, since two reverts in a row of snapshots taken after the sign-in screen
-  boot Windows under that policy; machines made before keep their settings.
+  boot Windows under that policy; machines made before keep their settings. Points 2 and 3 are amended by
+  [ADR-0065](0065-windows-clock-keeps-local-time.md): a snapshot holds the real-time clock's file, and a revert puts
+  it back.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.Windows` (opt-in), `FileMachineStoreTests`; Windows 11 reverting to snapshots of its
   running machine twice in a row and booting each time
