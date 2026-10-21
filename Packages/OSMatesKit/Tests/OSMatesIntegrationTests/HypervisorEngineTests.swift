@@ -121,6 +121,41 @@ extension IntegrationTests {
             #expect(try environment.event("Turning the paused machine off.", of: spec, after: mark) == nil)
         }
 
+        // ADR-0064: the state probe saves a small machine's vCPUs, GIC and guest counter with the engine's code in one
+        // process and restores them in another, through Hypervisor.framework's GIC data, then through the GIC's
+        // registers alone. Every register reads back as saved, and the guest takes the interrupts left pending and its
+        // timers on a counter that went on from the save. A macOS update that takes away a register the engine saves,
+        // SME, or the GIC's data fails it.
+        @Test(.timeLimit(.minutes(5)))
+        func restoresEveryRegisterAndTheGIC() throws {
+            _ = try #require(environment)
+            let probe = try #require(IntegrationEnvironment.stateProbe, "`make integration` builds the state probe")
+            let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-state-probe-\(UUID())")
+            defer { try? FileManager.default.removeItem(at: folder) }
+
+            let save = try StateProbe.run(probe, "save", folder.path)
+            Attachment.record(save.output, named: "state-probe-save.json")
+            #expect(save.status == 0, "\(save.output)")
+            let saved = try JSONDecoder().decode(StateProbe.SaveReport.self, from: Data(save.output.utf8))
+            #expect(saved.failure == nil)
+            #expect(saved.physicalTimer)
+            #expect(saved.gicDataBytes != nil, "hv_gic_state_create gave no object")
+            #expect(saved.refusedRegisters == (StateProbe.hasSME ? [] : StateProbe.smeRegisters))
+            #expect((saved.streamingVectorLength != nil) == StateProbe.hasSME)
+            for path in ["data", "registers"] {
+                let restore = try StateProbe.run(probe, "restore", folder.path, path)
+                Attachment.record(restore.output, named: "state-probe-restore-\(path).json")
+                let report = try JSONDecoder().decode(StateProbe.RestoreReport.self, from: Data(restore.output.utf8))
+                #expect(report.failure == nil, "\(report.failure ?? "")")
+                #expect(report.usedPath == path)
+                #expect(report.memoryMatches)
+                #expect(report.mismatches.isEmpty, "\(report.mismatches)")
+                #expect(report.gicDataRestored == true)
+                #expect(report.passed, "\(restore.output)")
+                #expect(restore.status == 0)
+            }
+        }
+
         // Commands typed on the USB keyboard write a file on the NVMe disk; the display shows the shell.
         @Test(.timeLimit(.minutes(10)))
         func writesToAnNVMeDiskFromTheUSBKeyboard() async throws {
