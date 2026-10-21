@@ -154,11 +154,15 @@ public struct FirmwareBoot: Codable, Hashable, Sendable {
     public var variables: URL
     // Where the machine's TPM 2.0 keeps its state (ADR-0022); without it the machine has no TPM.
     public var tpmState: URL?
+    // Where the real-time clock keeps what the guest set it to (ADR-0065); without it the clock counts UTC from each
+    // start.
+    public var realTimeClock: URL?
 
-    public init(code: URL, variables: URL, tpmState: URL? = nil) {
+    public init(code: URL, variables: URL, tpmState: URL? = nil, realTimeClock: URL? = nil) {
         self.code = code
         self.variables = variables
         self.tpmState = tpmState
+        self.realTimeClock = realTimeClock
     }
 }
 

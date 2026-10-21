@@ -139,6 +139,20 @@ import Testing
         try machine.validate()
     }
 
+    // A spec file may leave the clock's file out: the clock then counts UTC from each start (ADR-0065).
+    @Test func decodesAFirmwareSpecWithAndWithoutTheClocksFile() throws {
+        let boot = FirmwareBoot(code: URL(filePath: "/vm/firmware.fd"), variables: URL(filePath: "/vm/nvram.bin"))
+        #expect(boot.realTimeClock == nil)
+        let file = Data(#"{"code": "file:///vm/firmware.fd", "variables": "file:///vm/nvram.bin"}"#.utf8)
+        #expect(try JSONDecoder().decode(FirmwareBoot.self, from: file) == boot)
+
+        var machine = spec()
+        machine.boot = .firmware(
+            FirmwareBoot(
+                code: boot.code, variables: boot.variables, realTimeClock: URL(filePath: "/vm/clock")))
+        #expect(try JSONDecoder().decode(VirtualMachineSpec.self, from: JSONEncoder().encode(machine)) == machine)
+    }
+
     @Test func keepsOpticalDiscsReadOnly() {
         var machine = spec()
         machine.disks = [DiskSpec(image: URL(filePath: "/vm/installer.iso"), media: .opticalDisc)]
