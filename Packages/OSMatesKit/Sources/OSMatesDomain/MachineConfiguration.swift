@@ -111,7 +111,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
                 memorySize: memorySize,
                 boot: .firmware(
                     FirmwareBoot(
-                        code: bundle.firmwareCode, variables: bundle.variableStore, tpmState: bundle.tpmState)),
+                        code: bundle.firmwareCode, variables: bundle.variableStore, tpmState: bundle.tpmState,
+                        realTimeClock: bundle.realTimeClock)),
                 disks: [DiskSpec(image: bundle.rootDisk)],
                 network: network,
                 display: display,
@@ -250,6 +251,8 @@ public struct MachineBundle: Hashable, Sendable {
     // A Windows machine keeps the firmware it was installed with, whose measurements its TPM has taken.
     public var firmwareCode: URL { url.appending(path: "firmware.fd") }
     public var tpmState: URL { url.appending(path: "tpm", directoryHint: .isDirectory) }
+    // A Windows machine's real-time clock, as its offset from the Mac's UTC clock (ADR-0065).
+    public var realTimeClock: URL { url.appending(path: "clock") }
     // In the bundle only while Windows installs.
     public var installationMedia: URL { url.appending(path: "install.iso") }
     public var answerFile: URL { url.appending(path: "unattend.iso") }

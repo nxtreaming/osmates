@@ -454,6 +454,22 @@ import Testing
         await run.value
     }
 
+    // Every run sets the guest's clock once, at the agent's first answer (ADR-0065).
+    @Test func setsTheClockAtTheAgentsFirstAnswer() async throws {
+        let started = Date.now
+        let (runner, machine, run, _) = try await runningMachine()
+        try await eventually { await runner.agentStatus().guest != nil }
+        #expect(machine.guest.clockSettings.count == 1)
+        #expect(try #require(machine.guest.clockSettings.first).date >= started)
+
+        machine.guest.disconnect()
+        _ = try await runner.guest(.run(GuestCommand(["true"])))
+        #expect(machine.guestAgentConnections >= 2)
+        #expect(machine.guest.clockSettings.count == 1, "once a run")
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
     @Test func setsTheClockOfARestoredMachine() async throws {
         var spec = spec
         spec.savedState = URL(filePath: "/tmp/state.vzvmsave")
@@ -547,12 +563,12 @@ import Testing
         try await eventually { await runner.agentStatus().guest != nil }
         machine.emit(.paused(Self.volumeFull))
         try await eventually { coordinator.reportedStates.last == .paused }
-        #expect(machine.guest.clockSettings.isEmpty)
+        #expect(machine.guest.clockSettings.count == 1, "the agent's first answer")
 
         let resumed = Date.now
         machine.emit(.resumed)
-        try await eventually { machine.guest.clockSettings.count == 1 }
-        #expect(try #require(machine.guest.clockSettings.first).date >= resumed)
+        try await eventually { machine.guest.clockSettings.count == 2 }
+        #expect(try #require(machine.guest.clockSettings.last).date >= resumed)
         machine.finish(with: .stopped)
         await run.value
     }
@@ -589,7 +605,7 @@ import Testing
         try await eventually { coordinator.reportedStates.count == 5 }
         let resumed = Date.now
         machine.guest.holdsClockSettings = false
-        try await eventually { machine.guest.clockSettings.count == 2 }
+        try await eventually { machine.guest.clockSettings.count == 3 }
         #expect(try #require(machine.guest.clockSettings.last).date >= resumed)
         machine.finish(with: .stopped)
         await run.value
@@ -598,12 +614,15 @@ import Testing
     @Test func setsTheClockOnAHeartbeatAfterAFailure() async throws {
         let (runner, machine, run, coordinator) = try await runningMachine()
         try await eventually { await runner.agentStatus().guest != nil }
+        try await eventually { machine.guest.clockSettings.count == 1 }
         machine.guest.refuseClockSettings(1)
         machine.emit(.paused(Self.volumeFull))
+        let resumed = Date.now
         machine.emit(.resumed)
         try await eventually { coordinator.reportedStates == [.running, .paused, .running] }
 
-        try await eventually { machine.guest.clockSettings.count == 1 }
+        try await eventually { machine.guest.clockSettings.count == 2 }
+        #expect(try #require(machine.guest.clockSettings.last).date >= resumed)
         #expect(machine.guest.isConnected, "on the same connection")
         machine.finish(with: .stopped)
         await run.value

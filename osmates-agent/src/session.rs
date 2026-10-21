@@ -19,6 +19,9 @@ pub struct State {
     pub login_screen: bool,
     pub locked: Option<bool>,
     pub dialogs: Vec<&'static str>,
+    // Windows' local time less UTC, in seconds, which the host keeps the machine's clock at (ADR-0065).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub utc_offset: Option<i32>,
 }
 
 #[cfg(target_os = "macos")]
@@ -39,6 +42,7 @@ pub fn read() -> Result<State, RpcError> {
         } else {
             Vec::new()
         },
+        utc_offset: None,
     })
 }
 
@@ -163,6 +167,7 @@ pub fn read() -> Result<State, RpcError> {
         user,
         locked,
         dialogs: Vec::new(),
+        utc_offset: None,
     })
 }
 
@@ -182,14 +187,18 @@ fn loginctl(arguments: &[&str]) -> Option<String> {
 
 #[cfg(windows)]
 pub fn read() -> Result<State, RpcError> {
-    let Some(session) = console_session() else {
-        return Ok(on_screen(None, None, false, false));
+    let mut state = match console_session() {
+        None => on_screen(None, None, false, false),
+        Some(session) => {
+            let (user, locked, attached) = session_user(session)
+                .map_err(|error| RpcError::system("cannot read the console session", &error))?;
+            let [logon_ui, elevating] = running_in(["LogonUI.exe", "consent.exe"], session)
+                .map_err(|error| RpcError::system("cannot list the processes", &error))?;
+            on_screen(user, locked, logon_ui && attached, elevating)
+        }
     };
-    let (user, locked, attached) = session_user(session)
-        .map_err(|error| RpcError::system("cannot read the console session", &error))?;
-    let [logon_ui, elevating] = running_in(["LogonUI.exe", "consent.exe"], session)
-        .map_err(|error| RpcError::system("cannot list the processes", &error))?;
-    Ok(on_screen(user, locked, logon_ui && attached, elevating))
+    state.utc_offset = crate::clock::utc_offset();
+    Ok(state)
 }
 
 // LogonUI draws the login and lock screens. Before it runs, as while Windows sets up a clone's new devices and
@@ -208,6 +217,7 @@ fn on_screen(user: Option<String>, locked: Option<bool>, logon_ui: bool, elevati
         } else {
             Vec::new()
         },
+        utc_offset: None,
     }
 }
 

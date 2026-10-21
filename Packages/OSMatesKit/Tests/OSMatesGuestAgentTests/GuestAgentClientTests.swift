@@ -170,6 +170,25 @@ import Testing
                 == GuestSessionState(isGraphical: true, user: "dat", isLocked: nil, dialogs: [.elevation]))
     }
 
+    // Windows says how far its local time is from UTC (ADR-0065).
+    @Test func readsWindowsZone() async throws {
+        let agent = try ScriptedAgent { id, _, _, _ in
+            .send([
+                ScriptedAgent.result(
+                    id,
+                    [
+                        "graphical": true, "user": NSNull(), "loginScreen": true, "locked": NSNull(), "dialogs": [],
+                        "utcOffset": 25200,
+                    ])
+            ])
+        }
+        let client = try await agent.connect()
+
+        #expect(
+            try await client.sessionState()
+                == GuestSessionState(isGraphical: true, showsLoginScreen: true, utcOffset: 25200))
+    }
+
     @Test(arguments: [
         (-32003, ServiceError.guestAgentBusy("gone")), (-32004, ServiceError.noSuchGuestProcess("gone")),
         (-32006, ServiceError.guestInputClosed), (-32007, ServiceError.guestFeatureUnavailable("gone")),

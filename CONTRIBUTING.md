@@ -69,7 +69,9 @@ Update, which took 9 minutes, and leaves it running; on a kept clone that has it
 ([ADR-0056](docs/adr/0056-ssh.md)). The `device-ids` step gives the clone's serial port other IDs for one start through
 the worker's `TestSerialPortIDs` default, keyed by machine, which only a Debug build reads
 ([ADR-0057](docs/adr/0057-device-ids.md)); the step deletes it after, and the suite deletes a leftover one when it
-starts.
+starts. The `clock` step turns W32Time off and moves Windows to SE Asia Standard Time while it stops, starts and
+restarts the machine, then puts both back and leaves the machine stopped
+([ADR-0065](docs/adr/0065-windows-clock-keeps-local-time.md)).
 `restart-loop` boots a clone of the machine without its disk driver, and `servicing-stop` stages a pinned cumulative
 update with DISM on the machine and a clone, stops the machine over it and forces the clone's stop in it; on a clone
 of the base DISM took 7 minutes and the stop 1 to 6. The step runs from the ISO, and from a base or on a kept clone

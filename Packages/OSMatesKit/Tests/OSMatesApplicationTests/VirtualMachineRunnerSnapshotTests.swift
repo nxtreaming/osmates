@@ -18,13 +18,13 @@ extension VirtualMachineRunnerTests {
     @Test func setsTheGuestClockAfterASnapshot() async throws {
         let (runner, machine, run, _) = try await runningMachine()
         try await agentAnswers(runner)
-        #expect(machine.guest.clockSettings.isEmpty)
+        #expect(machine.guest.clockSettings.count == 1, "the agent's first answer")
 
         let taken = Date.now
         #expect(try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false))
 
-        try await eventually { machine.guest.clockSettings.count == 1 }
-        #expect(try #require(machine.guest.clockSettings.first).date >= taken)
+        try await eventually { machine.guest.clockSettings.count == 2 }
+        #expect(try #require(machine.guest.clockSettings.last).date >= taken)
         machine.finish(with: .stopped)
         await run.value
     }
@@ -42,7 +42,7 @@ extension VirtualMachineRunnerTests {
         let snapshotted = Date.now
         machine.guest.holdsClockSettings = false
 
-        try await eventually { machine.guest.clockSettings.count == 2 }
+        try await eventually { machine.guest.clockSettings.count == 3 }
         #expect(try #require(machine.guest.clockSettings.last).date >= snapshotted)
         machine.finish(with: .stopped)
         await run.value
@@ -55,10 +55,10 @@ extension VirtualMachineRunnerTests {
 
         _ = try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false)
         try await Task.sleep(for: .milliseconds(100))
-        #expect(machine.guest.clockSettings.isEmpty)
+        #expect(machine.guest.clockSettings.count == 1, "the agent's first answer")
 
         try await runner.resume()
-        try await eventually { machine.guest.clockSettings.count == 1 }
+        try await eventually { machine.guest.clockSettings.count == 2 }
         machine.finish(with: .stopped)
         await run.value
     }

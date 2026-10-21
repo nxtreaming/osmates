@@ -235,6 +235,7 @@ extension FileMachineStoreTests {
         #expect(variables["BootNext", global]?.data == Data([0x80, 0]))
         #expect(try Data(contentsOf: staging.installationMedia) == Data(contentsOf: media))
         #expect(try FileManager.default.contentsOfDirectory(atPath: staging.tpmState.path).isEmpty)
+        #expect(!exists(staging.realTimeClock), "the clock starts at UTC, and the installation run writes it")
         let size = try FileManager.default.attributesOfItem(atPath: staging.rootDisk.path)[.size] as? UInt64
         #expect(size == 8 << 30)
         let disc = try Data(contentsOf: staging.answerFile)
@@ -466,6 +467,57 @@ extension FileMachineStoreTests {
         #expect(try Data(contentsOf: bundle.tpmState.appending(path: "a")) == Data("A".utf8))
         let left = try FileManager.default.contentsOfDirectory(atPath: bundle.url.path)
         #expect(!left.contains { $0.hasSuffix(".incoming") }, "\(left)")
+    }
+
+    // The clock goes with the zone Windows keeps on the disk (ADR-0065).
+    @Test func keepsTheClockWithASnapshotAndRevertsIt() async throws {
+        let configuration = configuration()
+        let bundle = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
+        #expect(!FileManager.default.fileExists(atPath: bundle.realTimeClock.path), "a Linux machine keeps none")
+        let withoutClock = SnapshotRecord(name: "before", includesMemory: false)
+        try await store.stageSnapshot(withoutClock.id, of: configuration.id)
+        try await store.commitSnapshot(withoutClock, of: configuration.id)
+        #expect(!FileManager.default.fileExists(atPath: bundle.snapshot(withoutClock.id).realTimeClock.path))
+        try Data("25200\n".utf8).write(to: bundle.realTimeClock)
+        let withClock = SnapshotRecord(name: "after", includesMemory: false)
+        try await store.stageSnapshot(withClock.id, of: configuration.id)
+        try await store.commitSnapshot(withClock, of: configuration.id)
+        #expect(try Data(contentsOf: bundle.snapshot(withClock.id).realTimeClock) == Data("25200\n".utf8))
+
+        try Data("-28800\n".utf8).write(to: bundle.realTimeClock)
+        try await store.revert(configuration.id, to: withClock.id)
+        #expect(try Data(contentsOf: bundle.realTimeClock) == Data("25200\n".utf8))
+
+        try await store.revert(configuration.id, to: withoutClock.id)
+        #expect(!FileManager.default.fileExists(atPath: bundle.realTimeClock.path))
+        let left = try FileManager.default.contentsOfDirectory(atPath: bundle.url.path)
+        #expect(!left.contains { $0.hasPrefix(".") }, "\(left)")
+    }
+
+    // A snapshot without a clock gives its clones none, also once its machine keeps one.
+    @Test func clonesCopyTheClock() async throws {
+        let source = configuration()
+        let bundle = try await store.create(source, rootDiskFrom: baseImage, seed: seed)
+        let withoutClock = try await store.clone(configuration(name: "plain"), from: source.id, files: nil, seed: nil)
+        #expect(!FileManager.default.fileExists(atPath: withoutClock.realTimeClock.path))
+        let before = SnapshotRecord(name: "before", includesMemory: false)
+        try await store.stageSnapshot(before.id, of: source.id)
+        try await store.commitSnapshot(before, of: source.id)
+
+        try Data("25200\n".utf8).write(to: bundle.realTimeClock)
+        let fromBefore = try await store.clone(
+            configuration(name: "early"), from: source.id, files: bundle.snapshot(before.id), seed: nil)
+        #expect(!FileManager.default.fileExists(atPath: fromBefore.realTimeClock.path))
+        let record = SnapshotRecord(name: "kept", includesMemory: false)
+        try await store.stageSnapshot(record.id, of: source.id)
+        try await store.commitSnapshot(record, of: source.id)
+        try Data("-28800\n".utf8).write(to: bundle.realTimeClock)
+
+        let clone = try await store.clone(configuration(name: "web"), from: source.id, files: nil, seed: nil)
+        #expect(try Data(contentsOf: clone.realTimeClock) == Data("-28800\n".utf8))
+        let fromSnapshot = try await store.clone(
+            configuration(name: "old"), from: source.id, files: bundle.snapshot(record.id), seed: nil)
+        #expect(try Data(contentsOf: fromSnapshot.realTimeClock) == Data("25200\n".utf8))
     }
 
     @Test func deletesSnapshotsAndDiscardsStagedOnes() async throws {

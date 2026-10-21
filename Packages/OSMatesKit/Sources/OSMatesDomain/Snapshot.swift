@@ -70,6 +70,7 @@ public struct SnapshotFiles: Hashable, Sendable {
     public var savedState: URL { url.appending(path: "state.vzvmsave") }
     public var auxiliaryStorage: URL { url.appending(path: "auxiliary-storage.bin") }
     public var tpmState: URL { url.appending(path: "tpm", directoryHint: .isDirectory) }
+    public var realTimeClock: URL { url.appending(path: "clock") }
 }
 
 extension MachineBundle {

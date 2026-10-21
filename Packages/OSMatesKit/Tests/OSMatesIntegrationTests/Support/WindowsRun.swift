@@ -155,6 +155,16 @@ final class WindowsRun {
         machine = try MachineConfiguration.decode(Data(contentsOf: try bundle.configuration))
     }
 
+    // When the installation ended on the Mac's clock: the end of `vm create`'s disk, or of the base's. A kept clone
+    // does not say.
+    var installedAt: Date? {
+        switch mode {
+        case .iso: madeStamp?.modified
+        case .base: origin?.files["disk.img"]?.modified
+        case .machine: nil
+        }
+    }
+
     // disk.img is as `vm create` left it or as the clone got it from its base.
     var isUnstarted: Bool {
         get throws {

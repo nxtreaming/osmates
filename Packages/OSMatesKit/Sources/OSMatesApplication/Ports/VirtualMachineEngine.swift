@@ -47,6 +47,9 @@ public protocol RunningMachine: Sendable {
     // The folders the guest sees from now on, in the order given, each with why it is left out when the worker cannot
     // open it or its real path holds or is inside one of `protected` (ADR-0043). Throws on an engine without shares.
     func setShares(_ shares: [SharedFolder], outside protected: [URL]) async throws -> [ShareStatus]
+    // The real-time clock counts `offset` from the Mac's UTC clock from now on, and the machine keeps it as it keeps
+    // what the guest sets (ADR-0065). Throws on an engine whose clock the host does not keep.
+    func setRealTimeClock(_ offset: RealTimeClockOffset) async throws
 }
 
 public enum MachineEvent: Sendable, Equatable {

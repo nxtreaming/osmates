@@ -450,7 +450,8 @@ import Testing
             install.boot
                 == .firmware(
                     FirmwareBoot(
-                        code: bundle.firmwareCode, variables: bundle.variableStore, tpmState: bundle.tpmState)))
+                        code: bundle.firmwareCode, variables: bundle.variableStore, tpmState: bundle.tpmState,
+                        realTimeClock: bundle.realTimeClock)))
         // The answer disc boots Setup from the first drive (ADR-0051).
         #expect(
             install.disks == [

@@ -524,16 +524,18 @@ extension IntegrationTests {
             #expect(report.contains("live=live"), "\(report)")
         }
 
-        // Ubuntu binds the battery and the AC adapter with its own drivers and names them BAT0 and ADP0, with the Mac's
-        // charge and power, or sees neither on a Mac without a battery. With OSMATES_PULL_ADAPTER, ADP0's change uevent,
-        // which only the selector's notification makes, follows the pull within 5 seconds, and the plug going back in
-        // during the person's pause within 5 seconds of the resume (ADR-0050).
+        // Ubuntu reads its clock as the Mac's UTC (ADR-0065). It binds the battery and the AC adapter with its own
+        // drivers and names them BAT0 and ADP0, with the Mac's charge and power, or sees neither on a Mac without a
+        // battery. With OSMATES_PULL_ADAPTER, ADP0's change uevent, which only the selector's notification makes,
+        // follows the pull within 5 seconds, and the plug going back in during the person's pause within 5 seconds of
+        // the resume (ADR-0050).
         @Test(.timeLimit(.minutes(15)))
         func reportsTheMacsBattery() async throws {
             let environment = try #require(environment)
             let probe = """
                 {
                 echo POWERPROBE-BEGIN
+                echo "RTC $(cat /sys/class/rtc/rtc0/since_epoch)"
                 ls /sys/class/power_supply
                 cat /sys/class/power_supply/*/uevent
                 grep -E '^CONFIG_ACPI_(AC|BATTERY)=' /boot/config-$(uname -r)
@@ -562,9 +564,14 @@ extension IntegrationTests {
             #expect(
                 try await environment.eventually(timeout: .seconds(300)) { console().contains("POWERPROBE-END") },
                 "\(console().suffix(2000))")
+            let seen = Date.now.timeIntervalSince1970
             let report =
                 console().split(separator: "POWERPROBE-BEGIN").last?.split(separator: "POWERPROBE-END").first
                 .map(String.init) ?? ""
+            // FX-26: Linux reads the clock's count through rtc-efi as UTC, which the engine counts (ADR-0065).
+            let rtc = try #require(report.firstMatch(of: /RTC (\d+)/).flatMap { Double($0.1) }, "\(report)")
+            print("Ubuntu's RTC is \(rtc - seen) s from the Mac's clock.")
+            #expect(abs(rtc - seen) <= 10, "RTC \(rtc), the Mac's \(seen)")
             #expect(
                 report.contains(/CONFIG_ACPI_AC=[ym]/) && report.contains(/CONFIG_ACPI_BATTERY=[ym]/), "\(report)")
             guard let battery = HostPowerSource().battery() else {

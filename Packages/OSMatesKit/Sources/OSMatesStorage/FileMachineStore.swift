@@ -134,6 +134,10 @@ public struct FileMachineStore: MachineStore {
             if FileManager.default.fileExists(atPath: tpm.path) {
                 try FileManager.default.copyItem(at: tpm, to: staging.tpmState)
             }
+            let clock = files?.realTimeClock ?? original.realTimeClock
+            if FileManager.default.fileExists(atPath: clock.path) {
+                try FileManager.default.copyItem(at: clock, to: staging.realTimeClock)
+            }
             if let seed {
                 try SeedImage.write(seed, guestAgent: guestAgent, to: staging.seed)
             }
@@ -329,8 +333,8 @@ public struct FileMachineStore: MachineStore {
         discard(
             [
                 staging.rootDisk, staging.auxiliaryStorage, staging.hardwareModel, staging.machineIdentifier,
-                staging.variableStore, staging.firmwareCode, staging.tpmState, staging.answerFile, staging.serialLog,
-                staging.thumbnail,
+                staging.variableStore, staging.firmwareCode, staging.tpmState, staging.realTimeClock,
+                staging.answerFile, staging.serialLog, staging.thumbnail,
             ], of: staging)
     }
 
@@ -551,9 +555,13 @@ public struct FileMachineStore: MachineStore {
             ] where FileManager.default.fileExists(atPath: file.path) {
                 try DiskImageFile.copy(file, to: copy)
             }
-            // The TPM's state goes with the disk it measured and sealed secrets for.
+            // The TPM's state goes with the disk it measured and sealed secrets for, and the clock with the zone Windows
+            // keeps on it (ADR-0065).
             if FileManager.default.fileExists(atPath: bundle.tpmState.path) {
                 try FileManager.default.copyItem(at: bundle.tpmState, to: staged.tpmState)
+            }
+            if FileManager.default.fileExists(atPath: bundle.realTimeClock.path) {
+                try FileManager.default.copyItem(at: bundle.realTimeClock, to: staged.realTimeClock)
             }
         } catch {
             await discardStagedSnapshot(snapshot, of: id)
@@ -605,6 +613,15 @@ public struct FileMachineStore: MachineStore {
         }
         if FileManager.default.fileExists(atPath: files.tpmState.path) {
             try Self.replaceFolder(bundle.tpmState, withCopyOf: files.tpmState)
+        }
+        do {
+            if FileManager.default.fileExists(atPath: files.realTimeClock.path) {
+                try Data(contentsOf: files.realTimeClock).write(to: bundle.realTimeClock, options: .atomic)
+            } else if FileManager.default.fileExists(atPath: bundle.realTimeClock.path) {
+                try FileManager.default.removeItem(at: bundle.realTimeClock)
+            }
+        } catch {
+            throw StorageError.writeFailed(bundle.realTimeClock.path, error.localizedDescription)
         }
     }
 

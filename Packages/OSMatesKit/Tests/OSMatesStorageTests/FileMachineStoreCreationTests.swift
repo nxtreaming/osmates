@@ -121,13 +121,15 @@ extension FileMachineStoreTests {
             try Data("x".utf8).write(to: file)
         }
         try FileManager.default.createDirectory(at: staging.tpmState, withIntermediateDirectories: true)
+        // What an interrupted installation run kept of its clock (ADR-0065).
+        try Data("0\n".utf8).write(to: staging.realTimeClock)
 
         try await store.restageInstall(creation.id)
 
         #expect(exists(staging.creationRecord) && exists(staging.installationMedia))
         for file in [
             staging.rootDisk, staging.variableStore, staging.firmwareCode, staging.answerFile, staging.tpmState,
-            staging.auxiliaryStorage, staging.hardwareModel,
+            staging.auxiliaryStorage, staging.hardwareModel, staging.realTimeClock,
         ] {
             #expect(!exists(file), "\(file.lastPathComponent)")
         }

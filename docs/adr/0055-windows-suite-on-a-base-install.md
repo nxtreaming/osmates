@@ -14,6 +14,7 @@
   `restart-loop` before `bitlocker` and `servicing-stop` last, which runs from the ISO or when named, 44 steps in all,
   and replaces the consequence that update work cannot hold the shutdowns the suite times: the runner still turns
   automatic updates off, and `servicing-stop` stages an update on purpose.
+  [ADR-0065](0065-windows-clock-keeps-local-time.md) adds `clock` after `smbios` to point 1, 45 steps in all.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `keepsOneBase`, `comparesDevicesWithoutSerials`,
@@ -126,7 +127,7 @@ Update service was stopped.
 
 ## Decision
 
-1. **Named steps.** `checksWindows` runs the 44 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
+1. **Named steps.** `checksWindows` runs the 45 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
    what it needs and the setting it needs, if any; the integration tests give each its body.
    - `install` is the only step a clone cannot run: `vm create` from the ISO, the bundle's files, Setup's discs gone,
      the firmware's first boot from the answer disc, the ISO unchanged, the CLI's clipboard default.
@@ -175,7 +176,10 @@ Update service was stopped.
      the step's return and the load's next pass for `disk-snapshot`, `disk-clone` and the two deletions, 10 seconds
      for `disk-clone-boot` and `disk-desktop-run`, and 10 seconds while the trash removes what a deletion or the run
      left.
-   - `device-ids`, after `smbios`, stops the machine, starts it once with the worker's `TestSerialPortIDs` for its
+   - `clock`, after `smbios`, checks Setup's clock from the ISO and on a base's clone, then with W32Time disabled a
+     cold start, a change of zone, a restart and a start in that zone, and puts the zone and W32Time back; it leaves
+     the machine stopped ([ADR-0065](0065-windows-clock-keeps-local-time.md)).
+   - `device-ids`, after `clock`, stops the machine, starts it once with the worker's `TestSerialPortIDs` for its
      clone, then stops it ([ADR-0057](0057-device-ids.md)).
    - A step whose setting is unset is skipped and names it. `make integration` sets them all. The power adapter's
      check stays inside `power-supply`, behind `OSMATES_PULL_ADAPTER`.

@@ -40,6 +40,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private var inGuest = 0
     private var disks: [NVMeController] = []
     private var tpm: TPMInterface?
+    private var realTimeClock: PL031?
     let ram: GuestMemory
     private let identity: MachineIdentity
     // The display, when the spec has one: a ramfb for the firmware and a virtio GPU for the OS.
@@ -148,6 +149,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         let console = console
         let uart = PL011(base: MemoryMap.uart) { console.write($0) }
         self.uart = uart
+        let realTimeClock = PL031(base: MemoryMap.rtc, file: boot.realTimeClock)
+        self.realTimeClock = realTimeClock
         let tables = ACPITables(
             cpuCount: spec.cpuCount, interruptController: interruptController, hasTPM: tpm != nil,
             batterySerial: identity.serial(of: "battery/0"))
@@ -237,7 +240,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         let trustedPlatform: [any MMIODevice] = tpm.map { [$0, PhysicalPresence()] } ?? []
         bus = MMIOBus(
             devices: [
-                code, variables, uart, PL031(base: MemoryMap.rtc), configuration, pci, PCIMemoryWindow(host: pci),
+                code, variables, uart, realTimeClock, configuration, pci, PCIMemoryWindow(host: pci),
                 events, supply,
             ] + trustedPlatform)
         let optional: [(any Resettable)?] = [ramfb, tpm]
@@ -480,6 +483,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         fileSystem?.stop()
         running.withLock { _ in network?.link }?.stop()
         hv_vm_destroy()
+        // The daemon's commit, revert or next start reads the clock's last offset (ADR-0065).
+        realTimeClock?.flush()
         running.withLock { $0 = false }
         continuation.yield(.stopped)
         // The guest agent's connection ends with the guest, and its pumps with it. After the stop, so that a request it
@@ -662,6 +667,14 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         if let tpmState = boot.tpmState {
             try Self.clone(tpmState, into: directory)
         }
+        if let file = boot.realTimeClock, let realTimeClock {
+            let copy = directory.appending(path: file.lastPathComponent)
+            do {
+                try realTimeClock.save(to: copy)
+            } catch {
+                throw HypervisorError.snapshotFailed("cannot write \(copy.path): \(String(describing: error))")
+            }
+        }
     }
 
     private static func clone(_ item: URL, into directory: URL) throws {
@@ -689,6 +702,13 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         return await withCheckedContinuation { continuation in
             shareQueue.async { continuation.resume(returning: fileServer.setShares(shares, protected)) }
         }
+    }
+
+    public func setRealTimeClock(_ offset: RealTimeClockOffset) async throws {
+        guard let realTimeClock else {
+            throw HypervisorError.unsupported("setting the clock of a machine that has not started")
+        }
+        realTimeClock.load(offset.seconds)
     }
 
     public func connectGuestAgent() async throws -> GuestAgentConnection {

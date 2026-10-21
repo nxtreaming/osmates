@@ -63,7 +63,9 @@ import Testing
                     FirmwareBoot(
                         code: bundle.url.appending(path: "firmware.fd"),
                         variables: bundle.url.appending(path: "nvram.bin"),
-                        tpmState: bundle.url.appending(path: "tpm", directoryHint: .isDirectory))))
+                        tpmState: bundle.url.appending(path: "tpm", directoryHint: .isDirectory),
+                        realTimeClock: bundle.url.appending(path: "clock"))))
+        #expect(bundle.realTimeClock.lastPathComponent == "clock")
         #expect(spec.disks == [DiskSpec(image: bundle.rootDisk)])
         #expect(spec.serialConsoleLog == bundle.serialLog)
         #expect(spec.guestSystem == .windows)

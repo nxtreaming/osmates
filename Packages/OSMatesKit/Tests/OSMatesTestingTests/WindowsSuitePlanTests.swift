@@ -122,8 +122,8 @@ struct WindowsSuitePlanTests {
         let steps = Plan.steps
         #expect(
             steps.map(\.id) == [
-                "install", "secure-boot-store", "first-desktop", "agent", "network", "ssh", "smbios", "device-ids",
-                "file-copy", "agent-update", "stops", "power-supply", "secure-boot", "display", "pause",
+                "install", "secure-boot-store", "first-desktop", "agent", "network", "ssh", "smbios", "clock",
+                "device-ids", "file-copy", "agent-update", "stops", "power-supply", "secure-boot", "display", "pause",
                 "desktop-programs", "desktop-run", "paste", "clipboard", "elements", "shares", "shares-reads", "click",
                 "keyboard-wake", "throughput", "disk", "disk-fragment", "disk-snapshot", "disk-clone",
                 "disk-clone-boot", "disk-clone-delete", "disk-desktop-run", "disk-snapshot-delete", "disk-compact",
@@ -143,6 +143,8 @@ struct WindowsSuitePlanTests {
         // FX-25: the agent's copy beside two readers needs no desktop (ADR-0062).
         #expect(try step("shares-reads") == Plan.Step("shares-reads", needs: [.agent]))
         #expect(try step("moved-bundle").needs == [.bitLocker])
+        // FX-26: the clock's step stops and starts the machine, and leaves its zone as it found it (ADR-0065).
+        #expect(try step("clock") == Plan.Step("clock", needs: [.agent]))
         #expect(
             steps.compactMap { step in step.setting.map { "\(step.id) \($0)" } } == [
                 "agent-update OSMATES_AGENT_VARIANT", "disk OSMATES_FIO_MSI", "servicing-stop OSMATES_WINDOWS_UPDATE",

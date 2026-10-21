@@ -19,6 +19,7 @@ public enum VirtualizationError: Error, Sendable, Equatable {
     case macPlatformUnavailable(String)
     case installationFailed(String)
     case sharesUnavailable
+    case realTimeClockUnavailable
 }
 
 extension VirtualizationError: CustomStringConvertible {
@@ -60,6 +61,8 @@ extension VirtualizationError: CustomStringConvertible {
             "macOS could not be installed: \(reason)"
         case .sharesUnavailable:
             SharedFolderError.notOnThisEngine.description
+        case .realTimeClockUnavailable:
+            "Virtualization.framework keeps the machine's real-time clock, which OSMates does not set."
         }
     }
 }
