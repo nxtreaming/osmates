@@ -39,6 +39,9 @@ struct IntegrationEnvironment: Sendable {
 
     // fio's Windows installer, which `make integration` downloads and checks (ADR-0046).
     static let fioInstaller = setting("OSMATES_FIO_MSI").map { URL(filePath: $0) }
+
+    // The state probe, which `make integration` builds and signs (ADR-0064).
+    static let stateProbe = setting("OSMATES_STATE_PROBE").map { URL(filePath: $0) }
 }
 
 // What fio's JSON output says of a job's reads (fio's HOWTO, "JSON output").

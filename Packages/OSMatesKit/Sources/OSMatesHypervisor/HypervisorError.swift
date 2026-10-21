@@ -8,6 +8,8 @@ public enum HypervisorError: Error, Equatable, Sendable {
     case unsupported(String)
     case guestAgentUnreachable(String)
     case snapshotFailed(String)
+    case savedStateUnusable(String)
+    case cpuStopped(Int)
 }
 
 extension HypervisorError: CustomStringConvertible {
@@ -28,6 +30,10 @@ extension HypervisorError: CustomStringConvertible {
             "The guest agent cannot be reached: \(reason)."
         case .snapshotFailed(let reason):
             "The snapshot failed: \(reason)"
+        case .savedStateUnusable(let reason):
+            "The saved state cannot be restored: \(reason)"
+        case .cpuStopped(let index):
+            "vCPU \(index) stopped before it could save or restore its state."
         }
     }
 }

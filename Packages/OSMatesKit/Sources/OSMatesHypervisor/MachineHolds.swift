@@ -2,7 +2,8 @@ import OSMatesApplication
 import OSMatesDomain
 
 // The guest's counter stands still for every hold: a store's stall (ADR-0046, ADR-0051), the person's pause (ADR-0048)
-// and a snapshot's copy (ADR-0053). A store's reason outranks the person's pause; a snapshot is no reason to report.
+// and a snapshot's copy (ADR-0053), which also holds a save of the machine's memory (ADR-0064). A store's reason
+// outranks the person's pause; a snapshot is no reason to report.
 struct MachineHolds {
     private var snapshots = 0
     private(set) var stalls: [(key: String, reason: PauseReason)] = []
@@ -10,6 +11,8 @@ struct MachineHolds {
     private var frozenSince: UInt64?
     // Host ticks, as mach_absolute_time counts them, of the frozen holds that have ended.
     private(set) var frozenTicks: UInt64 = 0
+    // What a restored machine's counter trails the host's by before any hold, kept apart from the time it stood still.
+    private var counterBase: UInt64 = 0
 
     var allowsGuest: Bool { !freezes }
 
@@ -26,7 +29,21 @@ struct MachineHolds {
 
     // The guest's counter at `now`, in host ticks: the same value all through a frozen hold.
     func guestTicks(at now: UInt64) -> UInt64 {
-        now &- frozenTicks(at: now)
+        now &- counterBase &- frozenTicks(at: now)
+    }
+
+    // The vtimer offset of every vCPU that enters the guest.
+    var counterOffset: UInt64 {
+        counterBase &+ frozenTicks
+    }
+
+    // A restored machine's counter goes on from the saved one, as if it had stood still since the save (ADR-0064).
+    // Before any vCPU runs.
+    mutating func continueCounter(from saved: UInt64, at now: UInt64) {
+        counterBase = GuestCounter.offset(continuing: saved, at: now)
+        frozenTicks = 0
+        frozenSince = nil
+        guestStopped(at: now)
     }
 
     mutating func holdForSnapshot() {

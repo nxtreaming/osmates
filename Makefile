@@ -13,6 +13,7 @@ AGENT         := osmates-agent
 AGENT_VARIANT := .build/agent-variant
 AGENT_TARGETS := aarch64-unknown-linux-musl aarch64-pc-windows-gnullvm aarch64-apple-darwin
 ARCH_PROBES   := .cache/arch-probes
+STATE_PROBE   := .build/state-probe/osmates-state-probe
 TEST_TOOLS    := .cache/test-tools
 FIO_MSI       := $(TEST_TOOLS)/fio-3.43-x64.msi
 WINDOWS_UPDATE := $(TEST_TOOLS)/windows-update/KB5127648
@@ -78,6 +79,14 @@ $(ARCH_PROBES)/arch-probe-arm64x.exe: scripts/make-arch-probes.sh scripts/arch-p
 		scripts/arch-probe/admin.manifest scripts/arch-probe/admin.rc
 	scripts/make-arch-probes.sh $(ARCH_PROBES)
 
+## The state probe, which saves and restores a small machine's vCPUs and GIC with the engine's code, signed ad hoc with
+## the hypervisor entitlement (ADR-0064). Swift builds it again only when its sources changed.
+$(STATE_PROBE): FORCE
+	swift build --package-path $(PACKAGE) --product OSMatesStateProbe
+	mkdir -p $(dir $@)
+	install -m 0755 "$$(swift build --package-path $(PACKAGE) --show-bin-path)/OSMatesStateProbe" $@
+	codesign --force --sign - --entitlements $(PACKAGE)/Sources/OSMatesStateProbe/OSMatesStateProbe.entitlements $@
+
 ## fio, which the Windows suite runs in its guest to measure the disk; GPLv2, for the tests only (ADR-0046).
 $(FIO_MSI): scripts/fetch-test-tools.sh
 	scripts/fetch-test-tools.sh $(TEST_TOOLS) fio
@@ -94,12 +103,13 @@ WINDOWS_TOOLS := $(WINDOWS_UPDATE)/build.txt
 endif
 
 ## Registers the LaunchAgent for the run and unregisters it afterwards.
-integration: build agent-variant $(TEST_GUEST)/Image $(ARCH_PROBES)/arch-probe-arm64x.exe $(FIO_MSI) $(WINDOWS_TOOLS)
+integration: build agent-variant $(TEST_GUEST)/Image $(ARCH_PROBES)/arch-probe-arm64x.exe $(FIO_MSI) $(WINDOWS_TOOLS) $(STATE_PROBE)
 	mkdir -p $(ATTACHMENTS)
 	OSMATES_APP="$(abspath $(APP))" OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
 		OSMATES_AGENT_VARIANT="$(abspath $(AGENT_VARIANT))" \
 		OSMATES_ARCH_PROBES="$(abspath $(ARCH_PROBES))" OSMATES_FIO_MSI="$(abspath $(FIO_MSI))" \
 		$(if $(WINDOWS_TOOLS),OSMATES_WINDOWS_UPDATE="$(abspath $(WINDOWS_UPDATE))") \
+		OSMATES_STATE_PROBE="$(abspath $(STATE_PROBE))" \
 		swift test --package-path $(PACKAGE) --filter '$(INTEGRATION_FILTER)' \
 		--attachments-path "$(abspath $(ATTACHMENTS))"
 

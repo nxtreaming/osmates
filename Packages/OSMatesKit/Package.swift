@@ -49,6 +49,11 @@ let package = Package(
         // libtpms and OpenSSL's libcrypto, which scripts/build-libtpms.sh builds (ADR-0022).
         .binaryTarget(name: "CLibTPMS", path: "Frameworks/CLibTPMS.xcframework"),
         .target(name: "OSMatesTesting", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
+        // Saves and restores a small machine's vCPUs and GIC across two processes with the engine's code (ADR-0064).
+        // It imports OSMatesHypervisor for testing, so it builds in Debug; `make integration` signs it.
+        .executableTarget(
+            name: "OSMatesStateProbe", dependencies: ["OSMatesHypervisor"],
+            exclude: ["OSMatesStateProbe.entitlements"]),
 
         .testTarget(name: "OSMatesDomainTests", dependencies: ["OSMatesDomain"]),
         .testTarget(name: "OSMatesApplicationTests", dependencies: ["OSMatesApplication", "OSMatesTesting"]),

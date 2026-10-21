@@ -5,8 +5,8 @@ import os
 
 // One vCPU on a thread of its own: Hypervisor.framework runs a vCPU only on the thread that created it.
 final class VirtualCPU: @unchecked Sendable {
-    // `create` sets `handle`, `exit` and `midr` on the vCPU's thread, which the machine waits for; the other state is
-    // guarded by `condition`.
+    // `create` sets `handle`, `exit`, `midr` and what the framework accepts on the vCPU's thread, which the machine waits
+    // for; `condition` guards the power state and the mail, and the rest is the vCPU thread's own.
     let index: Int
     private(set) var handle: hv_vcpu_t = 0
     private var exit: UnsafeMutablePointer<hv_vcpu_exit_t>?
@@ -14,16 +14,33 @@ final class VirtualCPU: @unchecked Sendable {
     // The machine holds its vCPUs, and the vCPU's thread holds the machine while it runs.
     private unowned let machine: MachineContext
     private let condition = NSCondition()
-    private var start: (entry: UInt64, context: UInt64, generation: Int)?
+    private var start: (kind: Start, generation: Int)?
     private var isOn = false
     // The machine's reset count when this vCPU last powered on; it runs until the machine resets again.
     private var generation = 0
     private var initialRegisters: [(hv_sys_reg_t, UInt64)] = []
     private var initialInterfaceRegisters: [(hv_gic_icc_reg_t, UInt64)] = []
+    // The system registers of `savedRegisters` that Hypervisor.framework reads and writes for this vCPU.
+    private(set) var acceptedRegisters: [hv_sys_reg_t] = []
     private var kicked = false
     private var timerInjected = false
-    // The machine's frozen ticks this vCPU's counter has caught up with.
-    private var frozenTicks: UInt64 = 0
+    // The machine's counter offset this vCPU's vtimer has caught up with.
+    private var counterOffset: UInt64 = 0
+    // Work for this thread, which alone may touch the vCPU's registers.
+    private var mail: [Letter] = []
+    private var isMailClosed = false
+
+    enum Start: Equatable {
+        // At the firmware's entry or a CPU_ON's, in the warm reset state.
+        case firmware(entry: UInt64, context: UInt64)
+        // Where a restored vCPU was, with its registers as they were (ADR-0064).
+        case resume
+    }
+
+    private struct Letter {
+        // False when the thread ended before it could run it.
+        let deliver: @Sendable (Bool) -> Void
+    }
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
 
@@ -46,7 +63,7 @@ final class VirtualCPU: @unchecked Sendable {
     func powerOn(entry: UInt64, context: UInt64, generation: Int) -> Bool {
         condition.withLock {
             guard !isOn, start == nil else { return false }
-            start = (entry, context, generation)
+            start = (.firmware(entry: entry, context: context), generation)
             condition.broadcast()
             return true
         }
@@ -57,6 +74,15 @@ final class VirtualCPU: @unchecked Sendable {
             kicked = true
             condition.broadcast()
         }
+    }
+
+    // Out of the guest, and out of a WFI's wait.
+    static func kick(_ cpus: [VirtualCPU]) {
+        for cpu in cpus {
+            cpu.wake()
+        }
+        var handles = cpus.map(\.handle)
+        hv_vcpus_exit(&handles, UInt32(handles.count))
     }
 
     // Creates the vCPU on the calling thread, which must then call `run`.
@@ -77,6 +103,57 @@ final class VirtualCPU: @unchecked Sendable {
         initialInterfaceRegisters = Self.interfaceRegisters.compactMap { register in
             var value: UInt64 = 0
             return hv_gic_get_icc_reg(handle, register, &value) == HV_SUCCESS ? (register, value) : nil
+        }
+        acceptedRegisters = Self.savedRegisters.map(\.register).filter { register in
+            var value: UInt64 = 0
+            return hv_vcpu_get_sys_reg(handle, register, &value) == HV_SUCCESS
+                && hv_vcpu_set_sys_reg(handle, register, value) == HV_SUCCESS
+        }
+    }
+
+    // MARK: - Work on the vCPU's thread
+
+    // Runs `work` on this vCPU's thread and waits for it. The thread serves it while the vCPU is off or its machine
+    // holds it out of the guest, so the caller holds the machine first.
+    func perform<Value: Sendable>(_ work: @escaping @Sendable () throws -> Value) throws -> Value {
+        let reply = Reply<Value>()
+        let letter = Letter { delivered in
+            reply.finish(delivered ? Result(catching: work) : .failure(HypervisorError.cpuStopped(self.index)))
+        }
+        let isPosted = condition.withLock {
+            guard !isMailClosed else { return false }
+            mail.append(letter)
+            condition.broadcast()
+            return true
+        }
+        guard isPosted else { throw HypervisorError.cpuStopped(index) }
+        machine.gate.wakeHeld()
+        return try reply.value()
+    }
+
+    var hasMail: Bool {
+        condition.withLock { !mail.isEmpty }
+    }
+
+    // On this vCPU's thread, holding no lock.
+    func serveMail() {
+        let letters = condition.withLock {
+            defer { mail.removeAll() }
+            return mail
+        }
+        for letter in letters {
+            letter.deliver(true)
+        }
+    }
+
+    private func closeMail() {
+        let letters = condition.withLock {
+            isMailClosed = true
+            defer { mail.removeAll() }
+            return mail
+        }
+        for letter in letters {
+            letter.deliver(false)
         }
     }
 
@@ -120,14 +197,19 @@ final class VirtualCPU: @unchecked Sendable {
     }
 
     func run() {
-        defer { hv_vcpu_destroy(handle) }
+        defer {
+            closeMail()
+            hv_vcpu_destroy(handle)
+        }
         do {
             while let start = waitForPowerOn() {
-                try restoreRegisters()
-                try set(.pc, start.entry)
-                try set(.x(0), start.context)
-                // EL1 with SP_EL1, and every exception masked, as after a reset.
-                try set(.cpsr, 0x3C5)
+                if case .firmware(let entry, let context) = start {
+                    try restoreRegisters()
+                    try set(.pc, entry)
+                    try set(.x(0), context)
+                    // EL1 with SP_EL1, and every exception masked, as after a reset.
+                    try set(.cpsr, 0x3C5)
+                }
                 try execute()
                 powerOff()
             }
@@ -136,20 +218,30 @@ final class VirtualCPU: @unchecked Sendable {
         }
     }
 
-    private func waitForPowerOn() -> (entry: UInt64, context: UInt64)? {
-        condition.withLock {
-            while !machine.isStopping {
-                if let next = start {
-                    start = nil
-                    guard next.generation == machine.resets else { continue }
-                    isOn = true
-                    generation = next.generation
-                    return (next.entry, next.context)
+    private func waitForPowerOn() -> Start? {
+        condition.lock()
+        defer { condition.unlock() }
+        while !machine.isStopping {
+            if !mail.isEmpty {
+                let letters = mail
+                mail.removeAll()
+                condition.unlock()
+                for letter in letters {
+                    letter.deliver(true)
                 }
-                condition.wait()
+                condition.lock()
+                continue
             }
-            return nil
+            if let next = start {
+                start = nil
+                guard next.generation == machine.resets else { continue }
+                isOn = true
+                generation = next.generation
+                return next.kind
+            }
+            condition.wait()
         }
+        return nil
     }
 
     private func powerOff() {
@@ -164,9 +256,9 @@ final class VirtualCPU: @unchecked Sendable {
         guard let exit else { return }
         while !machine.isStopping, machine.resets == generation {
             // A pause waits for the guest's instructions and what they started in the devices to finish.
-            guard let frozen = machine.enterGuest() else { return }
-            defer { machine.leaveGuest() }
-            try freezeCounter(until: frozen)
+            guard let offset = machine.gate.enter(serving: self) else { return }
+            defer { machine.gate.leave() }
+            try followCounter(to: offset)
             try updateTimer()
             try check(hv_vcpu_run(handle), "hv_vcpu_run")
             switch exit.pointee.reason {
@@ -336,12 +428,13 @@ final class VirtualCPU: @unchecked Sendable {
     }
 
     // Hypervisor.framework sets the offset only on the vCPU's own thread (ADR-0046).
-    private func freezeCounter(until frozen: UInt64) throws {
-        guard frozen != frozenTicks else { return }
+    private func followCounter(to machineOffset: UInt64) throws {
+        guard machineOffset != counterOffset else { return }
         var offset: UInt64 = 0
         try check(hv_vcpu_get_vtimer_offset(handle, &offset), "hv_vcpu_get_vtimer_offset")
-        try check(hv_vcpu_set_vtimer_offset(handle, offset &+ (frozen &- frozenTicks)), "hv_vcpu_set_vtimer_offset")
-        frozenTicks = frozen
+        try check(
+            hv_vcpu_set_vtimer_offset(handle, offset &+ (machineOffset &- counterOffset)), "hv_vcpu_set_vtimer_offset")
+        counterOffset = machineOffset
     }
 
     private func virtualCount() throws -> UInt64 {
@@ -406,17 +499,428 @@ final class VirtualCPU: @unchecked Sendable {
     }
 }
 
+// MARK: - Saving and restoring (ADR-0064)
+
+extension VirtualCPU {
+    // What a vCPU holds, taken on its own thread while its machine holds it out of the guest.
+    struct SavedState: Codable, Equatable, Sendable {
+        // X0 to X30, PC, CPSR, FPCR and FPSR.
+        var registers: [UInt64]
+        // Q0 to Q31, 16 bytes each.
+        var vectors: Data
+        // The registers of `savedRegisters` the vCPU accepted.
+        var systemRegisters: [RegisterValue]
+        // The ICC registers, in the order a restore writes them.
+        var interface: [RegisterValue]
+        // ICC_RPR_EL1, which is read-only: a restore compares it.
+        var runningPriority: UInt64
+        var hasPendingError: Bool
+        var matrix: SMEState?
+        var isTimerMasked: Bool
+        var isTimerInjected: Bool
+        var power: Power
+
+        func problems(at index: Int, on host: MachineState.Host) -> [String] {
+            var problems: [String] = []
+            if registers.count != VirtualCPU.generalRegisters.count || vectors.count != 32 * 16
+                || interface.map(\.id) != VirtualCPU.savedInterfaceRegisters.map({ UInt32($0.rawValue) })
+            {
+                problems.append("vCPU \(index)'s registers are incomplete")
+            }
+            let refused = systemRegisters.map(\.id).filter { !host.systemRegisters.contains($0) }
+            if !refused.isEmpty {
+                problems.append(
+                    "vCPU \(index) holds \(refused.map(VirtualCPU.name(of:)).joined(separator: ", ")), which a vCPU here "
+                        + "does not take")
+            }
+            switch (matrix, host.streamingVectorLength) {
+            case (nil, _):
+                break
+            case (_?, nil):
+                problems.append("vCPU \(index) used SME, which this host lacks")
+            case (let matrix?, let length?):
+                if !matrix.fits(vectorLength: length) {
+                    problems.append(
+                        "vCPU \(index)'s SME registers are not of this host's vector length, \(length) bytes")
+                }
+            }
+            return problems
+        }
+    }
+
+    // SME's state: streaming mode and array storage (PSTATE.SM and PSTATE.ZA), and the registers each makes readable.
+    struct SMEState: Codable, Equatable, Sendable {
+        var isStreaming: Bool
+        var hasArrayStorage: Bool
+        // Z0 to Z31 and P0 to P15, while streaming.
+        var vectors: [Data]
+        var predicates: [Data]
+        // ZA and ZT0, while array storage is on.
+        var array: Data?
+        var lookupTable: Data?
+
+        func fits(vectorLength length: Int) -> Bool {
+            let vectorsFit =
+                isStreaming
+                ? vectors.count == 32 && vectors.allSatisfy { $0.count == length } && predicates.count == 16
+                    && predicates.allSatisfy { $0.count == length / 8 }
+                : vectors.isEmpty && predicates.isEmpty
+            let arrayFits =
+                hasArrayStorage
+                ? array?.count == length * length && lookupTable?.count == 64 : array == nil && lookupTable == nil
+            return vectorsFit && arrayFits
+        }
+    }
+
+    enum Power: Codable, Equatable, Sendable {
+        case on(generation: Int)
+        // With the start a CPU_ON gave it, which it had not taken yet.
+        case off(start: FirmwareStart?)
+
+        // How the vCPU starts again: as of the machine's reset `resets`, as when it was saved. A start of an earlier
+        // reset is dropped, as the saved machine would have.
+        func start(atReset resets: Int) -> Start? {
+            switch self {
+            case .on(let generation):
+                generation == resets ? .resume : nil
+            case .off(let firmware?) where firmware.generation == resets:
+                .firmware(entry: firmware.entry, context: firmware.context)
+            case .off:
+                nil
+            }
+        }
+    }
+
+    struct FirmwareStart: Codable, Equatable, Sendable {
+        var entry: UInt64
+        var context: UInt64
+        var generation: Int
+    }
+
+    // Every EL0 and EL1 register of hv_sys_reg_t but the ID registers and MPIDR_EL1, which the processor's identity
+    // covers, and CNTP_TVAL_EL0, which is CNTP_CVAL_EL0 seen from the count. Both timers' compare values stay as they
+    // are: the guest's physical count is its virtual count (GuestCounter).
+    static let savedRegisters: [(register: hv_sys_reg_t, name: String)] =
+        (0..<16).flatMap { number in
+            [("DBGBVR", 4), ("DBGBCR", 5), ("DBGWVR", 6), ("DBGWCR", 7)].map { prefix, offset in
+                (hv_sys_reg_t(rawValue: 0x8000 + UInt16(number * 8 + offset)), "\(prefix)\(number)_EL1")
+            }
+        } + [
+            (HV_SYS_REG_MDCCINT_EL1, "MDCCINT_EL1"), (HV_SYS_REG_MDSCR_EL1, "MDSCR_EL1"),
+            (HV_SYS_REG_SCTLR_EL1, "SCTLR_EL1"), (HV_SYS_REG_ACTLR_EL1, "ACTLR_EL1"),
+            (HV_SYS_REG_CPACR_EL1, "CPACR_EL1"), (HV_SYS_REG_SMPRI_EL1, "SMPRI_EL1"), (HV_SYS_REG_SMCR_EL1, "SMCR_EL1"),
+            (HV_SYS_REG_TTBR0_EL1, "TTBR0_EL1"), (HV_SYS_REG_TTBR1_EL1, "TTBR1_EL1"), (HV_SYS_REG_TCR_EL1, "TCR_EL1"),
+            (HV_SYS_REG_APIAKEYLO_EL1, "APIAKEYLO_EL1"), (HV_SYS_REG_APIAKEYHI_EL1, "APIAKEYHI_EL1"),
+            (HV_SYS_REG_APIBKEYLO_EL1, "APIBKEYLO_EL1"), (HV_SYS_REG_APIBKEYHI_EL1, "APIBKEYHI_EL1"),
+            (HV_SYS_REG_APDAKEYLO_EL1, "APDAKEYLO_EL1"), (HV_SYS_REG_APDAKEYHI_EL1, "APDAKEYHI_EL1"),
+            (HV_SYS_REG_APDBKEYLO_EL1, "APDBKEYLO_EL1"), (HV_SYS_REG_APDBKEYHI_EL1, "APDBKEYHI_EL1"),
+            (HV_SYS_REG_APGAKEYLO_EL1, "APGAKEYLO_EL1"), (HV_SYS_REG_APGAKEYHI_EL1, "APGAKEYHI_EL1"),
+            (HV_SYS_REG_SPSR_EL1, "SPSR_EL1"), (HV_SYS_REG_ELR_EL1, "ELR_EL1"), (HV_SYS_REG_SP_EL0, "SP_EL0"),
+            (HV_SYS_REG_AFSR0_EL1, "AFSR0_EL1"), (HV_SYS_REG_AFSR1_EL1, "AFSR1_EL1"), (HV_SYS_REG_ESR_EL1, "ESR_EL1"),
+            (HV_SYS_REG_FAR_EL1, "FAR_EL1"), (HV_SYS_REG_PAR_EL1, "PAR_EL1"), (HV_SYS_REG_MAIR_EL1, "MAIR_EL1"),
+            (HV_SYS_REG_AMAIR_EL1, "AMAIR_EL1"), (HV_SYS_REG_VBAR_EL1, "VBAR_EL1"),
+            (HV_SYS_REG_CONTEXTIDR_EL1, "CONTEXTIDR_EL1"), (HV_SYS_REG_TPIDR_EL1, "TPIDR_EL1"),
+            (HV_SYS_REG_SCXTNUM_EL1, "SCXTNUM_EL1"), (HV_SYS_REG_CNTKCTL_EL1, "CNTKCTL_EL1"),
+            (HV_SYS_REG_CSSELR_EL1, "CSSELR_EL1"), (HV_SYS_REG_TPIDR_EL0, "TPIDR_EL0"),
+            (HV_SYS_REG_TPIDRRO_EL0, "TPIDRRO_EL0"), (HV_SYS_REG_TPIDR2_EL0, "TPIDR2_EL0"),
+            (HV_SYS_REG_SCXTNUM_EL0, "SCXTNUM_EL0"), (HV_SYS_REG_CNTV_CTL_EL0, "CNTV_CTL_EL0"),
+            (HV_SYS_REG_CNTV_CVAL_EL0, "CNTV_CVAL_EL0"), (HV_SYS_REG_SP_EL1, "SP_EL1"),
+            (HV_SYS_REG_CNTP_CTL_EL0, "CNTP_CTL_EL0"), (HV_SYS_REG_CNTP_CVAL_EL0, "CNTP_CVAL_EL0"),
+        ]
+
+    static func name(of register: hv_sys_reg_t) -> String {
+        name(of: UInt32(register.rawValue))
+    }
+
+    static func name(of id: UInt32) -> String {
+        savedRegisters.first { UInt32($0.register.rawValue) == id }?.name
+            ?? "system register 0x\(String(id, radix: 16))"
+    }
+
+    static let generalRegisters: [hv_reg_t] =
+        (0..<31).map { hv_reg_t(rawValue: HV_REG_X0.rawValue + UInt32($0)) } + [
+            HV_REG_PC, HV_REG_CPSR, HV_REG_FPCR, HV_REG_FPSR,
+        ]
+
+    // In the order QEMU's hvf GIC restores them, after the GIC; the running priority is read-only.
+    static let savedInterfaceRegisters: [hv_gic_icc_reg_t] = [
+        HV_GIC_ICC_REG_SRE_EL1, HV_GIC_ICC_REG_CTLR_EL1, HV_GIC_ICC_REG_IGRPEN0_EL1, HV_GIC_ICC_REG_IGRPEN1_EL1,
+        HV_GIC_ICC_REG_PMR_EL1, HV_GIC_ICC_REG_BPR0_EL1, HV_GIC_ICC_REG_BPR1_EL1, HV_GIC_ICC_REG_AP0R0_EL1,
+        HV_GIC_ICC_REG_AP1R0_EL1,
+    ]
+
+    // SME's largest streaming vector length in bytes, which the Z, P and ZA registers are read and written at; nil on a
+    // Mac without SME.
+    static let streamingVectorLength: Int? = {
+        var length = 0
+        return hv_sme_config_get_max_svl_bytes(&length) == HV_SUCCESS ? length : nil
+    }()
+
+    // The ID registers as this vCPU's guest reads them. On the vCPU's thread.
+    func featureRegisters() -> [String: UInt64] {
+        var values: [String: UInt64] = [:]
+        for register in ProcessorIdentity.featureRegisters {
+            var value: UInt64 = 0
+            if hv_vcpu_get_sys_reg(handle, register.register, &value) == HV_SUCCESS {
+                values[register.name] = value
+            }
+        }
+        return values
+    }
+
+    // On the vCPU's thread.
+    func capturedState() throws -> SavedState {
+        var vectors = Data(capacity: 32 * 16)
+        for number in 0..<32 {
+            var value = hv_simd_fp_uchar16_t()
+            try check(hv_vcpu_get_simd_fp_reg(handle, Self.vector(number), &value), "hv_vcpu_get_simd_fp_reg")
+            withUnsafeBytes(of: value) { vectors.append(contentsOf: $0) }
+        }
+        var hasPendingError = false
+        try check(hv_vcpu_get_serror(handle, &hasPendingError), "hv_vcpu_get_serror")
+        var isTimerMasked = false
+        try check(hv_vcpu_get_vtimer_mask(handle, &isTimerMasked), "hv_vcpu_get_vtimer_mask")
+        return SavedState(
+            registers: try Self.generalRegisters.map { register in
+                var value: UInt64 = 0
+                try check(hv_vcpu_get_reg(handle, register, &value), "hv_vcpu_get_reg")
+                return value
+            },
+            vectors: vectors,
+            systemRegisters: try acceptedRegisters.map {
+                RegisterValue(id: UInt32($0.rawValue), value: try systemRegister($0))
+            },
+            interface: try Self.savedInterfaceRegisters.map {
+                RegisterValue(id: UInt32($0.rawValue), value: try interfaceRegister($0))
+            },
+            runningPriority: try interfaceRegister(HV_GIC_ICC_REG_RPR_EL1), hasPendingError: hasPendingError,
+            matrix: try capturedSME(), isTimerMasked: isTimerMasked, isTimerInjected: timerInjected, power: power)
+    }
+
+    // On the vCPU's thread, after its ID registers and the GIC, and before any vCPU runs. Every vCPU gets the same
+    // `counterOffset`, so their counters agree. The vCPU then starts where it was, without the warm reset's registers,
+    // as of this machine's last reset, which stands for the saved machine's.
+    func restoreState(_ saved: SavedState, savedAtReset savedResets: Int, counterOffset: UInt64) throws {
+        for entry in saved.systemRegisters {
+            let register = hv_sys_reg_t(rawValue: UInt16(truncatingIfNeeded: entry.id))
+            try check(
+                hv_vcpu_set_sys_reg(handle, register, entry.value), "hv_vcpu_set_sys_reg(\(Self.name(of: register)))")
+        }
+        // Setting SME's state zeroes the Z and P registers and sets FPSR's flags, so it comes before them.
+        if let matrix = saved.matrix {
+            try restoreSME(matrix)
+        }
+        // While streaming, the Q registers are the low bits of the Z registers, which are restored already.
+        if saved.matrix?.isStreaming != true {
+            for number in 0..<32 {
+                var value = hv_simd_fp_uchar16_t()
+                let start = saved.vectors.startIndex + number * 16
+                withUnsafeMutableBytes(of: &value) { bytes in
+                    _ = saved.vectors.copyBytes(to: bytes, from: start..<start + 16)
+                }
+                try check(hv_vcpu_set_simd_fp_reg(handle, Self.vector(number), value), "hv_vcpu_set_simd_fp_reg")
+            }
+        }
+        for (register, value) in zip(Self.generalRegisters, saved.registers) {
+            try check(hv_vcpu_set_reg(handle, register, value), "hv_vcpu_set_reg")
+        }
+        // A register already at its value is left alone: SRE, for one, may take no write.
+        for entry in saved.interface {
+            let register = hv_gic_icc_reg_t(rawValue: UInt16(truncatingIfNeeded: entry.id))
+            guard try interfaceRegister(register) != entry.value else { continue }
+            try check(hv_gic_set_icc_reg(handle, register, entry.value), "hv_gic_set_icc_reg(\(entry.id))")
+        }
+        try check(hv_vcpu_set_serror(handle, saved.hasPendingError), "hv_vcpu_set_serror")
+        try check(hv_vcpu_set_vtimer_offset(handle, counterOffset), "hv_vcpu_set_vtimer_offset")
+        self.counterOffset = counterOffset
+        try check(hv_vcpu_set_vtimer_mask(handle, saved.isTimerMasked), "hv_vcpu_set_vtimer_mask")
+        timerInjected = saved.isTimerInjected
+        let runningPriority = try interfaceRegister(HV_GIC_ICC_REG_RPR_EL1)
+        if runningPriority != saved.runningPriority {
+            Self.logger.notice(
+                "vCPU \(self.index)'s running priority is \(runningPriority) after its restore, and was \(saved.runningPriority)"
+            )
+        }
+        let resets = machine.resets
+        condition.withLock {
+            isOn = false
+            start = saved.power.start(atReset: savedResets).map { ($0, resets) }
+            condition.broadcast()
+        }
+    }
+
+    // On the vCPU's thread, before the GIC and anything else of the restore. The framework may not take an ID register
+    // back, and then it has to read as saved already.
+    func restoreFeatureRegisters(_ features: [String: UInt64]) throws {
+        for register in ProcessorIdentity.featureRegisters where register.name != ProcessorIdentity.setAtCreation {
+            guard let saved = features[register.name] else { continue }
+            let result = hv_vcpu_set_sys_reg(handle, register.register, saved)
+            let here = try systemRegister(register.register)
+            guard here == saved else {
+                throw HypervisorError.savedStateUnusable(
+                    "Hypervisor.framework does not take \(register.name) back (\(String(UInt32(bitPattern: result), radix: 16))): "
+                        + "it is \(ProcessorIdentity.hex(saved)) in the saved state and \(ProcessorIdentity.hex(here)) here"
+                )
+            }
+        }
+    }
+
+    private var power: Power {
+        condition.withLock {
+            if isOn {
+                return .on(generation: generation)
+            }
+            switch start?.kind {
+            case .resume?:
+                return .on(generation: start?.generation ?? generation)
+            case .firmware(let entry, let context)?:
+                return .off(start: FirmwareStart(entry: entry, context: context, generation: start?.generation ?? 0))
+            case nil:
+                return .off(start: nil)
+            }
+        }
+    }
+
+    private func capturedSME() throws -> SMEState? {
+        guard let length = Self.streamingVectorLength else { return nil }
+        var state = hv_vcpu_sme_state_t()
+        try check(hv_vcpu_get_sme_state(handle, &state), "hv_vcpu_get_sme_state")
+        var matrix = SMEState(
+            isStreaming: state.streaming_sve_mode_enabled, hasArrayStorage: state.za_storage_enabled, vectors: [],
+            predicates: [])
+        if matrix.isStreaming {
+            matrix.vectors = try (0..<32).map { number in
+                try Self.bytes(length, "hv_vcpu_get_sme_z_reg") {
+                    hv_vcpu_get_sme_z_reg(handle, Self.matrixVector(number), $0, length)
+                }
+            }
+            matrix.predicates = try (0..<16).map { number in
+                try Self.bytes(length / 8, "hv_vcpu_get_sme_p_reg") {
+                    hv_vcpu_get_sme_p_reg(handle, Self.predicate(number), $0, length / 8)
+                }
+            }
+        }
+        if matrix.hasArrayStorage {
+            matrix.array = try Self.bytes(length * length, "hv_vcpu_get_sme_za_reg") {
+                hv_vcpu_get_sme_za_reg(handle, $0, length * length)
+            }
+            var table = hv_sme_zt0_uchar64_t()
+            try check(hv_vcpu_get_sme_zt0_reg(handle, &table), "hv_vcpu_get_sme_zt0_reg")
+            matrix.lookupTable = withUnsafeBytes(of: table) { Data($0) }
+        }
+        return matrix
+    }
+
+    private func restoreSME(_ matrix: SMEState) throws {
+        var state = hv_vcpu_sme_state_t(
+            streaming_sve_mode_enabled: matrix.isStreaming, za_storage_enabled: matrix.hasArrayStorage)
+        try check(hv_vcpu_set_sme_state(handle, &state), "hv_vcpu_set_sme_state")
+        for (number, value) in matrix.vectors.enumerated() {
+            try Self.write(value, "hv_vcpu_set_sme_z_reg") {
+                hv_vcpu_set_sme_z_reg(handle, Self.matrixVector(number), $0, $1)
+            }
+        }
+        for (number, value) in matrix.predicates.enumerated() {
+            try Self.write(value, "hv_vcpu_set_sme_p_reg") {
+                hv_vcpu_set_sme_p_reg(handle, Self.predicate(number), $0, $1)
+            }
+        }
+        if let array = matrix.array {
+            try Self.write(array, "hv_vcpu_set_sme_za_reg") { hv_vcpu_set_sme_za_reg(handle, $0, $1) }
+        }
+        if let lookupTable = matrix.lookupTable {
+            var table = hv_sme_zt0_uchar64_t()
+            withUnsafeMutableBytes(of: &table) { _ = lookupTable.copyBytes(to: $0) }
+            try check(hv_vcpu_set_sme_zt0_reg(handle, &table), "hv_vcpu_set_sme_zt0_reg")
+        }
+    }
+
+    private func systemRegister(_ register: hv_sys_reg_t) throws -> UInt64 {
+        var value: UInt64 = 0
+        try check(hv_vcpu_get_sys_reg(handle, register, &value), "hv_vcpu_get_sys_reg(\(Self.name(of: register)))")
+        return value
+    }
+
+    private func interfaceRegister(_ register: hv_gic_icc_reg_t) throws -> UInt64 {
+        var value: UInt64 = 0
+        try check(hv_gic_get_icc_reg(handle, register, &value), "hv_gic_get_icc_reg(\(register.rawValue))")
+        return value
+    }
+
+    private static func vector(_ number: Int) -> hv_simd_fp_reg_t {
+        hv_simd_fp_reg_t(rawValue: HV_SIMD_FP_REG_Q0.rawValue + UInt32(number))
+    }
+
+    private static func matrixVector(_ number: Int) -> hv_sme_z_reg_t {
+        hv_sme_z_reg_t(rawValue: HV_SME_Z_REG_0.rawValue + UInt32(number))
+    }
+
+    private static func predicate(_ number: Int) -> hv_sme_p_reg_t {
+        hv_sme_p_reg_t(rawValue: HV_SME_P_REG_0.rawValue + UInt32(number))
+    }
+
+    private static func bytes(
+        _ count: Int, _ function: String, _ read: (UnsafeMutablePointer<UInt8>) -> hv_return_t
+    ) throws -> Data {
+        var data = Data(count: count)
+        try data.withUnsafeMutableBytes { bytes in
+            guard let base = bytes.bindMemory(to: UInt8.self).baseAddress else {
+                throw HypervisorError.call(function, hv_return_t(truncatingIfNeeded: HV_BAD_ARGUMENT))
+            }
+            try check(read(base), function)
+        }
+        return data
+    }
+
+    private static func write(
+        _ data: Data, _ function: String, _ write: (UnsafePointer<UInt8>, Int) -> hv_return_t
+    ) throws {
+        try data.withUnsafeBytes { bytes in
+            guard let base = bytes.bindMemory(to: UInt8.self).baseAddress else {
+                throw HypervisorError.call(function, hv_return_t(truncatingIfNeeded: HV_BAD_ARGUMENT))
+            }
+            try check(write(base, bytes.count), function)
+        }
+    }
+}
+
+// A value handed back from a vCPU's thread.
+private final class Reply<Value: Sendable>: @unchecked Sendable {
+    // `condition` guards `result`.
+    private let condition = NSCondition()
+    private var result: Result<Value, any Error>?
+
+    func finish(_ result: Result<Value, any Error>) {
+        condition.withLock {
+            self.result = result
+            condition.broadcast()
+        }
+    }
+
+    func value() throws -> Value {
+        try condition.withLock {
+            while true {
+                if let result { return result }
+                condition.wait()
+            }
+        }.get()
+    }
+}
+
 // What a vCPU needs from the machine around it.
 protocol MachineContext: AnyObject, Sendable {
     var bus: MMIOBus { get }
-    var isStopping: Bool { get }
-    // The ticks the guest's counter has stood still so far, nil when the machine is stopping.
-    func enterGuest() -> UInt64?
-    func leaveGuest()
+    var gate: MachineGate { get }
     // How many times the machine has reset.
     var resets: Int { get }
     func cpu(withAffinity mpidr: UInt64) -> VirtualCPU?
     func powerOff()
     func reset()
     func fail(_ reason: String)
+}
+
+extension MachineContext {
+    var isStopping: Bool {
+        gate.isStopping
+    }
 }

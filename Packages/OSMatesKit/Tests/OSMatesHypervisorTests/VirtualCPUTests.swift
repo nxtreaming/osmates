@@ -1,20 +1,40 @@
+import Foundation
 import Testing
 
 @testable import OSMatesHypervisor
 
-@Suite struct VirtualCPUTests {
+@Suite(.timeLimit(.minutes(1))) struct VirtualCPUTests {
     final class Machine: MachineContext, @unchecked Sendable {
         var cpus: [VirtualCPU] = []
         let bus = MMIOBus(devices: [])
-        let isStopping = true
+        let gate = MachineGate()
         let resets = 0
 
-        func enterGuest() -> UInt64? { nil }
-        func leaveGuest() {}
         func cpu(withAffinity mpidr: UInt64) -> VirtualCPU? { nil }
         func powerOff() {}
         func reset() {}
         func fail(_ reason: String) {}
+    }
+
+    // Set on the thread that answers before it signals.
+    final class Answer: @unchecked Sendable {
+        var result: Result<String, any Error>?
+    }
+
+    static func onThread(named name: String, _ body: @escaping @Sendable () -> Void) -> DispatchSemaphore {
+        let done = DispatchSemaphore(value: 0)
+        let thread = Thread {
+            body()
+            done.signal()
+        }
+        thread.name = name
+        thread.start()
+        return done
+    }
+
+    // Work for the vCPU, posted from a thread of its own, which names the thread that ran it.
+    static func post(to cpu: VirtualCPU, _ answer: Answer) -> DispatchSemaphore {
+        onThread(named: "poster") { answer.result = Result { try cpu.perform { Thread.current.name ?? "" } } }
     }
 
     // A machine holds its vCPUs, and a window kept after its stop must not keep its guest memory (ADR-0048).
@@ -28,5 +48,56 @@ import Testing
         machine = nil
 
         #expect(released == nil)
+    }
+
+    // ADR-0064: Hypervisor.framework reads and writes a vCPU's registers only on its own thread.
+    @Test func runsWorkOnItsThreadWhileItWaitsToPowerOn() throws {
+        let machine = Machine()
+        let cpu = VirtualCPU(index: 0, machine: machine)
+        let ended = Self.onThread(named: "vCPU 0") { cpu.run() }
+        let answer = Answer()
+
+        #expect(Self.post(to: cpu, answer).wait(timeout: .now() + 10) == .success)
+        #expect(try answer.result?.get() == "vCPU 0")
+
+        machine.gate.stop()
+        cpu.wake()
+        #expect(ended.wait(timeout: .now() + 10) == .success)
+        #expect(throws: HypervisorError.cpuStopped(0)) { try cpu.perform { 0 } }
+    }
+
+    // A vCPU held out of the guest serves its mail at the gate, and enters once the hold ends.
+    @Test func runsWorkOnItsThreadWhileTheGateHoldsIt() throws {
+        let machine = Machine()
+        machine.gate.holdForSnapshot([])
+        let cpu = VirtualCPU(index: 1, machine: machine)
+        let entered = Self.onThread(named: "vCPU 1") { _ = machine.gate.enter(serving: cpu) }
+        let answer = Answer()
+
+        #expect(Self.post(to: cpu, answer).wait(timeout: .now() + 10) == .success)
+        #expect(try answer.result?.get() == "vCPU 1")
+        #expect(entered.wait(timeout: .now() + 0.05) == .timedOut, "still held")
+
+        machine.gate.releaseSnapshot()
+        #expect(entered.wait(timeout: .now() + 10) == .success)
+        machine.gate.leave()
+    }
+
+    @Test func failsWorkLeftWhenItsThreadEnds() throws {
+        let machine = Machine()
+        machine.gate.stop()
+        let cpu = VirtualCPU(index: 2, machine: machine)
+        let answer = Answer()
+        let answered = Self.post(to: cpu, answer)
+        let deadline = Date.now.addingTimeInterval(10)
+        while !cpu.hasMail, Date.now < deadline {
+            Thread.sleep(forTimeInterval: 0.001)
+        }
+
+        let ended = Self.onThread(named: "vCPU 2") { cpu.run() }
+
+        #expect(ended.wait(timeout: .now() + 10) == .success)
+        #expect(answered.wait(timeout: .now() + 10) == .success)
+        #expect(throws: HypervisorError.cpuStopped(2)) { try answer.result?.get() }
     }
 }
