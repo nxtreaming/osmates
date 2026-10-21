@@ -72,6 +72,16 @@ import Testing
             ])
     }
 
+    // From specialize on, Windows reads the real-time clock in its zone; nothing reaches Windows PE's (ADR-0065).
+    @Test func setsTheTimeZoneInSpecializeAndOOBE() throws {
+        func zones(_ pass: String) throws -> [String] {
+            try values("//*[local-name()='settings'][@pass='\(pass)']//*[local-name()='TimeZone']")
+        }
+        #expect(try zones("specialize") == ["UTC"])
+        #expect(try zones("oobeSystem") == ["UTC"])
+        #expect(try zones("windowsPE").isEmpty)
+    }
+
     // Right before the shutdown, so that Windows services Secure Boot at the next starts (ADR-0051).
     @Test func asksWindowsToServiceSecureBoot() throws {
         let commands = try values("//*[local-name()='SynchronousCommand']/*[local-name()='CommandLine']")

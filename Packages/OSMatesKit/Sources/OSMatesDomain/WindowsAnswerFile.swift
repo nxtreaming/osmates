@@ -119,7 +119,8 @@ public struct WindowsInstaller: Hashable, Sendable {
 // that account's first logon it sets the boot manager up, turns hibernation off, installs the drivers of the virtio
 // GPU, network device and file system, WinFsp and the shares' service, and the guest agent from the disc it is on, has
 // Windows show the GPU's display alone at the machine's scale, and shuts the machine down, which is how the host knows
-// Setup is done. Setup runs without a network, so Windows binds the network driver at the next start.
+// Setup is done. Setup runs without a network, so Windows binds the network driver at the next start. It sets the time
+// zone in specialize and oobeSystem, from when on Windows reads the real-time clock in it (ADR-0065).
 public struct WindowsAnswerFile: Hashable, Sendable {
     public static let fileName = "autounattend.xml"
     public static let volumeName = "UNATTEND"
@@ -128,6 +129,7 @@ public struct WindowsAnswerFile: Hashable, Sendable {
     static let edition = "Windows 11 Pro"
     static let setupKey = "W269N-WFGWX-YVC9B-4J6C9-T83GX"
     static let locale = "en-US"
+    private static let timeZone = "UTC"
 
     public var computerName: String
     public var user: String
@@ -192,6 +194,7 @@ public struct WindowsAnswerFile: Hashable, Sendable {
             <settings pass="specialize">
             \(Self.component("Microsoft-Windows-Shell-Setup"))
             <ComputerName>\(Self.escaped(computerName))</ComputerName>
+            <TimeZone>\(Self.timeZone)</TimeZone>
             </component>
             </settings>
             <settings pass="oobeSystem">
@@ -224,7 +227,7 @@ public struct WindowsAnswerFile: Hashable, Sendable {
             <FirstLogonCommands>
             \(firstLogonCommands)
             </FirstLogonCommands>
-            <TimeZone>UTC</TimeZone>
+            <TimeZone>\(Self.timeZone)</TimeZone>
             </component>
             </settings>
             </unattend>
