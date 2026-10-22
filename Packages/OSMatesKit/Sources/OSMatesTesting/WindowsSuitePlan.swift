@@ -64,6 +64,8 @@ public enum WindowsSuitePlan {
         Step("file-copy", needs: [.agent]),
         Step("agent-update", needs: [.agent], setting: "OSMATES_AGENT_VARIANT"),
         Step("stops", needs: [.desktop]),
+        // FX-10: 20 restarts, about 7 minutes.
+        Step("restarts", needs: [.agent], modes: [.iso]),
         Step("power-supply", needs: [.agent]),
         Step("secure-boot", needs: [.desktop]),
         Step("display", needs: [.desktop]),

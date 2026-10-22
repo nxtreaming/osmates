@@ -16,15 +16,15 @@ final class ProbeMachine: MachineContext, @unchecked Sendable {
     let ram: GuestMemory
     let interruptController: InterruptController
     let gate = MachineGate()
-    // The guest never resets: a count of its own stands for the resets a machine has had.
-    let resets: Int
+    // The guest never resets the machine: a count of its own stands for the resets a machine has had.
+    private let resetCount: Atomic<Int>
     private(set) var cpus: [VirtualCPU] = []
     private let finished = DispatchGroup()
     private let failure = Mutex<String?>(nil)
 
     // Held from the start, so that no vCPU runs the guest before the probe lets it.
     init(resets: Int) throws {
-        self.resets = resets
+        resetCount = Atomic(resets)
         try check(hv_vm_create(nil), "hv_vm_create")
         interruptController = try InterruptController(cpuCount: Self.cpuCount)
         guard let pointer = mmap(nil, Int(Self.memorySize), PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0),
@@ -71,6 +71,20 @@ final class ProbeMachine: MachineContext, @unchecked Sendable {
 
     var failureReason: String? {
         failure.withLock { $0 }
+    }
+
+    var resets: Int {
+        resetCount.load(ordering: .sequentiallyConsistent)
+    }
+
+    // HypervisorMachine's reset, but the probe powers vCPU 0 on itself.
+    func restart() throws {
+        resetCount.add(1, ordering: .sequentiallyConsistent)
+        while cpus.contains(where: \.isPoweredOn), !gate.isStopping {
+            VirtualCPU.kick(cpus)
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        try check(hv_gic_reset(), "hv_gic_reset")
     }
 
     func cpu(withAffinity mpidr: UInt64) -> VirtualCPU? {

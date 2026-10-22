@@ -123,12 +123,13 @@ struct WindowsSuitePlanTests {
         #expect(
             steps.map(\.id) == [
                 "install", "secure-boot-store", "first-desktop", "agent", "network", "ssh", "smbios", "clock",
-                "device-ids", "file-copy", "agent-update", "stops", "power-supply", "secure-boot", "display", "pause",
-                "desktop-programs", "desktop-run", "paste", "clipboard", "elements", "shares", "shares-reads", "click",
-                "keyboard-wake", "typing", "throughput", "disk", "disk-fragment", "disk-snapshot", "disk-clone",
-                "disk-clone-boot", "disk-clone-delete", "disk-desktop-run", "disk-snapshot-delete", "disk-compact",
-                "restart-loop", "bitlocker", "keyboard-layouts", "lock-and-sign-out", "power-button", "snapshot-revert",
-                "clone", "keyboard-bugcheck", "moved-bundle", "servicing-stop",
+                "device-ids", "file-copy", "agent-update", "stops", "restarts", "power-supply", "secure-boot",
+                "display", "pause", "desktop-programs", "desktop-run", "paste", "clipboard", "elements", "shares",
+                "shares-reads", "click", "keyboard-wake", "typing", "throughput", "disk", "disk-fragment",
+                "disk-snapshot", "disk-clone", "disk-clone-boot", "disk-clone-delete", "disk-desktop-run",
+                "disk-snapshot-delete", "disk-compact", "restart-loop", "bitlocker", "keyboard-layouts",
+                "lock-and-sign-out", "power-button", "snapshot-revert", "clone", "keyboard-bugcheck", "moved-bundle",
+                "servicing-stop",
             ])
         #expect(steps.filter { $0.kind == .install }.map(\.id) == ["install"])
         func step(_ id: String) throws -> Plan.Step { try #require(steps.first { $0.id == id }) }
@@ -154,16 +155,20 @@ struct WindowsSuitePlanTests {
         // FX-29: the restart loop before BitLocker is on, and the stop over a staged update last, BitLocker on.
         #expect(try step("restart-loop") == Plan.Step("restart-loop", needs: [.agent]))
         #expect(steps.last?.id == "servicing-stop" && steps.last?.modes == [.iso])
+        #expect(try step("restarts") == Plan.Step("restarts", needs: [.agent], modes: [.iso]))
         #expect(
             try Plan.select("bitlocker...lock-and-sign-out", from: steps.map(\.id)) == [
                 "bitlocker", "keyboard-layouts", "lock-and-sign-out",
             ])
 
-        // A kept clone runs every step but install, first-desktop and servicing-stop by default.
+        // A kept clone runs every step but install, first-desktop and the ISO's own by default.
         let settings: Set<String> = ["OSMATES_AGENT_VARIANT", "OSMATES_FIO_MSI", "OSMATES_WINDOWS_UPDATE"]
         let kept = Plan.plan(
             steps, mode: .machine, selection: nil, settings: settings, madeTheMachine: false, base: Self.manifest())
-        #expect(kept.filter { $0.decision != .run }.map(\.step.id) == ["install", "first-desktop", "servicing-stop"])
+        #expect(
+            kept.filter { $0.decision != .run }.map(\.step.id) == [
+                "install", "first-desktop", "restarts", "servicing-stop",
+            ])
     }
 
     // FX-21's checks, between fio's measures and BitLocker's encryption (ADR-0053).

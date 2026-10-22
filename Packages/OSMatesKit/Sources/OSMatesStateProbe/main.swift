@@ -1,10 +1,12 @@
 // The state probe (ADR-0064): one process runs a small guest on two vCPUs and saves its vCPUs, GIC, counter and memory
 // with the engine's own code; another restores them into a new VM, reads every register back, and lets the guest take
-// its pending interrupts and its timers. It also lists what Hypervisor.framework accepts on this Mac. Test support:
-// it imports the engine for testing, so it builds in Debug only, and needs the hypervisor entitlement.
+// its pending interrupts and its timers. It also lists what Hypervisor.framework accepts on this Mac. `reset` checks
+// what a reset leaves in a vCPU's GIC CPU interface (FX-10, ResetProbe). Test support: it imports the engine for
+// testing, so it builds in Debug only, and needs the hypervisor entitlement.
 //
 // Usage: osmates-state-probe save <folder>
 //        osmates-state-probe restore <folder> data|registers
+//        osmates-state-probe reset
 // Prints a JSON report and exits 1 when a check fails.
 import Darwin
 import Foundation
@@ -276,8 +278,10 @@ case (3, "save"):
 case (4, "restore"):
     guard let path = InterruptController.RestorePath(rawValue: arguments[3]) else { fallthrough }
     exit(restore(from: URL(filePath: arguments[2]), preferring: path) ? 0 : 1)
+case (2, "reset"):
+    exit(ResetProbe.run() ? 0 : 1)
 default:
     FileHandle.standardError.write(
-        Data("usage: osmates-state-probe save <folder> | restore <folder> data|registers\n".utf8))
+        Data("usage: osmates-state-probe save <folder> | restore <folder> data|registers | reset\n".utf8))
     exit(2)
 }
