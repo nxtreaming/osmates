@@ -60,4 +60,13 @@ import Testing
         pool.stop()
         #expect(seen.map(\.address).contains(later.withLock { $0 }), "a later job takes the buffer of its thread")
     }
+
+    // A disk job runs at the QoS of the vCPUs that wait for it, whatever thread submitted it (ADR-0070).
+    @Test func runsDiskWorkAtUserInitiatedQoS() {
+        let pool = BlockIOThreads(name: "test", count: 2, bufferSize: 4096)
+        let seen = Mutex<DispatchQoS.QoSClass?>(nil)
+        pool.submit { _ in seen.withLock { $0 = DispatchQoS.QoSClass(rawValue: qos_class_self()) } }
+        pool.stop()
+        #expect(seen.withLock { $0 } == .userInitiated)
+    }
 }

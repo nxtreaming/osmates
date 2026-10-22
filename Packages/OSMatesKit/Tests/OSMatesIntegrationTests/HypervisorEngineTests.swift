@@ -1087,6 +1087,56 @@ extension IntegrationTests {
             }
         }
 
+        // The vCPU threads run at user-initiated QoS, which a worker launched as osmatesd launches it has at priority 37,
+        // ahead of the Mac's default-QoS work at 31 (ADR-0070). Ubuntu spins on its 4 CPUs.
+        @Test(.timeLimit(.minutes(10)))
+        func runsItsVCPUsAtUserInitiatedQoS() async throws {
+            let environment = try #require(environment)
+            let probe = """
+                systemctl is-system-running --wait > /dev/null 2>&1
+                echo QOSPROBE-BUSY > /dev/ttyAMA0
+                for cpu in 0 1 2 3; do
+                  taskset -c $cpu timeout 60 sh -c 'while :; do :; done' &
+                done
+                wait
+                echo QOSPROBE-DONE > /dev/ttyAMA0
+                """
+            let (spec, files) = try await startLinux(named: "uefi-qos", running: probe, network: nil, cpuCount: 4)
+            defer { remove(files) }
+            defer { environment.stop(spec) }
+            #expect(
+                try await environment.eventually(timeout: .seconds(300)) {
+                    environment.console(of: spec).contains("QOSPROBE-BUSY")
+                }, "\(Self.text(of: environment.console(of: spec)).suffix(2000))")
+            let worker = try #require(try environment.status(of: spec)?.workerProcessIdentifier)
+            // ps's CPU share follows a thread over seconds.
+            try await Task.sleep(for: .seconds(15))
+            let threads = try Self.threads(of: worker, in: environment)
+            try #require(!threads.isEmpty, "ps -M listed no thread of the worker")
+            #expect(
+                !environment.console(of: spec).contains("QOSPROBE-DONE"), "the guest stopped spinning before ps read")
+            Attachment.record(
+                threads.map { "\($0.priority) \($0.cpu)" }.joined(separator: "\n"), named: "\(spec.name)-threads.txt")
+            let busy = threads.filter { $0.cpu >= 50 }
+            print("The worker's busy threads ran at priorities \(busy.map(\.priority)).")
+            #expect(busy.filter { $0.priority == 37 }.count >= 4, "\(threads)")
+        }
+
+        // Each thread of a process as `ps -M` lists it: its share of a processor in percent, and its priority.
+        private static func threads(
+            of process: Int32, in environment: IntegrationEnvironment
+        ) throws -> [(cpu: Double, priority: Int)] {
+            // In the C locale: a decimal comma would not parse.
+            try environment.run(URL(filePath: "/usr/bin/env"), "LC_ALL=C", "/bin/ps", "-M", "-p", "\(process)")
+                .split(separator: "\n").dropFirst()
+                .compactMap { line in
+                    guard let match = line.firstMatch(of: #/([0-9]+\.[0-9]+) +\S+ +([0-9]+)[A-Z]* /#),
+                        let cpu = Double(match.1), let priority = Int(match.2)
+                    else { return nil }
+                    return (cpu, priority)
+                }
+        }
+
         // cloud-init runs `script` as a service at the first boot; returns the files to remove afterwards.
         private func startLinux(
             named name: String, image id: String = "ubuntu-26.04", firmware: FirmwarePackage = .edk2,
