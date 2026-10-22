@@ -8,7 +8,7 @@ import Testing
 // Drives the controller as a driver does, with its rings and contexts in a block of host memory posing as guest RAM.
 @Suite struct XHCITests {
     let memory: GuestMemory
-    let input = USBInput()
+    let input: USBInput
     let loopback = Loopback()
     let controller: XHCIController
     let line = Line()
@@ -114,8 +114,10 @@ import Testing
         self.init(onItsOwnQueue: false)
     }
 
-    // With the test's clock and checks, or the host's uptime and the controller's own queue.
-    init(onItsOwnQueue: Bool) {
+    // With the test's clock and checks, or the host's uptime and the controller's own queue. Keys go without the
+    // keyboard's pace unless the test gives it.
+    init(onItsOwnQueue: Bool, keyInterval: Duration = .zero) {
+        input = USBInput(keyInterval: keyInterval)
         let pointer = UnsafeMutableRawPointer.allocate(byteCount: 1 << 20, alignment: 4096)
         pointer.initializeMemory(as: UInt8.self, repeating: 0, count: 1 << 20)
         memory = GuestMemory(base: Self.base, size: 1 << 20, pointer: pointer)
@@ -361,10 +363,10 @@ import Testing
     // Two reports on the port's device: a key's press and release, or two positions of the pointer.
     func twoReports(on port: Int) async throws {
         if port == 1 {
-            try await input.perform(.press(Keystroke(.a)), width: 800, height: 600)
+            try await input.perform([.press(Keystroke(.a))], width: 800, height: 600)
         } else {
-            try await input.perform(.move(to: DisplayPoint(x: 10, y: 20)), width: 800, height: 600)
-            try await input.perform(.move(to: DisplayPoint(x: 30, y: 40)), width: 800, height: 600)
+            try await input.perform([.move(to: DisplayPoint(x: 10, y: 20))], width: 800, height: 600)
+            try await input.perform([.move(to: DisplayPoint(x: 30, y: 40))], width: 800, height: 600)
         }
     }
 
@@ -417,7 +419,7 @@ import Testing
         #expect(register(0x440) & (1 << 17 | 1 << 21) == 0)
     }
 
-    @Test func enumeratesTheKeyboardAndDeliversItsReports() async throws {
+    @Test(.timeLimit(.minutes(1))) func enumeratesTheKeyboardAndDeliversItsReports() async throws {
         start()
         let slot = try addressKeyboard()
         #expect(memory.load(UInt32.self, at: Self.output + 12).map { $0 >> 27 } == 2, "addressed")
@@ -439,7 +441,8 @@ import Testing
         set(0x2000 + 4, 3)
         #expect(nextEvent() == nil, "nothing to report yet")
 
-        try await input.perform(.press(Keystroke(.a, modifiers: [.shift])), width: 800, height: 600)
+        // No key ups: they would wait up to the budget for the TD the test posts after the action (ADR-0066).
+        try await input.perform([.keyDown(.shift), .keyDown(.a)], width: 800, height: 600)
         let report = try #require(nextEvent())
         #expect(report.status == 1 << 24)
         #expect(report.parameter == Self.interrupt)
@@ -455,7 +458,7 @@ import Testing
     }
 
     // Windows cancels a transfer by stopping its endpoint, and waits two seconds for the TD's Stopped event.
-    @Test func reportsATDLeftOnTheRingWhenItsEndpointStops() async throws {
+    @Test(.timeLimit(.minutes(1))) func reportsATDLeftOnTheRingWhenItsEndpointStops() async throws {
         start()
         let slot = try addressKeyboard()
         try configureHID(slot)
@@ -491,7 +494,7 @@ import Testing
 
         // Rung again, the endpoint goes on with the TD.
         set(0x2000 + UInt64(slot) * 4, 3)
-        try await input.perform(.keyDown(.a), width: 800, height: 600)
+        try await input.perform([.keyDown(.a)], width: 800, height: 600)
         #expect(nextEvent()?.status == 1 << 24)
     }
 
@@ -630,12 +633,12 @@ import Testing
         #expect(register(0x58) & 1 << 3 == 0)
     }
 
-    @Test func turnsActionsIntoReports() async throws {
+    @Test(.timeLimit(.minutes(1))) func turnsActionsIntoReports() async throws {
         #expect(
             USBInput.tabletReport(DisplayPoint(x: 399, y: 0), width: 800, height: 600, buttons: 1)
                 == Data([1, 0xEB, 0x3F, 0x1B, 0x00, 0, 0]))
         await #expect(throws: InputError.self) {
-            try await input.perform(.move(to: DisplayPoint(x: 800, y: 0)), width: 800, height: 600)
+            try await input.perform([.move(to: DisplayPoint(x: 800, y: 0))], width: 800, height: 600)
         }
     }
 
@@ -695,11 +698,11 @@ import Testing
     @Test(.timeLimit(.minutes(1)))
     func waitsFiveMillisecondsOfGuestTimeBeforeWaking() async throws {
         _ = try configuredHID(port: 1, armed: true)
-        try await input.perform(.keyDown(.a), width: 800, height: 600)
+        try await input.perform([.keyDown(.a)], width: 800, height: 600)
         link(port: 1, 3)
         #expect(checks.delays == [.milliseconds(5)])
         #expect(nextEvent() == nil)
-        try await input.perform(.keyUp(.a), width: 800, height: 600)
+        try await input.perform([.keyUp(.a)], width: 800, height: 600)
         #expect(checks.delays == [.milliseconds(5)], "a second report schedules nothing more")
 
         advance(.milliseconds(4))
@@ -721,7 +724,7 @@ import Testing
     func holdsInputOfAPortSuspendedWithoutRemoteWakeup() async throws {
         let slot = try configuredHID(port: 1, armed: false)
         link(port: 1, 3)
-        try await input.perform(.press(Keystroke(.a)), width: 800, height: 600)
+        try await input.perform([.press(Keystroke(.a))], width: 800, height: 600)
         #expect(checks.delays.isEmpty)
         #expect(nextEvent() == nil)
         #expect(linkState(1) == 3)
@@ -755,7 +758,7 @@ import Testing
         ringReports(slot)
         #expect(nextEvent() == nil)
         link(port: 1, 3)
-        try await input.perform(.keyDown(.a), width: 800, height: 600)
+        try await input.perform([.keyDown(.a)], width: 800, height: 600)
         #expect(nextEvent() == nil)
 
         link(port: 1, 0)
@@ -777,7 +780,7 @@ import Testing
         #expect(try status() == Data([0, 0]))
 
         link(port: 1, 3)
-        try await input.perform(.press(Keystroke(.a)), width: 800, height: 600)
+        try await input.perform([.press(Keystroke(.a))], width: 800, height: 600)
         #expect(checks.delays.isEmpty)
         #expect(nextEvent() == nil)
     }
@@ -796,7 +799,7 @@ import Testing
         for key in [Key.a, .b] {
             #expect(stopEndpoint(slot: slot, 3, suspend: true).count == 2)
             link(port: 1, 3)
-            try await input.perform(.press(Keystroke(key)), width: 800, height: 600)
+            try await input.perform([.press(Keystroke(key))], width: 800, height: 600)
             advance(XHCIController.wakeDelay)
             checks.fire()
             #expect(nextEvent()?.kind == .portStatusChange)
@@ -836,7 +839,7 @@ import Testing
         set(0x40, 0b100)
         #expect(register(0x44) & 1 == 1, "halted")
         set(0x44, 1 << 4)
-        try await input.perform(.press(Keystroke(.a)), width: 800, height: 600)
+        try await input.perform([.press(Keystroke(.a))], width: 800, height: 600)
         advance(XHCIController.wakeDelay)
         checks.fire()
         #expect(linkState(1) == 15 && linkChanged(1))
@@ -866,7 +869,7 @@ import Testing
         controlTransfer(USBSetup(requestType: 0x00, request: 0x09, value: 1), length: 0)
         #expect(nextEvent()?.status == 1 << 24)
         #expect(feature(0x03, value: 1) == 1)
-        try await input.perform(.keyDown(.a), width: 800, height: 600)
+        try await input.perform([.keyDown(.a)], width: 800, height: 600)
         #expect(!input.keyboard.isWaking)
         #expect(checks.delays.isEmpty)
     }
@@ -878,7 +881,7 @@ import Testing
         link(port: 1, 3)
         set(portRegister(1), 1 << 1 | 1 << 9)
         #expect(register(portRegister(1)) & 0b10 == 0, "disabled")
-        try await input.perform(.press(Keystroke(.a)), width: 800, height: 600)
+        try await input.perform([.press(Keystroke(.a))], width: 800, height: 600)
         #expect(!input.keyboard.isWaking)
         advance(XHCIController.wakeDelay)
         checks.fire()
@@ -890,14 +893,14 @@ import Testing
     func writesNothingAfterItStops() async throws {
         _ = try configuredHID(port: 1, armed: true)
         link(port: 1, 3)
-        try await input.perform(.press(Keystroke(.a)), width: 800, height: 600)
+        try await input.perform([.press(Keystroke(.a))], width: 800, height: 600)
         #expect(checks.delays == [XHCIController.wakeDelay])
         let port = register(portRegister(1))
 
         controller.stop()
         advance(XHCIController.wakeDelay)
         checks.fire()
-        try await input.perform(.press(Keystroke(.b)), width: 800, height: 600)
+        try await input.perform([.press(Keystroke(.b))], width: 800, height: 600)
         #expect(register(portRegister(1)) == port)
         #expect(nextEvent() == nil)
         #expect(checks.delays.isEmpty)
@@ -907,7 +910,7 @@ import Testing
     @Test(.timeLimit(.minutes(1)))
     func boundsChecksAndLinesUnderALinkLoop() async throws {
         _ = try configuredHID(port: 1, armed: true)
-        try await input.perform(.keyDown(.a), width: 800, height: 600)
+        try await input.perform([.keyDown(.a)], width: 800, height: 600)
         for _ in 0..<1000 {
             link(port: 1, 3)
             link(port: 1, 0)
@@ -929,7 +932,7 @@ import Testing
         let fixture = XHCITests(onItsOwnQueue: true)
         _ = try fixture.configuredHID(port: 1, armed: true)
         fixture.link(port: 1, 3)
-        try await fixture.input.perform(.press(Keystroke(.a)), width: 800, height: 600)
+        try await fixture.input.perform([.press(Keystroke(.a))], width: 800, height: 600)
         let deadline = ContinuousClock.now + .seconds(10)
         while fixture.linkState(1) != 15, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(1))
@@ -1026,23 +1029,60 @@ import Testing
     }
 
     // FX-33's text, typed while Windows has the keyboard suspended with remote wakeup on: each report reaches the
-    // reader once, in order, an interval after the one before.
+    // reader once, in order, an interval after the one before; Shift is held across a run (ADR-0066).
     @Test(.timeLimit(.minutes(1)))
     func typesALongTextOneReportPerInterval() async throws {
         let text = "IeuS3Tk02ZY6BWzhlsoEBXBpyQzqck8gkN5Ua_Ns8k6t-JY1#USIFNQniMh4xfoPLaBUxuJrSXq8Fu3klju31G6BVJuA"
-        let sent = try USKeyboardLayout.keystrokes(typing: text).reduce(0) { $0 + 2 + 2 * $1.modifiers.count }
+        let sent = try USKeyboardLayout.runs(typing: text).reduce(0) { $0 + $1.keyChanges }
+        #expect(sent == 226)
         let slot = try configuredHID(port: 1, armed: true)
         let buffers = postReportTDs(slot)
         #expect(stopEndpoint(slot: slot, 3, suspend: true).count == 2)
         link(port: 1, 3)
 
-        try await input.perform(.type(text), width: 800, height: 600)
+        try await input.perform([.type(text)], width: 800, height: 600)
         let (reports, times) = try readReports(sent, slot: slot, port: 1, buffers: buffers)
 
         let typed = try Self.typed(reports, of: text)
         #expect(typed == text)
         #expect(reports.count == sent)
         #expect(Self.oneInterval(apart: times))
+    }
+
+    // At the keyboard's pace on the host's uptime, the guest's counter there: the guest takes each keyboard report at
+    // least a key interval after the one two before it, whatever the delay of the one between (ADR-0066). One TD at a
+    // time, so that the take the device stamped is the report's.
+    @Test(.timeLimit(.minutes(1)))
+    func keyboardReportsKeepThePaceOnTheGuestsCounter() async throws {
+        let fixture = XHCITests(onItsOwnQueue: true, keyInterval: InputAction.keyInterval)
+        let slot = try fixture.configuredHID(port: 1, armed: false)
+        var buffers = [Self.interrupt + UInt64(fixture.interruptRing.index * 16): Self.buffer + 0x100]
+        fixture.queueReportTD(into: Self.buffer + 0x100)
+        fixture.ringReports(slot)
+        let text = "aB!c"
+        let count = try USKeyboardLayout.runs(typing: text).reduce(0) { $0 + $1.keyChanges }
+        let input = fixture.input
+        let typing = Task { try await input.perform([.type(text)], width: 800, height: 600) }
+        var reports: [Data] = []
+        var taken: [ContinuousClock.Instant] = []
+        let deadline = ContinuousClock.now + .seconds(10)
+        while reports.count < count, ContinuousClock.now < deadline {
+            while let event = fixture.nextEvent() {
+                guard [1, 13].contains(event.status >> 24), let buffer = buffers.removeValue(forKey: event.parameter)
+                else { continue }
+                reports.append(try #require(fixture.memory.read(buffer, count: 8)))
+                taken.append(try #require(input.keyboard.lastTaken))
+                buffers[Self.interrupt + UInt64(fixture.interruptRing.index * 16)] = buffer
+                fixture.queueReportTD(into: buffer)
+                fixture.ringReports(slot)
+            }
+            try await Task.sleep(for: .microseconds(200))
+        }
+        try await typing.value
+
+        #expect(try Self.typed(reports, of: text) == text)
+        #expect(reports.count == count)
+        #expect(USBInputTests.keepThePace(taken, InputAction.keyInterval), "\(USBInputTests.spans(taken))")
     }
 
     // A drag across 20 points gives the tablet 155 reports.
@@ -1052,7 +1092,7 @@ import Testing
         let buffers = postReportTDs(slot)
         let path = (0..<20).map { DisplayPoint(x: 10 + 30 * $0, y: 300) }
 
-        try await input.perform(.drag(path: path, button: .left, modifiers: []), width: 800, height: 600)
+        try await input.perform([.drag(path: path, button: .left, modifiers: [])], width: 800, height: 600)
         let steps = (path.count - 1) * USBInput.dragSteps
         let (reports, times) = try readReports(steps + 3, slot: slot, port: 2, buffers: buffers)
 

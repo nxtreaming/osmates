@@ -475,9 +475,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
 
     public func perform(_ actions: [InputAction]) async throws {
         let size = currentSize
-        for action in actions {
-            try await input.perform(action, width: size.width, height: size.height)
-        }
+        try await input.perform(actions, width: size.width, height: size.height)
     }
 
     // MARK: - Display size (ADR-0044)

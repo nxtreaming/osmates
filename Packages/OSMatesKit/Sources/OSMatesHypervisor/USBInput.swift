@@ -10,12 +10,15 @@ final class USBInput: Sendable {
     // Positions between two points of a drag, so that the guest sees the pointer move while the button is down.
     static let dragSteps = 8
     private let held = Mutex(Held())
+    private let keyInterval: Duration
     // How long input waits for a device while the guest resumes its port (ADR-0059).
     private let wakeTimeout: Duration
     // The count of each device's reports the guest had taken when input last stopped waiting for it.
     private let stalls = Mutex<[ObjectIdentifier: Int]>([:])
+    private let keyboardSlot = Mutex<ContinuousClock.Instant?>(nil)
 
-    init(wakeTimeout: Duration = .seconds(1)) {
+    init(keyInterval: Duration = InputAction.keyInterval, wakeTimeout: Duration = .seconds(1)) {
+        self.keyInterval = keyInterval
         self.wakeTimeout = wakeTimeout
     }
 
@@ -26,21 +29,45 @@ final class USBInput: Sendable {
         var pointer: DisplayPoint?
     }
 
+    // A request's key presses, and the time its keyboard spent waiting for the guest and the pace (ADR-0066).
+    private final class Typing {
+        let budget: Duration
+        let presses: Int
+        var waited = Duration.zero
+        var pressed = 0
+
+        init(_ actions: [InputAction]) {
+            budget = InputAction.keyboardBudget(of: actions)
+            presses = actions.reduce(0) { count, action in
+                switch action {
+                case .press, .keyDown: count + 1
+                case .type(let text): count + text.count
+                default: count
+                }
+            }
+        }
+    }
+
     var pointer: DisplayPoint? {
         held.withLock { $0.pointer }
     }
 
     // How long input waits for a guest that takes none of a device's reports, as one without a driver for it.
     static let idleTimeout = Duration.milliseconds(100)
+    private static let paceTolerance = Duration.microseconds(500)
 
-    // `width` and `height` are the display's current size, which points are in.
-    func perform(_ action: InputAction, width: Int, height: Int) async throws {
-        try await sendReports(of: action, width: width, height: height)
-        await wait(for: keyboard, toHoldAtMost: 0)
-        await wait(for: tablet, toHoldAtMost: 0)
+    // One request, whose keys keep the pace within its budget. `width` and `height` are the display's current size,
+    // which points are in.
+    func perform(_ actions: [InputAction], width: Int, height: Int) async throws {
+        let typing = Typing(actions)
+        for action in actions {
+            try await sendReports(of: action, width: width, height: height, typing: typing)
+            try await wait(for: keyboard, toHoldAtMost: 0)
+            try await wait(for: tablet, toHoldAtMost: 0)
+        }
     }
 
-    private func sendReports(of action: InputAction, width: Int, height: Int) async throws {
+    private func sendReports(of action: InputAction, width: Int, height: Int, typing: Typing) async throws {
         for point in action.points {
             guard point.x >= 0, point.y >= 0, point.x < width, point.y < height else {
                 throw InputError.pointOutsideDisplay(point, width: width, height: height)
@@ -48,55 +75,62 @@ final class USBInput: Sendable {
         }
         switch action {
         case .press(let keystroke):
-            await press(keystroke)
+            try await holding(keystroke.modifiers, typing) {
+                try await press(keystroke.key, typing)
+            }
         case .keyDown(let key):
-            await down(key)
+            try await down(key, typing)
+            typing.pressed += 1
         case .keyUp(let key):
-            await up(key)
+            try await up(key, typing)
         case .type(let text):
-            for keystroke in try USKeyboardLayout.keystrokes(typing: text) {
-                await press(keystroke)
+            for run in try USKeyboardLayout.runs(typing: text) {
+                try await holding(run.modifiers, typing) {
+                    for key in run.keys {
+                        try await press(key, typing)
+                    }
+                }
             }
         case .paste:
             throw HypervisorError.unsupported("pasting without the guest agent")
         case .move(let point):
-            await report(at: point, width: width, height: height)
+            try await report(at: point, width: width, height: height)
         case .click(let point, let button, let count, let modifiers):
-            await holding(modifiers) {
-                await report(at: point, width: width, height: height)
+            try await holding(modifiers, typing) {
+                try await report(at: point, width: width, height: height)
                 for _ in 0..<count {
-                    await self.button(button, isDown: true, at: point, width: width, height: height)
-                    await self.button(button, isDown: false, at: point, width: width, height: height)
+                    try await self.button(button, isDown: true, at: point, width: width, height: height)
+                    try await self.button(button, isDown: false, at: point, width: width, height: height)
                 }
             }
         case .buttonDown(let button, let point):
-            await self.button(button, isDown: true, at: point, width: width, height: height)
+            try await self.button(button, isDown: true, at: point, width: width, height: height)
         case .buttonUp(let button, let point):
-            await self.button(button, isDown: false, at: point, width: width, height: height)
+            try await self.button(button, isDown: false, at: point, width: width, height: height)
         case .drag(let path, let button, let modifiers):
-            await holding(modifiers) {
-                await report(at: path[0], width: width, height: height)
-                await self.button(button, isDown: true, at: path[0], width: width, height: height)
+            try await holding(modifiers, typing) {
+                try await report(at: path[0], width: width, height: height)
+                try await self.button(button, isDown: true, at: path[0], width: width, height: height)
                 for (start, end) in zip(path, path.dropFirst()) {
                     for step in 1...Self.dragSteps {
                         let fraction = Double(step) / Double(Self.dragSteps)
                         let point = DisplayPoint(
                             x: start.x + Int((Double(end.x - start.x) * fraction).rounded()),
                             y: start.y + Int((Double(end.y - start.y) * fraction).rounded()))
-                        await report(at: point, width: width, height: height)
+                        try await report(at: point, width: width, height: height)
                     }
                 }
-                await self.button(button, isDown: false, at: path[path.count - 1], width: width, height: height)
+                try await self.button(button, isDown: false, at: path[path.count - 1], width: width, height: height)
             }
         case .scroll(let point, let deltaX, let deltaY, let modifiers):
-            await holding(modifiers) {
-                await report(at: point, width: width, height: height)
+            try await holding(modifiers, typing) {
+                try await report(at: point, width: width, height: height)
                 // A positive wheel value scrolls up, a positive pan value right; a report holds at most 127 notches.
                 var wheel = -Self.notches(deltaY)
                 var pan = Self.notches(deltaX)
                 while wheel != 0 || pan != 0 {
                     let notches = (Int8(clamping: wheel), Int8(clamping: pan))
-                    await report(at: point, width: width, height: height, wheel: notches.0, pan: notches.1)
+                    try await report(at: point, width: width, height: height, wheel: notches.0, pan: notches.1)
                     wheel -= Int(notches.0)
                     pan -= Int(notches.1)
                 }
@@ -114,87 +148,141 @@ final class USBInput: Sendable {
         delta == 0 ? 0 : Int(abs(delta).rounded(.up)) * (delta < 0 ? -1 : 1)
     }
 
-    private func press(_ keystroke: Keystroke) async {
-        await holding(keystroke.modifiers) {
-            await down(keystroke.key)
-            await up(keystroke.key)
-        }
+    private func press(_ key: Key, _ typing: Typing) async throws {
+        try await down(key, typing)
+        typing.pressed += 1
+        try await up(key, typing)
     }
 
-    // Modifiers already held stay held afterwards.
-    private func holding(_ modifiers: Set<KeyModifier>, _ body: () async -> Void) async {
+    // Modifiers already held stay held afterwards. A cancelled task leaves what is down for its canceller to let up;
+    // another error lets the modifiers this pressed up first.
+    private func holding(_ modifiers: Set<KeyModifier>, _ typing: Typing, _ body: () async throws -> Void)
+        async throws
+    {
         let held = held.withLock { $0.modifiers }
         let added = KeyModifier.allCases.filter(modifiers.contains).map(\.key).filter { key in
             Self.modifierBit(key).map { held & $0 == 0 } ?? true
         }
-        for key in added {
-            await down(key)
+        var pressed: [Key] = []
+        do {
+            for key in added {
+                try await down(key, typing)
+                pressed.append(key)
+            }
+            try await body()
+        } catch {
+            if !(error is CancellationError) {
+                for key in pressed.reversed() {
+                    try? await up(key, typing)
+                }
+            }
+            throw error
         }
-        await body()
         for key in added.reversed() {
-            await up(key)
+            try await up(key, typing)
         }
     }
 
-    private func down(_ key: Key) async {
-        let report = held.withLock { held -> Data in
+    // A key goes down only within its request's budget; a key up always goes, so that nothing stays down.
+    private func down(_ key: Key, _ typing: Typing) async throws {
+        try await keyboardTurn(typing)
+        guard typing.waited <= typing.budget else {
+            throw InputError.keysTakenTooSlowly(pressed: typing.pressed, of: typing.presses)
+        }
+        sendKeyboard { held in
             if let bit = Self.modifierBit(key) {
                 held.modifiers |= bit
             } else if !held.keys.contains(Self.usage(key)), held.keys.count < 6 {
                 held.keys.append(Self.usage(key))
             }
-            return Self.keyboardReport(modifiers: held.modifiers, keys: held.keys)
         }
-        await send(report, on: keyboard)
     }
 
-    private func up(_ key: Key) async {
-        let report = held.withLock { held -> Data in
+    private func up(_ key: Key, _ typing: Typing) async throws {
+        try await keyboardTurn(typing)
+        sendKeyboard { held in
             if let bit = Self.modifierBit(key) {
                 held.modifiers &= ~bit
             } else {
                 held.keys.removeAll { $0 == Self.usage(key) }
             }
+        }
+    }
+
+    private func sendKeyboard(_ change: (inout Held) -> Void) {
+        let report = held.withLock { held in
+            change(&held)
             return Self.keyboardReport(modifiers: held.modifiers, keys: held.keys)
         }
-        await send(report, on: keyboard)
+        keyboard.send(report)
     }
 
-    private func report(at point: DisplayPoint, width: Int, height: Int, wheel: Int8 = 0, pan: Int8 = 0) async {
-        let buttons = held.withLock { held in
+    private func report(at point: DisplayPoint, width: Int, height: Int, wheel: Int8 = 0, pan: Int8 = 0) async throws {
+        try await tabletTurn()
+        let report = held.withLock { held in
             held.pointer = point
-            return held.buttons
+            return Self.tabletReport(point, width: width, height: height, buttons: held.buttons, wheel: wheel, pan: pan)
         }
-        await send(
-            Self.tabletReport(point, width: width, height: height, buttons: buttons, wheel: wheel, pan: pan),
-            on: tablet)
+        tablet.send(report)
     }
 
-    private func button(_ button: MouseButton, isDown: Bool, at point: DisplayPoint, width: Int, height: Int) async {
-        held.withLock { held in
+    private func button(_ button: MouseButton, isDown: Bool, at point: DisplayPoint, width: Int, height: Int)
+        async throws
+    {
+        try await tabletTurn()
+        let report = held.withLock { held in
             if isDown { held.buttons |= Self.bit(button) } else { held.buttons &= ~Self.bit(button) }
+            held.pointer = point
+            return Self.tabletReport(point, width: width, height: height, buttons: held.buttons)
         }
-        await report(at: point, width: width, height: height)
+        tablet.send(report)
     }
 
     // The guest polls the keyboard and the tablet each on its own, so a report on one could overtake an earlier one on
-    // the other, and a shift-click arrive as shift, shift up, click. A report waits until the guest has taken the
-    // other device's, and for room in its own device's queue.
-    private func send(_ report: Data, on device: USBHIDDevice) async {
-        await wait(for: device === keyboard ? tablet : keyboard, toHoldAtMost: 0)
-        await wait(for: device, toHoldAtMost: USBHIDDevice.queueLimit - 1)
-        device.send(report)
+    // the other, and a shift-click arrive as shift, shift up, click. A report waits until the guest has taken the other
+    // device's. The keyboard's then waits for the guest to take its last report and for its slot, a key interval after
+    // the last slot and never before now, so that the guest's delays do not add up (ADR-0066). The tablet's waits for
+    // room in its queue.
+    private func keyboardTurn(_ typing: Typing) async throws {
+        try await wait(for: tablet, toHoldAtMost: 0)
+        let started = ContinuousClock.now
+        defer { typing.waited += ContinuousClock.now - started }
+        if keyboard.isRead {
+            try await waitForTheKeyboard(until: started + (typing.budget - typing.waited))
+        } else {
+            try await wait(for: keyboard, toHoldAtMost: 0)
+        }
+        guard keyInterval > .zero else { return }
+        let slot = keyboardSlot.withLock { last in
+            let now = ContinuousClock.now
+            let slot = last.map { max($0 + keyInterval, now) } ?? now
+            last = slot
+            return slot
+        }
+        try await Task.sleep(until: slot, tolerance: Self.paceTolerance, clock: .continuous)
+    }
+
+    // A guest that stops taking a keyboard it reads is held or busy, so no memo: a backlog would reach it 1 ms apart.
+    private func waitForTheKeyboard(until deadline: ContinuousClock.Instant) async throws {
+        while keyboard.backlog.waiting > 0, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+    }
+
+    private func tabletTurn() async throws {
+        try await wait(for: keyboard, toHoldAtMost: 0)
+        try await wait(for: tablet, toHoldAtMost: USBHIDDevice.queueLimit - 1)
     }
 
     // Progress based: input waits as long as the guest takes reports; a guest that never polls costs one timeout.
-    private func wait(for device: USBHIDDevice, toHoldAtMost limit: Int) async {
+    private func wait(for device: USBHIDDevice, toHoldAtMost limit: Int) async throws {
         let id = ObjectIdentifier(device)
         var last = device.backlog
         guard last.waiting > limit, stalls.withLock({ $0[id] }) != last.taken else { return }
         var progress = ContinuousClock.now
         var wasWaking = device.isWaking
         while true {
-            try? await Task.sleep(for: .milliseconds(1))
+            try await Task.sleep(for: .milliseconds(1))
             let backlog = device.backlog
             guard backlog.waiting > limit else { return }
             let now = ContinuousClock.now
