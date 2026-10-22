@@ -710,7 +710,9 @@ extension IntegrationTests {
             #expect(try environment.osmatesSSH(name, "whoami").lowercased().hasSuffix(account))
         }
 
-        // A just-installed Windows is busy for a while, so the best of three fio runs counts (WE-04, ADR-0046).
+        // A just-installed Windows is busy for a while, so the best of three fio runs counts (WE-04, ADR-0046). One
+        // more random run with every processor of the Mac busy at the default QoS keeps most of that: the engine's
+        // vCPU and disk threads run at user-initiated (ADR-0070).
         func measuresTheDisk(_ name: String, in environment: IntegrationEnvironment) throws {
             let installer = try #require(IntegrationEnvironment.fioInstaller, "make integration sets OSMATES_FIO_MSI")
             // By its path: the agent's PATH predates the one the installer changed.
@@ -735,8 +737,8 @@ extension IntegrationTests {
                 name, [fio] + file + ["--name=warm-up", "--rw=read", "--bs=1m", "--iodepth=8", "--numjobs=1"],
                 options: ["--timeout", "300"])
             #expect(warmUp.exitCode == 0, "\(String(decoding: warmUp.standardError, as: UTF8.self))")
-            func runs(_ job: [String], _ value: (FioReport.Direction) -> Double) throws -> [Double] {
-                try (1...3).map { _ in
+            func runs(_ job: [String], times: Int = 3, _ value: (FioReport.Direction) -> Double) throws -> [Double] {
+                try (1...times).map { _ in
                     let result = try environment.exec(name, [fio] + common + job)
                     let report = try JSONDecoder().decode(FioReport.self, from: result.standardOutput)
                     return value(
@@ -749,13 +751,17 @@ extension IntegrationTests {
             }
             print("fio read 1 MiB in order at \(sequential.map { String(format: "%.2f", $0 / 1e9) }) GB/s.")
             #expect((sequential.max() ?? 0) >= 1.5e9, "\(sequential)")
-            let random = try runs([
+            let randomJob = [
                 "--name=random", "--rw=randread", "--bs=4k", "--iodepth=8", "--numjobs=4", "--group_reporting",
-            ]) { $0.iops }
+            ]
+            let random = try runs(randomJob) { $0.iops }
             print("fio read 4 KiB at random at \(random.map { Int($0) }) IOPS.")
             // WE-04's criterion, what the platform reaches: Debug builds get 67,000 to 86,000 on the development
             // machine while the host is quiet (ADR-0046).
             #expect((random.max() ?? 0) >= 60_000, "\(random)")
+            let loaded = try HostLoad.during { try runs(randomJob, times: 1) { $0.iops } }.first ?? 0
+            print("With \(HostLoad.threads) busy threads on the Mac, fio read 4 KiB at random at \(Int(loaded)) IOPS.")
+            #expect(loaded >= 0.7 * (random.max() ?? 0), "\(loaded) against \(random)")
             try environment.run(environment.cli, "vm", "exec", name, "--", "cmd.exe", "/c", "del C:\\osmates-fio.dat")
         }
 

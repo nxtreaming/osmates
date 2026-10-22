@@ -167,6 +167,27 @@ import Testing
         #expect((try host.readToEnd() ?? Data()).isEmpty)
     }
 
+    // The pumps call the port's wake from their own threads, which run at the vCPUs' QoS (ADR-0070).
+    @Test func pumpsAtUserInitiatedQoS() throws {
+        let wakes = Mutex<[String: DispatchQoS.QoSClass?]>([:])
+        port.connect {
+            guard let name = Thread.current.name, name.hasPrefix("Serial port") else { return }
+            wakes.withLock { $0[name] = DispatchQoS.QoSClass(rawValue: qos_class_self()) }
+        }
+        programWaits()
+        let host = try port.open()
+        defer { try? host.close() }
+        hostWrites(Data([1]), to: host)
+        #expect(guestReads(1) == [1])
+        #expect(port.transferOut(endpoint: 2, data: Data([2])) == .completed(Data()))
+        #expect(try host.read(upToCount: 1) == Data([2]))
+        let deadline = Date.now.addingTimeInterval(5)
+        while wakes.withLock({ $0.count }) < 2, Date.now < deadline {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        #expect(wakes.withLock { $0 } == ["Serial port in": .userInitiated, "Serial port out": .userInitiated])
+    }
+
     @Test func aResetEndsTheConnection() throws {
         programWaits()
         let host = try port.open()

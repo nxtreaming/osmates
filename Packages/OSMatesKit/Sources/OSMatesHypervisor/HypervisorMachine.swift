@@ -276,6 +276,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
                 }
             }
             thread.name = "vCPU \(cpu.index)"
+            // Ahead of the Mac's default-QoS work, behind its interface (ADR-0070).
+            thread.qualityOfService = .userInitiated
             thread.start()
         }
         await withCheckedContinuation { continuation in created.notify(queue: queue) { continuation.resume() } }
@@ -301,6 +303,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         guard !isStopping else { return }
         let thread = Thread { [self] in restart(generation: generation) }
         thread.name = "Reset"
+        thread.qualityOfService = .userInitiated
         thread.start()
     }
 

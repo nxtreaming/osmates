@@ -27,6 +27,7 @@ import Testing
             var waiting: [[UInt8]] = []
             var writes: [[[UInt8]]] = []
             var reads = 0
+            var readQoS: [DispatchQoS.QoSClass?] = []
             var readable: (@Sendable () -> Void)?
             var blocksNextRead = false
         }
@@ -54,6 +55,7 @@ import Testing
             }
             return state.withLock { state in
                 state.reads += 1
+                state.readQoS.append(DispatchQoS.QoSClass(rawValue: qos_class_self()))
                 let frames = state.waiting.prefix(buffers.count)
                 state.waiting.removeFirst(frames.count)
                 return zip(frames, buffers).map { frame, buffer in
@@ -787,6 +789,30 @@ import Testing
         network.arrive([frame])
         device.drain()
         #expect(network.state.withLock { $0.reads } == reads, "the previous link is not read")
+    }
+
+    // vmnet tells the link of frames on its own queue, at no QoS the guest's work has: the pass that reads them still
+    // runs at the vCPUs' (ADR-0070).
+    @Test func receivesAtUserInitiatedQoS() {
+        start(Self.netkvm)
+        post(2, buffersOf: 1526)
+        network.state.withLock { $0.readQoS = [] }
+        let network = network
+        let caller = Mutex<DispatchQoS.QoSClass?>(nil)
+        let arrived = DispatchSemaphore(value: 0)
+        Thread {
+            caller.withLock { $0 = DispatchQoS.QoSClass(rawValue: qos_class_self()) }
+            network.arrive([TestFrames.udp(TestFrames.payload(20))])
+            arrived.signal()
+        }.start()
+        #expect(arrived.wait(timeout: .now() + 5) == .success)
+        let deadline = Date.now.addingTimeInterval(5)
+        while received().isEmpty, Date.now < deadline {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        #expect(caller.withLock { $0 } == .default)
+        let seen = network.state.withLock { $0.readQoS }
+        #expect(!seen.isEmpty && seen.allSatisfy { $0 == .userInitiated }, "\(seen)")
     }
 }
 

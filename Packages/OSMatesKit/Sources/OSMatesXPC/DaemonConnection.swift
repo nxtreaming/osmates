@@ -53,7 +53,8 @@ public actor DaemonConnection {
                 incomingMessageHandler: { [weak self] (message: XPCDictionary) -> XPCDictionary? in
                     let request = Result { try MessageEnvelope.decode(WorkerRequest.self, from: message).body }
                     let pending = PendingReply(message: message)
-                    Task { await self?.respond(to: request, replyingTo: pending) }
+                    // At the vCPUs' QoS, or a guest that fills the Mac holds up its worker's answers (ADR-0070).
+                    Task(priority: .userInitiated) { await self?.respond(to: request, replyingTo: pending) }
                     return nil
                 },
                 cancellationHandler: { [weak self] _ in
