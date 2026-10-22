@@ -853,7 +853,8 @@ extension IntegrationTests {
         }
 
         // ADR-0054: the engine's keyboard declares usages up to 0xFF, so Ubuntu reads the ISO and JIS keys. A reader of
-        // the keyboard's evdev node writes each press and release to the serial console.
+        // the keyboard's evdev node writes each press and release to the serial console, and KEYPROBE-DROPPED when
+        // evdev dropped events for it; at the keyboard's pace it keeps up with a long line (ADR-0066).
         // agetty hangs up the serial port when it starts, so each line opens it again.
         @Test(.timeLimit(.minutes(15)))
         func reportsISOAndJISKeysToUbuntu() async throws {
@@ -872,6 +873,8 @@ extension IntegrationTests {
                     _, _, kind, code, value = struct.unpack('qqHHi', os.read(events, 24))
                     if kind == 1 and value in (0, 1):
                         say('KEYPROBE', code, value)
+                    elif kind == 0 and code == 3:
+                        say('KEYPROBE-DROPPED')
                 PYTHON
                 """
             let (spec, files) = try await startLinux(
@@ -893,10 +896,7 @@ extension IntegrationTests {
                 "intl-backslash", "intl-ro", "kana-mode", "intl-yen", "convert", "non-convert", "keypad-comma", "lang1",
                 "lang2", "keypad-equal", "f24",
             ]
-            // A call per key: the 66 events of one call can reach evdev before the probe reads, past its 64-event buffer.
-            for key in keys {
-                try IntegrationEnvironment.run(environment.cli, ["vm", "key", spec.name, key])
-            }
+            try IntegrationEnvironment.run(environment.cli, ["vm", "key", spec.name] + keys)
 
             // KEY_102ND, KEY_RO, KEY_KATAKANAHIRAGANA, KEY_YEN, KEY_HENKAN, KEY_MUHENKAN, KEY_KPCOMMA, KEY_HANGEUL,
             // KEY_HANJA, KEY_KPEQUAL and KEY_F24 of Linux's input-event-codes.h, each down then up.
@@ -905,6 +905,38 @@ extension IntegrationTests {
             }
             #expect(try await environment.eventually(timeout: .seconds(10)) { probed().count >= expected.count })
             #expect(probed() == expected)
+
+            // DisplayControl's sentence ten times, 950 characters in one request.
+            let line = String(
+                repeating:
+                    "The quick brown fox jumps over the lazy dog, 0123456789 times! THE QUICK BROWN FOX jumps again.",
+                count: 10)
+            let started = ContinuousClock.now
+            try IntegrationEnvironment.run(environment.cli, ["vm", "type", spec.name, line])
+            print("Ubuntu on the engine took \(line.count) characters in \(ContinuousClock.now - started).")
+            let typed = try USKeyboardLayout.runs(typing: line).flatMap { run in
+                let modifiers = KeyModifier.allCases.filter(run.modifiers.contains).map(\.key)
+                return modifiers.map { "KEYPROBE \(Self.linuxCode($0)) 1" }
+                    + run.keys.flatMap { ["KEYPROBE \(Self.linuxCode($0)) 1", "KEYPROBE \(Self.linuxCode($0)) 0"] }
+                    + modifiers.reversed().map { "KEYPROBE \(Self.linuxCode($0)) 0" }
+            }
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    probed().count >= expected.count + typed.count
+                })
+            #expect(Array(probed().dropFirst(expected.count)) == typed)
+            #expect(!Self.text(of: environment.console(of: spec)).contains("KEYPROBE-DROPPED"))
+        }
+
+        // The keys of DisplayControl's sentence in Linux's input-event-codes.h.
+        static func linuxCode(_ key: Key) -> Int {
+            let codes: [Key: Int] = [
+                .q: 16, .w: 17, .e: 18, .r: 19, .t: 20, .y: 21, .u: 22, .i: 23, .o: 24, .p: 25, .a: 30, .s: 31, .d: 32,
+                .f: 33, .g: 34, .h: 35, .j: 36, .k: 37, .l: 38, .z: 44, .x: 45, .c: 46, .v: 47, .b: 48, .n: 49, .m: 50,
+                .digit1: 2, .digit2: 3, .digit3: 4, .digit4: 5, .digit5: 6, .digit6: 7, .digit7: 8, .digit8: 9,
+                .digit9: 10, .digit0: 11, .space: 57, .comma: 51, .period: 52, .shift: 42,
+            ]
+            return codes[key] ?? -1
         }
 
         // ADR-0059: Ubuntu autosuspends the keyboard and the tablet once allowed, which it refuses for a device that

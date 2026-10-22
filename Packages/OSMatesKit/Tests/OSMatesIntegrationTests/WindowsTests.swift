@@ -1185,6 +1185,7 @@ extension IntegrationTests {
                 "shares-reads": { try await checksTheShareReads($0.name, in: $0.environment) },
                 "click": { try await showsAClick($0) },
                 "keyboard-wake": { try await wakesTheKeyboardAndTablet($0) },
+                "typing": { try await typesIntoNotepad($0) },
                 "throughput": { try streams($0) },
                 "disk": { try measuresTheDisk($0.name, in: $0.environment) },
                 "disk-fragment": { try await fragmentsTheDisk($0) },
@@ -1221,7 +1222,8 @@ extension IntegrationTests {
         // disk steps took up to 65 minutes; they took 26 and 41 on a kept clone, their waits for a quiet host included,
         // which can add up to 30 (ADR-0053). Adding OpenSSH Server in `ssh` took 9 (ADR-0056). keyboard-wake waits 20
         // minutes without input (ADR-0059). `shares-reads` took 2 minutes, and up to 10 beside a busy host (ADR-0062).
-        // servicing-stop stages an update on the machine and a clone, and starts both again (ADR-0060).
+        // servicing-stop stages an update on the machine and a clone, and starts both again (ADR-0060). `typing` types
+        // 1000 characters eight times, about 5 minutes (ADR-0066).
         @Test(
             .enabled(
                 if: WindowsRun.Settings.current.checksAMachine,

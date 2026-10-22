@@ -17,8 +17,6 @@ struct InputSynthesizer {
     // down.
     static let dragSteps = 8
     static let dragStepInterval = Duration.milliseconds(10)
-    // The pause after each keystroke; see `letTheViewDeliver()`.
-    static let keystrokeInterval = Duration.milliseconds(1)
     // The pause when input moves between the keyboard and the pointing device; see `handOver(to:)`.
     static let handoverInterval = Duration.milliseconds(50)
 
@@ -48,22 +46,18 @@ struct InputSynthesizer {
         switch action {
         case .press(let keystroke):
             await handOver(to: .keyboard)
-            try press(keystroke, in: window)
-            await Self.letTheViewDeliver()
+            try await press([keystroke.key], holding: keystroke.modifiers, in: window)
         case .keyDown(let key):
             await handOver(to: .keyboard)
-            try down(key, in: window)
-            await Self.letTheViewDeliver()
+            try await down(key, in: window)
         case .keyUp(let key):
             await handOver(to: .keyboard)
-            try up(key, in: window)
-            await Self.letTheViewDeliver()
+            try await up(key, in: window)
         case .type(let text):
-            let keystrokes = try USKeyboardLayout.keystrokes(typing: text)
+            let runs = try USKeyboardLayout.runs(typing: text)
             await handOver(to: .keyboard)
-            for keystroke in keystrokes {
-                try press(keystroke, in: window)
-                await Self.letTheViewDeliver()
+            for run in runs {
+                try await press(run.keys, holding: run.modifiers, in: window)
             }
         case .paste:
             throw VirtualizationError.inputFailed("pasting goes through the guest agent")
@@ -125,26 +119,32 @@ struct InputSynthesizer {
 
     // MARK: - Keyboard
 
-    // Lets the main run loop turn before the next keystroke. The view passes key events on to the guest's keyboard
-    // later, from the run loop, and the guest receives only part of a burst sent in one turn: 41 to 61 of the 113
-    // key presses of a 95-character string. `Task.yield()` is not enough; a 1 ms sleep delivers every keystroke,
-    // in order, and types that string in 0.24 s.
-    private static func letTheViewDeliver() async {
-        try? await Task.sleep(for: keystrokeInterval)
-    }
-
-    // Modifiers already held stay held after the keystroke.
-    private func press(_ keystroke: Keystroke, in window: NSWindow) throws {
-        let added = KeyModifier.allCases.filter(keystroke.modifiers.contains).map(\.key).filter { modifier in
+    // Modifiers already held stay held after the keys. A cancelled task leaves what is down for its canceller to let
+    // up; another error lets the modifiers this pressed up first.
+    private func press(_ keys: [Key], holding modifiers: Set<KeyModifier>, in window: NSWindow) async throws {
+        let added = KeyModifier.allCases.filter(modifiers.contains).map(\.key).filter { modifier in
             !state.flags.contains(Self.flags(modifier))
         }
-        for modifier in added {
-            try down(modifier, in: window)
+        var pressed: [Key] = []
+        do {
+            for modifier in added {
+                try await down(modifier, in: window)
+                pressed.append(modifier)
+            }
+            for key in keys {
+                try await down(key, in: window)
+                try await up(key, in: window)
+            }
+        } catch {
+            if !(error is CancellationError) {
+                for modifier in pressed.reversed() {
+                    try? await up(modifier, in: window)
+                }
+            }
+            throw error
         }
-        try down(keystroke.key, in: window)
-        try up(keystroke.key, in: window)
         for modifier in added.reversed() {
-            try up(modifier, in: window)
+            try await up(modifier, in: window)
         }
     }
 
@@ -157,17 +157,17 @@ struct InputSynthesizer {
         if !added.isEmpty {
             await handOver(to: .keyboard)
             for modifier in added {
-                try down(modifier, in: window)
+                try await down(modifier, in: window)
             }
         }
         await handOver(to: .pointer)
         do {
             try await body()
         } catch {
-            if !added.isEmpty {
+            if !added.isEmpty, !(error is CancellationError) {
                 await handOver(to: .keyboard)
                 for modifier in added.reversed() {
-                    try? up(modifier, in: window)
+                    try? await up(modifier, in: window)
                 }
             }
             throw error
@@ -175,7 +175,7 @@ struct InputSynthesizer {
         if !added.isEmpty {
             await handOver(to: .keyboard)
             for modifier in added.reversed() {
-                try up(modifier, in: window)
+                try await up(modifier, in: window)
             }
         }
     }
@@ -189,29 +189,33 @@ struct InputSynthesizer {
         try? await Task.sleep(for: Self.handoverInterval)
     }
 
-    private func down(_ key: Key, in window: NSWindow) throws {
+    private func down(_ key: Key, in window: NSWindow) async throws {
         let code = try keyCode(key)
-        if key == .capsLock {
-            // Each change of the Caps Lock flag is a press of the key.
-            state.flags.formSymmetricDifference(.capsLock)
-            send(key: .flagsChanged, code: code, flags: state.combinedFlags, in: window)
-        } else if key.modifier != nil {
-            state.flags.formUnion(Self.flags(key))
-            send(key: .flagsChanged, code: code, flags: state.combinedFlags, in: window)
-        } else {
-            send(key: .keyDown, code: code, characters: Self.characters(key), flags: state.combinedFlags, in: window)
+        try await state.changeKeyboard {
+            if key == .capsLock {
+                // Each change of the Caps Lock flag is a press of the key.
+                state.flags.formSymmetricDifference(.capsLock)
+                send(key: .flagsChanged, code: code, flags: state.combinedFlags, in: window)
+            } else if key.modifier != nil {
+                state.flags.formUnion(Self.flags(key))
+                send(key: .flagsChanged, code: code, flags: state.combinedFlags, in: window)
+            } else {
+                send(
+                    key: .keyDown, code: code, characters: Self.characters(key), flags: state.combinedFlags, in: window)
+            }
         }
     }
 
-    private func up(_ key: Key, in window: NSWindow) throws {
+    private func up(_ key: Key, in window: NSWindow) async throws {
         let code = try keyCode(key)
-        if key == .capsLock {
-            return
-        } else if key.modifier != nil {
-            state.flags.subtract(Self.flags(key))
-            send(key: .flagsChanged, code: code, flags: state.combinedFlags, in: window)
-        } else {
-            send(key: .keyUp, code: code, characters: Self.characters(key), flags: state.combinedFlags, in: window)
+        guard key != .capsLock else { return }
+        try await state.changeKeyboard {
+            if key.modifier != nil {
+                state.flags.subtract(Self.flags(key))
+                send(key: .flagsChanged, code: code, flags: state.combinedFlags, in: window)
+            } else {
+                send(key: .keyUp, code: code, characters: Self.characters(key), flags: state.combinedFlags, in: window)
+            }
         }
     }
 
@@ -468,8 +472,8 @@ enum FrameworkKeyboard: Hashable, Sendable {
     }
 }
 
-// The keys and buttons agents hold down between actions, the modifiers the person holds, where the pointer is, and
-// the device input last went to.
+// The keys and buttons agents hold down between actions, the modifiers the person holds, where the pointer is, the
+// device input last went to, and when the keyboard last changed.
 @MainActor
 final class InputState {
     enum Device {
@@ -481,8 +485,26 @@ final class InputState {
     var buttons: [MouseButton] = []
     var pointer: DisplayPoint?
     var device: Device?
+    private var lastTurn: ContinuousClock.Instant?
+    private var lastKeyChange: ContinuousClock.Instant?
+    // A 1 ms sleep let the view deliver every keystroke where a yield did not (ADR-0011).
+    static let leastGap = Duration.milliseconds(1)
 
     var combinedFlags: NSEvent.ModifierFlags {
         personModifiers.reduce(flags) { $0.union(InputSynthesizer.flags($1)) }
+    }
+
+    // One change a key interval, never two in a run-loop turn: the view loses part of a burst (ADR-0011, ADR-0066).
+    func changeKeyboard(_ change: () throws -> Void) async throws {
+        let now = ContinuousClock.now
+        let turn = lastTurn.map { max($0 + InputAction.keyInterval, now) } ?? now
+        lastTurn = turn
+        while true {
+            let wakes = lastKeyChange.map { max(turn, $0 + Self.leastGap) } ?? turn
+            guard wakes > .now else { break }
+            try await Task.sleep(until: wakes, tolerance: .microseconds(500), clock: .continuous)
+        }
+        try change()
+        lastKeyChange = .now
     }
 }

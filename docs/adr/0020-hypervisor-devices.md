@@ -10,7 +10,9 @@
   [ADR-0057](0057-device-ids.md): the NQN has the UUID form, every function has OSMates' subsystem `1af4:1101`, and
   the IDs ship as its table records them, unregistered where it says. Points 5 and 6 are amended by
   [ADR-0059](0059-usb-remote-wakeup.md): the xHCI controller suspends and resumes its USB 2.0 ports, and the keyboard
-  and the tablet declare remote wakeup and wake their port.
+  and the tablet declare remote wakeup and wake their port. Point 6 is amended by
+  [ADR-0066](0066-keys-at-a-measured-pace.md): the keyboard's next report waits until the guest took the one before and
+  for its slot, a key interval after the slot before, within the request's keyboard budget.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.HypervisorEngine`, `XHCITests`, `NVMeTests`, `FirmwareConfigurationTests`; Debian 13's
   cloud kernel on its NVMe disk

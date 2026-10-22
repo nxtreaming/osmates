@@ -5,7 +5,9 @@
   [ADR-0048](0048-the-machine-window.md): a Virtualization.framework display takes the size its window or `vm resize`
   asks for, and screenshots and input use the size it shows. Point 4 is amended by
   [ADR-0054](0054-keyboard-shortcuts-and-layouts.md): a Linux guest gets events made from the window's key
-  transitions, and agents' keys its USB keyboard drops are refused. Points 4 and 5 are amended by
+  transitions, and agents' keys its USB keyboard drops are refused. Point 4 is amended by
+  [ADR-0066](0066-keys-at-a-measured-pace.md): each change of the keyboard takes a turn a key interval after the turn
+  before, where a keystroke went whole with 1 ms after it. Points 4 and 5 are amended by
   [ADR-0067](0067-scrolls-follow-the-guests-pointing-device.md) for scrolls: a scroll is a wheel event of the window at
   its point; a part of a line is a whole line, away from zero, and a macOS guest's notch is one line.
 - Date: 2026-10-07

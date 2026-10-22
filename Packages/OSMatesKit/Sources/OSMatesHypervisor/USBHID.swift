@@ -21,8 +21,9 @@ final class USBHIDDevice: USBDevice, @unchecked Sendable {
         // Report protocol (1) is the default (HID 1.11, 7.2.6).
         var reportProtocol: UInt8 = 1
         var reports: [Data] = []
-        // Reports the guest has taken, which input watches to tell that it still takes them.
+        // Reports the guest has taken, which input watches to tell that it still takes them, and when it took the last.
         var taken = 0
+        var lastTaken: ContinuousClock.Instant?
         var current: Data
         var output: Data = Data()
         var suspended = false
@@ -91,6 +92,16 @@ final class USBHIDDevice: USBDevice, @unchecked Sendable {
         lock.withLock { (state.standard.configuration != 0 ? state.reports.count : 0, state.taken) }
     }
 
+    var lastTaken: ContinuousClock.Instant? {
+        lock.withLock { state.lastTaken }
+    }
+
+    // Taken from since its reset and not suspended: a guest that stops taking its reports then is held or busy, not
+    // without a driver (ADR-0066).
+    var isRead: Bool {
+        lock.withLock { state.lastTaken != nil && !state.suspended }
+    }
+
     // Suspended with input and remote wakeup on, so its port is about to resume.
     var isWaking: Bool {
         lock.withLock { state.suspended && state.standard.isRemoteWakeupEnabled && !state.reports.isEmpty }
@@ -114,6 +125,7 @@ final class USBHIDDevice: USBDevice, @unchecked Sendable {
             guard !state.standard.halted.contains(Self.reportEndpoint) else { return .stalled }
             guard !state.reports.isEmpty else { return .pending }
             state.taken += 1
+            state.lastTaken = .now
             state.toldLost = false
             return .completed(state.reports.removeFirst())
         }

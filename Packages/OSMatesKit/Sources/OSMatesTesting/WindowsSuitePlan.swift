@@ -77,6 +77,7 @@ public enum WindowsSuitePlan {
         Step("shares-reads", needs: [.agent]),
         Step("click", needs: [.desktop]),
         Step("keyboard-wake", needs: [.desktop]),
+        Step("typing", needs: [.desktop]),
         Step("throughput", needs: [.agent]),
         Step("disk", needs: [.agent], setting: "OSMATES_FIO_MSI"),
         Step("disk-fragment", needs: [.agent]),

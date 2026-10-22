@@ -8,7 +8,10 @@
   the worker's session with `osmatesd` ends). Point 4 is amended by [ADR-0059](0059-usb-remote-wakeup.md): on the
   engine a report waits up to 1 second while the other device wakes its port. Point 7 is amended by
   [ADR-0060](0060-stops-wait-for-windows-servicing.md): events say when the guest restarted, how many quick restarts
-  in a row that makes for Windows, and the stop code Windows' screen showed.
+  in a row that makes for Windows, and the stop code Windows' screen showed. Point 4 is amended by
+  [ADR-0066](0066-keys-at-a-measured-pace.md): the keyboard changes once a key interval, text holds Shift
+  across characters in a row that need it, a request or an MCP call types for at most 30 seconds, and auto pastes text
+  that would take longer.
 - Date: 2026-10-08
 - Evidence: `FrameChangeTests`, `MachineDisplayTests`, `USBInputTests`, `InputTests`,
   `VirtualMachineRunnerTests`, `VirtualMachineSupervisorTests`, `IntegrationTests.DisplayControl`,

@@ -476,7 +476,8 @@ extension VirtualMachineToolbox {
                 wait_5_seconds). Key names follow xdotool, browsers and those tools: Return, ENTER, ctrl, CMD, super, \
                 Page_Up, ARROWLEFT, and the W3C codes of keys a US keyboard lacks: IntlBackslash, IntlYen, IntlRo, \
                 Lang1, Lang2. Keys go as named, whatever keyboard shortcuts the machine's window uses for a person. \
-                Text is typed on a US layout; type_text pastes other text.
+                Text is typed on a US layout; type_text pastes other text. A call types at most 30 seconds of keys, \
+                counted at the keyboard's pace.
                 """,
             inputSchema: object(
                 [
@@ -489,10 +490,11 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "type_text", title: "Type text in a virtual machine",
             description: """
-                Types text into the focused field. keys types it as keystrokes on a US layout; paste puts it on the \
-                guest's clipboard and presses the paste shortcut, which works with any keyboard layout and any \
-                characters but needs a signed-in user and the guest agent in macOS or Windows. auto (the default) \
-                types what a US layout can and pastes the rest. submit presses Return after it.
+                Types text into the focused field. keys types it as keystrokes on a US layout at the keyboard's pace, \
+                about 40 characters a second, at most 30 seconds of typing a call; paste puts it on the guest's \
+                clipboard and presses the paste shortcut, which works with any keyboard layout and any characters but \
+                needs a signed-in user and the guest agent in macOS or Windows. auto (the default) types what a US \
+                layout can within 30 seconds and pastes the rest. submit presses Return after it.
                 """,
             inputSchema: object(
                 [

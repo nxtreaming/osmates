@@ -11,7 +11,10 @@
   1 second while it wakes its port; reports lost to a full queue are logged
   (`XHCITests.typesALongTextOneReportPerInterval`). On a Windows clone, a 1000-character string reaches a WinForms text
   box exact, where main delivered 1890 characters; Windows 11 Notepad still drops keys at one report per millisecond
-  (roadmap FX-35).
+  (roadmap FX-35). Points 6 and 8 are amended by [ADR-0066](0066-keys-at-a-measured-pace.md): the keyboard's next
+  report waits until the guest took the one before and for its slot, a key interval after the slot before, within the
+  request's keyboard budget; a keyboard the guest reads is waited for without the 100 ms memo; and a cancelled task's
+  waits end at once.
 - Date: 2026-10-17
 - Evidence: `XHCITests` (`wakesASuspendedPortForInput`, `waitsFiveMillisecondsOfGuestTimeBeforeWaking`,
   `holdsInputOfAPortSuspendedWithoutRemoteWakeup`, `servesAWaitingTDWhenItsPortReturnsToU0`,

@@ -260,9 +260,11 @@ Zed, OpenCode and Xcode. Claude Code can also take the plugin in `plugins/osmate
 The 32 tools cover machines, snapshots, programs, files and the clipboard in the guest, the screen and jobs
 ([ADR-0036](docs/adr/0036-mcp-surface.md)). In a Windows guest, `screen_elements` lists the controls of its windows
 with refs and boxes, and `element_action` acts on a ref ([ADR-0058](docs/adr/0058-windows-accessibility-tree.md)). A
-long operation answers within 30 seconds or returns a job ([ADR-0031](docs/adr/0031-jobs.md)). `input_actions` takes
-the computer-use actions of Anthropic, OpenAI and Gemini as they are, and results say whether their effect was
-verified ([ADR-0035](docs/adr/0035-frames-events-and-input.md)).
+long operation answers within 30 seconds or returns a job ([ADR-0031](docs/adr/0031-jobs.md)). A call types for at
+most 30 seconds, which a guest slow to take keys can stretch to 39.5 seconds on the engine
+([ADR-0066](docs/adr/0066-keys-at-a-measured-pace.md)). `input_actions` takes the computer-use actions of Anthropic,
+OpenAI and Gemini as they are, and results say whether their effect was verified
+([ADR-0035](docs/adr/0035-frames-events-and-input.md)).
 
 A spec is a `VirtualMachineSpec` in JSON; `display` (`{"width": 1024, "height": 768, "scale": 1}`) gives the machine a screen,
 a keyboard and a pointer. Coordinates are guest pixels from the top-left corner, as in screenshots.

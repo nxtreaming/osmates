@@ -199,3 +199,94 @@ import Testing
         #expect(held.releases(at: Self.point).isEmpty)
     }
 }
+
+// The keyboard's pace: the runs text becomes, the time a request types for and its bound (ADR-0066).
+@Suite struct TypingTests {
+    // Every other character shifted, the most key changes 1000 printable characters make.
+    static let worst = String(repeating: "Aa", count: 500)
+    static let point = DisplayPoint(x: 10, y: 20)
+
+    @Test func typingHoldsShiftAcrossARun() throws {
+        #expect(
+            try USKeyboardLayout.runs(typing: "aBC!d") == [
+                KeystrokeRun(keys: [.a]), KeystrokeRun(modifiers: [.shift], keys: [.b, .c, .digit1]),
+                KeystrokeRun(keys: [.d]),
+            ])
+    }
+
+    @Test func typingDurationCountsEveryKeyChange() {
+        let interval = InputAction.keyInterval
+        #expect(InputAction.typingDuration(of: [.type("aBC!d")]) == interval * 12)
+        #expect(InputAction.typingDuration(of: [.keyDown(.a), .keyUp(.a)]) == interval * 2)
+        #expect(InputAction.typingDuration(of: [.press(Keystroke(.c, modifiers: [.control]))]) == interval * 4)
+        #expect(
+            InputAction.typingDuration(of: [.click(at: Self.point, button: .left, count: 2, modifiers: [.command])])
+                == interval * 2)
+        #expect(
+            InputAction.typingDuration(of: [
+                .move(to: Self.point), .drag(path: [Self.point, Self.point], button: .left, modifiers: []),
+                .scroll(at: Self.point, deltaX: 0, deltaY: 1, modifiers: [.shift, .option]),
+                .buttonDown(.left, at: Self.point), .buttonUp(.left, at: Self.point),
+            ]) == interval * 4)
+        #expect(InputAction.typingDuration(of: [.paste("Xin chào")]) == interval * 4)
+        #expect(InputAction.typingDuration(of: [.type("naïve")]) == .zero, "validate() refuses it")
+    }
+
+    @Test func aRequestTypesForAtMostThirtySeconds() throws {
+        try InputAction.validateTyping([.type(Self.worst)])
+        #expect(throws: InputError.typingTooLong(.milliseconds(30_010))) {
+            try InputAction.validateTyping([.type(Self.worst), .keyDown(.a)])
+        }
+        let message = InputError.typingTooLong(.milliseconds(30_010)).description
+        #expect(message.hasPrefix("Typing this takes 30.01 s at the keyboard's pace, more than the 30 s"), "\(message)")
+        #expect(message.contains("Paste it") && message.contains("vm type --method keys"), "\(message)")
+    }
+
+    @Test func theKeyboardBudgetIsFiveQuartersAndTwoSeconds() {
+        #expect(InputAction.keyboardBudget(of: [.type(Self.worst)]) == .milliseconds(39_500))
+        #expect(InputAction.keyboardBudget(of: [.move(to: Self.point)]) == .seconds(2))
+    }
+
+    @Test func typingPartsStayWithinTheBound() throws {
+        let printable = (0x20...0x7E).map { Character(UnicodeScalar(UInt8($0))) }
+        let text = String((0..<5000).map { printable[$0 * 37 % printable.count] })
+
+        let parts = try InputAction.typingParts(of: text)
+
+        #expect(parts.count > 1 && parts.joined() == text)
+        for part in parts {
+            #expect(InputAction.typingDuration(of: [.type(part)]) <= InputAction.maximumTypingDuration)
+        }
+        for (part, next) in zip(parts, parts.dropFirst()) {
+            let longer = part + String(next.prefix(1))
+            #expect(InputAction.typingDuration(of: [.type(longer)]) > InputAction.maximumTypingDuration)
+        }
+        #expect(try InputAction.typingParts(of: "").isEmpty)
+        // A part that starts within a run presses Shift again: 2 + 2 * 1499 changes, then 2 + 2 * 101.
+        #expect(try InputAction.typingParts(of: String(repeating: "A", count: 1600)).map(\.count) == [1499, 101])
+        #expect(throws: InputError.unsupportedCharacter("ï")) { try InputAction.typingParts(of: "naïve") }
+    }
+
+    @Test func autoTypesWhatFitsAndPastesTheRest() {
+        let enter = InputAction.press(Keystroke(.return))
+        #expect(InputAction.typedOrPasted("Xin chào") == .paste("Xin chào"))
+        #expect(InputAction.typedOrPasted(Self.worst) == .type(Self.worst))
+        let longer = String(repeating: Self.worst, count: 3)
+        #expect(InputAction.typedOrPasted(longer) == .paste(longer))
+        #expect(InputAction.typedOrPasted(Self.worst, then: [enter]) == .paste(Self.worst))
+        #expect(InputAction.typedOrPasted("hello", then: [enter]) == .type("hello"))
+    }
+
+    // The counted part of typing 20 characters in under 0.7 s, which pins it against a later change of the pace.
+    @Test func aTwentyCharacterTextTypesInUnderSevenTenthsOfASecond() {
+        for text in ["Hello, World 2026-10", "IeuS3Tk02ZY6BWzhlsoE"] {
+            #expect(text.count == 20)
+            #expect(InputAction.typingDuration(of: [.type(text)]) <= .milliseconds(600), "\(text)")
+        }
+    }
+
+    @Test func aThousandCharactersFitOneRequest() throws {
+        #expect(InputAction.typingDuration(of: [.type(Self.worst)]) == InputAction.maximumTypingDuration)
+        #expect(throws: InputError.self) { try InputAction.validateTyping([.type(Self.worst + "A")]) }
+    }
+}

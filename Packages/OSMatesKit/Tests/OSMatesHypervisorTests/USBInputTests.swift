@@ -15,7 +15,7 @@ import Testing
     }
 
     // The guest polls from its own thread, as vCPUs do, the keyboard before the tablet each time it looks.
-    @Test func aShiftClickReachesTheGuestInOrder() async throws {
+    @Test(.timeLimit(.minutes(1))) func aShiftClickReachesTheGuestInOrder() async throws {
         let input = input
         let taken = Mutex<[String]>([])
         let deadline = ContinuousClock.now + .seconds(10)
@@ -32,7 +32,7 @@ import Testing
         }.start()
 
         try await input.perform(
-            .click(at: DisplayPoint(x: 10, y: 10), button: .left, count: 1, modifiers: [.shift]), width: 800,
+            [.click(at: DisplayPoint(x: 10, y: 10), button: .left, count: 1, modifiers: [.shift])], width: 800,
             height: 600)
         while taken.withLock({ $0.count }) < 5, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(1))
@@ -83,7 +83,7 @@ import Testing
         }.start()
 
         for action in actions {
-            try await input.perform(action, width: 800, height: 600)
+            try await input.perform([action], width: 800, height: 600)
         }
         while taken.withLock({ $0.count }) < count, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(1))
@@ -115,7 +115,7 @@ import Testing
         #expect(input.keyboard.isWaking)
 
         let started = ContinuousClock.now
-        try await input.perform(.move(to: DisplayPoint(x: 10, y: 10)), width: 800, height: 600)
+        try await input.perform([.move(to: DisplayPoint(x: 10, y: 10))], width: 800, height: 600)
         let waited = ContinuousClock.now - started
 
         #expect(waited >= .milliseconds(200) && waited < .seconds(5), "\(waited)")
@@ -125,57 +125,337 @@ import Testing
     }
 
     // More reports than the keyboard's queue holds, for a guest that takes them slower than input makes them: none is
-    // lost, and the action ends once the guest has them all (FX-33).
-    @Test(.timeLimit(.minutes(1))) func waitsForRoomAndForTheGuestToTakeEveryReport() async throws {
+    // lost, and the action ends once the guest has them all (FX-33). While the guest reads, one report at most waits
+    // (ADR-0066).
+    @Test(.timeLimit(.minutes(1))) func typesMoreThanTheQueueHoldsWithoutLosingAReport() async throws {
         let text = String(repeating: "abcdefghijklmnopqrstuvwxyz", count: 24)
-        let expected = try USKeyboardLayout.keystrokes(typing: text).flatMap {
-            [
-                USBInput.keyboardReport(modifiers: 0, keys: [USBInput.usage($0.key)]),
-                USBInput.keyboardReport(modifiers: 0),
-            ]
-        }
+        let expected = try Self.reports(typing: text)
         #expect(expected.count > USBHIDDevice.queueLimit)
-        let input = input
-        let taken = Mutex<[Data]>([])
-        let deadline = ContinuousClock.now + .seconds(30)
-        Thread {
-            while taken.withLock({ $0.count }) < expected.count, ContinuousClock.now < deadline {
-                if case .completed(let report) = input.keyboard.transferIn(endpoint: 1, length: 8) {
-                    taken.withLock { $0.append(report) }
-                }
-                usleep(20)
-            }
-        }.start()
+        let input = USBInput(keyInterval: .zero)
+        Self.configure(input, armed: false)
+        let guest = PollingGuest(input, polls: 20)
+        defer { guest.finish() }
 
-        try await input.perform(.type(text), width: 800, height: 600)
+        try await input.perform([.type(text)], width: 800, height: 600)
 
         #expect(input.keyboard.backlog.waiting == 0)
-        while taken.withLock({ $0.count }) < expected.count, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(1))
-        }
-        #expect(taken.withLock { $0 } == expected)
+        #expect(try await guest.reports(expected.count) == expected)
+        #expect(guest.mostWaiting.withLock { $0 } <= 1)
     }
 
     // A guest that takes none of the keyboard's reports holds input once, not at every action.
     @Test(.timeLimit(.minutes(1))) func waitsOnceForAGuestThatTakesNothing() async throws {
+        let input = USBInput(keyInterval: .zero)
+        Self.configure(input, armed: false)
         let start = ContinuousClock.now
-        try await input.perform(.press(Keystroke(.a)), width: 800, height: 600)
+        try await input.perform([.press(Keystroke(.a))], width: 800, height: 600)
         let first = ContinuousClock.now - start
-        try await input.perform(.press(Keystroke(.b)), width: 800, height: 600)
+        try await input.perform([.press(Keystroke(.b))], width: 800, height: 600)
         let second = ContinuousClock.now - start - first
 
         #expect(first >= USBInput.idleTimeout && second < USBInput.idleTimeout, "\(first), \(second)")
         #expect(input.keyboard.backlog.waiting == 4)
     }
 
-    // The keyboard's reports for an action that uses no other device.
-    func keyboardReports(of action: InputAction) async throws -> [Data] {
-        try await input.perform(action, width: 800, height: 600)
-        var taken: [Data] = []
-        while case .completed(let report) = input.keyboard.transferIn(endpoint: 1, length: 8) {
-            taken.append(report)
+    // MARK: - The keyboard's pace (ADR-0066)
+
+    // A guest that polls the keyboard from its own thread, as a vCPU does, every `polls` microseconds, and takes a
+    // report once it has waited `late` for it. It records each report with the instant the device stamped its take, and
+    // when it first saw each.
+    final class PollingGuest: Sendable {
+        let taken = Mutex<[(report: Data, at: ContinuousClock.Instant)]>([])
+        let seen = Mutex<[ContinuousClock.Instant]>([])
+        let mostWaiting = Mutex(0)
+        private let stopped = Mutex(false)
+
+        init(_ input: USBInput, polls: UInt32 = 200, late: @escaping @Sendable (Int) -> Duration = { _ in .zero }) {
+            Thread { [self] in
+                var waitingSince: ContinuousClock.Instant?
+                while !stopped.withLock({ $0 }) {
+                    let waiting = input.keyboard.backlog.waiting
+                    mostWaiting.withLock { $0 = max($0, waiting) }
+                    if waiting > 0 {
+                        let since = waitingSince ?? .now
+                        if waitingSince == nil {
+                            waitingSince = since
+                            seen.withLock { $0.append(since) }
+                        }
+                        let index = taken.withLock { $0.count }
+                        if ContinuousClock.now - since >= late(index),
+                            case .completed(let report) = input.keyboard.transferIn(endpoint: 1, length: 8)
+                        {
+                            let at = input.keyboard.lastTaken ?? .now
+                            taken.withLock { $0.append((report, at)) }
+                            waitingSince = nil
+                        }
+                    }
+                    usleep(polls)
+                }
+            }.start()
         }
-        return taken
+
+        func finish() {
+            stopped.withLock { $0 = true }
+        }
+
+        func reports(_ count: Int) async throws -> [Data] {
+            let deadline = ContinuousClock.now + .seconds(30)
+            while taken.withLock({ $0.count }) < count, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(1))
+            }
+            return taken.withLock { $0.map(\.report) }
+        }
+
+        var takes: [ContinuousClock.Instant] {
+            taken.withLock { $0.map(\.at) }
+        }
+    }
+
+    // The keyboard's reports for text with Shift held across a run, as on a US layout.
+    static func reports(typing text: String) throws -> [Data] {
+        var reports: [Data] = []
+        for run in try USKeyboardLayout.runs(typing: text) {
+            let shift: UInt8 = run.modifiers.contains(.shift) ? 0x02 : 0
+            if shift != 0 {
+                reports.append(USBInput.keyboardReport(modifiers: shift))
+            }
+            for key in run.keys {
+                reports.append(USBInput.keyboardReport(modifiers: shift, keys: [USBInput.usage(key)]))
+                reports.append(USBInput.keyboardReport(modifiers: shift))
+            }
+            if shift != 0 {
+                reports.append(USBInput.keyboardReport(modifiers: 0))
+            }
+        }
+        return reports
+    }
+
+    // Each report's slot is a key interval after the one before, so a change two after another comes at least a key
+    // interval after it, however late the one between.
+    static func keepThePace(_ instants: [ContinuousClock.Instant], _ interval: Duration) -> Bool {
+        zip(instants, instants.dropFirst(2)).allSatisfy { $1 - $0 >= interval }
+    }
+
+    static func spans(_ instants: [ContinuousClock.Instant]) -> [Duration] {
+        zip(instants, instants.dropFirst(2)).map { $1 - $0 }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func keyboardReportsReachTheGuestAKeyIntervalApart() async throws {
+        let input = USBInput(keyInterval: .milliseconds(5))
+        Self.configure(input, armed: false)
+        let guest = PollingGuest(input)
+        defer { guest.finish() }
+        let expected = try Self.reports(typing: "aBC!d")
+
+        try await input.perform([.type("aBC!d")], width: 800, height: 600)
+
+        let reports = try await guest.reports(expected.count)
+        #expect(reports == expected)
+        #expect(try XHCITests.typed(reports, of: "aBC!d") == "aBC!d")
+        #expect(Self.keepThePace(guest.takes, .milliseconds(5)), "\(Self.spans(guest.takes))")
+        #expect(guest.mostWaiting.withLock { $0 } <= 1)
+    }
+
+    // A take 30 ms late: the next report goes once it is taken, and the slots start again from there, without a burst
+    // to catch up.
+    @Test(.timeLimit(.minutes(1))) func aLateTakeMovesTheSlotsOn() async throws {
+        let input = USBInput(keyInterval: .milliseconds(5))
+        Self.configure(input, armed: false)
+        let guest = PollingGuest(input, late: { $0 == 1 ? .milliseconds(30) : .zero })
+        defer { guest.finish() }
+
+        try await input.perform([.type("abc")], width: 800, height: 600)
+
+        _ = try await guest.reports(6)
+        let (takes, seen) = (guest.takes, guest.seen.withLock { $0 })
+        try #require(takes.count == 6 && seen.count == 6)
+        #expect(takes[1] - seen[1] >= .milliseconds(30))
+        #expect(seen[2] >= takes[1], "the next report waits for the take")
+        #expect(Self.keepThePace(takes, .milliseconds(5)), "\(Self.spans(takes))")
+    }
+
+    // A guest that takes each report 4 ms late, under the 10 ms interval: the delays do not add up.
+    @Test(.timeLimit(.minutes(1))) func theGuestsDelaysDoNotAddUp() async throws {
+        let input = USBInput(keyInterval: .milliseconds(10))
+        Self.configure(input, armed: false)
+        let guest = PollingGuest(input, late: { _ in .milliseconds(4) })
+        defer { guest.finish() }
+        let text = "abcdefghijklmno"
+
+        try await input.perform([.type(text)], width: 800, height: 600)
+
+        _ = try await guest.reports(30)
+        let takes = guest.takes
+        try #require(takes.count == 30)
+        // Counted from each take, every gap would be at least 14 ms; a stall of the host lengthens one.
+        let gaps = zip(takes, takes.dropFirst()).map { $1 - $0 }.sorted()
+        #expect(gaps[14] < .milliseconds(12), "\(gaps)")
+        #expect(Self.keepThePace(takes, .milliseconds(10)), "\(Self.spans(takes))")
+    }
+
+    // A guest that takes none of the keyboard's reports, as one without a driver for it: once input stops waiting for
+    // it, its reports still queue at the pace.
+    @Test(.timeLimit(.minutes(1))) func aGuestThatTakesNothingGetsItsReportsAtThePace() async throws {
+        let input = USBInput(keyInterval: .milliseconds(5))
+        Self.configure(input, armed: false)
+        let queued = Mutex<[ContinuousClock.Instant]>([])
+        input.keyboard.connect { queued.withLock { $0.append(.now) } }
+
+        try await input.perform([.type("abcd")], width: 800, height: 600)
+
+        let instants = queued.withLock { $0 }
+        try #require(instants.count == 8)
+        #expect(instants[1] - instants[0] >= USBInput.idleTimeout)
+        #expect(Self.keepThePace(instants, .milliseconds(5)), "\(Self.spans(instants))")
+    }
+
+    // A guest held 300 ms in the middle of a text, as for a snapshot: the keys after wait for it and reach it in order,
+    // with no more than one report waiting.
+    @Test(.timeLimit(.minutes(1))) func aGuestHeldMidTextGetsItsKeysInOrder() async throws {
+        let input = USBInput(keyInterval: .milliseconds(5))
+        Self.configure(input, armed: false)
+        let guest = PollingGuest(input, late: { $0 == 6 ? .milliseconds(300) : .zero })
+        defer { guest.finish() }
+        let text = "abcdefghij"
+        let expected = try Self.reports(typing: text)
+
+        try await input.perform([.type(text)], width: 800, height: 600)
+
+        #expect(try await guest.reports(expected.count) == expected)
+        #expect(guest.mostWaiting.withLock { $0 } <= 1)
+        #expect(Self.keepThePace(guest.takes, .milliseconds(5)), "\(Self.spans(guest.takes))")
+    }
+
+    // A guest that stops taking the keyboard it read: typing ends at the request's budget, with the key up that was
+    // due, rather than queueing the rest of the text.
+    @Test(.timeLimit(.minutes(1))) func aGuestThatStopsMidTextEndsTypingAtItsBudget() async throws {
+        let input = USBInput(keyInterval: .milliseconds(1))
+        Self.configure(input, armed: false)
+        let guest = PollingGuest(input, late: { $0 >= 4 ? .seconds(60) : .zero })
+        defer { guest.finish() }
+        let actions = [InputAction.type("abcdefgh")]
+        let budget = InputAction.keyboardBudget(of: actions)
+
+        let started = ContinuousClock.now
+        await #expect(throws: InputError.keysTakenTooSlowly(pressed: 3, of: 8)) {
+            try await input.perform(actions, width: 800, height: 600)
+        }
+        let took = ContinuousClock.now - started
+
+        #expect(took >= budget && took < budget + .milliseconds(500), "\(took), budget \(budget)")
+        #expect(input.keyboard.backlog == (waiting: 2, taken: 4))
+    }
+
+    // A guest that takes each report 50 ms late: typing stops at the request's budget with what went, in the middle of
+    // a Shift run, and leaves no key and no modifier down.
+    @Test(.timeLimit(.minutes(1))) func aSlowGuestStopsTypingAtItsBudget() async throws {
+        let input = USBInput(keyInterval: .milliseconds(1))
+        Self.configure(input, armed: false)
+        let guest = PollingGuest(input, late: { _ in .milliseconds(50) })
+        defer { guest.finish() }
+        let text = String(repeating: "ABCDE", count: 40)
+        let budget = InputAction.keyboardBudget(of: [.type(text)])
+        let keystroke =
+            Duration.milliseconds(51) * (InputAction.typingDuration(of: [.type("D")]) / InputAction.keyInterval)
+
+        let started = ContinuousClock.now
+        var failure: (any Error)?
+        do {
+            try await input.perform([.type(text)], width: 800, height: 600)
+        } catch {
+            failure = error
+        }
+        let took = ContinuousClock.now - started
+
+        guard case .keysTakenTooSlowly(let pressed, let presses) = failure as? InputError else {
+            Issue.record("typing ended with \(String(describing: failure))")
+            return
+        }
+        #expect(presses == 200 && pressed > 0 && pressed < 200, "\(pressed) of \(presses)")
+        #expect(took >= budget * 0.9 && took <= budget + keystroke + .milliseconds(500), "\(took), budget \(budget)")
+        let queued = input.keyboard.backlog
+        let reports = try await guest.reports(queued.taken + queued.waiting)
+        let expected = try Self.reports(typing: text)
+        let lastPress = try #require(reports.lastIndex { $0.dropFirst(2).contains { $0 != 0 } })
+        #expect(Array(reports.prefix(lastPress + 2)) == Array(expected.prefix(lastPress + 2)))
+        #expect(reports.count == lastPress + 3, "\(reports.suffix(3))")
+        #expect(reports[reports.count - 2] == USBInput.keyboardReport(modifiers: 0x02), "a key up with Shift held")
+        #expect(reports.last == USBInput.keyboardReport(modifiers: 0), "\(reports.suffix(3))")
+    }
+
+    @Test(.timeLimit(.minutes(1))) func typingStopsAtTheNextKeyChangeWhenCancelled() async throws {
+        let input = USBInput()
+        Self.configure(input, armed: false)
+        let guest = PollingGuest(input)
+        defer { guest.finish() }
+        let text = "ABCDEFGHIJKLMNOP"
+        let typing = Task { try await input.perform([.type(text)], width: 800, height: 600) }
+        try await Task.sleep(for: .milliseconds(20))
+
+        let cancelled = ContinuousClock.now
+        typing.cancel()
+        let result = await typing.result
+        let ended = ContinuousClock.now
+
+        guard case .failure(let error) = result, error is CancellationError else {
+            Issue.record("typing ended with \(result)")
+            return
+        }
+        // The rest of the text would take 300 ms.
+        #expect(ended - cancelled < .milliseconds(100), "\(ended - cancelled)")
+        let queued = input.keyboard.backlog
+        try await Task.sleep(for: .milliseconds(30))
+        let later = input.keyboard.backlog
+        #expect(later.taken + later.waiting == queued.taken + queued.waiting, "a report went after the throw")
+        let reports = try await guest.reports(later.taken + later.waiting)
+        let expected = try Self.reports(typing: text)
+        #expect(!reports.isEmpty && reports == Array(expected.prefix(reports.count)))
+    }
+
+    // A guest that takes nothing: the wait for its take ends at the cancel, not at the idle timeout.
+    @Test(.timeLimit(.minutes(1))) func aCancelledWaitEndsAtOnce() async throws {
+        let input = USBInput()
+        Self.configure(input, armed: false)
+        let typing = Task { try await input.perform([.press(Keystroke(.a))], width: 800, height: 600) }
+        try await Task.sleep(for: .milliseconds(10))
+
+        let cancelled = ContinuousClock.now
+        typing.cancel()
+        let result = await typing.result
+
+        // The idle timeout would end the wait 90 ms after the cancel.
+        #expect(ContinuousClock.now - cancelled < .milliseconds(60), "\(ContinuousClock.now - cancelled)")
+        guard case .failure(let error) = result else {
+            Issue.record("typing ended without an error")
+            return
+        }
+        #expect(error is CancellationError, "\(error)")
+    }
+
+    // The window's keys come one request each, as the runner sends them: they keep the pace too.
+    @Test(.timeLimit(.minutes(1))) func thePersonsKeysKeepThePace() async throws {
+        let input = USBInput()
+        Self.configure(input, armed: false)
+        let guest = PollingGuest(input)
+        defer { guest.finish() }
+
+        for action in [InputAction.keyDown(.a), .keyUp(.a), .keyDown(.b), .keyUp(.b)] {
+            try await input.perform([action], width: 800, height: 600)
+        }
+
+        _ = try await guest.reports(4)
+        let takes = guest.takes
+        try #require(takes.count == 4)
+        #expect(Self.keepThePace(takes, InputAction.keyInterval), "\(Self.spans(takes))")
+    }
+
+    // The keyboard's reports for an action that uses no other device, which a guest takes as they come.
+    func keyboardReports(of action: InputAction) async throws -> [Data] {
+        let guest = PollingGuest(input)
+        defer { guest.finish() }
+        let before = input.keyboard.backlog.taken
+        try await input.perform([action], width: 800, height: 600)
+        return try await guest.reports(input.keyboard.backlog.taken - before)
     }
 
     func tabletReports() -> [Data] {
@@ -188,18 +468,18 @@ import Testing
 
     // Windows moves its pointer when the mode changes, so the engine no longer knows where it is (ADR-0044).
     @Test(.timeLimit(.minutes(1))) func forgetsThePointerWhenTheModeChanges() async throws {
-        try await input.perform(.move(to: DisplayPoint(x: 1500, y: 900)), width: 1600, height: 1000)
+        try await input.perform([.move(to: DisplayPoint(x: 1500, y: 900))], width: 1600, height: 1000)
         _ = tabletReports()
 
         input.forgetPointer()
 
         #expect(input.pointer == nil && tabletReports().isEmpty, "no report goes to the guest")
-        try await input.perform(.move(to: DisplayPoint(x: 1279, y: 799)), width: 1280, height: 800)
+        try await input.perform([.move(to: DisplayPoint(x: 1279, y: 799))], width: 1280, height: 800)
         let expected = USBInput.tabletReport(DisplayPoint(x: 1279, y: 799), width: 1280, height: 800, buttons: 0)
         #expect(tabletReports() == [expected] && input.pointer == DisplayPoint(x: 1279, y: 799))
     }
 
-    @Test func aModifierAlreadyHeldStaysHeldAfterAKeystroke() async throws {
+    @Test(.timeLimit(.minutes(1))) func aModifierAlreadyHeldStaysHeldAfterAKeystroke() async throws {
         _ = try await keyboardReports(of: .keyDown(.shift))
 
         let keystroke = try await keyboardReports(of: .press(Keystroke(.a, modifiers: [.shift])))

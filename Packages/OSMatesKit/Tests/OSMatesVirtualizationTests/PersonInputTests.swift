@@ -23,6 +23,14 @@ final class InputRecord {
         entries[index].1 - entries[index - 1].1
     }
 
+    // Each change of the keyboard in a run-loop turn of its own, and a key interval after the one two before it,
+    // however late the one between (ADR-0066).
+    var keepsTheKeyboardPace: Bool {
+        let instants = entries.map(\.1)
+        return zip(instants, instants.dropFirst()).allSatisfy { $1 - $0 >= InputState.leastGap }
+            && zip(instants, instants.dropFirst(2)).allSatisfy { $1 - $0 >= InputAction.keyInterval }
+    }
+
     func until(_ count: Int) async throws {
         for _ in 0..<500 where entries.count < count {
             try await Task.sleep(for: .milliseconds(5))
@@ -33,6 +41,8 @@ final class InputRecord {
 
 final class RecordingView: NSView {
     let record: InputRecord
+    // How long the view takes over each key event, as a busy main thread does.
+    var keyEventTime = Duration.zero
 
     init(_ record: InputRecord) {
         self.record = record
@@ -46,16 +56,23 @@ final class RecordingView: NSView {
 
     override func keyDown(with event: NSEvent) {
         record.keyboardTypes.append(event.cgEvent?.getIntegerValueField(.keyboardEventKeyboardType) ?? -1)
-        record.add("down \(event.keyCode) \(event.modifierFlags.rawValue & Self.shown)")
+        add("down \(event.keyCode) \(event.modifierFlags.rawValue & Self.shown)")
     }
 
     override func keyUp(with event: NSEvent) {
         record.keyboardTypes.append(event.cgEvent?.getIntegerValueField(.keyboardEventKeyboardType) ?? -1)
-        record.add("up \(event.keyCode)")
+        add("up \(event.keyCode)")
     }
 
     override func flagsChanged(with event: NSEvent) {
-        record.add("flags \(event.keyCode) \(event.modifierFlags.rawValue & Self.shown)")
+        add("flags \(event.keyCode) \(event.modifierFlags.rawValue & Self.shown)")
+    }
+
+    private func add(_ name: String) {
+        record.add(name)
+        if keyEventTime > .zero {
+            usleep(useconds_t(keyEventTime / .microseconds(1)))
+        }
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -147,8 +164,7 @@ final class RecordingView: NSView {
 
         try await record.until(3)
         #expect(record.names == ["down \(Self.a) 0", "up \(Self.a)", "down \(MacKeyCodes.code(of: .b)!) 0"])
-        #expect(record.gap(before: 1) >= InputSynthesizer.keystrokeInterval)
-        #expect(record.gap(before: 2) >= InputSynthesizer.keystrokeInterval)
+        #expect(record.keepsTheKeyboardPace, "\(record.entries.map(\.1))")
     }
 
     // A click that follows a held-back Command waits for the handover, and its release stays behind it.
