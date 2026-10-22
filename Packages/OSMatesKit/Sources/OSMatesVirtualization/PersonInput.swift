@@ -2,9 +2,10 @@ import AppKit
 import OSMatesDomain
 import Virtualization
 
-// The view sends keys and pointer to the guest on paths of their own, so they are paced as agents' are (ADR-0048). A
-// macOS guest gets the person's own key events; another gets events made from the window's key transitions, in the
-// ANSI codes the framework's USB keyboard takes, carrying the modifiers the person and agents hold (ADR-0054).
+// The person's keys take the keyboard's turns with agents' keys (ADR-0066), and input waits when it moves between the
+// keyboard and the pointer, which the view sends on paths of their own (ADR-0048). A macOS guest gets the person's own
+// key events; another gets events made from the window's key transitions, in the ANSI codes the framework's USB
+// keyboard takes, carrying the modifiers the person and agents hold (ADR-0054).
 @MainActor
 public final class PersonInput {
     public enum Step {
@@ -97,18 +98,19 @@ public final class PersonInput {
         Task {
             while !waiting.isEmpty {
                 let next = waiting.removeFirst()
-                if let last {
-                    let interval =
-                        last.device == next.device
-                        ? InputSynthesizer.keystrokeInterval : InputSynthesizer.handoverInterval
-                    let wait = last.at + interval - ContinuousClock.now
+                if let last, last.device != next.device {
+                    let wait = last.at + InputSynthesizer.handoverInterval - ContinuousClock.now
                     if wait > .zero {
                         try? await Task.sleep(for: wait)
                     }
                 }
                 switch next {
-                case .key(let transition, let event): send(transition, event)
-                case .event(let event): if passesEvents { send(event) }
+                case .key(let transition, let event):
+                    try? await state.changeKeyboard { send(transition, event) }
+                case .event(let event):
+                    if passesEvents {
+                        try? await state.changeKeyboard { send(event) }
+                    }
                 case .perform(let body): body()
                 case .pointer(let event):
                     posted.append((event.type, event.timestamp))

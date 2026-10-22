@@ -37,6 +37,83 @@ import Virtualization
         #expect(record.names == ["down 10 0", "up 10", "down 50 0", "up 50", "down 93 0", "up 93"])
     }
 
+    // ADR-0066: the keyboard's pace, Shift held across a run, the first change at once.
+    @Test func keepsTheKeyboardPace() async throws {
+        let started = ContinuousClock.now
+        try await synthesizer().perform([.type("aBC")])
+
+        let (a, b, c) = (MacKeyCodes.code(of: .a)!, MacKeyCodes.code(of: .b)!, MacKeyCodes.code(of: .c)!)
+        let shift = MacKeyCodes.code(of: .shift)!
+        let shifted = NSEvent.ModifierFlags.shift.rawValue | UInt(NX_DEVICELSHIFTKEYMASK)
+        #expect(
+            record.names == [
+                "down \(a) 0", "up \(a)", "flags \(shift) \(shifted)", "down \(b) \(shifted)", "up \(b)",
+                "down \(c) \(shifted)", "up \(c)", "flags \(shift) 0",
+            ])
+        #expect(record.entries[0].1 - started < InputAction.keyInterval)
+        #expect(record.keepsTheKeyboardPace, "\(record.entries.map(\.1))")
+    }
+
+    // A view that takes 4 ms over each key event: the changes keep their turns, so its time does not add up.
+    @Test func theViewsTimeDoesNotAddUp() async throws {
+        view.keyEventTime = .milliseconds(4)
+
+        try await synthesizer().perform([.type("abcdefghijklmno")])
+
+        try #require(record.entries.count == 30)
+        // Counted from each change, every gap would be at least 14 ms; a stall of the main thread lengthens one.
+        let gaps = (1..<30).map(record.gap(before:)).sorted()
+        #expect(gaps[14] < .milliseconds(12), "\(gaps)")
+        #expect(record.keepsTheKeyboardPace, "\(record.entries.map(\.1))")
+    }
+
+    @Test func anAgentWaitsForThePersonsLastKey() async throws {
+        let person = PersonInput(view: view, state: state, passesEvents: false) { _ in }
+        let before = ContinuousClock.now
+        _ = person.deliver([.key(.down(.a), nil)], then: nil)
+        try await record.until(1)
+
+        try await synthesizer().perform([.press(Keystroke(.b))])
+
+        #expect(record.entries.count == 3)
+        #expect(record.entries[1].1 - before >= InputAction.keyInterval)
+        #expect(record.keepsTheKeyboardPace, "\(record.entries.map(\.1))")
+    }
+
+    // The person's keys and an agent's text in the same turn of the main actor take turns a key interval apart, and
+    // each change a run-loop turn of its own; a stall of the main thread can bring two waiting turns 1 ms apart.
+    @Test func aPersonAndAnAgentStartingInOneTurnStayAPaceApart() async throws {
+        let person = PersonInput(view: view, state: state, passesEvents: false) { _ in }
+        let typist = synthesizer()
+        _ = person.deliver([.key(.down(.c), nil), .key(.up(.c), nil)], then: nil)
+        let agent = Task { try await typist.perform([.type("ab")]) }
+
+        try await agent.value
+        try await record.until(6)
+        let instants = record.entries.map(\.1)
+        #expect(zip(instants, instants.dropFirst()).allSatisfy { $1 - $0 >= InputState.leastGap }, "\(instants)")
+        #expect(instants[5] - instants[0] >= InputAction.keyInterval * 4, "\(instants)")
+    }
+
+    // A cancelled task stops at the next change and keeps what it holds down, for its canceller to let up.
+    @Test func typingStopsAtTheNextKeyChangeWhenCancelled() async throws {
+        let typist = synthesizer()
+        let typing = Task { try await typist.perform([.type("ABCDEFGHIJ")]) }
+        try await Task.sleep(for: .milliseconds(25))
+
+        typing.cancel()
+        let result = await typing.result
+        let sent = record.entries.count
+        try await Task.sleep(for: .milliseconds(30))
+
+        guard case .failure(let error) = result, error is CancellationError else {
+            Issue.record("typing ended with \(result)")
+            return
+        }
+        #expect(sent > 0 && sent < 22 && record.entries.count == sent, "\(record.names)")
+        #expect(state.combinedFlags.contains(.shift), "Shift stays down for the canceller to let up")
+    }
+
     // Seen on this Mac: Help, the context menu key and the JIS keys reach no Linux guest through the USB keyboard.
     @Test(arguments: [Key.intlYen, .intlRo, .keypadComma, .lang1, .lang2, .insert, .menu])
     func theUSBKeyboardRefusesTheKeysItDrops(key: Key) async {
