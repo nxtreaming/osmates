@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesTesting
 import Testing
 
 // Installs macOS, which takes several minutes: set OSMATES_MACOS_IPSW to an IPSW file to run it, or to `latest` for
@@ -120,6 +121,20 @@ extension IntegrationTests {
             let gibibyte = try environment.makeGibibyte(named: "\(name).gib")
             defer { try? FileManager.default.removeItem(at: gibibyte.url) }
             #expect(try environment.sha256(of: gibibyte.url, echoedBy: ["/bin/cat"], in: name) == gibibyte.sha256)
+
+            // FX-35 (ADR-0066): 1000 characters typed at the keyboard's pace reach Terminal exact, one canonical line
+            // (MAX_CANON is 1024).
+            let typed = SeededText.printable(count: 1000, seed: 3501)
+            try environment.run(
+                environment.cli, "vm", "type", name, "--method", "keys", "cat > /tmp/osmates-typed.txt\\n")
+            let started = ContinuousClock.now
+            try environment.run(environment.cli, "vm", "type", name, "--method", "keys", typed)
+            print("macOS's Terminal took 1000 characters in \(ContinuousClock.now - started).")
+            try environment.run(environment.cli, "vm", "key", name, "return", "ctrl+d")
+            #expect(
+                try await environment.eventually(timeout: .seconds(10)) {
+                    try environment.guestOutput(name, "cat", "/tmp/osmates-typed.txt") == typed
+                }, "Terminal's cat")
 
             // AG-06: text in any layout arrives through the signed-in user's clipboard, here in Terminal.
             try environment.run(environment.cli, "vm", "type", name, "--method", "paste", "echo Xin chào")

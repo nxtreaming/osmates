@@ -1,4 +1,6 @@
 import Foundation
+import OSMatesDomain
+import OSMatesTesting
 import Testing
 
 // WG-04: keys by their places reach Windows' German and Japanese 106/109 layouts (ADR-0054). A recorder on the desktop,
@@ -248,6 +250,136 @@ extension IntegrationTests.Windows {
                 _ = try? environment.guestOutput(name, "reg.exe", "delete", key, "/v", value, "/f")
             }
         }
+    }
+
+    // FX-35 (ADR-0066): 1000 printable characters reach Notepad exact at the keyboard's pace, four times through
+    // `vm type` and four through MCP's type_text, each typed within 30 seconds. Notepad's spell check drops keys at any
+    // pace the probe tried, up to 30 ms, so the step turns it off first.
+    func typesIntoNotepad(_ run: WindowsRun) async throws {
+        let (environment, name) = (run.environment, run.name)
+        defer { _ = try? environment.exec(name, ["taskkill.exe", "/f", "/im", "Notepad.exe"]) }
+        _ = try? environment.exec(name, ["taskkill.exe", "/f", "/im", "Notepad.exe"])
+        _ = try environment.exec(
+            name, ["explorer.exe", "shell:AppsFolder\\Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"],
+            options: ["--desktop"])
+        _ = try await notepadsDocument(name, in: environment)
+        let spellCheck = try await turnsNotepadsSpellCheckOff(name, in: environment)
+        let version = try environment.guestOutput(
+            name, "powershell.exe", "-NoProfile", "-Command",
+            "(Get-AppxPackage -AllUsers Microsoft.WindowsNotepad).Version")
+        print("Notepad \(version), spell check \(spellCheck), host load \(Self.hostLoad()).")
+        let texts = [SeededText.printable(count: 1000, seed: 3501), SeededText.printable(count: 1000, seed: 3502)]
+        let session = try MCPSession(cli: environment.cli)
+        defer { session.close() }
+        for trial in 1...8 {
+            let text = texts[(trial - 1) % 2]
+            let document = try await notepadsDocument(name, in: environment)
+            _ = try act(name, document.ref, "set-value", "", in: environment)
+            _ = try act(name, document.ref, "focus", in: environment)
+            let way = trial <= 4 ? "vm type" : "type_text"
+            let started = ContinuousClock.now
+            if trial <= 4 {
+                try environment.run(environment.cli, "vm", "type", name, "--method", "keys", text)
+            } else {
+                let result = try session.call("type_text", ["vm": name, "text": text, "method": "keys"])
+                #expect(result["isError"] as? Bool != true, "\(result)")
+            }
+            let took = ContinuousClock.now - started
+            let typed = try await settledText(of: document, in: name, environment: environment)
+            print(
+                "Trial \(trial), \(way): typed in \(took), \(typed == text ? "exact" : "not exact"), host load "
+                    + "\(Self.hostLoad()).")
+            #expect(took < InputAction.maximumTypingDuration, "trial \(trial) through \(way) took \(took)")
+            #expect(typed == text, "trial \(trial) through \(way): \(Self.firstDifference(typed, text))")
+        }
+    }
+
+    // Notepad's document, once its window shows it.
+    func notepadsDocument(_ name: String, in environment: IntegrationEnvironment) async throws
+        -> AccessibilityElement
+    {
+        var document: AccessibilityElement?
+        _ = try await environment.eventually(timeout: .seconds(30)) {
+            document = Self.window(of: "Notepad.exe", in: try elements(name, in: environment).tree)?.first {
+                $0.role == .document && $0.actions.contains(.setValue)
+            }
+            return document != nil
+        }
+        return try #require(document, "Notepad's document")
+    }
+
+    // Through Notepad's Settings page, whose Spell check switch is a toggle button of that name; Back returns to the
+    // document. Says what the switch was.
+    func turnsNotepadsSpellCheckOff(_ name: String, in environment: IntegrationEnvironment) async throws -> String {
+        func notepad() throws -> ArraySlice<AccessibilityElement> {
+            Self.window(of: "Notepad.exe", in: try elements(name, ["--offscreen"], in: environment).tree) ?? []
+        }
+        let settings = try #require(
+            try notepad().first { $0.role == .button && $0.name == "Settings" && $0.actions.contains(.invoke) },
+            "Notepad's Settings button")
+        _ = try act(name, settings.ref, "invoke", in: environment)
+        var toggle: AccessibilityElement?
+        _ = try await environment.eventually(timeout: .seconds(15)) {
+            toggle = try notepad().first {
+                $0.role == .button && $0.name == "Spell check" && $0.actions.contains(.toggle)
+            }
+            return toggle != nil
+        }
+        let spellCheck = try #require(toggle, "Notepad's Spell check switch")
+        let wasOn = spellCheck.states.contains(.checked)
+        if wasOn {
+            _ = try act(name, spellCheck.ref, "toggle", in: environment)
+        }
+        let off = try await environment.eventually(timeout: .seconds(10)) {
+            try notepad().contains {
+                $0.name == "Spell check" && $0.actions.contains(.toggle) && !$0.states.contains(.checked)
+            }
+        }
+        #expect(off, "Notepad's Spell check is still on")
+        let back = try #require(
+            try notepad().first { $0.role == .button && $0.name == "Back" && $0.actions.contains(.invoke) },
+            "the Settings page's Back button")
+        _ = try act(name, back.ref, "invoke", in: environment)
+        return wasOn ? "turned off" : "already off"
+    }
+
+    // The document's text once it has stood still for 2 seconds, at most a minute after typing.
+    func settledText(of document: AccessibilityElement, in name: String, environment: IntegrationEnvironment)
+        async throws -> String
+    {
+        func text() throws -> String {
+            let window = Self.window(of: "Notepad.exe", in: try elements(name, in: environment).tree)
+            return window?.first { $0.role == .document && $0.name == document.name }?.value ?? ""
+        }
+        var last = try text()
+        var since = ContinuousClock.now
+        let deadline = ContinuousClock.now + .seconds(60)
+        while ContinuousClock.now < deadline, ContinuousClock.now - since < .seconds(2) {
+            try await Task.sleep(for: .milliseconds(500))
+            let now = try text()
+            if now != last {
+                last = now
+                since = .now
+            }
+        }
+        return last
+    }
+
+    static func hostLoad() -> String {
+        var loads = [Double](repeating: 0, count: 3)
+        guard getloadavg(&loads, 3) == 3 else { return "unknown" }
+        return loads.map { String(format: "%.2f", $0) }.joined(separator: " ")
+    }
+
+    static func firstDifference(_ typed: String, _ sent: String) -> String {
+        let (typed, sent) = (Array(typed), Array(sent))
+        let index =
+            zip(typed, sent).enumerated().first { $0.element.0 != $0.element.1 }?.offset
+            ?? min(typed.count, sent.count)
+        let from = max(0, index - 10)
+        return "\(typed.count) of \(sent.count) characters arrived; the first difference is at \(index): typed "
+            + "\"\(String(typed[from..<min(typed.count, index + 20)]))\", sent "
+            + "\"\(String(sent[from..<min(sent.count, index + 20)]))\""
     }
 
     // `vm stop` returns once the guest was asked; the start waits for the stop. FX-14: the first sign-in after a cold

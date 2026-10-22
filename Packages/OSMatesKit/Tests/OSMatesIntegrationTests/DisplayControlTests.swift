@@ -23,10 +23,14 @@ extension IntegrationTests {
 
         let environment = IntegrationEnvironment.current
 
+        // A reader of each input device that reads every 40 ms, as one that falls behind does: at one key change a
+        // millisecond 120 events come between two reads, past the 63 evdev keeps for it, and at the keyboard's pace
+        // at most 18 (ADR-0066).
         func startMachine(named name: String, in environment: IntegrationEnvironment) async throws
             -> VirtualMachineSpec
         {
-            let machine = try environment.makeMachine(named: name, display: Self.display)
+            let machine = try environment.makeMachine(
+                named: name, display: Self.display, kernelOptions: "osmates.slowreader=40")
             try environment.start(machine)
             _ = try #require(
                 try await environment.waitForConsole(machine.spec, containing: "OSMATES-TEST-GUEST display"))
@@ -51,11 +55,25 @@ extension IntegrationTests {
             return events(since: before, on: spec, in: environment)
         }
 
-        // The input events the guest reported after `before` bytes of its console.
+        // The input events the guest reported after `before` bytes of its console. Events evdev dropped for evtest or
+        // for the keyboard's slow reader are an issue.
         func events(since before: Int, on spec: VirtualMachineSpec, in environment: IntegrationEnvironment)
             -> [InputEvent]
         {
-            let output = environment.console(of: spec).dropFirst(before)
+            let console = environment.console(of: spec)
+            let keyboard = console.firstMatch(of: /OSMATES-TEST-GUEST input-device (\S+) [^\n]*Keyboard/)?.output.1
+            if let keyboard {
+                #expect(
+                    console.contains("OSMATES-TEST-GUEST slow-reader \(keyboard) ready"), "the keyboard's slow reader")
+            } else {
+                Issue.record("The guest named no keyboard.")
+            }
+            let output = console.dropFirst(before)
+            for line in output.split(separator: "\n") where line.contains("SYN_DROPPED") {
+                if line.hasPrefix("Event: time") || keyboard.map({ line.contains("slow-reader \($0) ") }) == true {
+                    Issue.record("evdev dropped events: \(line)")
+                }
+            }
             return output.split(separator: "\n").compactMap { line in
                 guard line.hasPrefix("Event: time"), !line.contains("SYN_REPORT"), !line.contains("EV_MSC") else {
                     return nil
@@ -150,21 +168,61 @@ extension IntegrationTests {
                 ])
         }
 
-        // A long string sent in one action arrives whole and in order. Sent as one burst, most of it was lost.
-        @Test func longTextArrivesWholeAndInOrder() async throws {
+        // A long line sent in one action arrives whole and in order, each key down and up, Shift held across a run.
+        // Sent as one burst, most of it was lost; one keystroke a millisecond overflowed evtest's buffer (FX-01).
+        @Test(.timeLimit(.minutes(10))) func longTextArrivesWholeAndInOrder() async throws {
             let environment = try #require(environment)
             let spec = try await startMachine(named: "s1-long-text", in: environment)
             defer { environment.stop(spec) }
-            let text = "The quick brown fox jumps over the lazy dog, 0123456789 times! THE QUICK BROWN FOX jumps again."
+            let text = String(repeating: Self.sentence, count: 10)
 
-            let typed = try await events(from: "type", text, on: spec, in: environment)
+            let before = environment.console(of: spec).count
+            let started = ContinuousClock.now
+            try environment.run(environment.cli, "vm", "type", spec.name, text)
+            print("\(text.count) characters typed in \(ContinuousClock.now - started).")
+            try await Task.sleep(for: .seconds(2))
+            let typed = events(since: before, on: spec, in: environment)
 
-            let keyNames: [Character: String] = [" ": "SPACE", ",": "COMMA", "!": "1", ".": "DOT"]
-            let expected = text.flatMap { character in
-                let key = "KEY_" + (keyNames[character] ?? character.uppercased())
-                return character.isUppercase || character == "!" ? ["KEY_LEFTSHIFT", key] : [key]
+            #expect(typed.filter { $0.code.hasPrefix("KEY_") && $0.value != 2 } == (try Self.keyEvents(typing: text)))
+        }
+
+        // Text that types for more than 30 seconds goes in parts within the bound, a request each, and every key down
+        // and up arrives in order across them (ADR-0066).
+        @Test(.timeLimit(.minutes(10))) func keysSendLongerTextInParts() async throws {
+            let environment = try #require(environment)
+            let spec = try await startMachine(named: "s1-parts", in: environment)
+            defer { environment.stop(spec) }
+            let text = String(repeating: Self.sentence, count: 15)
+            let parts = try InputAction.typingParts(of: text)
+            #expect(parts.count == 2)
+
+            let before = environment.console(of: spec).count
+            let started = ContinuousClock.now
+            try environment.run(environment.cli, "vm", "type", spec.name, text, "--method", "keys")
+            print("\(text.count) characters typed in \(parts.count) parts in \(ContinuousClock.now - started).")
+            try await Task.sleep(for: .seconds(2))
+            let typed = events(since: before, on: spec, in: environment)
+
+            let expected = try parts.flatMap(Self.keyEvents(typing:))
+            #expect(typed.filter { $0.code.hasPrefix("KEY_") && $0.value != 2 } == expected)
+        }
+
+        static let sentence =
+            "The quick brown fox jumps over the lazy dog, 0123456789 times! THE QUICK BROWN FOX jumps again."
+
+        // evtest's key events for the sentence's keys, Shift held across a run.
+        static func keyEvents(typing text: String) throws -> [InputEvent] {
+            let names: [Key: String] = [
+                .space: "KEY_SPACE", .comma: "KEY_COMMA", .period: "KEY_DOT", .shift: "KEY_LEFTSHIFT",
+            ]
+            func event(_ key: Key, _ value: Int) -> InputEvent {
+                InputEvent(code: names[key] ?? "KEY_" + key.rawValue.uppercased(), value: value)
             }
-            #expect(typed.filter { $0.value == 1 }.map(\.code) == expected)
+            return try USKeyboardLayout.runs(typing: text).flatMap { run in
+                let modifiers = KeyModifier.allCases.filter(run.modifiers.contains).map(\.key)
+                return modifiers.map { event($0, 1) } + run.keys.flatMap { [event($0, 1), event($0, 0)] }
+                    + modifiers.reversed().map { event($0, 0) }
+            }
         }
 
         @Test(.timeLimit(.minutes(10))) func pointerActionsLandOnTheGuestPixel() async throws {
