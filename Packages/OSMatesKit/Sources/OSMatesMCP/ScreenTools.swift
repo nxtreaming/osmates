@@ -146,7 +146,8 @@ extension VirtualMachineToolbox {
             ])
     }
 
-    // Runs the actions in order and stops at the first that fails, as the computer-use tools do.
+    // Runs the actions in order and stops at the first that fails, as the computer-use tools do. Every action is read
+    // and the call's typing counted first, so that one malformed or over the bound performs none (ADR-0066).
     func performActions(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
         let machine = try await machine(named: arguments)
         let space = try await coordinateSpace(arguments, of: machine)
@@ -156,12 +157,25 @@ extension VirtualMachineToolbox {
         let isMac =
             actions.contains { $0["action"]?.stringValue == "type_text_at" }
             ? (try? await service.info(of: machine.name).configuration?.operatingSystem) == .macOS : false
+        var steps: [[InputStep]] = []
+        for (index, action) in actions.enumerated() {
+            do {
+                steps.append(try InputVocabulary.steps(for: action, in: space, isMac: isMac))
+            } catch {
+                return Self.notPerformed(index: index, of: actions.count, error)
+            }
+        }
+        do {
+            try InputAction.validateTyping(steps.flatMap { $0.flatMap(\.inputActions) })
+        } catch {
+            return Self.notPerformed(index: 0, of: actions.count, error)
+        }
         let before = try await service.displayState(of: machine.id).frame
         var content: [MCPToolResult.Content] = []
         var inputs = 0
-        for (index, action) in actions.enumerated() {
+        for (index, actionSteps) in steps.enumerated() {
             do {
-                for step in try InputVocabulary.steps(for: action, in: space, isMac: isMac) {
+                for step in actionSteps {
                     if step.isInput { inputs += 1 }
                     content += try await run(step, on: machine, space: space, arguments: arguments)
                 }
@@ -187,6 +201,12 @@ extension VirtualMachineToolbox {
             ).content
         }
         return MCPToolResult(content: [.text(text)] + content)
+    }
+
+    private static func notPerformed(index: Int, of count: Int, _ error: any Error) -> MCPToolResult {
+        let reason = (error as? ToolError)?.message ?? String(describing: error)
+        return MCPToolResult(
+            content: [.text("Action \(index + 1) of \(count) failed: \(reason) Nothing was performed.")], isError: true)
     }
 
     private func run(
@@ -243,16 +263,21 @@ extension VirtualMachineToolbox {
         let machine = try await machine(named: arguments)
         _ = try display(of: machine)
         let text = try Self.string(arguments, "text")
-        let method: String
+        let submit: [InputAction] = arguments["submit"]?.boolValue == true ? [.press(Keystroke(.return))] : []
+        let entry: InputAction
         switch arguments["method"]?.stringValue ?? "auto" {
-        case "auto": method = USKeyboardLayout.canType(text) ? "keys" : "paste"
-        case let chosen where ["keys", "paste"].contains(chosen): method = chosen
+        case "auto": entry = InputAction.typedOrPasted(text, then: submit)
+        case "keys": entry = .type(text)
+        case "paste": entry = .paste(text)
         default: throw ToolError("method must be auto, keys or paste.")
         }
-        var actions: [InputAction] = [method == "keys" ? .type(text) : .paste(text)]
-        if arguments["submit"]?.boolValue == true {
-            actions.append(.press(Keystroke(.return)))
+        let actions = [entry] + submit
+        do {
+            try InputAction.validateTyping(actions)
+        } catch {
+            throw ToolError(String(describing: error))
         }
+        let method = if case .type = entry { "keys" } else { "paste" }
         let before = try await service.displayState(of: machine.id).frame
         try await service.perform(actions, on: machine.id)
         let verification = await verifyChange(of: machine, since: before)

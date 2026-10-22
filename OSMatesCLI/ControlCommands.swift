@@ -182,9 +182,11 @@ extension VirtualMachineCommand {
             commandName: "type",
             abstract: "Type text on the machine's keyboard, or paste it through the guest's clipboard.",
             discussion: """
-                keys types on a US layout. paste puts the text on the clipboard of the user signed in at the guest's \
-                screen and presses the paste shortcut, which works with any layout and characters. auto, the \
-                default, types what a US layout can and pastes the rest.
+                keys types on a US layout at the keyboard's pace, about 40 characters a second, and sends text that \
+                takes more than 30 seconds of typing in parts. paste puts the text on the clipboard of the user \
+                signed in at the guest's screen and presses the paste shortcut, which works with any layout and \
+                characters. auto, the default, types what a US layout can type within 30 seconds and pastes the \
+                rest; Linux guests cannot paste yet, so use keys there.
                 """)
 
         enum Method: String, ExpressibleByArgument, CaseIterable {
@@ -199,10 +201,22 @@ extension VirtualMachineCommand {
         @Option(help: "auto, keys or paste.")
         var method = Method.auto
 
+        // keys sends one request a part, so Control-C stops it after the part in flight.
         func run() async throws {
             let text = text.replacingOccurrences(of: "\\n", with: "\n")
-            let pastes = method == .paste || (method == .auto && !USKeyboardLayout.canType(text))
-            try await perform([pastes ? .paste(text) : .type(text)], on: target)
+            switch method {
+            case .auto:
+                try await perform([InputAction.typedOrPasted(text)], on: target)
+            case .keys:
+                let parts = try InputAction.typingParts(of: text)
+                let service = makeService()
+                let machine = try await runningMachine(target.machine, in: service)
+                for part in parts {
+                    try await service.perform([.type(part)], on: machine.id)
+                }
+            case .paste:
+                try await perform([.paste(text)], on: target)
+            }
         }
     }
 

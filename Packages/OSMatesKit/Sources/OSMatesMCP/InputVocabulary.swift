@@ -18,6 +18,16 @@ enum InputStep: Equatable {
         case .wait, .cursorPosition, .screenshot: false
         }
     }
+
+    // What the step performs, for the call's typing bound (ADR-0066): an action at the pointer counts the same anywhere.
+    var inputActions: [InputAction] {
+        switch self {
+        case .perform(let actions): actions
+        case .hold(let keys, _): keys.map(InputAction.keyDown) + keys.map(InputAction.keyUp)
+        case .atPointer(let action): [action.action(at: DisplayPoint(x: 0, y: 0))]
+        case .wait, .cursorPosition, .screenshot: []
+        }
+    }
 }
 
 enum PointerAction: Equatable {

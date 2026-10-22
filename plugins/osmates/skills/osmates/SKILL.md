@@ -60,7 +60,8 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
 - `screen_capture` returns an image and a `frame_id`; `region` zooms in at full resolution.
 - `input_actions` takes computer-use actions. Each result says whether the screen changed.
 - After input, `screen_wait` with `until: changed` or `stable` instead of sleeping.
-- `type_text` types on a US layout; `method: paste` handles other layouts and any characters.
+- `type_text` types on a US layout at about 40 characters a second, at most 30 seconds of typing a call;
+  `method: paste` handles other layouts, any characters and longer text. Write a long text to a file instead.
 - `vm_sign_in` types the account's password at a login or lock screen. The password is never shown.
 - `vm_events` tells what happened: the login screen, a locked screen, a system prompt, a lost agent, the display
   showing a new size.

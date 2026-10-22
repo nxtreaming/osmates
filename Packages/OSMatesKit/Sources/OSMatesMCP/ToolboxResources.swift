@@ -157,8 +157,8 @@ extension VirtualMachineToolbox {
         the sign-in after the one where Windows takes it; a Linux console can keep its mode inside the new size, with \
         bars around it. The result says what the display shows. After a resize, or an event that the display shows a \
         new size, wait until the screen is stable and take a new screenshot before you click.
-        - `type_text` types on a US layout, or pastes through the guest's clipboard (`method` `paste`) for other \
-        layouts and any characters.
+        - `type_text` types on a US layout at about 40 characters a second, at most 30 seconds of typing a call; \
+        `method` `paste` handles other layouts, any characters and longer text. Write a long text to a file instead.
         - In Windows, `screen_elements` lists the window with the focus as controls with roles, names, values, refs \
         and boxes, which is exacter than pixels for buttons, fields, lists and menus; `element_action` invokes, \
         toggles, expands, selects, sets a value or focuses one by its ref, without keys or clicks. Refs are new at \

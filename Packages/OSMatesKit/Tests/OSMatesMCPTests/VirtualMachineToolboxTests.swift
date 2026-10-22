@@ -212,12 +212,58 @@ import Testing
         try await startMachine()
 
         let result = try await act([
-            ["action": "type", "text": "ok"], ["action": "teleport"], ["action": "type", "text": "no"],
+            ["action": "type", "text": "ok"], ["action": "mouse_move", "coordinate": [5000, 10]],
+            ["action": "type", "text": "no"],
         ])
 
         #expect(result["isError"] == true)
         #expect(text(result).contains("Not executed: an earlier computer action in this turn failed."))
         #expect(control.performed == [.type("ok")])
+    }
+
+    // ADR-0066: every action is read before any runs.
+    @Test func aMalformedActionPerformsNone() async throws {
+        try await startMachine()
+
+        let result = try await act([
+            ["action": "type", "text": "ok"], ["action": "left_click", "coordinate": [10, 10]], ["action": "teleport"],
+        ])
+
+        #expect(result["isError"] == true)
+        #expect(text(result) == "Action 3 of 3 failed: \"teleport\" is not a supported action. Nothing was performed.")
+        #expect(control.performed.isEmpty)
+    }
+
+    // ADR-0066: a call types for at most 30 seconds in all, refused before anything is typed.
+    @Test func aCallTypesForAtMostThirtySeconds() async throws {
+        try await startMachine()
+        let half = JSONValue.string(String(repeating: "Aa", count: 300))
+
+        let result = try await act([["action": "type", "text": half], ["action": "type", "text": half]])
+
+        #expect(result["isError"] == true)
+        #expect(text(result).hasPrefix("Action 1 of 2 failed: Typing this takes 36 s"), "\(text(result))")
+        #expect(text(result).hasSuffix("Nothing was performed."))
+        #expect(control.performed.isEmpty)
+    }
+
+    // A held key and a click's modifiers count toward the bound too, at the pointer as anywhere.
+    @Test func heldKeysAndModifiersCountTowardTheBound() async throws {
+        try await startMachine()
+        let typed = JSONValue.string(String(repeating: "Aa", count: 499) + "aa")
+
+        let held = try await act([
+            ["action": "type", "text": typed], ["action": "hold_key", "text": "shift+a", "duration": 1],
+        ])
+        let clicked = try await act([
+            ["action": "type", "text": typed], ["action": "left_click", "text": "ctrl+shift"],
+        ])
+
+        for result in [held, clicked] {
+            #expect(result["isError"] == true)
+            #expect(text(result).hasPrefix("Action 1 of 2 failed: Typing this takes 30.02 s"), "\(text(result))")
+        }
+        #expect(control.performed.isEmpty)
     }
 
     @Test func clicksAndReportsWhereThePointerIs() async throws {
@@ -293,6 +339,34 @@ import Testing
         #expect(pasted["structuredContent"]?["method"] == "paste")
         #expect(control.performed == [.type("hello"), .press(Keystroke(.return)), .paste("xin chào")])
         #expect(text(pasted).contains("Verified"))
+    }
+
+    // ADR-0066: auto pastes what would type for more than 30 seconds, with the Return after it.
+    @Test func autoPastesTextThatWouldTypeForMoreThanThirtySeconds() async throws {
+        try await startMachine()
+        let longer = String(repeating: "Aa", count: 501)
+        let fits = String(repeating: "Aa", count: 500)
+
+        let pasted = try await harness.callTool("type_text", ["vm": "alpine", "text": .string(longer)])
+        let submitted = try await harness.callTool(
+            "type_text", ["vm": "alpine", "text": .string(fits), "submit": true])
+        let typed = try await harness.callTool("type_text", ["vm": "alpine", "text": .string(fits)])
+
+        #expect(pasted["structuredContent"]?["method"] == "paste")
+        #expect(submitted["structuredContent"]?["method"] == "paste")
+        #expect(typed["structuredContent"]?["method"] == "keys")
+        #expect(control.performed == [.paste(longer), .paste(fits), .press(Keystroke(.return)), .type(fits)])
+    }
+
+    @Test func refusesKeysThatWouldTypeForMoreThanThirtySeconds() async throws {
+        try await startMachine()
+
+        let result = try await harness.callTool(
+            "type_text", ["vm": "alpine", "text": .string(String(repeating: "Aa", count: 501)), "method": "keys"])
+
+        #expect(result["isError"] == true)
+        #expect(text(result).contains("Typing this takes 30.06 s"), "\(text(result))")
+        #expect(control.performed.isEmpty)
     }
 
     @Test func aPasteWhileSignedOutSaysSo() async throws {
