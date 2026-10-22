@@ -1,7 +1,8 @@
 # ADR-0018: Windows runs on OSMates' own engine on Hypervisor.framework
 
 - Status: accepted. Decision 2 is amended by [ADR-0065](0065-windows-clock-keeps-local-time.md): the PL031 keeps the
-  time the guest or the worker set it to in the machine's bundle, and its counter wraps at 32 bits.
+  time the guest or the worker set it to in the machine's bundle, and its counter wraps at 32 bits. Point 3 is amended
+  by [ADR-0070](0070-engine-threads-run-at-user-initiated-qos.md): the vCPU threads run at user-initiated QoS.
 - Date: 2026-10-07
 - Evidence: `IntegrationTests.HypervisorEngine`, `OSMatesHypervisorTests`, `DebianArchiveTests`, the opt-in
   `DebianFirmwareTests`; spike S6. The opt-in `IntegrationTests.Windows` bugchecks Windows from the keyboard and

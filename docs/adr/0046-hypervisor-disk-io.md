@@ -13,7 +13,10 @@
   in flight. The consequence on the TPM's state is amended by
   [ADR-0051](0051-firmware-trust-setup-and-tpm-state.md): a save of it that fails holds the machine too. Points 9 and
   10 are amended by [ADR-0053](0053-disk-image-copies-take-the-clone-work.md): the snapshot's hold stops the guest's
-  counter too, and gives each copy its own data before it ends.
+  counter too, and gives each copy its own data before it ends. Points 4 and 11 and the consequence on the vCPU
+  threads' QoS are amended by [ADR-0070](0070-engine-threads-run-at-user-initiated-qos.md): the vCPU and I/O threads
+  run at user-initiated QoS, and `IntegrationTests.Windows` reads at random once more with every processor of the Mac
+  busy.
 - Date: 2026-10-11
 - Evidence: `NVMeTests`, `BlockStorageTests`, `MachineHoldsTests` and `PCISlotsTests`, also under Thread Sanitizer,
   `VirtualMachineRunnerTests` (`reportsAPauseWhileTheHostDiskIsFull`, `stopsAPausedMachineAtOnce`,
