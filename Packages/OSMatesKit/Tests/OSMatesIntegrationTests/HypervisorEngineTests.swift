@@ -156,6 +156,35 @@ extension IntegrationTests {
             }
         }
 
+        // FX-10: hv_gic_reset keeps a vCPU's active priorities, which hide EDK2's timer unless power-on clears them.
+        @Test(.timeLimit(.minutes(5)))
+        func clearsTheActivePrioritiesAResetKeeps() throws {
+            _ = try #require(environment)
+            let probe = try #require(IntegrationEnvironment.stateProbe, "`make integration` builds the state probe")
+            let reset = try StateProbe.run(probe, "reset")
+            Attachment.record(reset.output, named: "state-probe-reset.json")
+            let report = try JSONDecoder().decode(StateProbe.ResetReport.self, from: Data(reset.output.utf8))
+            #expect(report.failure == nil, "\(report.failure ?? "")")
+            #expect(
+                report.cases.map { "\($0.priority) \($0.binaryPoint) \($0.powerOn) \($0.takesTheTimer)" } == [
+                    "0x10 7 kept false", "0x80 7 kept false", "0xc0 7 kept false", "0xc0 0 kept true",
+                    "0x10 7 engine true",
+                ], "\(reset.output)")
+            for item in report.cases {
+                let name = "\(item.priority) at binary point \(item.binaryPoint), \(item.powerOn)"
+                #expect(item.beforeReset.activePriorities != "0x0", "\(name)")
+                #expect(
+                    item.afterReset.activePriorities == item.beforeReset.activePriorities,
+                    "\(name): hv_gic_reset now clears the CPU interface; update ADR-0018 and architecture.md")
+                #expect(item.afterReset.activeInterrupts == "0x0", "\(name)")
+                #expect(item.tookTimer == item.takesTheTimer, "\(name)")
+                if item.powerOn == "engine" {
+                    #expect(item.afterPowerOn == report.createdWith, "\(name)")
+                }
+            }
+            #expect(report.passed && reset.status == 0, "\(reset.output)")
+        }
+
         // Commands typed on the USB keyboard write a file on the NVMe disk; the display shows the shell.
         @Test(.timeLimit(.minutes(10)))
         func writesToAnNVMeDiskFromTheUSBKeyboard() async throws {

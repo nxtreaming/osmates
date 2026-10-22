@@ -1178,6 +1178,7 @@ extension IntegrationTests {
                 "file-copy": { try copiesAFile($0) },
                 "agent-update": { try await replacesAnotherAgent($0) },
                 "stops": { try await stopsThroughTheAgent($0) },
+                "restarts": { try await restartsRepeatedly($0) },
                 "power-supply": { try await followsThePowerSupply($0) },
                 "secure-boot": { try await checksSecureBootAndTheTPM($0) },
                 "display": { try await checksTheDisplay($0.name, in: $0.environment) },
@@ -1229,7 +1230,8 @@ extension IntegrationTests {
         // which can add up to 30 (ADR-0053). Adding OpenSSH Server in `ssh` took 9 (ADR-0056). keyboard-wake waits 20
         // minutes without input (ADR-0059). `shares-reads` took 2 minutes, and up to 10 beside a busy host (ADR-0062).
         // servicing-stop stages an update on the machine and a clone, and starts both again (ADR-0060). `typing` types
-        // 1000 characters eight times, about 5 minutes (ADR-0066).
+        // 1000 characters eight times, about 5 minutes (ADR-0066). `restarts`, from the ISO, restarts Windows 20 times,
+        // about 7 minutes (ADR-0018).
         @Test(
             .enabled(
                 if: WindowsRun.Settings.current.checksAMachine,
@@ -1655,6 +1657,55 @@ extension IntegrationTests {
             try await run.showsTheDesktop()
             #expect(try environment.event("is signed in", of: name, after: mark) != nil)
             #expect(try hardware(of: name, in: environment) == started, "after a restart")
+        }
+
+        static let restarts = 20
+
+        // FX-10: Windows' restarts leave no active priority, so this checks the reset path, not the GIC's restore.
+        func restartsRepeatedly(_ run: WindowsRun) async throws {
+            let (environment, name, spec) = (run.environment, run.name, try run.spec)
+            func starts() -> Int {
+                environment.console(of: spec).split(whereSeparator: \.isNewline).count {
+                    $0.contains("BdsDxe: starting Boot") && $0.contains("\"Windows Boot Manager\"")
+                }
+            }
+            var seconds: [Double] = []
+            for restart in 1...Self.restarts {
+                let before = starts()
+                let asked = ContinuousClock.now
+                _ = try? environment.exec(name, ["shutdown.exe", "/r", "/t", "0"])
+                guard try await environment.eventually(timeout: .seconds(120), { starts() > before }) else {
+                    let screenshot = environment.workDirectory.appending(path: "\(name)-restart-\(restart).png")
+                    defer { try? FileManager.default.removeItem(at: screenshot) }
+                    if (try? environment.run(environment.cli, "vm", "screenshot", name, "--output", screenshot.path))
+                        != nil, let image = try? Data(contentsOf: screenshot)
+                    {
+                        Attachment.record(image, named: screenshot.lastPathComponent)
+                    }
+                    let screen = (try? environment.screenText(of: name)) ?? "unread"
+                    let console = environment.console(of: spec).suffix(300)
+                    let detail = "the screen: \(screen); the console ends: \(console)"
+                    Issue.record(
+                        "restart \(restart) of \(Self.restarts): Windows Boot Manager did not start in 120 s; \(detail)"
+                    )
+                    // Off, the next step starts the machine instead of waiting on the firmware.
+                    _ = try? environment.run(environment.cli, "vm", "stop", name, "--force")
+                    try await run.waitUntilStopped()
+                    return
+                }
+                seconds.append((ContinuousClock.now - asked).seconds)
+                try #require(
+                    try await environment.eventually(timeout: .seconds(300)) {
+                        try environment.guestOutput(name, "cmd.exe", "/c", "ver").contains("Microsoft Windows")
+                    }, "the guest agent did not answer after restart \(restart)")
+            }
+            #expect(
+                try await environment.eventually(timeout: .seconds(300)) {
+                    try environment.run(environment.cli, "vm", "info", name).contains("Screen: the login screen shows")
+                }, "the login screen after the restarts")
+            run.note(
+                "Windows Boot Manager started \(Int(seconds.min() ?? 0)) to \(Int(seconds.max() ?? 0)) s after "
+                    + "shutdown.exe in \(seconds.count) restarts")
         }
 
         func followsThePowerSupply(_ run: WindowsRun) async throws {

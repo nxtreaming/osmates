@@ -23,6 +23,31 @@ enum StateProbe {
         var passed: Bool
     }
 
+    struct ResetReport: Decodable {
+        struct Interface: Decodable, Equatable {
+            var activePriorities: String
+            var runningPriority: String
+            var activeInterrupts: String
+        }
+
+        struct Case: Decodable {
+            var priority: String
+            var binaryPoint: Int
+            var powerOn: String
+            var beforeReset: Interface
+            var afterReset: Interface
+            var afterPowerOn: Interface
+            var takesTheTimer: Bool
+            var tookTimer: Bool
+        }
+
+        var priorityBits: Int
+        var createdWith: Interface?
+        var cases: [Case]
+        var failure: String?
+        var passed: Bool
+    }
+
     // SME's registers, which a Mac without it does not have.
     static let smeRegisters = ["SMPRI_EL1", "SMCR_EL1", "TPIDR2_EL0"]
 
