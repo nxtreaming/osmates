@@ -55,7 +55,8 @@ final class VirtioNet: VirtioPCIFunction, @unchecked Sendable {
     private var receiveBuffers: [Virtqueue.Chain] = []
     private let scheduled = Mutex((transmit: false, receive: false))
     private let transmitQueue = DispatchQueue(label: "com.osmates.hypervisor.virtio-net.transmit")
-    private let receiveQueue = DispatchQueue(label: "com.osmates.hypervisor.virtio-net.receive")
+    // A pass the link schedules, not a vCPU, runs at the vCPUs' QoS too (ADR-0070).
+    private let receiveQueue = DispatchQueue(label: "com.osmates.hypervisor.virtio-net.receive", qos: .userInitiated)
     private var pool: [UnsafeMutableRawBufferPointer] = []
     private var segmentBuffer = UnsafeMutableRawBufferPointer(start: nil, count: 0)
     private var pending: Pending?

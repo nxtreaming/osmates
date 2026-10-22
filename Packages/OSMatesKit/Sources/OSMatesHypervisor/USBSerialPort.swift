@@ -134,9 +134,11 @@ final class USBSerialPort: USBDevice, @unchecked Sendable {
         lock.unlock()
         let toGuest = Thread { [self] in pumpToGuest(link) }
         toGuest.name = "Serial port in"
+        toGuest.qualityOfService = .userInitiated
         toGuest.start()
         let fromGuest = Thread { [self] in pumpFromGuest(link) }
         fromGuest.name = "Serial port out"
+        fromGuest.qualityOfService = .userInitiated
         fromGuest.start()
         wake?()
         return FileHandle(fileDescriptor: sockets[0], closeOnDealloc: true)

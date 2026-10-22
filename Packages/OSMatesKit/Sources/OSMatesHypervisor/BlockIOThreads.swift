@@ -83,6 +83,8 @@ final class BlockIOThreads: Sendable {
         for index in 0..<count {
             let thread = Thread { [self] in work() }
             thread.name = "\(name) I/O \(index)"
+            // As the vCPUs that wait for the disk (ADR-0070).
+            thread.qualityOfService = .userInitiated
             thread.start()
         }
     }

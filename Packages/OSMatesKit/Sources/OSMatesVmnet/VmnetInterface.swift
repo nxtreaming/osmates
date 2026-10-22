@@ -12,7 +12,8 @@ public final class VmnetInterface: @unchecked Sendable {
     public let maximumFrameSize: Int
     private let reference: interface_ref
     private let network: VmnetNetwork
-    private let queue = DispatchQueue(label: "com.osmates.vmnet.interface")
+    // vmnet calls back on it when frames arrive, which a guest waits for (ADR-0070).
+    private let queue = DispatchQueue(label: "com.osmates.vmnet.interface", qos: .userInitiated)
     private let readLimit: Int
     private let writeLimit: Int
     private let condition = NSCondition()
