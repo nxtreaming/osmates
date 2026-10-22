@@ -16,6 +16,8 @@
   automatic updates off, and `servicing-stop` stages an update on purpose.
   [ADR-0065](0065-windows-clock-keeps-local-time.md) adds `clock` after `smbios` to point 1, 45 steps in all.
   [ADR-0066](0066-keys-at-a-measured-pace.md) adds `typing` after `keyboard-wake` to point 1, 46 steps in all.
+  [ADR-0018](0018-hypervisor-engine.md) (roadmap FX-10) adds `restarts` after `stops` to point 1, which runs from
+  the ISO or when named, 47 steps in all.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `keepsOneBase`, `comparesDevicesWithoutSerials`,
@@ -128,7 +130,7 @@ Update service was stopped.
 
 ## Decision
 
-1. **Named steps.** `checksWindows` runs the 46 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
+1. **Named steps.** `checksWindows` runs the 47 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
    what it needs and the setting it needs, if any; the integration tests give each its body.
    - `install` is the only step a clone cannot run: `vm create` from the ISO, the bundle's files, Setup's discs gone,
      the firmware's first boot from the answer disc, the ISO unchanged, the CLI's clipboard default.
@@ -182,6 +184,11 @@ Update service was stopped.
      the machine stopped ([ADR-0065](0065-windows-clock-keeps-local-time.md)).
    - `device-ids`, after `clock`, stops the machine, starts it once with the worker's `TestSerialPortIDs` for its
      clone, then stops it ([ADR-0057](0057-device-ids.md)).
+   - `restarts`, after `stops`, has Windows restart itself 20 times, about 7 minutes. Each restart must start
+     Windows Boot Manager on the console within 120 seconds, and the agent must answer again. When Boot Manager
+     does not start, the step forces the machine off, so the steps after it start it again
+     ([ADR-0018](0018-hypervisor-engine.md)). It runs from the ISO, and from a base or on a kept clone only when
+     `OSMATES_WINDOWS_STEPS` names it.
    - A step whose setting is unset is skipped and names it. `make integration` sets them all. The power adapter's
      check stays inside `power-supply`, behind `OSMATES_PULL_ADAPTER`.
    - `keyboard-bugcheck` stays strict: it sends the keys once and never again. It must pass in the base run and the

@@ -2,11 +2,28 @@
 
 - Status: accepted. Decision 2 is amended by [ADR-0065](0065-windows-clock-keeps-local-time.md): the PL031 keeps the
   time the guest or the worker set it to in the machine's bundle, and its counter wraps at 32 bits. Point 3 is amended
-  by [ADR-0070](0070-engine-threads-run-at-user-initiated-qos.md): the vCPU threads run at user-initiated QoS.
+  by [ADR-0070](0070-engine-threads-run-at-user-initiated-qos.md): the vCPU threads run at user-initiated QoS. Point 3
+  is also amended for roadmap FX-10 (2026-10-22), with no change to the engine: it records why a vCPU gets its GIC CPU
+  interface back at power-on. Adds `restarts` after `stops` to point 1 of
+  [ADR-0055](0055-windows-suite-on-a-base-install.md), 47 steps in all.
 - Date: 2026-10-07
 - Evidence: `IntegrationTests.HypervisorEngine`, `OSMatesHypervisorTests`, `DebianArchiveTests`, the opt-in
   `DebianFirmwareTests`; spike S6. The opt-in `IntegrationTests.Windows` bugchecks Windows from the keyboard and
   checks that it boots again; on windev, without the GIC CPU interface's reset, it hung at the firmware's boot spinner.
+  FX-10: `IntegrationTests.HypervisorEngine.clearsTheActivePrioritiesAResetKeeps` runs the state probe's `reset`:
+  after `hv_gic_reset` a vCPU keeps `ICC_AP1R0_EL1` and its running priority while the redistributor has nothing
+  active, and a kept priority of 0x10, 0x80 or 0xC0 hides the timer from a guest at EDK2's binary point of 7, with the
+  vCPU spinning on WFI; at Linux's binary point 0xC0 does not. With 0x80 kept on vCPU 0 after the UEFI shell's
+  `reset`, EDK2 showed "Start boot option" for 60 seconds with no `BdsDxe` line and its worker at about 100% CPU, the
+  symptoms of the one Setup hang recorded (WG-03), whose state was not logged; restored, the shell came back in 11 to
+  12 seconds, 5 times of 5. Ubuntu reset with sysrq from vCPU 1 left Linux's stop IPI active at 0xC0 on vCPU 0: kept,
+  the firmware stopped at "Start boot option"; restored, Ubuntu booted. On a clone of the base, with a temporary log of
+  every reset, Windows' restarts left nothing active on any vCPU (22 of 22, each called from any of vCPU 0 to 3), and
+  its keyboard bugcheck left 0x10 active on every vCPU it stopped; with the bugcheck on vCPU 2, vCPU 0 powered on with
+  0x10 kept, and the engine's restore let Windows boot in 10 seconds. `WindowsSuitePlanTests.listsTheSuitesSteps`
+  places the Windows suite's `restarts` step, which restarts Windows 20 times and checks that the firmware starts
+  Windows Boot Manager each time. Windows' restarts leave no priority, so it checks the reset path; the probe and
+  `keyboard-bugcheck` check the restore.
 
 ## Context
 
@@ -39,9 +56,11 @@ Spike S6 found that EDK2 releases after 2024.08 hang in `wfi` under QEMU's Hyper
    A vCPU powering on gets back the system registers the guest can change, as when it was created, which is the
    warm reset state PSCI's CPU_ON starts a core in. It gets back its GIC CPU interface registers too, which
    `hv_gic_reset` leaves as they are: a CPU that a bugcheck or a panic stopped inside an interrupt handler keeps
-   that interrupt's active priority, and the firmware after the reset would get no interrupt on it. Trapped system
-   register reads return 0. The vCPUs report a PMUv3 in `ID_AA64DFR0_EL1`, which Hypervisor.framework then emulates
-   with its interrupt, since Windows's boot manager reads the cycle counter.
+   that interrupt's active priority. The firmware gives every interrupt priority 0x80 and sets `ICC_BPR1_EL1` to 7,
+   which leaves only priority bit 7 to decide preemption, so none of its interrupts preempts a kept active priority:
+   after the reset it would get no interrupt on that CPU and stop at its boot countdown. Trapped system register reads
+   return 0. The vCPUs report a PMUv3 in `ID_AA64DFR0_EL1`, which Hypervisor.framework then emulates with its
+   interrupt, since Windows's boot manager reads the cycle counter.
 4. **Flash.** The firmware bank is mapped read-only. The variable bank is the machine's file, shared with the
    guest. It is read in place in read-array mode, and every write traps into Intel's CFI command set, as two
    interleaved 16-bit chips: erase, word and buffered programming, status and lock commands.

@@ -45,8 +45,9 @@ quiet best ([ADR-0070](docs/adr/0070-engine-threads-run-at-user-initiated-qos.md
 `make integration` also builds the state probe, `OSMatesStateProbe`, into `.build/state-probe` and signs it ad hoc with
 the hypervisor entitlement: `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC` saves a small machine's
 vCPUs and GIC with it in one process and restores them in another
-([ADR-0064](docs/adr/0064-hypervisor-memory-and-suspend.md)). The probe imports the engine for testing, so it builds in
-Debug only.
+([ADR-0064](docs/adr/0064-hypervisor-memory-and-suspend.md)), and `clearsTheActivePrioritiesAResetKeeps` resets one
+with an interrupt active on vCPU 0 ([ADR-0018](docs/adr/0018-hypervisor-engine.md)). The probe imports the engine for
+testing, so it builds in Debug only.
 `OSMATES_KEEP_FAILED_MACHINES=1 make integration` keeps the library machines of a test that failed as they are, so that
 a guest's crash dump, such as a Windows bugcheck's, can be read; delete them with `osmates vm delete`. On a Mac with a
 battery, `OSMATES_PULL_ADAPTER=1 make integration` has `reportsTheMacsBattery` and the Windows suite ask you to pull the
@@ -88,6 +89,12 @@ only when `OSMATES_WINDOWS_STEPS` names it: name it in the base run of a change 
 the agent's power methods. A selection runs only the steps it names, so a full base run sets `...` or a range that
 ends with `servicing-stop`. For any run that sets `OSMATES_WINDOWS_STEPS`, and for ISO runs, `make integration`
 downloads the update, 4.5 GB, into `.cache/test-tools` once and checks its SHA-256 ([ADR-0060](docs/adr/0060-stops-wait-for-windows-servicing.md)).
+`restarts` has Windows restart itself 20 times, about 7 minutes, and checks that each restart starts Windows Boot
+Manager within 2 minutes ([ADR-0018](docs/adr/0018-hypervisor-engine.md)). It runs from the ISO, and from a base or on a
+kept clone only when `OSMATES_WINDOWS_STEPS` names it: name it in the base run of a change to the engine's reset.
+Windows' restarts leave no active priority on a vCPU, so a change to how a vCPU gets its GIC CPU interface back at
+power-on is checked by `IntegrationTests.HypervisorEngine.clearsTheActivePrioritiesAResetKeeps` and the suite's
+`keyboard-bugcheck`.
 
 `make uitest` builds and signs the app, registers its daemon, runs `UITests.xctestplan` and unregisters the daemon.
 UI tests drive the app, which needs Automation Mode: authenticate when Xcode asks at the first run, or run
