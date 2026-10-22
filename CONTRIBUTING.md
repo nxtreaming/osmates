@@ -71,8 +71,10 @@ compact it, which writes the disk's whole data again and needs that room and 20 
 ([ADR-0053](docs/adr/0053-disk-image-copies-take-the-clone-work.md)). The suite turns automatic updates off on the
 machines it runs on, so update work cannot hold the shutdowns it times. The `ssh` step adds OpenSSH Server from Windows
 Update, which took 9 minutes, and leaves it running; on a kept clone that has it, the step stops it first
-([ADR-0056](docs/adr/0056-ssh.md)). The `device-ids` step gives the clone's serial port other IDs for one start through
-the worker's `TestSerialPortIDs` default, keyed by machine, which only a Debug build reads
+([ADR-0056](docs/adr/0056-ssh.md)). The `typing` step turns off Notepad's spell check, which loses keys at every pace
+measured, and types 1000 characters into Notepad eight times, about 5 minutes
+([ADR-0066](docs/adr/0066-keys-at-a-measured-pace.md)). The `device-ids` step gives the clone's serial port other IDs
+for one start through the worker's `TestSerialPortIDs` default, keyed by machine, which only a Debug build reads
 ([ADR-0057](docs/adr/0057-device-ids.md)); the step deletes it after, and the suite deletes a leftover one when it
 starts. The `clock` step turns W32Time off and moves Windows to SE Asia Standard Time while it stops, starts and
 restarts the machine, then puts both back and leaves the machine stopped

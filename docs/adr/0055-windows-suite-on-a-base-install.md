@@ -15,6 +15,7 @@
   and replaces the consequence that update work cannot hold the shutdowns the suite times: the runner still turns
   automatic updates off, and `servicing-stop` stages an update on purpose.
   [ADR-0065](0065-windows-clock-keeps-local-time.md) adds `clock` after `smbios` to point 1, 45 steps in all.
+  [ADR-0066](0066-keys-at-a-measured-pace.md) adds `typing` after `keyboard-wake` to point 1, 46 steps in all.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `keepsOneBase`, `comparesDevicesWithoutSerials`,
@@ -127,7 +128,7 @@ Update service was stopped.
 
 ## Decision
 
-1. **Named steps.** `checksWindows` runs the 45 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
+1. **Named steps.** `checksWindows` runs the 46 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
    what it needs and the setting it needs, if any; the integration tests give each its body.
    - `install` is the only step a clone cannot run: `vm create` from the ISO, the bundle's files, Setup's discs gone,
      the firmware's first boot from the answer disc, the ISO unchanged, the CLI's clipboard default.
@@ -188,6 +189,9 @@ Update service was stopped.
      Kernel-Power 41 ([ADR-0059](0059-usb-remote-wakeup.md)).
    - `keyboard-wake`, after `click`, sends keys and a move after 10 minutes without input, on Windows' defaults and
      with HID selective suspend on ([ADR-0059](0059-usb-remote-wakeup.md)).
+   - `typing`, after `keyboard-wake`, turns Notepad's Spell check off on the clone and leaves it off, then types 1000
+     characters into Notepad four times through `vm type` and four through `type_text`, each exact and within 30 s
+     ([ADR-0066](0066-keys-at-a-measured-pace.md)).
 2. **Three modes.**
    - `OSMATES_WINDOWS_ISO` alone installs, as before.
    - `OSMATES_WINDOWS_BASE=<base>` or `auto` needs the ISO too. It clones the base with `vm clone --clipboard off`,
