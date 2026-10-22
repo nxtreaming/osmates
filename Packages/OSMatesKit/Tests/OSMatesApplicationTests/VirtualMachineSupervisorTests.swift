@@ -279,6 +279,21 @@ import Testing
         #expect(control.performed == actions)
     }
 
+    // ADR-0066: a request types for at most 30 seconds, refused before anything is typed.
+    @Test func refusesARequestThatTypesTooLong() async throws {
+        let supervisor = makeSupervisor()
+        let spec = try await runningMachineWithDisplay(supervisor)
+        let half = String(repeating: "Aa", count: 300)
+
+        await #expect(throws: ServiceError.invalidInput(InputError.typingTooLong(.seconds(36)).description)) {
+            try await supervisor.perform([.type(half), .type(half)], on: spec.id)
+        }
+
+        #expect(control.performed.isEmpty)
+        try await supervisor.perform([.type(half)], on: spec.id)
+        #expect(control.performed == [.type(half)])
+    }
+
     // The worker checks points against what the display shows when the actions run (ADR-0044).
     @Test func checksOnlyTheShapeOfInput() async throws {
         let supervisor = makeSupervisor()

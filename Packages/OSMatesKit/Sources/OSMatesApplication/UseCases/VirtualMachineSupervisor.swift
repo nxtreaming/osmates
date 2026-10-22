@@ -687,6 +687,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             for action in actions {
                 try action.validate()
             }
+            try InputAction.validateTyping(actions)
         } catch {
             throw ServiceError.invalidInput(String(describing: error))
         }

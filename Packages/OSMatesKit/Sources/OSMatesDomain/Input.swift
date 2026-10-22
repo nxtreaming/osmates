@@ -1,3 +1,5 @@
+import Foundation
+
 // Something a person, or an agent, does with a virtual machine's keyboard or pointer.
 //
 // Points are guest pixels on the machine's display, the same coordinates as in a `Screenshot`. Keys and buttons
@@ -7,7 +9,7 @@ public enum InputAction: Codable, Hashable, Sendable {
     case press(Keystroke)
     case keyDown(Key)
     case keyUp(Key)
-    // Types text as keystrokes on a US keyboard layout.
+    // Types text as keystrokes on a US keyboard layout, at the keyboard's pace (ADR-0066).
     case type(String)
     // Puts text on the clipboard of the user signed in at the guest's screen and presses the paste shortcut, so that
     // it arrives whatever the guest's keyboard layout.
@@ -381,6 +383,9 @@ public enum InputError: Error, Hashable, Sendable {
     // The machine's keyboard has no such key, as Apple's virtual keyboard lacks Print Screen.
     case unsupportedKey(Key)
     case unsupportedButton(MouseButton)
+    case typingTooLong(Duration)
+    // The engine's guest took keys so slowly that the request's keyboard budget ran out (ADR-0066).
+    case keysTakenTooSlowly(pressed: Int, of: Int)
 }
 
 extension InputError: CustomStringConvertible {
@@ -402,6 +407,27 @@ extension InputError: CustomStringConvertible {
             "This machine's keyboard has no \(key.rawValue) key."
         case .unsupportedButton(let button):
             "This machine's pointing device has no \(button.rawValue) button."
+        case .typingTooLong(let duration):
+            "Typing this takes \(duration.secondsText) s at the keyboard's pace, more than the "
+                + "\(InputAction.maximumTypingDuration.secondsText) s a request or a call may type. Paste it, write it "
+                + "to a file, or type it in parts (vm type --method keys does)."
+        case .keysTakenTooSlowly(let pressed, let presses):
+            "The guest took keys more slowly than the keyboard's pace; \(pressed) of \(presses) key presses went "
+                + "before typing stopped."
         }
+    }
+}
+
+extension Duration {
+    var secondsText: String {
+        let seconds = Double(components.seconds) + Double(components.attoseconds) / 1e18
+        var text = String(format: "%.2f", seconds)
+        while text.hasSuffix("0") {
+            text.removeLast()
+        }
+        if text.hasSuffix(".") {
+            text.removeLast()
+        }
+        return text
     }
 }
