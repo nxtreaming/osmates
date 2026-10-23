@@ -271,6 +271,8 @@ final class RecordingView: NSView {
     @Test func aMadeReleaseNamesTheKeyAsThePersonsPressDid() async throws {
         let iso: Int64 = 41
         let press = try #require(CGEvent(keyboardEventSource: nil, virtualKey: 0x32, keyDown: true))
+        // A new event takes the modifiers the Mac's keyboard holds now.
+        press.flags = []
         press.setIntegerValueField(.keyboardEventKeyboardType, value: iso)
         let event = try #require(NSEvent(cgEvent: press))
         let input = input()

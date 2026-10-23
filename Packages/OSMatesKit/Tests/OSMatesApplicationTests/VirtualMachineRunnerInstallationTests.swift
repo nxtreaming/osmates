@@ -123,9 +123,11 @@ extension VirtualMachineRunnerTests {
         #expect(coordinator.rejoins.map(\.installation) == [Self.installation])
     }
 
+    // The second attempt would come long after the limit, which a loaded host does not reach either.
     @Test func anInstallationEndsWithoutADaemonAtTheLimit() async throws {
+        let retry = Duration.seconds(45)
         let (runner, machine, run, coordinator) = try await runningInstallation(
-            retryDelays: [.seconds(1)], installRejoinLimit: .milliseconds(300))
+            retryDelays: [retry], installRejoinLimit: .seconds(5))
         let window = LatestReport(await runner.reports())
         coordinator.failRejoins()
         let reported = coordinator.reports
@@ -133,14 +135,15 @@ extension VirtualMachineRunnerTests {
 
         let rejoin = Task { await runner.rejoin() }
 
-        try await Task.sleep(for: .milliseconds(150))
-        #expect(await machine.isRunning)
+        try await eventually { coordinator.rejoins.count == 1 }
+        #expect(await machine.isRunning, "a failed attempt leaves the installation running until the limit")
         await rejoin.value
         await run.value
-        #expect(ContinuousClock.now - started < .milliseconds(450), "before the second attempt")
+        #expect(ContinuousClock.now - started >= .seconds(5), "at the limit")
+        #expect(ContinuousClock.now - started < retry, "before the second attempt")
         #expect(coordinator.rejoins.count == 1)
         try await eventually { window.report?.state == .stopped }
-        #expect(window.report?.detail == "No osmatesd took the installation back within 300 milliseconds.")
+        #expect(window.report?.detail == "No osmatesd took the installation back within 5 seconds.")
         #expect(coordinator.reports == reported)
     }
 

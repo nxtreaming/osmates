@@ -25,20 +25,48 @@ import Testing
         #expect(cancelled.withLock { $0 }, "the operation's task is cancelled")
     }
 
+    // Neither the operation, which ignores cancellation and answers only when the test lets it, nor the deadline, an
+    // hour away, can answer the caller: only its cancellation can.
     @Test func aCancelledCallerIsAnsweredAtOnce() async throws {
+        let (started, starting) = AsyncStream.makeStream(of: Void.self)
+        let answer = Answer()
         let caller = Task {
-            try await withDeadline(.seconds(30)) {
-                try await Task.sleep(for: .seconds(60))
+            try await withDeadline(.seconds(3600)) {
+                starting.yield()
+                await answer.wait()
                 return 1
             }
         }
-        try await Task.sleep(for: .milliseconds(50))
-        let started = ContinuousClock.now
+        for await _ in started { break }
 
         caller.cancel()
 
         await #expect(throws: CancellationError.self) { try await caller.value }
-        #expect(ContinuousClock.now - started < .milliseconds(500))
+        answer.give()
+    }
+
+    // Resumes its waiters only when given, whatever cancellation says.
+    final class Answer: Sendable {
+        private let state = Mutex((given: false, waiters: [CheckedContinuation<Void, Never>]()))
+
+        func wait() async {
+            await withCheckedContinuation { continuation in
+                let given = state.withLock { state in
+                    if !state.given { state.waiters.append(continuation) }
+                    return state.given
+                }
+                if given { continuation.resume() }
+            }
+        }
+
+        func give() {
+            let waiters = state.withLock { state in
+                state.given = true
+                defer { state.waiters = [] }
+                return state.waiters
+            }
+            for waiter in waiters { waiter.resume() }
+        }
     }
 
     @Test func anAnswerBeforeTheDeadlineIsReturned() async throws {

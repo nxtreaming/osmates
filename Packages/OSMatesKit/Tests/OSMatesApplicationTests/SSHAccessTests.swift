@@ -15,14 +15,19 @@ import Testing
         let control: FakeMachineControl
         // A request the test answers itself, before the agent.
         let intercept = Mutex<(@Sendable (GuestRequest, FakeGuestAgent) throws -> GuestReply?)?>(nil)
+        // The paths of the files read, in order.
+        let reads = Mutex<[String]>([])
 
         init(stdout: String = "/home/dat", exitCode: Int32 = 0) {
             agent = FakeGuestAgent { _ in GuestCommandResult(exitCode: exitCode, standardOutput: Data(stdout.utf8)) }
             control = FakeMachineControl(guest: agent)
         }
 
-        func access(_ system: GuestOperatingSystem) -> SSHAccess {
-            SSHAccess(machine: "dev", system: system, timing: SSHAccessTests.timing) { request in
+        func access(_ system: GuestOperatingSystem, timing: SSHAccess.Timing = SSHAccessTests.timing) -> SSHAccess {
+            SSHAccess(machine: "dev", system: system, timing: timing) { request in
+                if case .readFile(let path, _, _) = request {
+                    self.reads.withLock { $0.append(path) }
+                }
                 if let intercept = self.intercept.withLock({ $0 }), let reply = try intercept(request, self.agent) {
                     return reply
                 }
@@ -105,13 +110,22 @@ import Testing
             return reason.contains("openssh-server")
         }
 
+        // The key comes once the guest has been asked for it once, within a wait no load outlasts.
         let late = try hostKey(2)
-        let access = guest.access(.linux)
-        Task {
-            try? await Task.sleep(for: .milliseconds(30))
-            guest.agent[file: "/etc/ssh/ssh_host_ed25519_key.pub"] = Data(late.line.utf8)
+        let path = "/etc/ssh/ssh_host_ed25519_key.pub"
+        let looked = guest.reads.withLock { $0.count { $0 == path } }
+        guest.intercept.withLock {
+            $0 = { request, agent in
+                if case .readFile(path, _, _) = request, guest.reads.withLock({ $0.count { $0 == path } }) == looked + 2
+                {
+                    agent[file: path] = Data(late.line.utf8)
+                }
+                return nil
+            }
         }
+        let access = guest.access(.linux, timing: SSHAccess.Timing(hostKeyWait: .seconds(50), poll: .milliseconds(10)))
         #expect(try await access.hostKeys(toPin: false) == [late.key])
+        #expect(guest.reads.withLock { $0.count { $0 == path } } == looked + 2, "found at the second look")
     }
 
     @Test func makesAMacOSGuestsHostKeysOnce() async throws {
