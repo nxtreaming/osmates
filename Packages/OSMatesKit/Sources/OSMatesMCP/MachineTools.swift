@@ -264,21 +264,6 @@ extension VirtualMachineToolbox {
             structuredContent: try JSONValue(encoding: clone))
     }
 
-    func deleteMachine(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
-        let name = try Self.string(arguments, "vm")
-        let isCreation = try await service.library().creations.contains {
-            $0.name == name || $0.id.description.caseInsensitiveCompare(name) == .orderedSame
-        }
-        try await service.deleteMachine(named: name)
-        return MCPToolResult(
-            content: [
-                .text(
-                    isCreation
-                        ? "Stopped creating \(name) and deleted what it had made."
-                        : "Deleted \(name) and its disk and snapshots.")
-            ])
-    }
-
     func stopMachine(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
         let machine = try await machine(named: arguments)
         let force = arguments["force"]?.boolValue ?? false
@@ -365,10 +350,7 @@ extension VirtualMachineToolbox {
     }
 
     func events(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
-        var machine: VirtualMachineID?
-        if arguments["vm"] != nil {
-            machine = try await service.info(of: try Self.string(arguments, "vm")).status.id
-        }
+        let machine = arguments["vm"] == nil ? nil : try Self.string(arguments, "vm")
         let after = arguments["after"]?.intValue.map { UInt64(max(0, $0)) }
         let wait = arguments["wait_seconds"]?.intValue ?? 0
         guard (0...Self.maximumWait).contains(wait) else {

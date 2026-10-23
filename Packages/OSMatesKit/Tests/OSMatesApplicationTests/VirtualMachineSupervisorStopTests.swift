@@ -218,7 +218,7 @@ extension VirtualMachineSupervisorTests {
         try await supervisor.report(.stopped, detail: nil, for: spec.id)
 
         #expect(try await supervisor.virtualMachines().first?.shutdownWait == nil)
-        let details = try await supervisor.events(after: nil, of: spec.id, waiting: .zero).map(\.kind)
+        let details = try await supervisor.events(after: nil, of: spec.id.description, waiting: .zero).map(\.kind)
         #expect(details.contains(.state(.stopping, detail: "Windows is installing updates")))
     }
 }

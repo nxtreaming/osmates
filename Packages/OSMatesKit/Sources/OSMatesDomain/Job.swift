@@ -37,6 +37,8 @@ public enum JobRequest: Codable, Hashable, Sendable {
     // Runs a recorded creation again (ADR-0047).
     case resumeCreation(String)
     case cloneMachine(CloneRequest)
+    // Waits for a stop under way first (ADR-0060).
+    case deleteMachine(String)
     case startMachine(name: String, readiness: MachineReadiness)
     case snapshot(machine: String, name: String?, includingMemory: Bool)
     case revert(machine: String, snapshot: String)
@@ -53,6 +55,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .createMachine: .createMachine
         case .resumeCreation: .resumeCreation
         case .cloneMachine: .cloneMachine
+        case .deleteMachine: .deleteMachine
         case .startMachine: .startMachine
         case .snapshot: .snapshot
         case .revert: .revert
@@ -70,6 +73,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .createMachine(let request): "Create \(request.name) from \(request.image)"
         case .resumeCreation(let name): "Resume creating \(name)"
         case .cloneMachine(let request): "Clone \(request.source) as \(request.name)"
+        case .deleteMachine(let name): "Delete \(name)"
         case .startMachine(let name, let readiness): "Start \(name) and wait until \(readiness.rawValue)"
         case .snapshot(let machine, let name, let memory):
             "Snapshot \(machine)\(name.map { " as \($0)" } ?? "")\(memory ? " with memory" : "")"
@@ -96,7 +100,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
     public var machine: String {
         switch self {
         case .createMachine(let request): request.name
-        case .resumeCreation(let name): name
+        case .resumeCreation(let name), .deleteMachine(let name): name
         case .cloneMachine(let request): request.name
         case .startMachine(let name, _), .snapshot(let name, _, _), .revert(let name, _), .execute(let name, _, _):
             name
@@ -118,6 +122,7 @@ public enum JobKind: String, Codable, Hashable, Sendable {
     case createMachine = "create"
     case resumeCreation = "resume"
     case cloneMachine = "clone"
+    case deleteMachine = "delete"
     case startMachine = "start"
     case snapshot
     case revert
@@ -164,6 +169,7 @@ public struct JobProgress: Codable, Hashable, Sendable {
 
 public enum JobResult: Codable, Hashable, Sendable {
     case machine(MachineConfiguration)
+    case deleted(creation: Bool)
     case started(VirtualMachineStatus, guest: GuestInfo?)
     case snapshot(SnapshotRecord)
     case reverted(VirtualMachineStatus)

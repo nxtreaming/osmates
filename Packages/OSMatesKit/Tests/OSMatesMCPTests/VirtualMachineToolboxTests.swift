@@ -511,6 +511,22 @@ import Testing
         #expect(text(events).contains("after 2"))
     }
 
+    // A machine from a spec file stays nameable once it has stopped (ADR-0035).
+    @Test func describesAStoppedMachineAndItsEventsByName() async throws {
+        try await startMachine()
+        let id = try #require(try await harness.supervisor.virtualMachines().first?.id)
+        try await harness.supervisor.report(.stopped, detail: nil, for: id)
+
+        let info = try await harness.callTool("vm_info", ["vm": "alpine"])
+        let events = try await harness.callTool("vm_events", ["vm": "alpine"])
+        let resource = try #require(
+            try await harness.modern(1, "resources/read", ["uri": "osmates://alpine/events"])["result"])
+
+        #expect(text(info).contains("stopped"), "\(text(info))")
+        #expect(text(events).contains("#3") && text(events).contains("stopped"), "\(text(events))")
+        #expect(resource["contents"]?.arrayValue?.first?["text"]?.stringValue?.contains("stopped") == true)
+    }
+
     // The worker puts the app's build of the agent in place first, and says why it uses none (ADR-0040).
     @Test func describesTheAgent() async throws {
         try await startMachine()

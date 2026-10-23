@@ -54,6 +54,14 @@ extension VirtualMachineToolbox {
                             + "Start it with vm_start.")
                 ],
                 structuredContent: (try? JSONValue(encoding: configuration)) ?? [:])
+        case .deleted(let creation):
+            return MCPToolResult(
+                content: [
+                    .text(
+                        creation
+                            ? "Stopped creating \(machine) and deleted what it had made."
+                            : "Deleted \(machine) and its disk and snapshots.")
+                ])
         case .started(let status, let guest):
             var text = "\(status.name) is \(Self.state(of: status))."
             if let guest {

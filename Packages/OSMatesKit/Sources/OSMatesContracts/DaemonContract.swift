@@ -43,7 +43,7 @@ public enum DaemonRequest: Codable, Sendable {
     case revertSnapshot(machine: String, snapshot: String)
     case deleteSnapshot(machine: String, snapshot: String)
     case log(MachineLogSource, machine: String, limit: Int)
-    case events(after: UInt64?, machine: VirtualMachineID?, wait: Duration)
+    case events(after: UInt64?, machine: String?, wait: Duration)
 
     // With `file`, the installation file travels as the message's attachment.
     case startJob(JobRequest, file: String?)

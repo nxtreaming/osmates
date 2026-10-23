@@ -76,6 +76,27 @@ import Testing
         #expect(try await harness.supervisor.creations().isEmpty)
     }
 
+    // A delete that waits for a stop runs as a job, so the call answers within its wait (ADR-0031, ADR-0060).
+    @Test func vmDeleteWaitsForAStopUnderWayAsAJob() async throws {
+        let supervisor = harness.supervisor
+        let machine = try await supervisor.createMachine(
+            MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+        _ = try await supervisor.startMachine(named: "dev")
+        _ = try await supervisor.checkIn(machine.id, worker: 99, control: FakeMachineControl())
+        try await supervisor.report(.running, detail: nil, for: machine.id)
+        try await supervisor.stop(machine.id, force: false)
+
+        let pending = try await harness.callTool("vm_delete", ["vm": "dev", "wait_seconds": 0])
+        let job = try #require(pending["structuredContent"]?["job"]?.stringValue)
+
+        #expect(text(pending).contains("(Delete dev) is still running"), "\(text(pending))")
+        #expect(await store.configurations[machine.id] != nil)
+        try await supervisor.report(.stopped, detail: nil, for: machine.id)
+        let finished = try await harness.callTool("job_status", ["job": .string(job), "wait_seconds": 30])
+        #expect(text(finished) == "Deleted dev and its disk and snapshots.", "\(text(finished))")
+        #expect(await store.configurations[machine.id] == nil)
+    }
+
     @Test func vmListListsCreations() async throws {
         let creation = await interrupted()
 

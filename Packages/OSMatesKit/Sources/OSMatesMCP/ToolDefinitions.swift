@@ -156,11 +156,12 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "vm_delete", title: "Delete a virtual machine",
             description: """
-                Deletes a stopped machine with its disk and snapshots, or stops and deletes a creation. This cannot be \
-                undone.
+                Deletes a stopped machine with its disk and snapshots, or stops and deletes a creation, as a job. A \
+                machine that is shutting down is deleted once it has stopped, turned off after 2 minutes and 50 \
+                seconds. This cannot be undone.
                 """,
-            inputSchema: object(["vm": vm], required: ["vm"]),
-            annotations: annotations(readOnly: false, destructive: true)),
+            inputSchema: object(["vm": vm, "wait_seconds": waitSeconds], required: ["vm"]),
+            annotations: annotations(readOnly: false, destructive: true), supportsTasks: true),
         MCPTool(
             name: "vm_start", title: "Start a virtual machine",
             description: """
@@ -255,7 +256,8 @@ extension VirtualMachineToolbox {
                 """,
             inputSchema: object(
                 [
-                    "vm": string("Only this machine's events."),
+                    "vm": string(
+                        "Only this machine's events, by its name or identifier, also once vm_list no longer shows it."),
                     "after": integer("Only events numbered higher.", 0...Int(Int32.max)),
                     "wait_seconds": integer("How long to wait for a new event; default 0.", 0...30),
                 ]),

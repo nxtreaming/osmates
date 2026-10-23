@@ -67,8 +67,7 @@ extension VirtualMachineToolbox {
                 let machine = try await machine(named: ["vm": .string(name)])
                 return [.blob(uri: uri, mimeType: "image/png", try await service.screenshot(of: machine.id).png)]
             case "events":
-                let id = try await service.info(of: name).status.id
-                let events = try await service.events(after: nil, of: id, waiting: .zero)
+                let events = try await service.events(after: nil, of: name, waiting: .zero)
                 return [
                     .text(
                         uri: uri, mimeType: "application/json",
@@ -136,9 +135,10 @@ extension VirtualMachineToolbox {
         - Take a snapshot before risky changes (`vm_snapshot`), and go back with `vm_revert`.
 
         ## Long operations
-        - Creating, starting, reverting, copying and running programs can take minutes. A call waits up to \
-        `wait_seconds` (at most 30) and then returns a job id. Call `job_status` with `wait_seconds` 30 until the job \
-        ends; `job_output` reads a program's output from any offset, and `job_cancel` stops it.
+        - Creating, starting, reverting, deleting a machine that is shutting down, copying and running programs can \
+        take minutes. A call waits up to `wait_seconds` (at most 30) and then returns a job id. Call `job_status` with \
+        `wait_seconds` 30 until the job ends; `job_output` reads a program's output from any offset, and `job_cancel` \
+        stops it.
         - `vm_exec` with `background` starts a server or a build and returns at once.
         - `vm_exec` with `desktop` runs on the signed-in user's desktop in Windows; with `background` it opens an app \
         there that `job_cancel` ends. A program waits for any child that keeps its output, as one cmd's `start` \

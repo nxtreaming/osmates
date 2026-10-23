@@ -10,8 +10,10 @@ extension VirtualMachineSupervisorTests {
     static let windevDisk = DiskUsage(size: 64 << 30, allocated: 49_896 << 20)
     static let windevLayout = DiskLayout(extents: 295_835, compactedSize: 48 << 30)
 
+    // Up to 30 seconds, so that a loaded host passes too; the suite's limit ends a wait for what never comes.
     func eventually(_ condition: () async throws -> Bool) async throws {
-        for _ in 0..<200 where !(try await condition()) {
+        let deadline = ContinuousClock.now + .seconds(30)
+        while !(try await condition()), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(try await condition())
@@ -156,7 +158,7 @@ extension VirtualMachineSupervisorTests {
 
         #expect(try await supervisor.library().machines.first { $0.id == machine.id }?.compaction == nil)
         #expect(try await supervisor.info(of: "dev").compaction == nil)
-        let kinds = try await supervisor.events(after: nil, of: machine.id, waiting: .zero).map(\.kind)
+        let kinds = try await supervisor.events(after: nil, of: machine.id.description, waiting: .zero).map(\.kind)
         #expect(kinds.suffix(2) == [.compactionStarted(job: job), .compactionEnded])
     }
 
@@ -247,7 +249,7 @@ extension VirtualMachineSupervisorTests {
         _ = try await supervisor.info(of: "dev")
 
         try await eventually {
-            try await supervisor.events(after: nil, of: machine.id, waiting: .zero).last?.kind
+            try await supervisor.events(after: nil, of: machine.id.description, waiting: .zero).last?.kind
                 == .diskCounted(extents: 295_835)
         }
         #expect(
