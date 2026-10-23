@@ -64,9 +64,10 @@ or compact it, and windev is never one. `OSMATES_WINDOWS_STEPS` picks steps, suc
 `bitlocker...`, and `OSMATES_WINDOWS_MACHINE=<name>` runs them on a kept clone of a base, cloned first when
 `OSMATES_WINDOWS_BASE` is set too. `INTEGRATION_FILTER` picks the suite or test `make integration` runs, such as
 `IntegrationTests/Windows/checksWindows`. A change to how Windows installs, and the last run of every change, run from
-the ISO. With `OSMATES_WINDOWS_ISO`, `IntegrationTests.Library` also starts four Windows creations and ends them by a
-daemon restart then a delete, by Control-C, by an unregistered daemon and with a stopped worker through a restart,
-checking that each worker is gone ([ADR-0063](docs/adr/0063-a-creations-worker-ends-with-its-creation.md)); they cut
+the ISO. With `OSMATES_WINDOWS_ISO`, `IntegrationTests.Library` also starts five Windows creations and ends them by a
+daemon restart then a delete, by Control-C, by `vm stop`, by an unregistered daemon and with a stopped worker through a
+restart, checking that each worker is gone ([ADR-0063](docs/adr/0063-a-creations-worker-ends-with-its-creation.md)) and
+that the stopped one fails instead of joining the library ([ADR-0072](docs/adr/0072-guest-side-faults.md)); they cut
 `osmatesd` for up to two minutes, and refuse to run while another creation is in progress. A base takes about the space
 of an install; a clone takes what it writes, which the `bitlocker` step gives apart from the size its `disk.img` holds,
 until a snapshot shares it. The steps `disk-fragment...disk-compact` fragment the machine's disk on the host and then

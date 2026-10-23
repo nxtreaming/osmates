@@ -17,7 +17,8 @@
   [ADR-0063](0063-a-creations-worker-ends-with-its-creation.md): a creation's end shares the forced stop's power-off,
   which reports "osmatesd turned the machine off." and ends a macOS installation, and its force-quit, the deletion of
   an installing creation turns its machine off at once instead of stopping as `vm stop` does, and an installation's
-  worker does not wait for a stop code read after a restart loop, whose detail then promises none.
+  worker does not wait for a stop code read after a restart loop, whose detail then promises none. Point 5 is amended by
+  [ADR-0072](0072-guest-side-faults.md): the stop of a SIGTERM reports `stopping` before `stopped`.
 - Date: 2026-10-18
 - Evidence: `WindowsScreenTests`, `GuestRestartsTests`, `ShutdownWaitTests`, `DeadlineTests`,
   `TextRecognitionDeadlineTests`, `TerminationSignalTests`, `NVMeTests.countsTheBytesOfWritesThatWentThrough`,

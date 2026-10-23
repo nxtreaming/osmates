@@ -140,8 +140,10 @@ echo hello | "$OSMATES" vm clipboard write win           # or --text, --image, -
 `vm create` records the creation before it downloads or copies anything. Control-C stops it, turns an installation off
 and deletes what it made once the installation's process has quit, but keeps what it downloaded for next time; a
 creation that fails, or that a restart of the Mac cut, waits in `vm list` for `vm create <name> --resume`, with
-`--iso` or `--ipsw` again when its copy of the file was cut, or for `vm delete`. The CLI opens the file `--iso` or
-`--ipsw` names and hands it to `osmatesd` ([ADR-0047](docs/adr/0047-library-window-and-machine-creator.md)).
+`--iso` or `--ipsw` again when its copy of the file was cut, or for `vm delete`. Stopping an installing machine, with
+`vm stop` or from its window, fails the creation the same way: only the installer's own end makes it a machine
+([ADR-0072](docs/adr/0072-guest-side-faults.md)). The CLI opens the file `--iso` or `--ipsw` names and hands it to
+`osmatesd` ([ADR-0047](docs/adr/0047-library-window-and-machine-creator.md)).
 
 `vm create --image macos` downloads Apple's newest restore image for this Mac, or installs the one `--ipsw` names,
 and its first boot creates your account and logs in ([ADR-0017](docs/adr/0017-macos-machines.md)). Install

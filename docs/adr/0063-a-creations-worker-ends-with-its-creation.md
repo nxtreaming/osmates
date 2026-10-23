@@ -9,7 +9,9 @@
   [ADR-0014](0014-machine-bundles.md) with `worker.lock` in a staging bundle. Amends points 3 and 4 of
   [ADR-0060](0060-stops-wait-for-windows-servicing.md): a creation's end turns its machine off at once through the
   forced stop's power-off and force-quit, and the deletion of an installing creation no longer stops as `vm stop` does.
-  Amends its point 7: an installation's worker does not wait for a late read of a restart loop's stop code.
+  Amends its point 7: an installation's worker does not wait for a late read of a restart loop's stop code. Its
+  consequence that a stop of a creation's machine, Shut Down or Force Stop in its window, or a Force Quit of its worker
+  still counts as Setup done is amended by [ADR-0072](0072-guest-side-faults.md): such a stop fails the creation.
 - Date: 2026-10-19
 - Evidence: `VirtualMachineSupervisorTests` (the install worker's tests, in
   `VirtualMachineSupervisorInstallWorkerTests.swift`, `cancellingAnInstallKillsAWorkerThatOutlastsItsForceQuit` among
