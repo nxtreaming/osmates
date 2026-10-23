@@ -38,7 +38,9 @@
   window of a machine that shuts down and can force its stop. Point 16 is amended by
   [ADR-0063](0063-a-creations-worker-ends-with-its-creation.md): an installation's window knows it from its assignment
   and never stays. Point 5 is amended by [ADR-0066](0066-keys-at-a-measured-pace.md): on Virtualization.framework the
-  person's keys take the keyboard's turns with agents' keys, a key interval apart where they went 1 ms apart.
+  person's keys take the keyboard's turns with agents' keys, a key interval apart where they went 1 ms apart. Point 15
+  is amended by [ADR-0072](0072-guest-side-faults.md): a machine whose guest answers Shut Down reports `stopping` before
+  it stops.
 - Date: 2026-10-12
 - Evidence: `KeyRouterTests`, `CaptureStateTests`, `FullScreenPresentationTests`, `MachineCommandsTests`,
   `StopPolicyTests`, `DisplayLayoutTests`, `DisplayWindowSizingTests`, `MachineWindowModelTests`, `PersonInputTests`,

@@ -563,6 +563,29 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
+    // A press still under way when the last request's notice ends is a request too (ADR-0072).
+    @Test(.timeLimit(.minutes(1))) func aStopAfterAPressThatOutlastedTheLastNoticeWasAskedFor() async throws {
+        let (runner, machine, run, coordinator) = try await windowsMachine()
+        machine.ignoreStopRequests()
+        try await runner.requestShutDown()
+        machine.holdInput()
+        let press = Task { try await runner.requestShutDown() }
+        try await eventually {
+            coordinator.reports.last == .init(state: .running, detail: VirtualMachineRunner.shutDownUnanswered)
+        }
+
+        machine.releaseInput()
+        try await press.value
+        machine.finish(with: .stopped)
+        await run.value
+
+        #expect(machine.stopRequests == 2)
+        #expect(
+            coordinator.reports.suffix(2) == [
+                .init(state: .stopping, detail: VirtualMachineRunner.shutDownRequested), .init(state: .stopped),
+            ])
+    }
+
     // The press turns the display on first, with a pointer move of one pixel and back (ADR-0049).
     @Test(.timeLimit(.minutes(1))) func movesThePointerBeforeThePress() async throws {
         let (runner, machine, run, _) = try await windowsMachine()
@@ -629,6 +652,25 @@ extension VirtualMachineRunnerTests {
                     state: .failed,
                     detail: "Windows restarted 5 times in a row, each within 3 minutes of starting, so OSMates turned "
                         + "it off. Its screen showed Stop code: INACCESSIBLE_BOOT_DEVICE (0x7B)."))
+    }
+
+    // OSMates' cut is no stop the window's Shut Down asked for, and keeps the loop's detail (ADR-0072).
+    @Test(.timeLimit(.minutes(1))) func aLoopDuringAShutDownRequestIsReportedAsALoop() async throws {
+        var timing = Self.windowsTiming()
+        timing.shutDownRequestShown = .seconds(30)
+        let (runner, machine, run, coordinator) = try await windowsMachine(
+            recognizer: FakeTextRecognizer(Self.stopCode), timing: timing
+        ) { $0.isReachable = false }
+        machine.ignoreStopRequests()
+        try await runner.requestShutDown()
+
+        try await restart(machine, times: 5)
+        await run.value
+
+        #expect(machine.stops == 1)
+        #expect(!coordinator.reportedStates.contains(.stopping))
+        #expect(coordinator.reports.last?.state == .failed)
+        #expect(coordinator.reports.last?.detail?.hasPrefix("Windows restarted 5 times in a row") == true)
     }
 
     @Test(.timeLimit(.minutes(1))) func turnsOffAtOnceWhileTheReadIsSlow() async throws {
@@ -770,8 +812,29 @@ extension VirtualMachineRunnerTests {
         await run.value
 
         #expect(machine.stops == 1 && machine.guest.powerOffs == 0)
-        #expect(coordinator.reports.last == .init(state: .stopped, detail: VirtualMachineRunner.terminated))
+        #expect(
+            coordinator.reports.suffix(2) == [
+                .init(state: .stopping), .init(state: .stopped, detail: VirtualMachineRunner.terminated),
+            ], "a stop asked for, which an installation does not take for Setup's end (ADR-0072)")
         #expect(await runner.stopEndsWorker)
+    }
+
+    // The worker exits 10 seconds after SIGTERM whether osmatesd answered its reports or not.
+    @Test(.timeLimit(.minutes(1))) func terminationStopsTheMachineBeforeItReports() async throws {
+        let (runner, machine, run, coordinator) = try await machineWithAnAgent()
+        coordinator.holdsReports = true
+
+        let termination = Task { await runner.terminate() }
+        try await eventually { machine.stops == 1 }
+        coordinator.holdsReports = false
+        await termination.value
+        await run.value
+
+        #expect(machine.stops == 1)
+        #expect(
+            coordinator.reports.suffix(2) == [
+                .init(state: .stopping), .init(state: .stopped, detail: VirtualMachineRunner.terminated),
+            ])
     }
 
     @Test(.timeLimit(.minutes(1))) func terminationDuringAStopSaysWhy() async throws {

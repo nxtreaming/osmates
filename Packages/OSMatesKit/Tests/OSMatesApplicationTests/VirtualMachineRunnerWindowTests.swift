@@ -197,6 +197,36 @@ extension VirtualMachineRunnerTests {
         #expect(await runner.reports().first { _ in true }?.isShutDownUnanswered == false)
         machine.finish(with: .stopped)
         await run.value
+
+        #expect(
+            coordinator.reports.suffix(2) == [.init(state: .running), .init(state: .stopped)],
+            "a stop after the notice is the guest's own (ADR-0072)")
+    }
+
+    // A stop asked for, which an installation does not take for Setup's end (ADR-0072).
+    @Test func aGuestThatShutsDownWhenAskedReportsStoppingFirst() async throws {
+        let (runner, machine, run, coordinator) = try await runningMachine()
+
+        try await runner.requestShutDown()
+        await run.value
+
+        #expect(machine.stopRequests == 1)
+        #expect(
+            coordinator.reports.suffix(2) == [
+                .init(state: .stopping, detail: VirtualMachineRunner.shutDownRequested), .init(state: .stopped),
+            ])
+    }
+
+    @Test func aGuestThatStopsAfterAFailedPressStopsByItself() async throws {
+        let (runner, machine, run, coordinator) = try await runningMachine()
+        machine.failStopRequests()
+
+        await #expect(throws: ServiceError.self) { try await runner.requestShutDown() }
+        machine.finish(with: .stopped)
+        await run.value
+
+        #expect(!coordinator.reportedStates.contains(.stopping))
+        #expect(coordinator.reports.last == .init(state: .stopped))
     }
 
     @Test func forceStopsAtOnce() async throws {

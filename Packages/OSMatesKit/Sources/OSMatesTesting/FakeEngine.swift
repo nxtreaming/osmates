@@ -134,6 +134,7 @@ public final class FakeMachine: RunningMachine {
         var stops = 0
         var diskWrites: UInt64? = 0
         var ignoresStopRequests = false
+        var failsStopRequests = false
         var reconnections: [NetworkLease?] = []
         var performed: [InputAction] = []
         var restoredFrom: URL?
@@ -202,6 +203,10 @@ public final class FakeMachine: RunningMachine {
 
     public func ignoreStopRequests() {
         state.withLock { $0.ignoresStopRequests = true }
+    }
+
+    public func failStopRequests() {
+        state.withLock { $0.failsStopRequests = true }
     }
 
     public func finish(with event: MachineEvent) {
@@ -328,7 +333,9 @@ public final class FakeMachine: RunningMachine {
     public func requestStop() async throws {
         let ignores = try state.withLock { state in
             state.stopRequests += 1
-            guard !state.runsWhileHeld || Self.canRequestStop(state) else { throw FakeMachineError.cannotRequestStop }
+            guard !state.failsStopRequests, !state.runsWhileHeld || Self.canRequestStop(state) else {
+                throw FakeMachineError.cannotRequestStop
+            }
             return state.ignoresStopRequests
         }
         if !ignores {

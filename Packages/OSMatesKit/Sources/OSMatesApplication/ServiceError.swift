@@ -13,6 +13,7 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case notPaused(VirtualMachineID)
     case networkUnavailable(String)
     case launchFailed(String)
+    case installationFailed(String)
     case displayUnavailable(VirtualMachineID)
     case invalidInput(String)
     case controlFailed(String)
@@ -120,6 +121,8 @@ extension ServiceError: CustomStringConvertible {
             "The network is unavailable: \(reason)"
         case .launchFailed(let reason):
             "The worker could not be launched: \(reason)"
+        case .installationFailed(let reason):
+            "The installation failed: \(reason)"
         case .displayUnavailable(let id):
             "Virtual machine \(id) has no display."
         case .invalidInput(let reason):

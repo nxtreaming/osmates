@@ -115,6 +115,32 @@ extension IntegrationTests.Library {
         print("Control-C ended the creation in \(Self.seconds(since: asked)) s, its worker gone.")
     }
 
+    // Only Setup's own shutdown makes a machine of the creation; a stopped one stays for Resume or Delete (ADR-0072).
+    @Test(installsWindows, .timeLimit(.minutes(20)))
+    func stoppingAnInstallFailsItsCreation() async throws {
+        let environment = try #require(environment)
+        let installation = try await installation(in: environment)
+        defer { installation.creating.terminate() }
+        defer { environment.remove(installation.name) }
+        let failure = "The installation failed: Windows was stopped before Setup finished."
+
+        let asked = ContinuousClock.now
+        try environment.run(environment.cli, "vm", "stop", installation.name)
+
+        let ended = try await environment.eventually(timeout: .seconds(300)) { !installation.creating.isRunning }
+        #expect(ended, "vm create did not end 300 seconds after vm stop")
+        if ended {
+            #expect(installation.creating.terminationStatus != 0)
+            #expect(refusal(of: installation.creating).contains(failure), "\(refusal(of: installation.creating))")
+        }
+        #expect(try creation(installation.name, in: environment)?.state == .interrupted(.failed(failure)))
+        #expect(environment.workers(of: installation.id).isEmpty)
+        #expect(try !listing(environment).machines.contains { $0.status.name == installation.name })
+        print("vm stop ended the creation in \(Self.seconds(since: asked)) s, its worker gone.")
+        try environment.run(environment.cli, "vm", "delete", installation.name)
+        #expect(try isGone(installation, in: environment))
+    }
+
     // With the LaunchAgent unregistered no osmatesd comes back, and the worker ends 60 seconds after it lost it.
     @Test(installsWindows, .timeLimit(.minutes(20)))
     func anInstallWorkerEndsWhenNoDaemonTakesItBack() async throws {
