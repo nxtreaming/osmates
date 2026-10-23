@@ -255,7 +255,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Print machines' events: state changes, the guest agent, the login screen, prompts, compactions.")
 
-        @Argument(help: "Only this machine's events.")
+        @Argument(help: "Only this machine's events, by its name or identifier; also a machine no longer listed.")
         var machine: String?
 
         @Flag(help: "Keep printing new events until interrupted.")
@@ -265,13 +265,15 @@ struct VirtualMachineCommand: AsyncParsableCommand {
 
         func run() async throws {
             let service = makeService()
-            var id: VirtualMachineID?
-            if let machine {
-                id = try await service.info(of: machine).status.id
-            }
             var after: UInt64?
+            var followed = machine
             repeat {
-                let events = try await service.events(after: after, of: id, waiting: follow ? .seconds(30) : .zero)
+                let events = try await service.events(
+                    after: after, of: followed, waiting: follow ? .seconds(30) : .zero)
+                // A name stays with the machine it named, not one that takes it later.
+                if followed != nil, let first = events.first {
+                    followed = first.machine.description
+                }
                 for event in events {
                     if output.json {
                         try output.printJSON(event)

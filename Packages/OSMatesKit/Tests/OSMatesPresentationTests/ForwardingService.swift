@@ -137,7 +137,7 @@ final class ForwardingService: VirtualMachineService {
     func log(_ source: MachineLogSource, of machine: String, limit: Int) async throws -> String {
         try await current("log").log(source, of: machine, limit: limit)
     }
-    func events(after sequence: UInt64?, of machine: VirtualMachineID?, waiting wait: Duration) async throws
+    func events(after sequence: UInt64?, of machine: String?, waiting wait: Duration) async throws
         -> [VirtualMachineEvent]
     {
         try await current("events").events(after: sequence, of: machine, waiting: wait)

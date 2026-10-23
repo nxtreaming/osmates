@@ -108,6 +108,7 @@ extension IntegrationTests {
             }
 
             try environment.registerDaemon()
+            try environment.ensureDaemonRunsFromApp()
             let renewed = try #require(
                 try await environment.renewedAddress(of: machine.spec), "The machine did not reconnect")
             #expect(await environment.httpReply(from: renewed) == "osmates-test-guest \(renewed)")

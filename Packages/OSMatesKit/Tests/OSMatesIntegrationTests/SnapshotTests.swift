@@ -12,17 +12,8 @@ extension IntegrationTests {
             let name = "it-snap-\(UUID().uuidString.prefix(8).lowercased())"
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
-            let machine = try decoder.decode(
-                MachineConfiguration.self,
-                from: Data(
-                    environment.run(
-                        environment.cli, "vm", "create", name, "--memory", "2G", "--disk", "8G", "--json"
-                    ).utf8))
-            let spec = machine.spec(in: MachineBundle(library: IntegrationTests.CloudImages.library, id: machine.id))
-            defer {
-                environment.stop(spec)
-                _ = try? environment.run(environment.cli, "vm", "delete", name)
-            }
+            try environment.run(environment.cli, "vm", "create", name, "--memory", "2G", "--disk", "8G")
+            defer { environment.remove(name) }
             func guest(_ command: String) throws -> String {
                 try environment.guestOutput(name, "sh", "-c", "cd /root && " + command)
             }
@@ -70,10 +61,7 @@ extension IntegrationTests {
                         environment.cli, "vm", "create", name, "--memory", "2G", "--disk", "8G", "--json"
                     ).utf8))
             let spec = machine.spec(in: MachineBundle(library: IntegrationTests.CloudImages.library, id: machine.id))
-            defer {
-                environment.stop(spec)
-                _ = try? environment.run(environment.cli, "vm", "delete", name)
-            }
+            defer { environment.remove(name) }
             try environment.run(environment.cli, "vm", "start", name)
             _ = try environment.guestOutput(name, "sh", "-c", "echo before > /root/marker && sync")
 

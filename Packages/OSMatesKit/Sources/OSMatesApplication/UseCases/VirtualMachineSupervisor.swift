@@ -70,6 +70,9 @@ public actor VirtualMachineSupervisor {
         // (ADR-0056).
         public var sshAddressWait: Duration
         public var sshAccess: SSHAccess.Timing
+        // How long the record of a machine outside the library stays after the machine ends, as a job does (ADR-0005,
+        // ADR-0031).
+        public var recordRetention: Duration
 
         public init(
             setupBootTimeout: Duration = .seconds(60), signInSettle: Duration = .seconds(10),
@@ -80,10 +83,12 @@ public actor VirtualMachineSupervisor {
             workerExit: Duration = .seconds(10), powerOffTimeout: Duration = .seconds(5),
             forceQuitTimeout: Duration = VirtualMachineRunner.longestTermination + .seconds(5),
             stopTimeout: Duration = VirtualMachineRunner.longestShutDown + .seconds(15),
-            sshAddressWait: Duration = .seconds(30), sshAccess: SSHAccess.Timing = SSHAccess.Timing()
+            sshAddressWait: Duration = .seconds(30), sshAccess: SSHAccess.Timing = SSHAccess.Timing(),
+            recordRetention: Duration = .seconds(60 * 60)
         ) {
             self.sshAddressWait = sshAddressWait
             self.sshAccess = sshAccess
+            self.recordRetention = recordRetention
             self.setupBootTimeout = setupBootTimeout
             self.signInSettle = signInSettle
             self.signInQuiet = signInQuiet
@@ -315,6 +320,26 @@ public actor VirtualMachineSupervisor {
         return records[id].map { !$0.status.state.isFinal } ?? false
     }
 
+    // A library machine is listed from its bundle and a creation's record goes with its creation, so only machines
+    // started from a spec file are forgotten (ADR-0005).
+    private func forgetEnded(besides library: [MachineConfiguration]) {
+        let kept = Set(library.map(\.id))
+        let now = ContinuousClock.now
+        for (id, record) in records where !kept.contains(id) && record.installation == nil && !isWorkedOn(id) {
+            guard record.status.state.isFinal, let ended = record.stoppedAt, now - ended >= timing.recordRetention
+            else { continue }
+            records[id] = nil
+            thumbnails[id] = nil
+        }
+    }
+
+    private func libraryMachines() async throws -> [MachineConfiguration] {
+        reapExitedWorkers()
+        let machines = try await library.machines()
+        forgetEnded(besides: machines)
+        return machines
+    }
+
     // MARK: - Owners and ephemeral machines (ADR-0033)
 
     private func watch(_ owner: MachineOwner, of id: VirtualMachineID) {
@@ -349,15 +374,23 @@ public actor VirtualMachineSupervisor {
         try? await remove(machine)
     }
 
-    // The machine takes no other work while its worker ends, and goes only if nothing started it meanwhile.
+    // The machine takes no other work from here: a stop under way ends first, forced past ADR-0049's old bound as any
+    // stop that throws the disk away (ADR-0060), then its worker, and it goes only if nothing started it meanwhile. A
+    // cancelled job's delete stops waiting for the stop and leaves the machine.
     private func remove(_ machine: MachineConfiguration) async throws {
-        if isActive(machine.id) {
+        let isStopping = records[machine.id]?.status.state == .stopping
+        if isActive(machine.id), !isStopping {
             throw ServiceError.machineRunning(machine.name)
         }
         try refuseWhileBusy(machine.id, name: machine.name)
         deleting.insert(machine.id)
         defer { deleting.remove(machine.id) }
-        await waitForWorker(of: machine.id)
+        if isStopping {
+            let stopped = try await forceUnlessStopped(machine.id)
+            guard stopped else { throw ServiceError.controlFailed("\(machine.name) did not stop.") }
+        }
+        // In a task of its own: a cancelled job's task would end every sleep at once.
+        await Task { await self.waitForWorker(of: machine.id) }.value
         if isActive(machine.id) {
             throw ServiceError.machineRunning(machine.name)
         }
@@ -504,6 +537,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     private func forceUnlessStopped(_ id: VirtualMachineID) async throws -> Bool {
         if try await waitUntilFinal(id, timeout: timing.stopTimeout) { return true }
+        try Task.checkCancellation()
         try? await forceStop(id)
         return try await waitUntilFinal(id, timeout: .seconds(10))
     }
@@ -523,28 +557,29 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     public func virtualMachines() async throws -> [VirtualMachineStatus] {
-        reapExitedWorkers()
+        let machines = try await libraryMachines()
         var statuses = records.values.map(\.status)
-        for machine in try await library.machines() where records[machine.id] == nil {
+        for machine in machines where records[machine.id] == nil {
             statuses.append(
                 VirtualMachineStatus(id: machine.id, name: machine.name, state: .stopped, display: machine.display))
         }
         return statuses.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    // A machine of the library, or one from a spec file while it runs, by name or id.
+    // A machine of the library with its own record, else one from a spec file whose record is kept, by name or id: the
+    // one that runs, else the one that ended last.
     private func lookUp(_ name: String) async throws -> (configuration: MachineConfiguration?, record: Record?) {
-        reapExitedWorkers()
-        let configuration = try await library.machines().first {
-            $0.name == name || $0.id.description.caseInsensitiveCompare(name) == .orderedSame
+        if let configuration = try await libraryMachines().first(where: { Self.names($0.id, $0.name, name) }) {
+            return (configuration, records[configuration.id])
         }
+        let named = records.values.filter { Self.names($0.status.id, $0.status.name, name) }
         let record =
-            configuration.flatMap { records[$0.id] }
-            ?? records.values.first {
-                !$0.status.state.isFinal
-                    && ($0.status.name == name || $0.status.id.description.caseInsensitiveCompare(name) == .orderedSame)
-            }
-        return (configuration, record)
+            named.first { !$0.status.state.isFinal } ?? named.max { $0.status.updatedAt < $1.status.updatedAt }
+        return (nil, record)
+    }
+
+    private static func names(_ id: VirtualMachineID, _ machineName: String, _ name: String) -> Bool {
+        machineName == name || id.description.caseInsensitiveCompare(name) == .orderedSame
     }
 
     public func info(of name: String) async throws -> MachineInfo {
@@ -993,10 +1028,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // The library's machines with the names ssh reaches them by, machines from spec files, and creations, with a
     // worker that installs a system shown as its creation.
     public func library() async throws -> LibraryListing {
-        reapExitedWorkers()
         let creations = try await creations()
         let creating = Set(creations.map(\.id))
-        let configurations = try await library.machines()
+        let configurations = try await libraryMachines()
         let known = Set(configurations.map(\.id))
         let ssh = await library.sshNames(of: configurations)
         var machines = configurations.map { configuration in
@@ -1604,15 +1638,15 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         countLayout(of: machine)
     }
 
-    // Throws once cancelled: a cancelled revert neither waits out the stop nor reverts after it (ADR-0072).
+    // Throws once cancelled: a cancelled revert or delete neither waits out the stop nor goes on after it (ADR-0072).
     private func waitUntilFinal(_ id: VirtualMachineID, timeout: Duration) async throws -> Bool {
         let deadline = ContinuousClock.now + timeout
-        while ContinuousClock.now < deadline {
+        while true {
             reapExitedWorkers()
             if records[id]?.status.state.isFinal ?? true { return true }
+            guard ContinuousClock.now < deadline else { return false }
             try await Task.sleep(for: .milliseconds(250))
         }
-        return false
     }
 
     // MARK: - Thumbnails (ADR-0047)
@@ -1677,10 +1711,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         guard (1...Self.maximumLog).contains(limit) else {
             throw ServiceError.invalidInput("A log is read in 1 to \(Self.maximumLog) bytes.")
         }
-        let configuration = try? await library.machine(named: name)
-        let record =
-            configuration.flatMap { records[$0.id] }
-            ?? records.values.first { $0.status.name == name && !$0.status.state.isFinal }
+        let (configuration, record) = try await lookUp(name)
         guard let id = configuration?.id ?? record?.status.id else { throw ServiceError.noSuchMachine(name) }
         let text: String
         switch source {
@@ -1704,11 +1735,15 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     static let maximumLog = 1 << 20
 
-    public func events(after sequence: UInt64?, of machine: VirtualMachineID?, waiting wait: Duration) async throws
+    public func events(after sequence: UInt64?, of name: String?, waiting wait: Duration) async throws
         -> [VirtualMachineEvent]
     {
         guard wait >= .zero, wait <= Self.maximumEventWait else {
             throw ServiceError.invalidInput("A wait for events lasts at most \(Self.maximumEventWait).")
+        }
+        var machine: VirtualMachineID?
+        if let name {
+            machine = try await machineWithEvents(named: name)
         }
         let deadline = ContinuousClock.now + wait
         while true {
@@ -1723,6 +1758,21 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     static let maximumEventWait = Duration.seconds(30)
+
+    // Events outlast the record of a machine started from a spec file and of a creation, and carry its name and id
+    // (ADR-0035). An identifier names its machine before it has events and after they are gone.
+    private func machineWithEvents(named name: String) async throws -> VirtualMachineID {
+        let (configuration, record) = try await lookUp(name)
+        if let id = configuration?.id ?? record?.status.id {
+            return id
+        }
+        if let creation = try await library.creation(named: name) {
+            return creation.id
+        }
+        guard let id = events.last(where: { Self.names($0.machine, $0.name, name) })?.machine ?? VirtualMachineID(name)
+        else { throw ServiceError.noSuchMachine(name) }
+        return id
+    }
 }
 
 extension VirtualMachineSupervisor: WorkerCoordinator {
@@ -1774,7 +1824,8 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
             append(.state(state, detail: nil), for: spec.id, name: spec.name)
             adoptInstall(creation)
         } else {
-            records[spec.id] = Record(spec: spec, status: status, control: control)
+            records[spec.id] = Record(
+                spec: spec, status: status, control: control, stoppedAt: state.isFinal ? .now : nil)
             append(.state(state, detail: nil), for: spec.id, name: spec.name)
         }
         // A network ends with the process that created it (ADR-0008), so a restarted supervisor makes a new one.

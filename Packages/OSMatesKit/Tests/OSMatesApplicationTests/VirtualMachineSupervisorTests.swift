@@ -25,7 +25,8 @@ import Testing
         thumbnailReuse: Duration = .seconds(2), finalThumbnail: Duration = .seconds(2),
         installTimeout: Duration = .seconds(2 * 60 * 60), workerExit: Duration = .seconds(10),
         powerOffTimeout: Duration = .milliseconds(100), forceQuitTimeout: Duration = .milliseconds(100),
-        stopTimeout: Duration = .seconds(65), launcher: FakeWorkerLauncher? = nil
+        stopTimeout: Duration = .seconds(65), recordRetention: Duration = .seconds(3600),
+        launcher: FakeWorkerLauncher? = nil
     ) -> VirtualMachineSupervisor {
         VirtualMachineSupervisor(
             networks: networks, launcher: launcher ?? self.launcher, library: library, processes: processes,
@@ -36,7 +37,8 @@ import Testing
                 rejoinGrace: rejoinGrace, thumbnailReuse: thumbnailReuse, finalThumbnail: finalThumbnail,
                 installTimeout: installTimeout, workerExit: workerExit, powerOffTimeout: powerOffTimeout,
                 forceQuitTimeout: forceQuitTimeout, stopTimeout: stopTimeout, sshAddressWait: .milliseconds(300),
-                sshAccess: SSHAccess.Timing(hostKeyWait: .milliseconds(100), poll: .milliseconds(10))))
+                sshAccess: SSHAccess.Timing(hostKeyWait: .milliseconds(100), poll: .milliseconds(10)),
+                recordRetention: recordRetention))
     }
 
     // The library's, the image cache's and the folder of OSMates' ssh_config (ADR-0056).
@@ -789,7 +791,7 @@ extension VirtualMachineSupervisorTests {
         try await run(machine, in: supervisor)
         try await supervisor.record(.loginScreen, for: machine.id)
 
-        let events = try await supervisor.events(after: nil, of: machine.id, waiting: .zero)
+        let events = try await supervisor.events(after: nil, of: machine.id.description, waiting: .zero)
 
         #expect(
             events.map(\.kind) == [
@@ -806,7 +808,7 @@ extension VirtualMachineSupervisorTests {
         let machine = try await libraryMachine(supervisor)
         try await run(machine, in: supervisor)
 
-        let waiting = Task { try await supervisor.events(after: 4, of: machine.id, waiting: .seconds(5)) }
+        let waiting = Task { try await supervisor.events(after: 4, of: machine.id.description, waiting: .seconds(5)) }
         try await Task.sleep(for: .milliseconds(100))
         try await supervisor.record(.agentLost, for: machine.id)
 
@@ -1322,7 +1324,7 @@ extension VirtualMachineSupervisorTests {
 
         #expect(try await configuration(of: machine).display == DisplaySpec(width: 2560, height: 1600, scale: 2))
         #expect(try await supervisor.info(of: "win").status.display == DisplaySpec(width: 2560, height: 1600, scale: 2))
-        let events = try await supervisor.events(after: nil, of: machine.id, waiting: .zero)
+        let events = try await supervisor.events(after: nil, of: machine.id.description, waiting: .zero)
         #expect(events.last?.kind == .displayChanged(DisplaySpec(width: 2560, height: 1600, scale: 2)))
     }
 
@@ -1409,7 +1411,7 @@ extension VirtualMachineSupervisorTests {
         let info = try await supervisor.info(of: "dev")
         #expect(info.status.state == .paused && info.status.detail == Self.fullVolume)
         #expect(info.agent != nil)
-        let events = try await supervisor.events(after: nil, of: machine.id, waiting: .zero).map(\.kind)
+        let events = try await supervisor.events(after: nil, of: machine.id.description, waiting: .zero).map(\.kind)
         #expect(events.contains(.state(.paused, detail: Self.fullVolume)))
         #expect(try await supervisor.log(.worker, of: "dev", limit: 100) == "worker log")
     }

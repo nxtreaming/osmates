@@ -195,7 +195,7 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService {
         }
     }
 
-    public func events(after sequence: UInt64?, of machine: VirtualMachineID?, waiting wait: Duration) async throws
+    public func events(after sequence: UInt64?, of machine: String?, waiting wait: Duration) async throws
         -> [VirtualMachineEvent]
     {
         try await send(.events(after: sequence, machine: machine, wait: wait), "events") {

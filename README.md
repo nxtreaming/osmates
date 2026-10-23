@@ -35,7 +35,8 @@ make check          # lint and unit tests
 
 `make integration` registers the `osmatesd` LaunchAgent for the duration of the run and unregisters it
 afterwards. The first run downloads Alpine Linux into `.cache/` to build the test guest. `make uitest` does the
-same for the UI tests, which use your library with machines of their own.
+same for the UI tests, which use your library with machines of their own. One such run goes at a time for your user
+account; a second one says which checkout holds it and waits.
 
 In Xcode, Product > Test on the `OSMates` scheme runs the Swift unit tests through `UnitTests.xctestplan`, and so do
 the test tools of Xcode's MCP server. Run `make libtpms` once first, and again after `scripts/build-libtpms.sh`

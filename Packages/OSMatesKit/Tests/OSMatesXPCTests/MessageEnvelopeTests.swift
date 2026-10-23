@@ -191,6 +191,18 @@ import XPC
         #expect(error == refusal)
     }
 
+    // A machine's events by its name or identifier, also once osmatesd no longer lists it (ADR-0035).
+    @Test func roundTripsEventsOfAMachineByName() throws {
+        let request = try MessageEnvelope.decode(
+            DaemonRequest.self,
+            from: MessageEnvelope.encode(DaemonRequest.events(after: 4, machine: "uefi-ids", wait: .seconds(30))))
+        guard case .events(4, "uefi-ids", let wait) = request.body else {
+            Issue.record("Decoded \(request.body)")
+            return
+        }
+        #expect(wait == .seconds(30))
+    }
+
     @Test func roundTripsSSHEndpoints() throws {
         let request = try MessageEnvelope.decode(
             DaemonRequest.self,

@@ -48,6 +48,11 @@ vCPUs and GIC with it in one process and restores them in another
 ([ADR-0064](docs/adr/0064-hypervisor-memory-and-suspend.md)), and `clearsTheActivePrioritiesAResetKeeps` resets one
 with an interrupt active on vCPU 0 ([ADR-0018](docs/adr/0018-hypervisor-engine.md)). The probe imports the engine for
 testing, so it builds in Debug only.
+`make integration`, `make windows-base`, `make contract` and `make uitest` share your `osmatesd`, its LaunchAgent and
+your library, so one runs at a time per user, its build included: a second says which checkout and process hold the
+lock and waits ([ADR-0055](docs/adr/0055-windows-suite-on-a-base-install.md)). A test process you start without make,
+such as `swift test --filter IntegrationTests/DisplayControl` with the variables `make integration` sets, takes the same
+lock. A test ends its machines with `vm stop --force` and fails when one does not end stopped.
 `OSMATES_KEEP_FAILED_MACHINES=1 make integration` keeps the library machines of a test that failed as they are, so that
 a guest's crash dump, such as a Windows bugcheck's, can be read; delete them with `osmates vm delete`. On a Mac with a
 battery, `OSMATES_PULL_ADAPTER=1 make integration` has `reportsTheMacsBattery` and the Windows suite ask you to pull the
@@ -137,7 +142,8 @@ fresh clone, and again after `scripts/build-libtpms.sh` changes.
 
 Every copy of OSMates.app has the same bundle identifier, and `osmatesd` runs from whichever copy macOS chose for
 the LaunchAgent. Running the app from Xcode puts a second copy in DerivedData, so the daemon can end up running that
-copy's older code. `make integration` checks which copy the daemon runs from and switches to the one under test.
+copy's older code. `make integration` checks which copy the daemon runs from and switches to the one under test, at
+the start and after every daemon restart a test makes.
 When you try a build by hand, register it and restart the daemon first:
 
 ```sh

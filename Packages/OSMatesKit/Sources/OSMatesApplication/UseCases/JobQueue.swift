@@ -98,6 +98,13 @@ public actor JobQueue {
         case .cloneMachine(let clone):
             await progress(JobProgress(message: "Cloning \(clone.source) as \(clone.name)"))
             return .machine(try await service.cloneMachine(clone))
+        case .deleteMachine(let name):
+            await progress(JobProgress(message: "Deleting \(name)"))
+            let creation = try await service.creations().contains {
+                $0.name == name || $0.id.description.caseInsensitiveCompare(name) == .orderedSame
+            }
+            try await service.deleteMachine(named: name)
+            return .deleted(creation: creation)
         case .startMachine(let name, let readiness):
             return try await start(name, readiness: readiness, progress: progress)
         case .snapshot(let machine, let name, let includingMemory):

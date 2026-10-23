@@ -10,20 +10,9 @@ extension IntegrationTests {
         func runsProgramsAndMovesFiles() async throws {
             let environment = try #require(environment)
             let name = "it-agent-\(UUID().uuidString.prefix(8).lowercased())"
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            let machine = try decoder.decode(
-                MachineConfiguration.self,
-                from: Data(
-                    environment.run(
-                        environment.cli, "vm", "create", name, "--memory", "2G", "--disk", "8G", "--user", "osmates",
-                        "--json"
-                    ).utf8))
-            let spec = machine.spec(in: MachineBundle(library: IntegrationTests.CloudImages.library, id: machine.id))
-            defer {
-                environment.stop(spec)
-                _ = try? environment.run(environment.cli, "vm", "delete", name)
-            }
+            try environment.run(
+                environment.cli, "vm", "create", name, "--memory", "2G", "--disk", "8G", "--user", "osmates")
+            defer { environment.remove(name) }
             try environment.run(environment.cli, "vm", "start", name)
 
             // The first request waits while the guest boots and its agent starts.

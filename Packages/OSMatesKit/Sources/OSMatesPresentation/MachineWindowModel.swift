@@ -165,7 +165,7 @@ public final class MachineWindowModel {
             {
                 return
             }
-            let events = try await service.events(after: sequence, of: spec.id, waiting: timing.eventWait)
+            let events = try await service.events(after: sequence, of: spec.id.description, waiting: timing.eventWait)
             if events.contains(where: { $0.kind == .deleted }) { return }
             sequence = events.last?.sequence ?? sequence
             try Task.checkCancellation()
@@ -173,7 +173,7 @@ public final class MachineWindowModel {
     }
 
     private func latestEvent() async throws -> UInt64? {
-        try await service.events(after: nil, of: spec.id, waiting: .zero).last?.sequence
+        try await service.events(after: nil, of: spec.id.description, waiting: .zero).last?.sequence
     }
 
     private func runsElsewhere(after sequence: UInt64?, within limit: Duration?) async throws -> Int32 {
@@ -194,7 +194,7 @@ public final class MachineWindowModel {
                 throw ServiceError.launchFailed("The machine did not start within \(limit ?? .zero).")
             }
             let wait = deadline.map { min(timing.eventWait, max(.zero, $0 - .now)) } ?? timing.eventWait
-            let events = try await service.events(after: sequence, of: spec.id, waiting: wait)
+            let events = try await service.events(after: sequence, of: spec.id.description, waiting: wait)
             sequence = events.last?.sequence ?? sequence
             try Task.checkCancellation()
         }

@@ -27,8 +27,10 @@ import Testing
             guestAgents: guestAgents, workerLog: { "worker log" })
     }
 
+    // Up to 30 seconds, so that a loaded host passes too; the suite's limit ends a wait for what never comes.
     func eventually(_ condition: () async -> Bool) async throws {
-        for _ in 0..<100 where !(await condition()) {
+        let deadline = ContinuousClock.now + .seconds(30)
+        while !(await condition()), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(await condition())
@@ -182,6 +184,85 @@ import Testing
         await runner.rejoin()
 
         #expect(coordinator.rejoins.isEmpty)
+    }
+
+    // A daemon that restarts between the check-in and the machine's start learns of the machine (ADR-0010).
+    @Test func rejoinsBeforeTheMachineIsMade() async throws {
+        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+        let runner = makeRunner(coordinator)
+        let assignment = try await runner.checkIn()
+        engine.holdMachines()
+        let run = Task { await runner.run(assignment) }
+        try await eventually { engine.machinesBeingMade == 1 }
+
+        await runner.rejoin()
+        engine.releaseMachines()
+        try await eventually { coordinator.reportedStates == [.running] }
+
+        #expect(coordinator.rejoins.map(\.state) == [.starting])
+        engine.machines.first?.finish(with: .stopped)
+        await run.value
+    }
+
+    @Test func aMachineMadeAfterARejoinIsMadeOnTheNewSharedNetwork() async throws {
+        let lease = NetworkLease(networkName: "lab")
+        let replacement = NetworkLease(networkName: "lab")
+        let assignment = MachineAssignment(spec: spec, sharedNetwork: lease)
+        let coordinator = FakeWorkerCoordinator(assignment: assignment)
+        coordinator.replaceSharedNetwork(with: replacement)
+        let runner = makeRunner(coordinator)
+        _ = try await runner.checkIn()
+
+        await runner.rejoin()
+        let run = Task { await runner.run(assignment) }
+        try await eventually { coordinator.reportedStates == [.running] }
+
+        let machine = try #require(engine.machines.first)
+        #expect(machine.sharedNetwork == replacement && machine.reconnections.isEmpty)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    @Test func aMachineMadeDuringARejoinMovesToTheNewSharedNetwork() async throws {
+        let lease = NetworkLease(networkName: "lab")
+        let replacement = NetworkLease(networkName: "lab")
+        let assignment = MachineAssignment(spec: spec, sharedNetwork: lease)
+        let coordinator = FakeWorkerCoordinator(assignment: assignment)
+        coordinator.replaceSharedNetwork(with: replacement)
+        let runner = makeRunner(coordinator)
+        _ = try await runner.checkIn()
+        engine.holdMachines()
+        let run = Task { await runner.run(assignment) }
+        try await eventually { engine.machinesBeingMade == 1 }
+
+        await runner.rejoin()
+        engine.releaseMachines()
+        try await eventually { coordinator.reportedStates == [.running] }
+
+        let machine = try #require(engine.machines.first)
+        #expect(machine.sharedNetwork == lease && machine.reconnections == [replacement])
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    // osmatesd answers each message on its own, so the report of a start during the rejoin can reach it before the
+    // rejoin, which carries the state before the start.
+    @Test func reportsAStateThatChangedDuringTheRejoinAgain() async throws {
+        let (runner, machine, run, coordinator) = try await startingMachine()
+        machine.runWhileHeld()
+        coordinator.holdsRejoins = true
+        let rejoin = Task { await runner.rejoin() }
+        try await eventually { coordinator.rejoins.count == 1 }
+        machine.releaseStart()
+        try await eventually { coordinator.reportedStates == [.running] }
+
+        coordinator.holdsRejoins = false
+        await rejoin.value
+
+        #expect(coordinator.rejoins.map(\.state) == [.starting])
+        #expect(coordinator.reportedStates == [.running, .running])
+        machine.finish(with: .stopped)
+        await run.value
     }
 
     @Test func checkInHandsTheRunnerToTheSupervisor() async throws {

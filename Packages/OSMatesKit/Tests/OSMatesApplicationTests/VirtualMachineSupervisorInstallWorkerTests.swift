@@ -55,7 +55,7 @@ extension VirtualMachineSupervisorTests {
     func events(of id: VirtualMachineID, in supervisor: VirtualMachineSupervisor) async throws
         -> [VirtualMachineEvent.Kind]
     {
-        try await supervisor.events(after: nil, of: id, waiting: .zero).map(\.kind)
+        try await supervisor.events(after: nil, of: id.description, waiting: .zero).map(\.kind)
     }
 
     func forceQuits(_ id: VirtualMachineID, in supervisor: VirtualMachineSupervisor) async throws -> [String] {
@@ -471,7 +471,7 @@ extension VirtualMachineSupervisorTests {
             try await restarted.rejoin(assignment, state: .running, worker: 9, control: control)
         }
         #expect(try await restarted.virtualMachines().isEmpty)
-        #expect(try await restarted.events(after: nil, of: id, waiting: .zero).isEmpty)
+        #expect(try await restarted.events(after: nil, of: id.description, waiting: .zero).isEmpty)
     }
 
     // A resume claims its creation while it checks the space for the restore image it downloads again.

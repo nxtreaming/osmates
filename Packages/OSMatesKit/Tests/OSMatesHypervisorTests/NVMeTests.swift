@@ -1308,7 +1308,8 @@ import Testing
         }.start()
         storage.open(offset: 512)
         #expect(eventually { result.withLock { $0 } == .full })
-        #expect(stalls.paths.withLock { $0 } == [storage.path])
+        // The machine hears of it from a queue of its own, maybe after the quiesce answered.
+        #expect(eventually { stalls.paths.withLock { $0 } == [storage.path] })
         #expect(entry(1, at: 0) == nil, "the write stays held")
         controller.resume()
         storage.fill(writes: false, syncs: false)

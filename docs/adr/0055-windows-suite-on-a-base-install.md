@@ -18,6 +18,14 @@
   [ADR-0066](0066-keys-at-a-measured-pace.md) adds `typing` after `keyboard-wake` to point 1, 46 steps in all.
   [ADR-0018](0018-hypervisor-engine.md) (roadmap FX-10) adds `restarts` after `stops` to point 1, which runs from
   the ISO or when named, 47 steps in all.
+  Roadmap FX-16 and FX-02 add to point 10, in place, that one run at a time registers `osmatesd`, and that the
+  integration tests end their machines with a forced stop and fail a test whose machine it does not end stopped;
+  evidence: on 2026-10-22, while a `make integration` ran, a second one printed the first's checkout, pid and start and
+  waited, `lockf -t 0` answered 75, and a `swift test` started by hand took the lock in the second a hold by hand let it
+  go; `IntegrationTests` `HypervisorEngine.carriesItsOwnDeviceIDs`, `GuestAgent`, `MultiInstanceWorker` and
+  `DaemonRestart` passed with every machine their teardown stopped ending stopped, and again `AgentCore`,
+  `AgentUpdate` and `DaemonRestart` at host load 40 to 80; with the cache made before the lock, `make -n` with
+  main-verify's three `-o` flags plans no fetch of the test tools.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `keepsOneBase`, `comparesDevicesWithoutSerials`,
@@ -262,6 +270,19 @@ Update service was stopped.
    `OSMatesIntegrationTests`.
 10. **Other suites.** `INTEGRATION_FILTER` picks the suites or tests `make integration` runs. `HypervisorEngine`
     installs nothing and needs no base. `MacOS` keeps its install, which takes minutes.
+    - Runs share the user's `osmatesd`, its LaunchAgent and the library, and register, restart and kill the daemon. So
+      `make integration`, `make windows-base`, `make contract` and `make uitest` run under `lockf -k` on
+      `com.osmates.OSMates.integration.lock` in the user's temporary directory, build included. What a run reads from
+      `.cache`, the test guest and the Windows tools, is made before the lock by the make the caller started, as a
+      caller's `make -o` reaches no make that one starts. A second run says which checkout and process hold the lock
+      and waits for it. A test process started without make takes the same lock with `flock(2)` before it registers
+      the daemon, and keeps it until it exits. After each daemon kill the tests check that the daemon runs from their
+      build (roadmap FX-16).
+    - A test's teardown leaves a machine the test ended as it is, and stops any other with `vm stop --force`, which ends
+      it stopped at once, also when its worker does not answer ([ADR-0060](0060-stops-wait-for-windows-servicing.md)
+      point 3). A machine it does not end stopped, or whose worker still runs 30 seconds later, fails the test; only
+      then is the worker killed. Library machines are deleted after that stop, and a delete that fails fails the test
+      (roadmap FX-02).
 
 ## Consequences
 

@@ -4,7 +4,12 @@
   an install worker that rejoins goes on, and its machine joins the library when the guest stops. Points 1 and 2 are
   amended by [ADR-0063](0063-a-creations-worker-ends-with-its-creation.md) for installations: they rejoin only a daemon
   that still has their creation and end after 60 seconds without one, and a restarted daemon force-quits one that holds
-  a creation's files without rejoining.
+  a creation's files without rejoining. Roadmap FX-02 adds to points 1 and 3, in place, that a worker rejoins from its
+  check-in, also before its machine starts, reports a state that changed during the rejoin again, and makes or moves a
+  machine made meanwhile on the new network; evidence: `VirtualMachineRunnerTests` (`rejoinsBeforeTheMachineIsMade`,
+  `reportsAStateThatChangedDuringTheRejoinAgain`, `aMachineMadeAfterARejoinIsMadeOnTheNewSharedNetwork`,
+  `aMachineMadeDuringARejoinMovesToTheNewSharedNetwork`), and `IntegrationTests.DaemonRestart` on 2026-10-22 at host
+  load 5 to 15 and 40 to 80.
 - Date: 2026-10-07
 - Evidence: [spike S3b](../spikes/2026-10-07-s3b-daemon-restart.md), `IntegrationTests.DaemonRestart`
 
@@ -23,14 +28,17 @@ Spike S3b established three facts:
 ## Decision
 
 1. When its session to the daemon ends, a worker rejoins: it sends its machine's assignment and current state
-   (`WorkerCoordinator.rejoin`). It retries with delays of 1, 2, 5 and then every 10 seconds for as long as the
-   machine runs.
+   (`WorkerCoordinator.rejoin`). It retries with delays of 1, 2, 5 and then every 10 seconds from its check-in, also
+   while its machine is made and starts, until the machine stops. The daemon answers each message on its own, so a
+   report sent during the rejoin can reach it first and be refused; the worker reports its state again when it changed
+   since the rejoin was sent.
 2. A daemon that does not know the machine adopts it with the worker's state and process identifier. For a
    machine on a shared network, it leases the network again, creating it if needed. A daemon that still knows the
    machine keeps its record and its lease.
 3. When the lease differs from the worker's, the worker moves the machine to the new network: it binds the new
    network, detaches the device for 2 seconds, then attaches it (`RunningMachine.reconnectNetwork`). It reports
-   the move in the machine's status detail.
+   the move in the machine's status detail. A machine made after the rejoin is made on the new network, and one made
+   while it was under way is moved to it.
 4. Shared networks may be offered in the UI. The UI says that they lose connectivity for a few seconds, and that
    guests get new addresses, when `osmatesd` restarts.
 

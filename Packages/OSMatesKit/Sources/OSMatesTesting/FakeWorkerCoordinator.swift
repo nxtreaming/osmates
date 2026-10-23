@@ -45,6 +45,7 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
         var replacementNetwork: NetworkLease?
         var rejoinAnswer: MachineAssignment?
         var holdsReports = false
+        var holdsRejoins = false
         var answered: [MachineAssignment] = []
     }
 
@@ -134,12 +135,17 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
         worker: Int32,
         control: any MachineControl
     ) async throws -> MachineAssignment {
-        try self.state.withLock { recorded in
+        self.state.withLock { recorded in
             recorded.control = control
             recorded.rejoins.append(
                 Rejoin(
                     state: state, worker: worker, sharedNetwork: assignment.sharedNetwork,
                     display: assignment.spec.display, installation: assignment.installation))
+        }
+        while holdsRejoins {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        return try self.state.withLock { recorded in
             if let refusal = recorded.rejoinRefusal {
                 throw refusal
             }
@@ -155,6 +161,12 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
             recorded.answered.append(renewed)
             return renewed
         }
+    }
+
+    // While set, a rejoin is recorded and then waits, as one to a daemon that launchd has just started.
+    public var holdsRejoins: Bool {
+        get { state.withLock { $0.holdsRejoins } }
+        set { state.withLock { $0.holdsRejoins = newValue } }
     }
 
     // While set, a report is recorded and then waits, as one to a supervisor that is slow to answer.

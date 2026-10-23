@@ -59,8 +59,9 @@ public protocol VirtualMachineService: Sendable {
     func deleteSnapshot(_ snapshot: String, of machine: String) async throws
 
     func log(_ source: MachineLogSource, of machine: String, limit: Int) async throws -> String
-    // Events after `sequence`, of one machine or all, waiting up to `wait` for the first.
-    func events(after sequence: UInt64?, of machine: VirtualMachineID?, waiting wait: Duration) async throws
+    // Events after `sequence`, of one machine by name or id or of all, waiting up to `wait` for the first. A machine
+    // osmatesd no longer lists is found by its events.
+    func events(after sequence: UInt64?, of machine: String?, waiting wait: Duration) async throws
         -> [VirtualMachineEvent]
 }
 

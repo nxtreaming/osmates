@@ -75,7 +75,7 @@ extension VirtualMachineSupervisorTests {
         launcher.exit(9)
         try await until { try await restarted.creations().isEmpty }
         #expect(await store.configurations[id]?.name == "win")
-        #expect(try await restarted.events(after: nil, of: id, waiting: .zero).last?.kind == .created)
+        #expect(try await restarted.events(after: nil, of: id.description, waiting: .zero).last?.kind == .created)
     }
 
     @Test func listsDownloadPhaseCreationsAsResumableAtStart() async throws {

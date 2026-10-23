@@ -16,7 +16,8 @@
   counter too, and gives each copy its own data before it ends. Points 4 and 11 and the consequence on the vCPU
   threads' QoS are amended by [ADR-0070](0070-engine-threads-run-at-user-initiated-qos.md): the vCPU and I/O threads
   run at user-initiated QoS, and `IntegrationTests.Windows` reads at random once more with every processor of the Mac
-  busy.
+  busy. Roadmap FX-02 adds to point 10, in place, that a wait for a display's size ends at a pause only while the guest
+  is still held.
 - Date: 2026-10-11
 - Evidence: `NVMeTests`, `BlockStorageTests`, `MachineHoldsTests` and `PCISlotsTests`, also under Thread Sanitizer,
   `VirtualMachineRunnerTests` (`reportsAPauseWhileTheHostDiskIsFull`, `stopsAPausedMachineAtOnce`,
@@ -29,7 +30,8 @@
   `VirtualMachineRunnerDisplayTests` (`refusesAResizeWhilePaused`, `asksForTheWindowsSizeOnceResumed`,
   `takesTheSizeShownDuringAPauseOnceResumed`, `setsTheDisplayAgainAfterAPauseCutItsGuestStep`,
   `waitsForTheGuestWhenAPauseCutsTheDeviceStep`, `waitsForTheGuestWhenAPauseComesBeforeTheSizeShows`,
-  `leavesTheDeviceAloneForAChangeQueuedThroughAPause`, `resizesOnceResumedBeforeOsmatesdHears`),
+  `showsTheSizeWhenAPauseEndsWithinOneReadOfTheDisplay`, `leavesTheDeviceAloneForAChangeQueuedThroughAPause`,
+  `resizesOnceResumedBeforeOsmatesdHears`),
   `ClipboardSyncTests` (`copiesFilesPendingBeforeAPauseOnceItEnds`, `letsACopyUnderWayGoOnThroughAPause`),
   `VirtualMachineSupervisorTests` (`stopsAPausedMachine`, `showsWhyAMachineIsPaused`,
   `showsTheScreenOfAPausedMachine`, `refusesGuestCommandsWhilePaused`, `letsAProcessThatRunsWaitForTheGuest`,
@@ -220,7 +222,8 @@ generation the work started in.
       - `vm resize` and `vm_resize` are refused ([ADR-0044](0044-display-follows-the-window.md)).
       - A display change under way waits: a device step, a `display/set` or a wait for the size to show that the
         pause cut, or one that would start, waits as for the agent, and runs again once the guest does
-        ([ADR-0044](0044-display-follows-the-window.md)).
+        ([ADR-0044](0044-display-follows-the-window.md)). A wait for the size ends at a pause only while the guest is
+        still held, so one whose pause ended before it looked again goes on (roadmap FX-02).
       - The window's size requests wait, and the last is asked for once the guest runs; a size the GPU showed
         meanwhile is looked at then too ([ADR-0044](0044-display-follows-the-window.md)).
       - The window's input is dropped without an error. A key or button let go still goes, so that nothing stays

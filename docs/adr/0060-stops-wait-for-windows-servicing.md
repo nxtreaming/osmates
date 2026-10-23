@@ -19,6 +19,20 @@
   an installing creation turns its machine off at once instead of stopping as `vm stop` does, and an installation's
   worker does not wait for a stop code read after a restart loop, whose detail then promises none. Point 5 is amended by
   [ADR-0072](0072-guest-side-faults.md): the stop of a SIGTERM reports `stopping` before `stopped`.
+  Roadmap FX-02 adds to point 4, in place, the deletion of a machine that is stopping, which waits for that stop
+  instead of refusing, and amends point 1 of [ADR-0031](0031-jobs.md): `vm_delete` runs as a job; evidence:
+  `VirtualMachineSupervisorTests` (`deletesAMachineOnceItsStopEnds`,
+  `deletesAMachineWhoseStopOutlastsTheOldBoundOnceItIsForced`, `stillRefusesToDeleteAMachineThatRuns`,
+  `refusesToStartAMachineWhoseDeleteWaitsForItsStop`, `refusesAtOnceToDeleteAMachineWhoseRevertStopsIt`,
+  `aCancelledDeleteLeavesAMachineThatStops`), `VirtualMachineToolboxCreationTests.vmDeleteWaitsForAStopUnderWayAsAJob`,
+  and on 2026-10-22 a `vm delete` sent right after `vm stop` of a Debian machine, which waited 3.7 s for the stop and
+  deleted it. Roadmap FX-02 also adds to point 3, in place, a stop of the worker's own that Virtualization.framework
+  ends as a failure; evidence: `VirtualMachineRunnerTests` (`powerOffStopsAMachineWhoseEngineEndsTheStopAsAFailure`,
+  `forceStopStopsAMachineWhoseEngineEndsTheStopAsAFailure`,
+  `terminationOfAMachineWhoseEngineEndsTheStopAsAFailureSaysWhy`, `aShutdownCutThatTheEngineEndsAsAFailureStops`,
+  `aMachineThatFailsWithoutAStopReportsTheFailure`), and on 2026-10-22 `IntegrationTests` `AgentCore`, `AgentUpdate`
+  and `DaemonRestart` at host load 40 to 80, every teardown's forced stop ending stopped; the framework's failure did
+  not recur then, nor in five forced stops of a Debian machine at load 106 to 130 with this build or main's.
 - Date: 2026-10-18
 - Evidence: `WindowsScreenTests`, `GuestRestartsTests`, `ShutdownWaitTests`, `DeadlineTests`,
   `TextRecognitionDeadlineTests`, `TerminationSignalTests`, `NVMeTests.countsTheBytesOfWritesThatWentThrough`,
@@ -158,9 +172,17 @@ without reinstallation" (Apple Platform Security). Debian's and Ubuntu's unatten
    library's alerts say, while Windows works, that Windows may not start again. A forced stop through osmatesd ends
    the worker, as any osmatesd stop does; the window's own keeps the window. osmatesd refuses a forced stop of a
    machine that installs macOS.
+   Virtualization.framework can end a forced stop, or a stop cut at the end of ADR-0049's grace, as a failure, "The
+   virtual machine stopped unexpectedly.", when the machine's process exits before the framework hears the stop; on
+   2026-10-22, in a run at host load 40 to 138, it did so about 8 seconds after nine forced stops of Linux machines.
+   The worker reports that end as the stop it asked for and logs the framework's error.
 4. **Discarded disks.** The stop of an ephemeral machine, the revert of a running one and the deletion of an installing
    creation stop as any stop does, so Windows' shutdown writes the shares, and are forced only once they outlast
-   ADR-0049's old bound, 2 minutes and 50 seconds.
+   ADR-0049's old bound, 2 minutes and 50 seconds. The deletion of a machine that is stopping waits for that stop the
+   same way, then deletes it; a machine that runs, or one a revert stops, is still refused. The machine takes no other
+   work from the delete's start, and a cancelled delete job stops waiting and leaves it. `vm_delete` is a job, so its
+   call answers within `wait_seconds`; `vm delete` waits in its call, as `snapshot revert` does for its stop
+   (roadmap FX-02).
 5. **Quit.** The worker's Quit, from its menu, the Dock, osmatesd or a logout or restart of the Mac, shuts down as a
    stop does. A Quit that meets a wait for Windows, or one whose stop comes to wait, is refused, and the worker quits
    once the guest has powered off. SIGTERM, from Force Quit or from osmatesd's force-quit, which a dispatch source
