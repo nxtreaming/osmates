@@ -132,6 +132,23 @@ extension VirtualMachineSupervisorTests {
         #expect(control.powerOffCount == 0)
     }
 
+    @Test func aCancelledRevertRevertsNothing() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await createMachine(in: supervisor)
+        _ = try await runMachine(machine, in: supervisor)
+        _ = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
+        let revert = Task { try await supervisor.revert("dev", to: "clean") }
+        try await eventually { launcher.terminated == [7] }
+        let cancelled = ContinuousClock.now
+
+        revert.cancel()
+
+        await #expect(throws: CancellationError.self) { try await revert.value }
+        #expect(ContinuousClock.now - cancelled < .seconds(1))
+        #expect(await store.reverts.isEmpty)
+        launcher.exit(7)
+    }
+
     @Test func anEphemeralStopForcesOnlyPastTheOldBound() async throws {
         let supervisor = makeSupervisor(stopTimeout: .milliseconds(300))
         _ = try await libraryMachine(supervisor)

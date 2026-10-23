@@ -106,15 +106,37 @@ extension VirtualMachineSupervisorTests {
         exitsOnPowerOff()
         let ranAtDiscard = Seen()
         await store.onDiscard { [launcher] _ in ranAtDiscard.see(launcher.isRunning(9)) }
+        let cancelled = ContinuousClock.now
 
         creation.cancel()
 
         await #expect(throws: CancellationError.self) { try await creation.value }
+        #expect(ContinuousClock.now - cancelled < .seconds(1))
         #expect(control.powerOffCount == 1)
         #expect(launcher.terminated.isEmpty && launcher.forceTerminated.isEmpty)
         #expect(ranAtDiscard.wasSeen == false, "the staged files went after the worker")
         #expect(await store.records.isEmpty)
         #expect(await store.staged.isEmpty)
+        #expect(secrets.keys.isEmpty)
+        #expect(try await supervisor.creations().isEmpty)
+        #expect(try await events(of: id, in: supervisor).last == .deleted)
+    }
+
+    @Test func cancellingAMacOSInstallAfterItsCheckInDiscardsItAtOnce() async throws {
+        let supervisor = makeSupervisor()
+        exitsOnPowerOff()
+        let creation = Task { try await supervisor.createMachine(Self.macRequest) }
+        let id = try await launchedWorker()
+        _ = try await supervisor.checkIn(id, worker: 9, control: control)
+        let cancelled = ContinuousClock.now
+
+        creation.cancel()
+
+        await #expect(throws: CancellationError.self) { try await creation.value }
+        #expect(ContinuousClock.now - cancelled < .seconds(1))
+        #expect(await store.records.isEmpty)
+        #expect(await store.staged.isEmpty)
+        #expect(await store.configurations.isEmpty)
         #expect(secrets.keys.isEmpty)
         #expect(try await supervisor.creations().isEmpty)
         #expect(try await events(of: id, in: supervisor).last == .deleted)
@@ -283,7 +305,7 @@ extension VirtualMachineSupervisorTests {
         await store.releaseCreationUpdates()
 
         try await deletion.value
-        await #expect(throws: ServiceError.launchFailed(Self.cannotStartSetup)) { try await creation.value }
+        await #expect(throws: ServiceError.installationFailed(Self.cannotStartSetup)) { try await creation.value }
         #expect(try await supervisor.creations().isEmpty)
         #expect(await store.staged[id] == nil)
         #expect(try await events(of: id, in: supervisor).last == .deleted)
@@ -373,7 +395,7 @@ extension VirtualMachineSupervisorTests {
 
         launcher.exit(9)
 
-        await #expect(throws: ServiceError.launchFailed("The worker exited before it checked in.")) {
+        await #expect(throws: ServiceError.installationFailed("The worker exited before it checked in.")) {
             try await creation.value
         }
         #expect(ContinuousClock.now - died < .seconds(1))
@@ -413,10 +435,10 @@ extension VirtualMachineSupervisorTests {
             try await supervisor.resumeCreation(named: "win")
         }
         launcher.exit(9)
-        await #expect(throws: ServiceError.launchFailed(Self.cannotStartSetup)) { try await creation.value }
+        await #expect(throws: ServiceError.installationFailed(Self.cannotStartSetup)) { try await creation.value }
         #expect(
             try await state(of: "win", in: supervisor)
-                == .interrupted(.failed("The worker could not be launched: \(Self.cannotStartSetup)")))
+                == .interrupted(.failed("The installation failed: \(Self.cannotStartSetup)")))
         #expect(await store.staged[id] != nil, "the staged files stay for Resume")
     }
 

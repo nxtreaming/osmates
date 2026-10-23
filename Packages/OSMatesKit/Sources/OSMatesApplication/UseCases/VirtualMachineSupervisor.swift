@@ -17,6 +17,8 @@ public actor VirtualMachineSupervisor {
         // Once a creation starts to end, no check-in or rejoin takes the record (ADR-0063).
         var installation: MachineAssignment.Installation?
         var isEnding = false
+        // Set on any stopping state; only an unmarked stop ends an installation (ADR-0072).
+        var stopRequested = false
 
         // The pid it reported, or the one osmatesd launched.
         func isWorker(_ worker: Int32) -> Bool {
@@ -222,7 +224,9 @@ public actor VirtualMachineSupervisor {
         if record.status.state != .paused {
             record.status.pauseReason = nil
         }
-        if record.status.state != .stopping {
+        if record.status.state == .stopping {
+            record.stopRequested = true
+        } else {
             record.status.shutdownWait = nil
         }
         record.status.updatedAt = .now
@@ -435,7 +439,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         try await requestStop(id)
         if await isEphemeral(id) {
-            Task { _ = await self.forceUnlessStopped(id) }
+            Task { _ = try? await self.forceUnlessStopped(id) }
         }
     }
 
@@ -495,13 +499,13 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // shares, and is forced only past ADR-0049's old bound. False when it still runs then.
     private func stopDiscarding(_ id: VirtualMachineID) async throws -> Bool {
         try await requestStop(id)
-        return await forceUnlessStopped(id)
+        return try await forceUnlessStopped(id)
     }
 
-    private func forceUnlessStopped(_ id: VirtualMachineID) async -> Bool {
-        if await waitUntilFinal(id, timeout: timing.stopTimeout) { return true }
+    private func forceUnlessStopped(_ id: VirtualMachineID) async throws -> Bool {
+        if try await waitUntilFinal(id, timeout: timing.stopTimeout) { return true }
         try? await forceStop(id)
-        return await waitUntilFinal(id, timeout: .seconds(10))
+        return try await waitUntilFinal(id, timeout: .seconds(10))
     }
 
     // The worker holds or lets go of the guest and reports the state; it refuses to resume a hold of the host's
@@ -1205,8 +1209,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         try await library.commitStaged(machine)
     }
 
-    // Throws once the creation is cancelled, when the guest stopped otherwise than by finishing, and once `failure`
-    // says why the installation cannot go on.
+    // Throws once cancelled, once its machine stopped other than by itself, and once `failure` says why.
     private func waitUntilInstalled(
         _ id: VirtualMachineID, system: String, failure: () -> String? = { nil }
     ) async throws {
@@ -1214,13 +1217,16 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         var checked = ContinuousClock.now
         while true {
             reapExitedWorkers()
+            if let stopped = stopOnRequest(of: id) {
+                throw ServiceError.installationFailed(stopped)
+            }
             if let failure = failure() {
-                throw ServiceError.launchFailed(failure)
+                throw ServiceError.installationFailed(failure)
             }
             let status = records[id]?.status
             if let status, status.state.isFinal {
                 guard status.state == .stopped else {
-                    throw ServiceError.launchFailed(status.detail ?? "\(system) was not installed.")
+                    throw ServiceError.installationFailed(status.detail ?? "\(system) was not installed.")
                 }
                 return
             }
@@ -1230,10 +1236,17 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             }
             checked = now
             guard installing < timing.installTimeout else {
-                throw ServiceError.launchFailed("\(system) was not installed in time.")
+                throw ServiceError.installationFailed("\(system) was not installed in time.")
             }
             try await Task.sleep(for: .milliseconds(250))
         }
+    }
+
+    // Why an installation failed once someone stopped its machine, whatever the machine reported then.
+    private func stopOnRequest(of id: VirtualMachineID) -> String? {
+        guard let record = records[id], record.status.state.isFinal, record.stopRequested else { return nil }
+        return record.spec.system == .windows
+            ? "Windows was stopped before Setup finished." : "macOS was stopped before its installation finished."
     }
 
     // An install worker that rejoined a restarted daemon goes on; its machine joins the library when it stops.
@@ -1267,15 +1280,18 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let deadline = ContinuousClock.now + timing.setupBootTimeout
         while WindowsInstallation.setupStart(in: library.console(of: spec)) != .started {
             reapExitedWorkers()
+            if let stopped = stopOnRequest(of: spec.id) {
+                throw ServiceError.installationFailed(stopped)
+            }
             if let failure = setupFailure(of: spec) {
-                throw ServiceError.launchFailed(failure)
+                throw ServiceError.installationFailed(failure)
             }
             // A worker that ended says why, as one that exited before it checked in does.
             if let status = records[spec.id]?.status, status.state.isFinal, let detail = status.detail {
-                throw ServiceError.launchFailed(detail)
+                throw ServiceError.installationFailed(detail)
             }
             guard ContinuousClock.now < deadline, records[spec.id]?.status.state.isFinal == false else {
-                throw ServiceError.launchFailed("The firmware did not start Windows Setup.")
+                throw ServiceError.installationFailed("The firmware did not start Windows Setup.")
             }
             try await Task.sleep(for: .milliseconds(100))
         }
@@ -1588,12 +1604,13 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         countLayout(of: machine)
     }
 
-    private func waitUntilFinal(_ id: VirtualMachineID, timeout: Duration) async -> Bool {
+    // Throws once cancelled: a cancelled revert neither waits out the stop nor reverts after it (ADR-0072).
+    private func waitUntilFinal(_ id: VirtualMachineID, timeout: Duration) async throws -> Bool {
         let deadline = ContinuousClock.now + timeout
         while ContinuousClock.now < deadline {
             reapExitedWorkers()
             if records[id]?.status.state.isFinal ?? true { return true }
-            try? await Task.sleep(for: .milliseconds(250))
+            try await Task.sleep(for: .milliseconds(250))
         }
         return false
     }
@@ -1751,7 +1768,9 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         status.workerProcessIdentifier = worker
         if let installation = assignment.installation {
             let creation = try await liveCreation(installed: spec, by: worker)
-            records[spec.id] = Record(spec: spec, status: status, control: control, installation: installation)
+            records[spec.id] = Record(
+                spec: spec, status: status, control: control, installation: installation,
+                stopRequested: state == .stopping)
             append(.state(state, detail: nil), for: spec.id, name: spec.name)
             adoptInstall(creation)
         } else {

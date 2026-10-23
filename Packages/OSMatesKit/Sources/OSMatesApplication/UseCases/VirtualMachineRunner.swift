@@ -160,6 +160,11 @@ public actor VirtualMachineRunner {
     private var runEnded = false
     // A shut down the window asked the guest for, which ends the notice when the time is up (ADR-0048).
     var shutDownRequest: Task<Void, Never>?
+    // From a Shut Down press until its last notice ends: a stop of the guest meanwhile was asked for (ADR-0072).
+    private var isShutDownAsked = false
+    private var shutDownPresses = 0
+    // SIGTERM's stop comes first and its `stopping` report after, so that the stop never waits for osmatesd.
+    private var isTerminating = false
     // The window's notice that the guest did not shut down, while it shows (ADR-0060).
     var unansweredNotice: Task<Void, Never>?
     // What a stop waits for while Windows works on its shutdown, or the update work the window's Shut Down saw, with
@@ -298,6 +303,12 @@ public actor VirtualMachineRunner {
             for await event in machine.events {
                 switch event {
                 case .stopped:
+                    // Only a stop nobody asked for goes from running to stopped, which ends Setup (ADR-0072).
+                    if isTerminating, state != .stopping {
+                        await report(.stopping)
+                    } else if isShutDownAsked, state == .running, !isForcingStop {
+                        await report(.stopping, detail: Self.shutDownRequested)
+                    }
                     await report(forcedState, detail: forcedOff)
                 case .failed(let reason):
                     await report(.failed, detail: reason)
@@ -816,7 +827,17 @@ public actor VirtualMachineRunner {
         if pauseReason == .person {
             try await resume()
         }
-        try await withRunningMachine { try await pressPowerButton($0) }
+        isShutDownAsked = true
+        shutDownPresses += 1
+        defer { shutDownPresses -= 1 }
+        do {
+            try await withRunningMachine { try await pressPowerButton($0) }
+        } catch {
+            if shutDownPresses == 1, shutDownRequest == nil {
+                isShutDownAsked = false
+            }
+            throw error
+        }
         guard await machine.isRunning, !isShuttingDown else { return }
         shutDownRequest?.cancel()
         unansweredNotice?.cancel()
@@ -829,6 +850,9 @@ public actor VirtualMachineRunner {
 
     func endShutDownRequest() async {
         shutDownRequest = nil
+        if shutDownPresses == 0 {
+            isShutDownAsked = false
+        }
         shutdownWait = nil
         guard state == .running, let machine, await machine.isRunning, !isShuttingDown else { return }
         let shown = timing.shutDownRequestShown
@@ -887,6 +911,7 @@ public actor VirtualMachineRunner {
             forcedState = .stopped
             forcedOff = Self.terminated
             shutdownWait = nil
+            isTerminating = true
             log(Self.terminated)
             try? await machine.stop()
         }

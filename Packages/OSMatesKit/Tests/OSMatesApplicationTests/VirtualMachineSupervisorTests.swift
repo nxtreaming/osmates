@@ -635,13 +635,13 @@ extension VirtualMachineSupervisorTests {
         try await supervisor.report(.failed, detail: "The installer failed.", for: id)
         launcher.exit(9)
 
-        await #expect(throws: ServiceError.launchFailed("The installer failed.")) { try await creation.value }
+        await #expect(throws: ServiceError.installationFailed("The installer failed.")) { try await creation.value }
         #expect(await store.records[id] != nil, "the record stays for Resume and Delete")
         #expect(secrets.keys == [id.description])
         #expect(try await supervisor.virtualMachines().isEmpty)
         #expect(
             try await supervisor.creations().map(\.state) == [
-                .interrupted(.failed("The worker could not be launched: The installer failed."))
+                .interrupted(.failed("The installation failed: The installer failed."))
             ])
     }
 
@@ -700,7 +700,7 @@ extension VirtualMachineSupervisorTests {
         _ = try await supervisor.checkIn(id, worker: 9, control: control)
         try await supervisor.report(.running, detail: nil, for: id)
 
-        await #expect(throws: ServiceError.launchFailed("The firmware did not start Windows Setup.")) {
+        await #expect(throws: ServiceError.installationFailed("The firmware did not start Windows Setup.")) {
             try await creation.value
         }
         #expect(control.powerOffCount == 1 && launcher.terminated.isEmpty && launcher.forceTerminated.isEmpty)
@@ -708,7 +708,7 @@ extension VirtualMachineSupervisorTests {
         #expect(try await supervisor.virtualMachines().isEmpty)
         #expect(
             try await supervisor.creations().map(\.state) == [
-                .interrupted(.failed("The worker could not be launched: The firmware did not start Windows Setup."))
+                .interrupted(.failed("The installation failed: The firmware did not start Windows Setup."))
             ])
     }
 
@@ -725,11 +725,11 @@ extension VirtualMachineSupervisorTests {
 
         store.setConsole("BdsDxe: failed to load Boot0080 \"Windows Setup\" \(Self.setupPath): Not Found\r\n", of: id)
 
-        await #expect(throws: ServiceError.launchFailed(Self.cannotStartSetup)) { try await creation.value }
+        await #expect(throws: ServiceError.installationFailed(Self.cannotStartSetup)) { try await creation.value }
         #expect(control.powerOffCount == 1 && launcher.forceTerminated.isEmpty)
         #expect(
             try await supervisor.creations().map(\.state) == [
-                .interrupted(.failed("The worker could not be launched: \(Self.cannotStartSetup)"))
+                .interrupted(.failed("The installation failed: \(Self.cannotStartSetup)"))
             ])
     }
 
@@ -748,7 +748,7 @@ extension VirtualMachineSupervisorTests {
             Self.startsSetup + "BdsDxe: failed to start Boot0080 \"Windows Setup\" \(Self.setupPath): Not Found\r\n",
             of: id)
 
-        await #expect(throws: ServiceError.launchFailed(Self.cannotStartSetup)) { try await creation.value }
+        await #expect(throws: ServiceError.installationFailed(Self.cannotStartSetup)) { try await creation.value }
         #expect(control.powerOffCount == 1 && launcher.forceTerminated.isEmpty)
         #expect(control.performed.isEmpty)
     }
