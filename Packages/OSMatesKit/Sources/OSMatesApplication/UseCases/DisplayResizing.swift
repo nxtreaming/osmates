@@ -290,10 +290,9 @@ actor DisplayResizing {
             return finish(display, .failed(reason: reason), steps: steps)
         }
         let shownStarted = ContinuousClock.now
-        let pauses = self.pauses
         let other = await shownInstead(of: display)
-        if other != nil, pauses != self.pauses {
-            // The guest was held before its display showed the size; the change goes on once it runs.
+        if other != nil, isPaused {
+            // The guest is held before its display showed the size; the change goes on once it runs.
             guestWaits = .noAgent
             steps.append("the guest is paused")
             return finish(display, .pending(reason: .noAgent), steps: steps)
@@ -373,7 +372,8 @@ actor DisplayResizing {
         }
     }
 
-    // Nil once the display shows it, or what it shows instead when the time is up.
+    // Nil once the display shows it, or what it shows instead when the time is up or the guest is held, which shows
+    // no new size until it runs.
     private func shownInstead(of display: DisplaySpec) async -> DisplayState? {
         let deadline = ContinuousClock.now + timing.shownWithin
         var last: DisplayState?
@@ -382,7 +382,7 @@ actor DisplayResizing {
                 if state.width == display.width, state.height == display.height { return nil }
                 last = state
             }
-            guard ContinuousClock.now < deadline else { return last }
+            guard ContinuousClock.now < deadline, !isPaused else { return last }
             try? await Task.sleep(for: timing.pollInterval)
         }
     }

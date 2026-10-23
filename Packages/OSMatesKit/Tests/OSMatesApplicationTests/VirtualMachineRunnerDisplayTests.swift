@@ -72,8 +72,10 @@ import Testing
         await run.value
     }
 
+    // Up to 30 seconds, so that a loaded host passes too; the suite's limit ends a wait for what never comes.
     func eventually(_ condition: () async throws -> Bool) async throws {
-        for _ in 0..<200 where !(try await condition()) {
+        let deadline = ContinuousClock.now + .seconds(30)
+        while !(try await condition()), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(try await condition())
@@ -937,9 +939,33 @@ import Testing
         await stop(run)
     }
 
-    // Windows set the mode, and the guest was held before the display showed it.
+    // Windows set the mode, and the guest was held before the display showed it: the pause ends the wait for the size.
     @Test func waitsForTheGuestWhenAPauseComesBeforeTheSizeShows() async throws {
-        let (runner, coordinator, run) = try await running(shownWithin: .seconds(2))
+        let shownWithin = Duration.seconds(30)
+        let (runner, coordinator, run) = try await running(shownWithin: shownWithin)
+        try await settled(coordinator)
+        let machine = try machine
+        machine.guest.displayKeepsItsSize = true
+        let asked = machine.guest.displays.count
+        let started = ContinuousClock.now
+        let resize = Task { try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000)) }
+        try await eventually { machine.guest.displays.count == asked + 1 }
+
+        try await pause(coordinator)
+
+        #expect(try await resize.value.outcome == .pending(reason: .noAgent))
+        #expect(ContinuousClock.now - started < shownWithin, "the pause, not the time, ended the wait")
+        machine.guest.displayKeepsItsSize = false
+        machine.emit(.resumed)
+        try await eventually { try await runner.displayState().width == 1600 }
+        #expect(machine.guest.displays.count == asked + 2, "display/set runs again")
+        await stop(run)
+    }
+
+    // A hold that ends before the wait for the size reads the display again, as a running machine's snapshot: the wait
+    // goes on and sees the size.
+    @Test func showsTheSizeWhenAPauseEndsWithinOneReadOfTheDisplay() async throws {
+        let (runner, coordinator, run) = try await running(shownWithin: .seconds(30))
         try await settled(coordinator)
         let machine = try machine
         machine.guest.displayKeepsItsSize = true
@@ -947,13 +973,15 @@ import Testing
         let resize = Task { try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000)) }
         try await eventually { machine.guest.displays.count == asked + 1 }
 
+        machine.holdDisplayStates()
         try await pause(coordinator)
-
-        #expect(try await resize.value.outcome == .pending(reason: .noAgent))
-        machine.guest.displayKeepsItsSize = false
         machine.emit(.resumed)
-        try await eventually { try await runner.displayState().width == 1600 }
-        #expect(machine.guest.displays.count == asked + 2, "display/set runs again")
+        try await eventually { coordinator.reportedStates.last == .running }
+        machine.releaseDisplayStates()
+        machine.guest.shownDisplay = (1600, 1000)
+
+        #expect(try await resize.value.outcome == .shown)
+        #expect(machine.guest.displays.count == asked + 1)
         await stop(run)
     }
 
