@@ -28,7 +28,7 @@ CLIENTS       ?= claude,codex,gemini,cursor
 INTEGRATION_FILTER ?= OSMatesIntegrationTests
 
 .PHONY: all build build-tests agent agent-variant libtpms test integration windows-base uitest contract format lint \
-	check clean
+	check clean integration-locked windows-base-locked uitest-locked contract-locked
 
 all: build
 
@@ -102,8 +102,21 @@ ifneq ($(ISO_RUN)$(if $(WINDOWS_RUN),$(strip $(OSMATES_WINDOWS_STEPS))),)
 WINDOWS_TOOLS := $(WINDOWS_UPDATE)/build.txt
 endif
 
+# One run per user registers osmatesd, build included (ADR-0055); -k keeps the file, so waiting runs start in turn.
+# What a run reads from .cache is made first, outside the lock: a caller's `make -o` never reaches a sub-make.
+INTEGRATION_LOCK := $(shell getconf DARWIN_USER_TEMP_DIR)com.osmates.OSMates.integration.lock
+
+integration windows-base uitest contract:
+	@lockf -ks -t 0 "$(INTEGRATION_LOCK)" true || echo "Waiting for the integration run of $$(cat "$(INTEGRATION_LOCK)")."
+	@OSMATES_INTEGRATION_LOCK="$(INTEGRATION_LOCK)" lockf -k "$(INTEGRATION_LOCK)" sh -c \
+		'echo "$(CURDIR) pid $$$$ since $$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$$OSMATES_INTEGRATION_LOCK" && exec "$$0" "$$@"' \
+		$(MAKE) --no-print-directory $@-locked
+
+integration: $(TEST_GUEST)/Image $(ARCH_PROBES)/arch-probe-arm64x.exe $(FIO_MSI) $(WINDOWS_TOOLS)
+windows-base uitest contract: $(TEST_GUEST)/Image
+
 ## Registers the LaunchAgent for the run and unregisters it afterwards.
-integration: build agent-variant $(TEST_GUEST)/Image $(ARCH_PROBES)/arch-probe-arm64x.exe $(FIO_MSI) $(WINDOWS_TOOLS) $(STATE_PROBE)
+integration-locked: build agent-variant $(STATE_PROBE)
 	mkdir -p $(ATTACHMENTS)
 	OSMATES_APP="$(abspath $(APP))" OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
 		OSMATES_AGENT_VARIANT="$(abspath $(AGENT_VARIANT))" \
@@ -122,7 +135,7 @@ endif
 
 ## Installs the Windows suite's base from OSMATES_WINDOWS_ISO and keeps it stopped, or names the one that matches the
 ## tree (ADR-0055).
-windows-base: build $(TEST_GUEST)/Image
+windows-base-locked: build
 	mkdir -p $(ATTACHMENTS)
 	OSMATES_WINDOWS_MAKE_BASE=1 OSMATES_APP="$(abspath $(APP))" OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
 		swift test --package-path $(PACKAGE) --filter 'IntegrationTests/Windows/makesABase' \
@@ -131,7 +144,7 @@ windows-base: build $(TEST_GUEST)/Image
 ## The app's UI tests, against the build and the daemon registered from it (ADR-0047). They need Automation Mode;
 ## OSMATES_WINDOWS_ISO and OSMATES_MACOS_IPSW, files in ~/Downloads, run the installs. The machine window's tests run
 ## the Linux test guest and the engine's firmware, with no other machine's worker running (ADR-0048).
-uitest: build $(TEST_GUEST)/Image
+uitest-locked: build
 	"$(APP)/Contents/MacOS/OSMates" --register-daemon
 	launchctl kickstart -k gui/$$(id -u)/com.osmates.OSMates.Daemon
 	TEST_RUNNER_OSMATES_WINDOWS_ISO="$(OSMATES_WINDOWS_ISO)" TEST_RUNNER_OSMATES_MACOS_IPSW="$(OSMATES_MACOS_IPSW)" \
@@ -140,7 +153,7 @@ uitest: build $(TEST_GUEST)/Image
 		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" $(XCODEBUILD_FLAGS) test; \
 		status=$$?; "$(APP)/Contents/MacOS/OSMates" --unregister-daemon; exit $$status
 
-contract: build $(TEST_GUEST)/Image
+contract-locked: build
 	OSMATES_CONTRACT_CLIENTS="$(CLIENTS)" OSMATES_APP="$(abspath $(APP))" \
 		OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
 		swift test --package-path $(PACKAGE) --filter "IntegrationTests/ClientContract"
