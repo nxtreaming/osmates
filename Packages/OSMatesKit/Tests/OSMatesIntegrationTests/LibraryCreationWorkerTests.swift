@@ -195,7 +195,7 @@ extension IntegrationTests.Library {
                 try creation(installation.name, in: environment)?.state == .interrupted(.installerStopped)
             })
         #expect(
-            try environment.events(named: installation.name).contains {
+            try environment.events(of: installation.name).contains {
                 $0.contains("osmatesd force-quit a worker that still held \(installation.name)'s staged files.")
             })
         try environment.run(environment.cli, "vm", "delete", installation.name)

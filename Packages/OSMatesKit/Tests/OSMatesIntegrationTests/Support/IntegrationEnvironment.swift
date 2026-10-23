@@ -136,15 +136,9 @@ extension IntegrationEnvironment {
         try run(cli, "vm", "events", machine).components(separatedBy: .newlines)
     }
 
-    // `vm events <name>` loses a spec file's machine once it stops and a creation once its worker exits.
+    // By its identifier, as a test's name may be another run's too.
     func events(of spec: VirtualMachineSpec) throws -> [String] {
-        try events(named: spec.name)
-    }
-
-    func events(named name: String) throws -> [String] {
-        try run(cli, "vm", "events").components(separatedBy: .newlines).filter {
-            $0.components(separatedBy: "  ").dropFirst(2).first == name
-        }
+        try events(of: spec.id.description)
     }
 
     // The sequence number of the machine's last event, which `vm events` prints first, as `#12`.
@@ -406,9 +400,67 @@ extension IntegrationEnvironment {
     }
 
     func stop(_ spec: VirtualMachineSpec) {
-        _ = try? run(cli, "vm", "stop", spec.id.description)
-        _ = try? run(URL(filePath: "/usr/bin/pkill"), "-f", "OSMatesWorker --machine \(spec.id)")
+        powerOff(spec.id, named: spec.name)
     }
+
+    // A forced stop turns the machine off at once and ends it stopped, also when its worker does not answer (ADR-0060),
+    // so a teardown that ends otherwise, or leaves the worker running, fails the test. A machine the test ended is
+    // left as it is, but for a worker that outlived it. False once the machine is no longer listed, as an ephemeral one
+    // osmatesd deleted when it ended.
+    @discardableResult
+    private func powerOff(_ id: VirtualMachineID, named name: String) -> Bool {
+        func state() throws -> VirtualMachineState? {
+            try virtualMachines().first { $0.id == id }?.state
+        }
+        var current: VirtualMachineState?
+        do {
+            current = try state()
+        } catch {
+            Issue.record("\(name) was not stopped: the machines could not be listed: \(error)")
+            killWorkers(of: id)
+            return true
+        }
+        guard let listed = current, !listed.isFinal else {
+            killWorkers(of: id)
+            return current != nil
+        }
+        var asked = false
+        let deadline = ContinuousClock.now + Self.powerOffBound
+        while let seen = current, !seen.isFinal, ContinuousClock.now < deadline {
+            // A machine whose worker has not checked in yet answers that it is not ready.
+            if !asked {
+                asked = (try? run(cli, "vm", "stop", id.description, "--force")) != nil
+            }
+            Thread.sleep(forTimeInterval: 0.25)
+            if case .success(let read) = Result(catching: state) {
+                current = read
+            }
+        }
+        if let current, current != .stopped {
+            Issue.record("\(name)'s forced stop left it \(current.rawValue)")
+        }
+        let exited = ContinuousClock.now + Self.workerExitBound
+        while !workers(of: id).isEmpty, ContinuousClock.now < exited {
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        let left = workers(of: id)
+        if !left.isEmpty {
+            killWorkers(of: id)
+            Issue.record("\(name)'s worker \(left) still ran after its forced stop and was killed")
+        }
+        return current != nil
+    }
+
+    private func killWorkers(of id: VirtualMachineID) {
+        if !workers(of: id).isEmpty {
+            _ = try? run(URL(filePath: "/usr/bin/pkill"), "-f", "OSMatesWorker --machine \(id)")
+        }
+    }
+
+    // osmatesd gives a worker 5 seconds to turn its machine off and a force-quit one 15 seconds to exit (ADR-0060), and
+    // a worker exits within 10 seconds of a stop (ADR-0063); the rest is room for a loaded host.
+    static let powerOffBound = Duration.seconds(60)
+    static let workerExitBound = Duration.seconds(30)
 
     // Now, or at the test's end with OSMATES_KEEP_FAILED_MACHINES=1, which keeps it when the test failed.
     func remove(_ name: String) {
@@ -451,20 +503,18 @@ extension IntegrationEnvironment {
             }
             return
         }
-        _ = try? run(cli, "vm", "stop", name)
-        for second in 0..<90 {
-            guard let machines = try? virtualMachines(), let machine = machines.first(where: { $0.name == name })
-            else {
-                _ = try? run(cli, "vm", "delete", name)
-                return
-            }
-            if machine.state.isFinal, (try? run(cli, "vm", "delete", name)) != nil {
-                return
-            }
-            if second == 60 {
-                _ = try? run(URL(filePath: "/usr/bin/pkill"), "-f", "OSMatesWorker --machine \(machine.id)")
-            }
-            Thread.sleep(forTimeInterval: 1)
+        let machines: [VirtualMachineStatus]
+        do {
+            machines = try virtualMachines()
+        } catch {
+            Issue.record("\(name) was not deleted: the machines could not be listed: \(error)")
+            return
+        }
+        guard let machine = machines.first(where: { $0.name == name }), powerOff(machine.id, named: name) else {
+            return
+        }
+        if let failure = failure(["vm", "delete", name]) {
+            Issue.record("\(name) was not deleted: \(failure)")
         }
     }
 
@@ -580,8 +630,10 @@ extension IntegrationEnvironment {
         (try? run(URL(filePath: "/bin/launchctl"), "print", "gui/\(getuid())/\(Self.daemonLabel)")) != nil
     }
 
+    // launchd starts the next daemon for the check, which a build elsewhere that LaunchServices knows could own.
     func killDaemon() throws {
         try run(URL(filePath: "/bin/launchctl"), "kill", "SIGKILL", "gui/\(getuid())/\(Self.daemonLabel)")
+        try ensureDaemonRunsFromApp()
     }
 
     @discardableResult

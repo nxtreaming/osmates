@@ -416,7 +416,10 @@ extension IntegrationTests {
             try environment.run(
                 URL(filePath: "/usr/bin/hdiutil"), "makehybrid", "-quiet", "-ov", "-iso", "-joliet", "-o", disc.path,
                 folder.path)
+            // serial-getty's start writes escape sequences to the console, and its agetty flushes the console's output
+            // queue, which drops a line written meanwhile; the probe's lines go out once it has stopped.
             let probe = """
+                systemctl mask --runtime --now serial-getty@ttyAMA0.service
                 {
                 echo IDPROBE-BEGIN
                 echo kernel $(uname -r)
@@ -1330,8 +1333,10 @@ extension IntegrationTests {
         }
 
         // The console without its terminal escape sequences and carriage returns.
+        // ECMA-48's control sequences, such as `ESC [ ! p`, and its operating system commands, such as `ESC ] 104 BEL`.
         private static func text(of console: String) -> String {
-            console.replacing(#/\x1B\[[0-9;:=?]*[A-Za-z]/#, with: "").replacingOccurrences(of: "\r", with: "")
+            console.replacing(#/\x1B\[[\x30-\x3F]*[\x20-\x2F]*[\x40-\x7E]|\x1B\][^\x07\x1B]*(?:\x07|\x1B\\)/#, with: "")
+                .replacingOccurrences(of: "\r", with: "")
         }
     }
 }
