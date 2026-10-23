@@ -155,6 +155,9 @@ public actor VirtualMachineRunner {
     // Why a shutdown turned the machine off, which the run loop reports with the machine's stop, in the state it names.
     var forcedOff: String?
     var forcedState = VirtualMachineState.stopped
+    // Virtualization.framework can end a stop the runner asked for as a failure, when the machine's process exits
+    // before the framework hears the stop, as on a loaded host: the machine is off as asked (ADR-0060).
+    private var isTurningOff: Bool { isForcingStop || forcedOff != nil }
     // A forced stop through osmatesd, or the worker's termination, ends the worker with the machine (ADR-0060).
     public private(set) var stopEndsWorker = false
     private var runEnded = false
@@ -241,9 +244,14 @@ public actor VirtualMachineRunner {
         return assignment
     }
 
-    // Ends with the machine, which it lets go, with the window's reports.
+    // Ends with the machine, which it lets go, with the window's reports. A rejoin since the check-in, or while the
+    // machine is made, puts it on the restarted daemon's network (ADR-0010).
     public func run(_ assignment: MachineAssignment) async {
         defer { runEnded = true }
+        var assignment = assignment
+        if let renewed = self.assignment {
+            assignment.sharedNetwork = renewed.sharedNetwork
+        }
         self.assignment = assignment
         installation = installation ?? assignment.installation
         publish {
@@ -263,6 +271,9 @@ public actor VirtualMachineRunner {
             let machine = try await engine.makeMachine(for: assignment.spec, sharedNetwork: assignment.sharedNetwork)
             self.machine = machine
             guard !isPoweredOff else { return await report(.stopped, detail: forcedOff) }
+            if let renewed = self.assignment, renewed.sharedNetwork != assignment.sharedNetwork {
+                try await machine.reconnectNetwork(to: renewed.sharedNetwork)
+            }
             // Vision prepares its model for each new binary, which takes minutes, before a stop or a restart needs it.
             if isWindowsOnEngine, let screenReader {
                 let log = log
@@ -309,6 +320,9 @@ public actor VirtualMachineRunner {
                     } else if isShutDownAsked, state == .running, !isForcingStop {
                         await report(.stopping, detail: Self.shutDownRequested)
                     }
+                    await report(forcedState, detail: forcedOff)
+                case .failed(let reason) where isTurningOff:
+                    log("The machine was turned off; the engine reported: \(reason)")
                     await report(forcedState, detail: forcedOff)
                 case .failed(let reason):
                     await report(.failed, detail: reason)
@@ -391,23 +405,28 @@ public actor VirtualMachineRunner {
 
         var failedAttempts = 0
         var unanswered: SuspendingClock.Instant?
-        while rejoinRequested, !isDetached, var current = assignment, await isAlive {
+        while rejoinRequested, !isDetached, var current = assignment, isAlive {
             rejoinRequested = false
             current.installation = installation
             do {
-                var renewed = try await coordinator.rejoin(current, state: state, worker: worker, control: self)
+                let sent = state
+                var renewed = try await coordinator.rejoin(current, state: sent, worker: worker, control: self)
+                renewed.installation = installation
+                // A machine not made yet takes the new network from run().
                 if renewed.sharedNetwork != current.sharedNetwork, let machine {
                     try await machine.reconnectNetwork(to: renewed.sharedNetwork)
                     await report(state, detail: "Joined a new shared network after osmatesd restarted.")
                 }
+                assignment = renewed
                 if let pauseReason {
                     await report(.paused, detail: pauseReason.description)
                 }
                 if state == .stopping, shutdownWait != nil {
                     await report(.stopping, detail: waitDetail)
+                } else if state != sent, state != .paused {
+                    // osmatesd answers each message on its own, so a report sent meanwhile can come before the rejoin.
+                    await report(state, detail: currentReport.detail)
                 }
-                renewed.installation = installation
-                assignment = renewed
                 failedAttempts = 0
                 unanswered = nil
             } catch ServiceError.installationEnded(let reason) where installation != nil {
@@ -432,13 +451,12 @@ public actor VirtualMachineRunner {
         }
     }
 
-    // An installation from its check-in until its run ends, a machine that runs, or a macOS installation under way.
+    // An installation from its check-in until its run ends, a macOS installation under way, or a machine from its
+    // check-in until it stops, also before it starts: a daemon that restarts meanwhile would not know it (ADR-0010).
     private var isAlive: Bool {
-        get async {
-            if installation != nil { return !runEnded }
-            guard installerEnd == nil else { return true }
-            return await machine?.isRunning ?? false
-        }
+        if installation != nil { return !runEnded }
+        guard installerEnd == nil else { return true }
+        return !runEnded && !state.isFinal
     }
 
     private func endInstallation(_ reason: String) async {
@@ -666,13 +684,14 @@ public actor VirtualMachineRunner {
     }
 
     // Windows' zone is read first, within the same wait, so that its clock keeps the zone it shuts down in (ADR-0065).
+    // A read that does not answer within it leaves power/off unsent.
     func askToPowerOff(_ agent: any GuestAgent) async -> PowerOffAnswer {
         let timeout = timing.heartbeatTimeout
         return await withTaskGroup(of: PowerOffAnswer.self) { group in
             group.addTask {
                 do {
                     try await Self.withTimeout(timeout) {
-                        await self.keepClock(with: agent)
+                        await self.keepClock(with: agent, timeout: nil)
                         try Task.checkCancellation()
                         try await agent.powerOff()
                     }
@@ -883,7 +902,8 @@ public actor VirtualMachineRunner {
         do {
             try await machine.stop()
         } catch {
-            isForcingStop = false
+            // A stop that failed but ended the machine still stopped it.
+            isForcingStop = await !machine.isRunning
         }
     }
 
@@ -965,11 +985,14 @@ public actor VirtualMachineRunner {
         needsClock = true
     }
 
-    // Windows on the engine never writes its clock, so the host keeps its zone's offset (ADR-0065).
-    private func keepClock(with agent: any GuestAgent) async {
-        guard isWindowsOnEngine,
-            let session = try? await Self.withTimeout(timing.heartbeatTimeout, { try await agent.sessionState() })
-        else { return }
+    // Windows on the engine never writes its clock, so the host keeps its zone's offset (ADR-0065). Without a timeout of
+    // its own the read lasts as long as the caller's wait, which cancels it.
+    private func keepClock(with agent: any GuestAgent, timeout: Duration?) async {
+        guard isWindowsOnEngine else { return }
+        let read = { @Sendable in try await agent.sessionState() }
+        let answer =
+            if let timeout { try? await Self.withTimeout(timeout, read) } else { try? await read() }
+        guard let session = answer else { return }
         await keepClock(in: session)
     }
 
@@ -1290,7 +1313,7 @@ public actor VirtualMachineRunner {
         }
         setAgent(.ready(agent, identity))
         await resizing?.agentConnected()
-        await keepClock(with: agent)
+        await keepClock(with: agent, timeout: timing.heartbeatTimeout)
         return true
     }
 

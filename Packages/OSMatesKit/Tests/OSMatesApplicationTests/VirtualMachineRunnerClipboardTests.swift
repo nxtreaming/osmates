@@ -104,7 +104,8 @@ extension VirtualMachineRunnerTests {
 
         try await runner.apply(.clipboard(.toMac))
         await runner.windowBecameKey()
-        try await Task.sleep(for: .milliseconds(100))
+        // The first watch notes what the guest holds, which does not cross; the second waits for a change.
+        try await eventually { machine.guest.clipboardWatches >= 2 }
         machine.guest.copyInGuest(ClipboardContent(text: "carried"))
 
         try await eventually { pasteboard.writes.count == 1 }

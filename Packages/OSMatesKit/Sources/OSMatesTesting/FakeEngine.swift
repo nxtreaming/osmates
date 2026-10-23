@@ -55,6 +55,13 @@ public final class FakeEngine: VirtualMachineEngine {
         release { $0.installs = false }
     }
 
+    private let making = Mutex(0)
+
+    // The machines being made, which `holdMachines()` keeps waiting.
+    public var machinesBeingMade: Int {
+        making.withLock { $0 }
+    }
+
     // Machines are made only once released, as while the engine prepares their devices.
     public func holdMachines() {
         holds.withLock { $0.machines = true }
@@ -105,7 +112,9 @@ public final class FakeEngine: VirtualMachineEngine {
     public func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?) async throws
         -> any RunningMachine
     {
+        making.withLock { $0 += 1 }
         await pass { $0.machines }
+        making.withLock { $0 -= 1 }
         let machine = try state.withLock { state in
             if let failure = state.failure { throw failure }
             let machine = FakeMachine(spec: spec, sharedNetwork: sharedNetwork)
@@ -149,6 +158,7 @@ public final class FakeMachine: RunningMachine {
         var resizes: [DisplaySpec] = []
         var deviceResults: [DisplayDeviceResult] = []
         var resizeHold = Hold()
+        var displayStateHold = Hold()
         var inputHold = Hold()
         var startHold = Hold()
         var snapshotHold = Hold()
@@ -158,6 +168,7 @@ public final class FakeMachine: RunningMachine {
         var snapshotting = 0
         var runsWhileHeld = false
         var failsStopsWhileStarting = false
+        var stopFailure: (reason: String, throwing: Bool)?
         var refusesResumes = false
         var shareChanges: [[SharedFolder]] = []
         var realTimeClockOffsets: [RealTimeClockOffset] = []
@@ -348,12 +359,23 @@ public final class FakeMachine: RunningMachine {
         state.withLock { $0.failsStopsWhileStarting = true }
     }
 
+    // As Virtualization.framework's machine on a loaded host, whose process can exit before the framework hears the
+    // stop: a stop turns the machine off and ends it with `reason`, and throws when `throwing`.
+    public func endStops(failing reason: String, throwing: Bool) {
+        state.withLock { $0.stopFailure = (reason, throwing) }
+    }
+
     public func stop() async throws {
-        state.withLock { $0.stops += 1 }
-        try state.withLock { state in
+        let failure = try state.withLock { state in
+            state.stops += 1
             if state.failsStopsWhileStarting, state.starting > 0 { throw FakeMachineError.cannotStop }
+            return state.stopFailure
         }
-        finish(with: .stopped)
+        guard let failure else { return finish(with: .stopped) }
+        finish(with: .failed(failure.reason))
+        if failure.throwing {
+            throw FakeMachineError.cannotStop
+        }
     }
 
     public var stops: Int {
@@ -456,7 +478,18 @@ public final class FakeMachine: RunningMachine {
     }
 
     public func displayState() async throws -> DisplayState {
-        try currentDisplay()
+        let shown = try currentDisplay()
+        await pass(\.displayStateHold)
+        return shown
+    }
+
+    // Reads of the display answer what it showed when they began, once released, as reads that take their time.
+    public func holdDisplayStates() {
+        state.withLock { $0.displayStateHold.isOn = true }
+    }
+
+    public func releaseDisplayStates() {
+        release(\.displayStateHold)
     }
 
     // What the guest last had Windows show, or the spec's display.

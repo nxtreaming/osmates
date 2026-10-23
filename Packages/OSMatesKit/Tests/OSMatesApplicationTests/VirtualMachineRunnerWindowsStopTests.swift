@@ -837,6 +837,66 @@ extension VirtualMachineRunnerTests {
             ])
     }
 
+    // Virtualization.framework's report when the machine's process exits before the framework hears the stop, as it
+    // did for every forced stop at host load 107 to 138 on 2026-10-22.
+    static let stoppedUnexpectedly = "Internal Virtualization error. The virtual machine stopped unexpectedly."
+
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func powerOffStopsAMachineWhoseEngineEndsTheStopAsAFailure(throwing: Bool) async throws {
+        let (runner, machine, run, coordinator) = try await machineWithAnAgent()
+        machine.endStops(failing: Self.stoppedUnexpectedly, throwing: throwing)
+
+        await runner.powerOff()
+        await run.value
+
+        #expect(
+            coordinator.reports.suffix(2) == [
+                .init(state: .stopping), .init(state: .stopped, detail: VirtualMachineRunner.poweredOff),
+            ])
+        Self.expectNothingAfterTheFinalReport(coordinator)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func forceStopStopsAMachineWhoseEngineEndsTheStopAsAFailure() async throws {
+        let (runner, machine, run, coordinator) = try await machineWithAnAgent()
+        machine.endStops(failing: Self.stoppedUnexpectedly, throwing: true)
+
+        await runner.forceStop()
+        await run.value
+
+        #expect(coordinator.reports.last == .init(state: .stopped))
+    }
+
+    @Test(.timeLimit(.minutes(1))) func terminationOfAMachineWhoseEngineEndsTheStopAsAFailureSaysWhy() async throws {
+        let (runner, machine, run, coordinator) = try await machineWithAnAgent()
+        machine.endStops(failing: Self.stoppedUnexpectedly, throwing: true)
+
+        await runner.terminate()
+        await run.value
+
+        #expect(coordinator.reports.last == .init(state: .stopped, detail: VirtualMachineRunner.terminated))
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aShutdownCutThatTheEngineEndsAsAFailureStops() async throws {
+        let (runner, machine, run, coordinator) = try await runningMachine { $0.isReachable = false }
+        machine.ignoreStopRequests()
+        machine.endStops(failing: Self.stoppedUnexpectedly, throwing: true)
+
+        await runner.shutDown(timeout: .milliseconds(200))
+        await run.value
+
+        #expect(coordinator.reports.last == Self.turnedOff(after: "200 milliseconds"))
+        Self.expectNothingAfterTheFinalReport(coordinator)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aMachineThatFailsWithoutAStopReportsTheFailure() async throws {
+        let (_, machine, run, coordinator) = try await machineWithAnAgent()
+
+        machine.finish(with: .failed(Self.stoppedUnexpectedly))
+        await run.value
+
+        #expect(coordinator.reports.last == .init(state: .failed, detail: Self.stoppedUnexpectedly))
+    }
+
     @Test(.timeLimit(.minutes(1))) func terminationDuringAStopSaysWhy() async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent(.hangs)
 
