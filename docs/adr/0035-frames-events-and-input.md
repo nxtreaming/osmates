@@ -11,7 +11,11 @@
   in a row that makes for Windows, and the stop code Windows' screen showed. Point 4 is amended by
   [ADR-0066](0066-keys-at-a-measured-pace.md): the keyboard changes once a key interval, text holds Shift
   across characters in a row that need it, a request or an MCP call types for at most 30 seconds, and auto pastes text
-  that would take longer.
+  that would take longer. Roadmap FX-02 adds to point 7, in place, that a reader names a machine by its name or
+  identifier, also once `osmatesd` no longer lists it; evidence: `VirtualMachineSupervisorTests`
+  (`findsAForgottenMachinesEventsByItsNameOrIdentifier`, `findsTheEventsOfACreationByItsName`),
+  `VirtualMachineToolboxTests.describesAStoppedMachineAndItsEventsByName`,
+  `MessageEnvelopeTests.roundTripsEventsOfAMachineByName`.
 - Date: 2026-10-08
 - Evidence: `FrameChangeTests`, `MachineDisplayTests`, `USBInputTests`, `InputTests`,
   `VirtualMachineRunnerTests`, `VirtualMachineSupervisorTests`, `IntegrationTests.DisplayControl`,
@@ -60,7 +64,10 @@ ADR-0011 gave machines a display, screenshots and input; this builds on it.
    authorization prompt, by `SecurityAgent`.
 7. **Events.** `osmatesd` numbers events as it learns of them, with the machines' state changes, and keeps the
    last 2000. A reader asks for those after a number and may wait up to 30 seconds for one. `vm_events`,
-   `osmates vm events --follow` and a subscription to `osmates://{vm}/events` read them.
+   `osmates vm events --follow` and a subscription to `osmates://{vm}/events` read them. A reader names a machine by
+   its name or identifier: a library machine, a machine whose record `osmatesd` keeps, a creation, or else the
+   machine of the newest event that carries that name or identifier, so a machine started from a spec file keeps its
+   events after `vm list` drops it (roadmap FX-02).
 8. **Logs.** `vm_logs` and `osmates vm logs` give the end of a machine's serial console, of what its worker
    logged, read from the worker's own log store, or of its events.
 

@@ -3,7 +3,13 @@
 - Status: accepted. Verified by spikes S2 and S3 (`docs/spikes`). Shared networks are narrowed by ADR-0008. Point 3
   is amended by [ADR-0048](0048-the-machine-window.md): a worker may keep its window after its machine stops. Point 2 is
   amended by [ADR-0063](0063-a-creations-worker-ends-with-its-creation.md): the supervisor ends a creation's worker with
-  its creation.
+  its creation. Roadmap FX-02 adds to point 2, in place, that the supervisor forgets the record of a machine started
+  from a spec file an hour after it ends; evidence: `VirtualMachineSupervisorTests`
+  (`keepsAMachineFromASpecFileForTheRetentionAfterItEnds`, `forgetsAMachineFromASpecFileOnceItsRetentionIsOver`,
+  `forgetsAMachineThatRejoinedEnded`, `keepsAFailedLibraryMachineListedWithItsDetail`, `neverForgetsAMachineThatRuns`,
+  `refusesALateReportForAForgottenMachine`, `namesTheMachineThatRunsThenTheOneThatEndedLast`,
+  `describesALibraryMachineByItsOwnRecordOnly`), and on 2026-10-22 `vm list`, `vm info` and `vm events` naming two
+  stopped `uefi-ids` machines after `IntegrationTests.HypervisorEngine.carriesItsOwnDeviceIDs`.
 - Date: 2026-10-06
 
 ## Context
@@ -25,7 +31,12 @@ A VM's window, Dock tile and USB passthrough need an app bundle.
    - starts a machine by launching a new instance of the worker app;
    - answers the worker's check-in with the machine to run;
    - records every state change the worker reports;
-   - notices workers that exit without reporting.
+   - notices workers that exit without reporting;
+   - keeps the record of a machine started from a spec file while it runs and for an hour after it stops or fails, as
+     jobs are kept ([ADR-0031](0031-jobs.md) point 9), and lists and describes it until then, the one that runs
+     first and else the one that ended last when names repeat; a library machine is listed from its bundle and
+     described from its own record, never from another machine's of its name, and its record lasts until its next
+     start or its deletion (roadmap FX-02).
 3. `OSMatesWorker.app` sits in `OSMates.app/Contents/Helpers` and is launched once per machine with
    `NSWorkspace.OpenConfiguration.createsNewApplicationInstance` and `--machine <identifier>`. It runs
    `VirtualMachineRunner`: check in, build and start the machine, report its states, shut it down when asked.
