@@ -1,7 +1,8 @@
 # ADR-0039: The Hypervisor.framework engine gives SMBIOS tables, whose system UUID is the machine's identifier
 
 - Status: accepted. Amends [ADR-0020](0020-hypervisor-devices.md), point 1, and the third consequence of
-  [ADR-0033](0033-clones-and-runs.md).
+  [ADR-0033](0033-clones-and-runs.md). The VM Generation ID this ADR's consequences leave to WE-03 is part 2 of
+  [ADR-0064](0064-hypervisor-memory-and-suspend.md).
 - Date: 2026-10-09
 - Evidence: `SMBIOSTablesTests`, `VirtualMachineSpecTests.refusesAFirmwareMachineWithoutAUsableIdentifier`,
   `IntegrationTests.HypervisorEngine` (`describesTheMachineWithSMBIOS`, `bootsLinuxWithSecureBootAndATPM`),

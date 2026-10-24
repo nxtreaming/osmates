@@ -3,7 +3,8 @@
 - Status: accepted. Point 2 and the consequence on the physical presence interface are amended by
   [ADR-0051](0051-firmware-trust-setup-and-tpm-state.md): each state file has a header with its SHA-256, is checked
   before libtpms starts, and waits rather than fails when it cannot be saved; the TPM has QEMU's physical presence
-  interface.
+  interface. Part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves the FIFO's state and libtpms' volatile
+  state with a snapshot's memory, and starts a restored TPM with it.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.HypervisorEngine` (Debian with Secure Boot and the TPM), `TPMTests`,
   `TPMInterfaceTests`, `ACPITablesTests`

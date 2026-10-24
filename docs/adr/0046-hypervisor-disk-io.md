@@ -17,7 +17,8 @@
   threads' QoS are amended by [ADR-0070](0070-engine-threads-run-at-user-initiated-qos.md): the vCPU and I/O threads
   run at user-initiated QoS, and `IntegrationTests.Windows` reads at random once more with every processor of the Mac
   busy. Roadmap FX-02 adds to point 10, in place, that a wait for a display's size ends at a pause only while the guest
-  is still held.
+  is still held. Part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves each NVMe controller's registers,
+  queues and outstanding event requests once it has quiesced.
 - Date: 2026-10-11
 - Evidence: `NVMeTests`, `BlockStorageTests`, `MachineHoldsTests` and `PCISlotsTests`, also under Thread Sanitizer,
   `VirtualMachineRunnerTests` (`reportsAPauseWhileTheHostDiskIsFull`, `stopsAPausedMachineAtOnce`,

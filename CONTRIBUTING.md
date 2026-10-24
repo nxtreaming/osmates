@@ -87,7 +87,12 @@ for one start through the worker's `TestSerialPortIDs` default, keyed by machine
 ([ADR-0057](docs/adr/0057-device-ids.md)); the step deletes it after, and the suite deletes a leftover one when it
 starts. The `clock` step turns W32Time off and moves Windows to SE Asia Standard Time while it stops, starts and
 restarts the machine, then puts both back and leaves the machine stopped
-([ADR-0065](docs/adr/0065-windows-clock-keeps-local-time.md)).
+([ADR-0065](docs/adr/0065-windows-clock-keeps-local-time.md)). The `memory-snapshot` step takes a snapshot with memory
+of the running machine and reverts to it, printing how long each took. It types into Notepad before the save, as a
+control, and again after the revert; keys that miss Notepad attach a screenshot, `vm info`, the events and the worker's
+lines since the revert, and say where Windows' keyboard focus was. It needs room for the machine's memory and 1 GiB
+more, and deletes the snapshot whether it passes or fails
+([ADR-0064](docs/adr/0064-hypervisor-memory-and-suspend.md)).
 `restart-loop` boots a clone of the machine without its disk driver, and `servicing-stop` stages a pinned cumulative
 update with DISM on the machine and stops it over the update, then on a clone and forces the clone's stop in it; on a
 clone of the base DISM took 7 minutes and the stop 1 to 6. The step runs from the ISO, and from a base or on a kept

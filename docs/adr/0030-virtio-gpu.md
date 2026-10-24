@@ -7,7 +7,9 @@
   for any size of the display rule, the GPU's last frame while its framebuffer is replaced, a `display` command that
   takes the scale beside the agent's `display/set`, which sets the topology too, and 2880x1800 at 200% for new
   machines. The consequence on `0x1AF4` and `OSM` is amended by [ADR-0057](0057-device-ids.md): the GPU has
-  OSMates' subsystem `1af4:1101`, and its table records `OSM`.
+  OSMates' subsystem `1af4:1101`, and its table records `OSM`. Part 2 of
+  [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves the GPU's resources, scanout, cursor and preferred size for
+  snapshots with memory.
 - Date: 2026-10-08
 - Evidence: `VirtioGPUTests`, `MachineDisplayTests`, `WindowsDriverTests`, `FileMachineStoreTests`; Windows 11
   on the development machine binding the driver, drawing its desktop at 1920x1200 and keeping that display over

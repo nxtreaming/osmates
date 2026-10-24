@@ -8,7 +8,9 @@
   machine has 27 disks at most. Roadmap FX-34 found point 5 right for full frames (`sendsFullFramesWhole`). The
   1500-byte TCP packets a Windows guest lost were lost past the host: the path dropped TCP packets over 1492 bytes
   without sending ICMP, while 1500-byte ICMP echoes got through. The Mac's own TCP failed the same way to a server it
-  had no learned path MTU for, and vmnet's NAT does not pass a learned one to guests.
+  had no learned path MTU for, and vmnet's NAT does not pass a learned one to guests. Point 7 is amended by part 2 of
+  [ADR-0064](0064-hypervisor-memory-and-suspend.md): a restored device keeps the receive buffers it held and takes
+  this run's link down and up.
 - Date: 2026-10-10
 - Evidence: `VirtqueueTests`, `VirtioPCITests`, `VirtioNetTests`, `PCISlotsTests`, `EthernetFramesTests`,
   `VirtioGPUTests`, `WindowsDriverTests`, `WindowsAnswerFileTests`, `FileMachineStoreTests`,

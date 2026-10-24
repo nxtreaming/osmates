@@ -1,7 +1,10 @@
 # ADR-0013: Live snapshots pause, save, flush and clone, without restarting the machine
 
 - Status: accepted. Points 1 and 4 are amended by [ADR-0053](0053-disk-image-copies-take-the-clone-work.md): the copy of
-  a running machine's file gets its own data inside the pause, and a revert swaps the files in.
+  a running machine's file gets its own data inside the pause, and a revert swaps the files in. Points 1 and 3 are
+  amended by part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md): a snapshot with memory first needs the
+  machine's memory and 1 GiB more of the volume's space for important use, on either engine. Point 4 holds on the
+  engine too since then: a snapshot with memory resumes in a new worker from its folder.
 - Date: 2026-10-07
 - Evidence: [spike S4](../spikes/2026-10-07-s4-live-snapshots.md), `IntegrationTests.Snapshots`
 

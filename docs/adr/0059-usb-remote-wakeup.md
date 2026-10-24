@@ -14,7 +14,8 @@
   (roadmap FX-35). Points 6 and 8 are amended by [ADR-0066](0066-keys-at-a-measured-pace.md): the keyboard's next
   report waits until the guest took the one before and for its slot, a key interval after the slot before, within the
   request's keyboard budget; a keyboard the guest reads is waited for without the 100 ms memo; and a cancelled task's
-  waits end at once.
+  waits end at once. Part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) holds the devices' wakes while a
+  machine is saved, serves every port once a restored one runs, and logs each port restored in U3.
 - Date: 2026-10-17
 - Evidence: `XHCITests` (`wakesASuspendedPortForInput`, `waitsFiveMillisecondsOfGuestTimeBeforeWaking`,
   `holdsInputOfAPortSuspendedWithoutRemoteWakeup`, `servesAWaitingTDWhenItsPortReturnsToU0`,

@@ -5,6 +5,8 @@
   fallback of `vm stop`, and [ADR-0048](0048-the-machine-window.md) as the window's Shut Down. Adds a battery, an AC
   adapter and their registers to the DSDT of [ADR-0021](0021-hypervisor-acpi.md), point 2. Amends point 3 of
   [ADR-0024](0024-windows-machines.md): the first logon sets the critical battery action on battery. Roadmap WE-10.
+  Part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) adds bit 11 to the event selector, for the VM generation
+  counter, and saves what the guest saw of the battery.
 - Date: 2026-10-13
 - Evidence: `ACPITablesTests` (the event device, the battery, the AC adapter and their region are the bytes ACPICA's
   `iasl` 20260930 compiles from the same ASL with `-on`); ACPICA's `acpiexec` 20260930 evaluates `_STA`, `_BIX`,

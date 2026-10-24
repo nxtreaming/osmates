@@ -12,7 +12,9 @@
   [ADR-0059](0059-usb-remote-wakeup.md): the xHCI controller suspends and resumes its USB 2.0 ports, and the keyboard
   and the tablet declare remote wakeup and wake their port. Point 6 is amended by
   [ADR-0066](0066-keys-at-a-measured-pace.md): the keyboard's next report waits until the guest took the one before and
-  for its slot, a key interval after the slot before, within the request's keyboard budget.
+  for its slot, a key interval after the slot before, within the request's keyboard budget. Part 2 of
+  [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves and restores the state of every device of this ADR, for
+  snapshots with memory.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.HypervisorEngine`, `XHCITests`, `NVMeTests`, `FirmwareConfigurationTests`; Debian 13's
   cloud kernel on its NVMe disk

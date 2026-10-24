@@ -177,14 +177,16 @@ battery, Windows sees a battery and an AC adapter that follow the Mac's
 its SMBIOS UUID; a clone gets its own ([ADR-0039](docs/adr/0039-hypervisor-smbios.md)). Setup installs the guest
 agent as a service, which answers over a USB serial port and runs commands as LocalSystem
 ([ADR-0028](docs/adr/0028-windows-guest-agent.md)): `vm exec win -- cmd.exe /c ver`,
-`vm copy notes.txt win:C:\Users\Public\`. Its snapshots hold the disk, not the memory
-([ADR-0029](docs/adr/0029-hypervisor-snapshots.md)). Its clock keeps local time, as on a PC, in the zone Windows is
-set to, UTC at first: the machine keeps it across a stop, a revert and a clone, and the Mac's own zone does not reach
-it ([ADR-0065](docs/adr/0065-windows-clock-keeps-local-time.md)). Its display is a virtio GPU, and its network a virtio-net
+`vm copy notes.txt win:C:\Users\Public\`. Its snapshots hold the disk, and with `--memory` the memory too, which
+needs room for the machine's memory and 1 GiB more; a revert to one resumes Windows where it was, and Windows sees a
+new VM Generation ID after every revert and in a clone ([ADR-0064](docs/adr/0064-hypervisor-memory-and-suspend.md)). Its
+clock keeps local time, as on a PC, in the zone Windows is set to, UTC at first: the machine keeps it across a stop, a
+revert and a clone, and the Mac's own zone does not reach it
+([ADR-0065](docs/adr/0065-windows-clock-keeps-local-time.md)). Its display is a virtio GPU, and its network a virtio-net
 device, with virtio-win's drivers, which the app carries ([ADR-0030](docs/adr/0030-virtio-gpu.md),
 [ADR-0042](docs/adr/0042-virtio-net.md)). The display is 2880x1800 at 200%, a window of 1440x900 points; dragging the
-window, or `vm resize win 1920x1200 --scale 1`, changes Windows' mode; Windows takes a new scale on the user's
-desktop and draws at it from the next sign-in ([ADR-0044](docs/adr/0044-display-follows-the-window.md)). Its
+window, or `vm resize win 1920x1200 --scale 1`, changes Windows' mode; Windows takes a new scale on the user's desktop
+and draws at it from the next sign-in ([ADR-0044](docs/adr/0044-display-follows-the-window.md)). Its
 clipboard meets the Mac's pasteboard: text, images and files go to the guest on Edit > Paste (⌘V) in its window, and
 to the Mac when they change in the guest while its window is in front. `--clipboard` on `vm create`, `vm clone` and
 `vm set` chooses the way: both by default for a Windows machine `vm create` makes, and a clone keeps its source's.

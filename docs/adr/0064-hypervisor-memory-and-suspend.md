@@ -1,17 +1,110 @@
-# ADR-0064: The engine saves a running machine's processors and memory, for snapshots with memory and to suspend it
+# ADR-0064: The engine saves a running machine's processors, devices and memory, for snapshots with memory and to suspend it
 
-- Status: proposed. Part 1 of roadmap WE-03: the day-0 probes, and the save and restore of the vCPUs, the GIC, the
-  guest's counter and the memory, which nothing in the product calls yet. Parts 2 to 4 add the devices, snapshots
-  with memory and their revert, the VM Generation ID, and suspend, and amend
-  [ADR-0029](0029-hypervisor-snapshots.md) point 2's refusal of memory then. Point 2 uses the snapshot hold of
-  [ADR-0053](0053-disk-image-copies-take-the-clone-work.md) as it is.
-- Date: 2026-10-19
-- Evidence: `MachineStateTests`, `GuestCounterTests`, `MemoryImageTests`, `MachineProcessorsTests`,
-  `MachineHoldsTests`, `VirtualCPUTests`; `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC`, which
+- Status: proposed. Parts 1 and 2 of roadmap WE-03. Part 1: the day-0 probes, and the save and restore of the vCPUs,
+  the GIC, the guest's counter and the memory. Part 2: every device's state, snapshots with memory of a running
+  machine and their revert, and the VM Generation ID. Parts 3 and 4 add suspend, quitting by suspending, `vm suspend`
+  and the 50 reverts in a row of the roadmap's criterion. Point 2 uses the snapshot hold of
+  [ADR-0053](0053-disk-image-copies-take-the-clone-work.md) as it is. Part 2 supersedes
+  [ADR-0029](0029-hypervisor-snapshots.md) point 2's refusal of memory and its consequence that `--memory` fails,
+  and amends:
+  - [ADR-0013](0013-live-snapshots.md) points 1 and 3: a snapshot with memory first needs the machine's memory and
+    1 GiB more of the volume's space for important use, on either engine;
+  - [ADR-0021](0021-hypervisor-acpi.md) point 2: the DSDT has the VM generation counter when the machine has a
+    generation;
+  - [ADR-0050](0050-hypervisor-battery.md) and [ADR-0027](0027-power-button.md) point 1: bit 11 of the event
+    selector is the generation's change;
+  - [ADR-0028](0028-windows-guest-agent.md) point 2: a restored serial port has no connection and drops DCD and DSR;
+  - [ADR-0033](0033-clones-and-runs.md) point 3: a clone of a Windows machine gets a new VM generation;
+  - [ADR-0042](0042-virtio-net.md) point 7: a restored network device takes its link down and up again;
+  - [ADR-0043](0043-shared-folders.md): a share's FUSE session goes with the saved machine;
+  - [ADR-0044](0044-display-follows-the-window.md): a restored display keeps its saved size and scale, which the
+    machine's configuration follows before the agent answers;
+  - [ADR-0048](0048-the-machine-window.md) point 14: the window's Include Memory is on by default on the engine too;
+  - [ADR-0055](0055-windows-suite-on-a-base-install.md) point 1: `memory-snapshot` after `snapshot-revert`, 48 steps
+    in all; and point 11: a revert waits as a start does, and its new worker runs the run's own machine, not a second
+    guest;
+  - [ADR-0057](0057-device-ids.md): the generation counter's `_HID` `OSMT0001`, unregistered, joins its table.
+
+  Saves the state of the devices of [ADR-0018](0018-hypervisor-engine.md) decision 2,
+  [ADR-0020](0020-hypervisor-devices.md), [ADR-0023](0023-optical-discs.md), [ADR-0030](0030-virtio-gpu.md),
+  [ADR-0046](0046-hypervisor-disk-io.md), [ADR-0051](0051-firmware-trust-setup-and-tpm-state.md) point 8,
+  [ADR-0059](0059-usb-remote-wakeup.md), [ADR-0065](0065-windows-clock-keeps-local-time.md) and
+  [ADR-0066](0066-keys-at-a-measured-pace.md), as each one's status says. Does what
+  [ADR-0022](0022-hypervisor-tpm.md) and [ADR-0039](0039-hypervisor-smbios.md) left for later: the TPM's volatile
+  state in a snapshot, and the VM Generation ID.
+- Date: 2026-10-19; part 2 2026-10-23
+- Evidence: `MachineStateTests`, `GuestCounterTests`, `MemoryImageTests`, `MachineProcessorsTests`, `MachineHoldsTests`,
+  `VirtualCPUTests`, `VirtualCPUThreadsTests`; `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC`, which
   runs the state probe, `OSMatesStateProbe`, both ways; the day-0 probes of `docs/spikes/probes/we03`. Every run below
   was on 2026-10-19 on an M4 Pro Mac with 24 GB of memory and FEAT_SME2, macOS 27.0.1 (26A434), its internal SSD under
-  APFS. The Windows runs were on throwaway clones of `winbase-409f8a5` (Windows 11 build 26300.9457), one with a log
-  of each vCPU's timer registers added to `VirtualCPU` for the run and not kept.
+  APFS. The Windows runs were on throwaway clones of `winbase-409f8a5` (Windows 11 build 26300.9457), one with a log of
+  each vCPU's timer registers added to `VirtualCPU` for the run and not kept.
+  - Part 2: the save and restore tests in `DeviceStateTests.swift`, which extend `VirtqueueTests`, `VirtioPCITests`,
+    `VirtioNetTests`, `VirtioGPUTests`, `VirtioFileSystemTests`, `XHCITests`, `USBInputTests`, `USBSerialPortTests`,
+    `USBMassStorageTests`, `OpticalDriveTests` and `TPMInterfaceTests` and hold `SavedDevicesTests`; `NVMeTests`
+    (`restoresQueuesAndOutstandingEventRequests`, `keepsTheCompletionQueuesPhaseAndHead`,
+    `keepsTheCompletionsThatWaitForRoom`, `quiescesBeforeSaving`, `refusesAQueueOutsideMemory`); `MachineStateTests`
+    (`roundTripsEveryDeviceKind`, `refusesAnotherMachine`);
+    `MachineDisplayTests.announcesARestoredScanoutWithoutShowingIt`; `GenerationCounterTests`; `ACPITablesTests`
+    (`describesTheGenerationCounter`, `linksTheGenerationBlob`, `leavesTheCounterOutWithoutAGeneration`); `TPMTests`
+    (`restoresVolatileState`, `forgetsVolatileStateAtTheNextReset`); `FUSEServerTests`
+    (`restoresTheGuestsNodesAndOpenFiles`, `answersNoEntryForAFileReplacedSinceTheSave`); `MachineGenerationTests`;
+    `MachineLibraryTests` (the generation's tests);
+    `VirtualMachineSupervisorTests.revertsAWindowsMachineToItsMemoryWithANewGeneration`; `VirtualMachineRunnerTests`
+    (`refusesAMemorySnapshotWithoutRoom`, `takesAMemorySnapshotWithRoom`,
+    `takesAMemorySnapshotWhenItsRoomCannotBeRead`);
+    `VirtualMachineRunnerDisplayTests.takesTheDisplayOfTheRestoredState`; `FileMachineStoreTests`
+    (`reportsTheBundlesVolume`, `readsTheVolumeOfAFolderNotYetMade`); one run of `OSMatesHypervisorTests` under the
+    Thread Sanitizer, which reported no race (its one failure, a 20 ms window of
+    `USBInputTests.typingStopsAtTheNextKeyChangeWhenCancelled` at a host load of 19, passed when the suite ran again);
+    the Windows suite's `memory-snapshot` step.
+
+    On 2026-10-23, on the same Mac and macOS, on throwaway clones of `winbase-dd8add0` (Windows 11 build 26300,
+    8 GiB, 4 vCPUs) under a host load of 12 to 40, with the Mac's memory compressor holding up to 18 GB: Windows bound
+    `OSMT0001` at the first start as the Microsoft Hyper-V Generation Counter. Five snapshots with memory and their
+    reverts followed, three by a script and two through the `memory-snapshot` step of `IntegrationTests.Windows`. The
+    four restores whose worker log was kept took 2.0 to 2.2 s in the new worker for 3.5 to 5.8 GiB of data, the GIC
+    through its data. The agent answered 26 to 49 s after the script's reverts began (16 to 25 s after the command
+    returned), and 80 and 45 s after the step's began. The script's saves held the guest 15.8, 79.2 and 42.7 s, of
+    which writing 3.5, 4.7 and 5.4 GiB took 15.0, 61.5 and 34.3 s; the step's held it 155.6 s, 136.4 s of it writing
+    5.8 GiB, in its second run, and took 261 s from the command in its first, whose hold was not logged. After every
+    revert `IOCTL_VMGENCOUNTER_READ` read a new value, Windows' uptime went on from the saved one, its clock was within
+    2 s of the Mac's, the TPM was ready, the adapter had an address after the link's bounce, a file written after the
+    snapshot was gone, and the display was 2880x1800 at 200% as saved. In the step's second run a read left waiting
+    in event-driven mode since before the snapshot returned the new value at the revert, so the generic event device's
+    Notify reaches `vmgencounter.sys`.
+
+    Not checked: keys after a revert. In the step's second run, the one that tried, 100 characters typed into the
+    Notepad that was open reached no document, and the focused window after them was no longer Notepad but one of a
+    single element. The step read Notepad's text from the focused window only, so that run cannot tell keys that never
+    came from keys that reached Notepad before the focus moved. The step now types into Notepad before the save too,
+    and a miss after the revert records where the keys went: a screenshot, Notepad's document in any window, the
+    focused window, the foreground window's process, title and class, the modifiers Windows holds down, Caps Lock, the
+    time since Windows' last input, `vm info`, the events since the revert and the worker's lines since it, the USB
+    ports restored in U3 among them. The runs of 2026-10-24 below check it. Shares across a revert, the keyboard's and
+    the tablet's reports that wait at a save, and a keyboard whose port the guest had suspended at the save, have unit
+    tests only.
+
+    On 2026-10-24, on the same Mac and macOS: `restoresEveryRegisterAndTheGIC` had failed in 2 of 8 runs on
+    2026-10-23, with vCPU 0's and vCPU 1's redistributors swapped through the data each time. The state probe saving
+    with its vCPUs created in index order and restoring with them created in reversed order swapped them 3 times of 3:
+    vCPU 0 took the SGI left pending for vCPU 1, and through the registers alone every register came back while the
+    data read back differed from the saved. With the vCPUs created on their threads all at once, as before, 5 runs of
+    20 at a host load of 14 to 26 had a restoring process create them in another order than the saving one: 3
+    restores through the data swapped the redistributors, and 4 through the registers read back other data. Created
+    one at a time in index order, 20 of 20 runs passed at a load of 15 to 51, and the test passed 3 of 3.
+
+    On 2026-10-24, on the same Mac and macOS, the `memory-snapshot` step passed 4 times of 4 on throwaway clones of
+    `winbase-dd8add0` with the desktop signed in: keys typed into Notepad reached it before the save and after the
+    revert, a read left waiting since before the snapshot returned the new generation, and the other checks above held.
+    The snapshot took 4.57 to 54.23 s, the revert 5.15 to 20.07 s, and the agent answered 8.96 to 32.70 s after the
+    revert. On a calm host (load 4.5 to 5.3) they were 4.57, 19.62 and 23.36 s, with the Mac's swap growing from 4.9 to
+    6.3 GB during the revert, so the revert is over part 4's 10 s gate. In 3 runs a Ubuntu 26.04 disk prepared on the
+    engine, in a bundle made by hand since no product path puts Linux on the engine yet, took two snapshots with memory
+    in a row while a program wrote and counted. Each revert resumed the program at the saved count without a boot, in
+    3.5 to 3.8 s on a calm host; a marker written after the snapshot was gone, the link went down and came back with an
+    address, keys reached evdev through the USB ports restored in U3, the tablet moved, the display stayed live, and the
+    generation changed. Ubuntu binds no driver to `OSMT0001`.
 
 ## Context
 
@@ -58,11 +151,12 @@ The day-0 probes measured what the design could only assume:
   of a machine with a GIC reads as 1. The GIC has SPIs 32 to 1019, and its data takes 126,529 bytes. SME's largest
   vector is 64 bytes.
 - **Restoring in another process.** The state probe saved two vCPUs running a small guest and restored them into a new
-  VM in another process, through the GIC's data and through its registers alone. Both ways every register read back
-  as saved: the system, ICC, SME, debug and timer registers, the running priority, the SError and every register of
-  the GIC. The GIC's data, read again after the registers alone restored it, equalled the saved data. The guest then
-  took its pending SPI and SGI, its virtual timer and its physical timer on both vCPUs. Its virtual count when it
-  unmasked interrupts was within 0.1 ms of the saved count plus the time since the probe let it run.
+  VM in another process, through the GIC's data and through its registers alone. Both ways every register read back as
+  saved: the system, ICC, SME, debug and timer registers, the running priority, the SError and every register of the
+  GIC. The GIC's data, read again after the registers alone restored it, equalled the saved data when both processes had
+  created their vCPUs in the same order (decision 4). The guest then took its pending SPI and SGI, its virtual timer and
+  its physical timer on both vCPUs. Its virtual count when it unmasked interrupts was within 0.1 ms of the saved count
+  plus the time since the probe let it run.
 - **The physical counter.** The guest's CNTPCT_EL0, read right after CNTVCT_EL0, was 8 to 78 µs above it, while it
   trailed `mach_absolute_time` by the 56 to 60 ms the saving process held its machine before the guest ran, and by
   0.16 s and 3.8 s in one run's restoring processes. Hypervisor.framework offsets the guest's physical counter by the vtimer offset
@@ -78,13 +172,38 @@ The day-0 probes measured what the design could only assume:
 - **Not checked.** The counter's base across a sleep of the host: the development Mac is in use and is not put to
   sleep.
 
+Part 2 saves the devices too, and has the product take snapshots with memory. What it builds on:
+
+- The devices keep their state in Swift objects, and some of them work off the vCPU threads: the TPM's commands, the
+  NVMe I/O threads, virtio-net's two directions, the virtio GPU's and the file system's queues, and the wakes the
+  serial port and the input send the USB controller. Each may write guest memory or raise an interrupt after the vCPUs
+  left the guest.
+- libtpms 0.10.2: `TPMLIB_GetState(TPMLIB_STATE_VOLATILE)` of a running TPM returns `TPM2_VolatileAllStore`.
+  `TPMLIB_SetState(TPMLIB_STATE_VOLATILE)` before `TPMLIB_MainInit` loads the permanent state through the callbacks,
+  checks the blob and caches it, and `_TPM_Init` takes the cached blob, which then leaves the cache
+  (`src/tpm_tpm2_interface.c`, `src/tpm2/StateMarshal.c`). The next `_TPM_Init`, at a reset, reads the NV state alone.
+- Microsoft's "Virtual Machine Generation ID" (2012) asks for a 16-byte value in memory the OS does not use and never
+  maps uncached, a device with `_CID` and `_DDN` `VM_Gen_Counter`, a `_HID` of the vendor's own, an `ADDR` method that
+  gives the value's address as two Dwords, and Notify 0x80 when the value changes. The value changes when a machine
+  starts executing a snapshot, is restored from a backup, or is imported, copied or cloned; it stays at a pause, a
+  resume, a reboot and the host's reboot. Windows 11 Arm64 binds `VM_Gen_Counter` with `wgencounter.inf` (part 1).
+- QEMU's vmgenid (`docs/specs/vmgenid.rst`): the table loader allocates `etc/vmgenid_guid`, 4096 bytes with the value
+  at offset 40, patches its address into the DSDT's `VGIA`, a DWord, and writes the value's address into the
+  guest-writable `etc/vmgenid_addr` with WRITE_POINTER. EDK2's loader, which ArmVirtQemu uses, allocates a blob a
+  32-bit pointer refers to below 4 GiB and measures each allocated blob into PCR 1 before it is consumed, so a value
+  in the blob would move PCR 1 with every generation.
+- Linux's vmgenid driver matches `VM_GEN_COUNTER` with `strcmp`; ACPICA's repair of a `_CID` string makes it upper
+  case, so QEMU's `VM_Gen_Counter` matches.
+- The machine's generic event device has the event selector of [ADR-0050](0050-hypervisor-battery.md), whose `_EVT`
+  notifies by its bits; QEMU's GED has one interrupt for all its events.
+
 ## Decision
 
 1. **A saved state.** A folder with two files:
    - `memory.bin`: the guest's RAM from `0x4000_0000`, a sparse file of the machine's memory size;
    - `machine.plist`: a binary property list of `MachineState`, with its format number, when it was saved, the host's
      macOS build, the processor the guest saw, the guest's virtual counter, the machine's reset count, the GIC and
-     each vCPU. Parts 2 to 4 add the machine's shape, its devices and its VM generation.
+     each vCPU. Part 2 adds the machine's shape, its devices, its display and its VM generation (point 9).
 
    A property list keeps the GIC's data and the registers raw, where JSON would need base64. Both files are the user's
    only and on permanent storage (`F_FULLFSYNC`) when the save returns. Nothing is released, so the format stays 1
@@ -138,6 +257,11 @@ The day-0 probes measured what the design could only assume:
    on both paths fails the restore with the framework's result code. The engine has no ITS, so no LPI tables are
    missing from the registers.
 
+   Every machine creates its vCPUs one at a time, in index order. The framework's data keeps the redistributors in the
+   order their vCPUs were created, and its restore gives each to the vCPU created in that place. Created on their
+   threads all at once, the vCPUs of a restored machine could come in another order than the saved machine's: vCPU 0
+   then got vCPU 1's SGIs and PPIs, and took an SGI left pending for vCPU 1.
+
 5. **The guest's counters.** The machine saves one value of the virtual counter. A restore reads `mach_absolute_time`
    once and gives every vCPU the same offset, `now &- saved`. The subtraction wraps: after a host restart `now` is
    usually below the saved counter. The machine's holds keep that offset apart from the time the counter stood still,
@@ -187,11 +311,130 @@ The day-0 probes measured what the design could only assume:
    `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC` runs both ways on every `make integration`. A
    macOS update that takes away a register the engine saves, SME or the GIC's data shows up there.
 
+9. **Devices (part 2).** Every device saves and restores its own state: the memory bus's devices, the PCI functions
+   and the USB devices conform to `StatefulDevice`, which has no default, so a device a later change adds does not
+   build without its state. `DeviceState` has one case for each kind of device, each with its own fields, and
+   `MachineState` holds the bus's devices in order, the PCI host its functions by device number and the USB
+   controller each port's device. A restore checks every value as if the guest had written it, and refuses a state of
+   another kind:
+   - PCI functions: the configuration space, of which only what the guest can write may differ from the function's
+     own, the MSI-X table and its pending bits, and the legacy line's level, which the restore drives again after the
+     GIC.
+   - The virtio transport: features, status, selectors, the configuration vector and generation, each queue's size,
+     vector, rings and positions with the event index, and the notifications that wait (point 10). Rings outside
+     memory, a vector past the table and more chains outstanding than a ring holds are refused.
+   - virtio-net: the guest's offloads and the receive buffers it holds, by their heads, which the restore walks again
+     in the restored memory. Frames read from the link and not yet delivered are not kept. A restored device is on
+     this run's link, and takes it down and up after 2 seconds once it runs, as at a move to another network
+     ([ADR-0042](0042-virtio-net.md) point 7), so the guest takes an address. Another MAC address is refused.
+   - The virtio GPU: its resources with their pixels and backing, the scanout, the cursor's shape and place, the
+     preferred size and its event, up to the 256 MiB the commands allow and with backing in memory. A size the host
+     asked for and waited on does not outlive the run.
+   - virtio-fs: the transport and the FUSE session of [ADR-0043](0043-shared-folders.md), its nodes by share name,
+     parent, name and identity and its open files, which a restore opens again. The shares are found again by name and
+     folder; a node of a share gone since, or whose file another took the place of, answers ENOENT as an evicted node
+     does, and so does a file that cannot be opened again.
+   - NVMe: the registers, the features of the queue set, the queues with their heads, tails, phase and vectors, the
+     completions that wait for room and the outstanding Asynchronous Event Requests, each checked as queue creation
+     checks it. A disk of another size is refused. Commands the driver rang during the save wait for the machine to
+     run.
+   - xHCI: the registers, the command ring, the slots and endpoints with their progress, the interrupter with the
+     events that wait for room, the time the microframe index had counted, which goes on from there, and each port's
+     device. A restored controller serves every port once the machine runs, as a device's wake does, and logs each
+     port the guest had in U3 with its device's remote wakeup, beside the link lines of
+     [ADR-0059](0059-usb-remote-wakeup.md).
+   - The keyboard and the tablet keep the reports that wait for the guest ([ADR-0066](0066-keys-at-a-measured-pace.md)),
+     so a guest restored from a save takes what was typed before it. The restoring host holds no key: after the
+     queue, one report lets go of what the last report had down.
+   - The serial port keeps its line coding and DTR, and has no connection: a program the saved port served is told
+     that DCD and DSR dropped, and lowers DTR and raises it again for the next one
+     ([ADR-0028](0028-windows-guest-agent.md)).
+   - The DVD drive and its transport keep the drive's sense, attentions, power state, mode pages and a data phase
+     part way through; its timers go on from the time they had run. A disc of another size is refused.
+   - The TPM: the FIFO interface's state, and libtpms' volatile state, which the restored TPM starts with through
+     `TPMLIB_SetState` before `TPMLIB_MainInit`, beside the permanent state its folder holds. libtpms hands it to that
+     one `_TPM_Init`, so a reset starts from the NV state.
+   - fw_cfg: the selector, the offset and the files the guest wrote, given back without their callbacks. The flash
+     banks: their command state. The PL011: its registers and input. The PL031: its offset from the Mac's clock. The
+     generic event device: the events the guest has not read. The battery and the AC adapter: what the guest saw,
+     which the update after the restore changes to the Mac's. The display: which framebuffer it shows, the ramfb's
+     mode and the scale.
+
+   What a device keeps while it runs stays within what its restore takes, so that a save never holds a state its own
+   restore refuses: the xHCI keeps 4096 events that wait for room and loses the next; the serial port keeps its last 64
+   notifications, each of which says the whole state; the keyboard's SET_REPORT takes its 1-byte output report and
+   no more, and the tablet, which has none, stalls it; the ramfb takes no stride over 64 KiB or height over 16384.
+
+10. **Quiescing and the save (part 2).** A snapshot with memory takes the hold once no reset is under way, as a save
+    during one would have no vCPU to start again, and every disk finishes its commands, its reads too. The other
+    devices that work off the vCPU threads quiesce: the generic event device's edges, the USB controller's wakes and
+    the checks that come due, and every virtio transport's notifications wait; virtio-net takes no buffers or frames
+    and its passes end; the GPU's and the file system's queues finish what they began. A host request meanwhile, a
+    press of the power button or a new display size, changes the device and notifies once it resumes. Then the GIC,
+    each vCPU and each device are saved, then the memory (point 6), the files get `F_FULLFSYNC`, the variable store's
+    mapping is written back with `msync`, and the disks, the variables, the TPM's folder and the clock are cloned as
+    before. The devices then resume and send what waited.
+
+11. **Restore (part 2).** Into a new worker's machine, as [ADR-0013](0013-live-snapshots.md) point 4 has it:
+    1. the saved shape is checked against the machine's (point 12) before anything is made;
+    2. a hold keeps every vCPU out of the guest;
+    3. the machine is built without writing its memory: the device tree goes in only when vCPU 0 starts the firmware,
+       which a restore never does. The TPM starts with the saved volatile state;
+    4. the memory is read;
+    5. the processors come back (points 3 to 5);
+    6. every device, the display and the VM generation come back, after the GIC;
+    7. the devices resume, then the hold ends, the display tells the size it shows, and a new generation is notified.
+
+    A restore that fails leaves the machine failed with the reason, on the disks the revert put back, which
+    `vm start` boots. The worker's log names when the state was saved, on which macOS build, and whether the GIC came
+    back through its data or its registers; the machine's events do not yet. Part 3, whose resume from a suspend takes
+    the same restore, adds the event that the machine resumed from memory saved at that time, with the GIC's way back.
+
+12. **The machine's shape (part 2).** A restore refuses a state saved for another machine, naming what differs: the
+    number of vCPUs, the memory's size, the disks and discs with their media and read-only flag, whether it has a
+    display, a TPM and a VM generation counter, its MAC address, and the SHA-256 of its firmware, whose code the guest's
+    memory holds parts of. The display's size is not part of it: a restored display keeps the size and scale it had.
+    The worker takes the first size the restored machine shows, with the saved scale, as the machine's display,
+    before the agent answers, where a size the guest shows later waits for it
+    ([ADR-0044](0044-display-follows-the-window.md)); the configuration and the window follow it as they follow any
+    change of the display.
+
+13. **VM Generation ID (part 2).** As Microsoft's paper asks, in QEMU's layout:
+    - **Where it lives.** A machine's configuration holds its generation: a random UUID and the persistent UUID of the
+      volume it was given on. A Windows machine gets one at its first start, and a new one at every revert, with
+      memory or without, at a clone, and at a start that finds its bundle on another volume: a copy, a move or a
+      backup restored elsewhere. Restarting it and moving it within its volume keep it. A backup restored in place
+      cannot be told apart, and the next revert or clone gives it a new one. The spec carries it; a spec without one
+      has no generation device.
+    - **How the guest finds it.** fw_cfg has `etc/vmgenid_guid`, 4096 bytes of zeros that are the same for every
+      generation, so the firmware's measurement into PCR 1 does not change with it, and `etc/vmgenid_addr`, 8 bytes the
+      guest writes. The table loader allocates the first below 4 GiB, patches its address into `VGIA`, a DWord first
+      in the DSDT's body, before the DSDT's checksum, and writes the value's address, the blob's plus 40, into the
+      second. When the guest writes it, the engine writes the value there in Microsoft's GUID order, checked to be in
+      memory. A reset forgets the address until the firmware writes it again, and so does a write of 0, with which
+      EDK2 revokes it when it rolls its tables back, before it frees the blob.
+    - **The device.** `\_SB.VGEN` has `_HID` `OSMT0001`, a vendor prefix unregistered as the rest of the table of
+      [ADR-0057](0057-device-ids.md), `_CID` and `_DDN` `VM_Gen_Counter`, a `_STA` that is 0 until the loader patched
+      `VGIA`, and `ADDR`, a package of the value's address filled in place, as Windows mishandles one a method builds.
+      Bit 11 of the event selector of [ADR-0050](0050-hypervisor-battery.md) notifies it with 0x80: the generic event
+      device keeps its one interrupt.
+    - **At a restore.** A machine whose generation is not the one the saved guest holds writes it at the saved
+      address before any vCPU runs, and raises the event once they run.
+
+14. **Snapshots with memory (part 2).** `snapshot create --memory` and `vm_snapshot` with `include_memory` work on the
+    engine: point 10 into the snapshot's staged folder, then ADR-0013's commit. The worker first checks that the
+    volume's space for important use holds the machine's memory and 1 GiB more, as Apple asks for data a person asks
+    to store, and refuses the snapshot otherwise; this holds for Virtualization machines too. It reads the volume of
+    the snapshot folder's nearest existing parent; a volume whose space cannot be read is logged, and the save goes
+    ahead. The guest agent does not
+    flush first; the worker sets the guest's clock after the hold. A revert stops the machine as any stop does
+    ([ADR-0060](0060-stops-wait-for-windows-servicing.md)), puts the files back, gives the machine a new generation and
+    resumes it in a new worker from the snapshot's folder, which stays.
+
 ## Consequences
 
 - Saving and restoring the processors and memory works across processes on this Mac, through either way of restoring
-  the GIC. Nothing in the product calls it yet: parts 2 to 4 add the devices, snapshots with memory, their revert,
-  the VM Generation ID and suspend.
+  the GIC. Part 2 has the product call it for snapshots with memory and their revert; parts 3 and 4 add suspend.
 - Writing 8 GiB of memory takes about 4 s and reading it about 2 s on the development Mac, inside WE-03's 10 seconds
   with the devices and a worker's start still to come. A guest whose memory has many scattered pages of zeros writes
   a smaller file and reads its data back at about a third of the dense rate, so reading it takes about as long as a
@@ -210,3 +453,27 @@ The day-0 probes measured what the design could only assume:
 - Windows 11 has the driver for the VM Generation ID's device that part 2 adds.
 - Whether the guest's counters behave across a sleep of the host is still to check, with WE-08.
 - The state probe needs ad hoc signing with the hypervisor entitlement on the Mac that runs the integration tests.
+- Part 2: a Windows machine on the engine takes snapshots with memory and resumes from them; its restore takes 2 to 3
+  seconds in the new worker.
+- A save reads every page of data the guest has, at the speed the host gives the pages back: with the Mac's memory
+  compressor holding up to 18 GB, 4.7 GiB of Windows' memory took 61.5 s, where the day-0 probe wrote 8 GiB of
+  resident memory in 3.9 s. The 10 seconds of the roadmap need a host with memory to spare.
+- A snapshot with memory holds the guest while its memory is written, and needs the machine's memory and 1 GiB more
+  of the volume first. A revert still lets Windows shut down first, as any stop does
+  ([ADR-0060](0060-stops-wait-for-windows-servicing.md)).
+- The roadmap's 10 seconds are measured per operation, the snapshot and the revert each, on an 8 GiB Windows guest,
+  as the owner decided. That measure is part 4's gate; part 2 does not claim it.
+- Frames the network device read from the link and had not delivered are lost with a save, as on a network that
+  drops them, and a restored guest renews its address after the link's bounce.
+- A restored machine's agent connects again after DCD drops, so the jobs and process ids of before are gone; the
+  guest's processes run on.
+- A state saved for one machine is refused by any other shape of it, and by other firmware: a firmware update makes
+  the memory snapshots taken before it unusable, and their disks remain.
+- Every Windows machine finds the VM generation counter at its first start in this build, a new device, and PCR 1
+  changes once with the DSDT; a new generation does not change it. Windows sees a new VM Generation ID after every
+  revert and in every clone or copy to another volume, which its cryptography and Active Directory use. Linux binds
+  `VM_Gen_Counter` too, but no Linux machine has a generation in this build: only a Windows machine gets one, and
+  library Linux machines run on Virtualization.framework.
+- `OSMT0001` is not a registered ACPI ID, as the table of [ADR-0057](0057-device-ids.md) records.
+- A device a later change adds does not build without its saved state, and every change of a device's saved shape is
+  a change of the format, which before 1.0 makes older saved states unusable.
