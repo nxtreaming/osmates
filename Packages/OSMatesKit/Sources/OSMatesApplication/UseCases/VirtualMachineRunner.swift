@@ -98,6 +98,8 @@ public actor VirtualMachineRunner {
     // The Mac's pasteboard and files, which only a worker with a window has (ADR-0045).
     let clipboardHost: ClipboardHost?
     let screenReader: (any TextRecognizer)?
+    // The space for important use of the volume that holds a folder, which a save of memory checks first (ADR-0064).
+    private let capacity: (@Sendable (URL) throws -> LibraryVolume)?
     var clipboard = RunnerClipboard()
     // What the guest sees of the machine's shares (ADR-0043).
     var shareStatuses: [ShareStatus] = []
@@ -148,6 +150,8 @@ public actor VirtualMachineRunner {
     // The window's last request for a display, and the last display shown, while paused: both wait for the guest.
     private var heldWindowRequest: DisplaySpec?
     private var heldShownDisplay: DisplaySpec?
+    // A restore's first display is the saved state's, until the agent answers (ADR-0064).
+    private var takesRestoredDisplay = false
     // The worker's one shutdown, which later requests wait for (ADR-0049).
     private var shutdown: Task<Void, Never>?
     // The window's Force Stop, which turns the machine off at once, also during a shutdown (ADR-0048).
@@ -219,7 +223,8 @@ public actor VirtualMachineRunner {
         workerLog: @escaping @Sendable () async throws -> String = { "" },
         log: @escaping @Sendable (String) -> Void = { _ in },
         clipboardHost: ClipboardHost? = nil,
-        screenReader: (any TextRecognizer)? = nil
+        screenReader: (any TextRecognizer)? = nil,
+        capacity: (@Sendable (URL) throws -> LibraryVolume)? = nil
     ) {
         self.id = id
         self.worker = worker
@@ -233,6 +238,7 @@ public actor VirtualMachineRunner {
         self.log = log
         self.clipboardHost = clipboardHost
         self.screenReader = screenReader
+        self.capacity = capacity
         restarts = GuestRestarts(quickBoot: timing.restartQuickBoot)
     }
 
@@ -298,7 +304,8 @@ public actor VirtualMachineRunner {
                     placePointer: { [weak self] display in await self?.placePointer(on: display) }, log: log)
             }
             if let savedState = assignment.spec.savedState {
-                try await machine.restore(from: savedState)
+                takesRestoredDisplay = true
+                try await machine.restore(from: SavedStateFiles(url: savedState))
                 startConnectStep()
             } else {
                 try await machine.start()
@@ -335,7 +342,10 @@ public actor VirtualMachineRunner {
                     }
                 case .displayChanged(let display):
                     publish { $0.display = display }
-                    if isGuestHeld {
+                    if takesRestoredDisplay {
+                        takesRestoredDisplay = false
+                        await displayRestored(display)
+                    } else if isGuestHeld {
                         heldShownDisplay = display
                     } else {
                         await displayShows(display)
@@ -1087,6 +1097,23 @@ public actor VirtualMachineRunner {
         await record(.displayChanged(shown))
     }
 
+    // The guest shows what its saved state showed, at the saved scale, whether its agent answers yet or not: the
+    // machine's display follows it (ADR-0064).
+    private func displayRestored(_ display: DisplaySpec) async {
+        guard let spec = assignment?.spec, let resizing else { return }
+        do {
+            try display.validate(engine: spec.boot.engine, system: spec.guestSystem)
+        } catch {
+            log("The restored guest shows a display the machine does not take: \(error)")
+            return
+        }
+        await resizing.restored(display)
+        guard recordedDisplay != display else { return }
+        recordedDisplay = display
+        assignment?.spec.display = display
+        await record(.displayChanged(display))
+    }
+
     private func follow(_ event: VirtualMachineEvent.Kind) async {
         if case .signedIn = event {
             await resizing?.userSignedIn()
@@ -1312,6 +1339,7 @@ public actor VirtualMachineRunner {
             await record(.agentConnected(agent: identity.description))
         }
         setAgent(.ready(agent, identity))
+        takesRestoredDisplay = false
         await resizing?.agentConnected()
         await keepClock(with: agent, timeout: timing.heartbeatTimeout)
         return true
@@ -1836,6 +1864,9 @@ extension VirtualMachineRunner: MachineControl {
             if let pauseReason, pauseReason != .person {
                 throw ServiceError.machinePaused(id, pauseReason.description)
             }
+            if includingMemory {
+                try checkRoomForMemory(in: directory)
+            }
             let wasRunning = pauseReason == nil
             isTakingSnapshot = true
             if wasRunning {
@@ -1867,6 +1898,23 @@ extension VirtualMachineRunner: MachineControl {
     }
 
     static let takingSnapshot = "Taking a snapshot."
+
+    // The space for important use, as Apple asks for data a person asked to store.
+    private func checkRoomForMemory(in directory: URL) throws {
+        guard let memorySize = assignment?.spec.memorySize, let capacity else { return }
+        let volume: LibraryVolume
+        do {
+            volume = try capacity(directory)
+        } catch {
+            log("The room for the snapshot's memory cannot be read, so the save goes ahead: \(error)")
+            return
+        }
+        let needed = SavedStateFiles.spaceNeeded(forMemory: memorySize)
+        guard volume.available >= needed else {
+            throw ServiceError.insufficientSpace(
+                needed: needed, available: volume.available, volume: volume.name, purpose: .memory)
+        }
+    }
 
     private func showSnapshotLater() {
         let delay = timing.snapshotShownAfter

@@ -563,6 +563,21 @@ import Testing
         await stop(run)
     }
 
+    // ADR-0064: the size and scale the saved state shows are the machine's before its agent answers, and only those.
+    @Test func takesTheDisplayOfTheRestoredState() async throws {
+        var spec = Self.spec()
+        spec.savedState = URL(filePath: "/win/snapshot", directoryHint: .isDirectory)
+        engine.restoredDisplay = DisplaySpec(width: 2880, height: 1800, scale: 2)
+        let (_, coordinator, run) = try await running(spec, prepare: { $0.isReachable = false })
+
+        try await eventually { coordinator.events.contains(shows(2880, 1800, scale: 2)) }
+        try machine.emit(.displayChanged(DisplaySpec(width: 1024, height: 768, scale: 2)))
+        try await Task.sleep(for: .milliseconds(100))
+
+        #expect(!coordinator.events.contains(shows(1024, 768, scale: 2)))
+        await stop(run)
+    }
+
     // A Linux guest has no display/set: its own system follows the display event or not.
     @Test func treatsMinus32007AsNoGuestStep() async throws {
         let (runner, coordinator, run) = try await running(

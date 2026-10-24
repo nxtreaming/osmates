@@ -87,6 +87,8 @@ public enum SpacePurpose: String, Codable, Hashable, Sendable {
     case creation
     // The disk's data is written again before the old image goes.
     case compaction
+    // A save of the machine's memory, which writes up to all of it (ADR-0064).
+    case memory
 }
 
 extension ServiceError: CustomStringConvertible {
@@ -98,6 +100,7 @@ extension ServiceError: CustomStringConvertible {
         switch purpose {
         case .creation: "creating the machine takes about \(gigabytes(bytes))"
         case .compaction: "compacting the disk needs about \(gigabytes(bytes)) while it works"
+        case .memory: "saving the machine's memory needs up to \(gigabytes(bytes))"
         }
     }
 

@@ -48,11 +48,6 @@ public struct MachineTraits: Hashable, Sendable {
         system == .windows
     }
 
-    // Until WE-03, only Virtualization.framework saves a machine's memory.
-    public var savesMemory: Bool {
-        engine == .virtualization
-    }
-
     public var sendKeys: [[SendKeys]] {
         SendKeys.groups(for: system, engine: engine)
     }

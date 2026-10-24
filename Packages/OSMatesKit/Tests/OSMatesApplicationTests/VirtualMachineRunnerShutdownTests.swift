@@ -227,7 +227,7 @@ extension VirtualMachineRunnerTests {
 
     @Test(.timeLimit(.minutes(1))) func turnsOffAMachineThatDoesNotRunInTime() async throws {
         var spec = spec
-        spec.savedState = URL(filePath: "/tmp/state.vzvmsave")
+        spec.savedState = URL(filePath: "/tmp/snapshot", directoryHint: .isDirectory)
         let (runner, machine, run, coordinator) = try await startingMachine(spec)
 
         await runner.shutDown(timeout: .milliseconds(300))
@@ -247,7 +247,7 @@ extension VirtualMachineRunnerTests {
     // Virtualization.framework's machine runs while it restores, and refuses a stop request until it is done.
     @Test(.timeLimit(.minutes(1))) func asksARestoringMachineOnceItCanBeAsked() async throws {
         var spec = spec
-        spec.savedState = URL(filePath: "/tmp/state.vzvmsave")
+        spec.savedState = URL(filePath: "/tmp/snapshot", directoryHint: .isDirectory)
         let (runner, machine, run, coordinator) = try await startingMachine(spec)
         machine.runWhileHeld()
         machine.guest.isReachable = false

@@ -73,6 +73,25 @@ extension FileMachineStore {
         #expect(try FileManager.default.contentsOfDirectory(atPath: library.path) == [bundle.url.lastPathComponent])
     }
 
+    // The VM generation is given again when this changes (ADR-0064).
+    @Test func reportsTheBundlesVolume() async throws {
+        let configuration = configuration()
+        _ = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
+        let volume = try root.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString
+        #expect(volume != nil)
+        #expect(try await store.volumeIdentifier(of: configuration.id) == volume)
+    }
+
+    // ADR-0064: a memory snapshot's folder does not exist before its save.
+    @Test func readsTheVolumeOfAFolderNotYetMade() throws {
+        let folder = root.appending(path: "a/b/c", directoryHint: .isDirectory)
+        let volume = try FileMachineStore.volume(holding: folder)
+        let name = try root.resourceValues(forKeys: [.volumeLocalizedNameKey]).volumeLocalizedName
+        #expect(volume.name == name)
+        #expect(volume.available > 0)
+        #expect(!FileManager.default.fileExists(atPath: folder.path))
+    }
+
     @Test func listsMachinesByNameAndSkipsUnreadableBundles() async throws {
         let web = try await store.create(configuration(name: "web"), rootDiskFrom: baseImage, seed: seed)
         let api = try await store.create(configuration(name: "api"), rootDiskFrom: baseImage, seed: seed)

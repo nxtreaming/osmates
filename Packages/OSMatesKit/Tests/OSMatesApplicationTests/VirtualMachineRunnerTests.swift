@@ -15,7 +15,8 @@ import Testing
         heartbeatTimeout: Duration = .milliseconds(200), agentUpdateWait: Duration = .seconds(10),
         pasteWait: Duration = .seconds(10), snapshotShownAfter: Duration = .seconds(30),
         snapshotWait: Duration = .seconds(1),
-        guestAgents: Result<[GuestAgentPackage], ServiceError> = .success(FakeGuestAgent.packages)
+        guestAgents: Result<[GuestAgentPackage], ServiceError> = .success(FakeGuestAgent.packages),
+        capacity: (@Sendable (URL) throws -> LibraryVolume)? = nil
     ) -> VirtualMachineRunner {
         VirtualMachineRunner(
             id: spec.id, worker: 77, coordinator: coordinator, engine: engine, retryDelays: [.milliseconds(1)],
@@ -24,7 +25,7 @@ import Testing
                 heartbeatTimeout: heartbeatTimeout, agentLostAfter: .milliseconds(100),
                 unresponsiveAfter: .milliseconds(200), agentUpdateWait: agentUpdateWait, pasteWait: pasteWait,
                 snapshotShownAfter: snapshotShownAfter, snapshotWait: snapshotWait),
-            guestAgents: guestAgents, workerLog: { "worker log" })
+            guestAgents: guestAgents, workerLog: { "worker log" }, capacity: capacity)
     }
 
     // Up to 30 seconds, so that a loaded host passes too; the suite's limit ends a wait for what never comes.
@@ -333,14 +334,15 @@ import Testing
         pasteWait: Duration = .seconds(10), snapshotShownAfter: Duration = .seconds(30),
         snapshotWait: Duration = .seconds(1),
         guestAgents: Result<[GuestAgentPackage], ServiceError> = .success(FakeGuestAgent.packages),
-        before start: @escaping @Sendable (FakeGuestAgent) -> Void = { _ in }
+        before start: @escaping @Sendable (FakeGuestAgent) -> Void = { _ in },
+        capacity: (@Sendable (URL) throws -> LibraryVolume)? = nil
     ) async throws -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator) {
         let spec = spec ?? self.spec
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
         let runner = makeRunner(
             coordinator, guestAgentWait: guestAgentWait, heartbeatTimeout: heartbeatTimeout,
             agentUpdateWait: agentUpdateWait, pasteWait: pasteWait, snapshotShownAfter: snapshotShownAfter,
-            snapshotWait: snapshotWait, guestAgents: guestAgents)
+            snapshotWait: snapshotWait, guestAgents: guestAgents, capacity: capacity)
         engine.prepareGuest = start
         let made = engine.machines.count
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }
@@ -553,7 +555,7 @@ import Testing
 
     @Test func setsTheClockOfARestoredMachine() async throws {
         var spec = spec
-        spec.savedState = URL(filePath: "/tmp/state.vzvmsave")
+        spec.savedState = URL(filePath: "/tmp/snapshot", directoryHint: .isDirectory)
         let before = Date.now
         let (_, machine, run, _) = try await runningMachine(spec)
 

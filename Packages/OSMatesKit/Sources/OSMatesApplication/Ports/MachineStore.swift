@@ -8,6 +8,8 @@ public protocol MachineStore: Sendable {
     func writeSeed(_ seed: CloudInitSeed, for id: VirtualMachineID) async throws
     func delete(_ id: VirtualMachineID) async throws
     func bundle(for id: VirtualMachineID) -> MachineBundle
+    // The persistent UUID of the volume that holds the machine's bundle; nil when the volume has none (ADR-0064).
+    func volumeIdentifier(of id: VirtualMachineID) async throws -> String?
     func update(_ configuration: MachineConfiguration) async throws
     // A new machine with the files of another, as they are in its bundle or in `files`, a snapshot of it. The clone
     // gets no machine identifier, so the engine makes a new one on its first start.

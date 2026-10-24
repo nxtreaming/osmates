@@ -10,8 +10,15 @@ public final class FakeEngine: VirtualMachineEngine {
     private let preparation = Mutex<@Sendable (FakeGuestAgent) -> Void>({ _ in })
     private let unopenable = Mutex<Set<URL>>([])
     private let startsHeld = Mutex(false)
+    private let restoresDisplay = Mutex<DisplaySpec?>(nil)
 
     public init() {}
+
+    // What new machines show once restored, as the engine announces a restored scanout (ADR-0064).
+    public var restoredDisplay: DisplaySpec? {
+        get { restoresDisplay.withLock { $0 } }
+        set { restoresDisplay.withLock { $0 = newValue } }
+    }
 
     // Folders the workers of new machines cannot open, as when macOS denies them (ADR-0043).
     public var unopenableFolders: Set<URL> {
@@ -123,6 +130,7 @@ public final class FakeEngine: VirtualMachineEngine {
         }
         prepareGuest(machine.guest)
         machine.unopenableFolders = unopenableFolders
+        machine.restoredDisplay = restoredDisplay
         if holdsStarts {
             machine.holdStart()
         }
@@ -147,6 +155,7 @@ public final class FakeMachine: RunningMachine {
         var reconnections: [NetworkLease?] = []
         var performed: [InputAction] = []
         var restoredFrom: URL?
+        var restoredDisplay: DisplaySpec?
         var snapshots: [(directory: URL, includingMemory: Bool)] = []
         var guestAgentConnections = 0
         var refusedGuestAgentConnections = 0
@@ -272,14 +281,22 @@ public final class FakeMachine: RunningMachine {
         }
     }
 
-    public func restore(from savedState: URL) async throws {
+    public func restore(from savedState: SavedStateFiles) async throws {
         state.withLock { $0.starting += 1 }
         await pass(\.startHold)
         state.withLock { state in
             state.starting -= 1
             state.running = true
-            state.restoredFrom = savedState
+            state.restoredFrom = savedState.url
         }
+        if let display = restoredDisplay {
+            continuation.yield(.displayChanged(display))
+        }
+    }
+
+    public var restoredDisplay: DisplaySpec? {
+        get { state.withLock { $0.restoredDisplay } }
+        set { state.withLock { $0.restoredDisplay = newValue } }
     }
 
     public var restoredFrom: URL? {

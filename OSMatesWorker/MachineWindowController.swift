@@ -450,10 +450,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     @objc func takeSnapshot(_ sender: Any?) {
         guard model.commands.canTakeSnapshot, machineWindow.attachedSheet == nil else { return }
         let model = model
-        let sheet = SnapshotSheet(
-            machine: model.spec.name, savesMemory: model.traits.savesMemory,
-            isPaused: model.isPausedByPerson
-        ) { name, includingMemory in
+        let sheet = SnapshotSheet(machine: model.spec.name, isPaused: model.isPausedByPerson) { name, includingMemory in
             _ = try await model.takeSnapshot(named: name, includingMemory: includingMemory)
         }
         snapshotSheet = sheet

@@ -78,8 +78,10 @@ public actor MachineLibrary {
         machine.spec(in: store.bundle(for: machine.id))
     }
 
-    // The spec of a boot, with the guest account to provision on the first boot of a macOS machine.
-    public func startSpec(for machine: MachineConfiguration) throws -> VirtualMachineSpec {
+    // The spec of a boot, with the guest account to provision on the first boot of a macOS machine, and a Windows
+    // machine's VM generation, given on the bundle's volume.
+    public func startSpec(for machine: MachineConfiguration) async throws -> VirtualMachineSpec {
+        let machine = try await withGeneration(machine)
         var spec = spec(for: machine)
         if machine.operatingSystem == .macOS, !machine.account.isProvisioned, let password = try password(of: machine) {
             spec.provisioning = GuestProvisioning(
@@ -87,6 +89,29 @@ public actor MachineLibrary {
                 enablesRemoteLogin: machine.account.enablesRemoteLogin)
         }
         return spec
+    }
+
+    // MARK: - VM Generation ID (ADR-0064)
+
+    // A Windows machine runs on the engine, which gives its guest the VM Generation ID. A machine without one gets one,
+    // and one whose bundle is on another volume than it was given on, which a copy, a move or a backup restored
+    // elsewhere does, gets a new one: either may run again what ran before.
+    private func withGeneration(_ machine: MachineConfiguration) async throws -> MachineConfiguration {
+        guard machine.operatingSystem == .windows else { return machine }
+        let volume = try await storing { try await store.volumeIdentifier(of: machine.id) }
+        if let generation = machine.generation, generation.holds(onVolume: volume) { return machine }
+        return try await renewGeneration(of: machine, onVolume: volume)
+    }
+
+    private func renewGeneration(of machine: MachineConfiguration, onVolume volume: String?) async throws
+        -> MachineConfiguration
+    {
+        guard var current = try await machines().first(where: { $0.id == machine.id }) else {
+            throw ServiceError.noSuchMachine(machine.name)
+        }
+        current.generation = .random(onVolume: volume)
+        try await storing { [current] in try await store.update(current) }
+        return current
     }
 
     // The display a machine starts with, of its display rule.
@@ -589,6 +614,8 @@ public actor MachineLibrary {
         clone.isEphemeral = isEphemeral
         clone.owner = owner
         clone.origin = MachineOrigin(machine: source.id, name: source.name, snapshot: snapshot)
+        // A clone is another machine that may run again what its source ran (ADR-0064).
+        clone.generation = source.generation.map { .random(onVolume: $0.volume) }
         clone.network = source.network.map { network in
             switch network {
             case .nat: .nat(macAddress: MACAddress.randomLocallyAdministered())
@@ -740,7 +767,7 @@ public actor MachineLibrary {
     }
 
     public nonisolated func savedState(of snapshot: SnapshotRecord, of machine: MachineConfiguration) -> URL {
-        store.bundle(for: machine.id).snapshot(snapshot.id).savedState
+        store.bundle(for: machine.id).snapshot(snapshot.id).savedState.url
     }
 
     public func stageSnapshot(_ snapshot: SnapshotRecord, of machine: MachineConfiguration) async throws {
@@ -759,8 +786,19 @@ public actor MachineLibrary {
         try await storing { try await store.deleteSnapshot(snapshot.id, of: machine.id) }
     }
 
-    public func revert(_ machine: MachineConfiguration, to snapshot: SnapshotRecord) async throws {
+    // Every revert gives a Windows machine a new VM generation, with memory or without: the guest runs again from a
+    // state it ran from before. Returns the machine as it is now.
+    public func revert(_ machine: MachineConfiguration, to snapshot: SnapshotRecord) async throws
+        -> MachineConfiguration
+    {
+        guard machine.operatingSystem == .windows else {
+            try await storing { try await store.revert(machine.id, to: snapshot.id) }
+            return machine
+        }
+        // Read before the files go back, so that a reverted machine never keeps its generation.
+        let volume = try await storing { try await store.volumeIdentifier(of: machine.id) }
         try await storing { try await store.revert(machine.id, to: snapshot.id) }
+        return try await renewGeneration(of: machine, onVolume: volume)
     }
 
     // MARK: - Disk images in pieces (ADR-0053)

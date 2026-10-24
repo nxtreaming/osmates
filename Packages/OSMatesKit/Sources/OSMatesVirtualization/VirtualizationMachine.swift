@@ -153,9 +153,9 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         }
     }
 
-    func restore(from savedState: URL) async throws {
+    func restore(from savedState: SavedStateFiles) async throws {
         do {
-            try await virtualMachine.restoreMachineStateFrom(url: savedState)
+            try await virtualMachine.restoreMachineStateFrom(url: savedState.virtualizationState)
             try await virtualMachine.resume()
         } catch {
             throw VirtualizationError.restoreFailed(error.localizedDescription)
@@ -185,7 +185,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         var splitting = Duration.zero
         do {
             if includingMemory {
-                try await virtualMachine.saveMachineStateTo(url: directory.appending(path: "state.vzvmsave"))
+                try await virtualMachine.saveMachineStateTo(url: SavedStateFiles(url: directory).virtualizationState)
             }
             splitting = try await copyPersistentFiles(into: directory)
         } catch {

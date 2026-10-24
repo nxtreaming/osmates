@@ -47,6 +47,19 @@ public struct FileMachineStore: MachineStore {
                     .volumeAvailableCapacityForImportantUsage ?? 0, 0))
     }
 
+    // The volume of the folder's nearest existing parent: a snapshot's folder does not exist before its save.
+    public static func volume(holding folder: URL) throws -> LibraryVolume {
+        var existing = folder
+        while !FileManager.default.fileExists(atPath: existing.path), existing.pathComponents.count > 1 {
+            existing = existing.deletingLastPathComponent()
+        }
+        return LibraryVolume(name: try volumeName(of: existing), available: try capacity(of: existing))
+    }
+
+    private static func volumeName(of folder: URL) throws -> String {
+        try folder.resourceValues(forKeys: [.volumeLocalizedNameKey]).volumeLocalizedName ?? folder.path
+    }
+
     public func machines() async throws -> [MachineConfiguration] {
         let entries = (try? FileManager.default.contentsOfDirectory(at: library, includingPropertiesForKeys: nil)) ?? []
         return entries.filter { $0.pathExtension == MachineBundle.pathExtension }
@@ -95,6 +108,15 @@ public struct FileMachineStore: MachineStore {
 
     public func bundle(for id: VirtualMachineID) -> MachineBundle {
         MachineBundle(library: library, id: id)
+    }
+
+    public func volumeIdentifier(of id: VirtualMachineID) async throws -> String? {
+        let url = bundle(for: id).url
+        do {
+            return try url.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString
+        } catch {
+            throw StorageError.readFailed(url.path, error.localizedDescription)
+        }
     }
 
     public func update(_ configuration: MachineConfiguration) async throws {
@@ -395,8 +417,7 @@ public struct FileMachineStore: MachineStore {
     public func libraryVolume() async throws -> LibraryVolume {
         do {
             try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
-            let name = try library.resourceValues(forKeys: [.volumeLocalizedNameKey]).volumeLocalizedName
-            return LibraryVolume(name: name ?? library.path, available: try availableCapacity(library))
+            return LibraryVolume(name: try Self.volumeName(of: library), available: try availableCapacity(library))
         } catch {
             throw StorageError.writeFailed(library.path, error.localizedDescription)
         }
