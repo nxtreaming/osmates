@@ -49,6 +49,11 @@ enum AML {
         }
     }
 
+    // Always a DWordConst, whatever the value, for a loader to patch in place.
+    static func dword(_ value: UInt32) -> [UInt8] {
+        [0x0C] + bytes(value)
+    }
+
     static func string(_ text: String) -> [UInt8] {
         [0x0D] + Array(text.utf8) + [0x00]
     }

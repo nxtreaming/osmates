@@ -10,17 +10,23 @@ struct ACPITables {
     let hasTPM: Bool
     // From the machine's identity, so that the DSDT depends on the machine alone.
     let batterySerial: String
+    // A VM generation counter, for a machine with a generation (ADR-0064).
+    let hasGenerationCounter: Bool
 
-    init(cpuCount: Int, interruptController: InterruptController, hasTPM: Bool, batterySerial: String) {
+    init(
+        cpuCount: Int, interruptController: InterruptController, hasTPM: Bool, batterySerial: String,
+        hasGenerationCounter: Bool = false
+    ) {
         self.init(
             cpuCount: cpuCount, redistributorSize: interruptController.redistributorSize,
             messageFrameSize: interruptController.messageFrameSize,
-            messageInterrupts: interruptController.messageInterrupts, hasTPM: hasTPM, batterySerial: batterySerial)
+            messageInterrupts: interruptController.messageInterrupts, hasTPM: hasTPM, batterySerial: batterySerial,
+            hasGenerationCounter: hasGenerationCounter)
     }
 
     init(
         cpuCount: Int, redistributorSize: UInt64, messageFrameSize: UInt64, messageInterrupts: Range<UInt32>,
-        hasTPM: Bool, batterySerial: String
+        hasTPM: Bool, batterySerial: String, hasGenerationCounter: Bool = false
     ) {
         self.cpuCount = cpuCount
         self.redistributorSize = redistributorSize
@@ -28,6 +34,7 @@ struct ACPITables {
         self.messageInterrupts = messageInterrupts
         self.hasTPM = hasTPM
         self.batterySerial = batterySerial
+        self.hasGenerationCounter = hasGenerationCounter
     }
 
     static let tablesFile = "etc/acpi/tables"
@@ -42,21 +49,35 @@ struct ACPITables {
         var loader = Loader()
         loader.allocate(Self.tablesFile, alignment: 64, zone: .high)
         loader.allocate(Self.rootPointerFile, alignment: 16, zone: .fSegment)
+        if hasGenerationCounter {
+            // A page of its own, below 4 GiB as VGIA's pointer is 32 bits (QEMU's vmgenid).
+            loader.allocate(GenerationCounter.blobFile, alignment: 4096, zone: .high)
+        }
 
-        func add(_ table: Data, pointers: [Int] = []) -> Int {
+        func add(_ table: Data, pointers: [(offset: Int, size: UInt8, pointee: String)] = []) -> Int {
             while tables.count % 8 != 0 { tables.append(0) }
             let offset = tables.count
             tables.append(table)
             for pointer in pointers {
-                loader.addPointer(in: Self.tablesFile, at: offset + pointer, size: 8, to: Self.tablesFile)
+                loader.addPointer(
+                    in: Self.tablesFile, at: offset + pointer.offset, size: pointer.size, to: pointer.pointee)
             }
             loader.addChecksum(in: Self.tablesFile, at: offset + 9, start: offset, length: table.count)
             return offset
         }
 
-        let dsdt = add(Self.table("DSDT", revision: 2, differentiatedDefinitions()))
+        let generationPointer =
+            hasGenerationCounter
+            ? [(offset: 36 + Self.generationAddressOffset, size: UInt8(4), pointee: GenerationCounter.blobFile)] : []
+        let dsdt = add(Self.table("DSDT", revision: 2, differentiatedDefinitions()), pointers: generationPointer)
+        if hasGenerationCounter {
+            loader.writePointer(
+                in: GenerationCounter.addressFile, at: 0, size: 8, to: GenerationCounter.blobFile,
+                offset: GenerationCounter.valueOffset)
+        }
+        let pointer = { (offset: Int) in [(offset: offset, size: UInt8(8), pointee: Self.tablesFile)] }
         var entries = [
-            add(fixedDescription(dsdt: dsdt), pointers: [140]),
+            add(fixedDescription(dsdt: dsdt), pointers: pointer(140)),
             add(interruptControllers()),
             add(genericTimer()),
             add(pciConfiguration()),
@@ -67,7 +88,7 @@ struct ACPITables {
         }
         let xsdt = add(
             Self.table("XSDT", revision: 1, Data(entries.flatMap { AML.bytes(UInt64($0)) })),
-            pointers: entries.indices.map { 36 + $0 * 8 })
+            pointers: entries.indices.flatMap { pointer(36 + $0 * 8) })
 
         var rootPointer = Data("RSD PTR ".utf8)
         rootPointer.append(0)
@@ -212,8 +233,32 @@ struct ACPITables {
         let body = AML.scope(
             "\\_SB",
             processors.flatMap { $0 } + console + links.flatMap { $0 } + pciRoot() + tpm + genericEvents()
-                + powerSupply() + battery() + adapter())
-        return Data(body)
+                + powerSupply() + battery() + adapter() + (hasGenerationCounter ? generationCounter() : []))
+        let address = hasGenerationCounter ? AML.declare("VGIA", AML.dword(0)) : []
+        return Data(address + body)
+    }
+
+    // VGIA's DWord, first in the DSDT's body: a NameOp, its name and the DWord prefix come before it.
+    static let generationAddressOffset = 6
+
+    // Microsoft's VM generation counter (Virtual Machine Generation ID, 2012), as QEMU's: `_HID` the vendor's own,
+    // `_CID` and `_DDN` `VM_Gen_Counter`, and `ADDR` the value's address, low and high Dwords, in a package filled
+    // in place, as Windows mishandles one a method builds. Absent until the loader patched VGIA.
+    private func generationCounter() -> [UInt8] {
+        let address = AML.name("\\VGIA")
+        return AML.device(
+            "VGEN", AML.declare("_HID", AML.string(DeviceIdentifiers.generationCounter)),
+            AML.declare("_CID", AML.string("VM_Gen_Counter")), AML.declare("_DDN", AML.string("VM_Gen_Counter")),
+            AML.method(
+                "_STA", arguments: 0, AML.if(AML.equal(address, AML.integer(0)), AML.return(AML.integer(0))),
+                AML.return(AML.integer(0x0F))),
+            AML.declare("VADR", AML.package([AML.integer(0), AML.integer(0)])),
+            AML.method(
+                "ADDR", arguments: 0, serialized: true,
+                AML.add(
+                    address, AML.integer(UInt64(GenerationCounter.valueOffset)),
+                    into: AML.index(AML.name("VADR"), AML.integer(0))),
+                AML.return(AML.name("VADR"))))
     }
 
     // A control method power button (9.5), and the battery and the AC adapter, notified through a generic event
@@ -239,7 +284,8 @@ struct ACPITables {
             AML.method(
                 "_EVT", arguments: 1, serialized: true, AML.store(AML.name("ESEL"), into: selector),
                 notify("\\_SB.PWRB", 0x80, on: .powerButton), notify("\\_SB.BAT0", 0x81, on: .batteryInformation),
-                notify("\\_SB.BAT0", 0x80, on: .batteryStatus), notify("\\_SB.ADP0", 0x80, on: .adapter)))
+                notify("\\_SB.BAT0", 0x80, on: .batteryStatus), notify("\\_SB.ADP0", 0x80, on: .adapter),
+                hasGenerationCounter ? notify("\\_SB.VGEN", 0x80, on: .generation) : []))
         return button + events
     }
 
@@ -443,6 +489,13 @@ private struct Loader {
     // Adds the address of `pointee` to the offset into it that the pointer holds.
     mutating func addPointer(in file: String, at offset: Int, size: UInt8, to pointee: String) {
         append(2, Self.name(file) + Self.name(pointee) + AML.bytes(UInt32(offset)) + [size])
+    }
+
+    // The firmware writes the address of `pointee`, plus `offset`, into the guest-writable fw_cfg file `file`.
+    mutating func writePointer(in file: String, at destination: Int, size: UInt8, to pointee: String, offset: Int) {
+        append(
+            4,
+            Self.name(file) + Self.name(pointee) + AML.bytes(UInt32(destination)) + AML.bytes(UInt32(offset)) + [size])
     }
 
     mutating func addChecksum(in file: String, at offset: Int, start: Int, length: Int) {

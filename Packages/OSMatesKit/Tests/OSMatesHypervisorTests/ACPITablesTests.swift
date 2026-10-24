@@ -7,6 +7,8 @@ import Testing
     // The tables at the addresses a firmware would put them, after running the loader's commands as EDK2 does.
     struct Loaded {
         var blobs: [String: (address: UInt64, data: Data)] = [:]
+        // What WRITE_POINTER commands write into guest-writable files, by file.
+        var written: [String: (offset: Int, value: UInt64, size: Int)] = [:]
 
         init(_ files: [FirmwareConfiguration.File]) throws {
             let byName = Dictionary(uniqueKeysWithValues: files.map { ($0.name, $0.data) })
@@ -19,15 +21,32 @@ import Testing
                 switch type {
                 case 1:
                     let data = try #require(byName[file])
-                    blobs[file] = (next, data)
-                    next += 0x10_0000
+                    // Below 4 GiB, as EDK2 allocates a blob a 32-bit pointer refers to.
+                    let alignment = UInt64(command.integer(UInt32.self, at: 60))
+                    let low = alignment == 4096
+                    blobs[file] = (low ? 0x4800_0000 : next, data)
+                    if !low { next += 0x10_0000 }
                 case 2:
                     let pointee = command.name(at: 60)
                     let offset = Int(command.integer(UInt32.self, at: 116))
+                    let size = Int(command[command.startIndex + 120])
                     var blob = try #require(blobs[file])
-                    let value = blob.data.integer(UInt64.self, at: offset) + (try #require(blobs[pointee])).address
-                    blob.data.replaceSubrange(offset..<offset + 8, with: AML.bytes(value))
+                    let address = (try #require(blobs[pointee])).address
+                    if size == 4 {
+                        let value = UInt64(blob.data.integer(UInt32.self, at: offset)) + address
+                        try #require(value <= UInt32.max, "a 32-bit pointer to a blob below 4 GiB")
+                        blob.data.replaceSubrange(offset..<offset + 4, with: AML.bytes(UInt32(value)))
+                    } else {
+                        let value = blob.data.integer(UInt64.self, at: offset) + address
+                        blob.data.replaceSubrange(offset..<offset + 8, with: AML.bytes(value))
+                    }
                     blobs[file] = blob
+                case 4:
+                    let source = command.name(at: 60)
+                    let destination = Int(command.integer(UInt32.self, at: 116))
+                    let offset = UInt64(command.integer(UInt32.self, at: 120))
+                    let size = Int(command[command.startIndex + 124])
+                    written[file] = (destination, (try #require(blobs[source])).address + offset, size)
                 case 3:
                     let result = Int(command.integer(UInt32.self, at: 60))
                     let range =
@@ -260,6 +279,81 @@ import Testing
                     0xC0,
                     0x3D, 0xD7, 0x66,
                 ])
+    }
+}
+
+// MARK: - VM Generation ID (ADR-0064)
+
+extension ACPITablesTests {
+    // The tables and the counter's files, as fw_cfg gives them; the loader never writes the address file here.
+    static func generationFiles() -> [FirmwareConfiguration.File] {
+        let pointer = UnsafeMutableRawPointer.allocate(byteCount: 4096, alignment: 4096)
+        defer { pointer.deallocate() }
+        let counter = GenerationCounter(
+            memory: GuestMemory(base: 0x4000_0000, size: 4096, pointer: pointer), generation: .random(onVolume: nil))
+        return ACPITables(
+            cpuCount: 1, redistributorSize: 0x20000, messageFrameSize: 0x10000, messageInterrupts: 96..<160,
+            hasTPM: false, batterySerial: serial, hasGenerationCounter: true
+        ).files() + counter.files
+    }
+
+    // Device (VGEN) as QEMU's vmgenid has it but for the _HID, by ACPI 6.5's encoding of this ASL, checked by hand:
+    // Name (_HID, "OSMT0001"), Name (_CID, "VM_Gen_Counter"), Name (_DDN, "VM_Gen_Counter"),
+    // Method (_STA) { If (\VGIA == Zero) { Return (Zero) } Return (0x0F) }, Name (VADR, Package (2) { Zero, Zero }),
+    // Method (ADDR, 0, Serialized) { Add (\VGIA, 0x28, Index (VADR, Zero)) Return (VADR) }.
+    static let generationDevice = compiled(
+        """
+        5B824907 5647454E 085F4849 440D4F53 4D543030 30310008 5F434944 0D564D5F 47656E5F 436F756E 74657200 085F4444
+        4E0D564D 5F47656E 5F436F75 6E746572 0014145F 53544100 A00A935C 56474941 00A400A4 0A0F0856 41445212 04020000
+        141A4144 44520872 5C564749 410A2888 56414452 0000A456 414452
+        """)
+
+    // If ((Local0 & 0x0800) == 0x0800) { Notify (\_SB.VGEN, 0x80) }, the event selector's bit 11.
+    static let generationEvent = compiled("A018937B 600B0008 000B0008 865C2E5F 53425F56 47454E0A 80")
+
+    @Test func describesTheGenerationCounter() throws {
+        let tables = try #require(Self.generationFiles().first { $0.name == ACPITables.tablesFile }).data
+        #expect(tables.firstRange(of: Self.generationDevice) != nil)
+        #expect(tables.firstRange(of: Self.generationEvent) != nil)
+        // VGIA, a DWordConst of the DSDT's body the loader patches, at the start of its body.
+        let dsdt = try #require(tables.firstRange(of: Data("DSDT".utf8))).lowerBound
+        #expect(Array(tables[dsdt + 36..<dsdt + 42]) == [0x08] + Array("VGIA".utf8) + [0x0C])
+        #expect(ACPITables.generationAddressOffset == 6)
+    }
+
+    @Test func linksTheGenerationBlob() throws {
+        let files = Self.generationFiles()
+        let commands = try #require(files.first { $0.name == ACPITables.loaderFile }).data
+        let kinds = stride(from: 0, to: commands.count, by: 128).map { start in
+            (commands.integer(UInt32.self, at: start), commands.name(at: start + 4), start)
+        }
+        let allocation = try #require(kinds.firstIndex { $0.0 == 1 && $0.1 == GenerationCounter.blobFile })
+        let pointer = try #require(
+            kinds.firstIndex { $0.0 == 2 && commands.name(at: $0.2 + 60) == GenerationCounter.blobFile })
+        let checksum = try #require(kinds.firstIndex { $0.0 == 3 })
+        #expect(allocation < pointer && pointer < checksum, "allocated, then patched into the DSDT before its checksum")
+        let loaded = try Loaded(files)
+        let blob = try #require(loaded.blobs[GenerationCounter.blobFile])
+        let tables = try #require(loaded.blobs[ACPITables.tablesFile]?.data)
+        let dsdt = try #require(tables.firstRange(of: Data("DSDT".utf8))).lowerBound
+        #expect(UInt64(tables.integer(UInt32.self, at: dsdt + 42)) == blob.address, "VGIA")
+        #expect(tables[dsdt..<dsdt + Int(tables.integer(UInt32.self, at: dsdt + 4))].reduce(0, &+) == 0)
+        let written = try #require(loaded.written[GenerationCounter.addressFile])
+        #expect(written.offset == 0 && written.size == 8)
+        #expect(written.value == blob.address + UInt64(GenerationCounter.valueOffset))
+        #expect(blob.data == Data(count: GenerationCounter.blobSize))
+    }
+
+    @Test func leavesTheCounterOutWithoutAGeneration() throws {
+        let tables = try Self.dsdt()
+        #expect(tables.firstRange(of: Data("VGEN".utf8)) == nil)
+        #expect(tables.firstRange(of: Data("VGIA".utf8)) == nil)
+        let files = ACPITables(
+            cpuCount: 1, redistributorSize: 0x20000, messageFrameSize: 0x10000, messageInterrupts: 96..<160,
+            hasTPM: false, batterySerial: Self.serial
+        ).files()
+        let commands = try #require(files.first { $0.name == ACPITables.loaderFile }).data
+        #expect(commands.firstRange(of: Data(GenerationCounter.blobFile.utf8)) == nil)
     }
 }
 

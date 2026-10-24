@@ -12,6 +12,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     public var network: NetworkAttachment?
     public var display: DisplaySpec?
     public var serialConsoleLog: URL?
+    // The folder of a saved state the machine resumes from instead of booting (SavedStateFiles).
     public var savedState: URL?
     // Applies to the first boot of a macOS guest after its installation only.
     public var provisioning: GuestProvisioning?
@@ -23,6 +24,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     public var shares: [SharedFolder]?
     // A spec file may leave it out, which is Mac Style for a Windows or Linux guest (ADR-0054).
     public var shortcuts: ShortcutProfile?
+    // The VM Generation ID the engine gives the guest; without one it has no generation device (ADR-0064).
+    public var generation: MachineGeneration?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -40,7 +43,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         guestSystem: GuestOperatingSystem? = nil,
         clipboard: ClipboardSharing? = nil,
         shares: [SharedFolder]? = nil,
-        shortcuts: ShortcutProfile? = nil
+        shortcuts: ShortcutProfile? = nil,
+        generation: MachineGeneration? = nil
     ) {
         self.id = id
         self.name = name
@@ -58,6 +62,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.clipboard = clipboard
         self.shares = shares
         self.shortcuts = shortcuts
+        self.generation = generation
     }
 
     public func validate() throws {
