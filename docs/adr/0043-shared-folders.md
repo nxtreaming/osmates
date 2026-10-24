@@ -11,7 +11,8 @@
   turns, so Shift and Control select several files. Point 6 is amended by [ADR-0056](0056-ssh.md): the folder of
   OSMates' ssh configuration is protected too. The read failure in Consequences is
   [ADR-0062](0062-share-reads-that-viofs-fails.md)'s: the guest agent reads again, and the suite records it, until
-  virtio-win ships its fix.
+  virtio-win ships its fix. Part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves the FUSE session, nodes
+  and open files with a snapshot's memory and opens them again at its restore.
 - Date: 2026-10-11
 - Evidence: `FUSEServerTests`, `VirtioFileSystemTests`, `FramebufferDropTests`, `PCISlotsTests`, `SharedFolderTests`,
   `MachineSettingChangeTests`, `WindowsAnswerFileTests`, `WindowsDriverTests`, `FileMachineStoreTests`,

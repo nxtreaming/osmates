@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 import Hypervisor
@@ -58,6 +59,14 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     // The Mac's battery, which the battery and the AC adapter follow, notified through the event selector (ADR-0050).
     private let powerSource: HypervisorEngine.PowerSource
     private var genericEvents: GenericEventDevice?
+    private var supply: PowerSupply?
+    private var interruptController: InterruptController?
+    private var variablesFlash: Flash?
+    // The VM Generation ID, when the spec has one (ADR-0064).
+    private var generationCounter: GenerationCounter?
+    // The last reset whose firmware vCPU 0 started: a save waits for a reset under way to get there.
+    private let startedResets = Atomic(0)
+    private let firmwareDigest = Mutex<Data?>(nil)
 
     // The link the machine's network device is on, and how to get another to the same network.
     struct Network {
@@ -118,13 +127,22 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     }
 
     public func start() async throws {
+        try await build()
+        ram.write(deviceTree, at: MemoryMap.ram)
+        _ = cpus[0].powerOn(entry: MemoryMap.codeFlash, context: MemoryMap.ram, generation: 0)
+    }
+
+    // Writes nothing into guest memory: a restore reads the saved image into memory nothing touched (ADR-0064).
+    private func build(restoring: Bool = false, tpmVolatileState volatileState: Data? = nil) async throws {
         // A TPM whose state is damaged stops the start before any VM exists (ADR-0051).
         let tpm = try boot.tpmState.map { state in
-            try TPMInterface(tpm: TPM(state: state) { [weak self] failure in self?.tpmStalled(failure) })
+            try TPMInterface(
+                tpm: TPM(state: state, restoring: volatileState) { [weak self] failure in self?.tpmStalled(failure) })
         }
         self.tpm = tpm
         try check(hv_vm_create(nil), "hv_vm_create")
         let interruptController = try InterruptController(cpuCount: spec.cpuCount)
+        self.interruptController = interruptController
         try check(
             hv_vm_map(
                 ram.pointer, ram.base, Int(ram.size),
@@ -138,6 +156,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             size: MemoryMap.flashSize, writable: true)
         try code.mapForReading()
         try variables.mapForReading()
+        variablesFlash = variables
         let console = console
         let uart = PL011(base: MemoryMap.uart) { console.write($0) }
         self.uart = uart
@@ -145,7 +164,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         self.realTimeClock = realTimeClock
         let tables = ACPITables(
             cpuCount: spec.cpuCount, interruptController: interruptController, hasTPM: tpm != nil,
-            batterySerial: identity.serial(of: "battery/0"))
+            batterySerial: identity.serial(of: "battery/0"), hasGenerationCounter: spec.generation != nil)
+        let generationCounter = spec.generation.map { GenerationCounter(memory: ram, generation: $0) }
+        self.generationCounter = generationCounter
         let firstSPI = interruptController.firstSPI
         // Whether the machine has a battery is decided here, for the whole run.
         let battery = powerSource.battery()
@@ -155,6 +176,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             isLineEnabled: { InterruptController.isEnabled(eventInterrupt) })
         let supply = PowerSupply(battery: battery) { events.raise($0) }
         genericEvents = events
+        self.supply = supply
         let sendMessage: @Sendable (UInt64, UInt32) -> Void = { address, data in
             hv_gic_send_msi(address, data)
         }
@@ -174,7 +196,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         guard let slots = PCISlots(diskCount: diskSpecs.count) else {
             throw HypervisorError.unsupported("more than \(PCISlots.diskLimit) disks")
         }
-        var functions: [Int: PCIFunction] = [PCISlots.usb: usb]
+        var functions: [Int: any PCIFunction & StatefulDevice] = [PCISlots.usb: usb]
         for (index, disk) in diskSpecs.enumerated() {
             let controller = NVMeController(
                 memory: ram, storage: try FileBlockStorage(url: disk.image, readOnly: disk.readOnly),
@@ -214,11 +236,11 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         }
         let pci = PCIHost(devices: functions)
 
+        // Written where vCPU 0 enters the firmware, by `start` and each reset, never by a restore.
         deviceTree = MachineDescription(
             cpuCount: spec.cpuCount, memorySize: spec.memorySize, interruptController: interruptController,
             hasTPM: tpm != nil
         ).deviceTree().encoded()
-        ram.write(deviceTree, at: MemoryMap.ram)
 
         cpus = (0..<spec.cpuCount).map { VirtualCPU(index: $0, machine: self) }
         running.withLock { $0 = true }
@@ -227,7 +249,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         // vCPU 0 to power on.
         let configuration = FirmwareConfiguration(
             base: MemoryMap.firmwareConfiguration, memory: ram,
-            files: [ramfb?.file].compactMap(\.self) + tables.files()
+            files: [ramfb?.file].compactMap(\.self) + tables.files() + (generationCounter?.files ?? [])
                 + SMBIOSTables(spec: spec, processorID: cpus[0].midr).files())
         let trustedPlatform: [any MMIODevice] = tpm.map { [$0, PhysicalPresence()] } ?? []
         bus = MMIOBus(
@@ -235,13 +257,17 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
                 code, variables, uart, realTimeClock, configuration, pci, PCIMemoryWindow(host: pci),
                 events, supply,
             ] + trustedPlatform)
-        let optional: [(any Resettable)?] = [ramfb, tpm]
+        let optional: [(any Resettable)?] = [ramfb, tpm, generationCounter]
         resettable = [code, variables, uart, configuration, pci, events] + optional.compactMap(\.self)
-        if battery != nil {
-            let source = powerSource
-            source.onChange { supply.update(source.battery()) }
+        if !restoring {
+            followTheBattery()
         }
-        _ = cpus[0].powerOn(entry: MemoryMap.codeFlash, context: MemoryMap.ram, generation: 0)
+    }
+
+    private func followTheBattery() {
+        guard let supply, supply.devices != 0 else { return }
+        let source = powerSource
+        source.onChange { supply.update(source.battery()) }
     }
 
     // Optical discs are in USB drives, on the root hub ports that are left.
@@ -256,36 +282,24 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
 
     // Every vCPU exists before any runs, because the interrupt controller's topology is fixed once one does.
     private func startThreads() async throws {
-        let created = DispatchGroup()
-        let failure = Mutex<(any Error)?>(nil)
-        let finished = DispatchGroup()
-        for cpu in cpus {
-            created.enter()
-            finished.enter()
-            let thread = Thread { [self] in
-                withExtendedLifetime(self) {
-                    do {
-                        try cpu.create()
-                        created.leave()
-                        cpu.run()
-                    } catch {
-                        failure.withLock { $0 = error }
-                        created.leave()
-                    }
-                    finished.leave()
-                }
+        let cpus = cpus
+        let threads = DispatchGroup()
+        let creation = await withCheckedContinuation { continuation in
+            queue.async {
+                // Ahead of the Mac's default-QoS work, behind its interface (ADR-0070).
+                continuation.resume(
+                    returning: Result {
+                        try VirtualCPUThreads.start(cpus, qualityOfService: .userInitiated, running: threads)
+                    })
             }
-            thread.name = "vCPU \(cpu.index)"
-            // Ahead of the Mac's default-QoS work, behind its interface (ADR-0070).
-            thread.qualityOfService = .userInitiated
-            thread.start()
         }
-        await withCheckedContinuation { continuation in created.notify(queue: queue) { continuation.resume() } }
-        if let error = failure.withLock({ $0 }) {
+        do {
+            try creation.get()
+        } catch {
             stopThreads()
             throw error
         }
-        finished.notify(queue: queue) { [self] in finish() }
+        threads.notify(queue: queue) { [self] in finish() }
     }
 
     func cpu(withAffinity mpidr: UInt64) -> VirtualCPU? {
@@ -333,6 +347,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         }
         ram.write(deviceTree, at: MemoryMap.ram)
         _ = cpus[0].powerOn(entry: MemoryMap.codeFlash, context: MemoryMap.ram, generation: generation)
+        startedResets.store(generation, ordering: .sequentiallyConsistent)
         continuation.yield(.restarted(lastScreen: lastScreen))
     }
 
@@ -431,8 +446,114 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         stopThreads()
     }
 
-    public func restore(from savedState: URL) async throws {
-        throw HypervisorError.unsupported("restoring saved memory")
+    // MARK: - Saved states (ADR-0064)
+
+    // A machine of another shape is refused before anything is made; one that fails later is discarded (ADR-0064).
+    public func restore(from savedState: SavedStateFiles) async throws {
+        let state = try MachineState.read(from: savedState.machineState)
+        guard let saved = state.machine else {
+            throw HypervisorError.savedStateUnusable("it holds the processors and memory but no machine")
+        }
+        let problems = saved.shape.problems(on: try shape())
+        guard problems.isEmpty else { throw HypervisorError.savedStateUnusable(problems.joined(separator: "; ")) }
+        let clock = ContinuousClock()
+        let started = clock.now
+        gate.change { holds, _ in holds.holdForSnapshot() }
+        do {
+            try await build(restoring: true, tpmVolatileState: saved.tpmVolatileState)
+            let read = try MemoryImage.read(from: savedState.memory, into: ram)
+            let path = try restoreProcessors(state)
+            let notifies = try restoreDevices(saved)
+            for disk in disks {
+                disk.resume()
+            }
+            resumeDevices()
+            gate.releaseSnapshot()
+            display?.announceRestoredScanout()
+            if notifies { genericEvents?.raise(.generation) }
+            Self.logger.notice(
+                "Restored \(self.spec.name, privacy: .public) from memory saved \(state.savedAt.formatted(.iso8601), privacy: .public) on \(state.hostBuild, privacy: .public), \(read >> 20) MiB, the GIC through its \(path.rawValue, privacy: .public), in \((clock.now - started) / .seconds(1), format: .fixed(precision: 2), privacy: .public) s"
+            )
+        } catch {
+            stopThreads()
+            throw error
+        }
+    }
+
+    private var processors: MachineProcessors? {
+        interruptController.map { MachineProcessors(cpus: cpus, interruptController: $0) }
+    }
+
+    private func restoreProcessors(_ state: MachineState) throws -> InterruptController.RestorePath {
+        guard let processors, let interruptController else {
+            throw HypervisorError.savedStateUnusable("the machine has no processors to restore")
+        }
+        let host = MachineState.Host(
+            processor: try ProcessorIdentity.host(midr: cpus[0].midr, features: try processors.features()),
+            cpuCount: cpus.count, interrupts: interruptController.layout,
+            streamingVectorLength: VirtualCPU.streamingVectorLength,
+            systemRegisters: Set(cpus[0].acceptedRegisters.map { UInt32($0.rawValue) }))
+        let offset = gate.continueCounter(from: state.guestCounter)
+        return try processors.restore(state, on: host, counterOffset: offset)
+    }
+
+    // After the GIC, so that the lines the devices drive again reach it; true when the generation changed.
+    private func restoreDevices(_ saved: MachineState.Machine) throws -> Bool {
+        guard saved.devices.count == bus.devices.count else {
+            throw HypervisorError.savedStateUnusable(
+                "it has \(saved.devices.count) devices on the memory bus, and the machine \(bus.devices.count)")
+        }
+        for (device, state) in zip(bus.devices, saved.devices) {
+            try device.restore(state)
+        }
+        if let state = saved.display {
+            try display?.restore(state)
+        }
+        let notifies = try saved.generation.map { try generationCounter?.restore($0) ?? false } ?? false
+        input.releaseAfterRestore()
+        followTheBattery()
+        return notifies
+    }
+
+    // The disks quiesce in the snapshot's own step.
+    private func quiesceDevices() {
+        genericEvents?.quiesce()
+        usb?.quiesce()
+        networkDevice?.quiesce()
+        gpu?.quiesce()
+        fileSystem?.quiesce()
+    }
+
+    private func resumeDevices() {
+        fileSystem?.resume()
+        gpu?.resume()
+        networkDevice?.resume()
+        usb?.resume()
+        genericEvents?.resume()
+    }
+
+    private func shape() throws -> MachineState.Shape {
+        MachineState.Shape(
+            cpuCount: spec.cpuCount, memorySize: spec.memorySize,
+            disks: spec.disks.map {
+                MachineState.Disk(isOpticalDisc: $0.media == .opticalDisc, isReadOnly: $0.readOnly)
+            },
+            hasDisplay: spec.display != nil, macAddress: spec.network?.macAddress.description,
+            hasTPM: boot.tpmState != nil, hasGenerationCounter: spec.generation != nil, firmware: try firmware())
+    }
+
+    // Read once a run: the firmware does not change while it runs.
+    private func firmware() throws -> Data {
+        if let digest = firmwareDigest.withLock({ $0 }) { return digest }
+        let contents: Data
+        do {
+            contents = try Data(contentsOf: boot.code, options: .alwaysMapped)
+        } catch {
+            throw HypervisorError.firmwareUnavailable(boot.code.path, error.localizedDescription)
+        }
+        let digest = Data(SHA256.hash(data: contents))
+        firmwareDigest.withLock { $0 = digest }
+        return digest
     }
 
     // A shared network ends with the daemon that owned it; the device moves to the one that replaced it.
@@ -527,34 +648,37 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         continuation.yield(.displayChanged(DisplaySpec(width: width, height: height, scale: display?.scale ?? 1)))
     }
 
-    // With every vCPU held and each disk's commands done and synced (ADR-0013, ADR-0046); a revert is a cold boot. The
-    // hold runs off the cooperative pool until each copy has its own data (ADR-0053).
+    // With every vCPU held and each disk's commands done and synced (ADR-0013, ADR-0046). With memory, the GIC, the
+    // vCPUs, every device and the memory are saved in the hold too (ADR-0064). The hold runs off the cooperative pool
+    // until each copy has its own data (ADR-0053).
     public func snapshot(into directory: URL, includingMemory: Bool) async throws {
-        guard !includingMemory else { throw HypervisorError.unsupported("snapshots with memory") }
         if let stall = gate.read({ holds, _ in holds.stalls.first }) {
             throw HypervisorError.snapshotFailed(stall.reason.cause)
         }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
             snapshotQueue.async { [self] in
-                continuation.resume(with: Result { try holdAndCopy(into: directory) })
+                continuation.resume(with: Result { try holdAndCopy(into: directory, savingMemory: includingMemory) })
             }
         }
     }
 
-    private func holdAndCopy(into directory: URL) throws {
+    private func holdAndCopy(into directory: URL, savingMemory: Bool) throws {
+        // A save of memory has every disk's reads done too: they write the guest's memory.
+        let quiesced = savingMemory ? disks : disks.filter { !$0.isReadOnly }
         let writable = disks.filter { !$0.isReadOnly }
         let clock = ContinuousClock()
         let started = clock.now
         var splitting = Duration.zero
+        var saving = Duration.zero
         var copies: [String] = []
         defer {
             Self.logger.notice(
-                "The snapshot held \(self.spec.name, privacy: .public) for \((clock.now - started) / .seconds(1), format: .fixed(precision: 1), privacy: .public) s, \(splitting / .seconds(1), format: .fixed(precision: 1), privacy: .public) s of it splitting the copies of \(copies.joined(separator: ", "), privacy: .public)"
+                "The snapshot held \(self.spec.name, privacy: .public) for \((clock.now - started) / .seconds(1), format: .fixed(precision: 1), privacy: .public) s, \(saving / .seconds(1), format: .fixed(precision: 1), privacy: .public) s of it saving its memory and \(splitting / .seconds(1), format: .fixed(precision: 1), privacy: .public) s splitting the copies of \(copies.joined(separator: ", "), privacy: .public)"
             )
         }
         // Without a vCPU in the guest, the TPM and the disks get no new work.
-        gate.holdForSnapshot(cpus)
+        try holdBetweenResets(savingMemory: savingMemory)
         defer { gate.releaseSnapshot() }
         // A command the guest sent before the hold may still be saving the TPM's state.
         while tpm?.isExecuting == true {
@@ -564,11 +688,11 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             Thread.sleep(forTimeInterval: 0.001)
         }
         defer {
-            for disk in writable {
+            for disk in quiesced {
                 disk.resume()
             }
         }
-        for disk in writable {
+        for disk in quiesced {
             switch disk.quiesce() {
             case .done:
                 break
@@ -578,6 +702,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
                 throw HypervisorError.snapshotFailed("cannot flush \(disk.path): \(String(cString: strerror(error)))")
             }
         }
+        if savingMemory {
+            let began = clock.now
+            try save(into: SavedStateFiles(url: directory))
+            saving = clock.now - began
+        }
+        try variablesFlash?.synchronize()
         try Self.flush(boot.variables)
         for file in writable.map({ URL(filePath: $0.path) }) + [boot.variables] {
             let copy = directory.appending(path: file.lastPathComponent)
@@ -600,6 +730,42 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
                 throw HypervisorError.snapshotFailed("cannot write \(copy.path): \(String(describing: error))")
             }
         }
+    }
+
+    // A save during a reset would have no vCPU to start again, and the reset waits for the hold to end.
+    private func holdBetweenResets(savingMemory: Bool) throws {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while true {
+            gate.holdForSnapshot(cpus)
+            guard savingMemory, resets != startedResets.load(ordering: .sequentiallyConsistent) else { return }
+            gate.releaseSnapshot()
+            guard ContinuousClock.now < deadline, !isStopping else {
+                throw HypervisorError.snapshotFailed("the machine was still resetting")
+            }
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+    }
+
+    private func save(into files: SavedStateFiles) throws {
+        guard let processors else { throw HypervisorError.snapshotFailed("the machine has not started") }
+        quiesceDevices()
+        defer { resumeDevices() }
+        let saved = try processors.save(host: try ProcessorIdentity.host(midr: cpus[0].midr, features: [:]))
+        let machine = MachineState.Machine(
+            shape: try shape(), devices: try bus.devices.map { try $0.capture() }, display: display?.saved,
+            generation: generationCounter?.saved)
+        let state = MachineState(
+            savedAt: .now, hostBuild: MachineState.currentHostBuild, processor: saved.processor,
+            guestCounter: gate.read { holds, now in holds.guestTicks(at: now) }, resets: resets,
+            interruptController: saved.interruptController, cpus: saved.cpus, machine: machine)
+        let written = try MemoryImage.write(ram, to: files.memory)
+        do {
+            try state.write(to: files.machineState)
+        } catch {
+            unlink(files.memory.path)
+            throw error
+        }
+        Self.logger.notice("Saved \(self.spec.name, privacy: .public)'s memory, \(written >> 20) MiB of data")
     }
 
     private static func clone(_ item: URL, into directory: URL) throws {

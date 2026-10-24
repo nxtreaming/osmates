@@ -1,5 +1,5 @@
 // A device the guest reaches through memory-mapped registers. Accesses come from any vCPU thread.
-protocol MMIODevice: AnyObject, Sendable {
+protocol MMIODevice: AnyObject, Sendable, StatefulDevice {
     var base: UInt64 { get }
     var size: UInt64 { get }
     func read(at offset: UInt64, width: Int) -> UInt64

@@ -30,6 +30,9 @@
   machine before another of the run's machines starts, and only `disk-clone-boot` and `disk-desktop-run` run a second,
   with their reason in the table. It amends point 11 and the last consequence of
   [ADR-0060](0060-stops-wait-for-windows-servicing.md).
+  Part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) adds `memory-snapshot` after `snapshot-revert` to point
+  1, 48 steps in all, and to point 11 that a revert waits as a start does and its new worker runs the run's own
+  machine.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `keepsOneBase`, `comparesDevicesWithoutSerials`,
@@ -196,7 +199,7 @@ at once is the running machine's writes while a copy of it boots, which FX-21 me
 
 ## Decision
 
-1. **Named steps.** `checksWindows` runs the 47 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
+1. **Named steps.** `checksWindows` runs the 48 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
    what it needs and the setting it needs, if any; the integration tests give each its body.
    - `install` is the only step a clone cannot run: `vm create` from the ISO, the bundle's files, Setup's discs gone,
      the firmware's first boot from the answer disc, the ISO unchanged, the CLI's clipboard default.
@@ -362,6 +365,9 @@ at once is the running machine's writes while a copy of it boots, which FX-21 me
     - So `osmates run --desktop` while the machine writes, which `desktop-run` also checked, and a clone's start
       while it writes, which `clone` also checked, are left to those two steps, on a fragmented disk and within
       FX-21's bounds.
+    - `snapshot-revert` and `memory-snapshot` start no other machine. A revert of the running machine stops its worker
+      and starts another for the same machine, from the reverted disk or the saved memory: the run's own machine, not
+      a second guest. The runner waits before each revert as before a start.
 
 ## Consequences
 

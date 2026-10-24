@@ -197,24 +197,26 @@ final class VirtualCPU: @unchecked Sendable {
     }
 
     func run() {
-        defer {
-            closeMail()
-            hv_vcpu_destroy(handle)
-        }
-        do {
-            while let start = waitForPowerOn() {
-                if case .firmware(let entry, let context) = start {
-                    try restoreRegisters()
-                    try set(.pc, entry)
-                    try set(.x(0), context)
-                    // EL1 with SP_EL1, and every exception masked, as after a reset.
-                    try set(.cpsr, 0x3C5)
-                }
-                try execute()
-                powerOff()
+        withExtendedLifetime(machine) {
+            defer {
+                closeMail()
+                hv_vcpu_destroy(handle)
             }
-        } catch {
-            machine.fail(String(describing: error))
+            do {
+                while let start = waitForPowerOn() {
+                    if case .firmware(let entry, let context) = start {
+                        try restoreRegisters()
+                        try set(.pc, entry)
+                        try set(.x(0), context)
+                        // EL1 with SP_EL1, and every exception masked, as after a reset.
+                        try set(.cpsr, 0x3C5)
+                    }
+                    try execute()
+                    powerOff()
+                }
+            } catch {
+                machine.fail(String(describing: error))
+            }
         }
     }
 

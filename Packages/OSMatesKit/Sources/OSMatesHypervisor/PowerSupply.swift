@@ -12,7 +12,7 @@ final class PowerSupply: MMIODevice {
     static let registerNames = ["BSTA", "BRTE", "BCRG", "PWRS", "PSTA"]
 
     // `_BST`'s state, rate (mW) and remaining capacity (mWh), and `_PSR`.
-    struct Registers: Equatable, Sendable {
+    struct Registers: Codable, Equatable, Sendable {
         static let discharging: UInt32 = 1 << 0
         static let charging: UInt32 = 1 << 1
         static let present: UInt32 = 1 << 4
@@ -26,19 +26,42 @@ final class PowerSupply: MMIODevice {
 
     let base = MemoryMap.powerSupply
     let size = MemoryMap.deviceSize
-    // 0x0F, present, enabled, shown and working, when the Mac had a battery as the machine started; for the whole run.
-    let devices: UInt32
-    private let registers: Mutex<Registers>
+    // 0x0F, present, enabled, shown and working, when the Mac had a battery as the machine started; for the whole run,
+    // and for a restored one, as the guest saw them.
+    private let state: Mutex<(devices: UInt32, registers: Registers)>
     private let raise: @Sendable (GenericEventDevice.Events) -> Void
 
     init(battery: HostBattery?, raise: @escaping @Sendable (GenericEventDevice.Events) -> Void) {
-        devices = battery == nil ? 0 : 0x0F
-        registers = Mutex(Registers(battery, previous: .absent))
+        state = Mutex((battery == nil ? 0 : 0x0F, Registers(battery, previous: .absent)))
         self.raise = raise
     }
 
+    var devices: UInt32 {
+        state.withLock { $0.devices }
+    }
+
+    struct SavedState: Codable, Equatable, Sendable {
+        var devices: UInt32
+        var registers: Registers
+    }
+
+    func capture() -> DeviceState {
+        state.withLock { .powerSupply(SavedState(devices: $0.devices, registers: $0.registers)) }
+    }
+
+    // The Mac's battery may differ now; the update that follows the restore tells the guest.
+    func restore(_ saved: DeviceState) throws {
+        guard case .powerSupply(let saved) = saved else {
+            throw DeviceState.mismatch("the battery and the AC adapter", saved)
+        }
+        guard saved.devices == 0 || saved.devices == 0x0F else {
+            throw DeviceState.invalid("the battery and the AC adapter", "have a status of \(saved.devices)")
+        }
+        state.withLock { $0 = (saved.devices, saved.registers) }
+    }
+
     func read(at offset: UInt64, width: Int) -> UInt64 {
-        let registers = registers.withLock { $0 }
+        let (devices, registers) = state.withLock { ($0.devices, $0.registers) }
         return switch offset {
         case 0x00: UInt64(registers.state)
         case 0x04: UInt64(registers.rate)
@@ -53,10 +76,11 @@ final class PowerSupply: MMIODevice {
 
     // Notifies only what the guest reads differently: every change of `_BST` notifies, so `_BTP` keeps nothing.
     func update(_ battery: HostBattery?) {
-        guard devices != 0 else { return }
-        let events = registers.withLock { registers -> GenericEventDevice.Events in
+        let events = state.withLock { state -> GenericEventDevice.Events in
+            guard state.devices != 0 else { return [] }
+            let registers = state.registers
             let next = Registers(battery, previous: registers)
-            defer { registers = next }
+            defer { state.registers = next }
             var events: GenericEventDevice.Events = []
             if next.state & Registers.present != registers.state & Registers.present {
                 events.insert(.batteryInformation)

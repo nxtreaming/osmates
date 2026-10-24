@@ -29,7 +29,8 @@ import UniformTypeIdentifiers
             makeFileServer: {
                 HypervisorEngine.FileServer(
                     maximumRequest: 1 << 16, maximumReply: 1 << 16, handle: { _, _ in 0 }, endSession: {},
-                    setShares: { shares, _ in shares.map { ShareStatus(share: $0) } })
+                    setShares: { shares, _ in shares.map { ShareStatus(share: $0) } }, saveSession: { Data() },
+                    restoreSession: { _ in })
             },
             dropFiles: { _, _ in }, dragOut: HypervisorEngine.DragOut(take: { _ in [] }, copy: { _, _ in }),
             powerSource: HypervisorEngine.PowerSource(battery: { nil }, onChange: { _ in }),

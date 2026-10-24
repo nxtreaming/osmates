@@ -1432,6 +1432,116 @@ import Testing
         settle()
         #expect(entry(1, at: 0) == nil)
     }
+
+    // MARK: - Saved state (ADR-0064)
+
+    // A controller of a new machine, over the same memory and disk, takes the saved one's place.
+    func restoreIntoANewController() throws {
+        #expect(controller.quiesce() == .done)
+        let saved = controller.capture()
+        controller.close()
+        storage.openEverything()
+        controller = Self.makeController(memory: memory, storage: storage, signals: signals, stalls: stalls)
+        try controller.restore(saved)
+    }
+
+    @Test func restoresQueuesAndOutstandingEventRequests() throws {
+        enable()
+        createQueues(1)
+        place(command(0x0C))
+        place(command(0x0C))
+        ring()
+        settle()
+        // A read the driver rang while the machine was saved: the restored controller takes it once it resumes.
+        memory.write(Data(count: 512), at: Self.buffer)
+        place(io(0x02, block: 1), queue: 1)
+        try restoreIntoANewController()
+        ring(1)
+        settle()
+        #expect(entry(1, at: 0) == nil, "nothing taken before the machine resumes")
+        controller.resume()
+        #expect(status & 1 == 1, "ready")
+        #expect(nextStatus(1) == 0)
+        #expect(bytes(at: Self.buffer, count: 5) == Array("BLOCK".utf8))
+        // Two requests wait as they did: two more reach AERL's four, and a fifth completes as one too many.
+        for _ in 0..<3 {
+            place(command(0x0C))
+        }
+        ring()
+        #expect(nextStatus() == 0x105)
+        #expect(entry(0, at: 3) == nil, "the others wait for an event")
+    }
+
+    @Test func keepsTheCompletionQueuesPhaseAndHead() throws {
+        enable()
+        createQueues(1, submissionSize: 4, completionSize: 4)
+        for _ in 0..<3 {
+            #expect(run(io(0x02, block: 1), queue: 1) == 0)
+        }
+        try restoreIntoANewController()
+        controller.resume()
+        // The fourth entry goes where the ring wraps, and the fifth with the next pass's phase.
+        #expect(run(io(0x02, block: 1), queue: 1) == 0)
+        #expect(run(io(0x02, block: 1), queue: 1) == 0)
+    }
+
+    // Completions that wait for room on a full queue reach the driver once it frees some, with their phase.
+    @Test func keepsTheCompletionsThatWaitForRoom() throws {
+        enable()
+        createQueues(1, submissionSize: 8, completionSize: 4)
+        for block in 1...5 {
+            place(io(0x02, block: UInt64(block)), queue: 1)
+        }
+        ring(1)
+        #expect(storage.waitForOperations(5))
+        settle()
+        #expect(entry(1, at: 2) != nil && entry(1, at: 3) == nil, "three entries fill the queue")
+        try restoreIntoANewController()
+        #expect(Self.nvmeState(controller.capture())?.completionQueues.first { $0.id == 1 }?.held.count == 2)
+        controller.resume()
+        var identifiers: Set<UInt16> = []
+        for _ in 0..<5 {
+            let completion = try #require(next(1))
+            #expect(completion.status == 0)
+            identifiers.insert(completion.identifier)
+        }
+        #expect(identifiers.count == 5)
+        settle()
+        #expect(entry(1, at: 1, pass: 1) == nil, "no sixth")
+    }
+
+    @Test func quiescesBeforeSaving() {
+        enable()
+        createQueues(1)
+        #expect(controller.quiesce() == .done)
+        place(io(0x02, block: 1), queue: 1)
+        ring(1)
+        settle()
+        #expect(entry(1, at: 0) == nil, "nothing taken while quiesced")
+        controller.resume()
+        #expect(nextStatus(1) == 0)
+    }
+
+    @Test func refusesAQueueOutsideMemory() throws {
+        enable()
+        createQueues(1)
+        #expect(controller.quiesce() == .done)
+        guard case .nvme(var saved) = controller.capture() else {
+            Issue.record("not an NVMe controller's state")
+            return
+        }
+        saved.submissionQueues[1].base = Self.base + UInt64(Self.memorySize)
+        #expect(throws: HypervisorError.self) { try controller.restore(.nvme(saved)) }
+        saved = try #require(Self.nvmeState(controller.capture()))
+        saved.blocks += 1
+        #expect(throws: HypervisorError.self) { try controller.restore(.nvme(saved)) }
+        controller.resume()
+    }
+
+    static func nvmeState(_ state: DeviceState) -> NVMeController.SavedState? {
+        guard case .nvme(let saved) = state else { return nil }
+        return saved
+    }
 }
 
 @Suite struct FirmwareConfigurationTests {

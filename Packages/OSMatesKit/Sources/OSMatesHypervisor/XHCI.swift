@@ -3,7 +3,7 @@ import Synchronization
 import os
 
 // An xHCI 1.2 controller with USB 2.0 root hub ports and one interrupter; section numbers are the specification's.
-final class XHCIController: PCIFunction, @unchecked Sendable {
+final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
     // `state`, `stopped`, `checks` and `linkLines` are guarded by `registers`.
     static let portCount = 8
     static let slotCount = 16
@@ -38,6 +38,10 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
     // Checks scheduled and not yet run; only a check clears its own mark, so each waits at most once.
     private var checks: Set<Check> = []
     private var linkLines = LinkLines()
+    // While the machine is saved, devices' wakes and the checks that come due wait (ADR-0064).
+    private var isQuiesced = false
+    private var deferredWakes: Set<Int> = []
+    private var deferredChecks: Set<Check> = []
 
     init(
         memory: GuestMemory, devices: [any USBDevice], interruptLine: @escaping @Sendable (Bool) -> Void,
@@ -76,6 +80,236 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
     // Before guest memory goes: from here on no device wake or check writes to it.
     func stop() {
         registers.withLock { stopped = true }
+    }
+
+    // MARK: - Saved state (ADR-0064)
+
+    // Nothing touches guest memory or interrupts from here until `resume`, which serves what came meanwhile.
+    func quiesce() {
+        registers.withLock { isQuiesced = true }
+    }
+
+    func resume() {
+        registers.withLock {
+            isQuiesced = false
+            guard !stopped else { return }
+            let (wakes, due) = (deferredWakes, deferredChecks)
+            deferredWakes = []
+            deferredChecks = []
+            for port in wakes.sorted() {
+                serveWake(port)
+            }
+            for check in due {
+                perform(check)
+            }
+            updateInterrupt()
+        }
+    }
+
+    struct SavedRing: Codable, Equatable, Sendable {
+        var dequeue: UInt64
+        var cycle: Bool
+    }
+
+    struct SavedEndpoint: Codable, Equatable, Sendable {
+        var number: Int
+        var state: UInt32
+        var ring: SavedRing
+        var progress: Int
+        var isWaiting: Bool
+        var interval: Duration?
+        var due: Duration?
+    }
+
+    struct SavedSlot: Codable, Equatable, Sendable {
+        var id: Int
+        var port: Int
+        var context: UInt64
+        var endpoints: [SavedEndpoint]
+    }
+
+    struct SavedEvent: Codable, Equatable, Sendable {
+        var parameter: UInt64
+        var status: UInt32
+        var control: UInt32
+        var interrupt: Bool
+    }
+
+    struct SavedSegment: Codable, Equatable, Sendable {
+        var base: UInt64
+        var size: Int
+    }
+
+    struct SavedInterrupter: Codable, Equatable, Sendable {
+        var management: UInt32
+        var moderation: UInt32
+        var tableSize: UInt32
+        var tableBase: UInt64
+        var dequeue: UInt64
+        var segments: [SavedSegment]
+        var segment: Int
+        var index: Int
+        var cycle: Bool
+        var backlog: [SavedEvent]
+    }
+
+    // The registers, the command ring, the slots with their endpoints' progress, the interrupter with the events that
+    // wait for room, how far the microframe index had counted, and each port's device. Times by the guest's counter
+    // go on from the saved counter as they are.
+    struct SavedState: Codable, Equatable, Sendable {
+        var function: PCIFunction.SavedState
+        var command: UInt32
+        var status: UInt32
+        var notification: UInt32
+        var commandRing: SavedRing
+        var commandRingRunning: Bool
+        var contexts: UInt64
+        var configuration: UInt32
+        var ports: [UInt32]
+        var slots: [SavedSlot]
+        var interrupter: SavedInterrupter
+        var microframes: Duration?
+        var suspendedAt: [Duration?]
+        var devices: [DeviceState]
+    }
+
+    func capture() throws -> DeviceState {
+        let function = capturedFunction()
+        let (saved, devices) = registers.withLock { () -> (SavedState, [any USBDevice]) in
+            let interrupter = state.interrupter
+            let saved = SavedState(
+                function: function, command: state.command, status: state.status, notification: state.notification,
+                commandRing: SavedRing(dequeue: state.commandRing.dequeue, cycle: state.commandRing.cycle),
+                commandRingRunning: state.commandRingRunning, contexts: state.contexts,
+                configuration: state.configuration, ports: state.ports,
+                slots: state.slots.sorted { $0.key < $1.key }.map { id, slot in
+                    SavedSlot(
+                        id: id, port: slot.port, context: slot.context,
+                        endpoints: slot.endpoints.sorted { $0.key < $1.key }.map { number, endpoint in
+                            SavedEndpoint(
+                                number: number, state: endpoint.state.rawValue,
+                                ring: SavedRing(dequeue: endpoint.ring.dequeue, cycle: endpoint.ring.cycle),
+                                progress: endpoint.progress, isWaiting: endpoint.isWaiting,
+                                interval: endpoint.interval, due: endpoint.due)
+                        })
+                },
+                interrupter: SavedInterrupter(
+                    management: interrupter.management, moderation: interrupter.moderation,
+                    tableSize: interrupter.tableSize, tableBase: interrupter.tableBase, dequeue: interrupter.dequeue,
+                    segments: interrupter.segments.map { SavedSegment(base: $0.base, size: $0.size) },
+                    segment: interrupter.segment,
+                    index: interrupter.index, cycle: interrupter.cycle,
+                    backlog: interrupter.backlog.map {
+                        SavedEvent(
+                            parameter: $0.0.parameter, status: $0.0.status, control: $0.0.control,
+                            interrupt: $0.interrupt)
+                    }),
+                microframes: state.started.map { ContinuousClock.now - $0 }, suspendedAt: state.suspendedAt,
+                devices: [])
+            return (saved, devices)
+        }
+        var withDevices = saved
+        withDevices.devices = try devices.map { try $0.capture() }
+        return .xhci(withDevices)
+    }
+
+    // As the guest's commands could have left it, each value checked as a command checks it. The controller stays
+    // quiesced until `resume`, which looks at every port as a device's wake does.
+    func restore(_ saved: DeviceState) throws {
+        guard case .xhci(let saved) = saved else { throw DeviceState.mismatch("the USB controller", saved) }
+        let name = "the USB controller"
+        func check(_ condition: Bool, _ problem: String) throws {
+            if !condition { throw DeviceState.invalid(name, problem) }
+        }
+        try check(saved.devices.count == devices.count, "had \(saved.devices.count) devices and has \(devices.count)")
+        try check(
+            saved.ports.count == Self.portCount && saved.suspendedAt.count == Self.portCount,
+            "has another number of ports")
+        let entries = 1 << Self.segmentTableMax
+        let saving = saved.interrupter
+        try check(
+            saving.segments.count <= entries && saving.backlog.count <= Self.backlogLimit
+                && saving.segments.allSatisfy { (16...4096).contains($0.size) }
+                && (saving.segments.isEmpty
+                    || saving.segments.indices.contains(saving.segment)
+                        && (0..<saving.segments[saving.segment].size).contains(saving.index)),
+            "has an event ring it cannot have")
+        var interrupter = Interrupter()
+        interrupter.management = saving.management
+        interrupter.moderation = saving.moderation
+        interrupter.tableSize = saving.tableSize
+        interrupter.tableBase = saving.tableBase
+        interrupter.dequeue = saving.dequeue
+        for segment in saving.segments {
+            try check(memory.host(segment.base, count: segment.size * 16) != nil, "has an event ring outside memory")
+            interrupter.segments.append((segment.base, segment.size))
+        }
+        interrupter.segment = saving.segment
+        interrupter.index = saving.index
+        interrupter.cycle = saving.cycle
+        interrupter.backlog = saving.backlog.map {
+            (TRB(parameter: $0.parameter, status: $0.status, control: $0.control), $0.interrupt)
+        }
+        var slots: [Int: Slot] = [:]
+        for slot in saved.slots {
+            try check(
+                (1...Self.slotCount).contains(slot.id) && slots[slot.id] == nil
+                    && (slot.port == 0 && slot.context == 0 && slot.endpoints.isEmpty
+                        || (1...devices.count).contains(slot.port))
+                    && (slot.context == 0 || memory.host(slot.context, count: 0x20 * 32) != nil),
+                "has slot \(slot.id) of a shape it cannot have")
+            var endpoints: [Int: Endpoint] = [:]
+            for endpoint in slot.endpoints {
+                guard (1...31).contains(endpoint.number), endpoints[endpoint.number] == nil, endpoint.progress >= 0,
+                    let state = EndpointState(rawValue: endpoint.state), state != .disabled
+                else { throw DeviceState.invalid(name, "has an endpoint of slot \(slot.id) it cannot have") }
+                endpoints[endpoint.number] = Endpoint(
+                    state: state, ring: Ring(dequeue: endpoint.ring.dequeue, cycle: endpoint.ring.cycle),
+                    progress: endpoint.progress, isWaiting: endpoint.isWaiting, interval: endpoint.interval,
+                    due: endpoint.due)
+            }
+            slots[slot.id] = Slot(port: slot.port, context: slot.context, endpoints: endpoints)
+        }
+        try restoreFunction(saved.function)
+        for (device, state) in zip(devices, saved.devices) {
+            try device.restore(state)
+        }
+        registers.withLock {
+            var restored = State(ports: saved.ports)
+            restored.command = saved.command
+            restored.status = saved.status
+            restored.notification = saved.notification
+            restored.commandRing = Ring(dequeue: saved.commandRing.dequeue, cycle: saved.commandRing.cycle)
+            restored.commandRingRunning = saved.commandRingRunning
+            restored.contexts = saved.contexts
+            restored.configuration = saved.configuration
+            restored.slots = slots
+            restored.interrupter = interrupter
+            restored.started = saved.microframes.map { ContinuousClock.now - $0 }
+            restored.suspendedAt = saved.suspendedAt
+            state = restored
+            for (index, since) in saved.suspendedAt.enumerated() where since != nil && devices.indices.contains(index) {
+                devices[index].setSuspended(true)
+                let wakeup = devices[index].isRemoteWakeupEnabled ? "on" : "off"
+                logLink("xHCI port \(index + 1) restored in U3, remote wakeup \(wakeup)")
+            }
+            isQuiesced = true
+            deferredWakes = Set(1...max(1, devices.count))
+        }
+    }
+
+    // Events that wait for room on the event ring: a driver that reads none still gets its ports' changes, up to the
+    // limit, past which the next are lost.
+    private static let backlogLimit = 4096
+
+    // With `registers` held: what a device's wake does.
+    private func serveWake(_ port: Int) {
+        guard devices.indices.contains(port - 1) else { return }
+        if state.ports[port - 1] >> 5 & 0xF == LinkState.u3 {
+            signalWakeup(port)
+        } else if state.running {
+            serve(port: port)
+        }
     }
 
     // MARK: - State
@@ -493,21 +727,30 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
         registers.withLock {
             guard !stopped else { return }
             checks.remove(check)
+            guard !isQuiesced else {
+                deferredChecks.insert(check)
+                return
+            }
             // The machine holds the guest.
             guard guestClock() != asked else {
                 schedule(check, in: Self.heldRecheck)
                 return
             }
-            switch check {
-            case .wakeup(let port):
-                signalWakeup(port)
-            case .service(let slot, let endpoint):
-                var budget = Self.trbLimit
-                if state.running, transfer(slot: slot, endpoint: endpoint, budget: &budget) {
-                    serve(slot: slot, budget: &budget)
-                }
-            }
+            perform(check)
             updateInterrupt()
+        }
+    }
+
+    // With `registers` held.
+    private func perform(_ check: Check) {
+        switch check {
+        case .wakeup(let port):
+            signalWakeup(port)
+        case .service(let slot, let endpoint):
+            var budget = Self.trbLimit
+            if state.running, transfer(slot: slot, endpoint: endpoint, budget: &budget) {
+                serve(slot: slot, budget: &budget)
+            }
         }
     }
 
@@ -600,7 +843,9 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
     private func post(_ event: TRB, interrupt: Bool = true) {
         guard !state.interrupter.segments.isEmpty else { return }
         if !state.interrupter.backlog.isEmpty || state.interrupter.isFull {
-            state.interrupter.backlog.append((event, interrupt))
+            if state.interrupter.backlog.count < Self.backlogLimit {
+                state.interrupter.backlog.append((event, interrupt))
+            }
             return
         }
         write(event, interrupt: interrupt)
@@ -663,11 +908,11 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
     private func wake(port: Int) {
         registers.withLock {
             guard !stopped else { return }
-            if state.ports[port - 1] >> 5 & 0xF == LinkState.u3 {
-                signalWakeup(port)
-            } else if state.running {
-                serve(port: port)
+            guard !isQuiesced else {
+                deferredWakes.insert(port)
+                return
             }
+            serveWake(port)
             updateInterrupt()
         }
     }
@@ -938,7 +1183,8 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
     // Whether a TD completed or stalled.
     private func transfer(slot id: Int, endpoint number: Int, budget: inout Int) -> Bool {
         guard var slot = state.slots[id], var endpoint = slot.endpoints[number], endpoint.state == .running,
-            state.ports[slot.port - 1] & PortStatus.enabled != 0, state.ports[slot.port - 1] >> 5 & 0xF == LinkState.u0
+            slot.port >= 1, state.ports[slot.port - 1] & PortStatus.enabled != 0,
+            state.ports[slot.port - 1] >> 5 & 0xF == LinkState.u0
         else { return false }
         let device = devices[slot.port - 1]
         // A host polls an interrupt endpoint once per service interval (4.14.2), however fast its driver posts TDs.
@@ -1029,6 +1275,8 @@ final class XHCIController: PCIFunction, @unchecked Sendable {
     private func data(_ trbs: [(UInt64, TRB)], _ device: any USBDevice, endpoint: Int, progress: inout Int) -> Outcome {
         let buffers = trbs.map(\.1).filter { $0.kind == .normal }
         let total = buffers.reduce(0) { $0 + Int($1.length) }
+        // Software rewrote the TD shorter while its device was part way through it.
+        guard progress <= total else { return .completed(.trbError, actual: total) }
         let isIn = endpoint % 2 == 1
         repeat {
             let count = min(total - progress, Self.transferPart)

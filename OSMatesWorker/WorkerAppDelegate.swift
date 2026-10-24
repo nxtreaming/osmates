@@ -96,7 +96,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             id: id, worker: getpid(), coordinator: coordinator, engine: engine, bundleLock: FileBundleLock(),
             guestAgents: guestAgents, workerLog: { try ProcessLog.entries() },
             log: { logger.notice("\($0, privacy: .public)") }, clipboardHost: clipboard,
-            screenReader: VisionTextRecognizer())
+            screenReader: VisionTextRecognizer(), capacity: FileMachineStore.volume(holding:))
         self.runner = runner
         watchForTermination(of: runner)
         Task {
@@ -199,7 +199,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return HypervisorEngine.FileServer(
             maximumRequest: FUSEServer.maximumRequest, maximumReply: FUSEServer.maximumReply,
             handle: { request, reply in server.handle(request, reply: reply) }, endSession: server.endSession,
-            setShares: { shares, protected in server.setShares(shares, outside: protected) })
+            setShares: { shares, protected in server.setShares(shares, outside: protected) },
+            saveSession: server.saveSession, restoreSession: server.restoreSession)
     }
 
     private func drop(_ files: [URL], at point: DisplayPoint) {

@@ -67,10 +67,28 @@ public struct SnapshotFiles: Hashable, Sendable {
     public var manifest: URL { url.appending(path: "manifest.json") }
     public var rootDisk: URL { url.appending(path: "disk.img") }
     public var variableStore: URL { url.appending(path: "nvram.bin") }
-    public var savedState: URL { url.appending(path: "state.vzvmsave") }
+    public var savedState: SavedStateFiles { SavedStateFiles(url: url) }
     public var auxiliaryStorage: URL { url.appending(path: "auxiliary-storage.bin") }
     public var tpmState: URL { url.appending(path: "tpm", directoryHint: .isDirectory) }
     public var realTimeClock: URL { url.appending(path: "clock") }
+}
+
+// A running machine's saved state, in a snapshot's folder: each engine's own files (ADR-0013, ADR-0064).
+public struct SavedStateFiles: Hashable, Sendable {
+    public let url: URL
+
+    public init(url: URL) {
+        self.url = url
+    }
+
+    public var memory: URL { url.appending(path: "memory.bin") }
+    public var machineState: URL { url.appending(path: "machine.plist") }
+    public var virtualizationState: URL { url.appending(path: "state.vzvmsave") }
+
+    // Of the volume's space for important use (ADR-0064 point 14).
+    public static func spaceNeeded(forMemory memorySize: UInt64) -> UInt64 {
+        memorySize + (1 << 30)
+    }
 }
 
 extension MachineBundle {

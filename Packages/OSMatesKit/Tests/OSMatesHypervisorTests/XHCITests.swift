@@ -90,6 +90,13 @@ import Testing
             held.withLock { $0.append(data) }
             return .completed(Data())
         }
+
+        // What it holds goes nowhere: the test's device has no saved state.
+        func capture() -> DeviceState {
+            .stateless
+        }
+
+        func restore(_ state: DeviceState) throws {}
     }
 
     // Producer rings of 16 TRBs whose last is a Link TRB back to the start; the event ring has 16 TRBs too.

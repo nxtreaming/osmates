@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import Hypervisor
+import Synchronization
 import Testing
 
 @testable import OSMatesHypervisor
@@ -207,5 +208,158 @@ import Testing
                 == .firmware(entry: 0x4000_0000, context: 0x4100_0000))
         #expect(VirtualCPU.Power.off(start: start).start(atReset: 4) == nil)
         #expect(VirtualCPU.Power.off(start: nil).start(atReset: 3) == nil)
+    }
+}
+
+// ADR-0064: the machine around the processors, its devices and its shape.
+extension MachineStateTests {
+    static let shape = MachineState.Shape(
+        cpuCount: 2, memorySize: 64 << 20,
+        disks: [
+            MachineState.Disk(isOpticalDisc: false, isReadOnly: false),
+            MachineState.Disk(isOpticalDisc: true, isReadOnly: true),
+        ],
+        hasDisplay: true, macAddress: "02:00:00:00:00:01", hasTPM: true, hasGenerationCounter: true,
+        firmware: Data(repeating: 7, count: 32))
+
+    final class Line: Sendable {
+        let level = Mutex(false)
+    }
+
+    // Every kind of device on the memory bus, made as a machine makes them, over the same memory, disc and flash.
+    struct BusDevices {
+        let devices: [any MMIODevice]
+        let host: PCIHost
+        let gpu: VirtioGPU
+        let nvme: NVMeController
+        let network: VirtioNet
+        let fileSystem: VirtioFileSystem
+        let storage: USBMassStorage
+        let ramfb: Ramfb
+
+        init(memory: GuestMemory, bank: UnsafeMutableRawPointer, disc: URL, gpuLine: Line) throws {
+            let input = USBInput()
+            let time = ContinuousClock.now
+            storage = USBMassStorage(
+                drive: try OpticalDrive(image: disc, serial: "0123456789AB", now: { time }), serial: "0123456789AB")
+            let usb = XHCIController(
+                memory: memory,
+                devices: [input.keyboard, input.tablet, USBSerialPort(serial: "0123456789AB"), storage],
+                interruptLine: { _ in }, sendMessage: { _, _ in }, guestClock: { .zero })
+            nvme = NVMeController(
+                memory: memory, storage: ScriptedBlockStorage(), serial: "TEST", namespaceUUID: UUID(),
+                subsystemUUID: UUID(), interruptLine: { _ in }, sendMessage: { _, _ in })
+            gpu = VirtioGPU(
+                memory: memory, width: 1280, height: 800,
+                interruptLine: { level in gpuLine.level.withLock { $0 = level } },
+                sendMessage: { _, _ in })
+            network = VirtioNet(
+                memory: memory, macAddress: try #require(VirtioNetTests.mac), link: VirtioNetTests.FakeLink().link,
+                interruptLine: { _ in }, sendMessage: { _, _ in })
+            fileSystem = VirtioFileSystem(
+                memory: memory, server: VirtioFileSystemTests.FakeServer().server, interruptLine: { _ in },
+                sendMessage: { _, _ in })
+            host = PCIHost(devices: [1: usb, 2: nvme, 3: gpu, 4: network, 5: fileSystem])
+            ramfb = Ramfb(memory: memory)
+            devices = [
+                Flash(base: 0x0400_0000, memory: bank, size: 0x40000, writable: true),
+                PL011(base: MemoryMap.uart) { _ in }, PL031(base: MemoryMap.rtc, file: nil),
+                FirmwareConfiguration(base: MemoryMap.firmwareConfiguration, memory: memory, files: [ramfb.file]), host,
+                PCIMemoryWindow(host: host), GenericEventDevice(line: { _ in }, isLineEnabled: { false }),
+                PowerSupply(battery: nil) { _ in }, TPMInterface(tpm: TPMInterfaceTests.EchoTPM()), PhysicalPresence(),
+            ]
+        }
+
+        func stop() {
+            network.stop()
+            fileSystem.stop()
+            nvme.close()
+        }
+    }
+
+    // Each device restored into a new machine's captures what was saved: the GPU's BAR decodes where it did, its
+    // legacy line is driven again, and the DVD drive goes on with the data phase it was in.
+    @Test func roundTripsEveryDeviceKind() throws {
+        let pointer = UnsafeMutableRawPointer.allocate(byteCount: 1 << 20, alignment: 4096)
+        defer { pointer.deallocate() }
+        pointer.initializeMemory(as: UInt8.self, repeating: 0, count: 1 << 20)
+        let memory = GuestMemory(base: 0x4000_0000, size: 1 << 20, pointer: pointer)
+        let bank = UnsafeMutableRawPointer.allocate(byteCount: 0x40000, alignment: 4096)
+        defer { bank.deallocate() }
+        let disc = FileManager.default.temporaryDirectory.appending(path: "osmates-disc-\(UUID().uuidString).iso")
+        try Data(count: 8 * OpticalDrive.blockSize).write(to: disc)
+        defer { try? FileManager.default.removeItem(at: disc) }
+        let saving = try BusDevices(memory: memory, bank: bank, disc: disc, gpuLine: Line())
+        defer { saving.stop() }
+        let bar = try #require(saving.gpu.barSizes.first)
+        let address: UInt64 = 0x1000_0000
+        let configuration = UInt64(3 << 15)
+        saving.host.write(address & 0xFFFF_FFFF, at: configuration + 0x10 + UInt64(bar.index * 4), width: 4)
+        saving.host.write(address >> 32, at: configuration + 0x14 + UInt64(bar.index * 4), width: 4)
+        saving.host.write(0b110, at: configuration + 0x04, width: 2)
+        saving.gpu.raiseInterrupt(true)
+        #expect(saving.storage.control(USBSetup(requestType: 0x00, request: 0x09, value: 1), data: Data()) != nil)
+        var wrapper = Data("USBC".utf8) + Data([0x78, 0x56, 0x34, 0x12, 0, 0x10, 0, 0, 0x80, 0, 10])
+        wrapper += Data([0x28, 0, 0, 0, 0, 0, 0, 0, 2, 0]) + Data(count: 6)
+        #expect(saving.storage.transferOut(endpoint: 2, data: wrapper) == .completed(Data()))
+        _ = saving.storage.transferIn(endpoint: 1, length: 2048)
+        guard case .xhci(let usb) = try saving.host.functions[1]?.capture(),
+            case .massStorage(let storage) = usb.devices[3], case .dataIn(let phase) = storage.phase
+        else {
+            Issue.record("the DVD drive is in no data phase")
+            return
+        }
+        #expect(phase.sent == 2048 && phase.left == 2048)
+
+        var state = SavedStates.state()
+        state.machine = MachineState.Machine(
+            shape: Self.shape, devices: try saving.devices.map { try $0.capture() },
+            display: MachineDisplay(ramfb: saving.ramfb, scale: 2).saved,
+            generation: GenerationCounter.SavedState(address: 0x4000_8028, value: UUID()))
+        let decoded = try MachineState.decoded(from: state.encoded())
+        #expect(decoded == state)
+        #expect(decoded.machine?.tpmVolatileState == Data([0x76, 0x6F, 0x6C]))
+        let line = Line()
+        let restored = try BusDevices(memory: memory, bank: bank, disc: disc, gpuLine: line)
+        defer { restored.stop() }
+        let saved = try #require(decoded.machine?.devices)
+        for (device, state) in zip(restored.devices, saved) {
+            try device.restore(state)
+        }
+        #expect(try restored.devices.map { try $0.capture() } == saved)
+        #expect(restored.host.target(address)?.0 === restored.gpu, "the GPU's BAR decodes")
+        #expect(line.level.withLock { $0 }, "the GPU's legacy line is driven again")
+    }
+
+    @Test func fitsTheSameMachine() {
+        #expect(Self.shape.problems(on: Self.shape).isEmpty)
+    }
+
+    @Test(arguments: [
+        "vCPUs", "bytes of memory", "disks and discs", "a disk read-only", "display", "MAC address", "TPM",
+        "VM generation counter", "other firmware",
+    ])
+    func refusesAnotherMachine(_ change: String) {
+        var machine = Self.shape
+        switch change {
+        case "vCPUs": machine.cpuCount = 4
+        case "bytes of memory": machine.memorySize = 8 << 30
+        case "disks and discs": machine.disks.removeLast()
+        case "a disk read-only": machine.disks[0].isReadOnly = true
+        case "display": machine.hasDisplay = false
+        case "MAC address": machine.macAddress = "02:00:00:00:00:02"
+        case "TPM": machine.hasTPM = false
+        case "VM generation counter": machine.hasGenerationCounter = false
+        default: machine.firmware = Data(repeating: 8, count: 32)
+        }
+        let named = change == "a disk read-only" ? "disks and discs" : change
+        let problems = Self.shape.problems(on: machine)
+        #expect(problems.count == 1 && problems[0].contains(named), "\(problems)")
+    }
+
+    // A device is given only its own kind's state.
+    @Test func refusesAnotherDevicesState() {
+        let uart = PL011(base: MemoryMap.uart) { _ in }
+        #expect(throws: HypervisorError.self) { try uart.restore(.clock(PL031.SavedState(offset: 0))) }
     }
 }

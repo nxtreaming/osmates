@@ -11,7 +11,8 @@
   [ADR-0048](0048-the-machine-window.md): the person's keys share the agents' pace. Amends point 1 of
   [ADR-0055](0055-windows-suite-on-a-base-install.md): the step `typing` follows `keyboard-wake`, 46 steps in all.
   Amends the first consequence of [ADR-0031](0031-jobs.md): on the engine a typing call can hold its client up to its
-  keyboard budget, 39.5 s at most.
+  keyboard budget, 39.5 s at most. Part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) keeps the reports that
+  wait in the keyboard's and the tablet's queues in a snapshot's memory.
 - Date: 2026-10-20
 - Evidence: `TypingTests` (`typingHoldsShiftAcrossARun`, `typingDurationCountsEveryKeyChange`,
   `aRequestTypesForAtMostThirtySeconds`, `theKeyboardBudgetIsFiveQuartersAndTwoSeconds`,

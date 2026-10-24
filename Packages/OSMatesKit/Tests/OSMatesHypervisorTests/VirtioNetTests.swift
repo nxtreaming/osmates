@@ -833,7 +833,7 @@ import Testing
     }
 
     @Test func answersAtTheDeviceNumbersItWasGiven() {
-        let function = PCIFunction(vendor: 0x1AF4, device: 0x1041, classCode: 0x02_0000)
+        let function = BARFunction(vendor: 0x1AF4, device: 0x1041, classCode: 0x02_0000)
         let host = PCIHost(devices: [4: function])
         #expect(host.read(at: 0, width: 4) == 0x0008_1B36, "the host bridge")
         #expect(host.read(at: 0x2C, width: 4) == 0x1101_1AF4, "with OSMates' subsystem")
@@ -843,12 +843,21 @@ import Testing
     }
 
     // A function whose BAR 0 answers a read with 0xB000 plus the offset, and keeps what is written to it.
-    final class BARFunction: PCIFunction, @unchecked Sendable {
+    final class BARFunction: PCIFunction, StatefulDevice, @unchecked Sendable {
         let written = Mutex<[UInt64]>([])
 
-        init() {
+        init(vendor: UInt16 = 0x1B36, device: UInt16 = 0x0010, classCode: UInt32 = 0x01_0802) {
             super.init(
-                vendor: 0x1B36, device: 0x0010, classCode: 0x01_0802, bars: [0: BAR(size: 0x4000, is64Bit: false)])
+                vendor: vendor, device: device, classCode: classCode, bars: [0: BAR(size: 0x4000, is64Bit: false)])
+        }
+
+        func capture() -> DeviceState {
+            .hostBridge(capturedFunction())
+        }
+
+        func restore(_ state: DeviceState) throws {
+            guard case .hostBridge(let saved) = state else { throw DeviceState.mismatch("a test function", state) }
+            try restoreFunction(saved)
         }
 
         override func readBAR(_ index: Int, at offset: UInt64, width: Int) -> UInt64 { 0xB000 | offset }

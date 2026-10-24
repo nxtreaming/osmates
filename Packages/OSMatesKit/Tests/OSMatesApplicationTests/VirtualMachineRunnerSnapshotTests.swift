@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesDomain
 import OSMatesTesting
+import Synchronization
 import Testing
 
 @testable import OSMatesApplication
@@ -137,6 +138,49 @@ extension VirtualMachineRunnerTests {
 
         #expect(!coordinator.reports.contains(Self.takingSnapshot))
         #expect(coordinator.reports == [.init(state: .running)])
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    // ADR-0064: a save of memory needs the machine's memory and 1 GiB more of the space for important use first.
+    @Test func refusesAMemorySnapshotWithoutRoom() async throws {
+        let needed = SavedStateFiles.spaceNeeded(forMemory: spec.memorySize)
+        let asked = Mutex<[URL]>([])
+        let (runner, machine, run, _) = try await runningMachine(capacity: { folder in
+            asked.withLock { $0.append(folder) }
+            return LibraryVolume(name: "Macintosh HD", available: needed - 1)
+        })
+        await #expect(
+            throws: ServiceError.insufficientSpace(
+                needed: needed, available: needed - 1, volume: "Macintosh HD", purpose: .memory)
+        ) {
+            _ = try await runner.snapshot(into: Self.snapshotFolder, includingMemory: true)
+        }
+        #expect(machine.snapshots.isEmpty)
+        #expect(asked.withLock { $0 } == [Self.snapshotFolder])
+        _ = try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false)
+        #expect(machine.snapshots.map(\.includingMemory) == [false], "the disks need no room")
+        #expect(asked.withLock { $0 } == [Self.snapshotFolder])
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    @Test func takesAMemorySnapshotWithRoom() async throws {
+        let needed = SavedStateFiles.spaceNeeded(forMemory: spec.memorySize)
+        let (runner, machine, run, _) = try await runningMachine(capacity: { _ in
+            LibraryVolume(name: "Macintosh HD", available: needed)
+        })
+        #expect(try await runner.snapshot(into: Self.snapshotFolder, includingMemory: true))
+        #expect(machine.snapshots.map(\.includingMemory) == [true])
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    @Test func takesAMemorySnapshotWhenItsRoomCannotBeRead() async throws {
+        struct Unreadable: Error {}
+        let (runner, machine, run, _) = try await runningMachine(capacity: { _ in throw Unreadable() })
+        #expect(try await runner.snapshot(into: Self.snapshotFolder, includingMemory: true))
+        #expect(machine.snapshots.map(\.includingMemory) == [true])
         machine.finish(with: .stopped)
         await run.value
     }

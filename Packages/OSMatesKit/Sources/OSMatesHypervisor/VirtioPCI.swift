@@ -50,6 +50,9 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
     private var interruptStatus: UInt8 = 0
     // The BAR access the VIRTIO_PCI_CAP_PCI_CFG capability describes.
     private var access: (bar: UInt8, offset: UInt32, length: UInt32) = (0, 0, 0)
+    // While the machine is saved, notifications wait, by vector and by ISR bit (ADR-0064).
+    private(set) var isQuiesced = false
+    private var deferred = Notifications()
 
     static let structuresSize: UInt64 = 0x8000
 
@@ -141,11 +144,112 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
     }
 
     private func notify(vector: UInt16, status bit: UInt8) {
+        guard !isQuiesced else {
+            deferred.add(vector: vector, status: bit)
+            return
+        }
         if vector != Self.noVector, signal(vector: Int(vector)) { return }
         // With MSI-X off, the ISR status and INTx (4.1.4.5).
         if !messageSignaledInterruptsEnabled {
             interruptStatus |= bit
             raiseInterrupt(true)
+        }
+    }
+
+    // MARK: - Saved state (ADR-0064)
+
+    struct Notifications: Codable, Equatable, Sendable {
+        var vectors: Set<UInt16> = []
+        var status: UInt8 = 0
+
+        mutating func add(vector: UInt16, status bit: UInt8) {
+            vectors.insert(vector)
+            status |= bit
+        }
+    }
+
+    // What VIRTIO_PCI_CAP_PCI_CFG's window reaches.
+    struct SavedAccess: Codable, Equatable, Sendable {
+        var bar: UInt8
+        var offset: UInt32
+        var length: UInt32
+    }
+
+    // The transport's registers and queues, and the notifications that wait.
+    struct TransportState: Codable, Equatable, Sendable {
+        var function: PCIFunction.SavedState
+        var deviceFeatureSelect: UInt32
+        var driverFeatureSelect: UInt32
+        var negotiatedFeatures: UInt64
+        var status: UInt8
+        var configurationVector: UInt16
+        var configurationGeneration: UInt8
+        var queueSelect: UInt16
+        var queues: [Virtqueue.SavedState]
+        var interruptStatus: UInt8
+        var access: SavedAccess
+        var deferred: Notifications
+    }
+
+    // With `deviceLock` held.
+    func capturedTransport() -> TransportState {
+        TransportState(
+            function: capturedFunction(), deviceFeatureSelect: deviceFeatureSelect,
+            driverFeatureSelect: driverFeatureSelect, negotiatedFeatures: negotiatedFeatures, status: status,
+            configurationVector: configurationVector, configurationGeneration: configurationGeneration,
+            queueSelect: queueSelect, queues: queues.map(\.saved), interruptStatus: interruptStatus,
+            access: SavedAccess(bar: access.bar, offset: access.offset, length: access.length), deferred: deferred)
+    }
+
+    // With `deviceLock` held, into a device that has not run. It stays quiesced until `resume`.
+    func restoreTransport(_ saved: TransportState, device: String) throws {
+        try restoreFunction(saved.function)
+        let vectors = queueSizes.count + 1
+        let mapped = { (vector: UInt16) in vector == Self.noVector || Int(vector) < vectors }
+        guard saved.queues.count == queueSizes.count, saved.negotiatedFeatures & ~offeredFeatures == 0,
+            mapped(saved.configurationVector),
+            saved.deferred.vectors.allSatisfy(mapped), saved.deferred.status & ~0b11 == 0,
+            saved.interruptStatus & ~0b11 == 0
+        else { throw DeviceState.invalid(device, "has a transport this device cannot have") }
+        var restored: [Virtqueue] = []
+        for (index, queue) in saved.queues.enumerated() {
+            do {
+                restored.append(
+                    try Virtqueue(
+                        restoring: queue, maximumSize: queueSizes[index], vectors: vectors,
+                        features: saved.negotiatedFeatures, in: memory))
+            } catch {
+                throw DeviceState.invalid(device, "has queue \(index) outside memory or of another shape")
+            }
+        }
+        deviceFeatureSelect = saved.deviceFeatureSelect
+        driverFeatureSelect = saved.driverFeatureSelect
+        negotiatedFeatures = saved.negotiatedFeatures
+        status = saved.status
+        configurationVector = saved.configurationVector
+        configurationGeneration = saved.configurationGeneration
+        queueSelect = saved.queueSelect
+        queues = restored
+        interruptStatus = saved.interruptStatus
+        access = (saved.access.bar, saved.access.offset, saved.access.length)
+        deferred = saved.deferred
+        isQuiesced = true
+    }
+
+    // No notification goes out from here until `resumeTransport`.
+    func quiesceTransport() {
+        deviceLock.withLock { isQuiesced = true }
+    }
+
+    // Sends what waited: a message for each vector, or the ISR bits and INTx with MSI-X off.
+    func resumeTransport() {
+        deviceLock.withLock {
+            isQuiesced = false
+            let waiting = deferred
+            deferred = Notifications()
+            for vector in waiting.vectors.sorted() {
+                notify(vector: vector, status: waiting.status)
+            }
         }
     }
 
@@ -156,6 +260,7 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
     }
 
     private func resetTransport() {
+        deferred = Notifications()
         deviceFeatureSelect = 0
         driverFeatureSelect = 0
         negotiatedFeatures = 0

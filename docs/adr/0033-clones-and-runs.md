@@ -7,7 +7,8 @@
   inside the hold, and a deleted clone leaves through the library's trash. Point 5 is amended by
   [ADR-0060](0060-stops-wait-for-windows-servicing.md): the stop of an ephemeral machine is forced once it outlasts
   ADR-0049's old bound. Point 1 is amended by [ADR-0065](0065-windows-clock-keeps-local-time.md): a clone also copies
-  the real-time clock's file.
+  the real-time clock's file. Point 3 is amended by part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md): a
+  clone of a Windows machine gets a new VM generation.
 - Date: 2026-10-08
 - Evidence: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`,
   `IntegrationTests.AgentCore` (`clonesRunningMachines`, `runsInAThrowawayClone`)

@@ -129,7 +129,7 @@ final class USBSerialPort: USBDevice, @unchecked Sendable {
         state.link = link
         state.toGuest = ByteQueue()
         state.fromGuest = Data()
-        state.notifications.append(Self.serialState(connected: true))
+        Self.notify(&state.notifications, connected: true)
         let wake = self.wake
         lock.unlock()
         let toGuest = Thread { [self] in pumpToGuest(link) }
@@ -223,9 +223,63 @@ final class USBSerialPort: USBDevice, @unchecked Sendable {
         state.toGuest = ByteQueue()
         state.fromGuest = Data()
         if notifying {
-            state.notifications.append(Self.serialState(connected: false))
+            Self.notify(&state.notifications, connected: false)
         }
         lock.broadcast()
+    }
+
+    // MARK: - Saved state (ADR-0064)
+
+    // The line as the guest set it. The connection is the host process's and ends with the run.
+    struct SavedState: Codable, Equatable, Sendable {
+        var standard: USBStandardRequests.SavedState
+        var lineCoding: Data
+        var terminalReady: Bool
+        var waiting: Bool
+        var isConnected: Bool
+        var notifications: [Data]
+    }
+
+    func capture() -> DeviceState {
+        lock.withLock {
+            .serialPort(
+                SavedState(
+                    standard: state.standard.saved, lineCoding: state.lineCoding, terminalReady: state.terminalReady,
+                    waiting: state.waiting, isConnected: state.link != nil, notifications: state.notifications))
+        }
+    }
+
+    // Without a connection. A program the saved one served is told that DCD and DSR dropped, and lowers DTR and
+    // raises it again for the next, as ADR-0028 has it.
+    func restore(_ saved: DeviceState) throws {
+        guard case .serialPort(let saved) = saved else { throw DeviceState.mismatch("the USB serial port", saved) }
+        guard saved.lineCoding.count == 7, saved.notifications.count <= Self.notificationLimit,
+            saved.notifications.allSatisfy({ $0.count == 10 })
+        else { throw DeviceState.invalid("the USB serial port", "has a line coding or notifications of another size") }
+        try lock.withLock {
+            end(notifying: false)
+            var restored = State()
+            try restored.standard.restore(
+                saved.standard, endpoints: [Self.bulkIn, Self.bulkOut, Self.notification], device: "the USB serial port"
+            )
+            restored.lineCoding = saved.lineCoding
+            restored.terminalReady = saved.terminalReady
+            restored.waiting = saved.waiting && !saved.isConnected
+            restored.notifications = saved.notifications
+            if saved.isConnected {
+                Self.notify(&restored.notifications, connected: false)
+            }
+            state = restored
+        }
+    }
+
+    // Notifications the guest has not taken: a connection's start and end each give one. Each says the whole state,
+    // so past the limit the oldest go.
+    private static let notificationLimit = 64
+
+    private static func notify(_ notifications: inout [Data], connected: Bool) {
+        notifications.append(serialState(connected: connected))
+        notifications.removeFirst(max(0, notifications.count - notificationLimit))
     }
 
     // SerialState (6.5.4): DCD and DSR while a host process is connected.

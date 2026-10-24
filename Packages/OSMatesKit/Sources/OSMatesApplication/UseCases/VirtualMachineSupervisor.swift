@@ -1533,8 +1533,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let machine = try await library.machine(named: name)
         try refuseWhileBusy(machine.id, name: machine.name)
         let snapshot = try await library.snapshot(named: snapshotName, of: machine)
-        let wasRunning = try await revertFiles(of: machine, to: snapshot)
-        var spec = library.spec(for: machine)
+        let (reverted, wasRunning) = try await revertFiles(of: machine, to: snapshot)
+        var spec = library.spec(for: reverted)
         if snapshot.includesMemory {
             spec.savedState = library.savedState(of: snapshot, of: machine)
             return try await start(spec)
@@ -1547,7 +1547,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     // A compaction that read the old disk would swap it back over the reverted one.
-    private func revertFiles(of machine: MachineConfiguration, to snapshot: SnapshotRecord) async throws -> Bool {
+    private func revertFiles(of machine: MachineConfiguration, to snapshot: SnapshotRecord) async throws
+        -> (machine: MachineConfiguration, wasRunning: Bool)
+    {
         try refuseWhileBusy(machine.id, name: machine.name)
         reverting.insert(machine.id)
         defer { reverting.remove(machine.id) }
@@ -1557,10 +1559,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 throw ServiceError.controlFailed("\(machine.name) did not stop.")
             }
         }
-        try await library.revert(machine, to: snapshot)
+        let reverted = try await library.revert(machine, to: snapshot)
         forgetLayout(of: machine.id)
         countLayout(of: machine)
-        return wasRunning
+        return (reverted, wasRunning)
     }
 
     public func deleteSnapshot(_ snapshotName: String, of name: String) async throws {

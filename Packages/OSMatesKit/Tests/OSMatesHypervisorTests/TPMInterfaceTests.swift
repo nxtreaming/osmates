@@ -24,6 +24,10 @@ import Testing
 
         func cancel() {}
 
+        func volatileState() -> Data {
+            Data([0x76, 0x6F, 0x6C])
+        }
+
         func restart() throws {
             restarts.withLock { $0 += 1 }
             if isDamaged.withLock({ $0 }) { throw Damaged() }

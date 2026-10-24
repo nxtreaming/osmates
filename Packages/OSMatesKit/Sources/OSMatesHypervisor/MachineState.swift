@@ -4,7 +4,7 @@ import Foundation
 // What a machine saves beside its memory, in a binary property list, so that the GIC's data and the registers stay raw
 // (ADR-0064). The host writes it, and a restore still checks every value, as a file can be damaged or edited.
 struct MachineState: Codable, Equatable, Sendable {
-    // Nothing is released yet, so a change of shape changes the format without a new number.
+    // Nothing is released yet, so a change of shape changes the format without a new number (ADR-0064).
     static let currentFormat = 1
 
     var format = Self.currentFormat
@@ -18,6 +18,67 @@ struct MachineState: Codable, Equatable, Sendable {
     var resets: Int
     var interruptController: InterruptController.SavedState
     var cpus: [VirtualCPU.SavedState]
+    // The state probe's has none.
+    var machine: Machine? = nil
+
+    struct Machine: Codable, Equatable, Sendable {
+        var shape: Shape
+        // The memory bus's, in its order: the PCI host holds its functions, and the USB controller its devices.
+        var devices: [DeviceState]
+        var display: MachineDisplay.SavedState?
+        var generation: GenerationCounter.SavedState?
+
+        var tpmVolatileState: Data? {
+            devices.lazy.compactMap { device -> Data? in
+                guard case .tpm(let tpm) = device else { return nil }
+                return tpm.volatileState
+            }.first
+        }
+    }
+
+    struct Disk: Codable, Equatable, Sendable {
+        var isOpticalDisc: Bool
+        var isReadOnly: Bool
+    }
+
+    // The machine's shape. The display's size is not part of it: the restored display keeps the size it had, and the
+    // machine's configuration follows.
+    struct Shape: Codable, Equatable, Sendable {
+        var cpuCount: Int
+        var memorySize: UInt64
+        var disks: [Disk]
+        var hasDisplay: Bool
+        var macAddress: String?
+        var hasTPM: Bool
+        var hasGenerationCounter: Bool
+        // The SHA-256 of the firmware, which the guest's memory holds parts of.
+        var firmware: Data
+
+        func problems(on machine: Shape) -> [String] {
+            var problems: [String] = []
+            func differs<Value: Equatable>(_ what: String, _ saved: Value, _ here: Value, _ text: (Value) -> String) {
+                if saved != here {
+                    problems.append("it was saved with \(text(saved)) \(what), and the machine has \(text(here))")
+                }
+            }
+            differs("vCPUs", cpuCount, machine.cpuCount) { "\($0)" }
+            differs("bytes of memory", memorySize, machine.memorySize) { "\($0)" }
+            differs("disks and discs", disks, machine.disks) { disks in
+                disks.isEmpty
+                    ? "no"
+                    : disks.map { "\($0.isOpticalDisc ? "a disc" : "a disk")\($0.isReadOnly ? " read-only" : "")" }
+                        .joined(separator: ", ")
+            }
+            differs("display", hasDisplay, machine.hasDisplay) { $0 ? "a" : "no" }
+            differs("MAC address", macAddress, machine.macAddress) { $0.map { "the \($0)" } ?? "no" }
+            differs("TPM", hasTPM, machine.hasTPM) { $0 ? "a" : "no" }
+            differs("VM generation counter", hasGenerationCounter, machine.hasGenerationCounter) { $0 ? "a" : "no" }
+            if firmware != machine.firmware {
+                problems.append("it was saved with other firmware than the machine has")
+            }
+            return problems
+        }
+    }
 
     // What a restore checks the saved state against.
     struct Host: Equatable, Sendable {

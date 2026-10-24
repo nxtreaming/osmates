@@ -89,6 +89,61 @@ struct Virtqueue {
         }
     }
 
+    // MARK: - Saved state (ADR-0064)
+
+    struct SavedState: Codable, Equatable, Sendable {
+        var size: UInt16
+        var vector: UInt16
+        var enabled: Bool
+        var descriptors: UInt64
+        var driverArea: UInt64
+        var deviceArea: UInt64
+        var allowsIndirect: Bool
+        var usesEventIndex: Bool
+        var nextAvailable: UInt16
+        var nextUsed: UInt16
+        var notifiedUsed: UInt16
+    }
+
+    var saved: SavedState {
+        SavedState(
+            size: size, vector: vector, enabled: enabled, descriptors: descriptors, driverArea: driverArea,
+            deviceArea: deviceArea, allowsIndirect: allowsIndirect, usesEventIndex: usesEventIndex,
+            nextAvailable: nextAvailable, nextUsed: nextUsed, notifiedUsed: notifiedUsed)
+    }
+
+    // As the driver could have set it up: a size of the device's, a vector of the table, rings in memory, and no more
+    // chains outstanding than the ring holds. `features` are those the driver took.
+    init(restoring saved: SavedState, maximumSize: UInt16, vectors: Int, features: UInt64, in memory: GuestMemory)
+        throws(Failure)
+    {
+        self.init(maximumSize: maximumSize)
+        guard saved.size > 0, saved.size <= maximumSize, saved.size & (saved.size - 1) == 0,
+            saved.vector == VirtioPCIFunction.noVector || Int(saved.vector) < vectors,
+            !saved.allowsIndirect || features & VirtioPCIFunction.indirectDescriptors != 0,
+            !saved.usesEventIndex || features & VirtioPCIFunction.eventIndex != 0,
+            saved.nextAvailable &- saved.nextUsed <= saved.size
+        else { throw .malformed }
+        size = saved.size
+        vector = saved.vector
+        descriptors = saved.descriptors
+        driverArea = saved.driverArea
+        deviceArea = saved.deviceArea
+        allowsIndirect = saved.allowsIndirect
+        usesEventIndex = saved.usesEventIndex
+        nextAvailable = saved.nextAvailable
+        nextUsed = saved.nextUsed
+        notifiedUsed = saved.notifiedUsed
+        guard !saved.enabled || isInside(memory) else { throw .malformed }
+        enabled = saved.enabled
+    }
+
+    // A chain the device took and holds, walked again from its head in the restored memory.
+    func heldChain(from head: UInt16, in memory: GuestMemory) throws(Failure) -> Chain {
+        guard enabled else { throw .malformed }
+        return try chain(from: head, in: memory)
+    }
+
     // Follows a chain's next pointers through the descriptor table, and into one indirect table at its end (2.7.5).
     private func chain(from head: UInt16, in memory: GuestMemory) throws(Failure) -> Chain {
         var chain = Chain(head: head)

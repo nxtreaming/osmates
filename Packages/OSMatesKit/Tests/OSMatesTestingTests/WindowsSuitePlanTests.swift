@@ -128,8 +128,8 @@ struct WindowsSuitePlanTests {
                 "shares-reads", "click", "keyboard-wake", "typing", "throughput", "disk", "disk-fragment",
                 "disk-snapshot", "disk-clone", "disk-clone-boot", "disk-clone-delete", "disk-desktop-run",
                 "disk-snapshot-delete", "disk-compact", "restart-loop", "bitlocker", "keyboard-layouts",
-                "lock-and-sign-out", "power-button", "snapshot-revert", "clone", "keyboard-bugcheck", "moved-bundle",
-                "servicing-stop",
+                "lock-and-sign-out", "power-button", "snapshot-revert", "memory-snapshot", "clone", "keyboard-bugcheck",
+                "moved-bundle", "servicing-stop",
             ])
         #expect(steps.filter { $0.kind == .install }.map(\.id) == ["install"])
         func step(_ id: String) throws -> Plan.Step { try #require(steps.first { $0.id == id }) }
@@ -520,6 +520,10 @@ struct WindowsSuitePlanTests {
 
         // A step's end, as the runner checks it: `osmates run`'s clone still stopping is in the way.
         #expect(inTheWay(run, [(run, .running), ("\(run)-run-7184ac00", .stopping)], nil) == ["\(run)-run-7184ac00"])
+        // memory-snapshot's revert stops the machine's worker and starts another for it: still the run's own machine.
+        for state in [VirtualMachineState.stopping, .starting] {
+            #expect(inTheWay(run, [(run, state)], nil).isEmpty, "\(state)")
+        }
 
         #expect(inTheWay("\(run)-copy", [(run, .running)], beside).isEmpty)
         #expect(inTheWay(nil, [(run, .running)], beside).isEmpty)

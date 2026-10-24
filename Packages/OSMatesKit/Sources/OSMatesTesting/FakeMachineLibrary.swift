@@ -59,6 +59,18 @@ public actor FakeMachineStore: MachineStore {
         MachineBundle(library: library, id: id)
     }
 
+    // The persistent UUID of the volume every bundle is on, which a test moves to another.
+    public private(set) var volumeUUID: String? = "4B3C1D2E-0000-4000-8000-000000000001"
+
+    public func setVolumeUUID(_ volume: String?) {
+        volumeUUID = volume
+    }
+
+    public func volumeIdentifier(of id: VirtualMachineID) async throws -> String? {
+        if let failure { throw failure }
+        return volumeUUID
+    }
+
     // MARK: - Creations
 
     public private(set) var records: [VirtualMachineID: MachineCreation] = [:]

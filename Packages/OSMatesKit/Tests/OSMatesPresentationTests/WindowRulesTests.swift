@@ -200,10 +200,6 @@ import Testing
         #expect(commands(.paused, .person).canTakeSnapshot)
     }
 
-    @Test func memoryOnlyOnVirtualization() {
-        #expect(mac.savesMemory && !windows.savesMemory)
-    }
-
     @Test func keysOnlyWhileRunning() {
         #expect(commands(.running).canSendKeys)
         #expect(!commands(.paused, .person).canSendKeys)

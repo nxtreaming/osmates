@@ -67,18 +67,26 @@ public struct HypervisorEngine: VirtualMachineEngine {
         // The folders the guest sees from now on, none of which may hold or be inside the protected ones, each with
         // why it is left out when it is. It may wait on macOS asking the person for a folder.
         public var setShares: @Sendable (_ shares: [SharedFolder], _ protected: [URL]) -> [ShareStatus]
+        // The guest's session, for a saved machine, and back into a server with the same shares before its guest
+        // runs (ADR-0064).
+        public var saveSession: @Sendable () throws -> Data
+        public var restoreSession: @Sendable (Data) throws -> Void
 
         public init(
             maximumRequest: Int, maximumReply: Int,
             handle: @escaping @Sendable (UnsafeRawBufferPointer, UnsafeMutableRawBufferPointer) -> Int,
             endSession: @escaping @Sendable () -> Void,
-            setShares: @escaping @Sendable (_ shares: [SharedFolder], _ protected: [URL]) -> [ShareStatus]
+            setShares: @escaping @Sendable (_ shares: [SharedFolder], _ protected: [URL]) -> [ShareStatus],
+            saveSession: @escaping @Sendable () throws -> Data,
+            restoreSession: @escaping @Sendable (Data) throws -> Void
         ) {
             self.maximumRequest = maximumRequest
             self.maximumReply = maximumReply
             self.handle = handle
             self.endSession = endSession
             self.setShares = setShares
+            self.saveSession = saveSession
+            self.restoreSession = restoreSession
         }
     }
 

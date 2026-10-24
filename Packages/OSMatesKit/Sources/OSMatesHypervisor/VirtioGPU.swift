@@ -8,7 +8,7 @@ import os
 // guest's backing pages reach them by TRANSFER_TO_HOST_2D. A doorbell only schedules the queues' work, which runs in
 // order on a queue of the device's own with `deviceLock` held. The host changes the scanout's preferred size while
 // the machine runs, with a display event (ADR-0044).
-final class VirtioGPU: VirtioPCIFunction, @unchecked Sendable {
+final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
     // `preferred`, `served`, `events`, `change`, `resources`, `scanout`, `scanoutDrawn`, `cursor` and `frames` are
     // guarded by `deviceLock`; `isScheduled` guards itself.
     static let edidFeature: UInt64 = 1 << 1
@@ -124,8 +124,10 @@ final class VirtioGPU: VirtioPCIFunction, @unchecked Sendable {
         }
     }
 
+    // The shape is the resource as it was when the guest set the cursor, which a save keeps.
     private struct Cursor {
         var image: CGImage?
+        var shape: Resource?
         var x: Int
         var y: Int
     }
@@ -490,11 +492,163 @@ final class VirtioGPU: VirtioPCIFunction, @unchecked Sendable {
             return
         }
         let id = request.le(UInt32.self, at: 40)
-        let image = resources[id].flatMap {
-            Self.image(of: $0, in: Rectangle(x: 0, y: 0, width: $0.width, height: $0.height), alpha: true)
+        let shape = resources[id].map {
+            Resource(format: $0.format, width: $0.width, height: $0.height, pixels: $0.pixels)
         }
-        cursor = image.map { Cursor(image: $0, x: x, y: y) }
+        cursor = shape.flatMap(Self.cursorImage).map { Cursor(image: $0, shape: shape, x: x, y: y) }
         frames += 1
+    }
+
+    private static func cursorImage(_ shape: Resource) -> CGImage? {
+        image(of: shape, in: Rectangle(x: 0, y: 0, width: shape.width, height: shape.height), alpha: true)
+    }
+
+    // MARK: - Saved state (ADR-0064)
+
+    struct SavedResource: Codable, Equatable, Sendable {
+        var id: UInt32
+        var format: UInt32
+        var width: Int
+        var height: Int
+        var pixels: Data
+        // In order; nil without a backing.
+        var backing: [SavedBacking]?
+    }
+
+    struct SavedBacking: Codable, Equatable, Sendable {
+        var address: UInt64
+        var length: Int
+    }
+
+    struct SavedSize: Codable, Equatable, Sendable {
+        var width: Int
+        var height: Int
+    }
+
+    struct SavedRectangle: Codable, Equatable, Sendable {
+        var x: Int
+        var y: Int
+        var width: Int
+        var height: Int
+    }
+
+    struct SavedCursor: Codable, Equatable, Sendable {
+        var shape: SavedResource?
+        var x: Int
+        var y: Int
+    }
+
+    // The resources with their pixels and backing, the scanout, the cursor, and the size the host prefers with the
+    // event that announces it (ADR-0044). A size the host asked for and waits on does not outlive the run.
+    struct SavedState: Codable, Equatable, Sendable {
+        var transport: TransportState
+        var preferredWidth: Int
+        var preferredHeight: Int
+        var served: SavedSize?
+        var events: UInt32
+        var resources: [SavedResource]
+        var scanout: UInt32?
+        var scanoutRectangle: SavedRectangle?
+        var scanoutDrawn: Bool
+        var cursor: SavedCursor?
+        var frames: Int
+    }
+
+    // The commands under way finish, and the host's new sizes notify nothing until `resume`.
+    func quiesce() {
+        quiesceTransport()
+        finishWork()
+    }
+
+    func resume() {
+        resumeTransport()
+        process(queue: 0)
+    }
+
+    func capture() -> DeviceState {
+        deviceLock.withLock {
+            func saved(_ id: UInt32, _ resource: Resource) -> SavedResource {
+                SavedResource(
+                    id: id, format: resource.format, width: resource.width, height: resource.height,
+                    pixels: resource.pixels,
+                    backing: resource.backing?.entries.map { SavedBacking(address: $0.address, length: $0.length) })
+            }
+            return .gpu(
+                SavedState(
+                    transport: capturedTransport(), preferredWidth: preferred.width, preferredHeight: preferred.height,
+                    served: served.map { SavedSize(width: $0.width, height: $0.height) }, events: events,
+                    resources: resources.sorted { $0.key < $1.key }.map { saved($0.key, $0.value) },
+                    scanout: scanout?.resource,
+                    scanoutRectangle: scanout.map {
+                        SavedRectangle(
+                            x: $0.rectangle.x, y: $0.rectangle.y, width: $0.rectangle.width,
+                            height: $0.rectangle.height)
+                    },
+                    scanoutDrawn: scanoutDrawn,
+                    cursor: cursor.map { SavedCursor(shape: $0.shape.map { saved(0, $0) }, x: $0.x, y: $0.y) },
+                    frames: frames))
+        }
+    }
+
+    // Within the limits the commands keep: formats of 5.7.6.8, 256 MiB of pixels in all, backing in memory, and a
+    // scanout inside its resource.
+    func restore(_ saved: DeviceState) throws {
+        guard case .gpu(let saved) = saved else { throw DeviceState.mismatch("the virtio GPU", saved) }
+        let name = "the virtio GPU"
+        func resource(_ saved: SavedResource) throws -> Resource {
+            guard Self.bitmapInfo(saved.format, alpha: false) != nil, saved.width > 0, saved.height > 0,
+                saved.width <= 1 << 14, saved.height <= 1 << 14, saved.pixels.count == saved.width * saved.height * 4
+            else { throw DeviceState.invalid(name, "has a resource of another format or size") }
+            var resource = Resource(
+                format: saved.format, width: saved.width, height: saved.height, pixels: saved.pixels)
+            if let entries = saved.backing {
+                var backing = Backing()
+                for entry in entries {
+                    guard (0...Int(UInt32.max)).contains(entry.length),
+                        memory.host(entry.address, count: entry.length) != nil
+                    else { throw DeviceState.invalid(name, "has a resource backed outside memory") }
+                    backing.append(address: entry.address, length: entry.length)
+                }
+                resource.backing = backing
+            }
+            return resource
+        }
+        guard saved.preferredWidth > 0, saved.preferredHeight > 0,
+            EDID(width: saved.preferredWidth, height: saved.preferredHeight) != nil,
+            saved.events & ~Self.displayEvent == 0, saved.frames >= 0,
+            saved.resources.allSatisfy({ $0.id != 0 }), Set(saved.resources.map(\.id)).count == saved.resources.count
+        else { throw DeviceState.invalid(name, "has a display or resources this device cannot have") }
+        var restored: [UInt32: Resource] = [:]
+        for entry in saved.resources {
+            restored[entry.id] = try resource(entry)
+        }
+        guard restored.values.reduce(0, { $0 + $1.pixels.count }) <= Self.resourceLimit else {
+            throw DeviceState.invalid(name, "has more than \(Self.resourceLimit >> 20) MiB of resources")
+        }
+        var shownScanout: (resource: UInt32, rectangle: Rectangle)?
+        if let id = saved.scanout, let rectangle = saved.scanoutRectangle {
+            let area = Rectangle(x: rectangle.x, y: rectangle.y, width: rectangle.width, height: rectangle.height)
+            guard let shown = restored[id], area.fits(shown) else {
+                throw DeviceState.invalid(name, "shows a scanout outside its resource")
+            }
+            shownScanout = (id, area)
+        }
+        let restoredCursor = try saved.cursor.map { cursor in
+            let shape = try cursor.shape.map(resource)
+            return Cursor(image: shape.flatMap(Self.cursorImage), shape: shape, x: cursor.x, y: cursor.y)
+        }
+        try deviceLock.withLock {
+            try restoreTransport(saved.transport, device: name)
+            preferred = (saved.preferredWidth, saved.preferredHeight)
+            served = saved.served.map { ($0.width, $0.height) }
+            events = saved.events
+            change = nil
+            resources = restored
+            scanout = shownScanout
+            scanoutDrawn = saved.scanoutDrawn
+            cursor = restoredCursor
+            frames = saved.frames
+        }
     }
 
     // MARK: - Display

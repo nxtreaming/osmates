@@ -5,7 +5,9 @@
   by [ADR-0070](0070-engine-threads-run-at-user-initiated-qos.md): the vCPU threads run at user-initiated QoS. Point 3
   is also amended for roadmap FX-10 (2026-10-22), with no change to the engine: it records why a vCPU gets its GIC CPU
   interface back at power-on. Adds `restarts` after `stops` to point 1 of
-  [ADR-0055](0055-windows-suite-on-a-base-install.md), 47 steps in all.
+  [ADR-0055](0055-windows-suite-on-a-base-install.md), 47 steps in all. Part 2 of
+  [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves and restores the state of decision 2's flash banks, PL011 and
+  PL031, for snapshots with memory.
 - Date: 2026-10-07
 - Evidence: `IntegrationTests.HypervisorEngine`, `OSMatesHypervisorTests`, `DebianArchiveTests`, the opt-in
   `DebianFirmwareTests`; spike S6. The opt-in `IntegrationTests.Windows` bugchecks Windows from the keyboard and

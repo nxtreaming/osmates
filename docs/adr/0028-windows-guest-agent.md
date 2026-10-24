@@ -5,6 +5,8 @@
   session 0 by [ADR-0041](0041-programs-on-the-users-desktop.md), point 1 by [ADR-0042](0042-virtio-net.md): the
   serial port is always on root hub port 3. Points 1 and 3 are amended by [ADR-0057](0057-device-ids.md): the port's
   IDs are in its table and may change, and the agent finds the port by its product string, `OSMates Serial Port`.
+  Point 2 is amended by part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md): a restored serial port has no
+  connection and tells the guest that DCD and DSR dropped.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.Windows` (opt-in), `USBSerialPortTests`, `GuestFileTests`, `FileMachineStoreTests`,
   `WindowsAnswerFileTests`, the agent's own tests; Windows 11 running commands, copying 50 MB each way and updating

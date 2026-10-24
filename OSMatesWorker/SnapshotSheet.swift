@@ -16,7 +16,7 @@ final class SnapshotSheet: NSObject {
     private let take: Take
     private var done: ((Error?) -> Void)?
 
-    init(machine: String, savesMemory: Bool, isPaused: Bool, take: @escaping Take) {
+    init(machine: String, isPaused: Bool, take: @escaping Take) {
         self.isPaused = isPaused
         self.take = take
         sheet = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
@@ -30,14 +30,10 @@ final class SnapshotSheet: NSObject {
         name.placeholderString = String(localized: "Date and time")
         name.setAccessibilityIdentifier("snapshot.name")
         name.widthAnchor.constraint(equalToConstant: 260).isActive = true
-        memory.state = savesMemory ? .on : .off
-        memory.isEnabled = savesMemory
+        memory.state = .on
         memory.target = self
         memory.action = #selector(memoryChanged)
         memory.setAccessibilityIdentifier("snapshot.memory")
-        if !savesMemory {
-            memory.toolTip = String(localized: "This machine’s engine saves its disks only.")
-        }
         note.textColor = .secondaryLabelColor
         note.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         note.preferredMaxLayoutWidth = 260

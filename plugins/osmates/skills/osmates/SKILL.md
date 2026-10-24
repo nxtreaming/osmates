@@ -28,7 +28,9 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
   stops or this session ends.
 - For one command, `vm_run` clones, copies files in, runs, copies files out and deletes the clone.
 - Before changing a machine in place, `vm_snapshot`; go back with `vm_revert`. A reverted machine restarts, and
-  the next call waits for it.
+  the next call waits for it. With `include_memory`, on any machine, the revert resumes it where it was instead; its
+  processes from before run on, but the job and process ids of before are gone, and the screen may differ, so take a
+  new screenshot.
 - A snapshot, a clone or `vm_run` of a running machine holds it while its disk is copied: up to tens of seconds when
   `vm_info` says the disk image is in many pieces. Compacting it is the user's call, with `osmates vm compact` while
   the machine is stopped.

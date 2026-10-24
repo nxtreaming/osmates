@@ -10,7 +10,8 @@
   DisplayBootFailures` and leave Windows RE on, since two reverts in a row of snapshots taken after the sign-in screen
   boot Windows under that policy; machines made before keep their settings. Points 2 and 3 are amended by
   [ADR-0065](0065-windows-clock-keeps-local-time.md): a snapshot holds the real-time clock's file, and a revert puts
-  it back.
+  it back. Point 2's refusal of memory, and the consequence that `--memory` fails, are superseded by part 2 of
+  [ADR-0064](0064-hypervisor-memory-and-suspend.md): a snapshot saves the memory and every device when asked.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.Windows` (opt-in), `FileMachineStoreTests`; Windows 11 reverting to snapshots of its
   running machine twice in a row and booting each time

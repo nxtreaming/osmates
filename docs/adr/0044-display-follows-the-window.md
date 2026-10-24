@@ -9,7 +9,9 @@
   with its display. Points 1, 5, 8, 9 and 12 are amended by [ADR-0048](0048-the-machine-window.md): a macOS guest
   takes scale 2 and a Mac display keeps its density (1), only a Windows guest gets `display/set` (5), the window's
   sizing covers both engines and asks for nothing on opening, and `displayRequested` goes (8, 9), and
-  Virtualization.framework machines resize (12).
+  Virtualization.framework machines resize (12). Amended by part 2 of
+  [ADR-0064](0064-hypervisor-memory-and-suspend.md): a restored display keeps its saved size and scale, which the
+  machine's configuration takes before the agent answers.
 - Date: 2026-10-11
 - Evidence: `EDIDTests`, `VirtioGPUTests`, `MachineDisplayTests`, `USBInputTests`, `DisplayWindowSizingTests`,
   `DisplayTests`, `InputActionTests`, `MachineConfigurationTests`, `WindowsAnswerFileTests`, `MachineLibraryTests`,

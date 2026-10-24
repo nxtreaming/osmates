@@ -1,7 +1,8 @@
 # ADR-0021: The Hypervisor.framework engine describes the machine to the OS with ACPI
 
 - Status: accepted. [ADR-0050](0050-hypervisor-battery.md) adds a battery, an AC adapter and their registers to the
-  DSDT of point 2.
+  DSDT of point 2. Point 2 is amended by part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md): the DSDT has the
+  VM generation counter, `VGEN`, and `VGIA`, when the machine has a generation.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.HypervisorEngine`, `ACPITablesTests`; the tables disassemble with ACPICA's `iasl`
   20260930 without errors

@@ -215,7 +215,7 @@ import Testing
             boot: .uefi(UEFIBoot(variableStore: URL(filePath: "/file/nvram.bin"))),
             disks: [DiskSpec(image: URL(filePath: "/file/disk.img"))], display: DisplaySpec(width: 1280, height: 800),
             guestSystem: .linux)
-        spec.savedState = URL(filePath: "/file/state.vzvmsave")
+        spec.savedState = URL(filePath: "/file/snapshot", directoryHint: .isDirectory)
         _ = try await supervisor.start(spec)
         let (model, machine, run) = try await window(of: spec)
         #expect(try await model.learnTraits() == .specFile)

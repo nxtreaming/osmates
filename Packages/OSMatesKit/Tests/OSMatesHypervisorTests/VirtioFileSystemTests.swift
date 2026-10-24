@@ -17,6 +17,8 @@ import Testing
             var sessionsEnded = 0
             var holdsNext = false
             var shares: [[SharedFolder]] = []
+            var session = Data("session".utf8)
+            var restoredSessions: [Data] = []
         }
 
         let state = Mutex(State())
@@ -31,7 +33,9 @@ import Testing
                 setShares: { shares, _ in
                     self.state.withLock { $0.shares.append(shares) }
                     return shares.map { ShareStatus(share: $0) }
-                })
+                },
+                saveSession: { self.state.withLock { $0.session } },
+                restoreSession: { data in self.state.withLock { $0.restoredSessions.append(data) } })
         }
 
         private func handle(_ request: UnsafeRawBufferPointer, _ reply: UnsafeMutableRawBufferPointer) -> Int {

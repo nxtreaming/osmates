@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 // What a SCSI command leaves its transport to do before the status.
-enum SCSIOutcome: Equatable {
+enum SCSIOutcome: Codable, Equatable, Sendable {
     case good
     // GOOD after the unit sends this.
     case data(Data)
@@ -34,7 +34,7 @@ final class OpticalDrive {
     private let now: () -> ContinuousClock.Instant
     private var state: State
 
-    struct Sense: Equatable {
+    struct Sense: Codable, Equatable, Sendable {
         var key: UInt8
         var code: UInt8
         var qualifier: UInt8 = 0
@@ -51,7 +51,7 @@ final class OpticalDrive {
     }
 
     // The power states of 4.1.10, by their codes in a Power Management event.
-    enum Power: UInt8 {
+    enum Power: UInt8, Codable, Sendable {
         case active = 1
         case idle, standby
     }
@@ -110,6 +110,66 @@ final class OpticalDrive {
     // A power-on or hard reset (4.1.5): mode pages, locks and the power state return to their defaults.
     func reset() {
         state = State(idleSince: now(), standbySince: now())
+    }
+
+    // MARK: - Saved state (ADR-0064)
+
+    // The timers as the time they had run, which goes on from there.
+    struct SavedState: Codable, Equatable, Sendable {
+        var blocks: UInt64
+        var sense: Sense?
+        var attentions: [Sense]
+        var removalPrevented: Bool
+        var persistentPrevent: Bool
+        var power: Power
+        var events: [UInt8: UInt8]
+        var idleFor: Duration
+        var standbyFor: Duration
+        var pages: [[UInt8]]
+        var selecting: [UInt8]?
+    }
+
+    var saved: SavedState {
+        let time = now()
+        return SavedState(
+            blocks: blocks, sense: state.sense, attentions: state.attentions, removalPrevented: state.removalPrevented,
+            persistentPrevent: state.persistentPrevent, power: state.power,
+            events: Dictionary(uniqueKeysWithValues: state.events.map { ($0.key.rawValue, $0.value) }),
+            idleFor: time - state.idleSince, standbyFor: time - state.standbySince,
+            pages: state.pages.map(\.values), selecting: state.selecting)
+    }
+
+    // A disc of the same size, and mode pages that differ from the defaults only where MODE SELECT changes bits.
+    func restore(_ saved: SavedState) throws {
+        let name = "a DVD-ROM drive"
+        guard saved.blocks == blocks else {
+            throw DeviceState.invalid(name, "had a disc of \(saved.blocks) sectors and has one of \(blocks)")
+        }
+        guard saved.pages.count == Self.defaultPages.count, saved.attentions.count <= 8,
+            saved.selecting.map({ $0.count <= 16 }) ?? true, saved.idleFor >= .zero, saved.standbyFor >= .zero,
+            saved.events.keys.allSatisfy({ EventClass(rawValue: $0) != nil })
+        else { throw DeviceState.invalid(name, "has a state it cannot be in") }
+        var pages = Self.defaultPages
+        for (index, values) in saved.pages.enumerated() {
+            let page = pages[index]
+            guard values.count == page.values.count,
+                zip(values, zip(page.values, page.changeable)).allSatisfy({ ($0 ^ $1.0) & ~$1.1 == 0 })
+            else { throw DeviceState.invalid(name, "has mode page \(page.code) changed where it cannot be") }
+            pages[index].values = values
+        }
+        let time = now()
+        var restored = State(idleSince: time - saved.idleFor, standbySince: time - saved.standbyFor)
+        restored.sense = saved.sense
+        restored.attentions = saved.attentions
+        restored.removalPrevented = saved.removalPrevented
+        restored.persistentPrevent = saved.persistentPrevent
+        restored.power = saved.power
+        restored.events = Dictionary(
+            uniqueKeysWithValues: saved.events.compactMap { key, value in EventClass(rawValue: key).map { ($0, value) }
+            })
+        restored.pages = pages
+        restored.selecting = saved.selecting
+        state = restored
     }
 
     var power: Power {

@@ -138,6 +138,22 @@ final class USBInput: Sendable {
         }
     }
 
+    // A restored guest holds what the saved reports had down, and this host nothing: one report lets it all go, after
+    // the reports that wait (ADR-0064).
+    func releaseAfterRestore() {
+        held.withLock { $0 = Held() }
+        if keyboard.currentReport.contains(where: { $0 != 0 }) {
+            keyboard.send(Self.keyboardReport(modifiers: 0))
+        }
+        var pointer = tablet.currentReport
+        if pointer.count >= 7, pointer[pointer.startIndex] != 0 {
+            pointer[pointer.startIndex] = 0
+            pointer[pointer.startIndex + 5] = 0
+            pointer[pointer.startIndex + 6] = 0
+            tablet.send(pointer)
+        }
+    }
+
     // The guest moves its pointer when its display changes mode, to where it chooses; input places it again.
     func forgetPointer() {
         held.withLock { $0.pointer = nil }
@@ -493,7 +509,7 @@ extension USBHIDDevice.Profile {
             0x95, 0x06, 0x75, 0x08, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x05, 0x07, 0x19, 0x00, 0x29, 0xFF, 0x81, 0x00,
             0xC0,
         ],
-        reportLength: 8)
+        reportLength: 8, outputLength: 1)
 
     // An absolute pointer: five buttons (left, right, middle, back, forward), X and Y from 0 to 32767, a wheel and a
     // horizontal pan.

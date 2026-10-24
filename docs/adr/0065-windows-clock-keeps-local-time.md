@@ -10,7 +10,9 @@
   [ADR-0034](0034-signing-in.md): Windows' `session/state` also gives its offset from UTC. Amends point 1 of
   [ADR-0049](0049-shut-down-through-the-guest-agent.md): for Windows on the engine the worker reads `session/state`
   before `power/off`, within the same 5 seconds. Adds the step `clock` after `smbios` to point 1 of
-  [ADR-0055](0055-windows-suite-on-a-base-install.md), 45 steps in all.
+  [ADR-0055](0055-windows-suite-on-a-base-install.md), 45 steps in all. Part 2 of
+  [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves the PL031's offset from the Mac's clock with a snapshot's
+  memory, and a restore takes it back.
 - Date: 2026-10-19
 - Evidence: `RealTimeClockOffsetTests`, `RealTimeClockTests`,
   `WindowsAnswerFileTests.setsTheTimeZoneInSpecializeAndOOBE`,

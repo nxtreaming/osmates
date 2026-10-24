@@ -5,7 +5,8 @@
   the consequence of [ADR-0030](0030-virtio-gpu.md) on `0x1AF4` and `OSM`;
   [ADR-0040](0040-guest-agent-updates-itself.md), point 3: the bootstrap holds the serial port's product string, not
   its IDs; and [ADR-0055](0055-windows-suite-on-a-base-install.md), point 1: the `device-ids` step after `smbios`, 41
-  steps in all.
+  steps in all. Part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) adds the VM generation counter's `_HID`,
+  `OSMT0001`, unregistered, to the table.
 - Date: 2026-10-17
 - Evidence: `DeviceIdentifiersTests`, `NVMeTests.becomesReadyAndIdentifiesItself`, `XHCITests`, `VirtioGPUTests`,
   `VirtioNetTests.answersAtTheDeviceNumbersItWasGiven`, `ACPITablesTests`, `GuestAgentChannelTests.keepsTheBootstrap`,
@@ -147,6 +148,8 @@ What reads the IDs:
 | `060000`, `0C0330`, `010802`, `038000`, `020000`, `018000` | PCI class codes | PCI-SIG | defined, not registered | PCI Code and ID Assignment | each device's `classCode` |
 | `03/01/01`, `03/00/00`, `08/06/50`, `EF/02/01`, `02/02/00`, `0A/00/00` | USB classes: keyboard, tablet, drive, the serial port's association and interfaces | USB-IF | defined, not registered | USB class codes; HID 1.11; CDC 1.2 | `USBHIDDevice`, `USBMassStorage`, `USBSerialPort` |
 | `ACPI0007`, `ARMH0011`, `PNP0C0F`, `MSFT0101`, `PNP0C0C`, `ACPI0013`, `PNP0C0A`, `ACPI0003`, `PNP0C02`, `PNP0A08`, `PNP0A03` | ACPI `_HID`s and `_CID` | UEFI Forum's ACPI and PNP lists, Arm, Microsoft | defined, not OSMates' | ACPI 6.5; Arm's and Microsoft's ACPI device IDs | `ACPITables` |
+| `OSMT0001` | the VM generation counter's ACPI `_HID`, which Microsoft's paper asks to be the vendor's own | OSMates | unregistered with the UEFI Forum: recorded deviation ([ADR-0064](0064-hypervisor-memory-and-suspend.md)) | ACPI 6.5, 6.1.5; Microsoft's "Virtual Machine Generation ID" | `DeviceIdentifiers.generationCounter`, `ACPITables` |
+| `VM_Gen_Counter` | the VM generation counter's `_CID` and `_DDN`, which Windows' `wgencounter.inf` and Linux's vmgenid bind | Microsoft | defined, not OSMates' | Microsoft's "Virtual Machine Generation ID" | `ACPITables` |
 | `linux,dummy-virt`, `qemu,fw-cfg-mmio`, `pci-host-ecam-generic`, `arm,pl011`, … | device tree `compatible` strings | Linux's devicetree bindings | defined, not OSMates' | Devicetree bindings | `MachineDescription` |
 | `QEMU` | fw_cfg signature, which EDK2's ArmVirtQemu checks | QEMU | defined, not OSMates' | QEMU `docs/specs/fw_cfg.rst` | `FirmwareConfiguration` |
 | `0x00141011`, `0x00041031`; `0xB105F00D` | PrimeCell peripheral IDs of the PL011 and PL031, and their cell ID, which Linux's AMBA bus matches | Arm | defined, Arm's parts | Arm's PL011 and PL031 Technical Reference Manuals | `PL011`, `PL031`, `PrimeCell` |

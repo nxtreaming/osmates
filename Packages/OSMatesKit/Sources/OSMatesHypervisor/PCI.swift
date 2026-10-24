@@ -21,7 +21,7 @@ class PCIFunction: @unchecked Sendable {
     }
 
     // A vector's message address and data, and whether it is masked, as it is after a reset.
-    private struct Message {
+    struct Message: Codable, Equatable, Sendable {
         var address: UInt64 = 0
         var data: UInt32 = 0
         var masked = true
@@ -38,6 +38,8 @@ class PCIFunction: @unchecked Sendable {
     private let messageTable: MessageTable?
     private var messages: [Message]
     private var pendingMessages: UInt64 = 0
+    // The legacy interrupt's level as the function last drove it.
+    private var lineLevel = false
     private let sendMessage: @Sendable (UInt64, UInt32) -> Void
     private static let messageCapability = 0x40
     // Where each of the function's own capabilities is in the configuration space, in the order it gave them.
@@ -96,18 +98,81 @@ class PCIFunction: @unchecked Sendable {
             for index in bars.keys { bars[index]?.address = 0 }
             messages = [Message](repeating: Message(), count: messages.count)
             pendingMessages = 0
+            lineLevel = false
             publishFlags()
         }
         interruptLine(false)
         resetDevice()
     }
 
+    // MARK: - Saved state (ADR-0064)
+
+    struct SavedState: Codable, Equatable, Sendable {
+        var configuration: Data
+        var messages: [Message]
+        var pendingMessages: UInt64
+        var lineLevel: Bool
+    }
+
+    func capturedFunction() -> SavedState {
+        lock.withLock {
+            SavedState(
+                configuration: Data(configuration), messages: messages, pendingMessages: pendingMessages,
+                lineLevel: lineLevel)
+        }
+    }
+
+    // Only what the guest can write may differ from this function's own header: the rest says what the function is.
+    // The BARs decode where their registers say, and the line goes to its saved level again.
+    func restoreFunction(_ saved: SavedState) throws {
+        let name = "PCI function \(String(format: "%04x:%04x", get16(0x00), get16(0x02)))"
+        guard saved.configuration.count == configuration.count, saved.messages.count == messages.count,
+            saved.pendingMessages & ~Self.mask(of: messages.count) == 0
+        else { throw DeviceState.invalid(name, "has a configuration space or MSI-X table of another size") }
+        let level = try lock.withLock { () throws -> Bool in
+            for (offset, byte) in saved.configuration.enumerated()
+            where byte != initialConfiguration[offset] && !isGuestWritable(offset, byte) {
+                throw DeviceState.invalid(name, "has \(byte) at offset \(offset) of its configuration space")
+            }
+            configuration = [UInt8](saved.configuration)
+            messages = saved.messages
+            pendingMessages = saved.pendingMessages
+            updateBARs()
+            publishFlags()
+            lineLevel = saved.lineLevel && configuration[0x05] & 0b100 == 0 && !messagesEnabled
+            return lineLevel
+        }
+        interruptLine(level)
+    }
+
+    private static func mask(of vectors: Int) -> UInt64 {
+        vectors >= 64 ? .max : (1 << vectors) - 1
+    }
+
+    // As `writeConfiguration` takes them.
+    private func isGuestWritable(_ offset: Int, _ byte: UInt8) -> Bool {
+        switch offset {
+        case 0x04, 0x05, 0x0C, 0x0D, 0x3C: true
+        case 0x10..<0x28: implementsBARRegister((offset - 0x10) / 4)
+        case Self.messageCapability + 3 where messageTable != nil:
+            byte & ~0xC0 == initialConfiguration[offset] & ~0xC0
+        default: false
+        }
+    }
+
+    private func get16(_ offset: Int) -> UInt16 {
+        UInt16(configuration[offset]) | UInt16(configuration[offset + 1]) << 8
+    }
+
     func resetDevice() {}
 
     // The legacy interrupt, which stays deasserted while the function uses MSI-X.
     func raiseInterrupt(_ level: Bool) {
-        let disabled = lock.withLock { configuration[0x05] & 0b100 != 0 || messagesEnabled }
-        interruptLine(level && !disabled)
+        let driven = lock.withLock {
+            lineLevel = level && !(configuration[0x05] & 0b100 != 0 || messagesEnabled)
+            return lineLevel
+        }
+        interruptLine(driven)
     }
 
     private var messagesEnabled: Bool {
@@ -317,20 +382,20 @@ final class PCIHost: MMIODevice, Resettable, @unchecked Sendable {
     // `functions` is set at creation and read-only after it.
     let base = MemoryMap.pciConfiguration
     let size = MemoryMap.pciConfigurationSize
-    let functions: [Int: PCIFunction]
+    let functions: [Int: any PCIFunction & StatefulDevice]
     // Where each BAR decodes, read without a lock, so that doorbells of different queues never wait for each other.
     private let windows: [Window]
     // Serializes `decode`, so that the last of two concurrent configuration writes stores what both left.
     private let decoding = Mutex(())
 
     private final class Window: Sendable {
-        let function: PCIFunction
+        let function: any PCIFunction & StatefulDevice
         let index: Int
         let size: UInt64
         // 0 while the BAR does not decode.
         let address = Atomic<UInt64>(0)
 
-        init(function: PCIFunction, index: Int, size: UInt64) {
+        init(function: any PCIFunction & StatefulDevice, index: Int, size: UInt64) {
             self.function = function
             self.index = index
             self.size = size
@@ -338,12 +403,9 @@ final class PCIHost: MMIODevice, Resettable, @unchecked Sendable {
     }
 
     // Functions by device number on bus 0, from 1 on; device 0 is the host bridge.
-    init(devices: [Int: PCIFunction]) {
+    init(devices: [Int: any PCIFunction & StatefulDevice]) {
         precondition(devices.keys.allSatisfy { (1..<32).contains($0) })
-        let bridge = PCIFunction(
-            vendor: DeviceIdentifiers.hostBridge.vendor, device: DeviceIdentifiers.hostBridge.device,
-            classCode: 0x06_0000)
-        functions = devices.merging([0: bridge]) { $1 }
+        functions = devices.merging([0: HostBridge()]) { $1 }
         windows = functions.values.flatMap { function in
             function.barSizes.map { Window(function: function, index: $0.index, size: $0.size) }
         }
@@ -352,6 +414,27 @@ final class PCIHost: MMIODevice, Resettable, @unchecked Sendable {
     func reset() {
         for function in functions.values {
             function.reset()
+        }
+        decode()
+    }
+
+    struct SavedState: Codable, Equatable, Sendable {
+        var functions: [Int: DeviceState]
+    }
+
+    func capture() throws -> DeviceState {
+        .pciHost(SavedState(functions: try functions.mapValues { try $0.capture() }))
+    }
+
+    func restore(_ saved: DeviceState) throws {
+        guard case .pciHost(let saved) = saved else { throw DeviceState.mismatch("the PCI host", saved) }
+        guard Set(saved.functions.keys) == Set(functions.keys) else {
+            throw DeviceState.invalid(
+                "the PCI host",
+                "had functions at \(saved.functions.keys.sorted()) and has them at \(functions.keys.sorted())")
+        }
+        for (slot, function) in functions {
+            try saved.functions[slot].map(function.restore)
         }
         decode()
     }
@@ -400,7 +483,25 @@ final class PCIHost: MMIODevice, Resettable, @unchecked Sendable {
     }
 }
 
-// The 32-bit memory window that the firmware assigns BARs in.
+// The host bridge, device 0, which has nothing but its header.
+final class HostBridge: PCIFunction, StatefulDevice, @unchecked Sendable {
+    init() {
+        super.init(
+            vendor: DeviceIdentifiers.hostBridge.vendor, device: DeviceIdentifiers.hostBridge.device,
+            classCode: 0x06_0000)
+    }
+
+    func capture() -> DeviceState {
+        .hostBridge(capturedFunction())
+    }
+
+    func restore(_ saved: DeviceState) throws {
+        guard case .hostBridge(let saved) = saved else { throw DeviceState.mismatch("the PCI host bridge", saved) }
+        try restoreFunction(saved)
+    }
+}
+
+// The 32-bit memory window that the firmware assigns BARs in, which holds nothing of its own.
 final class PCIMemoryWindow: MMIODevice {
     let base = MemoryMap.pciMemory
     let size = MemoryMap.pciMemorySize
@@ -416,6 +517,14 @@ final class PCIMemoryWindow: MMIODevice {
 
     func write(_ value: UInt64, at offset: UInt64, width: Int) {
         host.target(base + offset).map { $0.0.writeBAR($0.1.index, value, at: $0.1.offset, width: width) }
+    }
+
+    func capture() -> DeviceState {
+        .stateless
+    }
+
+    func restore(_ saved: DeviceState) throws {
+        guard saved == .stateless else { throw DeviceState.mismatch("the PCI memory window", saved) }
     }
 }
 

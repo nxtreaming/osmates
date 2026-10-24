@@ -531,7 +531,7 @@ extension VirtualMachineSupervisorTests {
         #expect(await store.reverts.map(\.snapshot) == [snapshot.id])
         #expect(status.state == .starting && launcher.launched == [machine.id, machine.id])
         let assignment = try await supervisor.checkIn(machine.id, worker: 8, control: control)
-        #expect(assignment.spec.savedState == store.bundle(for: machine.id).snapshot(snapshot.id).savedState)
+        #expect(assignment.spec.savedState == store.bundle(for: machine.id).snapshot(snapshot.id).savedState.url)
     }
 
     @Test func revertingAStoppedMachineToItsDiskLeavesItStopped() async throws {

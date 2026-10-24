@@ -24,6 +24,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var shares: [SharedFolder]
     // How Command reaches a Windows or Linux guest from its window; unset is Mac Style (ADR-0054).
     public var shortcuts: ShortcutProfile?
+    // The VM Generation ID of a machine on the engine, renewed at a revert, a clone and on another volume (ADR-0064).
+    public var generation: MachineGeneration?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -42,7 +44,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         origin: MachineOrigin? = nil,
         clipboard: ClipboardSharing = .off,
         shares: [SharedFolder] = [],
-        shortcuts: ShortcutProfile? = nil
+        shortcuts: ShortcutProfile? = nil,
+        generation: MachineGeneration? = nil
     ) {
         version = Self.currentVersion
         self.id = id
@@ -63,6 +66,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.clipboard = clipboard
         self.shares = shares
         self.shortcuts = shortcuts
+        self.generation = generation
     }
 
     public func spec(in bundle: MachineBundle) -> VirtualMachineSpec {
@@ -70,6 +74,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         spec.clipboard = clipboard
         spec.shares = shares
         spec.shortcuts = shortcuts
+        spec.generation = generation
         return spec
     }
 

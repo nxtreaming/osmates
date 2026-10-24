@@ -23,7 +23,8 @@ public protocol RunningMachine: Sendable {
     // machine. The engine's press waits out a hold of its vCPUs.
     var canRequestStop: Bool { get async }
     func start() async throws
-    func restore(from savedState: URL) async throws
+    // Starts the machine where a save of it left it instead of booting it (ADR-0013, ADR-0064).
+    func restore(from savedState: SavedStateFiles) async throws
     func requestStop() async throws
     func stop() async throws
     // The person's pause: the guest is held, its clock stands still, until `resume`. The machine reports
@@ -40,7 +41,7 @@ public protocol RunningMachine: Sendable {
     // A new size and scale for the display of the running machine, of the display rule (ADR-0044).
     func resizeDisplay(to display: DisplaySpec) async throws -> DisplayDeviceResult
     // Pauses, saves memory if asked, flushes and clones the disks, then resumes (ADR-0013); a machine the person paused
-    // stays paused.
+    // stays paused. Memory goes into the folder's SavedStateFiles on either engine (ADR-0064).
     func snapshot(into directory: URL, includingMemory: Bool) async throws
     // Throws while nothing in the guest answers yet, for example during boot.
     func connectGuestAgent() async throws -> GuestAgentConnection

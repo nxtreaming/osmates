@@ -8,7 +8,9 @@
   [ADR-0046](0046-hypervisor-disk-io.md) on the TPM's state, which joins its holds, point 13 of
   [ADR-0048](0048-the-machine-window.md), whose host reasons it joins above the person's pause, and its point 16 on
   when a stopped window goes. Supersedes the key of point 4 of ADR-0024 and amends its point 3: the answer disc boots
-  Setup without one. Roadmap WE-11, WE-12, WE-13, and the physical presence part of FX-05.
+  Setup without one. Roadmap WE-11, WE-12, WE-13, and the physical presence part of FX-05. Part 2 of
+  [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves and restores point 8's physical presence interface with a
+  snapshot's memory.
 - Date: 2026-10-13
 - Evidence: `FirmwareVariableStoreTests` (`startsWindowsSetupOnce`), `WindowsAnswerFileTests`
   (`readsWhetherTheFirmwareStartedSetup`), `FileMachineStoreTests` (`revertsTheTPMStateWhole`,

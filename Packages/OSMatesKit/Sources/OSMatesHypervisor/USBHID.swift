@@ -13,6 +13,8 @@ final class USBHIDDevice: USBDevice, @unchecked Sendable {
         var bootProtocol: UInt8
         var reportDescriptor: [UInt8]
         var reportLength: Int
+        // The output report's, which SET_REPORT takes at most.
+        var outputLength = 0
     }
 
     private struct State {
@@ -114,6 +116,53 @@ final class USBHIDDevice: USBDevice, @unchecked Sendable {
         }
     }
 
+    // MARK: - Saved state (ADR-0064)
+
+    // The reports that wait for the guest are kept, so that a restored guest takes what was typed before the save.
+    struct SavedState: Codable, Equatable, Sendable {
+        var standard: USBStandardRequests.SavedState
+        var idle: UInt8
+        var reportProtocol: UInt8
+        var reports: [Data]
+        var current: Data
+        var output: Data
+        var suspended: Bool
+        var wasRead: Bool
+    }
+
+    func capture() -> DeviceState {
+        lock.withLock {
+            .hid(
+                SavedState(
+                    standard: state.standard.saved, idle: state.idle, reportProtocol: state.reportProtocol,
+                    reports: state.reports, current: state.current, output: state.output, suspended: state.suspended,
+                    wasRead: state.lastTaken != nil))
+        }
+    }
+
+    func restore(_ saved: DeviceState) throws {
+        guard case .hid(let saved) = saved else { throw DeviceState.mismatch(profile.name, saved) }
+        guard saved.reports.count <= Self.queueLimit, saved.reports.allSatisfy({ $0.count == profile.reportLength }),
+            saved.current.count == profile.reportLength, saved.output.count <= profile.outputLength,
+            saved.reportProtocol == 1 || saved.reportProtocol == 0 && profile.bootProtocol != 0
+        else { throw DeviceState.invalid(profile.name, "has reports of another length or protocol") }
+        try lock.withLock {
+            var restored = State(current: saved.current)
+            try restored.standard.restore(saved.standard, endpoints: [Self.reportEndpoint], device: profile.name)
+            restored.idle = saved.idle
+            restored.reportProtocol = saved.reportProtocol
+            restored.reports = saved.reports
+            restored.output = saved.output
+            restored.suspended = saved.suspended
+            restored.lastTaken = saved.wasRead ? .now : nil
+            state = restored
+        }
+    }
+
+    var currentReport: Data {
+        lock.withLock { state.current }
+    }
+
     // The last output report, such as the keyboard's LEDs.
     var output: Data {
         lock.withLock { state.output }
@@ -158,7 +207,7 @@ final class USBHIDDevice: USBDevice, @unchecked Sendable {
             }
         // HID class requests (HID 1.11, 7.2).
         case (0xA1, 0x01): return state.current
-        case (0x21, 0x09):
+        case (0x21, 0x09) where data.count <= profile.outputLength:
             state.output = data
             return Data()
         case (0xA1, 0x02): return Data([state.idle])

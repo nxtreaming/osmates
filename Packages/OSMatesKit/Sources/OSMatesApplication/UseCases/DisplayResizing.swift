@@ -137,6 +137,12 @@ actor DisplayResizing {
         return true
     }
 
+    // What a restored guest shows, size and scale, as its saved state left it (ADR-0064).
+    func restored(_ display: DisplaySpec) {
+        target = display
+        lastOutcome = .shown
+    }
+
     // A change that waits does the guest step itself, and is newer than the target.
     func agentConnected() {
         guard devicePending != nil || guestWaits != nil else { return }

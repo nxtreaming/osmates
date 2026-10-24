@@ -4,9 +4,9 @@ import Synchronization
 import os
 
 // NVM Express Base 1.4, whose section numbers these are, with one namespace on a disk image (ADR-0046).
-final class NVMeController: PCIFunction, @unchecked Sendable {
+final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
     // `registers` guards the registers, features, queue tables and flags; `progress`, what waits for room.
-    private struct Registers {
+    struct Registers: Codable, Equatable, Sendable {
         var configuration: UInt32 = 0
         var status: UInt32 = 0
         var adminAttributes: UInt32 = 0
@@ -338,8 +338,8 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
         }
         completionQueues[0] = completion
         submissionQueues[0] = NVMeSubmissionQueue(
-            id: 0, size: submissionSize, generation: generation.load(ordering: .relaxed), entries: entries,
-            completion: completion, fetching: !isQuiesced)
+            id: 0, size: submissionSize, generation: generation.load(ordering: .relaxed), base: state.adminSubmission,
+            entries: entries, completion: completion, fetching: !isQuiesced)
         state.status = 1
     }
 
@@ -798,6 +798,176 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
             ]))
     }
 
+    // MARK: - Saved state (ADR-0064)
+
+    struct SavedSubmissionQueue: Codable, Equatable, Sendable {
+        var id: Int
+        var size: Int
+        var base: UInt64
+        var completion: Int
+        var head: Int
+        var tail: Int
+    }
+
+    // An entry that waits for room, which the driver gets once it frees some.
+    struct SavedCompletion: Codable, Equatable, Sendable {
+        var result: UInt32
+        var submission: Int
+        var identifier: UInt16
+        var status: UInt16
+    }
+
+    struct SavedAllocation: Codable, Equatable, Sendable {
+        var submission: Int
+        var completion: Int
+    }
+
+    struct SavedCompletionQueue: Codable, Equatable, Sendable {
+        var id: Int
+        var size: Int
+        var base: UInt64
+        var vector: Int
+        var interrupts: Bool
+        var positions: NVMeCompletionQueue.Positions
+        var held: [SavedCompletion]
+    }
+
+    // The registers, the features of the controller's queue set, its queues and the Asynchronous Event Requests the
+    // driver left. A quiesced controller has no command under way.
+    struct SavedState: Codable, Equatable, Sendable {
+        var function: PCIFunction.SavedState
+        var blocks: UInt64
+        var registers: Registers
+        var queueAllocation: SavedAllocation?
+        var hasCreatedQueues: Bool
+        var coalescing: UInt32
+        var vectorConfiguration: [Int: UInt32]
+        var eventRequests: [UInt16]
+        var writeCache: Bool
+        var submissionQueues: [SavedSubmissionQueue]
+        var completionQueues: [SavedCompletionQueue]
+    }
+
+    func capture() -> DeviceState {
+        let function = capturedFunction()
+        return registers.withLock {
+            var registers = state
+            // A shutdown under way waits only for commands and a sync, which the quiesce did.
+            if registers.status >> 2 & 0b11 == 0b01 { registers.status = registers.status & ~0b1100 | 0b1000 }
+            return .nvme(
+                SavedState(
+                    function: function, blocks: blocks, registers: registers,
+                    queueAllocation: features.queueAllocation.map {
+                        SavedAllocation(submission: $0.submission, completion: $0.completion)
+                    },
+                    hasCreatedQueues: features.hasCreatedQueues, coalescing: features.coalescing,
+                    vectorConfiguration: features.vectorConfiguration, eventRequests: features.eventRequests,
+                    writeCache: writeCache.load(ordering: .relaxed),
+                    submissionQueues: submissionQueues.values.sorted { $0.id < $1.id }.map { queue in
+                        let (head, tail) = queue.positions
+                        return SavedSubmissionQueue(
+                            id: queue.id, size: queue.size, base: queue.base, completion: queue.completion.id,
+                            head: head, tail: tail)
+                    },
+                    completionQueues: completionQueues.values.sorted { $0.id < $1.id }.map { queue in
+                        SavedCompletionQueue(
+                            id: queue.id, size: queue.size, base: queue.base, vector: queue.vector,
+                            interrupts: queue.interrupts, positions: queue.positions,
+                            held: queue.heldEntries.map {
+                                SavedCompletion(
+                                    result: $0.result, submission: $0.submission.id, identifier: $0.identifier,
+                                    status: $0.status)
+                            })
+                    }))
+        }
+    }
+
+    // As the driver's commands could have made it: queues of the sizes, vectors and memory that creating them checks.
+    // The controller stays quiesced until `resume`, which takes the commands rung before the save.
+    func restore(_ saved: DeviceState) throws {
+        guard case .nvme(let saved) = saved else { throw DeviceState.mismatch("an NVMe controller", saved) }
+        let name = "NVMe \(serial)"
+        func check(_ condition: Bool, _ problem: String) throws {
+            if !condition { throw DeviceState.invalid(name, problem) }
+        }
+        try check(saved.blocks == blocks, "had a disk of \(saved.blocks) blocks and has one of \(blocks)")
+        let allocation = saved.queueAllocation
+        try check(
+            allocation.map { [$0.submission, $0.completion].allSatisfy((1...Self.queueLimit).contains) } ?? true,
+            "has a queue allocation it cannot have")
+        try check(saved.eventRequests.count <= Self.eventRequestLimit, "has too many event requests")
+        let limits = (
+            submission: allocation?.submission ?? Self.queueLimit, completion: allocation?.completion ?? Self.queueLimit
+        )
+        try check(
+            saved.vectorConfiguration.keys.allSatisfy((0..<Self.vectors).contains), "configures a vector it lacks")
+        try restoreFunction(saved.function)
+        try registers.withLock {
+            var completions: [Int: NVMeCompletionQueue] = [:]
+            for queue in saved.completionQueues {
+                let largest = queue.id == 0 ? 4096 : Self.largestQueue
+                try check(
+                    (queue.id == 0 || queue.id <= limits.completion) && queue.id >= 0 && completions[queue.id] == nil
+                        && (2...largest).contains(queue.size) && (0..<Self.vectors).contains(queue.vector)
+                        && (0..<queue.size).contains(queue.positions.head)
+                        && (0..<queue.size).contains(queue.positions.tail) && queue.held.count <= Self.heldLimit,
+                    "has completion queue \(queue.id) of a shape it cannot have")
+                guard
+                    let made = makeCompletionQueue(
+                        id: queue.id, size: queue.size, base: queue.base, vector: queue.vector,
+                        interrupts: queue.interrupts)
+                else { throw DeviceState.invalid(name, "has completion queue \(queue.id) outside memory") }
+                completions[queue.id] = made
+            }
+            var submissions: [Int: NVMeSubmissionQueue] = [:]
+            for queue in saved.submissionQueues {
+                let largest = queue.id == 0 ? 4096 : Self.largestQueue
+                try check(
+                    (queue.id == 0 || queue.id <= limits.submission) && queue.id >= 0 && submissions[queue.id] == nil
+                        && (2...largest).contains(queue.size) && (0..<queue.size).contains(queue.head)
+                        && (0..<queue.size).contains(queue.tail) && (queue.id == 0) == (queue.completion == 0),
+                    "has submission queue \(queue.id) of a shape it cannot have")
+                guard let completion = completions[queue.completion],
+                    let entries = queueMemory(queue.base, size: queue.size * 64)
+                else { throw DeviceState.invalid(name, "has submission queue \(queue.id) outside memory") }
+                let made = NVMeSubmissionQueue(
+                    id: queue.id, size: queue.size, generation: generation.load(ordering: .relaxed), base: queue.base,
+                    entries: entries, completion: completion, fetching: false)
+                made.restore(head: queue.head, tail: queue.tail)
+                submissions[queue.id] = made
+            }
+            for queue in saved.completionQueues {
+                let held = try queue.held.map { entry in
+                    guard let submission = submissions[entry.submission],
+                        submission.completion === completions[queue.id]
+                    else { throw DeviceState.invalid(name, "holds a completion of a queue it lacks") }
+                    return NVMeCompletion(
+                        result: entry.result, submission: submission, identifier: entry.identifier, status: entry.status
+                    )
+                }
+                completions[queue.id]?.restore(queue.positions, held: held)
+            }
+            let ready = saved.registers.status & 1 != 0
+            try check(
+                ready == (submissions[0] != nil) && ready == (completions[0] != nil),
+                "has admin queues that do not match its ready state")
+            state = saved.registers
+            features = Features(
+                queueAllocation: allocation.map { ($0.submission, $0.completion) },
+                hasCreatedQueues: saved.hasCreatedQueues,
+                coalescing: saved.coalescing, vectorConfiguration: saved.vectorConfiguration,
+                eventRequests: saved.eventRequests)
+            writeCache.store(saved.writeCache, ordering: .relaxed)
+            submissionQueues = submissions
+            completionQueues = completions
+            isQuiesced = true
+        }
+        updatePin()
+    }
+
+    // Completions that wait for room on one queue: no more than the driver can have outstanding.
+    private static let heldLimit = queueLimit * largestQueue
+
     // MARK: - Snapshots
 
     // For a snapshot (ADR-0029): stops taking commands, waits for those taken, and syncs the image.
@@ -811,6 +981,8 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
         }
         // An admin command may be under way; I/O commands count as active from the moment they are taken.
         adminQueue.sync {}
+        // A head doorbell rung before the hold may still be posting what waited for room.
+        defer { interruptQueue.sync {} }
         let current = generation.load(ordering: .acquiring)
         quiesces.add(1, ordering: .sequentiallyConsistent)
         let isHeld = progress.withLock { () -> Bool in
@@ -911,8 +1083,8 @@ final class NVMeController: PCIFunction, @unchecked Sendable {
             guard command.prp1 % UInt64(Self.pageSize) == 0 else { return Status.prpOffsetInvalid }
             guard let entries = queueMemory(command.prp1, size: size * 64) else { return Status.invalidField }
             submissionQueues[id] = NVMeSubmissionQueue(
-                id: id, size: size, generation: generation.load(ordering: .relaxed), entries: entries,
-                completion: completion, fetching: !isQuiesced)
+                id: id, size: size, generation: generation.load(ordering: .relaxed), base: command.prp1,
+                entries: entries, completion: completion, fetching: !isQuiesced)
             features.hasCreatedQueues = true
             Self.logger.notice(
                 "NVMe \(self.serial, privacy: .public) created I/O submission queue \(id) of \(size) on completion queue \(completionID)"
