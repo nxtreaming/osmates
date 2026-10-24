@@ -56,6 +56,8 @@ extension IntegrationTests.Windows {
     func bootsTheCopy(_ run: WindowsRun) async throws {
         let environment = run.environment
         let copy = try await hasACopy(run)
+        // Before the step's window, which holds the start alone (FX-40).
+        try await run.keepsOneGuest(starting: copy)
         try await checksADiskStep(
             run,
             DiskStep(name: "the copy's start and stop", bounds: try Self.bounds(of: "disk-clone-boot")) {
@@ -75,6 +77,8 @@ extension IntegrationTests.Windows {
     }
 
     func runsADesktopProgramInACopy(_ run: WindowsRun) async throws {
+        // Before the step's window, which holds `osmates run` alone (FX-40).
+        try await run.keepsOneGuest(starting: nil)
         try await checksADiskStep(
             run,
             DiskStep(name: "osmates run --desktop", bounds: try Self.bounds(of: "disk-desktop-run"), copies: true) {

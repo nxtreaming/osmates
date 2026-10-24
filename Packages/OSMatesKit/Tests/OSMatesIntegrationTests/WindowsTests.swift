@@ -1229,9 +1229,10 @@ extension IntegrationTests {
         // disk steps took up to 65 minutes; they took 26 and 41 on a kept clone, their waits for a quiet host included,
         // which can add up to 30 (ADR-0053). Adding OpenSSH Server in `ssh` took 9 (ADR-0056). keyboard-wake waits 20
         // minutes without input (ADR-0059). `shares-reads` took 2 minutes, and up to 10 beside a busy host (ADR-0062).
-        // servicing-stop stages an update on the machine and a clone, and starts both again (ADR-0060). `typing` types
-        // 1000 characters eight times, about 5 minutes (ADR-0066). `restarts`, from the ISO, restarts Windows 20 times,
-        // about 7 minutes (ADR-0018).
+        // servicing-stop stages an update on the machine and then on a clone, and starts both again (ADR-0060).
+        // `typing` types 1000 characters eight times, about 5 minutes (ADR-0066). `restarts`, from the ISO, restarts
+        // Windows 20 times, about 7 minutes (ADR-0018). One guest at a time: desktop-run, restart-loop, clone and
+        // servicing-stop stop the machine before another starts (FX-40).
         @Test(
             .enabled(
                 if: WindowsRun.Settings.current.checksAMachine,
@@ -1532,7 +1533,7 @@ extension IntegrationTests {
             try environment.run(
                 defaults, "write", domain, key, "-dict-add", try run.configuration().id.description, "1209:000f")
             defer { _ = try? environment.run(defaults, "delete", domain, key) }
-            try environment.run(environment.cli, "vm", "start", name)
+            try await run.startsAlone(name)
             #expect(
                 try await environment.eventually(timeout: .seconds(300)) {
                     try environment.guestOutput(name, "cmd.exe", "/c", "ver").contains("Microsoft Windows")
@@ -1627,7 +1628,7 @@ extension IntegrationTests {
                     .trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix(": running"), "the form in session 0")
             let crashes = try powerLog(PowerLog.crashes, of: name, in: environment)
             try await stopsWithTheDisplayOff(run, at: "at the desktop")
-            try environment.run(environment.cli, "vm", "start", name)
+            try await run.startsAlone(name)
             // AG-15, AG-17: the agent sees the login screen, and signing in types the password from the Keychain.
             // The first boot's events have shown it already, so it is the screen now that tells.
             #expect(
@@ -1639,7 +1640,7 @@ extension IntegrationTests {
                 "resumed from a hibernation")
             // FX-18: and at the login screen, nobody signed in, once the display has turned off there too.
             try await stopsWithTheDisplayOff(run, at: "at the login screen")
-            try environment.run(environment.cli, "vm", "start", name)
+            try await run.startsAlone(name)
             #expect(
                 try await environment.eventually(timeout: .seconds(300)) {
                     try environment.run(environment.cli, "vm", "info", name).contains("Screen: the login screen shows")
@@ -1728,14 +1729,11 @@ extension IntegrationTests {
             try await checksTheLifetime(run.name, in: run.environment)
         }
 
-        // FX-19: the throwaway clone is taken while the machine writes, and deleted while it still does.
+        // disk-desktop-run runs `osmates run` while the machine writes (FX-19, FX-21, FX-40).
         func runsInAClone(_ run: WindowsRun) async throws {
-            let (environment, name) = (run.environment, run.name)
-            let load = try await startsADiskLoad(in: name, environment)
-            let mark = try marksTheSource(name, in: environment)
-            try await checksADesktopRun(name, in: environment)
-            try await checksTheSource(name, since: mark, loaded: true, after: "osmates run --desktop", in: environment)
-            try stopsTheDiskLoad(load, in: name, environment)
+            try await run.stops()
+            try await run.keepsOneGuest(starting: nil)
+            try await checksADesktopRun(run.name, in: run.environment)
         }
 
         // AG-06: text in any layout arrives through the signed-in user's clipboard. The number is this paste's, since
@@ -1877,7 +1875,7 @@ extension IntegrationTests {
                 try await run.waitUntilStopped()
             }
             #expect(try environment.event("stopping: Pressing the power button.", of: name, after: agentStops) != nil)
-            try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
+            try await run.startsAlone(name, "--wait", "agent")
             #expect(try powerLog(PowerLog.crashes, of: name, in: environment) == crashesBefore, "a power cut")
             let pressed = try powerLog(PowerLog.shutdowns(1), of: name, in: environment)
             #expect(pressed.lowercased().contains("winlogon.exe"), "\(pressed)")
@@ -1965,18 +1963,21 @@ extension IntegrationTests {
             try await environment.emptiesTheTrash(after: "deleting \(copied)")
         }
 
-        // A clone is another machine to Windows. FX-19: it is taken, started, stopped and deleted while the source
-        // writes.
+        // A clone is another machine to Windows. FX-19: it is taken and deleted while the source writes;
+        // disk-clone-boot boots a copy while the source writes (FX-21, FX-40).
         func clonesWhileItWrites(_ run: WindowsRun) async throws {
             let (environment, name) = (run.environment, run.name)
             let source = try hardware(of: name, in: environment)
-            let load = try await startsADiskLoad(in: name, environment)
-            let mark = try marksTheSource(name, in: environment)
+            var load = try await startsADiskLoad(in: name, environment)
+            var mark = try marksTheSource(name, in: environment)
             let clone = try run.decoder.decode(
                 MachineConfiguration.self,
                 from: Data(try environment.run(environment.cli, "vm", "clone", name, "\(name)-clone", "--json").utf8))
             defer { environment.remove(clone.name) }
-            try environment.run(environment.cli, "vm", "start", clone.name, "--wait", "agent")
+            try await checksTheSource(name, since: mark, loaded: true, after: "vm clone", in: environment)
+            try stopsTheDiskLoad(load, in: name, environment)
+            try await run.stops()
+            try await run.startsAlone(clone.name, "--wait", "agent")
             // Windows may restart the agent while it takes in the clone's new devices.
             var cloned: Hardware?
             _ = try await environment.eventually(timeout: .seconds(120)) {
@@ -1985,11 +1986,13 @@ extension IntegrationTests {
             }
             #expect(cloned?.uuid == clone.id.description && cloned?.biosSerialNumber == clone.id.smbiosSerialNumber)
             #expect(cloned?.uuid != source.uuid && cloned?.biosSerialNumber != source.biosSerialNumber)
+            try await environment.stopsAndWaits(clone.name)
+            try await run.answers()
+            load = try await startsADiskLoad(in: name, environment)
+            mark = try marksTheSource(name, in: environment)
             environment.delete(clone.name)
             #expect(try environment.virtualMachines().allSatisfy { $0.name != clone.name }, "the clone was not deleted")
-            try await checksTheSource(
-                name, since: mark, loaded: true, after: "vm clone and the clone's start, stop and deletion",
-                in: environment)
+            try await checksTheSource(name, since: mark, loaded: true, after: "the clone's deletion", in: environment)
             try stopsTheDiskLoad(load, in: name, environment)
         }
 
@@ -2304,6 +2307,8 @@ extension IntegrationTests {
                 try await environment.eventually(timeout: .seconds(60)) {
                     try environment.status(of: spec)?.state == .stopped
                 })
+            // FX-40: before the move, while the library still lists the machine.
+            try await run.keepsOneGuest(starting: name)
             let moved = MachineBundle(
                 library: environment.workDirectory.appending(path: "\(name)-moved"), id: machine.id)
             try FileManager.default.createDirectory(
@@ -2345,12 +2350,13 @@ extension IntegrationTests {
         // ignored, as machines made before FX-29 have them, the worker turns it off after 5 quick restarts and names
         // the stop code; with the answer file's policy Windows RE takes the failed start first.
         func stopsARestartLoop(_ run: WindowsRun) async throws {
-            let (environment, name) = (run.environment, run.name)
-            let entry = try environment.guestOutput(name, "bcdedit.exe", "/enum", "{default}")
-            try await loopsUntilTheWorkerStopsIt("\(name)-loop-a", from: name, in: environment)
+            let name = run.name
+            let entry = try run.environment.guestOutput(name, "bcdedit.exe", "/enum", "{default}")
+            try await run.stops()
+            try await loopsUntilTheWorkerStopsIt("\(name)-loop-a", of: run)
             if entry.contains(/bootstatuspolicy\s+DisplayBootFailures/) {
                 #expect(entry.contains(/recoveryenabled\s+Yes/), "\(entry)")
-                try await failsOverToRecovery("\(name)-loop-b", from: name, in: environment)
+                try await failsOverToRecovery("\(name)-loop-b", of: run)
             } else {
                 run.note(
                     "\(name) ignores failed starts, as a machine made before FX-29 does, so Windows RE is not checked")
@@ -2359,11 +2365,10 @@ extension IntegrationTests {
 
         // A clone of the run's machine that restarts into a start without its disk; `ignoringFailures` sets the pair
         // of machines made before FX-29.
-        func breaksTheStart(
-            of clone: String, from name: String, ignoringFailures: Bool, in environment: IntegrationEnvironment
-        ) async throws -> UInt64 {
-            try environment.run(environment.cli, "vm", "clone", name, clone)
-            try environment.run(environment.cli, "vm", "start", clone)
+        func breaksTheStart(of clone: String, from run: WindowsRun, ignoringFailures: Bool) async throws -> UInt64 {
+            let environment = run.environment
+            try environment.run(environment.cli, "vm", "clone", run.name, clone)
+            try await run.startsAlone(clone)
             try #require(
                 try await environment.eventually(timeout: .seconds(600)) {
                     try environment.guestOutput(clone, "cmd.exe", "/c", "ver").contains("Microsoft Windows")
@@ -2419,11 +2424,10 @@ extension IntegrationTests {
                     + "\(WindowsSuitePlan.duration((ContinuousClock.now - forced).seconds)).")
         }
 
-        func loopsUntilTheWorkerStopsIt(
-            _ clone: String, from name: String, in environment: IntegrationEnvironment
-        ) async throws {
+        func loopsUntilTheWorkerStopsIt(_ clone: String, of run: WindowsRun) async throws {
+            let environment = run.environment
             defer { removeForced(clone, in: environment) }
-            let mark = try await breaksTheStart(of: clone, from: name, ignoringFailures: true, in: environment)
+            let mark = try await breaksTheStart(of: clone, from: run, ignoringFailures: true)
             let failed = try await environment.eventually(timeout: .seconds(360)) {
                 try status(of: clone, in: environment)?.state == .failed
             }
@@ -2443,11 +2447,10 @@ extension IntegrationTests {
             #expect(detail.contains("INACCESSIBLE_BOOT_DEVICE") || detail.contains("0x7B"), "\(detail)")
         }
 
-        func failsOverToRecovery(_ clone: String, from name: String, in environment: IntegrationEnvironment)
-            async throws
-        {
+        func failsOverToRecovery(_ clone: String, of run: WindowsRun) async throws {
+            let environment = run.environment
             defer { removeForced(clone, in: environment) }
-            let mark = try await breaksTheStart(of: clone, from: name, ignoringFailures: false, in: environment)
+            let mark = try await breaksTheStart(of: clone, from: run, ignoringFailures: false)
             let recovers = try await environment.eventually(timeout: .seconds(360)) {
                 try ForcedStartOutcome.showsWindowsRE(environment.screenText(of: clone))
             }
@@ -2540,19 +2543,17 @@ extension IntegrationTests {
                 return
             }
             let forced = "\(name)-forced"
+            // A clone taken while Windows runs has waited up to 2 minutes in its boot manager at its first start.
+            try await run.stops()
             try environment.run(environment.cli, "vm", "clone", name, forced)
             defer { removeForced(forced, in: environment) }
-            try environment.run(environment.cli, "vm", "start", forced, "--wait", "agent")
+            try await run.answers()
             let started = try environment.guestOutput(
                 name, "powershell.exe", "-NoProfile", "-Command", "[DateTime]::UtcNow.ToFileTimeUtc()")
             let packages = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
                 .filter { $0.pathExtension == "msu" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
-            for machine in [name, forced] {
-                try stage(packages, on: machine, in: environment)
-            }
-            for machine in [name, forced] {
-                try await waitForTheStaging(on: machine, in: environment)
-            }
+            try stage(packages, on: name, in: environment)
+            try await waitForTheStaging(on: name, in: environment)
             let mark = try environment.lastEvent(of: name)
             try environment.run(environment.cli, "vm", "stop", name)
             try await Task.sleep(for: .seconds(35))
@@ -2567,7 +2568,7 @@ extension IntegrationTests {
             #expect(events.contains { $0.contains("stopping: Windows is installing updates") }, "\(events)")
             #expect(!events.contains { $0.contains("power cut") }, "\(events)")
             #expect(try environment.status(of: spec)?.state == .stopped)
-            try environment.run(environment.cli, "vm", "start", name)
+            try await run.startsAlone(name)
             try #require(
                 try await environment.eventually(timeout: .seconds(1200)) {
                     try environment.guestOutput(name, "cmd.exe", "/c", "ver").contains("Microsoft Windows")
@@ -2584,14 +2585,26 @@ extension IntegrationTests {
             print(
                 "FX-29: the stop after the update took "
                     + "\(WindowsSuitePlan.duration((ContinuousClock.now - next).seconds)).")
-            try await startsAfterAStopForcedInTheUpdate(forced, in: environment)
+            try await run.stops()
+            let created = try environment.lastEvent(of: forced)
+            try await run.startsAlone(forced, "--wait", "agent")
+            // ADR-0055 point 1: a clone's first start restarts Windows once, after its agent first answers.
+            try #require(
+                try await environment.eventually(timeout: .seconds(300)) {
+                    try environment.event("the guest restarted", of: forced, after: created) != nil
+                        && environment.guestOutput(forced, "cmd.exe", "/c", "ver").contains("Microsoft Windows")
+                }, "\(forced) did not restart for its new devices and answer within 5 minutes of its first start")
+            try stage(packages, on: forced, in: environment)
+            try await waitForTheStaging(on: forced, in: environment)
+            try await startsAfterAStopForcedInTheUpdate(forced, of: run)
         }
 
         // The incident on purpose: the stop forced once Windows shows 15% or more of its update work. The next start
         // boots Windows, reaches Windows RE, asks for the recovery key of the drive the bitlocker step encrypted, or
         // ends as a restart loop that names its stop code; it never restarts on without a word. Windows RE's Startup
         // Repair can roll the update back and turn the machine off, and the start after that boots Windows.
-        func startsAfterAStopForcedInTheUpdate(_ clone: String, in environment: IntegrationEnvironment) async throws {
+        func startsAfterAStopForcedInTheUpdate(_ clone: String, of run: WindowsRun) async throws {
+            let environment = run.environment
             let repairedBefore = try startupRepair(of: clone, in: environment).written
             let mark = try environment.lastEvent(of: clone)
             try environment.run(environment.cli, "vm", "stop", clone)
@@ -2605,13 +2618,13 @@ extension IntegrationTests {
             try #require(percent >= 15, "Windows showed no 15% before it stopped, so nothing was repeated: \(events)")
             try await forcesTheStop(of: clone, in: environment)
             let restarted = try environment.lastEvent(of: clone)
-            try environment.run(environment.cli, "vm", "start", clone)
+            try await run.startsAlone(clone)
             let outcome = try await startOutcome(of: clone, in: environment)
             let counts = try restartCounts(of: clone, after: restarted, in: environment)
             #expect(outcome != nil, "\(clone) did not boot, reach Windows RE, ask for a key or turn off: \(counts)")
             var met = outcome.map(String.init(describing:)) ?? ""
             if outcome == .turnedItselfOff {
-                try environment.run(environment.cli, "vm", "start", clone)
+                try await run.startsAlone(clone)
                 let next = try await startOutcome(of: clone, in: environment)
                 #expect(
                     next == .bootedWindows,

@@ -33,6 +33,10 @@
   `aMachineThatFailsWithoutAStopReportsTheFailure`), and on 2026-10-22 `IntegrationTests` `AgentCore`, `AgentUpdate`
   and `DaemonRestart` at host load 40 to 80, every teardown's forced stop ending stopped; the framework's failure did
   not recur then, nor in five forced stops of a Debian machine at load 106 to 130 with this build or main's.
+  Point 11 and the last consequence are amended by [ADR-0055](0055-windows-suite-on-a-base-install.md) point 11 (roadmap
+  FX-40): the suite runs one guest at a time, so `restart-loop` runs its clones with the machine stopped, and
+  `servicing-stop` clones the machine stopped and stages the update on that clone once the machine has stopped for the
+  last time.
 - Date: 2026-10-18
 - Evidence: `WindowsScreenTests`, `GuestRestartsTests`, `ShutdownWaitTests`, `DeadlineTests`,
   `TextRecognitionDeadlineTests`, `TerminationSignalTests`, `NVMeTests.countsTheBytesOfWritesThatWentThrough`,
@@ -215,24 +219,25 @@ without reinstallation" (Apple Platform Security). Debian's and Ubuntu's unatten
    stop waits for Windows, so that its update screen can be read.
 10. **macOS and Linux.** No change. No documented interface tells the host that macOS or a Linux package manager is
     mid-update, and both are built to survive a power cut there.
-11. **Suite.** `restart-loop`, after the disk steps and before `bitlocker`, clones the run's machine, turns its NVMe
-    driver off with failed starts ignored, and checks that the worker stops it within 6 minutes after 5 restarts, with
-    INACCESSIBLE_BOOT_DEVICE (0x7B) in `vm info` and its events. When the machine's boot entry has the answer file's
-    `DisplayBootFailures`, a second clone without the driver reaches Windows RE instead, with fewer counted restarts
-    than the limit, and `vm stop --force` turns it off within 10 seconds and ends its worker. `servicing-stop`, last,
-    stages a pinned cumulative update with DISM on the machine and on a clone of it, stops the machine with a plain
-    `vm stop`, and checks that it is still stopping 35 seconds later with "Windows is installing updates" in its
-    events, is not cut, stops by itself within an hour, starts with the update's build, has no Kernel-Power 41 or
-    EventLog 6008 since, and stops next in under 28 seconds. It then repeats the incident on the clone: a plain stop,
-    forced once Windows shows 15% or more, and a start that boots Windows, reaches Windows RE, asks for the recovery key
-    of the drive `bitlocker` encrypted, or ends as a restart loop that names its stop code, within 20 minutes; it prints
-    which. A start that Windows RE ends by powering the machine off is followed by one more, which boots Windows within
-    20 minutes and finds Startup Repair's log written since the forced stop; the step prints its repairs. A machine
-    whose build is not older than the pin fails the step. It runs from the ISO, and from a base or on a kept clone when
-    `OSMATES_WINDOWS_STEPS` names it, which the base run of a change to the stop path, the answer file or the agent's
-    power methods does; `make integration` fetches the update for ISO runs and for runs that set
-    `OSMATES_WINDOWS_STEPS`. The runner still turns automatic
-    updates off for the other steps.
+11. **Suite.** `restart-loop`, after the disk steps and before `bitlocker`, stops the run's machine, clones it, turns
+    the clone's NVMe driver off with failed starts ignored, and checks that the worker stops it within 6 minutes after 5
+    restarts, with INACCESSIBLE_BOOT_DEVICE (0x7B) in `vm info` and its events. When the machine's boot entry has the
+    answer file's `DisplayBootFailures`, a second clone without the driver, started once the first is off, reaches
+    Windows RE instead, with fewer counted restarts than the limit, and `vm stop --force` turns it off within 10 seconds
+    and ends its worker. `servicing-stop`, last, stops the machine, clones it and starts it again, stages a pinned
+    cumulative update with DISM on the machine, stops it with a plain `vm stop`, and checks that it is still stopping 35
+    seconds later with "Windows is installing updates" in its events, is not cut, stops by itself within an hour, starts
+    with the update's build, has no Kernel-Power 41 or EventLog 6008 since, and stops next in under 28 seconds. With the
+    machine stopped, it starts the clone, stages the update on it once Windows has restarted for the clone's new devices
+    and the agent answers ([ADR-0055](0055-windows-suite-on-a-base-install.md) point 1), and repeats the incident there:
+    a plain stop, forced once Windows shows 15% or more, and a start that boots Windows, reaches Windows RE, asks for
+    the recovery key of the drive `bitlocker` encrypted, or ends as a restart loop that names its stop code, within 20
+    minutes; it prints which. A start that Windows RE ends by powering the machine off is followed by one more, which
+    boots Windows within 20 minutes and finds Startup Repair's log written since the forced stop; the step prints its
+    repairs. A machine whose build is not older than the pin fails the step. It runs from the ISO, and from a base or on
+    a kept clone when `OSMATES_WINDOWS_STEPS` names it, which the base run of a change to the stop path, the answer file
+    or the agent's power methods does; `make integration` fetches the update for ISO runs and for runs that set
+    `OSMATES_WINDOWS_STEPS`. The runner still turns automatic updates off for the other steps.
 
 ## Consequences
 
@@ -269,7 +274,7 @@ without reinstallation" (Apple Platform Security). Debian's and Ubuntu's unatten
   Vision is ready is stopped without its stop code, which an event adds later.
 - The update screen is read in English; in another display language the wait still holds through the agent and the
   disk, and only the percent and the press path's hold are lost.
-- `servicing-stop` stages the update on the run's machine and a clone at once, and starts the clone again after its
-  forced stop, and once more when Windows RE powers it off. On a clone of the base DISM took 7 minutes and the stop
-  over the update 1 to 6 minutes. The update, 4.5 GB, is pinned with its SHA-256 and changes when the suite's ISO
-  does.
+- `servicing-stop` stages the update on the run's machine and then on a clone, one after the other, and starts the clone
+  again after its forced stop, and once more when Windows RE powers it off. On a clone of the base DISM took 7 minutes
+  and the stop over the update 1 to 6 minutes. The update, 4.5 GB, is pinned with its SHA-256 and changes when the
+  suite's ISO does.

@@ -14,6 +14,27 @@ struct UnmetNeed: Error, CustomStringConvertible {
     var description: String
 }
 
+// FX-40: a second of the run's guests, at a start or left by a step, ends the run.
+struct SecondGuest: Error, CustomStringConvertible {
+    var starting: String
+    var running: [String]
+
+    var description: String {
+        "\(starting) would start while \(running.joined(separator: " and ")) still runs, and the Windows suite runs one "
+            + "guest at a time (ADR-0055 point 11)"
+    }
+}
+
+struct LeftAGuest: Error, CustomStringConvertible {
+    var step: String
+    var running: [String]
+
+    var description: String {
+        "\(step) left \(running.joined(separator: " and ")) running, and the Windows suite runs one guest at a time "
+            + "(ADR-0055 point 11)"
+    }
+}
+
 // Which step runs, and how many issues each recorded, so that every issue names its step.
 final class StepLedger: Sendable {
     private let state = Mutex((current: String?.none, issues: [String: Int]()))
@@ -99,6 +120,7 @@ final class WindowsRun {
     private(set) var machine: MachineConfiguration?
     private(set) var madeHere = false
     private(set) var eventsBefore: UInt64 = 0
+    private(set) var step: Plan.Step?
     private var madeStamp: WindowsBaseManifest.FileStamp?
     private var cloneSeconds: Double?
     private var hardwareChecked = false
@@ -294,7 +316,7 @@ final class WindowsRun {
             print("Windows: restarting \(name), whose worker started before this build.")
             try environment.run(environment.cli, "vm", "stop", name)
             try await waitUntilStopped()
-            try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
+            try await startsAlone(name, "--wait", "agent")
         }
     }
 
@@ -330,10 +352,13 @@ final class WindowsRun {
                 let started = ContinuousClock.now
                 notes = []
                 ledger.begin(step.id)
+                self.step = step
+                defer { self.step = nil }
                 var threw = false
                 do {
                     try await establish(step.needs, for: step.id)
                     try await steps[index].run(self)
+                    try await leavesOneGuest(after: step.id)
                 } catch let unmet as UnmetNeed {
                     notes.append(unmet.description)
                     Issue.record(Comment(rawValue: unmet.description))
@@ -425,12 +450,47 @@ final class WindowsRun {
     // A clone the run made that cannot start says which base it is a clone of.
     func start() async throws {
         do {
-            try environment.run(environment.cli, "vm", "start", name)
+            try await startsAlone(name)
         } catch let failure as CommandFailure where madeHere && base != nil {
             throw CommandFailure(
                 command: failure.command, output: "cannot start a clone of \(base?.name ?? ""): \(failure.output)")
         }
         try await turnsAutomaticUpdatesOff()
+    }
+
+    // FX-40 (ADR-0055 point 11).
+    func keepsOneGuest(starting: String?) async throws {
+        let (running, listed) = try await machinesInTheWay(of: starting, during: step)
+        let label = starting ?? "a throwaway clone of \(name)"
+        guard running.isEmpty else { throw SecondGuest(starting: label, running: running) }
+        if let step, let reason = step.secondGuest, starting != name,
+            listed.contains(where: { $0.name == name && !$0.state.isFinal })
+        {
+            print("Windows: \(step.id) starts \(label) beside \(name): \(reason).")
+        }
+    }
+
+    func startsAlone(_ starting: String, _ options: String...) async throws {
+        try await keepsOneGuest(starting: starting)
+        try IntegrationEnvironment.run(environment.cli, ["vm", "start", starting] + options)
+    }
+
+    func leavesOneGuest(after finished: String) async throws {
+        let (running, _) = try await machinesInTheWay(of: name, during: nil)
+        guard running.isEmpty else { throw LeftAGuest(step: finished, running: running) }
+    }
+
+    private func machinesInTheWay(
+        of starting: String?, during current: Plan.Step?
+    ) async throws -> (running: [String], listed: [VirtualMachineStatus]) {
+        var listed: [VirtualMachineStatus] = []
+        var running: [String] = []
+        _ = try await environment.eventually(timeout: .seconds(30)) {
+            listed = try environment.virtualMachines()
+            running = Plan.machinesInTheWay(of: starting, run: name, among: listed, step: current)
+            return running.isEmpty
+        }
+        return (running, listed)
     }
 
     // A clone's first start catches up on days of updates, which hold timed shutdowns past the grace (ADR-0049).

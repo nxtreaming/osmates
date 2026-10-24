@@ -89,11 +89,11 @@ starts. The `clock` step turns W32Time off and moves Windows to SE Asia Standard
 restarts the machine, then puts both back and leaves the machine stopped
 ([ADR-0065](docs/adr/0065-windows-clock-keeps-local-time.md)).
 `restart-loop` boots a clone of the machine without its disk driver, and `servicing-stop` stages a pinned cumulative
-update with DISM on the machine and a clone, stops the machine over it and forces the clone's stop in it; on a clone
-of the base DISM took 7 minutes and the stop 1 to 6. The step runs from the ISO, and from a base or on a kept clone
-only when `OSMATES_WINDOWS_STEPS` names it: name it in the base run of a change to the stop path, the answer file or
-the agent's power methods. A selection runs only the steps it names, so a full base run sets `...` or a range that
-ends with `servicing-stop`. For any run that sets `OSMATES_WINDOWS_STEPS`, and for ISO runs, `make integration`
+update with DISM on the machine and stops it over the update, then on a clone and forces the clone's stop in it; on a
+clone of the base DISM took 7 minutes and the stop 1 to 6. The step runs from the ISO, and from a base or on a kept
+clone only when `OSMATES_WINDOWS_STEPS` names it: name it in the base run of a change to the stop path, the answer
+file or the agent's power methods. A selection runs only the steps it names, so a full base run sets `...` or a range
+that ends with `servicing-stop`. For any run that sets `OSMATES_WINDOWS_STEPS`, and for ISO runs, `make integration`
 downloads the update, 4.5 GB, into `.cache/test-tools` once and checks its SHA-256 ([ADR-0060](docs/adr/0060-stops-wait-for-windows-servicing.md)).
 `restarts` has Windows restart itself 20 times, about 7 minutes, and checks that each restart starts Windows Boot
 Manager within 2 minutes ([ADR-0018](docs/adr/0018-hypervisor-engine.md)). It runs from the ISO, and from a base or on a
@@ -101,6 +101,12 @@ kept clone only when `OSMATES_WINDOWS_STEPS` names it: name it in the base run o
 Windows' restarts leave no active priority on a vCPU, so a change to how a vCPU gets its GIC CPU interface back at
 power-on is checked by `IntegrationTests.HypervisorEngine.clearsTheActivePrioritiesAResetKeeps` and the suite's
 `keyboard-bugcheck`.
+The suite runs one Windows guest at a time, each with 8 GiB: `desktop-run`, `clone`, `restart-loop` and
+`servicing-stop` stop the machine before another starts. A start of one of the run's machines while another of them
+runs fails the step and ends the run, unless the step table says why the step needs both, as it does for
+`disk-clone-boot` and `disk-desktop-run`, whose check is the machine's writes while its copy boots. A step that returns
+with a second of them still running fails the same way
+([ADR-0055](docs/adr/0055-windows-suite-on-a-base-install.md) point 11).
 
 `make uitest` builds and signs the app, registers its daemon, runs `UITests.xctestplan` and unregisters the daemon.
 UI tests drive the app, which needs Automation Mode: authenticate when Xcode asks at the first run, or run
