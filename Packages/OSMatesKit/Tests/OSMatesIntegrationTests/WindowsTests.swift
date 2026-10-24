@@ -362,22 +362,31 @@ extension IntegrationTests {
             }
             """
 
-        // Through Win32_Process so that it outlives the agent's request.
-        func startsADiskLoad(in name: String, _ environment: IntegrationEnvironment) async throws -> String {
-            let encoded = Data(Self.diskLoad.utf16.flatMap { [UInt8($0 & 0xFF), UInt8($0 >> 8)] }).base64EncodedString()
-            // A step that threw, in this run or an earlier one on the machine, may have left its load running, and a
-            // reverted disk may hold the folder of a load that ran when its snapshot was taken.
+        // Through Win32_Process so that it outlives the agent's request. A step that threw, in this run or an earlier
+        // one on the machine, may have left the script running, so that goes first, then `preparing`. Returns the
+        // process identifier.
+        func startsAProcess(
+            _ script: String, preparing: String = "", in name: String, _ environment: IntegrationEnvironment
+        ) throws -> String {
+            let encoded = Data(script.utf16.flatMap { [UInt8($0 & 0xFF), UInt8($0 >> 8)] }).base64EncodedString()
             let started = try environment.guestOutput(
                 name, "powershell.exe", "-NoProfile", "-Command",
                 "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | "
                     + "? { $_.ProcessId -ne $PID -and $_.CommandLine -like '*\(encoded.prefix(64))*' } | % { "
                     + "$p = Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue; "
-                    + "if ($p) { $p.Kill(); [void]$p.WaitForExit(60000) } }; "
-                    + "Remove-Item -Recurse -Force C:\\osmates-load -ErrorAction SilentlyContinue; "
+                    + "if ($p) { $p.Kill(); [void]$p.WaitForExit(60000) } }; \(preparing)"
                     + "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments "
                     + "@{CommandLine='powershell.exe -NoProfile -EncodedCommand \(encoded)'}; "
                     + "\"$($r.ReturnValue) $($r.ProcessId)\"")
-            let process = try #require(started.wholeMatch(of: /0 (\d+)/).map { String($0.output.1) }, "\(started)")
+            return try #require(started.wholeMatch(of: /0 (\d+)/).map { String($0.output.1) }, "\(started)")
+        }
+
+        func startsADiskLoad(in name: String, _ environment: IntegrationEnvironment) async throws -> String {
+            // A reverted disk may hold the folder of a load that ran when its snapshot was taken.
+            let process = try startsAProcess(
+                Self.diskLoad,
+                preparing: "Remove-Item -Recurse -Force C:\\osmates-load -ErrorAction SilentlyContinue; ",
+                in: name, environment)
             #expect(
                 try await environment.eventually(timeout: .seconds(60)) {
                     try environment.guestOutput(
@@ -1209,6 +1218,7 @@ extension IntegrationTests {
                 "lock-and-sign-out": { try await checksLockAndSignOut($0.name, in: $0.environment) },
                 "power-button": { try await pressesThePowerButton($0) },
                 "snapshot-revert": { try await revertsASnapshot($0) },
+                "memory-snapshot": { try await revertsASnapshotWithMemory($0) },
                 "clone": { try await clonesWhileItWrites($0) },
                 "keyboard-bugcheck": { try await bugchecksFromTheKeyboard($0) },
                 "moved-bundle": { try await unlocksAMovedBundle($0) },
@@ -1925,6 +1935,8 @@ extension IntegrationTests {
             try await checksTheSource(name, since: mark, loaded: true, after: "a snapshot", in: environment)
             try stopsTheDiskLoad(load, in: name, environment)
             try environment.run(environment.cli, "vm", "exec", name, "--", "cmd.exe", "/c", "echo after>\(after)")
+            // FX-40: the revert starts the machine again in a new worker.
+            try await run.keepsOneGuest(starting: name)
             try environment.run(environment.cli, "snapshot", "revert", name, copied)
             // Read before the reverted Windows answers, whose zone the worker loads again.
             let reverted = try Self.clock(at: bundle.realTimeClock)
@@ -1961,6 +1973,241 @@ extension IntegrationTests {
                 }, "the size after a restart")
             try environment.run(environment.cli, "snapshot", "delete", name, copied)
             try await environment.emptiesTheTrash(after: "deleting \(copied)")
+        }
+
+        // ADR-0064: what Windows reads of its VM Generation ID through vmgencounter.sys, IOCTL_VMGENCOUNTER_READ: 16
+        // bytes, as hex. Read() polls, with no input. Wait(path) writes "waiting" and the value to the file, then
+        // passes that value in, which leaves the request waiting until the generation differs, and writes both.
+        static let generationCounterType = """
+            Add-Type -TypeDefinition 'using System; using System.IO; using System.Runtime.InteropServices; \
+            using Microsoft.Win32.SafeHandles; public static class VmGeneration { \
+            [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern SafeFileHandle \
+            CreateFile(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, \
+            IntPtr template); \
+            [DllImport("kernel32.dll", SetLastError = true)] static extern bool DeviceIoControl(SafeFileHandle device, \
+            uint code, byte[] input, uint inputLength, byte[] output, uint outputLength, out uint returned, \
+            IntPtr overlapped); \
+            static string Control(SafeFileHandle device, byte[] input, out byte[] value) { \
+            value = new byte[16]; uint returned; \
+            if (!DeviceIoControl(device, 0x32C004, input, input == null ? 0u : 16u, value, 16, out returned, \
+            IntPtr.Zero)) { return "read " + Marshal.GetLastWin32Error(); } \
+            return BitConverter.ToString(value, 0, (int)returned); } \
+            static SafeFileHandle Open() { \
+            return CreateFile(@"\\\\.\\VmGenerationCounter", 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero); } \
+            public static string Read() { using (var device = Open()) { \
+            if (device.IsInvalid) { return "open " + Marshal.GetLastWin32Error(); } \
+            byte[] value; return Control(device, null, out value); } } \
+            public static void Wait(string path) { using (var device = Open()) { \
+            if (device.IsInvalid) { File.WriteAllText(path, "open " + Marshal.GetLastWin32Error()); return; } \
+            byte[] current; byte[] next; var before = Control(device, null, out current); \
+            File.WriteAllText(path, "waiting " + before); \
+            File.WriteAllText(path, before + " " + Control(device, current, out next)); } } }'
+            """
+
+        static let generationCounter = generationCounterType + "\n[VmGeneration]::Read()"
+        static let generationWait = "C:\\Users\\Public\\osmates-generation-wait.txt"
+        static let generationWaiter = generationCounterType + "\n[VmGeneration]::Wait('\(generationWait)')"
+
+        func generation(of name: String, in environment: IntegrationEnvironment) throws -> String {
+            try powerLog(Self.generationCounter, of: name, in: environment)
+        }
+
+        // Where the keyboard's keys go on the user's desktop: the foreground window's process, title and class, the
+        // modifiers Windows holds down, Caps Lock, and how long ago Windows took its last input. A foreground window of
+        // 0 means that another desktop takes the input, as a secure desktop does.
+        static let keyboardFocus = """
+            Add-Type -TypeDefinition 'using System; using System.Text; using System.Runtime.InteropServices; \
+            public static class KeyboardFocus { public struct LastInput { public uint Size; public uint Time; } \
+            [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); \
+            [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr w, out uint p); \
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] \
+            public static extern int GetWindowText(IntPtr w, StringBuilder s, int n); \
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] \
+            public static extern int GetClassName(IntPtr w, StringBuilder s, int n); \
+            [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key); \
+            [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LastInput i); }'
+            $w = [KeyboardFocus]::GetForegroundWindow(); $p = [uint32]0
+            [void][KeyboardFocus]::GetWindowThreadProcessId($w, [ref]$p)
+            $t = New-Object Text.StringBuilder 256; [void][KeyboardFocus]::GetWindowText($w, $t, 256)
+            $c = New-Object Text.StringBuilder 256; [void][KeyboardFocus]::GetClassName($w, $c, 256)
+            $held = @(@{Shift=0x10; Ctrl=0x11; Alt=0x12; LWin=0x5B; RWin=0x5C}.GetEnumerator() | \
+            ? { [KeyboardFocus]::GetAsyncKeyState($_.Value) -band 0x8000 } | % { $_.Key })
+            $i = New-Object KeyboardFocus+LastInput; $i.Size = 8; [void][KeyboardFocus]::GetLastInputInfo([ref]$i)
+            $age = (([Environment]::TickCount -band 0xFFFFFFFFL) - $i.Time + 0x100000000L) % 0x100000000L
+            "foreground $w $((Get-Process -Id $p -ErrorAction SilentlyContinue).ProcessName) '$t' ($c), " + \
+            "held [$($held -join ' ')], Caps Lock $([Console]::CapsLock), last input $age ms ago"
+            """
+
+        // Keys that missed Notepad after a revert: the screen, Notepad's document in any window and the focused
+        // window, the keyboard's focus, the screen's state, the machine's events after `mark`, and the worker's lines
+        // since `date`, which say how the USB ports came back. The keyboard's focus goes last, as it starts a program
+        // on the desktop.
+        func recordsWhereTheKeysWent(
+            _ name: String, after mark: UInt64, since date: Date, in environment: IntegrationEnvironment
+        ) -> String {
+            func read(_ body: () throws -> String) -> String {
+                do { return try body() } catch { return "unread: \(error)" }
+            }
+            let screenshot = environment.workDirectory.appending(path: "\(name)-keys-after-revert.png")
+            if (try? environment.run(environment.cli, "vm", "screenshot", name, "--output", screenshot.path)) != nil,
+                let image = try? Data(contentsOf: screenshot)
+            {
+                Attachment.record(image, named: screenshot.lastPathComponent)
+            }
+            try? FileManager.default.removeItem(at: screenshot)
+            let notepad = read {
+                let tree = try elements(name, ["--scope", "screen", "--elements", "2000"], in: environment).tree
+                guard let document = Self.window(of: "Notepad.exe", in: tree)?.first(where: { $0.role == .document })
+                else { return "no Notepad document on the screen" }
+                return "Notepad's document holds \(document.value?.count ?? 0) characters, states "
+                    + document.states.map(\.rawValue).joined(separator: " ")
+            }
+            let focused = read {
+                let tree = try elements(name, in: environment).tree
+                let root = tree.elements.first { $0.depth == 0 }
+                return "the focused window is \(root?.app ?? "no app")'s \"\(root?.name ?? "")\" of "
+                    + "\(tree.elements.count) elements"
+            }
+            let info = read { try environment.run(environment.cli, "vm", "info", name) }
+            Attachment.record(info, named: "\(name)-info-after-revert.txt")
+            let events = read { try environment.events(of: name, after: mark).joined(separator: "\n") }
+            Attachment.record(events, named: "\(name)-events-after-revert.txt")
+            let worker = read { try environment.workerLog(of: name, since: date).joined(separator: "\n") }
+            Attachment.record(worker, named: "\(name)-worker-after-revert.txt")
+            let keyboard = read {
+                try environment.guestOutput(
+                    name, options: ["--desktop"], "powershell.exe", "-NoProfile", "-Command", Self.keyboardFocus)
+            }
+            let screen = info.split(separator: "\n").filter { $0.contains("Screen") }.joined(separator: "; ")
+            let ports = worker.split(separator: "\n").filter { $0.contains("xHCI") || $0.contains("USB") }
+            let summary =
+                "\(notepad); \(focused); the desktop: \(keyboard); \(screen.isEmpty ? "no screen line" : screen); "
+                + "events: \(events.split(separator: "\n").joined(separator: " | ")); the worker's USB lines: "
+                + "\(ports.isEmpty ? "none" : ports.joined(separator: " | "))"
+            print("Keys after the revert: \(summary)")
+            return summary
+        }
+
+        // ADR-0064: a snapshot with memory of the running machine and its revert, each timed. The guest goes on from
+        // the saved state: its uptime from the saved one, a file written after the snapshot gone, the clock set again
+        // by the agent, the network back with an address after the link's bounce, the display and the TPM as they
+        // were, and the keyboard typing into the Notepad that was open, as before the save; keys that miss it record
+        // where they went. Windows reads a new VM Generation ID, and a read that waited for it since before the
+        // snapshot returns it. The snapshot, as large as the machine's memory, goes on every path.
+        func revertsASnapshotWithMemory(_ run: WindowsRun) async throws {
+            let (environment, name) = (run.environment, run.name)
+            let marker = "C:\\Users\\Public\\after-memory-snapshot.txt"
+            _ = try? environment.exec(name, ["cmd.exe", "/c", "del /q \(marker)"])
+            defer { _ = try? environment.exec(name, ["taskkill.exe", "/f", "/im", "Notepad.exe"]) }
+            _ = try? environment.exec(name, ["taskkill.exe", "/f", "/im", "Notepad.exe"])
+            _ = try environment.exec(
+                name, ["explorer.exe", "shell:AppsFolder\\Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"],
+                options: ["--desktop"])
+            _ = try await notepadsDocument(name, in: environment)
+            _ = try await turnsNotepadsSpellCheckOff(name, in: environment)
+            // Into Notepad's document, emptied and focused first; returns what the focused Notepad then holds, and what
+            // the focus action said.
+            func typedInNotepad(_ text: String) async throws -> (text: String, focus: String) {
+                let document = try await notepadsDocument(name, in: environment)
+                _ = try act(name, document.ref, "set-value", "", in: environment)
+                let focus = try act(name, document.ref, "focus", in: environment)
+                try environment.run(environment.cli, "vm", "type", name, "--method", "keys", text)
+                return (try await settledText(of: document, in: name, environment: environment), focus)
+            }
+            let before = try generation(of: name, in: environment)
+            #expect(before.count == 47, "the generation counter's 16 bytes: \(before)")
+            let waiter = try startsAProcess(
+                Self.generationWaiter,
+                preparing: "Remove-Item -Force \(Self.generationWait) -ErrorAction SilentlyContinue; ", in: name,
+                environment)
+            defer { _ = try? environment.exec(name, ["taskkill.exe", "/f", "/pid", waiter]) }
+            func waited() throws -> String {
+                try powerLog(
+                    "Get-Content -Raw \(Self.generationWait) -ErrorAction SilentlyContinue", of: name, in: environment)
+            }
+            var waiting = ""
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    waiting = try waited()
+                    return waiting == "waiting \(before)"
+                }, "the waiting read: \(waiting)")
+            // The keyboard reaches Notepad before the save, so that a miss after the revert is the revert's.
+            let control = SeededText.printable(count: 100, seed: 6400)
+            let typedBefore = try await typedInNotepad(control).text
+            #expect(typedBefore == control, "typed before the snapshot: \(Self.firstDifference(typedBefore, control))")
+            let size = try shownSize(of: name, in: environment)
+            let tpmReady = try powerLog("(Get-Tpm).TpmReady", of: name, in: environment)
+            let snapshotName = "memory-\(run.id)"
+            let clock = ContinuousClock()
+            // Windows PowerShell's .NET has no TickCount64; TickCount's 32 bits hold 24 days of uptime.
+            let uptime = try #require(Int64(powerLog("[Environment]::TickCount", of: name, in: environment)))
+            let saving = clock.now
+            let created = try environment.run(
+                environment.cli, "snapshot", "create", name, "--name", snapshotName, "--memory")
+            let saved = clock.now - saving
+            var isDeleted = false
+            defer {
+                if !isDeleted { _ = try? environment.run(environment.cli, "snapshot", "delete", name, snapshotName) }
+            }
+            #expect(created.contains("memory"), "\(created)")
+            try environment.run(environment.cli, "vm", "exec", name, "--", "cmd.exe", "/c", "echo after>\(marker)")
+            // FX-40: the revert starts the machine again; checked before its timing and event mark.
+            try await run.keepsOneGuest(starting: name)
+            let (mark, revertedAt) = (try environment.lastEvent(of: name), Date.now)
+            let reverting = clock.now
+            try environment.run(environment.cli, "snapshot", "revert", name, snapshotName)
+            let reverted = clock.now - reverting
+            var answered = Duration.zero
+            #expect(
+                try await environment.eventually(timeout: .seconds(120)) {
+                    let listing = try environment.guestOutput(name, "cmd.exe", "/c", "dir /b C:\\Users\\Public")
+                    answered = clock.now - reverting
+                    return !listing.contains("after-memory-snapshot.txt")
+                }, "the restored guest's disk and memory")
+            print(
+                "The snapshot with memory took \(saved), the revert \(reverted), the agent answered \(answered) after it."
+            )
+            let resumed = try #require(Int64(powerLog("[Environment]::TickCount", of: name, in: environment)))
+            // The guest's counter stood still from the save to the restore.
+            let since = Int64((clock.now - reverting) / .milliseconds(1))
+            #expect(resumed >= uptime && resumed - uptime < since + 30_000, "uptime \(uptime) ms, then \(resumed) ms")
+            let after = try generation(of: name, in: environment)
+            #expect(after.count == 47 && after != before, "the VM generation \(before), then \(after)")
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    waiting = try waited()
+                    return waiting == "\(before) \(after)"
+                }, "the read that waited from before the snapshot: \(waiting)")
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    let utc = try powerLog(
+                        "[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()", of: name, in: environment)
+                    return abs((Int64(utc) ?? 0) - Int64(Date.now.timeIntervalSince1970 * 1000)) < 2000
+                }, "the guest's clock set again")
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    let address = try powerLog(
+                        "(Get-NetIPAddress -AddressFamily IPv4 -InterfaceAlias Ethernet* -ErrorAction Stop).IPAddress",
+                        of: name, in: environment)
+                    return !address.isEmpty && !address.hasPrefix("169.254.")
+                }, "the network after the link's bounce")
+            #expect(try powerLog("(Get-Tpm).TpmReady", of: name, in: environment) == tpmReady)
+            #expect(try shownSize(of: name, in: environment) == size)
+            let text = SeededText.printable(count: 100, seed: 6401)
+            do {
+                let (typed, focus) = try await typedInNotepad(text)
+                if typed != text {
+                    let difference = Self.firstDifference(typed, text)
+                    let went = recordsWhereTheKeysWent(name, after: mark, since: revertedAt, in: environment)
+                    Issue.record("typed after the revert: \(difference); the focus action: \(focus); \(went)")
+                }
+            } catch {
+                let went = recordsWhereTheKeysWent(name, after: mark, since: revertedAt, in: environment)
+                Issue.record("typing after the revert: \(error); \(went)")
+            }
+            try environment.run(environment.cli, "snapshot", "delete", name, snapshotName)
+            isDeleted = true
+            try await environment.emptiesTheTrash(after: "deleting \(snapshotName)")
         }
 
         // A clone is another machine to Windows. FX-19: it is taken and deleted while the source writes;

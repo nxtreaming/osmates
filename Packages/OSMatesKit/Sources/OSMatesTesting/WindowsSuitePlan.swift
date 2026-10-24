@@ -104,6 +104,8 @@ public enum WindowsSuitePlan {
         Step("lock-and-sign-out", needs: [.desktop]),
         Step("power-button", needs: [.agent]),
         Step("snapshot-revert", needs: [.agent]),
+        // A snapshot with memory and its revert (ADR-0064).
+        Step("memory-snapshot", needs: [.desktop]),
         Step("clone", needs: [.agent]),
         Step("keyboard-bugcheck", needs: [.agent]),
         Step("moved-bundle", needs: [.bitLocker]),
