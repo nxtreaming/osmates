@@ -26,11 +26,16 @@
   `DaemonRestart` passed with every machine their teardown stopped ending stopped, and again `AgentCore`,
   `AgentUpdate` and `DaemonRestart` at host load 40 to 80; with the cache made before the lock, `make -n` with
   main-verify's three `-o` flags plans no fetch of the test tools.
+  Roadmap FX-40 adds point 11, one guest at a time: `desktop-run`, `clone`, `restart-loop` and `servicing-stop` stop the
+  machine before another of the run's machines starts, and only `disk-clone-boot` and `disk-desktop-run` run a second,
+  with their reason in the table. It amends point 11 and the last consequence of
+  [ADR-0060](0060-stops-wait-for-windows-servicing.md).
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `keepsOneBase`, `comparesDevicesWithoutSerials`,
   `namesABaseAfterItsInputs`, `fingerprintsTheAnswerDisc`, `fingerprintsTheVariableStore`, `endsTheRunAtAThrow`,
-  `restartsAnOldWorker`, `signsInAgainAfterAFailedSignIn`, `writesTheStepLines`, `listsTheDiskSteps`);
+  `restartsAnOldWorker`, `signsInAgainAfterAFailedSignIn`, `writesTheStepLines`, `listsTheDiskSteps`,
+  `runsOneGuestAtATime`);
   `IntegrationTests.Windows` (`makesABase`, `checksWindows`).
   On 2026-10-14 with Windows 11 build 26300's ISO:
   - `make windows-base` installed `winbase-409f8a5` in 27 min 12 s by its own clock, `install` taking 25 min 6 s. The
@@ -86,6 +91,51 @@
     one invocation each. `keyboard-layouts` alone took 1 min 46 s.
   - `keyboard-bugcheck` passed in the three base runs and the ISO run, in 20 to 23 s.
   - Every timed stop came in under 28 s; the first on a fresh clone took 12 and 13 s.
+  On 2026-10-22 (roadmap FX-40), base runs on clones of `winbase-dd8add0`, with the Mac's `OSMatesWorker` processes
+  sampled about every second and the library's machines about every 2 s:
+  - `clock`, `device-ids`, `restart-loop`, `bitlocker`, `keyboard-layouts`, `snapshot-revert`, `clone` and
+    `moved-bundle` passed in one run, and `servicing-stop` in a run of its own. One worker and one machine ran at any
+    moment: `restart-loop`'s two clones and `clone`'s clone with the machine stopped, `servicing-stop`'s clone once the
+    machine had stopped for the last time.
+  - `stops`, `desktop-run`, `disk-clone`, `disk-clone-boot`, `disk-clone-delete`, `disk-desktop-run` and
+    `power-button` passed at a host load of 3 to 7. A second worker ran only while `disk-clone-boot` booted its copy,
+    38 s, and while `disk-desktop-run` ran `osmates run`, 2 min 7 s, each step printing its reason; a second machine
+    was up for 38 s and 2 min 3 s of those.
+  - Main's test code and app, in the same hold of the VM lane, had two machines up for 63 s in `desktop-run`, 6 min 40 s
+    in `restart-loop` and 82 s in `clone`.
+  - A start of the machine to its agent took under 20 s. Step times are not compared with main's: the runs selected
+    other steps, so a step began with the machine in another state, at host loads from 3 to 54.
+  - In both `servicing-stop` runs the clone's agent lost its connection about 20 s into the clone's first start, which
+    ended the update's copy into it at 34% and at 19%. With the copy made again the step passed in 24 min 57 s, 10 min
+    25 s of it from the clone's start to its stop over the update, after the machine's part, where the clone's DISM
+    used to run beside the machine's.
+  - Swap in use, 2.7 to 5.5 GB, and free memory, 31 to 38%, followed the rest of the host's work in every run.
+  On 2026-10-23, on clones of the same base, with the check at each step's end:
+  - `desktop-run` passed in 2 min 48 s, `osmates run`'s clone up alone.
+  - In `servicing-stop` a wait for the clone's login screen or a signed-in user did not keep the copy whole: it ended
+    at 7%, 25 s into the start. Windows restarted once at each clone's first start (point 1), after the agent had
+    first answered: the run's machine, a clone of the base, 19 and 20 s after, and a clone of a running clone, started
+    alone, 15 s after, before its login screen showed. The step now waits for that restart.
+  - The copy after the restart is not checked on a guest yet. At host loads up to 110, with 32 to 60 GB free and the
+    disk images in 147,000 to 160,000 pieces, the machine's own DISM never ended in one run, and copies into the
+    machine and into such a clone after its restart stopped at 15% and 21%, with no restart, when the agent did not
+    answer in time.
+  On 2026-10-24, on the tree rebased onto d4e4916 and a base `make windows-base` made from it, 26 devices:
+  - Every step that starts another machine passed but `servicing-stop`. `disk-clone-delete` passed on its second run;
+    in the first, at a host load of 26 falling to 7, the trash emptied in 305 s, over the 300 s it allows.
+  - One worker ran a machine at any moment, but in `disk-clone-boot` for 43 s and `disk-desktop-run` for 100 s.
+  - In `servicing-stop` the machine's part passed, the next stop in 17 s. The clone's first start then did not load
+    Windows' disk driver within the minute `--wait agent` gives, so the copy after the restart is still not checked.
+  - In six rounds on fresh clones of the base, one machine up at a time, five clones taken while their source ran
+    answered 13 to 16 s after their first start. The sixth spent 58 s in Windows Boot Manager first, the TianoCore logo
+    on its screen and one vCPU busy, and its agent answered 67 s after the start. Six clones of the same sources,
+    stopped, answered in 14 and 15 s. Main's code failed the same way in `servicing-stop` on 2026-10-23, and in the
+    copies of the running machine that `desktop-run` and `disk-clone-boot` booted in earlier runs; one log kept from
+    those had Windows' disk driver 116 s after the worker started. `servicing-stop` now clones the machine stopped.
+  - With that change `servicing-stop` passed alone in a base run in 30 min 41 s, at a host load of 5 to 17. The clone
+    started once the machine had stopped for the last time, its agent answered 11 s after the start, and the update's
+    copy into it after its first restart completed. One worker ran at any moment; swap peaked at 7.8 GB and free
+    memory fell to 26%.
 
 ## Context
 
@@ -135,6 +185,14 @@ bound the stop: on a fresh clone of windev, and on that one after its search, th
 services ran for all of the 8 and 10 minutes watched, and with the Modules Installer running a stop was cut once and
 took 9 seconds once. `WindowsUpdateManager`'s `IsWorking` stayed true, or turned true and false, while the Windows
 Update service was stopped.
+
+Some steps started another Windows machine beside the run's: `desktop-run` and `disk-desktop-run` booted
+`osmates run`'s throwaway clone, `clone` and `disk-clone-boot` a clone, `restart-loop` each of its two clones, and
+`servicing-stop` staged its update on the machine and a clone at once. Each clone of a base has the base's 8 GiB and 4
+vCPUs. On 2026-10-22 four of the suite's Windows machines were up at once on the Mac with 24 GiB and 12 cores it runs
+on, swap reached 10.4 of 11.2 GB, and the person's own work on that Mac lagged. A check that needs two machines running
+at once is the running machine's writes while a copy of it boots, which FX-21 measures in `disk-clone-boot` and
+`disk-desktop-run` ([ADR-0053](0053-disk-image-copies-take-the-clone-work.md)).
 
 ## Decision
 
@@ -264,10 +322,10 @@ Update service was stopped.
    so do bundles with a manifest that the tree cannot list.
 9. **Where the code is.** What decides is pure and lives in `OSMatesTesting`, beside `PrivacyLog`:
    `WindowsSuitePlan` (the table of steps, the selection, the plan, the worker's restart, the sign-ins, the report's
-   lines) and `WindowsBaseManifest` (the fingerprint, staleness, the devices' difference, the choice of a base and
-   retention). Its tests run with the other unit tests in `make test` and the Xcode plan
-   ([ADR-0038](0038-xcode-test-plan.md)). The steps' bodies and everything that touches a machine stay in
-   `OSMatesIntegrationTests`.
+   lines, which of the run's machines are up beside another) and `WindowsBaseManifest` (the fingerprint, staleness,
+   the devices' difference, the choice of a base and retention). Its tests run with the other unit tests in
+   `make test` and the Xcode plan ([ADR-0038](0038-xcode-test-plan.md)). The steps' bodies and everything that touches
+   a machine stay in `OSMatesIntegrationTests`.
 10. **Other suites.** `INTEGRATION_FILTER` picks the suites or tests `make integration` runs. `HypervisorEngine`
     installs nothing and needs no base. `MacOS` keeps its install, which takes minutes.
     - Runs share the user's `osmatesd`, its LaunchAgent and the library, and register, restart and kill the daemon. So
@@ -283,6 +341,27 @@ Update service was stopped.
       point 3). A machine it does not end stopped, or whose worker still runs 30 seconds later, fails the test; only
       then is the worker killed. Library machines are deleted after that stop, and a delete that fails fails the test
       (roadmap FX-02).
+11. **One guest at a time** (roadmap FX-40). Before the runner or a step starts one of the run's machines, its own or
+    one named after it, and again when a step returns, the runner waits up to 30 seconds for the run's other machines
+    to stop. One still up, in any state but stopped or failed, fails the step and ends the run: a step that leaves a
+    second guest running is a defect of the step, and the check at its end names it.
+    - `desktop-run` stops the machine, and `osmates run --desktop` boots its throwaway clone alone. The step needs the
+      agent only, which has the runner turn automatic updates off before the clone is taken.
+    - `clone` clones the machine while it writes and checks it, stops it, starts the clone alone for its identity and
+      stops it, then starts the machine again and deletes the clone while it writes.
+    - `restart-loop` stops the machine and runs its two clones one after the other.
+    - `servicing-stop` stops the machine, clones it before the update and starts it again. It starts that clone,
+      stages the update on it and forces its stop only once the machine has stopped for the last time. A clone taken
+      while Windows runs has waited up to 2 minutes in Windows Boot Manager at its first start, past the minute
+      `--wait agent` gives. The clone's first start restarts Windows once for its new devices (point 1), after the
+      agent first answers and at times after the login screen shows, which ended copies into it, so the step waits for
+      that restart and the agent's answer after it before it copies.
+    - `disk-clone-boot` and `disk-desktop-run` boot a copy beside the running machine, since their check is the
+      machine's writes while the copy boots. The table gives each its reason, which the run prints when it starts the
+      copy. The copy has its source's memory, 8 GiB for a clone of a base: no command changes a machine's memory.
+    - So `osmates run --desktop` while the machine writes, which `desktop-run` also checked, and a clone's start
+      while it writes, which `clone` also checked, are left to those two steps, on a fragmented disk and within
+      FX-21's bounds.
 
 ## Consequences
 
@@ -305,3 +384,11 @@ Update service was stopped.
   runner's sign-ins try again, so the suite passes; FX-14 owns the case.
 - The suite's machines get no automatic updates, so a run checks the Windows its ISO or base installed. How Windows
   shuts down while it services, which can outlast the grace, is not checked. A kept clone keeps the setting.
+- A run has one Windows guest at a time, but for the copy's boot in `disk-clone-boot` and `disk-desktop-run`, under 3
+  minutes in all: two workers for 2 min 45 s in the Evidence's run. `desktop-run` and `restart-loop` leave the machine
+  stopped, so the step after each starts it once more, under 20 s to the agent, with a sign-in for a step that needs
+  the desktop. `clone` starts the machine again within the step. `servicing-stop` stages the update on its clone after
+  the machine's, which adds the clone's DISM, 7 minutes in ADR-0060, to the step, and stops and starts the machine
+  once more to clone it stopped, under a minute.
+- `clone`, `disk-clone-boot` and `disk-desktop-run` still start clones taken while the machine runs, so the boot
+  manager's wait at such a clone's first start can fail them, as it failed `desktop-run` before.
