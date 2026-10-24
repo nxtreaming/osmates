@@ -28,6 +28,7 @@ final class NVMeSubmissionQueue: @unchecked Sendable {
     // The controller's generation when the queue was created: its commands belong to it.
     let generation: Int
     let completion: NVMeCompletionQueue
+    let base: UInt64
     private let entries: UnsafeMutableRawPointer
     private let lock = NSLock()
     private let headIndex = Atomic(0)
@@ -38,17 +39,29 @@ final class NVMeSubmissionQueue: @unchecked Sendable {
     private var outstanding = 0
     private var deletion: (@Sendable () -> Void)?
 
-    // `entries` is the host address of `size` entries, all inside guest memory.
+    // `entries` is the host address of `size` entries at `base`, all inside guest memory.
     init(
-        id: Int, size: Int, generation: Int, entries: UnsafeMutableRawPointer, completion: NVMeCompletionQueue,
-        fetching: Bool
+        id: Int, size: Int, generation: Int, base: UInt64, entries: UnsafeMutableRawPointer,
+        completion: NVMeCompletionQueue, fetching: Bool
     ) {
         self.id = id
         self.size = size
         self.generation = generation
+        self.base = base
         self.entries = entries
         self.completion = completion
         isFetching = fetching
+    }
+
+    var positions: (head: Int, tail: Int) {
+        lock.withLock { (head, tail) }
+    }
+
+    func restore(head: Int, tail: Int) {
+        lock.withLock {
+            headIndex.store(head, ordering: .relaxed)
+            self.tail = tail
+        }
     }
 
     var head: Int { headIndex.load(ordering: .relaxed) }
@@ -138,7 +151,7 @@ final class NVMeCompletionQueue: @unchecked Sendable {
     let interrupts: Bool
     let dispatch: DispatchQueue
     private let memory: GuestMemory
-    private let base: UInt64
+    let base: UInt64
     // Sends the vector's message, false when MSI-X is off; then the pin follows.
     private let sendMessage: @Sendable (Int) -> Bool
     private let updatePin: @Sendable () -> Void
@@ -167,6 +180,31 @@ final class NVMeCompletionQueue: @unchecked Sendable {
         self.dispatch = dispatch
         self.sendMessage = sendMessage
         self.updatePin = updatePin
+    }
+
+    struct Positions: Codable, Equatable, Sendable {
+        var head: Int
+        var tail: Int
+        var phase: Bool
+        var awaitsHead: Bool
+    }
+
+    var positions: Positions {
+        lock.withLock { Positions(head: head, tail: tail, phase: phase, awaitsHead: awaitsHead) }
+    }
+
+    var heldEntries: [NVMeCompletion] {
+        lock.withLock { held }
+    }
+
+    func restore(_ positions: Positions, held: [NVMeCompletion]) {
+        lock.withLock {
+            head = positions.head
+            tail = positions.tail
+            phase = positions.phase
+            awaitsHead = positions.awaitsHead
+            self.held = held
+        }
     }
 
     // Whether the pin has a reason to be raised for this queue.

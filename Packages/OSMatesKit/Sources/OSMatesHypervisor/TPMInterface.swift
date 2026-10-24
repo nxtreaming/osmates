@@ -12,7 +12,7 @@ final class TPMInterface: MMIODevice, Resettable, @unchecked Sendable {
     private let lock = NSLock()
     private var state = State()
 
-    private enum Phase {
+    enum Phase: String, Codable, Sendable {
         case idle, ready, reception, execution, completion
     }
 
@@ -79,6 +79,54 @@ final class TPMInterface: MMIODevice, Resettable, @unchecked Sendable {
 
     var isExecuting: Bool {
         lock.withLock { state.executing > 0 }
+    }
+
+    // MARK: - Saved state (ADR-0064)
+
+    // The FIFO's localities, phase and buffer, and libtpms' volatile state, which a restored machine's TPM starts
+    // with. The machine waits for a command under way first, and takes the save between commands.
+    struct SavedState: Codable, Equatable, Sendable {
+        var active: Int?
+        var requests: [Int]
+        var seized: [Int]
+        var interruptEnable: [UInt32]
+        var phase: Phase
+        var buffer: Data
+        var offset: Int
+        var volatileState: Data
+    }
+
+    func capture() throws -> DeviceState {
+        let fifo = lock.withLock { state }
+        guard fifo.executing == 0, fifo.phase != .execution else {
+            throw HypervisorError.snapshotFailed("the TPM is still executing a command")
+        }
+        return .tpm(
+            SavedState(
+                active: fifo.active, requests: fifo.requests.sorted(), seized: fifo.seized.sorted(),
+                interruptEnable: fifo.interruptEnable, phase: fifo.phase, buffer: fifo.buffer, offset: fifo.offset,
+                volatileState: try tpm.volatileState()))
+    }
+
+    // libtpms took the volatile state when the TPM started; this is the FIFO's.
+    func restore(_ saved: DeviceState) throws {
+        guard case .tpm(let saved) = saved else { throw DeviceState.mismatch("the TPM", saved) }
+        let localities = 0..<5
+        guard saved.active.map(localities.contains) ?? true, saved.requests.allSatisfy(localities.contains),
+            saved.seized.allSatisfy(localities.contains), saved.interruptEnable.count == 5, saved.phase != .execution,
+            saved.buffer.count <= tpm.bufferSize, (0...tpm.bufferSize).contains(saved.offset),
+            saved.phase != .completion || saved.offset <= saved.buffer.count
+        else { throw DeviceState.invalid("the TPM", "has a FIFO interface in a state it cannot be in") }
+        lock.withLock {
+            state = State()
+            state.active = saved.active
+            state.requests = Set(saved.requests)
+            state.seized = Set(saved.seized)
+            state.interruptEnable = saved.interruptEnable
+            state.phase = saved.phase
+            state.buffer = saved.buffer
+            state.offset = saved.offset
+        }
     }
 
     func drain() {
@@ -308,6 +356,7 @@ final class TPMInterface: MMIODevice, Resettable, @unchecked Sendable {
 protocol TrustedPlatformModule: Sendable {
     var bufferSize: Int { get }
     func execute(_ command: Data, locality: UInt8) -> Data
+    func volatileState() throws -> Data
     func cancel()
     func restart() throws
     func stop()

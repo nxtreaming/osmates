@@ -69,6 +69,12 @@ final class VirtioDriver {
         device.writeConfiguration(0x1000_0000, at: 0x10, width: 4)
     }
 
+    // A restored device in the place of the one the driver set up, as a machine restored from a saved state has it:
+    // its configuration space came back with its state (ADR-0064).
+    func takeUp(_ device: VirtioPCIFunction) {
+        self.device = device
+    }
+
     func common(_ offset: UInt64, width: Int = 4) -> UInt64 {
         device?.readBAR(0, at: offset, width: width) ?? 0
     }

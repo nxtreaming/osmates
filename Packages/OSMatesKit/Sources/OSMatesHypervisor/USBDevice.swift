@@ -36,8 +36,9 @@ enum USBTransfer: Equatable {
     case stalled
 }
 
-// The controller calls these with its lock held, so they never call back into it.
-protocol USBDevice: AnyObject, Sendable {
+// The controller calls these with its lock held, so they never call back into it. A device saves and restores its own
+// state, which its controller's carries (ADR-0064).
+protocol USBDevice: AnyObject, Sendable, StatefulDevice {
     // The protocol speed ID of the port the device is on (xHCI 1.2, 7.2.2.1.1).
     var speed: UInt32 { get }
     // Called when the device has something for an IN endpoint the controller found it had nothing for.
@@ -86,6 +87,27 @@ struct USBStandardRequests {
         case stall
         // Not one of these requests: the device's own.
         case unhandled
+    }
+
+    struct SavedState: Codable, Equatable, Sendable {
+        var configuration: UInt8
+        var halted: [UInt8]
+        var isRemoteWakeupEnabled: Bool
+    }
+
+    var saved: SavedState {
+        SavedState(configuration: configuration, halted: halted.sorted(), isRemoteWakeupEnabled: isRemoteWakeupEnabled)
+    }
+
+    // What the requests could have set: the one configuration, halts of the device's endpoints, and remote wakeup
+    // only where the configuration declares it.
+    mutating func restore(_ saved: SavedState, endpoints: Set<UInt8>, device: String) throws {
+        guard saved.configuration <= 1, Set(saved.halted).isSubset(of: endpoints),
+            !saved.isRemoteWakeupEnabled || canWake
+        else { throw DeviceState.invalid(device, "has standard requests' state it cannot have") }
+        configuration = saved.configuration
+        halted = Set(saved.halted)
+        isRemoteWakeupEnabled = saved.isRemoteWakeupEnabled
     }
 
     // `endpoints` are the addresses of the endpoints of the device's one configuration and interface.

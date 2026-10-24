@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Hypervisor
 import Synchronization
@@ -13,7 +14,7 @@ final class Flash: MMIODevice, Resettable, @unchecked Sendable {
     private let state = Mutex(Mode.readArray)
     static let blockSize: UInt64 = 256 * 1024
 
-    private enum Mode: Equatable {
+    enum Mode: Codable, Equatable, Sendable {
         case readArray
         case status
         case identifier
@@ -38,6 +39,41 @@ final class Flash: MMIODevice, Resettable, @unchecked Sendable {
             guard mode != .readArray else { return }
             mode = .readArray
             try? mapForReading()
+        }
+    }
+
+    // The variable store's writes in its file, before a snapshot copies it (ADR-0064).
+    func synchronize() throws {
+        guard writable else { return }
+        try state.withLock { _ in
+            guard msync(memory, Int(size), MS_SYNC) == 0 else {
+                throw HypervisorError.snapshotFailed(
+                    "cannot write the variable store: \(String(cString: strerror(errno)))")
+            }
+        }
+    }
+
+    // The contents are the file's.
+    struct SavedState: Codable, Equatable, Sendable {
+        var mode: Mode
+    }
+
+    func capture() -> DeviceState {
+        .flash(SavedState(mode: state.withLock { $0 }))
+    }
+
+    // Into banks mapped for reading, as a new machine has them.
+    func restore(_ saved: DeviceState) throws {
+        guard case .flash(let saved) = saved else { throw DeviceState.mismatch("a flash bank", saved) }
+        if case .buffer(let left) = saved.mode, !(1...0x1_0000).contains(left) {
+            throw DeviceState.invalid("a flash bank", "has a write buffer of \(left) words")
+        }
+        guard writable || saved.mode == .readArray else {
+            throw DeviceState.invalid("the firmware's flash", "takes no commands")
+        }
+        state.withLock { mode in
+            mode = saved.mode
+            if mode != .readArray { hv_vm_unmap(base, Int(size)) }
         }
     }
 

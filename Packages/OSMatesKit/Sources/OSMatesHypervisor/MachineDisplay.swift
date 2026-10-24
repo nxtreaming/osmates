@@ -86,6 +86,40 @@ final class MachineDisplay: Sendable {
         set { state.withLock { $0.scale = newValue } }
     }
 
+    // MARK: - Saved state (ADR-0064)
+
+    // Which framebuffer it shows, the ramfb's mode and the scale: the saved display wins over the machine's
+    // configuration, which follows it.
+    struct SavedState: Codable, Equatable, Sendable {
+        var showsGPU: Bool
+        var scale: Int
+        var ramfb: Ramfb.Mode?
+    }
+
+    var saved: SavedState {
+        let (showsGPU, scale) = state.withLock { ($0.showsGPU, $0.scale) }
+        return SavedState(showsGPU: showsGPU, scale: scale, ramfb: ramfb.mode)
+    }
+
+    func restore(_ saved: SavedState) throws {
+        guard DisplaySpec.scales.contains(saved.scale) else {
+            throw DeviceState.invalid("the display", "has a scale of \(saved.scale)")
+        }
+        try ramfb.restore(saved.ramfb)
+        state.withLock { state in
+            state.showsGPU = saved.showsGPU
+            state.scale = saved.scale
+            state.presented = saved.showsGPU ? now() : nil
+        }
+    }
+
+    // A restored GPU's scanout, as the size it shows, once; the runner records it as it does a mode the guest sets.
+    // Which framebuffer is shown stays as restored.
+    func announceRestoredScanout() {
+        guard let gpu = state.withLock({ $0.gpu }), let size = gpu.drawnSize ?? gpu.size else { return }
+        takeSize(width: size.width, height: size.height, isDrawn: gpu.isDrawn)
+    }
+
     // `handler` runs once per wake, on the GPU's thread, for each new frame or cursor move after the view took the last.
     func onChange(_ handler: (@Sendable () -> Void)?) {
         wake.withLock { $0 = handler.map(Callback.init) }
@@ -105,9 +139,16 @@ final class MachineDisplay: Sendable {
     // once when the GPU has shown nothing before.
     func gpuPresented(width: Int, height: Int, isDrawn: Bool) {
         let time = now()
-        let (handler, isNew) = state.withLock { state -> ((@Sendable (Int, Int) -> Void)?, Bool) in
+        takeSize(width: width, height: height, isDrawn: isDrawn) { state in
             state.showsGPU = true
             state.presented = time
+        }
+    }
+
+    // `change` goes in the same hold as the size.
+    private func takeSize(width: Int, height: Int, isDrawn: Bool, along change: (inout State) -> Void = { _ in }) {
+        let (handler, isNew) = state.withLock { state -> ((@Sendable (Int, Int) -> Void)?, Bool) in
+            change(&state)
             guard isDrawn || state.lastSize == nil else { return (nil, false) }
             state.lastSize = (width, height)
             state.lostScanout = nil

@@ -57,6 +57,47 @@ final class FirmwareConfiguration: MMIODevice, Resettable {
         state.withLock { $0 = initial }
     }
 
+    struct SavedState: Codable, Equatable, Sendable {
+        var selector: UInt16
+        var offset: Int
+        var dmaHigh: UInt64
+        var written: [String: Data]
+    }
+
+    func capture() -> DeviceState {
+        state.withLock { state in
+            var written: [String: Data] = [:]
+            for (selector, file) in state.files where file.written != nil && file.data != initial.files[selector]?.data
+            {
+                written[file.name] = file.data
+            }
+            return .firmwareConfiguration(
+                SavedState(selector: state.selector, offset: state.offset, dmaHigh: state.dmaHigh, written: written))
+        }
+    }
+
+    // A written file gets its contents back without its callback: what the guest's write did is in the saved state
+    // of the device it went to.
+    func restore(_ saved: DeviceState) throws {
+        guard case .firmwareConfiguration(let saved) = saved else { throw DeviceState.mismatch("fw_cfg", saved) }
+        guard (0...Int(UInt32.max)).contains(saved.offset), saved.dmaHigh <= UInt32.max else {
+            throw DeviceState.invalid("fw_cfg", "has an offset or a DMA address out of range")
+        }
+        try state.withLock { state in
+            var restored = initial
+            for (name, data) in saved.written {
+                guard let selector = restored.files.first(where: { $0.value.name == name })?.key,
+                    let file = restored.files[selector], file.written != nil, file.data.count == data.count
+                else { throw DeviceState.invalid("fw_cfg", "has no writable file \(name) of \(data.count) bytes") }
+                restored.files[selector]?.data = data
+            }
+            restored.selector = saved.selector
+            restored.offset = saved.offset
+            restored.dmaHigh = saved.dmaHigh
+            state = restored
+        }
+    }
+
     func read(at offset: UInt64, width: Int) -> UInt64 {
         guard offset == 0 else { return 0 }
         return state.withLock { state in

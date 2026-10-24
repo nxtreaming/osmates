@@ -14,7 +14,7 @@ final class USBMassStorage: USBDevice, @unchecked Sendable {
     private let lock = NSLock()
     private var state = State()
 
-    private enum Phase {
+    enum Phase: Codable, Equatable, Sendable {
         case command
         case dataIn(DataIn)
         case dataOut(DataOut)
@@ -23,21 +23,21 @@ final class USBMassStorage: USBDevice, @unchecked Sendable {
         case invalid
     }
 
-    private struct DataIn {
+    struct DataIn: Codable, Equatable, Sendable {
         // What the unit sends, if anything, and how much of it has gone; zeros fill what the host expects beyond it.
         var source: SCSIOutcome
         var sent = 0
         var left: Int
     }
 
-    private struct DataOut {
+    struct DataOut: Codable, Equatable, Sendable {
         // The first `wanted` bytes are the command's parameters; the rest the device takes and drops.
         var wanted: Int
         var parameters = Data()
         var left: Int
     }
 
-    private enum Status: UInt8 {
+    enum Status: UInt8, Codable, Sendable {
         case passed, failed, phaseError
     }
 
@@ -56,6 +56,65 @@ final class USBMassStorage: USBDevice, @unchecked Sendable {
     }
 
     func connect(wake: @escaping @Sendable () -> Void) {}
+
+    // MARK: - Saved state (ADR-0064)
+
+    struct SavedState: Codable, Equatable, Sendable {
+        var standard: USBStandardRequests.SavedState
+        var phase: Phase
+        var tag: UInt32
+        var residue: UInt32
+        var status: Status
+        var drive: OpticalDrive.SavedState
+    }
+
+    func capture() -> DeviceState {
+        lock.withLock {
+            .massStorage(
+                SavedState(
+                    standard: state.standard.saved, phase: state.phase, tag: state.tag, residue: state.residue,
+                    status: state.status, drive: drive.saved))
+        }
+    }
+
+    func restore(_ saved: DeviceState) throws {
+        guard case .massStorage(let saved) = saved else { throw DeviceState.mismatch("a USB DVD-ROM drive", saved) }
+        let name = "a USB DVD-ROM drive"
+        let sectors = drive.blocks * UInt64(OpticalDrive.blockSize)
+        switch saved.phase {
+        case .dataIn(let phase):
+            let fits =
+                switch phase.source {
+                case .medium(let offset, let count):
+                    count >= 0 && offset <= sectors && UInt64(count) <= sectors - offset
+                case .data(let data): data.count <= Self.dataLimit
+                case .good, .checkCondition, .parameters: true
+                }
+            // What has gone and what is left make the CBW's length, 32 bits.
+            guard fits, (0...Int(UInt32.max)).contains(phase.sent),
+                (0...Int(UInt32.max) - phase.sent).contains(phase.left)
+            else { throw DeviceState.invalid(name, "has a data phase outside its disc") }
+        case .dataOut(let phase):
+            guard (0...Self.dataLimit).contains(phase.wanted), phase.parameters.count <= phase.wanted,
+                (0...Int(UInt32.max)).contains(phase.left)
+            else { throw DeviceState.invalid(name, "has a data phase it cannot be in") }
+        case .command, .status, .invalid:
+            break
+        }
+        try lock.withLock {
+            var restored = State()
+            try restored.standard.restore(saved.standard, endpoints: [Self.bulkIn, Self.bulkOut], device: name)
+            try drive.restore(saved.drive)
+            restored.phase = saved.phase
+            restored.tag = saved.tag
+            restored.residue = saved.residue
+            restored.status = saved.status
+            state = restored
+        }
+    }
+
+    // What one command's data phase holds at most: a CBW names at most 4 GiB, and no command here sends 1 MiB.
+    private static let dataLimit = 1 << 20
 
     func reset() {
         lock.withLock {

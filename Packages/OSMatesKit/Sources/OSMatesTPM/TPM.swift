@@ -24,9 +24,11 @@ public final class TPM: Sendable {
         var capacity: UInt32 = 0
     }
 
-    // `stalled` hears the first failed save of a state, and nil once it went through after failing.
+    // `stalled` hears the first failed save of a state, and nil once it went through after failing. A restored
+    // machine's TPM starts with the volatile state its `volatileState()` gave, beside the permanent state in
+    // `directory` (ADR-0064).
     public init(
-        state directory: URL, retryInterval: Duration = .seconds(2),
+        state directory: URL, restoring volatile: Data? = nil, retryInterval: Duration = .seconds(2),
         stalled: @escaping @Sendable (SaveFailure?) -> Void = { _ in }
     ) throws {
         self.directory = directory
@@ -40,7 +42,7 @@ public final class TPM: Sendable {
             try Self.check(TPMLIB_ChooseTPMVersion(TPMLIB_TPM_VERSION_2), "TPMLIB_ChooseTPMVersion")
             var callbacks = Self.callbacks
             try Self.check(TPMLIB_RegisterCallbacks(&callbacks), "TPMLIB_RegisterCallbacks")
-            try Self.start(in: directory)
+            try Self.start(in: directory, restoring: volatile)
         } catch {
             storage.withLock { $0 = Storage() }
             throw error
@@ -80,6 +82,18 @@ public final class TPM: Sendable {
         }
     }
 
+    // The running TPM's volatile state: its sessions, loaded objects and PCRs, between commands (TPMLIB_GetState).
+    public func volatileState() throws -> Data {
+        try commands.withLock { _ in
+            var buffer: UnsafeMutablePointer<UInt8>?
+            var length: UInt32 = 0
+            try Self.check(TPMLIB_GetState(TPMLIB_STATE_VOLATILE, &buffer, &length), "TPMLIB_GetState")
+            guard let buffer else { throw TPMError.failed("TPMLIB_GetState", 0) }
+            defer { TPM_Free(buffer) }
+            return Data(bytes: buffer, count: Int(length))
+        }
+    }
+
     // Asks a running command to stop early; libtpms checks for this during long ones such as key generation.
     public func cancel() {
         _ = TPMLIB_CancelCommand()
@@ -90,8 +104,9 @@ public final class TPM: Sendable {
         storage.withLock { $0.isStopping = true }
     }
 
-    // A state that libtpms cannot take stops here, before it would start a TPM in failure mode.
-    private static func start(in directory: URL) throws {
+    // A state that libtpms cannot take stops here, before it would start a TPM in failure mode. libtpms hands a volatile
+    // state set before TPMLIB_MainInit to that one _TPM_Init, so a later restart starts from the NV state alone.
+    private static func start(in directory: URL, restoring volatile: Data? = nil) throws {
         let permanent = file(TPM_PERMANENT_ALL_NAME, in: directory)
         if let contents = try read(permanent) {
             do throws(TPMStateFile.Problem) {
@@ -107,6 +122,13 @@ public final class TPM: Sendable {
         } else {
             // A new TPM gets every command and algorithm of libtpms 0.10; one with state keeps the profile it has.
             try check(TPMLIB_SetProfile(#"{"Name":"default-v1"}"#), "TPMLIB_SetProfile")
+        }
+        if let volatile {
+            let result = volatile.withUnsafeBytes { bytes in
+                TPMLIB_SetState(
+                    TPMLIB_STATE_VOLATILE, bytes.bindMemory(to: UInt8.self).baseAddress, UInt32(bytes.count))
+            }
+            try check(result, "TPMLIB_SetState")
         }
         storage.withLock { $0.unsaved = nil }
         let result = TPMLIB_MainInit()

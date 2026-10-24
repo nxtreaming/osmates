@@ -7,7 +7,7 @@ import Synchronization
 // (ADR-0043). A doorbell only schedules the work, which runs on a queue of the device's own: it copies each request
 // into host memory with `deviceLock` held, has the server answer it without the lock, and writes the reply back with
 // the lock, unless the driver reset the device meanwhile.
-final class VirtioFileSystem: VirtioPCIFunction, @unchecked Sendable {
+final class VirtioFileSystem: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
     // `scheduled` guards itself; the buffers and `endedResets` belong to `work`.
 
     // The request queue takes a request of 256 pages without indirect descriptors.
@@ -80,6 +80,39 @@ final class VirtioFileSystem: VirtioPCIFunction, @unchecked Sendable {
         work.sync {}
     }
 
+    // MARK: - Saved state (ADR-0064)
+
+    // The transport, and the server's session: the guest's nodes and open files, which a restore opens again.
+    struct SavedState: Codable, Equatable, Sendable {
+        var transport: TransportState
+        var session: Data
+    }
+
+    // The requests under way get their replies; the next pass waits for `resume`.
+    func quiesce() {
+        quiesceTransport()
+        drain()
+    }
+
+    func resume() {
+        resumeTransport()
+        schedule()
+    }
+
+    func capture() throws -> DeviceState {
+        let transport = deviceLock.withLock { capturedTransport() }
+        return .fileSystem(SavedState(transport: transport, session: try work.sync { try server.saveSession() }))
+    }
+
+    func restore(_ saved: DeviceState) throws {
+        guard case .fileSystem(let saved) = saved else { throw DeviceState.mismatch("the virtio file system", saved) }
+        try deviceLock.withLock { try restoreTransport(saved.transport, device: "the virtio file system") }
+        try work.sync {
+            endedResets = resets
+            try server.restoreSession(saved.session)
+        }
+    }
+
     private func schedule() {
         let already = scheduled.withLock { scheduled in
             defer { scheduled = true }
@@ -94,7 +127,7 @@ final class VirtioFileSystem: VirtioPCIFunction, @unchecked Sendable {
         while true {
             let taken = deviceLock.withLock { () -> (resets: Int, chains: [(Int, Virtqueue.Chain)])? in
                 scheduled.withLock { $0 = false }
-                guard isDriverReady else { return nil }
+                guard isDriverReady, !isQuiesced else { return nil }
                 var chains: [(Int, Virtqueue.Chain)] = []
                 for queue in queues.indices {
                     do {

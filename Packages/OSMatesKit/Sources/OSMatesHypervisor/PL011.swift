@@ -17,6 +17,26 @@ final class PL011: MMIODevice, Resettable {
         state.withLock { $0 = ([], [:]) }
     }
 
+    struct SavedState: Codable, Equatable, Sendable {
+        var input: [UInt8]
+        var registers: [UInt64: UInt64]
+    }
+
+    func capture() -> DeviceState {
+        state.withLock { .uart(SavedState(input: $0.input, registers: $0.registers)) }
+    }
+
+    func restore(_ saved: DeviceState) throws {
+        guard case .uart(let saved) = saved else { throw DeviceState.mismatch("the UART", saved) }
+        guard saved.registers.keys.allSatisfy({ $0 < size }), saved.input.count <= Self.inputLimit else {
+            throw DeviceState.invalid("the UART", "has registers outside its block or too much input")
+        }
+        state.withLock { $0 = (saved.input, saved.registers) }
+    }
+
+    // Input the host sends the console waits here; nothing sends megabytes of it.
+    private static let inputLimit = 1 << 20
+
     func receive(_ bytes: [UInt8]) {
         state.withLock { $0.input.append(contentsOf: bytes) }
     }

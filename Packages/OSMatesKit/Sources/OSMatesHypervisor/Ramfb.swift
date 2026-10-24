@@ -4,7 +4,7 @@ import Synchronization
 
 // QEMU's ramfb (hw/display/ramfb.c): a framebuffer in guest RAM, which the firmware announces in etc/ramfb.
 final class Ramfb: Resettable, Sendable {
-    struct Mode: Equatable {
+    struct Mode: Codable, Equatable, Sendable {
         var address: UInt64
         var width: Int
         var height: Int
@@ -34,6 +34,20 @@ final class Ramfb: Resettable, Sendable {
         current.withLock { $0 }
     }
 
+    // The mode the firmware set, checked as its configuration is (ADR-0064).
+    func restore(_ mode: Mode?) throws {
+        if let mode, !holds(mode) {
+            throw DeviceState.invalid("the ramfb", "has a mode outside memory")
+        }
+        current.withLock { $0 = mode }
+    }
+
+    // Stride and height are bounded before their product, which then cannot overflow.
+    private func holds(_ mode: Mode) -> Bool {
+        mode.width > 0 && mode.height > 0 && mode.stride <= 1 << 16 && mode.width <= mode.stride / 4
+            && mode.height <= 1 << 14 && memory.host(mode.address, count: mode.stride * mode.height) != nil
+    }
+
     func onConfigure(_ handler: @escaping @Sendable () -> Void) {
         observer.withLock { $0 = Callback(run: handler) }
     }
@@ -49,9 +63,7 @@ final class Ramfb: Resettable, Sendable {
         let fields = stride(from: 8, to: 28, by: 4).map { UInt32(bigEndianBytes: data[$0..<$0 + 4]) }
         let address = UInt64(UInt32(bigEndianBytes: data[0..<4])) << 32 | UInt64(UInt32(bigEndianBytes: data[4..<8]))
         let mode = Mode(address: address, width: Int(fields[2]), height: Int(fields[3]), stride: Int(fields[4]))
-        guard fields[0] == Self.xrgb8888, mode.width > 0, mode.height > 0, mode.stride >= mode.width * 4,
-            memory.host(mode.address, count: mode.stride * mode.height) != nil
-        else { return }
+        guard fields[0] == Self.xrgb8888, holds(mode) else { return }
         current.withLock { $0 = mode }
         observer.withLock { $0 }?.run()
     }

@@ -39,31 +39,9 @@ final class ProbeMachine: MachineContext, @unchecked Sendable {
         bus = MMIOBus(devices: [device])
         gate.change { holds, _ in holds.holdForSnapshot() }
         cpus = (0..<Self.cpuCount).map { VirtualCPU(index: $0, machine: self) }
-        try startThreads()
-    }
-
-    private func startThreads() throws {
-        let created = DispatchGroup()
-        let creation = Mutex<(any Error)?>(nil)
-        for cpu in cpus {
-            created.enter()
-            finished.enter()
-            let thread = Thread { [self] in
-                do {
-                    try cpu.create()
-                    created.leave()
-                    cpu.run()
-                } catch {
-                    creation.withLock { $0 = error }
-                    created.leave()
-                }
-                finished.leave()
-            }
-            thread.name = "vCPU \(cpu.index)"
-            thread.start()
-        }
-        created.wait()
-        if let error = creation.withLock({ $0 }) {
+        do {
+            try VirtualCPUThreads.start(cpus, qualityOfService: .default, running: finished)
+        } catch {
             stop()
             throw error
         }
@@ -154,6 +132,13 @@ final class ProbeDevice: MMIODevice, Sendable {
     func read(at offset: UInt64, width: Int) -> UInt64 {
         0
     }
+
+    // What the guest reports goes to the probe's report, not into a saved state.
+    func capture() -> DeviceState {
+        .stateless
+    }
+
+    func restore(_ state: DeviceState) throws {}
 
     func write(_ value: UInt64, at offset: UInt64, width: Int) {
         let now = mach_absolute_time()

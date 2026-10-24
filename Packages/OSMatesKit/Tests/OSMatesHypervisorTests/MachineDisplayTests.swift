@@ -104,6 +104,18 @@ import Testing
         #expect(display.size?.width == 1920 && display.image()?.height == 1200)
     }
 
+    // ADR-0064: a restored scanout's size goes to the runner once, and the framebuffer shown stays the restored one.
+    @Test func announcesARestoredScanoutWithoutShowingIt() throws {
+        setRamfbMode()
+        gpu.shape.withLock { $0 = (2880, 1800) }
+        gpu.enabled.withLock { $0 = true }
+        try display.restore(MachineDisplay.SavedState(showsGPU: false, scale: 2, ramfb: ramfb.mode))
+        display.announceRestoredScanout()
+        display.announceRestoredScanout()
+        #expect(sizes.reported.withLock { $0 } == ["2880x1800"])
+        #expect(display.size?.width == 64, "the ramfb, as saved")
+    }
+
     // Windows' boot manager sets a mode on the ramfb while the firmware's last frame is still on the GPU.
     @Test func goesBackToTheRamfbWhenAModeIsSetOnIt() {
         setRamfbMode()

@@ -7,7 +7,7 @@ import Synchronization
 // queue only schedules its work, which runs on a queue of its own for each direction and works on copies in host
 // memory, with `deviceLock` held only for the queues and to move frames between those copies and guest memory. The
 // control queue's commands need no link, and are answered on the vCPU thread that rang: a driver waits for the answer.
-final class VirtioNet: VirtioPCIFunction, @unchecked Sendable {
+final class VirtioNet: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
     // `link`, `isLinkUp`, `linkChanges`, `guestOffloads` and `receiveBuffers` are guarded by `deviceLock`; `pool`,
     // `segmentBuffer`, `pending` and `listening` belong to `receiveQueue`, and `scheduled` guards itself.
 
@@ -53,6 +53,8 @@ final class VirtioNet: VirtioPCIFunction, @unchecked Sendable {
     private var linkChanges = 0
     private var guestOffloads: UInt64 = 0
     private var receiveBuffers: [Virtqueue.Chain] = []
+    // A restored device takes its link down and up once its machine runs.
+    private var linkReturns = false
     private let scheduled = Mutex((transmit: false, receive: false))
     private let transmitQueue = DispatchQueue(label: "com.osmates.hypervisor.virtio-net.transmit")
     // A pass the link schedules, not a vCPU, runs at the vCPUs' QoS too (ADR-0070).
@@ -139,14 +141,23 @@ final class VirtioNet: VirtioPCIFunction, @unchecked Sendable {
     func replaceLink(_ link: HypervisorEngine.NetworkLink) {
         let change = deviceLock.withLock {
             self.link = link
-            isLinkUp = false
-            linkChanges += 1
-            announceConfigurationChange()
-            return linkChanges
+            return takeLinkDown()
         }
         // The passes that took the previous link end before it stops. The new one has not been listened to.
         transmitQueue.sync {}
         receiveQueue.sync { listening = false }
+        bringLinkUp(after: change)
+    }
+
+    // With `deviceLock` held.
+    private func takeLinkDown() -> Int {
+        isLinkUp = false
+        linkChanges += 1
+        announceConfigurationChange()
+        return linkChanges
+    }
+
+    private func bringLinkUp(after change: Int) {
         receiveQueue.asyncAfter(deadline: .now() + linkDownTime) { [weak self] in
             guard let self else { return }
             let raised = deviceLock.withLock {
@@ -156,6 +167,69 @@ final class VirtioNet: VirtioPCIFunction, @unchecked Sendable {
                 return true
             }
             if raised { scheduleReceive() }
+        }
+    }
+
+    // MARK: - Saved state (ADR-0064)
+
+    // The guest's offloads and the receive buffers the device holds, by their heads. Frames read from the link and
+    // not yet delivered are not kept: the network may drop them.
+    struct SavedState: Codable, Equatable, Sendable {
+        var transport: TransportState
+        var macAddress: [UInt8]
+        var guestOffloads: UInt64
+        var receiveHeads: [UInt16]
+    }
+
+    // The passes under way end, and none takes buffers or frames until `resume`.
+    func quiesce() {
+        quiesceTransport()
+        drain()
+    }
+
+    func resume() {
+        let restored = deviceLock.withLock {
+            defer { linkReturns = false }
+            return linkReturns
+        }
+        resumeTransport()
+        if restored {
+            // A restored machine is on this run's link, which may be another network: the guest takes an address.
+            bringLinkUp(after: deviceLock.withLock { takeLinkDown() })
+        }
+        scheduleReceive()
+        scheduleTransmit()
+    }
+
+    func capture() -> DeviceState {
+        deviceLock.withLock {
+            .network(
+                SavedState(
+                    transport: capturedTransport(), macAddress: macAddress.bytes, guestOffloads: guestOffloads,
+                    receiveHeads: receiveBuffers.map(\.head)))
+        }
+    }
+
+    func restore(_ saved: DeviceState) throws {
+        guard case .network(let saved) = saved else { throw DeviceState.mismatch("the virtio network device", saved) }
+        let name = "the virtio network device"
+        guard saved.macAddress == macAddress.bytes else {
+            throw DeviceState.invalid(name, "had another MAC address")
+        }
+        try deviceLock.withLock {
+            try restoreTransport(saved.transport, device: name)
+            guard saved.guestOffloads & ~(negotiatedFeatures & Self.guestOffloadFeatures) == 0,
+                saved.receiveHeads.count <= Int(queues[Queue.receive].size)
+            else { throw DeviceState.invalid(name, "has offloads or buffers its driver did not give") }
+            do {
+                receiveBuffers = try saved.receiveHeads.map {
+                    try queues[Queue.receive].heldChain(from: $0, in: memory)
+                }
+            } catch {
+                throw DeviceState.invalid(name, "holds a receive buffer its ring does not describe")
+            }
+            guestOffloads = saved.guestOffloads
+            linkReturns = true
         }
     }
 
@@ -235,7 +309,7 @@ final class VirtioNet: VirtioPCIFunction, @unchecked Sendable {
         var frames: [Range<Int>] = []
         let taken = deviceLock.withLock { () -> (link: HypervisorEngine.NetworkLink, features: UInt64)? in
             scheduled.withLock { $0.transmit = false }
-            guard isDriverReady else { return nil }
+            guard isDriverReady, !isQuiesced else { return nil }
             let chains: [Virtqueue.Chain]
             do {
                 chains = try queues[Queue.transmit].takeAvailable(from: memory)
@@ -346,7 +420,7 @@ final class VirtioNet: VirtioPCIFunction, @unchecked Sendable {
         while true {
             let (link, room) = deviceLock.withLock { () -> (HypervisorEngine.NetworkLink, Room?) in
                 scheduled.withLock { $0.receive = false }
-                guard isDriverReady, isLinkUp, takeReceiveBuffers() else { return (link, nil) }
+                guard isDriverReady, isLinkUp, !isQuiesced, takeReceiveBuffers() else { return (link, nil) }
                 return (link, Room(resets: resets, buffers: receiveBuffers.count, offloads: guestOffloads))
             }
             // Frames read before a reset go, as do those a device that cannot deliver holds.

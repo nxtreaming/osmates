@@ -111,6 +111,20 @@ final class PL031: MMIODevice {
         }
     }
 
+    // What the clock counts from the Mac's UTC clock, which goes on through a save as a PC's battery-backed clock does.
+    struct SavedState: Codable, Equatable, Sendable {
+        var offset: Int64
+    }
+
+    func capture() -> DeviceState {
+        .clock(SavedState(offset: state.withLock { $0.offset }))
+    }
+
+    func restore(_ saved: DeviceState) throws {
+        guard case .clock(let saved) = saved else { throw DeviceState.mismatch("the real-time clock", saved) }
+        load(saved.offset)
+    }
+
     // A snapshot's copy of the clock, which leaves the machine's own file as it is.
     func save(to copy: URL) throws {
         try RealTimeClockOffset(seconds: state.withLock { $0.offset }).encoded.write(to: copy, options: .atomic)

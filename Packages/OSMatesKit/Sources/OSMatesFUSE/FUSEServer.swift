@@ -1179,10 +1179,10 @@ enum ShareProblem: Error, CustomStringConvertible {
 
 struct Share {
     var folder: SharedFolder
-    let slot: UInt64
+    var slot: UInt64
     let descriptor: Int32
     // The node of the share's folder, a child of the root.
-    let node: UInt64
+    var node: UInt64
 }
 
 struct NodeKey: Hashable {
@@ -1191,7 +1191,7 @@ struct NodeKey: Hashable {
 }
 
 struct Node {
-    enum Kind {
+    enum Kind: UInt8, Codable {
         case directory, file, link, other
 
         init(_ mode: mode_t) {
@@ -1336,5 +1336,203 @@ struct DescriptorCache {
             close(entry.descriptor)
         }
         entries = [:]
+    }
+}
+
+// MARK: - Saved sessions (ADR-0064)
+
+// The guest's nodes and open files, for a machine saved with its memory: its driver holds their numbers. The shares
+// are found again by name and folder; a node of a share gone since, or whose file another took the place of, answers
+// ENOENT as an evicted node does, and so does a file that cannot be opened again.
+extension FUSEServer {
+    struct SavedSession: Codable, Equatable {
+        struct SavedShare: Codable, Equatable {
+            var name: String
+            var folder: String
+            var slot: UInt64
+        }
+
+        struct SavedNode: Codable, Equatable {
+            var id: UInt64
+            var share: String
+            var parent: UInt64
+            var name: Data
+            var device: UInt64
+            var inode: UInt64
+            var kind: Node.Kind
+            var lookups: UInt64
+            var isShareRoot: Bool
+            var isOrphan: Bool
+        }
+
+        struct SavedHandle: Codable, Equatable {
+            enum Kind: UInt8, Codable {
+                case reading, writing, directory, root
+            }
+
+            var id: UInt64
+            var node: UInt64
+            var kind: Kind
+        }
+
+        struct SavedTime: Codable, Equatable {
+            var seconds: Int
+            var nanoseconds: Int
+        }
+
+        var isInitialized: Bool
+        var started: SavedTime
+        var nextNode: UInt64
+        var nextHandle: UInt64
+        var shares: [SavedShare]
+        var nodes: [SavedNode]
+        var handles: [SavedHandle]
+    }
+
+    public struct SessionError: Error, CustomStringConvertible {
+        public var description: String
+    }
+
+    public func saveSession() throws -> Data {
+        let session = lock.withLock { () -> SavedSession in
+            let names = Dictionary(uniqueKeysWithValues: shares.map { ($0.key, $0.value.folder.name) })
+            return SavedSession(
+                isInitialized: isInitialized,
+                started: SavedSession.SavedTime(seconds: started.tv_sec, nanoseconds: started.tv_nsec),
+                nextNode: nextNode,
+                nextHandle: nextHandle,
+                shares: shares.values.map {
+                    SavedSession.SavedShare(
+                        name: $0.folder.name, folder: $0.folder.folder.path(percentEncoded: false), slot: $0.slot)
+                },
+                nodes: nodes.compactMap { id, node in
+                    names[node.share].map { share in
+                        SavedSession.SavedNode(
+                            id: id, share: share, parent: node.parent, name: Data(node.name), device: node.device,
+                            inode: node.inode, kind: node.kind, lookups: node.lookups,
+                            isShareRoot: node.isShareRoot, isOrphan: orphans.contains(id))
+                    }
+                },
+                handles: handles.map { id, handle in
+                    let kind: SavedSession.SavedHandle.Kind =
+                        switch handle.kind {
+                        case .file(let writable): writable ? .writing : .reading
+                        case .directory: .directory
+                        case .root: .root
+                        }
+                    return SavedSession.SavedHandle(id: id, node: handle.node, kind: kind)
+                })
+        }
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        return try encoder.encode(session)
+    }
+
+    // Into a server with the machine's shares whose guest has not started.
+    public func restoreSession(_ data: Data) throws {
+        let session: SavedSession
+        do {
+            session = try PropertyListDecoder().decode(SavedSession.self, from: data)
+        } catch {
+            throw SessionError(description: "the shares' session cannot be read: \(error)")
+        }
+        try lock.withLock {
+            guard !isInitialized, handles.isEmpty else {
+                throw SessionError(description: "the shares' session can only go into a server that has none")
+            }
+            try restoreLocked(session)
+        }
+    }
+
+    private func restoreLocked(_ session: SavedSession) throws {
+        func failure(_ reason: String) -> SessionError { SessionError(description: "the shares' session \(reason)") }
+        let ids = Set(session.nodes.map(\.id))
+        guard ids.count == session.nodes.count, session.nodes.count <= limits.nodes,
+            session.handles.count <= limits.handles, Set(session.handles.map(\.id)).count == session.handles.count,
+            !ids.contains(FUSE.rootID), !ids.contains(0),
+            session.nodes.allSatisfy({ $0.isShareRoot ? $0.parent == FUSE.rootID : ids.contains($0.parent) })
+        else { throw failure("has nodes or files this server cannot have") }
+        var found: [String: UInt64] = [:]
+        for saved in session.shares {
+            if let (id, _) = shares.first(where: {
+                $0.value.folder.name == saved.name && $0.value.folder.folder.path(percentEncoded: false) == saved.folder
+            }) {
+                found[saved.name] = id
+                if !shares.contains(where: { $0.key != id && $0.value.slot == saved.slot }),
+                    (1...UInt64(UInt8.max)).contains(saved.slot)
+                {
+                    shares[id]?.slot = saved.slot
+                }
+            }
+        }
+        let current = nodes
+        nodes = [:]
+        names = [:]
+        orphans = []
+        directories.removeAll()
+        for saved in session.nodes {
+            guard let share = found[saved.share] else { continue }
+            nodes[saved.id] = Node(
+                share: share, parent: saved.parent, name: [UInt8](saved.name), device: saved.device,
+                inode: saved.inode, kind: saved.kind, lookups: saved.lookups,
+                isShareRoot: saved.isShareRoot)
+            if saved.isShareRoot {
+                shares[share]?.node = saved.id
+            }
+            if saved.isOrphan {
+                orphans.insert(saved.id)
+            } else {
+                names[NodeKey(parent: saved.parent, name: [UInt8](saved.name))] = saved.id
+            }
+        }
+        nextNode = max(nextNode, session.nextNode, (ids.max() ?? 0) + 1)
+        // A share added since the save keeps the root it has, under a number the session did not use.
+        for (id, share) in shares where nodes[share.node]?.share != id {
+            guard var root = current[share.node] else { continue }
+            root.lookups = 0
+            let number = nextNode
+            nextNode += 1
+            nodes[number] = root
+            names[NodeKey(parent: FUSE.rootID, name: root.name)] = number
+            shares[id]?.node = number
+        }
+        for saved in session.handles {
+            handles[saved.id] = reopened(saved)
+        }
+        nextHandle = max(nextHandle, session.nextHandle, (session.handles.map(\.id).max() ?? 0) + 1)
+        started = timespec(tv_sec: session.started.seconds, tv_nsec: session.started.nanoseconds)
+        isInitialized = session.isInitialized
+    }
+
+    // A handle without a descriptor answers ENOENT.
+    private func reopened(_ saved: SavedSession.SavedHandle) -> Handle {
+        let gone = { (kind: Handle.Kind) in Handle(node: saved.node, share: 0, descriptor: -1, kind: kind) }
+        if saved.kind == .root {
+            return Handle(node: FUSE.rootID, share: 0, descriptor: -1, kind: .root)
+        }
+        guard let node = nodes[saved.node], shares[node.share] != nil else {
+            return gone(saved.kind == .directory ? .directory : .file(writable: saved.kind == .writing))
+        }
+        switch saved.kind {
+        case .reading, .writing:
+            let writes = saved.kind == .writing
+            let flags = writes ? O_RDWR : O_RDONLY
+            guard !writes || (try? writable(node)) != nil,
+                let descriptor = (try? openFile(node, flags: flags))
+                    ?? (writes ? try? openFile(node, flags: O_WRONLY) : nil)
+            else { return gone(.file(writable: writes)) }
+            return Handle(node: saved.node, share: node.share, descriptor: descriptor, kind: .file(writable: writes))
+        case .directory, .root:
+            guard node.kind == .directory, let parent = try? directory(saved.node) else { return gone(.directory) }
+            let descriptor = openat(parent, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+            guard descriptor >= 0 else { return gone(.directory) }
+            guard let stream = fdopendir(descriptor) else {
+                close(descriptor)
+                return gone(.directory)
+            }
+            var handle = Handle(node: saved.node, share: node.share, descriptor: descriptor, kind: .directory)
+            handle.stream = stream
+            return handle
+        }
     }
 }

@@ -182,4 +182,51 @@ import Testing
         }
         #expect(condition())
     }
+
+    // MARK: - Volatile state (ADR-0064)
+
+    // TPM2_PCR_Extend of PCR 16, which locality 0 may extend and reset, with a password session and one SHA-256
+    // digest; TPM2_PCR_Read of the same PCR.
+    static let extend = Data(
+        [0x80, 0x02, 0, 0, 0, 0x41, 0, 0, 0x01, 0x82, 0, 0, 0, 0x10, 0, 0, 0, 9, 0x40, 0, 0, 9, 0, 0, 0, 0, 0]
+            + [0, 0, 0, 1, 0, 0x0B] + [UInt8](repeating: 0x5A, count: 32))
+    static let read = Data([0x80, 0x01, 0, 0, 0, 0x14, 0, 0, 0x01, 0x7E, 0, 0, 0, 1, 0, 0x0B, 3, 0, 0, 1])
+
+    func pcr16(_ tpm: TPM) -> Data {
+        tpm.execute(Self.read, locality: 0).suffix(32)
+    }
+
+    // A PCR extended before the save reads the same in the TPM that starts with the saved volatile state, without
+    // TPM2_Startup, as a restored guest's does.
+    @Test func restoresVolatileState() throws {
+        var saved: (volatile: Data, pcr: Data)
+        do {
+            let tpm = try TPM(state: directory)
+            #expect(tpm.execute(Self.startup, locality: 0) == Self.succeeded)
+            #expect(tpm.execute(Self.extend, locality: 0).prefix(10) == Data([0x80, 0x02, 0, 0, 0, 0x13, 0, 0, 0, 0]))
+            saved = (try tpm.volatileState(), pcr16(tpm))
+        }
+        #expect(saved.pcr != Data(count: 32))
+        let restored = try TPM(state: directory, restoring: saved.volatile)
+        #expect(pcr16(restored) == saved.pcr)
+    }
+
+    @Test func forgetsVolatileStateAtTheNextReset() throws {
+        var volatile: Data
+        do {
+            let tpm = try TPM(state: directory)
+            #expect(tpm.execute(Self.startup, locality: 0) == Self.succeeded)
+            _ = tpm.execute(Self.extend, locality: 0)
+            volatile = try tpm.volatileState()
+        }
+        let restored = try TPM(state: directory, restoring: volatile)
+        try restored.restart()
+        #expect(restored.execute(Self.startup, locality: 0) == Self.succeeded)
+        #expect(pcr16(restored) == Data(count: 32), "PCR 16 starts over at a reset")
+    }
+
+    @Test func refusesAVolatileStateLibtpmsCannotLoad() throws {
+        try makeState()
+        #expect(throws: TPMError.self) { try TPM(state: directory, restoring: Data(repeating: 0xAB, count: 64)) }
+    }
 }
