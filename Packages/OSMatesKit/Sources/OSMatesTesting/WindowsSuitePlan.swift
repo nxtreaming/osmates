@@ -36,10 +36,12 @@ public enum WindowsSuitePlan {
         public var writes: DiskStepBounds?
         // The modes whose runs take the step unless OSMATES_WINDOWS_STEPS names it; nil for all.
         public var modes: Set<Mode>?
+        // Why the step starts another machine while the run's own runs; nil keeps one guest at a time (FX-40).
+        public var secondGuest: String?
 
         public init(
             _ id: String, kind: Kind = .anyMachine, needs: [Need] = [], setting: String? = nil,
-            writes: DiskStepBounds? = nil, modes: Set<Mode>? = nil
+            writes: DiskStepBounds? = nil, modes: Set<Mode>? = nil, secondGuest: String? = nil
         ) {
             self.id = id
             self.kind = kind
@@ -47,6 +49,7 @@ public enum WindowsSuitePlan {
             self.setting = setting
             self.writes = writes
             self.modes = modes
+            self.secondGuest = secondGuest
         }
     }
 
@@ -71,7 +74,8 @@ public enum WindowsSuitePlan {
         Step("display", needs: [.desktop]),
         Step("pause", needs: [.agent]),
         Step("desktop-programs", needs: [.desktop]),
-        Step("desktop-run", needs: [.desktop]),
+        // FX-40: stops the machine before its throwaway clone starts, so it needs no desktop of its own.
+        Step("desktop-run", needs: [.agent]),
         Step("paste", needs: [.desktop]),
         Step("clipboard", needs: [.desktop]),
         Step("elements", needs: [.desktop]),
@@ -85,9 +89,13 @@ public enum WindowsSuitePlan {
         Step("disk-fragment", needs: [.agent]),
         Step("disk-snapshot", needs: [.fragmentedDisk, .desktop], writes: .held),
         Step("disk-clone", needs: [.fragmentedDisk, .desktop], writes: .held),
-        Step("disk-clone-boot", needs: [.fragmentedDisk, .desktop], writes: .booting),
+        Step(
+            "disk-clone-boot", needs: [.fragmentedDisk, .desktop], writes: .booting,
+            secondGuest: "its check is the machine's writes while its copy's guest boots (FX-21)"),
         Step("disk-clone-delete", needs: [.fragmentedDisk, .desktop], writes: DiskStepBounds.held.deleting),
-        Step("disk-desktop-run", needs: [.fragmentedDisk, .desktop], writes: DiskStepBounds.booting.deleting),
+        Step(
+            "disk-desktop-run", needs: [.fragmentedDisk, .desktop], writes: DiskStepBounds.booting.deleting,
+            secondGuest: "its check is the machine's writes while `osmates run` boots its clone and deletes it (FX-21)"),
         Step("disk-snapshot-delete", needs: [.fragmentedDisk, .desktop], writes: DiskStepBounds.held.deleting),
         Step("disk-compact", needs: [.fragmentedDisk, .agent]),
         Step("restart-loop", needs: [.agent]),
@@ -196,6 +204,19 @@ public enum WindowsSuitePlan {
     public static func restartsTheWorker(state: VirtualMachineState, workerStarted: Date?, built: Date) -> Bool {
         guard !state.isFinal, let workerStarted else { return false }
         return workerStarted < built
+    }
+
+    // FX-40: `starting` nil is a machine the run does not name, such as `osmates run`'s clone.
+    public static func machinesInTheWay(
+        of starting: String?, run machine: String, among machines: [VirtualMachineStatus], step: Step?
+    ) -> [String] {
+        let beside = starting != machine && step?.secondGuest != nil
+        return machines.filter { status in
+            guard !status.state.isFinal, status.name != starting,
+                status.name == machine || status.name.hasPrefix("\(machine)-")
+            else { return false }
+            return !(beside && status.name == machine)
+        }.map(\.name).sorted()
     }
 
     // Up to three sign-ins, as `osmates run` (ADR-0041): a login screen can lose the keys, and the next Return may only

@@ -388,7 +388,7 @@ extension IntegrationTests.Windows {
         let (environment, name) = (run.environment, run.name)
         try environment.run(environment.cli, "vm", "stop", name)
         try await run.waitUntilStopped()
-        try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
+        try await run.startsAlone(name, "--wait", "agent")
         #expect(
             try await environment.eventually(timeout: .seconds(300)) {
                 try environment.run(environment.cli, "vm", "info", name).contains("Screen: the login screen shows")

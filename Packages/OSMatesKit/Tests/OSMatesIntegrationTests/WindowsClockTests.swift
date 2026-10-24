@@ -112,7 +112,7 @@ extension IntegrationTests.Windows {
     // Starts the machine, then checks the clock's changes since the boot: the agent's first set is among them, and none
     // moves the clock by more than 2.5 s.
     func startsOnTime(_ run: WindowsRun, after event: String) async throws {
-        try run.environment.run(run.environment.cli, "vm", "start", run.name, "--wait", "agent")
+        try await run.startsAlone(run.name, "--wait", "agent")
         try await bootsOnTime(run, after: event)
     }
 
@@ -210,7 +210,7 @@ extension IntegrationTests.Windows {
         try await expectsTheKeptClock(run, found.offset, after: "a cold start")
 
         // Another zone: Windows keeps its UTC, and the clock takes the zone the agent reports while Windows runs.
-        try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
+        try await run.startsAlone(name, "--wait", "agent")
         let zone = "SE Asia Standard Time"
         _ = try powerLog("tzutil.exe /s \"\(zone)\"", of: name, in: environment)
         #expect(try guestZone(of: name, in: environment).offset == 25200)

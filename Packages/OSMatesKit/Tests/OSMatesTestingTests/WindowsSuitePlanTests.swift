@@ -485,6 +485,49 @@ struct WindowsSuitePlanTests {
         #expect(!Plan.restartsTheWorker(state: .running, workerStarted: nil, built: built))
     }
 
+    // FX-40: one guest at a time, but for the two disk steps whose check is the machine's writes while a copy boots.
+    @Test func runsOneGuestAtATime() throws {
+        #expect(Plan.steps.filter { $0.secondGuest != nil }.map(\.id) == ["disk-clone-boot", "disk-desktop-run"])
+        #expect(try #require(Plan.steps.first { $0.id == "desktop-run" }) == Plan.Step("desktop-run", needs: [.agent]))
+        let plain = try #require(Plan.steps.first { $0.id == "clone" })
+        let beside = try #require(Plan.steps.first { $0.id == "disk-clone-boot" })
+        let run = "it-win-ab12cd"
+        let others: [(String, VirtualMachineState)] = ["windev", "winbase-dd8add0", "\(run)x", "it-win-ab"].map {
+            ($0, .running)
+        }
+        func inTheWay(
+            _ starting: String?, _ machines: [(String, VirtualMachineState)], _ step: Plan.Step?
+        ) -> [String] {
+            let listed = (machines + others).map { VirtualMachineStatus(id: VirtualMachineID(), name: $0, state: $1) }
+            return Plan.machinesInTheWay(of: starting, run: run, among: listed, step: step)
+        }
+
+        #expect(inTheWay(run, [], plain).isEmpty)
+        #expect(inTheWay(run, [(run, .running)], nil).isEmpty)
+        #expect(inTheWay("\(run)-clone", [(run, .running)], plain) == [run])
+        #expect(inTheWay(nil, [(run, .running)], plain) == [run])
+        #expect(
+            inTheWay("\(run)-loop-b", [("\(run)-loop-a", .running), (run, .running)], plain) == [run, "\(run)-loop-a"])
+        #expect(inTheWay(run, [("\(run)-forced", .running)], nil) == ["\(run)-forced"])
+
+        // Up is anything but stopped or failed: a kept failed loop-a is not in the way.
+        for state in [VirtualMachineState.starting, .running, .paused, .stopping] {
+            #expect(inTheWay("\(run)-clone", [(run, state)], plain) == [run], "\(state)")
+        }
+        for state in [VirtualMachineState.stopped, .failed] {
+            #expect(inTheWay("\(run)-loop-b", [(run, state), ("\(run)-loop-a", state)], plain).isEmpty, "\(state)")
+        }
+
+        // A step's end, as the runner checks it: `osmates run`'s clone still stopping is in the way.
+        #expect(inTheWay(run, [(run, .running), ("\(run)-run-7184ac00", .stopping)], nil) == ["\(run)-run-7184ac00"])
+
+        #expect(inTheWay("\(run)-copy", [(run, .running)], beside).isEmpty)
+        #expect(inTheWay(nil, [(run, .running)], beside).isEmpty)
+        #expect(inTheWay("\(run)-copy", [(run, .running), ("\(run)-clone", .running)], beside) == ["\(run)-clone"])
+        // The run's machine never starts beside another of its machines, whatever the step.
+        #expect(inTheWay(run, [("\(run)-copy", .running)], beside) == ["\(run)-copy"])
+    }
+
     @Test func signsInAgainAfterAFailedSignIn() {
         let failed = "Failed: The guest agent still reports no one signed in; the password may be wrong.\n"
         #expect(Plan.signsInAgain(after: failed, attempt: 1) == String(failed.dropLast()))
