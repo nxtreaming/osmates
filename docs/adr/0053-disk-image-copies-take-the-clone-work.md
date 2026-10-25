@@ -13,7 +13,8 @@
   [ADR-0002](0002-public-apis-only.md). Fixes roadmap FX-21. Point 5 is amended by [ADR-0056](0056-ssh.md): a delete
   removes the bundle's `ssh/`, the machine's SSH key and pinned host keys, at once, before the bundle goes to the
   trash. Point 5 is extended by [ADR-0063](0063-a-creations-worker-ends-with-its-creation.md) to creations: their staged
-  files go once their worker has exited.
+  files go once their worker has exited. [ADR-0075](0075-disks-give-freed-blocks-back.md) shows its `DiskUsage` in
+  `vm info`'s text and the library.
 - Date: 2026-10-14
 - Evidence: `DiskImageFileTests`, `FileMachineStoreTests`; `LibraryTrashTests`, `MachineHoldsTests`, `PausedTimeTests`
   and `DiskImageCopierTests`, also under Thread Sanitizer with `NVMeTests` and `BlockStorageTests`;

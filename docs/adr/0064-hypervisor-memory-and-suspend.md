@@ -31,7 +31,8 @@
   [ADR-0059](0059-usb-remote-wakeup.md), [ADR-0065](0065-windows-clock-keeps-local-time.md) and
   [ADR-0066](0066-keys-at-a-measured-pace.md), as each one's status says. Does what
   [ADR-0022](0022-hypervisor-tpm.md) and [ADR-0039](0039-hypervisor-smbios.md) left for later: the TPM's volatile
-  state in a snapshot, and the VM Generation ID.
+  state in a snapshot, and the VM Generation ID. [ADR-0075](0075-disks-give-freed-blocks-back.md) adds to part 2's
+  NVMe state, in place, whether Identify offers Dataset Management, which a restore keeps.
 - Date: 2026-10-19; part 2 2026-10-23
 - Evidence: `MachineStateTests`, `GuestCounterTests`, `MemoryImageTests`, `MachineProcessorsTests`, `MachineHoldsTests`,
   `VirtualCPUTests`, `VirtualCPUThreadsTests`; `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC`, which
@@ -336,8 +337,9 @@ Part 2 saves the devices too, and has the product take snapshots with memory. Wh
      does, and so does a file that cannot be opened again.
    - NVMe: the registers, the features of the queue set, the queues with their heads, tails, phase and vectors, the
      completions that wait for room and the outstanding Asynchronous Event Requests, each checked as queue creation
-     checks it. A disk of another size is refused. Commands the driver rang during the save wait for the machine to
-     run.
+     checks it, and whether Identify offers Dataset Management, which a restore keeps
+     ([ADR-0075](0075-disks-give-freed-blocks-back.md)). A disk of another size is refused. Commands the driver rang
+     during the save wait for the machine to run.
    - xHCI: the registers, the command ring, the slots and endpoints with their progress, the interrupter with the
      events that wait for room, the time the microframe index had counted, which goes on from there, and each port's
      device. A restored controller serves every port once the machine runs, as a device's wake does, and logs each
