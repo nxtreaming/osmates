@@ -128,6 +128,11 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var losesAnswers: [String: Int] = [:]
         var sharesRoot: String?
         var addresses = FakeGuestAgent.info.addresses
+        var clockOffset = Duration.zero
+        var probeOutcome = NetworkProbe.Outcome.connected
+        var holdsNetworkChecks = false
+        var lookups = [NameLookup(server: "192.168.64.1", outcome: .answered, rcode: 0)]
+        var networkChecks: [[String]] = []
         var drops: [(paths: [String], point: DisplayPoint)] = []
         var dropEffect = DropEffect.copy
         var dragged: [GuestDraggedFile] = []
@@ -801,8 +806,56 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     public func info() async throws -> GuestInfo {
         try await answer("guest/info")
         var info = Self.info
-        (info.sharesRoot, info.addresses) = state.withLock { ($0.sharesRoot, $0.addresses) }
+        let offset: Duration
+        (info.sharesRoot, info.addresses, offset) = state.withLock { state in
+            (state.sharesRoot, state.addresses, state.clockOffset)
+        }
+        info.time = Date.now.addingTimeInterval(offset / .seconds(1))
         return info
+    }
+
+    // How far the guest's clock is from the Mac's after a set, as when its own time service moved it.
+    public var clockOffset: Duration {
+        get { state.withLock { $0.clockOffset } }
+        set { state.withLock { $0.clockOffset = newValue } }
+    }
+
+    // MARK: - Network checks (ADR-0078)
+
+    // What every connection to a target gives.
+    public var probeOutcome: NetworkProbe.Outcome {
+        get { state.withLock { $0.probeOutcome } }
+        set { state.withLock { $0.probeOutcome = newValue } }
+    }
+
+    // What the guest's own name servers answer.
+    public var lookups: [NameLookup] {
+        get { state.withLock { $0.lookups } }
+        set { state.withLock { $0.lookups = newValue } }
+    }
+
+    // The targets of each check, once asked.
+    public var networkChecks: [[String]] {
+        state.withLock { $0.networkChecks }
+    }
+
+    // Network checks wait, as in a guest a snapshot holds, while this is true.
+    public var holdsNetworkChecks: Bool {
+        get { state.withLock { $0.holdsNetworkChecks } }
+        set { state.withLock { $0.holdsNetworkChecks = newValue } }
+    }
+
+    public func checkNetwork(_ targets: [String], lookup: Bool, timeout: Duration) async throws -> NetworkCheck {
+        try checkConnected()
+        state.withLock { $0.networkChecks.append(targets) }
+        while holdsNetworkChecks {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        return state.withLock { state in
+            NetworkCheck(
+                probes: targets.map { NetworkProbe(target: $0, outcome: state.probeOutcome) },
+                lookups: lookup ? state.lookups : [])
+        }
     }
 
     // What the guest reports of its interfaces' addresses.

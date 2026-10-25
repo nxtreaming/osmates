@@ -99,7 +99,8 @@ extension VirtualMachineSupervisorTests {
         let store = FakeMachineStore()
         let library = MachineLibrary.fake(store: store, personSSH: person)
         let supervisor = VirtualMachineSupervisor(
-            networks: networks, launcher: launcher, library: library, processes: processes, processIdentifier: 100,
+            networks: networks, launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),
+            processes: processes, processIdentifier: 100,
             version: "1.0")
         let machine = try await createMachine(in: supervisor)
 
@@ -128,7 +129,8 @@ extension VirtualMachineSupervisorTests {
         let store = FakeMachineStore()
         let library = MachineLibrary.fake(store: store, personSSH: FakePersonSSHConfiguration(["dev*"]))
         let supervisor = VirtualMachineSupervisor(
-            networks: networks, launcher: launcher, library: library, processes: processes, processIdentifier: 100,
+            networks: networks, launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),
+            processes: processes, processIdentifier: 100,
             version: "1.0", timing: VirtualMachineSupervisor.Timing(sshAddressWait: .milliseconds(300)))
         let machine = try await createMachine(in: supervisor)
         try await run(machine, in: supervisor)
@@ -210,6 +212,24 @@ extension VirtualMachineSupervisorTests {
             guard case ServiceError.sshUnavailable(let reason) = error else { return false }
             return reason.contains("no IPv4 address")
         }
+    }
+
+    // A guest's agent can start before DHCP answers, so the worker's verdict can come before the address (ADR-0078).
+    @Test func waitsForAnAddressAfterTheVerdict() async throws {
+        let supervisor = makeSupervisor(sshAddressWait: .seconds(10))
+        _ = try await sshMachine(supervisor)
+        control.readiness = GuestReadiness(network: .noAddress, clock: .synced(offsetMilliseconds: 0))
+        let guest = control.guest
+        guest.addresses = []
+        let address = Task {
+            try await Task.sleep(for: .milliseconds(100))
+            guest.addresses = [GuestAddress(interface: "enp0s1", address: "192.168.64.2")]
+        }
+
+        let endpoint = try await supervisor.sshEndpoint(of: "dev", user: nil, renewHostKey: false)
+
+        try await address.value
+        #expect(endpoint.addresses == [IPv4Address("192.168.64.2")].compactMap(\.self))
     }
 
     @Test func refusesWhenTheGuestAgentDoesNotAnswer() async throws {

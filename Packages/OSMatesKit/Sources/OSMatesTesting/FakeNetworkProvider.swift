@@ -2,15 +2,31 @@ import OSMatesApplication
 import OSMatesDomain
 import Synchronization
 
-/// A `NetworkProvider` that hands out leases without creating networks.
+// A `NetworkProvider` that hands out leases without creating networks.
 public final class FakeNetworkProvider: NetworkProvider {
-    private let state = Mutex<(acquired: [NetworkSpec], failure: (any Error)?)>(([], nil))
+    private struct State {
+        var acquired: [NetworkSpec] = []
+        var failure: (any Error)?
+        var delay: Duration = .zero
+    }
+
+    private let state = Mutex(State())
 
     public init() {}
 
-    /// Makes every later `acquire` throw `error`.
+    // Makes every later `acquire` throw `error`, until `succeed()`.
     public func fail(with error: any Error) {
         state.withLock { $0.failure = error }
+    }
+
+    public func succeed() {
+        state.withLock { $0.failure = nil }
+    }
+
+    // Each later `acquire` takes this long, as a create of vmnet's does.
+    public var delay: Duration {
+        get { state.withLock { $0.delay } }
+        set { state.withLock { $0.delay = newValue } }
     }
 
     public var acquired: [NetworkSpec] {
@@ -18,6 +34,10 @@ public final class FakeNetworkProvider: NetworkProvider {
     }
 
     public func acquire(_ spec: NetworkSpec) async throws -> NetworkLease {
+        let delay = state.withLock { $0.delay }
+        if delay > .zero {
+            try await Task.sleep(for: delay)
+        }
         try state.withLock { state in
             if let failure = state.failure { throw failure }
             state.acquired.append(spec)

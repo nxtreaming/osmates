@@ -117,8 +117,8 @@ final class ForwardingService: VirtualMachineService {
     func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {
         try await current("cloneMachine").cloneMachine(request)
     }
-    func startMachine(named name: String, opensWindow: Bool) async throws -> VirtualMachineStatus {
-        try await current("startMachine").startMachine(named: name, opensWindow: opensWindow)
+    func startMachine(named name: String, options: StartOptions) async throws -> VirtualMachineStatus {
+        try await current("startMachine").startMachine(named: name, options: options)
     }
     func deleteMachine(named name: String) async throws {
         try await current("deleteMachine").deleteMachine(named: name)

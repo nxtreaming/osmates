@@ -16,7 +16,8 @@ extension VirtualMachineRunnerTests {
         retryDelays: [Duration] = [.milliseconds(1)], installRejoinLimit: Duration = .seconds(60)
     ) -> VirtualMachineRunner {
         VirtualMachineRunner(
-            id: spec.id, worker: 77, coordinator: coordinator, engine: engine, bundleLock: bundleLock,
+            id: spec.id, worker: 77, coordinator: coordinator, engine: engine, hostNetwork: FakeHostNetwork(),
+            bundleLock: bundleLock,
             retryDelays: retryDelays,
             timing: VirtualMachineRunner.Timing(
                 heartbeatInterval: .milliseconds(20), heartbeatTimeout: .milliseconds(200),

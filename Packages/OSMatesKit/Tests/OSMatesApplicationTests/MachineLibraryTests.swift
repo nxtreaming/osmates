@@ -8,13 +8,13 @@ import Testing
     let store = FakeMachineStore()
     let images = FakeImageProvider()
     let restoreImages = FakeRestoreImageCatalog()
-    let resolvers = FakeHostResolvers([IPv4Address("192.168.50.1")!])
+    let hostNetwork = FakeHostNetwork([IPv4Address("192.168.50.1")!])
     let secrets = FakeSecretStore()
     let library: MachineLibrary
 
     init() {
         library = .fake(
-            store: store, images: images, restoreImages: restoreImages, secrets: secrets, resolvers: resolvers,
+            store: store, images: images, restoreImages: restoreImages, secrets: secrets, hostNetwork: hostNetwork,
             defaultUser: "dat")
     }
 

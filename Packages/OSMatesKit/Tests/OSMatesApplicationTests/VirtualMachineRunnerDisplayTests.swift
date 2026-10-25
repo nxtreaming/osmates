@@ -42,7 +42,8 @@ import Testing
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
         let log = log
         let runner = VirtualMachineRunner(
-            id: spec.id, worker: 77, coordinator: coordinator, engine: engine, retryDelays: [.milliseconds(1)],
+            id: spec.id, worker: 77, coordinator: coordinator, engine: engine, hostNetwork: FakeHostNetwork(),
+            retryDelays: [.milliseconds(1)],
             timing: VirtualMachineRunner.Timing(
                 guestAgentWait: .seconds(5), heartbeatInterval: heartbeat, heartbeatTimeout: .milliseconds(200),
                 agentLostAfter: .seconds(10), unresponsiveAfter: .seconds(20), displayGuestStep: guestStep,

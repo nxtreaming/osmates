@@ -9,7 +9,7 @@ import Testing
     let control = FakeMachineControl()
     let supervisor = VirtualMachineSupervisor(
         networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(), library: .fake(),
-        processes: FakeProcessMonitor(running: []), processIdentifier: 1, version: "1")
+        hostNetwork: FakeHostNetwork(), processes: FakeProcessMonitor(running: []), processIdentifier: 1, version: "1")
 
     func running() async throws -> VirtualMachineID {
         let spec = Fixtures.spec()

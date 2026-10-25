@@ -10,6 +10,8 @@ public final class FakeMachineControl: MachineControl {
         (performed: [InputAction], screenshots: Int, snapshots: [URL], frame: UInt64, waits: [DisplayWaitRecord])
     >(([], 0, [], 1, []))
     private let reported = Mutex<GuestAgentStatus?>(nil)
+    private let checked = Mutex<GuestReadiness?>(
+        GuestReadiness(network: .connected, clock: .synced(offsetMilliseconds: 0)))
     private let resizes = Mutex<
         (requests: [DisplaySpec], outcomes: [DisplayResizeResult.Outcome], guest: GuestDisplayState?)
     >(([], [], nil))
@@ -428,13 +430,19 @@ public final class FakeMachineControl: MachineControl {
         set { reported.withLock { $0 = newValue } }
     }
 
+    // The worker's check of the guest's network and clock; nil while it has none yet (ADR-0078).
+    public var readiness: GuestReadiness? {
+        get { checked.withLock { $0 } }
+        set { checked.withLock { $0 = newValue } }
+    }
+
     public func agentStatus() async -> GuestAgentStatus {
         if let reported = reportedAgentStatus {
             return reported
         }
         return GuestAgentStatus(
             identity: guest.identity, guest: try? await guest.info(), session: try? await guest.sessionState(),
-            display: guestDisplay)
+            display: guestDisplay, readiness: readiness)
     }
 
     public func workerLog() async throws -> String {

@@ -31,7 +31,8 @@ struct GatedHarness {
             presenter: FakeApprovalPresenter(), files: files, library: library,
             timing: AgentAccess.Timing(poll: .milliseconds(10)))
         supervisor = VirtualMachineSupervisor(
-            networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(), library: library, processes: processes,
+            networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(), library: library,
+            hostNetwork: FakeHostNetwork(), processes: processes,
             access: access, processIdentifier: 1, version: "1")
         let queue = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: files)
         processes.run(300, startedAt: Date(timeIntervalSince1970: 300), parent: 1)

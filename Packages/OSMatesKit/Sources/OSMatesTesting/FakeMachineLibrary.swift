@@ -684,15 +684,57 @@ public actor FakeImageProvider: ImageProvider {
     }
 }
 
-public struct FakeHostResolvers: HostResolvers {
-    public var servers: [IPv4Address]
+// The Mac's name servers, routes and firewall as a test sets them; an address without a route of its own takes the
+// internet's.
+public final class FakeHostNetwork: HostNetwork {
+    private struct State {
+        var servers: [IPv4Address]
+        var internet: HostRoute?
+        var routes: [IPv4Address: HostRoute?] = [:]
+        var firewall: [String]
+    }
 
-    public init(_ servers: [IPv4Address] = []) {
-        self.servers = servers
+    private let state: Mutex<State>
+
+    public init(
+        _ servers: [IPv4Address] = [], internet: HostRoute? = HostRoute(interface: "en1", isTunnel: false),
+        firewall: [String] = ["Firewall is disabled. (State = 0)", "Firewall stealth mode is off"]
+    ) {
+        state = Mutex(State(servers: servers, internet: internet, firewall: firewall))
+    }
+
+    public var servers: [IPv4Address] {
+        get { state.withLock { $0.servers } }
+        set { state.withLock { $0.servers = newValue } }
+    }
+
+    public var internet: HostRoute? {
+        get { state.withLock { $0.internet } }
+        set { state.withLock { $0.internet = newValue } }
+    }
+
+    public var firewall: [String] {
+        get { state.withLock { $0.firewall } }
+        set { state.withLock { $0.firewall = newValue } }
+    }
+
+    public func setRoute(_ route: HostRoute?, toward address: IPv4Address) {
+        state.withLock { $0.routes[address] = .some(route) }
     }
 
     public func nameservers() -> [IPv4Address] {
         servers
+    }
+
+    public func route(toward destination: IPv4Address) -> HostRoute? {
+        state.withLock { state in
+            if let route = state.routes[destination] { return route }
+            return state.internet
+        }
+    }
+
+    public func firewallState() async -> [String] {
+        firewall
     }
 }
 
@@ -779,14 +821,14 @@ extension MachineLibrary {
         images: FakeImageProvider = FakeImageProvider(),
         restoreImages: FakeRestoreImageCatalog = FakeRestoreImageCatalog(),
         secrets: FakeSecretStore = FakeSecretStore(),
-        resolvers: FakeHostResolvers = FakeHostResolvers(),
+        hostNetwork: FakeHostNetwork = FakeHostNetwork(),
         host: HostCapacity = .fake,
         defaultUser: String = "dat",
         personSSH: FakePersonSSHConfiguration = FakePersonSSHConfiguration(),
         macName: String = "dats-mac", bundleLock: FakeBundleLock = FakeBundleLock()
     ) -> MachineLibrary {
         MachineLibrary(
-            store: store, images: images, restoreImages: restoreImages, secrets: secrets, resolvers: resolvers,
+            store: store, images: images, restoreImages: restoreImages, secrets: secrets, hostNetwork: hostNetwork,
             bundleLock: bundleLock, host: host, defaultUser: defaultUser, sshCommand: FakeSSHKeys.command,
             personSSH: personSSH, macName: macName)
     }

@@ -158,8 +158,10 @@ extension VirtualMachineRunnerTests {
         machine.guest.endless = ["cat"]
         let process = GuestProcessID.makeProcess()
         _ = try await runner.guest(.startProcess(GuestProcessRequest(["cat"]), id: process, again: false))
-        // The agent counts as lost only once it has answered a heartbeat.
+        // The agent counts as lost only once it has answered a heartbeat. The worker's readiness check has read the
+        // guest's address before it asks for its network (ADR-0078).
         try await eventually { machine.guest.answered.contains("session/state") }
+        try await eventually { machine.guest.networkChecks.count == 1 }
 
         machine.guest.answering = .silent
         try await eventually { coordinator.events.contains(.agentLost) }
@@ -173,7 +175,8 @@ extension VirtualMachineRunnerTests {
             return silence.agentSilentFor > .zero && silence.answeredSinceStart
         }
         #expect(ContinuousClock.now - started >= .milliseconds(300))
-        #expect(machine.guest.sentWhileSilent.allSatisfy { $0 == "session/state" })
+        #expect(
+            machine.guest.sentWhileSilent.allSatisfy { $0 == "session/state" }, "\(machine.guest.sentWhileSilent)")
 
         machine.guest.answerAgain()
         try await eventually { (try? await runner.guest(read)) != nil }

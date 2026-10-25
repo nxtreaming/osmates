@@ -26,17 +26,18 @@ import Testing
         installTimeout: Duration = .seconds(2 * 60 * 60), workerExit: Duration = .seconds(10),
         powerOffTimeout: Duration = .milliseconds(100), forceQuitTimeout: Duration = .milliseconds(100),
         stopTimeout: Duration = .seconds(65), recordRetention: Duration = .seconds(3600),
-        launcher: FakeWorkerLauncher? = nil
+        sshAddressWait: Duration = .milliseconds(300), launcher: FakeWorkerLauncher? = nil
     ) -> VirtualMachineSupervisor {
         VirtualMachineSupervisor(
-            networks: networks, launcher: launcher ?? self.launcher, library: library, processes: processes,
+            networks: networks, launcher: launcher ?? self.launcher, library: library, hostNetwork: FakeHostNetwork(),
+            processes: processes,
             processIdentifier: 100, version: "1.0",
             timing: VirtualMachineSupervisor.Timing(
                 setupBootTimeout: setupBootTimeout, signInSettle: .milliseconds(100), signInQuiet: .milliseconds(1),
                 signInVerification: .seconds(1),
                 rejoinGrace: rejoinGrace, thumbnailReuse: thumbnailReuse, finalThumbnail: finalThumbnail,
                 installTimeout: installTimeout, workerExit: workerExit, powerOffTimeout: powerOffTimeout,
-                forceQuitTimeout: forceQuitTimeout, stopTimeout: stopTimeout, sshAddressWait: .milliseconds(300),
+                forceQuitTimeout: forceQuitTimeout, stopTimeout: stopTimeout, sshAddressWait: sshAddressWait,
                 sshAccess: SSHAccess.Timing(hostKeyWait: .milliseconds(100), poll: .milliseconds(10)),
                 recordRetention: recordRetention))
     }
@@ -107,15 +108,20 @@ import Testing
         #expect(try await supervisor.status().sharedNetworks == ["lab"])
     }
 
-    @Test func checkInReportsAnUnavailableNetwork() async throws {
+    // Before the worker ends, so that its exit does not take the reason's place (ADR-0078).
+    @Test func aCheckInWhoseNetworkCannotBeLeasedFailsTheMachine() async throws {
         let supervisor = makeSupervisor()
         networks.fail(with: TestFailure())
         let spec = Fixtures.sharedNetworkSpec()
         _ = try await supervisor.start(spec)
 
-        await #expect(throws: ServiceError.networkUnavailable("simulated failure")) {
+        await #expect(throws: ServiceError.invalidSpecification("simulated failure")) {
             try await supervisor.checkIn(spec.id, worker: 4242, control: control)
         }
+        launcher.exit(4242)
+        let status = try #require(try await supervisor.virtualMachines().first { $0.id == spec.id })
+        #expect(status.state == .failed)
+        #expect(status.detail == String(describing: ServiceError.invalidSpecification("simulated failure")))
     }
 
     @Test func rejectsCheckInForAnUnknownMachine() async {
@@ -353,7 +359,10 @@ import Testing
         let chunk = try await supervisor.readFile("/home/dat/a", offset: 1, length: 1, in: spec.id)
 
         #expect(control.guest.commands == [GuestCommand(["id", "-u"], user: "dat")])
-        #expect(try await supervisor.guestInfo(of: spec.id) == FakeGuestAgent.info)
+        var info = try await supervisor.guestInfo(of: spec.id)
+        #expect(info.time != nil)
+        info.time = nil
+        #expect(info == FakeGuestAgent.info)
         #expect(chunk == GuestFileChunk(data: Data("b".utf8), isEnd: false))
     }
 
@@ -1177,7 +1186,9 @@ extension VirtualMachineSupervisorTests {
         let running = try await supervisor.info(of: "dev")
 
         #expect(running.status.state == .running)
-        #expect(running.agent?.guest == FakeGuestAgent.info)
+        var guest = running.agent?.guest
+        guest?.time = nil
+        #expect(guest == FakeGuestAgent.info)
         await #expect(throws: ServiceError.noSuchMachine("nope")) { try await supervisor.info(of: "nope") }
     }
 

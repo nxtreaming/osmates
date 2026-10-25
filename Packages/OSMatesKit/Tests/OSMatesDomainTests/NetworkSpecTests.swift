@@ -119,4 +119,20 @@ import Testing
         #expect(decoded.dhcpReservations.first?.ipAddress == guestAddress)
         try decoded.validate()
     }
+
+    // ADR-0078: a shared network's NAT can send through another of the Mac's interfaces, such as a VPN's tunnel.
+    @Test func takesAnExternalInterfaceOnASharedNetwork() throws {
+        try NetworkSpec(name: "bed", externalInterface: "utun4").validate()
+        #expect(throws: NetworkSpecError.externalInterfaceNeedsSharedMode) {
+            try NetworkSpec(name: "bed", mode: .hostOnly, externalInterface: "utun4").validate()
+        }
+        for name in ["", "utun 4", String(repeating: "a", count: 16), "en1;"] {
+            #expect(throws: NetworkSpecError.invalidExternalInterface(name)) {
+                try NetworkSpec(name: "bed", externalInterface: name).validate()
+            }
+        }
+        for spec in [NetworkSpec(name: "bed", externalInterface: "utun4"), NetworkSpec(name: "bed")] {
+            #expect(try JSONDecoder().decode(NetworkSpec.self, from: JSONEncoder().encode(spec)) == spec)
+        }
+    }
 }

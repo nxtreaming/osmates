@@ -48,7 +48,8 @@ struct Harness {
         let client = client
         supervisor = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(), library: .fake(store: store),
-            processes: FakeProcessMonitor(running: [99]), processIdentifier: 1, version: "1",
+            hostNetwork: FakeHostNetwork(), processes: FakeProcessMonitor(running: [99]), processIdentifier: 1,
+            version: "1",
             timing: VirtualMachineSupervisor.Timing(
                 workerExit: .milliseconds(200), powerOffTimeout: .milliseconds(100),
                 forceQuitTimeout: .milliseconds(100)))
