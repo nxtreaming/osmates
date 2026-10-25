@@ -41,7 +41,9 @@
   person's keys take the keyboard's turns with agents' keys, a key interval apart where they went 1 ms apart. Point 15
   is amended by [ADR-0072](0072-guest-side-faults.md): a machine whose guest answers Shut Down reports `stopping` before
   it stops. Point 14 is amended by part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md): Include Memory is on by
-  default on the engine too.
+  default on the engine too. [ADR-0077](0077-agent-permissions-approvals-and-leases.md) gives the worker a Mach
+  service of its own, shows an agent's lease below the title bar and in the Machine menu, and pauses the agent at the
+  person's click, scroll or key in the display.
 - Date: 2026-10-12
 - Evidence: `KeyRouterTests`, `CaptureStateTests`, `FullScreenPresentationTests`, `MachineCommandsTests`,
   `StopPolicyTests`, `DisplayLayoutTests`, `DisplayWindowSizingTests`, `MachineWindowModelTests`, `PersonInputTests`,

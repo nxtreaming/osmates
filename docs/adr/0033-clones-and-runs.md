@@ -8,7 +8,9 @@
   [ADR-0060](0060-stops-wait-for-windows-servicing.md): the stop of an ephemeral machine is forced once it outlasts
   ADR-0049's old bound. Point 1 is amended by [ADR-0065](0065-windows-clock-keeps-local-time.md): a clone also copies
   the real-time clock's file. Point 3 is amended by part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md): a
-  clone of a Windows machine gets a new VM generation.
+  clone of a Windows machine gets a new VM generation. Point 7 is amended by
+  [ADR-0077](0077-agent-permissions-approvals-and-leases.md): an agent's clone has no shares and its clipboard off, and
+  is the agent's.
 - Date: 2026-10-08
 - Evidence: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`,
   `IntegrationTests.AgentCore` (`clonesRunningMachines`, `runsInAThrowawayClone`)

@@ -12,7 +12,9 @@
   OSMates' ssh configuration is protected too. The read failure in Consequences is
   [ADR-0062](0062-share-reads-that-viofs-fails.md)'s: the guest agent reads again, and the suite records it, until
   virtio-win ships its fix. Part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves the FUSE session, nodes
-  and open files with a snapshot's memory and opens them again at its restore.
+  and open files with a snapshot's memory and opens them again at its restore. The clone rule is amended by
+  [ADR-0077](0077-agent-permissions-approvals-and-leases.md): shares are `host_transfer` for an agent, and an agent's
+  clone gets none.
 - Date: 2026-10-11
 - Evidence: `FUSEServerTests`, `VirtioFileSystemTests`, `FramebufferDropTests`, `PCISlotsTests`, `SharedFolderTests`,
   `MachineSettingChangeTests`, `WindowsAnswerFileTests`, `WindowsDriverTests`, `FileMachineStoreTests`,

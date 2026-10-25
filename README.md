@@ -270,7 +270,22 @@ It knows Claude Code, Claude Desktop, Codex, Gemini CLI, Antigravity, Grok Build
 Zed, OpenCode and Xcode. Claude Code can also take the plugin in `plugins/osmates`, which adds a skill:
 `claude plugin marketplace add osmates/osmates`, then `claude plugin install osmates@osmates`.
 
-The 32 tools cover machines, snapshots, programs, files and the clipboard in the guest, the screen and jobs
+An agent can do nothing with a machine until you allow it. The first time it needs something, OSMates asks you on
+the Mac, in a sheet that names the agent's program by its signature; copies between the Mac and a machine, installation
+files and deleting a machine it did not make ask each time, unless you allowed copies in that folder. One agent session
+drives a machine at a time, and the machine's window shows which; a click, a scroll or a key in the window pauses it
+until you resume it. A session's first change takes a snapshot of the machine's disks, and Undo Agent Session goes back
+to it ([ADR-0077](docs/adr/0077-agent-permissions-approvals-and-leases.md)):
+
+```sh
+"$OSMATES" agents list                              # agents' programs, what each may do, questions waiting
+"$OSMATES" agents allow ~/.local/bin/claude --vm dev --scope observe,input --for 24h
+"$OSMATES" agents revoke claude-code --vm dev
+"$OSMATES" vm control dev --pause                   # or --resume, --end; without one, who drives dev
+"$OSMATES" vm undo-session dev                      # asks first; --yes does not
+```
+
+The 34 tools cover machines, snapshots, programs, files and the clipboard in the guest, the screen, the lease and jobs
 ([ADR-0036](docs/adr/0036-mcp-surface.md)). In a Windows guest, `screen_elements` lists the controls of its windows
 with refs and boxes, and `element_action` acts on a ref ([ADR-0058](docs/adr/0058-windows-accessibility-tree.md)). A
 long operation answers within 30 seconds or returns a job ([ADR-0031](docs/adr/0031-jobs.md)). A call types for at

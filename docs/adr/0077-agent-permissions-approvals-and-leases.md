@@ -1,0 +1,292 @@
+# ADR-0077: Agents act on a machine only as far as the person allows, the Mac approves what crosses into it, and one session drives a machine at a time
+
+- Status: accepted. Roadmap SF-01, SF-02, SF-03 and SF-04. Supersedes point 8 of [ADR-0036](0036-mcp-surface.md) and
+  its last consequence, and the last consequence of [ADR-0012](0012-mcp-server.md). Amends:
+  - the build settings of [ADR-0006](0006-project-structure-and-tooling.md): the app has an Info.plist file for its URL
+    scheme;
+  - the Mach service and the peer requirement of [ADR-0007](0007-ipc-contracts-and-wire-format.md): one service per
+    program, each held to that program's signing identifier, and clients hold osmatesd to its own;
+  - point 1 of [ADR-0031](0031-jobs.md): an agent's session reads the jobs of machines it observes and cancels only its
+    own;
+  - point 7 of [ADR-0033](0033-clones-and-runs.md): an agent's clone has no shares and its clipboard off, and is the
+    agent's;
+  - points 4 and 7 of [ADR-0035](0035-frames-events-and-input.md): an agent's input goes one action at a time and
+    stops at the person's input in the window, and a machine's events record its lease;
+  - the clone rule of [ADR-0043](0043-shared-folders.md): shares are `host_transfer`, and an agent's clone gets none;
+  - the guest-to-Mac rule of [ADR-0045](0045-clipboard.md): nothing the guest copies reaches the Mac's pasteboard while
+    an agent's lease is active and not paused;
+  - the worker's connection of [ADR-0048](0048-the-machine-window.md): it is the worker's role, which also makes the
+    window's requests for the person;
+  - [ADR-0056](0056-ssh.md)'s two parts left for SF-01: `sshEndpoint` is the app's and the command line's, and a
+    machine an agent made has no bare ssh name.
+- Date: 2026-10-24
+- Evidence: `AgentOperationTests`, `AgentProfileTests`, `PermissionGrantTests`, `LeaseBookTests`, `ApprovalTests`,
+  `AgentClientTests`, `SnapshotRecordTests`, `MachineConfigurationTests.keepsTheCreatorAndTheAdministrator`,
+  `SSHHostNamesTests.anAgentsMachineHasNoBareName`, `AgentAccessTests`, `AgentGateTests`, `ClientLocatorTests`,
+  `VirtualMachineSupervisorLeaseTests`, `VirtualMachineRunnerTests` (`refusesAnAgentsInputWhileThePersonHasTheMachine`,
+  `stopsABatchAtThePersonsInput`, `letsGoOfWhatTheAgentHeldWhenThePersonTakesOver`,
+  `reportsThePersonsInputOncePerPause`, `answersBeginControlWithRecentInput`, `rejoinsWithItsLease`,
+  `theWindowShowsTheLease`), `KeyRouterTests.aKeyForTheGuestIsThePersonsInput`,
+  `ClipboardSyncTests.guestToMacStopsWhileAnAgentDrives`, `FilePermissionStoreTests`, `SystemCodeIdentityTests`,
+  `SystemProcessMonitorTests`, `HostPathTests`, `HostFilesTests`, `WindowFramesTests`, `ApprovalModelTests`,
+  `PeerRoleTests`, `MCPApprovalTests`, `ToolSchemaTests`, the guest agent's `process::unix` tests
+  (`an_account_is_named_by_its_short_name`, `another_name_of_an_account_is_refused`);
+  `IntegrationTests.AgentSafety`, `IntegrationTests.CodeIdentity`,
+  `IntegrationTests.DaemonRestart.aLeaseOutlivesADaemonRestart`, and the suites that now allow their runner first
+  (`AgentProtocol`, `AgentCore`, `ClientContract`, the MCP steps of `Windows`). None of the integration suites and none
+  of the hand checks has run on this change yet.
+- Builds on [ADR-0010](0010-workers-rejoin-a-restarted-daemon.md) for the lease a worker hands back,
+  [ADR-0013](0013-live-snapshots.md) and [ADR-0029](0029-hypervisor-snapshots.md) for the snapshot a session starts
+  with, [ADR-0032](0032-agent-protocol-2.md) for the guest's flush before it, and
+  [ADR-0035](0035-frames-events-and-input.md) for events.
+
+## Context
+
+Every process signed by OSMates' team reached `osmatesd` on one Mach service with the same rights, and the daemon
+served every request the same way. A profile narrowed what `osmates mcp` offered
+([ADR-0036](0036-mcp-surface.md)). Nothing else stood between an agent and every machine. Roadmap M4 asks for:
+
+- permissions per machine, off by default (SF-01);
+- approval on the Mac for what is destructive or crosses into it (SF-02);
+- one driver per machine, with a sign on screen, paused when the person touches it (SF-03);
+- a way back from an agent's session (SF-04).
+
+What the daemon can know about a caller:
+
+- An XPC listener drops session requests from peers that fail its requirement, and
+  `isFromSameTeam(andMatchesSigningIdentifier:)` names one program. One Mach service per program therefore tells the
+  app, the command-line tool and a worker apart. The C calls that check a single message
+  (`xpc_peer_requirement_match_received_message`) are not available in Swift.
+- `XPCSession` gives no process identifier of its peer.
+- Security reads the signature of a running process by its identifier (`SecCodeCopyGuestWithAttributes`): its team,
+  signing identifier, platform identifier, designated requirement and certificates.
+- An MCP client launches `osmates mcp` as its child, often through a shell. Claude Code and Codex are bare Developer ID
+  binaries with no bound Info.plist: only their signing identifier and certificate name them, apart from what they
+  report over MCP.
+
+Who the risk is: the model. A guest's screen, files and output can tell it what to do. The client program it runs in
+is the person's software. An agent that may run commands on the Mac runs them as the person, `osmates` among them.
+The daemon cannot tell who typed a command, and OSMates does not try.
+
+What can be undone. Apple's guidelines say to avoid alerts for common actions that can be undone, even destructive
+ones, and to alert for uncommon ones that cannot be undone; to ask for permission only when a feature needs it, and as
+specifically as possible. A disk snapshot of a running machine costs under a second, so what an agent changes on a
+machine's disks can be undone. Copies to or from the Mac, a machine's shared folders, what reaches the Mac's
+pasteboard, what the guest sends over its network, and deletions with their snapshots cannot.
+
+Accounts. Every account OSMates provisions is an administrator: cloud-init gives it passwordless `sudo`, the Windows
+answer file puts it in Administrators, and macOS makes its first account one. Microsoft does not service UAC as a
+security boundary. A program run as that account can act as an administrator.
+
+MCP lets a server send the person to a page the client does not see, through URL mode elicitation: an
+`InputRequiredResult` in 2026-07-28, or the error `-32042` in 2025-11-25. In URL mode, accept means the person agreed
+to open the link, and a client hook can answer without a person. The spec asks servers to use HTTPS outside
+development. OSMates has no web server, and its link carries only a question's id, so it is not pre-authenticated.
+Claude Code honours `_meta["anthropic/requiresUserInteraction"]`, a prompt in the terminal on every call of a tool.
+
+The owner chose, for the questions the design left open: answers only in OSMates' sheet, with Don't Allow in a
+notification refusing; the lease taken by the first change, with `control_acquire` and `control_release`; after the
+person's pause the agent waits until they resume or end the session; a lease that starts within 30 seconds of the
+person's input starts paused; one disk snapshot per session per machine, flushed by the guest agent; ad hoc and
+unsigned clients 24 hours at most, unidentified ones the session only; names from the signature, with the reported
+name as secondary text; a program run as an account OSMates made counts as `exec_admin`, and the sheet says so; the
+`network` scope in the model, hidden until DV-01 and SF-05; leases of 30 minutes by default, 1 to 240, renewed by each
+call of the holder; questions that expire after 10 minutes, and a refusal that holds 10 minutes; no tool sets
+`anthropic/requiresUserInteraction`. The others take the design's recommendation: the command line stays the person's
+tool; the app and `osmates agents allow` grant; only what a session snapshot cannot undo asks each time; a client hosted
+by a signed interpreter may be allowed always; `vm_list` lists every machine with what the client may do. Unlike the
+design, a worker is not held to the machine it serves (point 1), since that would hold back nothing the person's
+user cannot already do.
+
+## Decision
+
+1. **Callers.** `osmatesd` listens on three Mach services, `com.osmates.OSMates.Daemon.app`, `.cli` and `.worker`.
+   Each requires OSMates' team and that program's signing identifier, so XPC drops anything else; clients require
+   `com.osmates.OSMates.Daemon` in turn. `DaemonRequest.allowedCallers` is checked for every request:
+   - only a worker checks in, rejoins, reports and records; a worker also makes the requests of its machine's window
+     for the person, as [ADR-0048](0048-the-machine-window.md) has it, Pause, Resume, End Session and Undo among them.
+     It is not held to the machine it serves: it runs as the person's user without a sandbox, so it could start the
+     signed `osmates` or change the machines' files anyway;
+   - only the app lists and answers questions; the app and the command line read and change grants and reach ssh;
+   - a command-line session becomes an agent session when its first message opens one (`openAgentSession`).
+     `osmates mcp` sends it on every new session, so a restarted daemon learns the session again. Its requests then go
+     to an `AgentGate`, which classifies, authorizes and leases each one; the rest of a command-line session is the
+     person.
+2. **Clients.** The hello carries the `osmates mcp` process's identifier, its profile and the name the client gave in
+   MCP. While that process waits for the answer, the daemon reads its start time, checks that it is OSMates'
+   command-line tool, and walks up from it, at most 8 processes, to the nearest one that is not part of macOS (no
+   platform identifier), reading each start time before and after. That process's signature names the client:
+   - code signed by a team or by Apple, valid: keyed by its designated requirement, so updates keep the key;
+   - ad hoc code: by its cdhash; unsigned code: by its path;
+   - launchd reached, a process that changed while it was read, or more than 8: unidentified, keyed by the session.
+
+   Its name comes from the signature: an app's bundle name, or for a bare binary the last part of its signing
+   identifier and its certificate's organization (“claude-code” by Anthropic PBC). The name a client reports is shown
+   as reported, escaped, and never used as its identity or its name.
+3. **Scopes.** `observe`, `input`, `exec_user`, `exec_admin`, `guest_files`, `host_transfer`, `snapshots`,
+   `lifecycle` and `network`. Each request of an agent session maps to operations (`AgentOperation`):
+
+   | Scope | Operations | Needs the lease | Asks each time |
+   |---|---|---|---|
+   | `observe` | information, logs, events, the screen, the snapshot list, reading the guest's clipboard, the controls | no | no |
+   | `input` | input actions, typing, signing in, resizing, writing the guest's clipboard, acting on a control | yes | no |
+   | `exec_user` | a program as an account that is not an administrator | yes | no |
+   | `exec_admin` | a program as root, LocalSystem or an account OSMates made, or on its desktop | yes | no |
+   | `guest_files` | reading files; writing them | writing | no |
+   | `host_transfer` | `vm_push`, `vm_pull`, `vm_run`'s copies, shared folders | copies to the guest | yes, unless the person allowed the folder |
+   | `snapshots` | taking and reverting snapshots | yes | no |
+   | `lifecycle` | start, stop, delete, a clone's source; on new machines: create, clone, `vm_run` | start, stop and delete | deleting a machine the client did not make |
+   | `network` | DV-01's forwarding, SF-05's egress | | |
+
+   A host file a request names, such as installation media, asks each time beside `lifecycle` on new machines. On a
+   machine with shared folders, input, programs and guest files also need `host_transfer` with each shared folder
+   allowed. A session follows, feeds and stops only the processes it started; it reads the jobs of machines it observes
+   and cancels only its own. Taking the lease on purpose needs a scope that changes the machine.
+
+   A program's account is classified by the name the request sends, so the guest agent runs a program only as an
+   account named by its short name: macOS's directory also finds root as “System Administrator” or “Root”, and the
+   agent refuses such a name.
+4. **Grants.** A grant gives one client scopes on one machine, or `lifecycle` on new machines, and for
+   `host_transfer` the folders whose copies do not ask.
+   - It lasts for the session (until its `osmates mcp` exits, never stored), 24 hours, or always. Always is only for a
+     team- or Apple-signed client; an unidentified client gets only the session.
+   - Nothing is granted by default.
+   - A machine a client made from an image gives it every scope but `host_transfer` and `network`, while it may make
+     machines. A clone it made gives it its scopes on the source, as they are now. An agent's clone has no shared
+     folders and its clipboard off.
+   - The app's sheet and `osmates agents allow` grant; `allow` names a client by its key, by a name only one client
+     has, or by its program's path, whose signature osmatesd reads, so the build there now. An ad hoc program gets a
+     new key with each build and keeps its name, so `allow` refuses a name several clients have, and `revoke` takes
+     every client a name or a path names. A grant from `allow` answers the client's open questions it covers, and on a
+     machine stands for the person's answer after End Session or Undo. The app's Agents settings, `osmates agents
+     revoke` and deleting the machine take grants away, at the client's next call. An unidentified client is never
+     kept, but shows with its session's grants while the session runs. End Session and Undo make every client ask
+     again for that machine.
+   - Grants and the clients seen are kept in `~/Library/Application Support/OSMates/Permissions.json`, written whole.
+     It is not secret: a process of the person could change it, as it could run `osmates`.
+5. **Profiles.** `openAgentSession` carries the profile `osmates mcp` was started with. The daemon refuses what the
+   profile excludes, whatever the grants. Each MCP tool declares its operations, and a profile lists a tool only when
+   it allows all of them: `read-only` looks and reads files, `operator` uses the machines there are, `full` also
+   creates, clones, deletes and runs throwaway machines.
+6. **Questions.** An operation that needs a scope the client lacks asks the person. There is one question per session
+   and machine while it is open, and scopes needed meanwhile join it, shared folders included. The person is also
+   asked for each:
+   - copy between the Mac and a machine, unless the person allowed copies in that folder. A folder covers a path when
+     it is or holds the path's deepest existing item, resolved, as `FileManager.getRelationship` decides; the names
+     after it may not be `.`, `..` or empty. A copy asks one question, which allows it once or allows its folder for a
+     time;
+   - host file a request names, such as installation media;
+   - deletion of a machine the client did not make.
+
+   Everything else an agent does to a machine's disks is undone by Undo Agent Session (point 10), and asks nothing.
+   A question expires after 10 minutes. After Don't Allow, the same client and machine is refused for 10 minutes
+   without a new question, and the client's other questions on it are answered with the refusal. A scope the person
+   left out of an Allow is refused the same way, `host_transfer` for a machine's shares too, for every call that
+   needs it. The daemon answers a request at once with the open question; nothing waits in XPC, and the same call
+   again finds the same question.
+
+   The path a copy was allowed for is written and read as it was resolved then. Paths reach the daemon resolved: it
+   resolves an agent's when it asks, and the command line the person's. A copy opens each folder from `/` one name at
+   a time without following a link, makes the missing ones there, writes its file beside its final name and renames
+   it in that folder, and starts `tar` in it. A guest that puts a link in place of a shared folder's subfolder after
+   the question gets the copy refused, not sent through the link.
+7. **The sheet.** The app asks in a sheet on its window, one question at a time, with how many more wait.
+   - It names the client by its signature, with its program's icon and signer, and what it reports itself as. It says
+     what the operation does in the app's own localized words, with the machine's name, the paths, whether the account
+     is an administrator and which shared folders Undo does not restore. Nothing the model wrote appears but paths,
+     whose control and bidi characters show escaped.
+   - A grant lists the scopes the profile allows, the needed ones ticked, and a duration the client's signature
+     allows, with why the others are missing. Scopes that join the question while it shows come to the sheet ticked,
+     and an Allow of the question as it was before is refused. Allow is off while no scope is ticked. A copy offers
+     This Copy Only or Copies in its folder for a duration.
+   - Its buttons are Don't Allow and Allow, with no default button; Escape is Don't Allow. Deleting a machine uses the
+     destructive style.
+   - When no app waits for questions, the daemon opens the app without activating it. While the app is not in front,
+     it bounces its Dock icon once and posts a notification whose only action is Don't Allow; a click brings the
+     question's sheet forward.
+   - `osmates://approval/<id>` brings that question's sheet forward, and does nothing else: only `apr-` and 12
+     hexadecimal digits, without a query or anything after.
+8. **In the client.** `osmates mcp` answers a pending question:
+   - to a 2026-07-28 client that takes URL elicitation, with an `InputRequiredResult` whose input request sends the
+     person to `osmates://approval/<id>`, and the question's id as `requestState`. The retry waits up to 25 seconds for
+     the answer, and asks again with the state alone while there is none;
+   - to a 2025-11-25 client that takes it, with `-32042`, then `notifications/elicitation/complete` once the person
+     answers;
+   - to any other client, by waiting `wait_seconds`, then saying in text which question is open and how to go on.
+
+   A client's decline or cancel means the link was not opened: that call fails and the question stays open in the
+   app. The id needs no MAC: osmatesd binds the question to its session, so a changed id only fails the call. Only the
+   sheet allows, and only the sheet and the notification refuse. No tool sets `anthropic/requiresUserInteraction`: the
+   Mac decides, and a prompt in the client as well would ask twice for one action.
+9. **Leases.** One agent session drives a machine at a time.
+   - A changing operation (point 3) needs the session to hold the machine's lease, and takes it when it is free; each
+     call of the holder renews it. `control_acquire` takes it for 1 to 240 minutes, 30 by default, waiting up to 30
+     seconds for another session's, and `control_release` ends it.
+   - It ends when it expires, when its session's process exits, when the machine is deleted, and at End Session or
+     Undo. It outlives a stop. The worker of a running machine keeps a copy and hands it to a restarted daemon, which
+     keeps it while the session's process runs.
+   - The person's click, scroll or key in the machine's display pauses it: the worker's local monitor, which agents'
+     input does not pass, counts them, but not ⌘ shortcuts the menus take; the window's paste counts too. The worker
+     refuses the agent's next input action and the rest of its batch, lets go of the keys and buttons the agent held,
+     and tells the daemon. An agent's sign-in stops the same way. A lease that starts within 30 seconds of the
+     person's input starts paused.
+   - While it is paused the agent's changes wait, however long, and reads go on; programs and copies already running
+     go on. Resume continues. After End Session, the next session on that machine asks the person.
+10. **The session's snapshot.** When a session first takes a library machine's lease, the daemon takes a snapshot of
+    its disks, after the guest agent flushed them, before anything changes them. It is named after the client and the
+    time and marked as that session's, which ends at the process's exit, End Session or Undo, or when a restarted
+    daemon finds the process gone. A later lease of the same live session takes none, unless another session took the
+    machine in between.
+    - A failed snapshot, such as one a full volume holds, refuses the lease. A machine that is starting is waited for
+      within the call's 30 seconds; after that the call says it is starting.
+    - A machine keeps its last 3, and the latest of every live session.
+    - Undo Agent Session, in the app, in the machine's window and with `osmates vm undo-session`, ends the session and
+      reverts the machine to its latest session snapshot, stopping and starting it if it runs. It restores disks only:
+      not memory, shared folders, copies on the Mac, or what the guest sent over its network. It asks first, without a
+      default button.
+    - A machine started from a spec file has no snapshots, and no undo.
+11. **Never from an agent.** Starting a spec file, pausing a machine, setting a password, changing a machine's
+    settings or shares, compacting a disk, reaching it with ssh, deleting a session's snapshot, reading or changing
+    grants, answering a question, ending or undoing a session, and touching a process or job another session started.
+    While an agent's lease is active and not paused, nothing the guest copies reaches the Mac's pasteboard.
+12. **Seeing it.** The machine's window shows the lease below its title bar, also in full screen: who drives it, Pause,
+    and while paused Resume, End Session and Undo Agent Session, and that closing the lid or a low battery still puts
+    the Mac to sleep. The window grows so the guest's display keeps its size, as a change of its own that asks the
+    display for nothing. A lease shows a window the person closed without taking the focus; a machine started without
+    its window ([ADR-0071](0071-guest-programs-outlive-a-silent-agent.md) point 13) keeps it closed, and its Dock icon
+    opens it with the lease. The worker's Machine menu has the same commands. The app's machine detail, `vm list`,
+    `vm info`, `vm_list` and `vm_info` show who drives a machine. The machine's events record every change of its
+    lease.
+13. **Surfaces.** MCP gains `control_acquire` and `control_release`, and `vm_list` says what this client may do with
+    each machine. The CLI gains `osmates agents list|allow|revoke`, `osmates vm control <vm>
+    [--pause|--resume|--end]` and `osmates vm undo-session <vm> [--yes]`.
+
+## Consequences
+
+- An agent that speaks only MCP can do nothing to a machine until the person allows it. It cannot move a file across
+  the Mac's boundary, by a copy or through a shared folder, without being asked or a folder being allowed.
+- An agent that may run commands on the Mac is the person to OSMates: it can run `osmates`, or grant itself. Its
+  client's approval of shell commands is the boundary there.
+- A client's identity is the program that launched the server. A client hosted by an interpreter, such as Node.js,
+  shares the interpreter's identity with every script it runs; the sheet shows the interpreter and the name the
+  client reports.
+- On machines OSMates made, running programs means administrator rights, and the sheet says so.
+- The first change of a session waits for a disk snapshot: under a second, plus the guest's flush.
+- On engine machines the person pauses an agent with a click as on the others; keys go to the guest as
+  [ADR-0048](0048-the-machine-window.md) has them.
+- What a guest sends over its network is not asked about and not undone until SF-05.
+- A daemon restart forgets open questions, session grants and the leases of stopped machines. Agents ask again.
+- Tests that drive OSMates over MCP first allow their runner with `osmates agents allow --for 24h`, every run, since
+  test runners are signed ad hoc. `IntegrationTests.AgentSafety` presses the sheet and the accessory through
+  Accessibility, which the process running the tests needs; without it those tests are off and the person checks them
+  by hand. Its pause test moves the real pointer and clicks through the window server, so only a person at an
+  otherwise idle Mac runs it.
+- osmatesd and the workers write and read a copy's Mac path only without a link on it. The command line resolves the
+  person's paths before it sends them, and the worker its own folders.
+- What an agent changes on a machine's disks is not asked about one by one. The person's protection is the session's
+  snapshot.
+- The approval link is not HTTPS, against a SHOULD in MCP. OSMates has no server to point to.
+- The app's Info.plist file holds the URL scheme, which no `INFOPLIST_KEY_` setting carries; the rest stays in build
+  settings.
+- UI-04, UI-05, UI-06, UI-09 and UI-13 move the app's Agents settings, the machine detail's agent section and the
+  notifications into screens of their own.

@@ -1,6 +1,8 @@
 # ADR-0012: A dual-era MCP server of our own, served by `osmates mcp`
 
-- Status: accepted
+- Status: accepted. The last consequence is superseded by
+  [ADR-0077](0077-agent-permissions-approvals-and-leases.md): osmatesd holds each agent's session to what the person
+  allowed its client.
 - Date: 2026-10-07
 - Evidence: [spike S5](../spikes/2026-10-07-s5-mcp.md), `IntegrationTests.AgentProtocol`, `OSMatesMCPTests`
 

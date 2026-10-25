@@ -39,7 +39,7 @@
 | Linux (VZ) | Debian 13, Ubuntu 26.04, Fedora 44 từ cloud image có kiểm chữ ký; cloud-init; agent vsock; snapshot đĩa và RAM | Image tùy ý, cài từ ISO, desktop image, Rosetta, share, clipboard, port forward, GPU, Secure Boot |
 | macOS (VZ) | Cài từ IPSW, provisioning lần boot đầu, agent qua `.pkg`, snapshot | Danh mục phiên bản, cài agent tự động, clipboard, kéo thả, resize đĩa, USB |
 | Windows (engine riêng) | Bàn phím và tablet USB, NVMe, DVD, mạng virtio-net, cổng serial cho agent, TPM 2.0, Secure Boot 2011 và 2023, ACPI, SMBIOS, nút nguồn, snapshot đĩa và RAM, virtio GPU 2D đổi kích thước theo cửa sổ và `vm resize`, scale 200%, clipboard hai chiều với Mac (text, ảnh, file), share thư mục Mac qua virtio-fs, con trỏ của người dùng trong cửa sổ, kéo file giữa Mac và guest hai chiều, bàn phím trong cửa sổ (chờ chạy UI test và bước tay) | Suspend, âm thanh, USB passthrough, hiệu năng đĩa, 3D |
-| MCP | 32 tool: lifecycle, clone, chạy dùng-một-lần, exec nền và stream, file và thư mục, snapshot, screenshot có frame, chờ màn hình, OCR, input theo từ vựng của Anthropic, OpenAI và Gemini, gõ và dán text, đọc và ghi clipboard của guest, a11y tree và thao tác theo ref trên Windows, đăng nhập, sự kiện, log, job; resource, profile; đăng ký 13 client; plugin Claude Code | A11y tree trên Linux và macOS, port forward, lease, duyệt, egress, audit |
+| MCP | 34 tool: lifecycle, clone, chạy dùng-một-lần, exec nền và stream, file và thư mục, snapshot, screenshot có frame, chờ màn hình, OCR, input theo từ vựng của Anthropic, OpenAI và Gemini, gõ và dán text, đọc và ghi clipboard của guest, a11y tree và thao tác theo ref trên Windows, đăng nhập, sự kiện, log, job, lease; resource, profile do daemon ép; quyền theo client và máy, câu hỏi trên Mac qua sheet của app (ADR-0077); đăng ký 13 client; plugin Claude Code | A11y tree trên Linux và macOS, port forward, egress, audit |
 | App GUI | Cửa sổ thư viện (tìm kiếm, ảnh thu nhỏ, start, shut down, xóa), trình tạo máy Linux, macOS và Windows có tiến độ và hủy, Settings; cửa sổ VM với bắt bàn phím, menu, toolbar, full screen, Send Keys, pause, snapshot và resize trên cả hai engine (chờ chạy UI test và bước tay) | Danh sách snapshot, cài đặt theo máy, mục Agents, onboarding, menu bar extra, thông báo |
 | Phát hành | Không có | Notarize, Sparkle, license, website, tài liệu, trang terms, refund, privacy |
 
@@ -189,6 +189,7 @@
   - `read-only`: list, info, screenshot, đọc file, danh sách snapshot, log.
   - `osmates mcp --profile read-only` chỉ liệt kê và chỉ nhận tool chỉ đọc.
   - Daemon ép profile theo danh tính client khi có `SF-01`; trước đó profile chỉ là lớp lọc phía client.
+  - Kết quả với SF-01: `osmatesd` từ chối thao tác ngoài profile của phiên agent, dù đã cấp quyền gì ([ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md)).
 - [ ] **AG-21** (P1, S) Input nêu screenshot nó dựa vào: `frame_id` cho `input_actions`, `--frame` cho CLI; từ chối khi màn hình đã đổi kích thước từ frame đó, kể cả sau restart (ADR-0044). Làm sau `WE-02`.
 - [ ] **AG-22** (P2, S) `osmates mcp install hermes` cho Hermes Agent (cấu hình `mcp_servers`): hiện diff, có backup, có gỡ như AG-16.
   - Xong khi: test của AG-16 cho cài, diff, backup và gỡ pass với file cấu hình `mcp_servers` của Hermes; contract test của AG-18 chạy với Hermes ở chế độ không tương tác, hoặc ghi lý do nếu nó không có chế độ đó.
@@ -406,15 +407,18 @@ Chung:
   - Còn lại: chạy `make uitest` (cần Automation Mode, không máy khác chạy); bước tay của chủ dự án, trong đó `vm resize` một máy Debian của thư viện trên VZ (console Linux giữ mode mới thấy trên test guest) và ⌘Space trên windev; `IntegrationTests.DisplayControl`, `HypervisorEngine`, `Snapshots` và bước pause của `Windows` từ ISO ở Integrate, trong đó `vm pause` rồi `vm stop` trên guest thật ở cuối `HypervisorEngine.pausesAndResumes` và `Snapshots.snapshotsAPausedMachine` (chưa chạy); mode macOS chọn ở 160 ppi và cho cấu hình Retina, và tắt một máy macOS từ cửa sổ của nó rồi clone hai lần và start cả hai clone (cửa sổ ở lại không giữ máy VZ; máy này không còn macdev); full screen trên MacBook có notch.
   - Bỏ so với thiết kế: `EngineInputTests` (Ubuntu trên engine), test giao quyền của `StopPolicy` và `CaptureStateTests.ignoresTheActivatingClick`. Thay bằng `FramebufferKeyTests`, `MachineWindowModelTests`, UI test (`testIgnoresTheActivatingClick`, `testForceStopsAndStartsAgainInTheSameFrame`) và bước tay trên windev: ⌘ lẻ mở Start, ⌘R mở Run, hướng cuộn, Shift nhả khi cửa sổ mất focus. Đường giữ và nhả Command của engine chưa có test end to end.
 - [ ] **UI-04** (P0, M) Snapshot: danh sách có ảnh, tạo, revert, xóa, snapshot tự động, "Hoàn tác phiên agent".
+  - Đã có từ SF-04 ([ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md)): snapshot đĩa khi phiên agent lấy lease, giữ 3 cái gần nhất và cái mới nhất của mỗi phiên còn sống; "Undo Agent Session…" trong chi tiết máy của thư viện, trên accessory của cửa sổ, menu Machine và `osmates vm undo-session`.
 - [ ] **UI-05** (P0, M) Cài đặt theo máy: CPU, RAM, màn hình, mạng, share, clipboard, quyền agent; resize đĩa khi có ST-01; USB khi có WE-16 và NW-07.
 - [ ] **UI-06** (P1, L) Mục Agents:
   - Client đã đăng ký, cài một chạm, scope theo VM.
   - Dấu hiệu "agent đang lái", sheet duyệt, xem audit log và bản ghi phiên.
+  - Đã có từ SF-01 đến SF-03 ([ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md)): sheet duyệt trên cửa sổ thư viện, pane Agents trong Settings (client theo chữ ký, quyền theo máy, Revoke, câu hỏi đang chờ), dòng agent đang lái trong chi tiết máy và accessory của cửa sổ.
 - [ ] **UI-07** (P1, M) Onboarding:
   - Nói rõ yêu cầu macOS 27.
   - Đăng ký daemon; VM đầu tiên trong một cú click.
 - [ ] **UI-08** (P1, S) Menu bar extra: VM đang chạy, thao tác nhanh.
 - [ ] **UI-09** (P1, S) Thông báo: cài xong, agent xin duyệt, đĩa sắp đầy, guest treo.
+  - Đã có từ SF-02 ([ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md)): agent xin duyệt khi app không ở trước thì icon Dock nảy một lần và có thông báo, action duy nhất là Don't Allow, click vào mở sheet.
 - [ ] **UI-10** (P1, M) "Thu thập chẩn đoán": log, panic report, phiên bản; không screenshot, kể cả `thumbnail.png` trong bundle (ADR-0047).
   - Cùng gói qua `osmates diagnostics [<máy>]`; không có tool MCP.
   - Xong khi: nút trong app và `osmates diagnostics` tạo cùng một gói có log, panic report và phiên bản, không có ảnh nào; `tools/list` không có tool chẩn đoán.
@@ -436,15 +440,19 @@ Chung:
   - Cấp theo client: client có chữ ký được "luôn", còn lại 24 giờ.
   - Cùng DV-06, mục nào merge sau làm hai phần ADR-0056 để lại ([ADR-0056](adr/0056-ssh.md)): `sshEndpoint` vào `DaemonRequest.allowedRoles` cho app và CLI, từ chối trong session của agent; `SSHHostNames.names(for:taken:reserved:)` không cho tên trần với máy có `creator` khác nil (app và `osmates ssh-config` hiện tên theo listing, không đổi gì).
   - Xong khi: client mới qua MCP không làm được gì với máy nào; cấp quyền từ sheet hay `osmates agents allow` thì nó làm được; thu hồi thì nó dừng ở lời gọi kế tiếp; phiên read-only bị osmatesd từ chối kể cả khi request vượt bộ lọc của MCP.
+  - Đã làm ([ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md)): ba Mach service, mỗi chương trình một service theo signing identifier; `osmates mcp` mở phiên agent ở message đầu mỗi session; client là tiến trình gần nhất phía trên không thuộc macOS, đặt tên và khóa theo chữ ký (team hay Apple theo designated requirement, ad hoc theo cdhash, không chữ ký theo đường dẫn, không xác định theo phiên); mọi request của phiên agent đi qua `AgentGate`: phân loại thành `AgentOperation`, ép profile, quyền tường minh, quyền của phiên, quyền của máy client tạo; `Permissions.json`; `osmates agents list|allow|revoke`; `vm_list` nêu quyền của client; hai phần của ADR-0056: `sshEndpoint` chỉ app và CLI, máy agent tạo không có tên ssh trần.
 - [ ] **SF-02** (P0, M) Duyệt ở host bằng sheet native cho thao tác phá hủy và vượt ranh giới host.
   - Cấp share cho agent là một lần duyệt; tới lúc đó agent có shell vẫn dùng được `osmates vm set --share` ([ADR-0043](adr/0043-shared-folders.md)).
-  - Thêm elicitation ở client có hỗ trợ; không tool nào đặt `_meta["anthropic/requiresUserInteraction"]`.
+  - Thêm elicitation ở client có hỗ trợ; không tool nào đặt `_meta["anthropic/requiresUserInteraction"]`: máy Mac quyết định, client hỏi thêm ở terminal thì là hỏi hai lần một việc.
+  - Xong khi: trên windev và macdev, một lần copy qua ranh giới Mac hỏi trong sheet, sheet nêu client theo chữ ký, và chỉ sheet cho phép được.
+  - Đã làm ([ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md)): câu hỏi trong `osmatesd`, mỗi phiên và máy một câu, scope cần thêm gộp vào; mỗi lần copy qua ranh giới Mac, file host mà request nêu, xóa máy client không tạo đều hỏi, trừ thư mục người đã cho; hết hạn sau 10 phút, Don't Allow thì 10 phút không hỏi lại; sheet trên cửa sổ thư viện, không nút mặc định, Escape là Don't Allow; app mở mà không lên trước khi không app nào chờ câu hỏi; thông báo với Don't Allow; `osmates://approval/<id>` chỉ đưa sheet lên; MCP: `InputRequiredResult` với URL elicitation cho 2026-07-28, `-32042` và `notifications/elicitation/complete` cho 2025-11-25, chờ `wait_seconds` rồi trả text cho client khác; client từ chối mở link thì câu hỏi vẫn mở.
 - [ ] **SF-03** (P0, M) Lease:
   - `control_acquire` và `control_release`, mỗi VM một người lái, có hạn.
   - Người dùng chạm vào thì agent dừng; có dấu hiệu trên màn hình.
   - Dấu hiệu lease nói rõ gập máy hay pin yếu vẫn làm Mac ngủ giữa lượt của agent.
   - Làm trước SF-05 và SF-06, vì UI-13 cần lease.
   - Xong khi: thay đổi của phiên thứ hai bị từ chối, nêu phiên đang giữ; click của người trong cửa sổ làm agent dừng trước input kế tiếp; cửa sổ hiện lease, cả ở full screen; dấu hiệu lease ghi rõ gập máy vẫn làm Mac ngủ.
+  - Đã làm ([ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md)): lease trong supervisor (`LeaseBook`), lấy ngầm ở thay đổi đầu, 30 phút mặc định, 1 đến 240, mỗi lệnh của người giữ gia hạn; `control_acquire`, `control_release`, `osmates vm control`; kết thúc khi hết hạn, tiến trình phiên thoát, xóa máy, End Session, Undo; còn qua stop, và worker trao lại cho daemon khởi động lại; click, cuộn hay phím của người trong màn hình máy (local monitor, không tính phím tắt ⌘ của menu) dừng agent ở input kế tiếp và phần còn lại của batch; lease bắt đầu trong 30 giây sau input của người thì bắt đầu ở pause; accessory dưới thanh tiêu đề có `fullScreenMinHeight`, cửa sổ nới để màn hình máy giữ kích thước, menu Machine; clipboard guest sang Mac dừng khi agent đang lái; sự kiện của lease.
 - [ ] **UI-13** (P0, L) Xem trực tiếp VM của agent và giành quyền: người dùng chạm vào thì lease của agent tạm dừng (SF-03).
   - Khi agent lái, cửa sổ vẽ con trỏ và điểm đích của agent và đưa con trỏ tới đó trước mỗi click, cạnh dấu hiệu lease của SF-03.
   - Con trỏ và dấu hiệu của agent mang tên client lấy từ chữ ký (SF-01).
@@ -453,7 +461,10 @@ Chung:
   - Người đang giữ quyền thì clone dùng-một-lần của phiên agent không bị xóa khi agent xong, tới khi người trả quyền hay đóng cửa sổ.
   - Làm ngay sau SF-03; tên client cần SF-01 xong trước.
   - Xong khi: UI test trên cả hai engine (test guest Linux trên Virtualization.framework, firmware trên engine) qua một phiên `osmates mcp` thật: agent click thì con trỏ của agent, kèm tên client, tới điểm đích trước khi nút xuống (log của cửa sổ và của input, khung của phần tử `agent.pointer`); một click của người, kể cả từ app khác, làm agent dừng trong 1 giây, phím agent giữ được nhả, lệnh kế của agent nhận lỗi pause; hai lệnh input MCP chạy song song không làm agent dừng; người trả quyền khi còn giữ phím bổ trợ hay phím IME thì agent chạy tiếp; clone dùng-một-lần còn sau khi agent xong lúc người giữ quyền, và bị xóa khi người trả quyền; screenshot cho agent không có lớp phủ và chuyển động của con trỏ không thêm frame; di chuột khi agent lái không tới guest; Resume Agent trả quyền; thư viện hiện agent và Take Control của thư viện dừng nó. Trên một clone Windows với Notepad: như trên.
+  - Đã có từ SF-03 ([ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md)): lease của agent trên máy, accessory dưới thanh tiêu đề nêu client theo chữ ký, cả ở full screen, với Pause, Resume, End Session và Undo Agent Session; click, cuộn hay phím của người trong màn hình máy làm agent dừng ở input kế tiếp và nhả phím, nút agent đang giữ. Còn thiếu: con trỏ và điểm đích của agent, clone dùng-một-lần giữ lại khi người đang giữ quyền.
 - [ ] **SF-04** (P0, S) Snapshot tự động khi lease bắt đầu; "Hoàn tác phiên agent".
+  - Xong khi: sau một phiên của agent, Hoàn tác phiên agent đưa đĩa về trạng thái trước phiên trên windev và macdev.
+  - Đã làm ([ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md)): lease đầu của mỗi phiên trên máy thư viện chụp snapshot đĩa sau flush của guest agent, tên "Before <client>, <giờ>", đánh dấu phiên; phiên khác chen giữa thì lease sau chụp lại; giữ 3 cái gần nhất và cái mới nhất của mỗi phiên còn sống; snapshot lỗi (đĩa đầy) thì từ chối lease; máy đang start thì chờ trong 30 giây; Undo Agent Session (app, cửa sổ, `osmates vm undo-session`) kết thúc phiên và revert, hỏi trước, không nút mặc định; agent không xóa được snapshot của phiên.
 - [ ] **SF-05** (P0, XL) Egress allowlist:
   - VM nối qua attachment file-handle tới proxy chính sách: domain, CIDR, cổng, kiểm DNS, chống DNS rebinding, log JSONL.
   - Preset: registry gói, GitHub, API model; chế độ chặn hết.

@@ -8,11 +8,27 @@ description: Operate virtual machines on this Mac through OSMates' MCP tools. Us
 OSMates runs macOS, Linux and Windows machines on this Mac. Its MCP server is `osmates`; the tools below are its
 tools. The app must be in `/Applications`, with its daemon registered (open the app once).
 
+## Permission, the lease and the person
+
+- A machine needs the user's permission, which OSMates asks for in a sheet on the Mac. A call that needs it returns a
+  link to the question, or a text saying it is open; once the user answered, call again with the same arguments. If
+  they did not allow it, OSMates does not ask again for 10 minutes: ask them in the conversation instead.
+- Copies between the Mac and a machine (`vm_push`, `vm_pull`, `vm_run`'s copies) ask each time unless the user allowed
+  copies in that folder. Deleting a machine you did not make asks too.
+- One session drives a machine at a time: your first change takes its lease, each call renews it, and
+  `control_release` gives it back. When another session holds it, wait with `control_acquire` and `wait_seconds`.
+- When the user clicks, scrolls or types in the machine's window, you are paused: changes are refused until they
+  resume you. Do not work around it; read the screen and wait, or ask them.
+- Your session's first change takes a snapshot of the machine's disks, which the user can go back to with Undo Agent
+  Session.
+- Use these tools, not the `osmates` command line, which is the user's.
+
 ## Pick a machine
 
 - `vm_list` shows running machines and machines being created; `include_stopped` shows all. `vm_info` describes
   one: guest agent, addresses, screen, snapshots, and the folders of the Mac a Windows machine shares, with their
   drive in the guest.
+- `vm_list` also says what you may do with each machine, and who drives it.
 - A machine in state `paused` waits for room on the host's disk, as its detail says, and so does a creation whose
   installation says paused; new guest commands, clipboard reads and writes and resizes fail until then, and one
   already running finishes after it. Tell the user to free space there, or stop the machine. A machine the person
