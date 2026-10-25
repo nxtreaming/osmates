@@ -46,15 +46,18 @@ public struct MachineAssignment: Codable, Hashable, Sendable {
     // (ADR-0043).
     public var protectedFolders: [URL]
     public var installation: Installation?
+    // False: the worker builds the machine's window without showing it (ADR-0071).
+    public var opensWindow: Bool
 
     public init(
         spec: VirtualMachineSpec, sharedNetwork: NetworkLease? = nil, protectedFolders: [URL] = [],
-        installation: Installation? = nil
+        installation: Installation? = nil, opensWindow: Bool = true
     ) {
         self.spec = spec
         self.sharedNetwork = sharedNetwork
         self.protectedFolders = protectedFolders
         self.installation = installation
+        self.opensWindow = opensWindow
     }
 
     public var isInstallation: Bool { installation != nil }

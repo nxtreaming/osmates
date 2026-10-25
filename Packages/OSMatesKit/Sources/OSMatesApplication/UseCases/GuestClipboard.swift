@@ -43,9 +43,10 @@ public struct AgentGuestClipboard: GuestClipboard {
     }
 
     public func startOnDesktop(_ arguments: [String], takesInput: Bool) async throws -> any GuestProcessChannel {
-        let process = try await agent.startProcess(
-            GuestProcessRequest(arguments, takesInput: takesInput, runsOnDesktop: true))
-        return AgentProcessChannel(agent: agent, process: process)
+        let started = try await agent.startProcess(
+            GuestProcessRequest(arguments, takesInput: takesInput, runsOnDesktop: true),
+            id: GuestProcessID.makeProcess(), again: false)
+        return AgentProcessChannel(agent: agent, process: started.process)
     }
 }
 
@@ -53,10 +54,13 @@ public struct AgentGuestClipboard: GuestClipboard {
 public struct ServiceGuestClipboard: GuestClipboard {
     public let service: any VirtualMachineService
     public let machine: VirtualMachineID
+    // For messages.
+    public let name: String
 
-    public init(service: any VirtualMachineService, machine: VirtualMachineID) {
+    public init(service: any VirtualMachineService, machine: VirtualMachineID, name: String? = nil) {
         self.service = service
         self.machine = machine
+        self.name = name ?? machine.description
     }
 
     public func state() async throws -> GuestClipboardState {
@@ -82,10 +86,10 @@ public struct ServiceGuestClipboard: GuestClipboard {
         try await service.setClipboard(content, origin: origin, concealed: concealed, in: machine)
     }
 
+    // The archive helper is followed through a silent agent (ADR-0071).
     public func startOnDesktop(_ arguments: [String], takesInput: Bool) async throws -> any GuestProcessChannel {
-        let process = try await service.startProcess(
-            GuestProcessRequest(arguments, takesInput: takesInput, runsOnDesktop: true), in: machine)
-        return ServiceProcessChannel(service: service, process: process)
+        try await service.startFollowing(
+            GuestProcessRequest(arguments, takesInput: takesInput, runsOnDesktop: true), in: machine, machine: name)
     }
 }
 

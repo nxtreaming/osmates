@@ -43,6 +43,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     private let pointer: FrameworkPointer
     // The scale of the last size asked for, which the display shows once it ends its reconfiguration.
     private var requestedScale: Int?
+    private var diskChanges: DiskImageChanges
 
     init(
         name: String,
@@ -64,6 +65,10 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         self.guestAgent = guestAgent
         self.provisioning = provisioning
         virtualMachine = VZVirtualMachine(configuration: configuration)
+        diskChanges = DiskImageChanges(
+            files: configuration.storageDevices.compactMap { device in
+                (device.attachment as? VZDiskImageStorageDeviceAttachment).flatMap { $0.isReadOnly ? nil : $0.url }
+            })
         (events, eventContinuation) = AsyncStream.makeStream(of: MachineEvent.self)
         networkBinding = network?.binding
         rebindNetwork = network?.rebind
@@ -75,7 +80,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
             view.automaticallyReconfiguresDisplay = false
             displayView = view
             personInput = PersonInput(view: view, state: input, passesEvents: keyboard == .mac)
-            displayStream = display.map { DisplayStream(view: view, width: $0.width, height: $0.height) }
+            displayStream = display.map { DisplayStream(view: view, width: $0.width, height: $0.height, machine: name) }
         } else {
             displayView = nil
             personInput = nil
@@ -102,8 +107,11 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         virtualMachine.canRequestStop
     }
 
-    // Virtualization.framework does not count a guest's writes.
-    var diskWrites: UInt64? { nil }
+    // Virtualization.framework does not count a guest's writes; its writes move a disk image's modification time within
+    // milliseconds, so a change of a writable image's size or time counts as one (ADR-0071).
+    var diskWrites: UInt64? {
+        diskChanges.read(at: .now)
+    }
 
     // The person's pause (ADR-0048); the runner sets the guest's clock after it.
     func pause() async throws {
@@ -262,39 +270,32 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         eventContinuation.finish()
     }
 
-    // The display stream's newest frame, or a capture of the window before the stream has one. A thumbnail scales
-    // the frame of a stream that runs for someone else, and otherwise is one capture, which neither starts the
-    // stream nor keeps it running (ADR-0047).
+    // The display stream's newest frame, or a capture of a window the stream does not draw. A thumbnail scales the
+    // frame of a stream that runs for someone else, and otherwise is one capture, which neither starts the stream nor
+    // keeps it running (ADR-0047). A window macOS draws nothing of fails within a capture's deadline (ADR-0071).
     func screenshot(maxPixelSize: Int?) async throws -> Screenshot {
-        guard let displayView, let display, let displayStream else { throw VirtualizationError.displayUnavailable }
+        guard let displayStream else { throw VirtualizationError.displayUnavailable }
         if let maxPixelSize {
-            if let frame = displayStream.newestFrame,
-                let image = DisplayCapture.scaled(frame, maxPixelSize: maxPixelSize)
-            {
-                return Screenshot(png: try DisplayCapture.png(image), width: image.width, height: image.height)
-            }
-            return try await DisplayCapture.capture(displayView, display: display, maxPixelSize: maxPixelSize)
+            return try await displayStream.thumbnail(maxPixelSize: maxPixelSize)
         }
-        if let (image, frame) = try await displayStream.latest() {
-            return Screenshot(
-                png: try DisplayCapture.png(image), width: image.width, height: image.height, frame: frame)
-        }
-        var screenshot = try await DisplayCapture.capture(displayView, display: display)
-        screenshot.frame = try await displayStream.frame
-        return screenshot
+        let (image, frame) = try await displayStream.latest()
+        return Screenshot(png: try DisplayCapture.png(image), width: image.width, height: image.height, frame: frame)
     }
 
+    // At once once macOS was found to draw nothing of the window, with why (ADR-0071).
     func displayState() async throws -> DisplayState {
         guard let display, let displayStream else { throw VirtualizationError.displayUnavailable }
+        let (frame, undrawn) = await displayStream.state()
         return DisplayState(
-            frame: try await displayStream.frame, width: display.width, height: display.height, pointer: input.pointer)
+            frame: frame, width: display.width, height: display.height, pointer: input.pointer, undrawn: undrawn)
     }
 
     func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait {
         guard let display, let displayStream else { throw VirtualizationError.displayUnavailable }
-        let (frame, isSatisfied) = try await displayStream.wait(for: condition, timeout: timeout)
+        let (frame, isSatisfied, undrawn) = await displayStream.wait(for: condition, timeout: timeout)
         return DisplayWait(
-            state: DisplayState(frame: frame, width: display.width, height: display.height, pointer: input.pointer),
+            state: DisplayState(
+                frame: frame, width: display.width, height: display.height, pointer: input.pointer, undrawn: undrawn),
             isSatisfied: isSatisfied)
     }
 
@@ -415,5 +416,36 @@ extension VirtualizationMachine: @MainActor VZVirtualMachineDelegate {
         attachmentWasDisconnectedWithError error: any Error
     ) {
         eventContinuation.yield(.networkLost(error.localizedDescription))
+    }
+}
+
+// The writable disk images' sizes and modification times, read at most once a second; each change of one counts.
+struct DiskImageChanges {
+    static let interval = Duration.seconds(1)
+
+    private let files: [URL]
+    private var stamps: [URL: [Int64]] = [:]
+    private var readAt: ContinuousClock.Instant?
+    private(set) var count: UInt64 = 0
+
+    init(files: [URL]) {
+        self.files = files
+    }
+
+    mutating func read(at now: ContinuousClock.Instant) -> UInt64 {
+        if let readAt, now - readAt < Self.interval { return count }
+        readAt = now
+        for file in files {
+            var status = stat()
+            guard stat(file.path, &status) == 0 else { continue }
+            let stamp = [
+                Int64(status.st_size), Int64(status.st_mtimespec.tv_sec), Int64(status.st_mtimespec.tv_nsec),
+            ]
+            if let known = stamps[file], known != stamp {
+                count += 1
+            }
+            stamps[file] = stamp
+        }
+        return count
     }
 }

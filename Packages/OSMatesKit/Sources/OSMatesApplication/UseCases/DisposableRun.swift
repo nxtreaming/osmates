@@ -51,23 +51,29 @@ public struct DisposableRun: Sendable {
         guard status.state == .running else {
             throw ServiceError.launchFailed("\(clone.name) did not start: \(status.detail ?? status.state.rawValue)")
         }
-        _ = try await service.readyGuest(clone.id, timeout: startTimeout)
+        let waiting = "Waiting for the guest agent of \(clone.name)"
+        _ = try await service.readyGuest(clone.id, timeout: startTimeout) { silence in
+            await progress(JobProgress(message: silence.map { "\(waiting): \($0)" } ?? waiting))
+        }
         let owner = try await account(for: request, in: clone, progress: progress)
         for copy in request.copiesIn {
             _ = try await transfers.perform(
                 FileTransfer(machine: clone.name, direction: .push, paths: copy, owner: owner),
                 in: clone.id, progress: progress)
         }
-        await progress(JobProgress(message: "Running \(request.process.arguments.joined(separator: " "))"))
-        let process = try await service.startProcess(request.process, in: clone.id)
-        let channel = ServiceProcessChannel(service: service, process: process)
+        let running = JobProgress(message: "Running \(request.process.arguments.joined(separator: " "))")
+        await progress(running)
+        let channel = try await service.startFollowing(request.process, in: clone.id, machine: clone.name) {
+            silence in
+            await progress(silence.map { JobProgress(message: "\(waiting): \($0)") } ?? running)
+        }
         let exit = try await channel.killingOnCancel {
             async let errors: Void = channel.receiveOutput(.standardError) { try await output(.standardError, $0) }
             try await channel.receiveOutput(.standardOutput) { try await output(.standardOutput, $0) }
             try await errors
             return try await channel.waitForExit()
         }
-        try? await channel.release()
+        await channel.releaseWhenAnswered()
         // A cancelled run copies nothing out.
         try Task.checkCancellation()
         // Artifacts come back whether the command succeeded or not.
@@ -125,21 +131,45 @@ public struct DisposableRun: Sendable {
     private static let signInAttempts = 3
 
     // A Windows clone sets up its new devices, and may restart, while its agent answers and before any login screen
-    // shows.
+    // shows. The wait counts only the time the guest writes nothing to its disks and its session stays as it was, up
+    // to `startTimeout`, and 10 minutes in all (ADR-0071).
     private func settledSession(of clone: MachineConfiguration) async throws -> GuestSessionState {
-        let deadline = ContinuousClock.now + startTimeout
+        let started = ContinuousClock.now
+        var counted = Duration.zero
+        var last = started
+        var previous: GuestSessionState?
         var reason = "it showed no login screen"
-        while ContinuousClock.now < deadline {
+        var silence: GuestSilence?
+        while true {
+            var changed = false
             do {
                 let session = try await service.sessionState(of: clone.id)
                 if !session.isGraphical || session.user != nil || session.showsLoginScreen { return session }
+                changed = previous.map { $0 != session } ?? false
+                previous = session
             } catch {
                 reason = String(describing: error)
             }
-            try await Task.sleep(for: .milliseconds(500))
+            silence = try? await service.waitForGuestAgent(of: clone.id, upTo: .zero).silence
+            let now = ContinuousClock.now
+            let wrote = silence?.sinceWrite.map { $0 < max(now - last, Self.writeWindow) } ?? false
+            if !changed, !wrote {
+                counted += now - last
+            }
+            last = now
+            guard counted < startTimeout, now - started < Self.longestSettle else {
+                throw ServiceError.controlFailed(
+                    "\(clone.name) did not settle for a program on the desktop: \(reason)."
+                        + (silence.map { " \($0)" } ?? ""))
+            }
+            try await Task.sleep(for: Self.settlePoll)
         }
-        throw ServiceError.controlFailed("\(clone.name) did not settle for a program on the desktop: \(reason)")
     }
+
+    static let longestSettle = Duration.seconds(10 * 60)
+    // Longer than the worker's look at the guest's writes, every 2 s.
+    static let writeWindow = Duration.seconds(3)
+    static let settlePoll = Duration.milliseconds(500)
 
     // A running clone is deleted once it stops, a stopped one at once.
     private func discard(_ clone: MachineConfiguration) async {

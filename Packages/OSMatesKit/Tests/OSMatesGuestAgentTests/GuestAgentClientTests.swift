@@ -11,6 +11,8 @@ import Testing
         let agent = try ScriptedAgent { id, method, params, data in
             switch method {
             case "process/start":
+                #expect(params["id"] as? String == "9f86d081884c7d65")
+                #expect(params["again"] as? Bool == false)
                 #expect(params["argv"] as? [String] == ["sh", "-c", "cat"])
                 #expect(params["env"] as? [String: String] == ["X": "1"])
                 #expect(params["user"] as? String == "dat")
@@ -18,12 +20,13 @@ import Testing
                 #expect(params["timeoutMs"] as? Int == 1500)
                 #expect(params["desktop"] as? Bool == true)
                 #expect(params["architecture"] as? String == "x64")
-                return .send([ScriptedAgent.result(id, ["process": "9f86d081884c7d65"])])
+                return .send([ScriptedAgent.result(id, ["process": "9f86d081884c7d65", "pid": 4242])])
             case "process/input":
                 #expect(data == Data("input".utf8))
+                #expect(params["offset"] as? Int == 7)
                 #expect(params["close"] as? Bool == true)
                 #expect(params["waitMs"] as? Int == 2000)
-                return .send([ScriptedAgent.result(id, ["accepted": 3])])
+                return .send([ScriptedAgent.result(id, ["taken": 10])])
             case "process/output":
                 #expect(params["stream"] as? String == "stderr")
                 #expect(params["offset"] as? Int == 4)
@@ -43,19 +46,21 @@ import Testing
         }
         let client = try await agent.connect()
 
-        let process = try await client.startProcess(
+        let started = try await client.startProcess(
             GuestProcessRequest(
                 ["sh", "-c", "cat"], environment: ["X": "1"], user: "dat", takesInput: true,
-                timeout: .milliseconds(1500), runsOnDesktop: true, architecture: .x64))
-        let accepted = try await client.writeInput(
-            Data("input".utf8), closing: true, to: process, waiting: .seconds(2))
+                timeout: .milliseconds(1500), runsOnDesktop: true, architecture: .x64),
+            id: "9f86d081884c7d65", again: false)
+        let process = started.process
+        let taken = try await client.writeInput(
+            Data("input".utf8), at: 7, closing: true, to: process, waiting: .seconds(2))
         let chunk = try await client.readOutput(.standardError, of: process, at: 4, length: 100, waiting: .zero)
         let state = try await client.waitForProcess(process, upTo: .seconds(1))
         try await client.signalProcess(process, with: .terminate)
         try await client.releaseProcess(process)
 
-        #expect(process == "9f86d081884c7d65")
-        #expect(accepted == 3)
+        #expect(started == GuestProcessStart(process: "9f86d081884c7d65", pid: 4242))
+        #expect(taken == 10)
         #expect(chunk == GuestOutputChunk(data: Data("err".utf8), offset: 4, isEnd: true))
         #expect(state == GuestProcessState(isRunning: false, exitCode: 3))
         #expect(client.isConnected)
@@ -66,7 +71,7 @@ import Testing
         let agent = try ScriptedAgent { id, method, params, data in
             switch method {
             case "process/start":
-                .send([ScriptedAgent.result(id, ["process": "00000000000000aa"])])
+                .send([ScriptedAgent.result(id, ["process": "00000000000000aa", "pid": 7])])
             case "process/output" where params["stream"] as? String == "stdout":
                 (params["offset"] as? Int) == 0
                     ? .send([ScriptedAgent.result(id, ["offset": 0, "end": false], data: Data("hello".utf8))])
@@ -81,12 +86,61 @@ import Testing
         }
         let client = try await agent.connect()
 
-        let result = try await client.run(GuestCommand(["echo", "hello world"], outputLimit: 8))
+        let started = try await client.startProcess(
+            GuestProcessRequest(["echo", "hello world"]), id: "00000000000000aa", again: false)
+        let result = try await AgentProcessChannel(agent: client, process: started.process)
+            .complete(input: nil, outputLimit: 8)
 
         #expect(
             result
                 == GuestCommandResult(
                     exitCode: 0, standardOutput: Data("hello wo".utf8), standardOutputTruncated: true))
+    }
+
+    // A start sent again says so; the agent then answers for the program it holds and starts none (ADR-0071).
+    @Test func sendsAgainOnlyWhenAsked() async throws {
+        let agent = try ScriptedAgent { id, _, params, _ in
+            let pid = params["again"] as? Bool == true ? 2 : 1
+            return .send([ScriptedAgent.result(id, ["process": params["id"] as? String ?? "", "pid": pid])])
+        }
+        let client = try await agent.connect()
+
+        let first = try await client.startProcess(GuestProcessRequest(["true"]), id: "00000000000000ab", again: false)
+        let again = try await client.startProcess(GuestProcessRequest(["true"]), id: "00000000000000ab", again: true)
+
+        #expect(first.pid == 1 && again.pid == 2)
+    }
+
+    // The guest is untrusted: an answer for another program, or a PID the guest cannot have, breaks the protocol.
+    @Test(arguments: [("00000000000000ff", 1), ("00000000000000ab", -1), ("00000000000000ab", 4_294_967_296)])
+    func refusesAStartAnswerForAnotherProcess(process: String, pid: Int64) async throws {
+        let agent = try ScriptedAgent { id, _, _, _ in
+            .send([ScriptedAgent.result(id, ["process": process, "pid": pid])])
+        }
+        let client = try await agent.connect()
+
+        await #expect {
+            _ = try await client.startProcess(GuestProcessRequest(["true"]), id: "00000000000000ab", again: false)
+        } throws: { error in
+            if case .guestAgentUnavailable = error as? ServiceError { true } else { false }
+        }
+        #expect(!client.isConnected)
+    }
+
+    // What the input took in all lies between the request's offset and its end; anything else closes the connection
+    // without a trap (ADR-0071).
+    @Test(arguments: [9, 16, -1])
+    func refusesATakenOutsideTheRequest(taken: Int) async throws {
+        let agent = try ScriptedAgent { id, _, _, _ in .send([ScriptedAgent.result(id, ["taken": taken])]) }
+        let client = try await agent.connect()
+
+        await #expect {
+            _ = try await client.writeInput(
+                Data("abcde".utf8), at: 10, closing: false, to: "00000000000000ab", waiting: .zero)
+        } throws: { error in
+            if case .guestAgentUnavailable = error as? ServiceError { true } else { false }
+        }
+        #expect(!client.isConnected)
     }
 
     @Test func movesFilesSetsTheClockAndFlushesTheDisks() async throws {
@@ -210,10 +264,13 @@ import Testing
         let client = try await agent.connect()
 
         await #expect(throws: ServiceError.guestNotSignedIn(atScreen: nil, reason: "signed out")) {
-            try await client.startProcess(GuestProcessRequest(["whoami.exe"], runsOnDesktop: true))
+            try await client.startProcess(
+                GuestProcessRequest(["whoami.exe"], runsOnDesktop: true), id: "00000000000000aa", again: false)
         }
         await #expect(throws: ServiceError.guestNotSignedIn(atScreen: "bob", reason: "signed out")) {
-            try await client.startProcess(GuestProcessRequest(["whoami.exe"], user: "dat", runsOnDesktop: true))
+            try await client.startProcess(
+                GuestProcessRequest(["whoami.exe"], user: "dat", runsOnDesktop: true), id: "00000000000000aa",
+                again: false)
         }
         #expect(String(describing: ServiceError.guestNotSignedIn(atScreen: nil)).contains("vm_sign_in"))
         let other = String(describing: ServiceError.guestNotSignedIn(atScreen: "bob"))
@@ -230,7 +287,9 @@ import Testing
         let client = try await agent.connect()
 
         await #expect {
-            _ = try await client.startProcess(GuestProcessRequest(["whoami.exe"], user: "dat", runsOnDesktop: true))
+            _ = try await client.startProcess(
+                GuestProcessRequest(["whoami.exe"], user: "dat", runsOnDesktop: true), id: "00000000000000aa",
+                again: false)
         } throws: { error in
             if case .guestAgentUnavailable = error as? ServiceError { true } else { false }
         }
@@ -311,7 +370,7 @@ import Testing
 
     @Test(arguments: [
         "a reply to no request", "a message too large", "more output than asked for", "a reply without a result",
-        "a process id that is not one", "output at another offset", "bytes with an answer that has none",
+        "an answer for another process", "output at another offset", "bytes with an answer that has none",
         "a short chunk that is not the file's end",
     ])
     func closesTheConnectionWhenTheGuestBreaksTheProtocol(_ violation: String) async throws {
@@ -323,10 +382,10 @@ import Testing
                 .raw(ScriptedAgent.header(json: 2, data: GuestAgentChannel.maximumMessage + 1))
             case "more output than asked for":
                 .send([ScriptedAgent.result(id, ["offset": 0, "end": true], data: Data("too much".utf8))])
-            case "a process id that is not one":
-                .send([ScriptedAgent.result(id, ["process": "../etc"])])
+            case "an answer for another process":
+                .send([ScriptedAgent.result(id, ["process": "../etc", "pid": 1])])
             case "bytes with an answer that has none":
-                .send([ScriptedAgent.result(id, ["process": "00000000000000aa"], data: Data([1]))])
+                .send([ScriptedAgent.result(id, ["process": "00000000000000aa", "pid": 1], data: Data([1]))])
             case "output at another offset":
                 .send([ScriptedAgent.result(id, ["offset": 9, "end": true])])
             case "a short chunk that is not the file's end":
@@ -341,8 +400,8 @@ import Testing
         let client = try await agent.connect()
 
         await #expect {
-            if violation == "a process id that is not one" || violation == "bytes with an answer that has none" {
-                _ = try await client.startProcess(GuestProcessRequest(["true"]))
+            if violation == "an answer for another process" || violation == "bytes with an answer that has none" {
+                _ = try await client.startProcess(GuestProcessRequest(["true"]), id: "00000000000000aa", again: false)
             } else if violation == "a short chunk that is not the file's end" {
                 _ = try await client.read("/etc/hostname", offset: 0, length: 8)
             } else {

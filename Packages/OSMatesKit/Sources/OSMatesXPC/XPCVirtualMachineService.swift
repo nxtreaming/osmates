@@ -95,6 +95,12 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService {
         try await send(.guest(request, machine: id), "guest") { if case .guest(let reply) = $0 { reply } else { nil } }
     }
 
+    public func waitForGuestAgent(of id: VirtualMachineID, upTo wait: Duration) async throws -> GuestAgentWait {
+        try await send(.waitForGuestAgent(id, wait: wait), "waitForGuestAgent") {
+            if case .guestAgentWait(let wait) = $0 { wait } else { nil }
+        }
+    }
+
     public func signIn(_ machine: String, assumingLocked: Bool) async throws -> Verification {
         try await send(.signIn(machine: machine, assumingLocked: assumingLocked), "signIn") {
             if case .verification(let verification) = $0 { verification } else { nil }
@@ -155,8 +161,8 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService {
         }
     }
 
-    public func startMachine(named name: String) async throws -> VirtualMachineStatus {
-        try await send(.startMachine(named: name), "startMachine") {
+    public func startMachine(named name: String, opensWindow: Bool) async throws -> VirtualMachineStatus {
+        try await send(.startMachine(named: name, opensWindow: opensWindow), "startMachine") {
             if case .virtualMachine(let status) = $0 { status } else { nil }
         }
     }

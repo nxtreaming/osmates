@@ -81,6 +81,19 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case sshUnavailable(String)
     // The guest reports host keys other than those pinned at the machine's first connection.
     case sshHostKeyChanged(String)
+    // Nothing was sent into an agent that does not answer, or its answer did not come; a follower asks again
+    // (ADR-0071).
+    case guestAgentSilent(GuestSilence)
+    // A follower gave up on an agent that did not answer; the program may still run, unfollowed.
+    case guestAgentStalled(machine: String, program: String, pid: UInt32?, silence: GuestSilence, capped: Bool)
+    // The guest agent no longer holds the program, and why.
+    case guestProcessLost(String)
+    // macOS draws nothing of the machine's window, and why.
+    case displayNotDrawn(String)
+    // osmatesd stopped waiting for a worker, whose log the process identifier finds.
+    case workerNotAnswering(machine: String, call: String, after: Duration, worker: Int32?, isInput: Bool)
+    // osmatesd did not send input to a worker that has owed an earlier input an answer this long.
+    case inputNotSent(machine: String, earlierUnansweredFor: Duration, worker: Int32?)
 }
 
 public enum SpacePurpose: String, Codable, Hashable, Sendable {
@@ -102,6 +115,24 @@ extension ServiceError: CustomStringConvertible {
         case .compaction: "compacting the disk needs about \(gigabytes(bytes)) while it works"
         case .memory: "saving the machine's memory needs up to \(gigabytes(bytes))"
         }
+    }
+
+    private static func stalled(
+        machine: String, program: String, pid: UInt32?, silence: GuestSilence, capped: Bool
+    ) -> String {
+        let quiet =
+            capped
+            ? "The guest agent of \(machine) has not answered for an hour, while the guest kept writing to its disks."
+            : "The guest agent of \(machine) has not answered for \(silence.agentSilentFor.spoken), "
+                + "and the guest has written nothing to its disks for \(silence.quietFor.spoken)."
+        let program =
+            pid.map { "\(program) may still run in the guest as PID \($0)" }
+            ?? "\(program) may have started in the guest"
+        return "\(quiet) \(program); OSMates no longer follows it."
+    }
+
+    private static func workerLog(_ worker: Int32?) -> String {
+        worker.map { "; its log: log show --last 10m --predicate 'processIdentifier == \($0)'" } ?? ""
     }
 
     public var description: String {
@@ -217,6 +248,20 @@ extension ServiceError: CustomStringConvertible {
             "osmatesd does not take the installation back: \(reason)."
         case .sshUnavailable(let reason):
             reason
+        case .guestAgentSilent(let silence):
+            silence.description
+        case .guestAgentStalled(let machine, let program, let pid, let silence, let capped):
+            Self.stalled(machine: machine, program: program, pid: pid, silence: silence, capped: capped)
+        case .guestProcessLost(let reason):
+            reason
+        case .displayNotDrawn(let reason):
+            reason
+        case .workerNotAnswering(let machine, let call, let after, let worker, let isInput):
+            "The worker of \(machine) did not answer \(call) within \(after.spoken)"
+                + (isInput ? ", and may still deliver it" : "") + Self.workerLog(worker) + "."
+        case .inputNotSent(let machine, let unanswered, let worker):
+            "The worker of \(machine) has not answered an earlier input for \(unanswered.spoken), so this input was not "
+                + "sent" + Self.workerLog(worker) + "."
         case .sshHostKeyChanged(let name):
             "The host key of \(name) is not the one pinned at its first connection, so ssh refuses it. If the guest's "
                 + "keys were made again, as by a revert to a snapshot from before they were, renew the pin with "

@@ -347,7 +347,7 @@ import Testing
         let supervisor = makeSupervisor()
         let spec = try await runningMachine(supervisor)
 
-        _ = try await supervisor.run(GuestCommand(["id", "-u"], user: "dat"), in: spec.id)
+        _ = try await supervisor.run(GuestCommand(["id", "-u"], user: "dat"), in: spec.id, machine: spec.name)
         try await supervisor.writeFile(
             GuestFileWrite(path: "/home/dat/a", offset: 0, data: Data("abc".utf8), truncates: true), in: spec.id)
         let chunk = try await supervisor.readFile("/home/dat/a", offset: 1, length: 1, in: spec.id)
@@ -362,10 +362,10 @@ import Testing
         let spec = try await runningMachine(supervisor)
 
         await #expect(throws: ServiceError.invalidGuestRequest(GuestRequestError.noProgram.description)) {
-            try await supervisor.run(GuestCommand([]), in: spec.id)
+            try await supervisor.run(GuestCommand([]), in: spec.id, machine: spec.name)
         }
         await #expect(throws: ServiceError.invalidGuestRequest(GuestRequestError.emptyUser.description)) {
-            try await supervisor.startProcess(GuestProcessRequest(["id"], user: ""), in: spec.id)
+            try await supervisor.startFollowing(GuestProcessRequest(["id"], user: ""), in: spec.id, machine: spec.name)
         }
         await #expect(throws: ServiceError.invalidGuestRequest(GuestRequestError.relativePath("a").description)) {
             try await supervisor.readFile("a", offset: 0, length: 1, in: spec.id)
@@ -389,7 +389,7 @@ import Testing
         let spec = Fixtures.spec()
         _ = try await supervisor.start(spec)
 
-        let request = Task { try await supervisor.run(GuestCommand(["true"]), in: spec.id) }
+        let request = Task { try await supervisor.run(GuestCommand(["true"]), in: spec.id, machine: spec.name) }
         try await Task.sleep(for: .milliseconds(200))
         _ = try await supervisor.checkIn(spec.id, worker: 4242, control: control)
         try await supervisor.report(.running, detail: nil, for: spec.id)
@@ -402,7 +402,7 @@ import Testing
         let spec = Fixtures.spec()
 
         await #expect(throws: ServiceError.unknownMachine(spec.id)) {
-            try await supervisor.run(GuestCommand(["true"]), in: spec.id)
+            try await supervisor.run(GuestCommand(["true"]), in: spec.id, machine: spec.name)
         }
     }
 
@@ -1439,7 +1439,7 @@ extension VirtualMachineSupervisorTests {
         try await supervisor.report(.paused, detail: Self.fullVolume, for: machine.id)
         let paused = ServiceError.machinePaused(machine.id, Self.fullVolume)
 
-        await #expect(throws: paused) { try await supervisor.guest(.run(GuestCommand(["true"])), in: machine.id) }
+        await #expect(throws: paused) { try await supervisor.guest(.info, in: machine.id) }
         // The worker refuses a snapshot while its host holds the guest.
         control.snapshotRefusal = paused
         await #expect(throws: paused) {
@@ -1513,10 +1513,13 @@ extension VirtualMachineSupervisorTests {
         let supervisor = makeSupervisor()
         let spec = try await runningMachine(supervisor)
         control.guest.endless = ["cat"]
-        let process = try await supervisor.startProcess(GuestProcessRequest(["cat"], takesInput: true), in: spec.id)
+        let followed = try await supervisor.startFollowing(
+            GuestProcessRequest(["cat"], takesInput: true), in: spec.id, machine: spec.name)
+        let process = try #require((followed.channel as? ServiceProcessChannel)?.process)
         try await supervisor.report(.paused, detail: Self.fullVolume, for: spec.id)
 
-        #expect(try await supervisor.writeInput(Data("a".utf8), closing: false, to: process, waiting: .zero) == 1)
+        #expect(
+            try await supervisor.writeInput(Data("a".utf8), at: 0, closing: false, to: process, waiting: .zero) == 1)
         let output = try await supervisor.readOutput(
             .standardOutput, of: process, at: 0, length: 16, waiting: .zero)
         #expect(output.data.isEmpty && !output.isEnd)
@@ -1526,7 +1529,7 @@ extension VirtualMachineSupervisorTests {
         try await supervisor.releaseProcess(process)
         #expect(control.guest.releasedProcesses == [process.process])
         await #expect(throws: ServiceError.machinePaused(spec.id, Self.fullVolume)) {
-            try await supervisor.startProcess(GuestProcessRequest(["true"]), in: spec.id)
+            try await supervisor.startFollowing(GuestProcessRequest(["true"]), in: spec.id, machine: spec.name)
         }
     }
 }

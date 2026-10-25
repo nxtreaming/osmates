@@ -11,8 +11,11 @@ struct RunCommand: AsyncParsableCommand {
             Clones the machine, or the snapshot that --snapshot names, starts the clone, copies --copy-in files in, \
             runs the program, copies --copy-out files out whether it succeeded or not, and deletes the clone whatever \
             happens. With --desktop, a clone at its login screen is signed in first with the source's password. The \
-            source machine does not change. The program's output streams here as it comes, and this command exits \
-            with its exit status. Control-C stops it and deletes the clone.
+            source machine does not change. The program's output streams here as it comes. A clone that boots slowly \
+            is waited for while it writes to its disks, up to 10 minutes, and a program whose guest agent does not \
+            answer is followed as `vm exec` follows one. This command exits with the program's exit status, 128 plus \
+            the signal that ended it, 124 when it ran out of time, and 125 when the run failed, with the reason. \
+            Control-C stops it and deletes the clone.
             """
     )
 
@@ -43,17 +46,19 @@ struct RunCommand: AsyncParsableCommand {
             source: machine, snapshot: snapshot, process: try program.request(arguments),
             copiesIn: try copiesIn.map { try Self.copy($0, guestFirst: false) },
             copiesOut: try copiesOut.map { try Self.copy($0, guestFirst: true) })
-        let service = makeService()
-        let job = try await service.startJob(.run(request))
-        async let output: Void = stream(job.id, from: service)
-        let status = try await follow(job, in: service)
-        try await output
-        guard case .run(let run) = try result(of: status) else { return }
-        for copied in run.copiedOut {
-            printError("Copied \(copied.bytes) bytes to \(copied.destination). \(copied.verification)")
+        try await exitingOnOwnFailure {
+            let service = makeService()
+            let job = try await service.startJob(.run(request))
+            async let output: Void = stream(job.id, from: service)
+            let status = try await follow(job, in: service)
+            try await output
+            guard case .run(let run) = try result(of: status, failing: ownFailure) else { return }
+            for copied in run.copiedOut {
+                printError("Copied \(copied.bytes) bytes to \(copied.destination). \(copied.verification)")
+            }
+            let code = processExitCode(run.exit)
+            if code != 0 { throw ExitCode(code) }
         }
-        let code = processExitCode(run.exit)
-        if code != 0 { throw ExitCode(code) }
     }
 
     // local:guest or guest:local; the guest side is the part a Windows drive letter cannot split.

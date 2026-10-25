@@ -5,10 +5,18 @@ public actor VirtualMachineRunner {
     public struct Timing: Sendable {
         // How long a request waits for the agent of a guest that is still booting.
         public var guestAgentWait: Duration
-        // How often the guest monitor asks the agent what the screen shows, and how long it waits for an answer; a
-        // shutdown waits as long for the agent's answer to power/off (ADR-0049).
+        // How often the guest monitor asks the agent what the screen shows, and how long an agent may take to answer
+        // and still count as answering; a shutdown waits as long for the agent's answer to power/off (ADR-0049). One
+        // heartbeat waits for its reply at a time, up to `heartbeatReplyDeadline` (ADR-0071).
         public var heartbeatInterval: Duration
         public var heartbeatTimeout: Duration
+        public var heartbeatReplyDeadline: Duration
+        // How long a request about a program waits for an agent that does not answer, or a guest the host holds,
+        // before it says what the guest does, and how long the worker remembers a program nobody asks about, on
+        // `programClock`, which tests move (ADR-0071).
+        public var answerWait: Duration
+        public var startedProcessKept: Duration
+        public var programClock: @Sendable () -> SuspendingClock.Instant
         // An agent silent this long is lost; a guest whose agent is lost and whose screen is still this long is
         // unresponsive.
         public var agentLostAfter: Duration
@@ -46,7 +54,11 @@ public actor VirtualMachineRunner {
 
         public init(
             guestAgentWait: Duration = .seconds(60), heartbeatInterval: Duration = .seconds(2),
-            heartbeatTimeout: Duration = .seconds(5), agentLostAfter: Duration = .seconds(10),
+            heartbeatTimeout: Duration = .seconds(5), heartbeatReplyDeadline: Duration = .seconds(5 * 60),
+            answerWait: Duration = GuestProcessLimits.maximumWait,
+            startedProcessKept: Duration = GuestProcessLimits.keptUnasked,
+            programClock: @escaping @Sendable () -> SuspendingClock.Instant = { .now },
+            agentLostAfter: Duration = .seconds(10),
             unresponsiveAfter: Duration = .seconds(30), agentUpdateWait: Duration = .seconds(180),
             pasteWait: Duration = .seconds(10), displayGuestStep: Duration = .seconds(10),
             displayShownWithin: Duration = .seconds(5), shutDownRequestShown: Duration = .seconds(120),
@@ -61,6 +73,10 @@ public actor VirtualMachineRunner {
             self.guestAgentWait = guestAgentWait
             self.heartbeatInterval = heartbeatInterval
             self.heartbeatTimeout = heartbeatTimeout
+            self.heartbeatReplyDeadline = heartbeatReplyDeadline
+            self.answerWait = answerWait
+            self.startedProcessKept = startedProcessKept
+            self.programClock = programClock
             self.agentLostAfter = agentLostAfter
             self.unresponsiveAfter = unresponsiveAfter
             self.agentUpdateWait = agentUpdateWait
@@ -193,6 +209,20 @@ public actor VirtualMachineRunner {
     private var currentReport = MachineReport(state: .starting)
     private var clipboardReports: Task<Void, Never>?
     private var monitor: Task<Void, Never>?
+    private var observation = Observation()
+    // When the agent last answered and the guest last wrote, without the host's holds (ADR-0071).
+    private var quiet = GuestQuiet(startedAt: .now)
+    // The heartbeats of the connection `heartbeatConnection`, and when the one that waits for its reply went out.
+    private var heartbeats: Task<Void, Never>?
+    private var heartbeatConnection = 0
+    private var heartbeatSentAt: SuspendingClock.Instant?
+    // Connections to the agent handed out, the last one's time, and the last restart of the guest the engine saw.
+    private var connections = 0
+    private var connectedAt: Date?
+    private var restartedAt: Date?
+    // Programs started through this worker, by their id, until they are released, nobody asked about them for
+    // `startedProcessKept` or the machine stops (ADR-0071).
+    private var startedProcesses: [String: StartedProcess] = [:]
     private(set) var assignment: MachineAssignment?
     // Reported again to a restarted supervisor on rejoin().
     private(set) var state = VirtualMachineState.starting
@@ -311,6 +341,7 @@ public actor VirtualMachineRunner {
                 try await machine.start()
             }
             restarts.machineStarted(at: .now)
+            quiet.started(at: .now)
             if isPoweredOff, !isForcingStop {
                 await forceStop()
             }
@@ -357,10 +388,14 @@ public actor VirtualMachineRunner {
                 case .restarted(let lastScreen):
                     // The guest read the real-time clock's whole seconds as it started again.
                     clockFellBehind()
+                    restartedAt = .now
+                    quiet.started(at: .now)
                     await noteRestart(lastScreen)
                 }
             }
             monitor?.cancel()
+            heartbeats?.cancel()
+            startedProcesses = [:]
             connectStep?.cancel()
             clockStep?.cancel()
             shutDownRequest?.cancel()
@@ -385,6 +420,7 @@ public actor VirtualMachineRunner {
         guard reason != pauseReason else { return }
         let wasRunning = pauseReason == nil
         pauseReason = reason
+        quiet.hold(reason.description, at: .now)
         await clipboard.sync?.observePause(reason.description)
         if wasRunning {
             letGoOfCallersInputAfterTheTurn()
@@ -396,6 +432,7 @@ public actor VirtualMachineRunner {
     private func leavePause() async {
         guard pauseReason != nil else { return }
         pauseReason = nil
+        quiet.hold(isTakingSnapshot ? Self.takingSnapshot : nil, at: .now)
         await clipboard.sync?.observePause(nil)
         guard !isShuttingDown else { return }
         await resizing?.guestResumed()
@@ -454,7 +491,7 @@ public actor VirtualMachineRunner {
                 let deadline = since + timing.installRejoinLimit
                 try? await Task.sleep(until: min(SuspendingClock.now + delay, deadline), clock: .suspending)
                 if SuspendingClock.now >= deadline {
-                    let limit = Self.spoken(timing.installRejoinLimit)
+                    let limit = timing.installRejoinLimit.spoken
                     return await endInstallation("No osmatesd took the installation back within \(limit).")
                 }
             }
@@ -599,11 +636,11 @@ public actor VirtualMachineRunner {
         if let pauseReason, !grace.isHeldPastTheGrace {
             "The machine was paused, so it was turned off as by a power cut: \(pauseReason.cause)."
         } else if asked {
-            "The guest did not shut down within \(Self.spoken(grace.timeout)), so the machine was turned off as by a "
+            "The guest did not shut down within \(grace.timeout.spoken), so the machine was turned off as by a "
                 + "power cut."
         } else {
             "The machine was still starting, restoring or taking a snapshot after "
-                + "\(Self.spoken(grace.snapshotEnded ? grace.timeout : timing.snapshotWait)), so it was turned off as by a "
+                + "\((grace.snapshotEnded ? grace.timeout : timing.snapshotWait).spoken), so it was turned off as by a "
                 + "power cut."
         }
     }
@@ -1142,6 +1179,17 @@ public actor VirtualMachineRunner {
         case refused(Refusal)
     }
 
+    // A program started through this worker: what it runs, the connection its start went on and when, its PID once
+    // the agent answered, why the agent no longer holds it, and when a follower last asked about it.
+    private struct StartedProcess {
+        var request: GuestProcessRequest
+        var connection: Int
+        var at: Date
+        var pid: UInt32?
+        var lost: String?
+        var askedAt: SuspendingClock.Instant
+    }
+
     // An agent that serves no requests: another build the update could not replace, or one that breaks the rules.
     private struct Refusal {
         var identity: GuestAgentIdentity?
@@ -1173,11 +1221,6 @@ public actor VirtualMachineRunner {
 
     static let guestAgentRetryInterval = Duration.milliseconds(500)
 
-    static func spoken(_ duration: Duration) -> String {
-        duration.formatted(
-            Duration.UnitsFormatStyle(allowedUnits: [.hours, .minutes, .seconds, .milliseconds], width: .wide))
-    }
-
     // Waits for an agent of the app's build. A guest request also waits for an update in progress.
     func withGuestAgent<Result: Sendable>(
         waiting wait: Duration? = nil, throughUpdates: Bool = false,
@@ -1208,14 +1251,16 @@ public actor VirtualMachineRunner {
             case .unavailable(let reason):
                 startConnectStep()
                 problem =
-                    "Nothing answered in the guest within \(Self.spoken(wait)). Linux and Windows machines from the "
+                    "Nothing answered in the guest within \(wait.spoken). Linux and Windows machines from the "
                     + "library run the agent once they have booted; a macOS guest needs OSMates Agent.pkg from "
                     + "/Volumes/My Shared Files installed once." + (reason.map { " (\($0))" } ?? "")
             case .ready:
                 startConnectStep()
                 problem = "The connection to the guest agent closed, and it has not answered again."
             }
-            guard ContinuousClock.now < limit else { throw ServiceError.guestAgentUnavailable(problem) }
+            guard ContinuousClock.now < limit else {
+                throw ServiceError.guestAgentUnavailable("\(problem) \(silence())")
+            }
             await waitForAgentChange(until: limit)
             try Task.checkCancellation()
         }
@@ -1247,6 +1292,7 @@ public actor VirtualMachineRunner {
             do {
                 return try await machine.connectGuestAgent()
             } catch {
+                quiet.problem = String(describing: error)
                 if case .unavailable = agent {
                     setAgent(.unavailable(problem: String(describing: error)))
                 }
@@ -1332,6 +1378,9 @@ public actor VirtualMachineRunner {
             _ = await setClock(with: agent)
         }
         guard agent.isConnected else { return false }
+        connections += 1
+        connectedAt = .now
+        heartbeatSentAt = nil
         renewAccessibilityEpoch()
         // Before the agent is ready, so that whoever waits for it finds the event.
         if announcedAgent != identity.build {
@@ -1359,7 +1408,7 @@ public actor VirtualMachineRunner {
         while true {
             let updater = current.connection.updater
             guard ContinuousClock.now < deadline else {
-                let reason = "the update did not finish within \(Self.spoken(timing.agentUpdateWait))"
+                let reason = "the update did not finish within \(timing.agentUpdateWait.spoken)"
                 await fail(pair, current.identity, updater, package, reason, isTheAgents: false)
                 return true
             }
@@ -1382,7 +1431,7 @@ public actor VirtualMachineRunner {
             guard let next = await connect(to: machine, until: deadline) else {
                 // A machine that stopped meanwhile says nothing about the update.
                 if !Task.isCancelled, await machine.isRunning {
-                    let reason = "no agent answered within \(Self.spoken(timing.agentUpdateWait)) of the update"
+                    let reason = "no agent answered within \(timing.agentUpdateWait.spoken) of the update"
                     await fail(pair, from, nil, package, reason, isTheAgents: false)
                 }
                 return true
@@ -1473,77 +1522,165 @@ public actor VirtualMachineRunner {
         var connected = false
         var session: GuestSessionState?
         var silentSince: ContinuousClock.Instant?
+        var stillSince: ContinuousClock.Instant?
         var frameWhenSilent: UInt64?
         var reportedLost = false
         var reportedUnresponsive = false
     }
 
-    // An update, an agent refused while it runs, or a guest paused or held for a snapshot is not silence.
+    // An update, an agent refused while it runs, or a guest paused or held for a snapshot is not silence. The guest's
+    // disk writes are read on each tick, and the agent answers while its heartbeat is young or it sent anything after
+    // the heartbeat went out (ADR-0071).
     private func monitorGuest() async {
-        var observation = Observation()
         while !Task.isCancelled, let machine, await machine.isRunning {
-            if pauseReason != nil || isTakingSnapshot {
-                observation.silentSince = nil
-                try? await Task.sleep(for: timing.heartbeatInterval)
-                continue
-            }
-            switch agent {
-            case .ready(let agent, let identity) where agent.isConnected:
-                let timeout = timing.heartbeatTimeout
-                do {
-                    let session = try await Self.withTimeout(timeout) { try await agent.sessionState() }
-                    if observation.reportedLost {
-                        await record(.agentConnected(agent: identity.description))
-                    }
-                    startClockStep()
-                    await keepClock(in: session)
-                    observation.connected = true
+            await watchGuest(machine)
+            try? await Task.sleep(for: timing.heartbeatInterval)
+        }
+        heartbeats?.cancel()
+    }
+
+    private func watchGuest(_ machine: any RunningMachine) async {
+        quiet.wrote(await machine.diskWrites, at: .now)
+        hearAgent()
+        if isGuestHeld {
+            observation.silentSince = nil
+            observation.stillSince = nil
+            return
+        }
+        switch agent {
+        case .ready(let agent, let identity) where agent.isConnected:
+            beat(agent, identity)
+            if isAgentAnswering {
+                if observation.silentSince != nil {
                     observation.silentSince = nil
-                    observation.reportedLost = false
-                    observation.reportedUnresponsive = false
-                    for event in Self.changes(from: observation.session, to: session) {
-                        await record(event)
-                        await follow(event)
-                    }
-                    if session.user != nil, !session.showsLoginScreen, session.dialogs.isEmpty {
-                        await resizing?.desktopReturned()
-                    }
-                    observation.session = session
-                    await noteClipboard(session)
-                } catch {
-                    await noteClipboard(nil)
-                    await noticeSilence(of: machine, in: &observation)
+                    observation.stillSince = nil
+                    agentChanged()
                 }
-            case .updating:
-                observation.silentSince = nil
-            case .refused(let refusal) where refusal.connection?.isConnected == true:
-                observation.silentSince = nil
-            case .ready, .refused, .unavailable:
-                startConnectStep()
+            } else {
                 await noteClipboard(nil)
-                await noticeSilence(of: machine, in: &observation)
+                await noticeSilence(of: machine)
+            }
+        case .updating:
+            observation.silentSince = nil
+            observation.stillSince = nil
+        case .refused(let refusal) where refusal.connection?.isConnected == true:
+            observation.silentSince = nil
+            observation.stillSince = nil
+        case .ready, .refused, .unavailable:
+            startConnectStep()
+            await noteClipboard(nil)
+            await noticeSilence(of: machine)
+        }
+    }
+
+    // One heartbeat waits for its reply at a time, up to `heartbeatReplyDeadline`, and the next goes once it ended, so
+    // a slow agent's late reply counts and an hour of silence leaves at most 12 requests unanswered (ADR-0071). None
+    // goes while the guest is held, as during a snapshot (ADR-0053).
+    private func beat(_ agent: any GuestAgent, _ identity: GuestAgentIdentity) {
+        guard heartbeats == nil || heartbeatConnection != connections else { return }
+        heartbeats?.cancel()
+        heartbeatConnection = connections
+        let connection = connections
+        heartbeats = Task { [weak self] in await self?.beat(agent, identity, connection: connection) }
+    }
+
+    private func beat(_ agent: any GuestAgent, _ identity: GuestAgentIdentity, connection: Int) async {
+        defer {
+            if heartbeatConnection == connection {
+                heartbeats = nil
+                heartbeatSentAt = nil
+            }
+        }
+        while !Task.isCancelled, agent.isConnected, connection == connections {
+            if !isGuestHeld {
+                hearAgent()
+                // A beat that ran out its deadline unanswered stays the one silence counts from.
+                if heartbeatSentAt.map(quiet.answered(since:)) ?? true {
+                    heartbeatSentAt = .now
+                }
+                let reply = await Result { try await agent.sessionState(within: timing.heartbeatReplyDeadline) }
+                hearAgent()
+                let answered =
+                    if case .success = reply { true } else { heartbeatSentAt.map(quiet.answered(since:)) ?? true }
+                if connection == connections, answered {
+                    heartbeatSentAt = nil
+                }
+                if case .success(let session) = reply {
+                    await heard(session, from: identity)
+                } else {
+                    await noteClipboard(nil)
+                }
             }
             try? await Task.sleep(for: timing.heartbeatInterval)
         }
     }
 
-    private func noticeSilence(of machine: any RunningMachine, in observation: inout Observation) async {
+    private func heard(_ session: GuestSessionState, from identity: GuestAgentIdentity) async {
+        if observation.reportedLost {
+            await record(.agentConnected(agent: identity.description))
+        }
+        startClockStep()
+        await keepClock(in: session)
+        observation.connected = true
+        observation.silentSince = nil
+        observation.stillSince = nil
+        observation.reportedLost = false
+        observation.reportedUnresponsive = false
+        for event in Self.changes(from: observation.session, to: session) {
+            await record(event)
+            await follow(event)
+        }
+        if session.user != nil, !session.showsLoginScreen, session.dialogs.isEmpty {
+            await resizing?.desktopReturned()
+        }
+        observation.session = session
+        await noteClipboard(session)
+        agentChanged()
+    }
+
+    // What the current connection last heard of the agent.
+    private func hearAgent() {
+        if case .ready(let agent, _) = agent, let heard = agent.lastHeard {
+            quiet.heard(at: heard)
+        }
+    }
+
+    private var isAgentAnswering: Bool {
+        quiet.isAnswering(heartbeatSentAt: heartbeatSentAt, window: timing.heartbeatTimeout, at: .now)
+    }
+
+    func silence() -> GuestSilence {
+        hearAgent()
+        return quiet.silence(at: .now)
+    }
+
+    // The agent is lost after `agentLostAfter` of silence; the guest is unresponsive once its screen also stood still
+    // for `unresponsiveAfter`, which a display macOS does not draw cannot tell (ADR-0071).
+    private func noticeSilence(of machine: any RunningMachine) async {
         guard observation.connected else { return }
         let now = ContinuousClock.now
-        let frame = try? await machine.displayState().frame
-        guard let since = observation.silentSince else {
+        let shown = try? await machine.displayState()
+        let frame = shown?.frame
+        guard let silentSince = observation.silentSince else {
             observation.silentSince = now
+            observation.stillSince = shown?.undrawn == nil ? now : nil
             observation.frameWhenSilent = frame
             return
         }
-        if !observation.reportedLost, now - since >= timing.agentLostAfter {
+        if !observation.reportedLost, now - silentSince >= timing.agentLostAfter {
             observation.reportedLost = true
             await record(.agentLost)
         }
-        if frame != observation.frameWhenSilent {
-            observation.silentSince = now
+        guard shown?.undrawn == nil else {
+            observation.stillSince = nil
+            return
+        }
+        if frame != observation.frameWhenSilent || observation.stillSince == nil {
+            observation.stillSince = now
             observation.frameWhenSilent = frame
-        } else if !observation.reportedUnresponsive, now - since >= timing.unresponsiveAfter {
+        } else if !observation.reportedUnresponsive, let stillSince = observation.stillSince,
+            now - stillSince >= timing.unresponsiveAfter
+        {
             observation.reportedUnresponsive = true
             await record(.guestUnresponsive)
         }
@@ -1580,7 +1717,7 @@ public actor VirtualMachineRunner {
             group.addTask { try await body() }
             group.addTask {
                 try await Task.sleep(for: timeout)
-                throw ServiceError.guestAgentUnavailable("The agent did not answer within \(spoken(timeout)).")
+                throw ServiceError.guestAgentUnavailable("The agent did not answer within \(timeout.spoken).")
             }
             defer { group.cancelAll() }
             guard let result = try await group.next() else { throw CancellationError() }
@@ -1870,6 +2007,7 @@ extension VirtualMachineRunner: MachineControl {
             let wasRunning = pauseReason == nil
             isTakingSnapshot = true
             if wasRunning {
+                quiet.hold(Self.takingSnapshot, at: .now)
                 showSnapshotLater()
             }
             let isWhole = includingMemory ? true : wasRunning ? await flushGuestDisks() : false
@@ -1882,6 +2020,7 @@ extension VirtualMachineRunner: MachineControl {
                 }
             }
             isTakingSnapshot = false
+            quiet.hold(pauseReason?.description, at: .now)
             await endSnapshotNotice()
             if wasRunning {
                 // A clock step that began before the hold and ends after it leaves the clock to be set again.
@@ -2021,43 +2160,237 @@ extension VirtualMachineRunner: MachineControl {
             await withInputTurn {}
             try refuseWhilePaused()
         }
+        if request.isRepeatable {
+            return try await followUp(request)
+        }
         return try await withGuestAgent(throughUpdates: true) { agent in
-            switch request {
-            case .run(let command):
-                return .commandResult(try await agent.run(command))
-            case .startProcess(let process):
-                return .process(try await agent.startProcess(process))
-            case .writeInput(let process, let data, let closing, let wait):
-                return .accepted(try await agent.writeInput(data, closing: closing, to: process, waiting: wait))
-            case .readOutput(let process, let stream, let offset, let length, let wait):
-                return .output(
-                    try await agent.readOutput(stream, of: process, at: offset, length: length, waiting: wait))
-            case .waitForProcess(let process, let wait):
-                return .processState(try await agent.waitForProcess(process, upTo: wait))
-            case .signalProcess(let process, let signal):
-                try await agent.signalProcess(process, with: signal)
-            case .releaseProcess(let process):
-                try await agent.releaseProcess(process)
-            case .readFile(let path, let offset, let length):
-                return .fileChunk(try await agent.read(path, offset: offset, length: length))
-            case .writeFile(let chunk):
-                try await agent.write(chunk)
-            case .fileStatus(let path):
-                return .fileStatus(try await agent.status(ofFile: path))
-            case .fileDigest(let path):
-                return .fileDigest(try await agent.digest(ofFile: path))
-            case .info:
-                return .info(try await agent.info())
-            case .sessionState:
-                return .session(try await agent.sessionState())
-            case .clipboardState, .readClipboard, .stageClipboard, .setClipboard:
-                return try await serveClipboard(request, with: agent)
-            case .accessibilityTree(let tree):
-                return .accessibilityTree(try await readElements(tree, with: agent))
-            case .elementAction(let action):
-                return .elementAction(try await act(action, with: agent))
+            do {
+                return try await oneShot(request, with: agent)
+            } catch ServiceError.guestAgentUnavailable(let reason) {
+                throw ServiceError.guestAgentUnavailable("\(reason) \(silence())")
             }
+        }
+    }
+
+    private func oneShot(_ request: GuestRequest, with agent: any GuestAgent) async throws -> GuestReply {
+        switch request {
+        case .signalProcess(let process, let signal):
+            do {
+                try await agent.signalProcess(process, with: signal)
+            } catch ServiceError.noSuchGuestProcess {
+                throw ServiceError.guestProcessLost(lostReason(of: process))
+            }
+        case .readFile(let path, let offset, let length):
+            return .fileChunk(try await agent.read(path, offset: offset, length: length))
+        case .writeFile(let chunk):
+            try await agent.write(chunk)
+        case .fileStatus(let path):
+            return .fileStatus(try await agent.status(ofFile: path))
+        case .fileDigest(let path):
+            return .fileDigest(try await agent.digest(ofFile: path))
+        case .info:
+            return .info(try await agent.info())
+        case .sessionState:
+            return .session(try await agent.sessionState())
+        case .clipboardState, .readClipboard, .stageClipboard, .setClipboard:
+            return try await serveClipboard(request, with: agent)
+        case .accessibilityTree(let tree):
+            return .accessibilityTree(try await readElements(tree, with: agent))
+        case .elementAction(let action):
+            return .elementAction(try await act(action, with: agent))
+        case .startProcess, .writeInput, .readOutput, .waitForProcess, .releaseProcess:
+            throw ServiceError.invalidGuestRequest("\(request) can be sent again.")
+        }
+        return .done
+    }
+
+    // A request about a program goes only to an agent that answers: while the agent does not, it waits up to 10 s and
+    // then says what the guest does, for its follower to ask again; a reply deadline or a closed connection after the
+    // send says the same (ADR-0071).
+    private func followUp(_ request: GuestRequest) async throws -> GuestReply {
+        let now = timing.programClock()
+        startedProcesses = startedProcesses.filter { now - $0.value.askedAt < timing.startedProcessKept }
+        switch request {
+        case .startProcess(let process, let id, let again):
+            return .process(try await start(process, id: id, again: again))
+        case .writeInput(let process, let data, let offset, let closing, let wait):
+            return .taken(
+                try await aboutProcess(process) {
+                    try await $0.writeInput(data, at: offset, closing: closing, to: process, waiting: wait)
+                })
+        case .readOutput(let process, let stream, let offset, let length, let wait):
+            return .output(
+                try await aboutProcess(process) {
+                    try await $0.readOutput(stream, of: process, at: offset, length: length, waiting: wait)
+                })
+        case .waitForProcess(let process, let wait):
+            return .processState(try await aboutProcess(process) { try await $0.waitForProcess(process, upTo: wait) })
+        case .releaseProcess(let process):
+            // A program the agent no longer holds has nothing left to release.
+            do {
+                try await aboutProcess(process) { try await $0.releaseProcess(process) }
+            } catch ServiceError.guestProcessLost {}
+            startedProcesses[process] = nil
             return .done
+        default:
+            throw ServiceError.invalidGuestRequest("\(request) is sent once.")
+        }
+    }
+
+    private func aboutProcess<Result: Sendable>(
+        _ process: String, _ body: (any GuestAgent) async throws -> Result
+    ) async throws -> Result {
+        startedProcesses[process]?.askedAt = timing.programClock()
+        do {
+            return try await withAnsweringAgent(isAboutAProgram: true, body)
+        } catch ServiceError.noSuchGuestProcess {
+            throw ServiceError.guestProcessLost(lostReason(of: process))
+        }
+    }
+
+    // A first start goes once. A start sent again goes as the first when the first never left this worker, and
+    // otherwise asks the agent for the program the first started (ADR-0071).
+    private func start(_ request: GuestProcessRequest, id: String, again: Bool) async throws -> GuestProcessStart {
+        if let started = startedProcesses[id] {
+            startedProcesses[id]?.askedAt = timing.programClock()
+            guard started.request == request else {
+                throw ServiceError.invalidGuestRequest("Program \(id) was started with another request.")
+            }
+            guard again else { throw ServiceError.invalidGuestRequest("Program id \(id) is in use.") }
+            if let lost = started.lost { throw ServiceError.guestProcessLost(lost) }
+            if let pid = started.pid { return GuestProcessStart(process: id, pid: pid) }
+        }
+        return try await withAnsweringAgent(isAboutAProgram: false) { agent in
+            let sentBefore = startedProcesses[id] != nil
+            if !sentBefore {
+                startedProcesses[id] = StartedProcess(
+                    request: request, connection: connections, at: .now, askedAt: timing.programClock())
+            }
+            let started: GuestProcessStart
+            do {
+                started = try await agent.startProcess(request, id: id, again: sentBefore)
+            } catch ServiceError.noSuchGuestProcess where sentBefore {
+                let reason =
+                    "The guest agent does not hold \(Self.program(of: request)): the start did not reach it, failed "
+                    + "with an answer that was lost, or the agent restarted since; nothing was started twice."
+                startedProcesses[id]?.lost = reason
+                throw ServiceError.guestProcessLost(reason)
+            } catch {
+                if !sentBefore, Self.isAnswer(error) {
+                    startedProcesses[id] = nil
+                }
+                throw error
+            }
+            startedProcesses[id]?.pid = started.pid
+            return started
+        }
+    }
+
+    // An error the agent answered with, after which nothing runs under the id.
+    private static func isAnswer(_ error: any Error) -> Bool {
+        switch error as? ServiceError {
+        case .guestAgentUnavailable?, nil: false
+        default: true
+        }
+    }
+
+    private static func program(of request: GuestProcessRequest) -> String {
+        GuestText.printable(request.arguments.first ?? "the program")
+    }
+
+    private static func notServed(_ problem: String) -> String {
+        "The guest agent serves no requests, so OSMates cannot follow the program: \(problem)"
+    }
+
+    private static func clock(_ date: Date) -> String {
+        date.formatted(date: .omitted, time: .standard)
+    }
+
+    // Why the agent no longer holds a program started through this worker.
+    private func lostReason(of process: String) -> String {
+        guard let started = startedProcesses[process] else {
+            return "The guest agent no longer holds program \(process)."
+        }
+        let program = Self.program(of: started.request) + (started.pid.map { " (PID \($0))" } ?? "")
+        if let restartedAt, restartedAt > started.at {
+            return "The guest restarted at \(Self.clock(restartedAt)), which ended \(program)."
+        }
+        if connections > started.connection, let connectedAt {
+            let isLinux = assignment?.spec.guestSystem == .linux
+            // Virtualization.framework does not say when the guest restarts itself.
+            guard assignment?.spec.boot.engine == .hypervisor else {
+                let fate =
+                    isLinux
+                    ? "either of which ends \(program)." : "so \(program) may have ended, and no agent follows it."
+                return
+                    "The guest agent connected again at \(Self.clock(connectedAt)): it or the guest restarted, \(fate)"
+            }
+            let fate =
+                isLinux
+                ? "and systemd ends its programs with it, \(program) included."
+                : "so \(program) may still run, but no agent follows it."
+            return "The guest agent connected again at \(Self.clock(connectedAt)): it restarted, \(fate)"
+        }
+        return "The guest agent no longer holds \(program)."
+    }
+
+    // An agent that serves no requests loses a program it was asked about.
+    private func withAnsweringAgent<Result: Sendable>(
+        isAboutAProgram: Bool, _ body: (any GuestAgent) async throws -> Result
+    ) async throws -> Result {
+        let answering = try await answeringAgent(
+            until: .now + timing.answerWait, stopped: ServiceError.guestProcessLost,
+            refused: { isAboutAProgram ? .guestProcessLost(Self.notServed($0)) : .guestAgentUnavailable($0) })
+        guard let answering else { throw ServiceError.guestAgentSilent(silence()) }
+        do {
+            return try await body(answering.agent)
+        } catch ServiceError.guestAgentUnavailable {
+            throw ServiceError.guestAgentSilent(silence())
+        }
+    }
+
+    // How often a wait for an agent that answers looks at what the connection heard.
+    static let answerPoll = Duration.milliseconds(250)
+    public static let longestAgentWait = Duration.seconds(30)
+
+    public func waitForAgent(upTo wait: Duration) async throws -> GuestAgentWait {
+        let answering = try await answeringAgent(
+            until: .now + min(wait, Self.longestAgentWait), stopped: ServiceError.guestAgentUnavailable,
+            refused: ServiceError.guestAgentUnavailable)
+        return GuestAgentWait(agent: answering?.identity, silence: silence())
+    }
+
+    // The agent once it answers, connecting as needed, or nil at `deadline`. `stopped` and `refused` make the error for
+    // a machine that stopped and for an agent that serves no requests, from their reason.
+    private func answeringAgent(
+        until deadline: ContinuousClock.Instant, stopped: (String) -> ServiceError,
+        refused: (String) -> ServiceError
+    ) async throws -> (agent: any GuestAgent, identity: GuestAgentIdentity)? {
+        guard let machine else { throw ServiceError.workerNotReady(id) }
+        let steps = finishedConnectSteps
+        while true {
+            guard await machine.isRunning else {
+                throw stopped("\(assignment?.spec.name ?? id.description) has stopped.")
+            }
+            hearAgent()
+            switch agent {
+            case .ready(let agent, let identity) where agent.isConnected && !isGuestHeld && isAgentAnswering:
+                return (agent, identity)
+            case .refused(let refusal):
+                if refusal.connection?.isConnected == true || finishedConnectSteps > steps {
+                    throw refused(refusal.problem)
+                }
+                startConnectStep()
+            case .ready(let agent, _) where !agent.isConnected:
+                startConnectStep()
+            case .unavailable:
+                startConnectStep()
+            case .ready, .updating:
+                break
+            }
+            guard ContinuousClock.now < deadline else { return nil }
+            await waitForAgentChange(until: min(deadline, ContinuousClock.now + Self.answerPoll))
+            try Task.checkCancellation()
         }
     }
 

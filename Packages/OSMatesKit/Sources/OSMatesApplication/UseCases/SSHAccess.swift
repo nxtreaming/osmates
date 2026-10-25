@@ -17,17 +17,24 @@ public struct SSHAccess: Sendable {
     }
 
     public typealias Guest = @Sendable (GuestRequest) async throws -> GuestReply
+    // A command the caller starts and follows to its end (ADR-0071).
+    public typealias Run = @Sendable (GuestCommand) async throws -> GuestCommandResult
 
     private let machine: String
     private let system: GuestOperatingSystem
     private let timing: Timing
     private let guest: Guest
+    private let runCommand: Run
 
-    public init(machine: String, system: GuestOperatingSystem, timing: Timing = Timing(), guest: @escaping Guest) {
+    public init(
+        machine: String, system: GuestOperatingSystem, timing: Timing = Timing(), guest: @escaping Guest,
+        run: @escaping Run
+    ) {
         self.machine = machine
         self.system = system
         self.timing = timing
         self.guest = guest
+        runCommand = run
     }
 
     static let commandTimeout = Duration.seconds(30)
@@ -203,12 +210,8 @@ public struct SSHAccess: Sendable {
     private func run(
         _ arguments: [String], as user: String? = nil, input: String? = nil, timeout: Duration = Self.commandTimeout
     ) async throws -> GuestCommandResult {
-        let command = GuestCommand(
-            arguments, user: user, standardInput: input.map { Data($0.utf8) }, timeout: timeout)
-        guard case .commandResult(let result) = try await guest(.run(command)) else {
-            throw ServiceError.controlFailed("The guest agent sent a reply that does not fit the request.")
-        }
-        return result
+        try await runCommand(
+            GuestCommand(arguments, user: user, standardInput: input.map { Data($0.utf8) }, timeout: timeout))
     }
 
     private func failure(_ what: String, _ result: GuestCommandResult) -> ServiceError {

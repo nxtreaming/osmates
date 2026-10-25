@@ -126,6 +126,8 @@ private struct Router: Sendable {
                 return (.displayResize(result), nil)
             case .guest(let request, let id):
                 return (.guest(try await service.guest(request, in: id)), nil)
+            case .waitForGuestAgent(let id, let wait):
+                return (.guestAgentWait(try await service.waitForGuestAgent(of: id, upTo: wait)), nil)
             case .signIn(let machine, let assumingLocked):
                 return (.verification(try await service.signIn(machine, assumingLocked: assumingLocked)), nil)
             case .setPassword(let password, let machine):
@@ -150,8 +152,8 @@ private struct Router: Sendable {
                 return (.estimate(estimate), nil)
             case .cloneMachine(let request):
                 return (.machine(try await service.cloneMachine(request)), nil)
-            case .startMachine(let name):
-                return (.virtualMachine(try await service.startMachine(named: name)), nil)
+            case .startMachine(let name, let opensWindow):
+                return (.virtualMachine(try await service.startMachine(named: name, opensWindow: opensWindow)), nil)
             case .deleteMachine(let name):
                 try await service.deleteMachine(named: name)
                 return (.done, nil)

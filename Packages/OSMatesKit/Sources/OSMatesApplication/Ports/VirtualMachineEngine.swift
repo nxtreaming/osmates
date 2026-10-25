@@ -17,7 +17,8 @@ public protocol RunningMachine: Sendable {
     // takes the person's input itself has none.
     var windowInputs: AsyncStream<InputAction> { get }
     var isRunning: Bool { get async }
-    // Bytes the guest has written to its disks since the machine started; nil on an engine that does not count them.
+    // A number that grows as the guest writes to its disks: the bytes on the engine, the disk images' changes on
+    // Virtualization.framework; nil where unknown (ADR-0071).
     var diskWrites: UInt64? { get async }
     // Whether `requestStop` reaches the guest now: not while Virtualization.framework restores, pauses or saves the
     // machine. The engine's press waits out a hold of its vCPUs.

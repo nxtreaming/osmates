@@ -47,10 +47,15 @@ func mouseButton(_ text: String) throws -> MouseButton {
     return button
 }
 
-// Performs `actions` on the machine named by `machine`.
+// Performs `actions` on the machine named by `machine`, and says when the screen cannot be seen to check them
+// (ADR-0071).
 func perform(_ actions: [InputAction], on machine: MachineArgument) async throws {
     let service = makeService()
-    try await service.perform(actions, on: try await runningMachine(machine.machine, in: service).id)
+    let id = try await runningMachine(machine.machine, in: service).id
+    try await service.perform(actions, on: id)
+    if let undrawn = try? await service.displayState(of: id).undrawn {
+        printError("The input was sent; OSMates cannot see the screen to check it: \(undrawn)")
+    }
 }
 
 extension VirtualMachineCommand {
@@ -173,6 +178,9 @@ extension VirtualMachineCommand {
             }
             let wait = try await service.waitForDisplay(of: machine.id, until: condition, timeout: .seconds(timeout))
             print("Frame \(wait.state.frame).")
+            if let undrawn = wait.state.undrawn, !wait.isSatisfied {
+                printError("OSMates cannot see the screen: \(undrawn)")
+            }
             if !wait.isSatisfied { throw ExitCode.failure }
         }
     }

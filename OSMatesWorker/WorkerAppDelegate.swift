@@ -16,6 +16,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let logger = Logger(subsystem: "com.osmates.OSMates", category: "worker")
     private var runner: VirtualMachineRunner?
     private var model: MachineWindowModel?
+    // False for `vm start --no-window`: the window is built, and the Dock icon or Show Window opens it (ADR-0071).
+    private var opensWindow = true
     private var windowController: MachineWindowController?
     private let pasteboard = SystemPasteboard()
     private let connection = DaemonConnection()
@@ -116,6 +118,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Task {
             do {
                 let assignment = try await runner.checkIn()
+                opensWindow = assignment.opensWindow
                 // An installation's window never stays: the worker ends with its creation (ADR-0063).
                 let model = MachineWindowModel(
                     spec: assignment.spec, runner: runner, service: service, worker: getpid(),
@@ -270,8 +273,10 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             host: SymbolicHotKeys(), engine: model.traits.engine, system: model.traits.system)
         let controller = MachineWindowController(
             model: model, showing: view, input: input, pasteboard: pasteboard, systemShortcuts: systemShortcuts)
-        controller.show(activating: false)
         windowController = controller
+        if opensWindow {
+            controller.show(activating: false)
+        }
     }
 
     // The library's Show Window passes activation to this worker, and a click on its Dock icon reopens it; either

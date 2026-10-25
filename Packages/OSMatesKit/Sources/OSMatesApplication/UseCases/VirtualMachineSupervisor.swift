@@ -19,6 +19,27 @@ public actor VirtualMachineSupervisor {
         var isEnding = false
         // Set on any stopping state; only an unmarked stop ends an installation (ADR-0072).
         var stopRequested = false
+        var opensWindow = true
+        var launchedAt = ContinuousClock.now
+        // How long the guest was held, paused or for a snapshot of the running machine, which deadlines on its worker
+        // leave out (ADR-0071).
+        var heldTotal = Duration.zero
+        var heldSince: ContinuousClock.Instant?
+        var isSnapshotting = false
+
+        func heldTime(at now: ContinuousClock.Instant) -> Duration {
+            heldTotal + (heldSince.map { now - $0 } ?? .zero)
+        }
+
+        mutating func noteHold(at now: ContinuousClock.Instant) {
+            let isHeld = status.state == .paused || isSnapshotting
+            if isHeld, heldSince == nil {
+                heldSince = now
+            } else if !isHeld, let since = heldSince {
+                heldTotal += now - since
+                heldSince = nil
+            }
+        }
 
         // The pid it reported, or the one osmatesd launched.
         func isWorker(_ worker: Int32) -> Bool {
@@ -73,6 +94,17 @@ public actor VirtualMachineSupervisor {
         // How long the record of a machine outside the library stays after the machine ends, as a job does (ADR-0005,
         // ADR-0031).
         public var recordRetention: Duration
+        // How long osmatesd waits for a worker's screenshot or thumbnail, the display's state or another quick
+        // answer; input and guest requests have bounds of their own (ADR-0071).
+        public var screenshotAnswer: Duration
+        public var quickAnswer: Duration
+        // Reading a worker's log scans the Mac's whole unified log, which took 16 to 35 s on a 2.5 GB one.
+        public var logAnswer: Duration
+        // Scales the bounds of input and guest requests, which the domain gives, for tests.
+        public var answerScale: Double
+        // A sign-in while macOS draws nothing of the window: the waits before Control and between it and the password.
+        public var signInUndrawnBefore: Duration
+        public var signInUndrawnAfter: Duration
 
         public init(
             setupBootTimeout: Duration = .seconds(60), signInSettle: Duration = .seconds(10),
@@ -84,10 +116,19 @@ public actor VirtualMachineSupervisor {
             forceQuitTimeout: Duration = VirtualMachineRunner.longestTermination + .seconds(5),
             stopTimeout: Duration = VirtualMachineRunner.longestShutDown + .seconds(15),
             sshAddressWait: Duration = .seconds(30), sshAccess: SSHAccess.Timing = SSHAccess.Timing(),
-            recordRetention: Duration = .seconds(60 * 60)
+            recordRetention: Duration = .seconds(60 * 60),
+            screenshotAnswer: Duration = .seconds(30), quickAnswer: Duration = .seconds(10),
+            logAnswer: Duration = .seconds(5 * 60), answerScale: Double = 1,
+            signInUndrawnBefore: Duration = .seconds(1), signInUndrawnAfter: Duration = .seconds(3)
         ) {
             self.sshAddressWait = sshAddressWait
             self.sshAccess = sshAccess
+            self.screenshotAnswer = screenshotAnswer
+            self.quickAnswer = quickAnswer
+            self.logAnswer = logAnswer
+            self.answerScale = answerScale
+            self.signInUndrawnBefore = signInUndrawnBefore
+            self.signInUndrawnAfter = signInUndrawnAfter
             self.recordRetention = recordRetention
             self.setupBootTimeout = setupBootTimeout
             self.signInSettle = signInSettle
@@ -136,6 +177,10 @@ public actor VirtualMachineSupervisor {
     private var deleting: Set<VirtualMachineID> = []
     // Creations whose install worker osmatesd ends, which no worker can rejoin meanwhile (ADR-0063).
     private var endingInstalls: Set<VirtualMachineID> = []
+    // By machine, the bounds of the input calls forwarded to its worker and not answered yet, and those past their
+    // deadline, while which later input is answered at once (ADR-0071).
+    private var inputAhead: [VirtualMachineID: [UUID: Duration]] = [:]
+    private var stuckInput: [VirtualMachineID: [UUID: ContinuousClock.Instant]] = [:]
 
     static let retainedEvents = 2000
     // Also how long an installation's worker waits for a daemon that takes it back (ADR-0063).
@@ -238,6 +283,7 @@ public actor VirtualMachineSupervisor {
         if record.status.state.isFinal, !before.state.isFinal {
             record.stoppedAt = .now
         }
+        record.noteHold(at: .now)
         records[id] = record
         let after = record.status
         if after.state != before.state || after.detail != before.detail {
@@ -434,9 +480,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         try await launch(spec, installation: nil)
     }
 
-    private func launch(_ spec: VirtualMachineSpec, installation: MachineAssignment.Installation?) async throws
-        -> VirtualMachineStatus
-    {
+    private func launch(
+        _ spec: VirtualMachineSpec, installation: MachineAssignment.Installation?, opensWindow: Bool = true
+    ) async throws -> VirtualMachineStatus {
         do {
             try spec.validate()
         } catch {
@@ -448,7 +494,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         try refuseWhileBusy(spec.id, name: spec.name)
         let status = VirtualMachineStatus(id: spec.id, name: spec.name, state: .starting, display: spec.display)
-        records[spec.id] = Record(spec: spec, status: status, installation: installation)
+        records[spec.id] = Record(
+            spec: spec, status: status, installation: installation, opensWindow: opensWindow)
         append(.state(.starting, detail: nil), for: spec.id, name: spec.name)
         do {
             let worker = try await launcher.launch(spec.id)
@@ -511,7 +558,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             try await withDeadline(timing.powerOffTimeout) { try await control.powerOff() }
             return nil
         } catch is DeadlineExceeded {
-            return "did not turn its machine off within \(VirtualMachineRunner.spoken(timing.powerOffTimeout))."
+            return "did not turn its machine off within \(timing.powerOffTimeout.spoken)."
         } catch {
             return "could not turn its machine off: \(error)"
         }
@@ -599,13 +646,23 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             }
         }
         if let record, record.status.state == .running || record.status.state == .paused, let control = record.control {
+            let id = record.status.id
+            let quick = timing.quickAnswer
             if record.spec.display != nil {
-                info.display = try? await control.displayState()
+                info.display = try? await displayState(of: id, with: control)
             }
-            info.agent = await control.agentStatus()
-            info.shares = try? await control.shares()
             do {
-                info.clipboard = try await control.clipboardStatus()
+                info.agent = try await answered(by: id, call: "the agent's status", within: quick) {
+                    await control.agentStatus()
+                }
+            } catch {
+                info.agent = GuestAgentStatus(problem: String(describing: error))
+            }
+            info.shares = try? await answered(by: id, call: "the shares", within: quick) { try await control.shares() }
+            do {
+                info.clipboard = try await answered(by: id, call: "the clipboard's status", within: quick) {
+                    try await control.clipboardStatus()
+                }
             } catch {
                 info.clipboard = Self.clipboard(record.spec.clipboard ?? .off, unavailable: String(describing: error))
             }
@@ -688,11 +745,96 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     public func screenshot(of id: VirtualMachineID) async throws -> Screenshot {
-        try await machineShowingItsScreen(id).screenshot(maxPixelSize: nil)
+        let control = try await machineShowingItsScreen(id)
+        return try await answered(by: id, call: "the screenshot", within: timing.screenshotAnswer) {
+            try await control.screenshot(maxPixelSize: nil)
+        }
     }
 
     public func displayState(of id: VirtualMachineID) async throws -> DisplayState {
-        try await machineShowingItsScreen(id).displayState()
+        try await displayState(of: id, with: machineShowingItsScreen(id))
+    }
+
+    private func displayState(of id: VirtualMachineID, with control: any MachineControl) async throws -> DisplayState {
+        try await answered(by: id, call: "the display's state", within: timing.quickAnswer) {
+            try await control.displayState()
+        }
+    }
+
+    // MARK: - Answers from workers (ADR-0071)
+
+    // A worker that does not answer within `bound` is reported with its log; its call is left to end by itself. The
+    // bound stands still while the guest is held.
+    private func answered<Result: Sendable>(
+        by id: VirtualMachineID, call: String, within bound: Duration, isInput: Bool = false,
+        _ operation: @escaping @Sendable () async throws -> Result
+    ) async throws -> Result {
+        do {
+            return try await withDeadline(
+                bound, standingStill: { [weak self] in await self?.heldTime(of: id) ?? .zero }, operation: operation)
+        } catch is DeadlineExceeded {
+            throw notAnswering(id, call: call, after: bound, isInput: isInput)
+        }
+    }
+
+    private func notAnswering(_ id: VirtualMachineID, call: String, after bound: Duration, isInput: Bool)
+        -> ServiceError
+    {
+        let record = records[id]
+        return .workerNotAnswering(
+            machine: record?.status.name ?? id.description, call: call, after: bound,
+            worker: record?.status.workerProcessIdentifier ?? record?.launched, isInput: isInput)
+    }
+
+    private func heldTime(of id: VirtualMachineID) -> Duration {
+        records[id]?.heldTime(at: .now) ?? .zero
+    }
+
+    // A snapshot of a running machine holds its guest while the machine's state stays running.
+    private func holdForSnapshot(_ id: VirtualMachineID, _ isHeld: Bool) {
+        guard var record = records[id] else { return }
+        record.isSnapshotting = isHeld
+        record.noteHold(at: .now)
+        records[id] = record
+    }
+
+    // Input waits for the input queued ahead of it in the worker, so its bound counts theirs. While a call is past its
+    // bound and unanswered, the next is not sent.
+    private func answeredInput<Value: Sendable>(
+        by id: VirtualMachineID, call: String, own: Duration,
+        _ operation: @escaping @Sendable () async throws -> Value
+    ) async throws -> Value {
+        if let since = stuckInput[id]?.values.min() {
+            let record = records[id]
+            throw ServiceError.inputNotSent(
+                machine: record?.status.name ?? id.description, earlierUnansweredFor: .now - since,
+                worker: record?.status.workerProcessIdentifier ?? record?.launched)
+        }
+        let ahead = inputAhead[id]?.values.reduce(Duration.zero, +) ?? .zero
+        // The worker's own short turns, the person's input in the window and placing the pointer.
+        let bound = own + ahead + .seconds(10) * timing.answerScale
+        let token = UUID()
+        let sent = ContinuousClock.now
+        inputAhead[id, default: [:]][token] = own
+        do {
+            return try await answered(by: id, call: call, within: bound, isInput: true) {
+                let result = await Result { try await operation() }
+                await self.inputAnswered(token, by: id)
+                return try result.get()
+            }
+        } catch {
+            if case ServiceError.workerNotAnswering = error, inputAhead[id]?[token] != nil {
+                stuckInput[id, default: [:]][token] = sent
+            }
+            throw error
+        }
+    }
+
+    private func inputAnswered(_ token: UUID, by id: VirtualMachineID) {
+        inputAhead[id]?[token] = nil
+        stuckInput[id]?[token] = nil
+        if inputAhead[id]?.isEmpty == true { inputAhead[id] = nil }
+        if stuckInput[id]?.isEmpty == true { stuckInput[id] = nil }
     }
 
     // A paused machine shows its screen, and so does one whose stop waits for Windows, as Windows' update screen says
@@ -714,7 +856,16 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         guard timeout >= .zero, timeout <= Self.maximumDisplayWait else {
             throw ServiceError.invalidInput("A wait for the display lasts at most \(Self.maximumDisplayWait).")
         }
-        return try await controllableMachine(id).waitForDisplay(condition, timeout: timeout)
+        return try await waitForDisplay(of: id, with: controllableMachine(id), until: condition, timeout: timeout)
+    }
+
+    private func waitForDisplay(
+        of id: VirtualMachineID, with control: any MachineControl, until condition: DisplayCondition,
+        timeout: Duration
+    ) async throws -> DisplayWait {
+        try await answered(by: id, call: "the wait for the display", within: timeout + timing.quickAnswer) {
+            try await control.waitForDisplay(condition, timeout: timeout)
+        }
     }
 
     static let maximumDisplayWait = Duration.seconds(300)
@@ -730,7 +881,15 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         } catch {
             throw ServiceError.invalidInput(String(describing: error))
         }
-        try await control.perform(actions)
+        try await perform(actions, on: id, with: control)
+    }
+
+    private func perform(_ actions: [InputAction], on id: VirtualMachineID, with control: any MachineControl)
+        async throws
+    {
+        try await answeredInput(by: id, call: "the input", own: InputAction.answerBound(actions) * timing.answerScale) {
+            try await control.perform(actions)
+        }
     }
 
     // MARK: - Display (ADR-0044)
@@ -809,7 +968,58 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         } catch {
             throw ServiceError.invalidGuestRequest(String(describing: error))
         }
-        return try await startedMachine(id, allowingPaused: request.continuesAProcess).guest(request)
+        reapExitedWorkers()
+        // A program's follower hears why it can follow no more.
+        if request.isRepeatable, let record = records[id], record.status.state.isFinal {
+            throw ServiceError.guestProcessLost(
+                "\(record.status.name) is \(record.status.state.rawValue)"
+                    + (record.status.detail.map { ": \($0)" } ?? "."))
+        }
+        let control = try await startedMachine(id, allowingPaused: request.continuesAProcess)
+        return try await guest(request, in: id, with: control)
+    }
+
+    private func guest(_ request: GuestRequest, in id: VirtualMachineID, with control: any MachineControl)
+        async throws -> GuestReply
+    {
+        var bound = request.answerBound * timing.answerScale
+        // An element action runs after the input queued ahead of it.
+        if case .elementAction = request {
+            bound += inputAhead[id]?.values.reduce(Duration.zero, +) ?? .zero
+        }
+        return try await answered(by: id, call: "the guest request", within: bound) {
+            try await control.guest(request)
+        }
+    }
+
+    // While the machine starts, a silence; a stopped machine's agent never answers.
+    public func waitForGuestAgent(of id: VirtualMachineID, upTo wait: Duration) async throws -> GuestAgentWait {
+        let wait = min(max(wait, .zero), VirtualMachineRunner.longestAgentWait)
+        let deadline = ContinuousClock.now + wait
+        reapExitedWorkers()
+        while let record = records[id], record.status.state == .starting || record.control == nil,
+            !record.status.state.isFinal
+        {
+            guard ContinuousClock.now < deadline else {
+                // A machine still starting is the host's work, not the guest's stillness.
+                let since = ContinuousClock.now - record.launchedAt
+                return GuestAgentWait(
+                    agent: nil,
+                    silence: GuestSilence(agentSilentFor: since, quietFor: .zero, answeredSinceStart: false))
+            }
+            try await Task.sleep(for: .milliseconds(100))
+            reapExitedWorkers()
+        }
+        guard let record = records[id] else { throw ServiceError.unknownMachine(id) }
+        guard !record.status.state.isFinal, let control = record.control else {
+            throw ServiceError.guestAgentUnavailable(
+                "\(record.status.name) is \(record.status.state.rawValue)"
+                    + (record.status.detail.map { ": \($0)" } ?? "."))
+        }
+        let left = max(.zero, deadline - ContinuousClock.now)
+        return try await answered(by: id, call: "the wait for the guest agent", within: left + timing.quickAnswer) {
+            try await control.waitForAgent(upTo: left)
+        }
     }
 
     // MARK: - Signing in (ADR-0034)
@@ -826,7 +1036,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.invalidInput("The password has characters a US keyboard layout cannot type.")
         }
         let control = try await controllableMachine(machine.id)
-        let before = try? await session(of: control)
+        let before = try? await session(of: control, in: machine.id)
         // A password typed at an unlocked screen goes to whatever has the keyboard, so nothing is typed on a guess.
         switch before?.isSignedIn {
         case true?:
@@ -845,19 +1055,31 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         // A key lifts the lock screen's curtain and wakes a sleeping display; Control types nothing. Keys that come
         // while the login screen still draws itself, or while the curtain lifts, are lost, which a Windows that has
         // just started shows for seconds. The screen's frames tell when it stands still. A still interval is shorter
-        // than a caret's blink.
-        _ = try await control.waitForDisplay(.stable(quiet: timing.signInQuiet), timeout: timing.signInSettle)
-        let lifting = try await control.displayState().frame
-        try await control.perform([.press(Keystroke(.control))])
-        _ = try await control.waitForDisplay(.changed(since: lifting), timeout: timing.signInSettle)
-        _ = try await control.waitForDisplay(.stable(quiet: timing.signInQuiet), timeout: timing.signInSettle)
-        try await control.perform([.type(password), .press(Keystroke(.return))])
+        // than a caret's blink. A display macOS draws nothing of gives no frames, so fixed waits stand in (ADR-0071).
+        let id = machine.id
+        let shown = try await displayState(of: id, with: control)
+        if shown.undrawn == nil {
+            let quiet = DisplayCondition.stable(quiet: timing.signInQuiet)
+            _ = try await waitForDisplay(of: id, with: control, until: quiet, timeout: timing.signInSettle)
+            let lifting = try await displayState(of: id, with: control).frame
+            try await perform([.press(Keystroke(.control))], on: id, with: control)
+            _ = try await waitForDisplay(
+                of: id, with: control, until: .changed(since: lifting), timeout: timing.signInSettle)
+            _ = try await waitForDisplay(of: id, with: control, until: quiet, timeout: timing.signInSettle)
+        } else {
+            try await Task.sleep(for: timing.signInUndrawnBefore)
+            try await perform([.press(Keystroke(.control))], on: id, with: control)
+            try await Task.sleep(for: timing.signInUndrawnAfter)
+        }
+        try await perform([.type(password), .press(Keystroke(.return))], on: id, with: control)
+        let unseen = shown.undrawn == nil ? "" : " The password was typed while OSMates could not see the screen."
         guard let before else {
-            return Verification(.unverified, "The password was typed; the guest agent cannot tell who is signed in.")
+            return Verification(
+                .unverified, "The password was typed; the guest agent cannot tell who is signed in.\(unseen)")
         }
         let deadline = ContinuousClock.now + timing.signInVerification
         while ContinuousClock.now < deadline {
-            if let state = try? await session(of: control), state.user != nil, !state.showsLoginScreen {
+            if let state = try? await session(of: control, in: id), state.user != nil, !state.showsLoginScreen {
                 let user = state.user ?? machine.account.user
                 switch state.isLocked {
                 case false?:
@@ -873,11 +1095,12 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             }
             try await Task.sleep(for: .milliseconds(200))
         }
-        return Verification(.failed, "The guest agent still reports no one signed in; the password may be wrong.")
+        return Verification(
+            .failed, "The guest agent still reports no one signed in; the password may be wrong.\(unseen)")
     }
 
-    private func session(of control: any MachineControl) async throws -> GuestSessionState {
-        guard case .session(let state) = try await control.guest(.sessionState) else {
+    private func session(of control: any MachineControl, in id: VirtualMachineID) async throws -> GuestSessionState {
+        guard case .session(let state) = try await guest(.sessionState, in: id, with: control) else {
             throw ServiceError.controlFailed("The worker sent an unexpected reply to a session request.")
         }
         return state
@@ -926,9 +1149,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     + "network may not be up yet.")
         }
         let key = try await library.sshKey(of: machine)
-        let access = SSHAccess(machine: machine.name, system: machine.operatingSystem, timing: timing.sshAccess) {
-            request in try await self.guest(request, in: id)
-        }
+        let access = SSHAccess(
+            machine: machine.name, system: machine.operatingSystem, timing: timing.sshAccess,
+            guest: { request in try await self.guest(request, in: id) },
+            run: { command in try await self.run(command, in: id, machine: machine.name) })
         let home = try await access.authorize("\(key.line) osmates \(machine.name)", as: user)
         // A renewal replaces the pin whatever it holds, even one that cannot be read.
         let pinned = renewHostKey ? nil : try await library.pinnedHostKeys(of: machine)
@@ -1378,7 +1602,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         let stopped = records[id]?.stoppedAt ?? .now
         guard await !waitForExit(of: worker, until: stopped + timing.workerExit) else { return }
-        let limit = VirtualMachineRunner.spoken(timing.workerExit)
+        let limit = timing.workerExit.spoken
         await forceQuit(
             worker, of: id, name: name, because: "\(forced) had not exited \(limit) after its machine stopped.")
     }
@@ -1448,11 +1672,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return clone
     }
 
-    public func startMachine(named name: String) async throws -> VirtualMachineStatus {
+    public func startMachine(named name: String, opensWindow: Bool) async throws -> VirtualMachineStatus {
         let machine = try await library.machine(named: name)
         try refuseWhileBusy(machine.id, name: machine.name)
         try await refreshSeed(of: machine)
-        return try await start(library.startSpec(for: machine))
+        return try await launch(library.startSpec(for: machine), installation: nil, opensWindow: opensWindow)
     }
 
     private func refreshSeed(of machine: MachineConfiguration) async throws {
@@ -1508,6 +1732,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if isActive(machine.id) {
             // The worker takes a person's pause into the snapshot and refuses the host's hold (ADR-0048).
             let control = try runningMachine(machine.id, allowingPaused: true)
+            holdForSnapshot(machine.id, true)
+            defer { holdForSnapshot(machine.id, false) }
             do {
                 snapshot.isCrashConsistent = try await !control.snapshot(
                     into: library.stagedSnapshot(snapshot, of: machine), includingMemory: includingMemory)
@@ -1676,7 +1902,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     private func takeThumbnail(of id: VirtualMachineID, with control: any MachineControl, saving: Bool) async throws
         -> MachineThumbnail
     {
-        let screenshot = try await control.screenshot(maxPixelSize: MachineThumbnail.maximumPixelSize)
+        let screenshot = try await answered(by: id, call: "the thumbnail", within: timing.screenshotAnswer) {
+            try await control.screenshot(maxPixelSize: MachineThumbnail.maximumPixelSize)
+        }
         let thumbnail = MachineThumbnail(png: screenshot.png, takenAt: .now)
         var kept = Thumbnail(thumbnail: thumbnail, taken: .now, saved: thumbnails[id]?.saved)
         if saving || kept.saved.map({ ContinuousClock.now - $0 >= timing.thumbnailSaving }) ?? true {
@@ -1726,7 +1954,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             guard isActive(id), let control = record?.control else {
                 throw ServiceError.invalidInput("A worker's log can be read while its machine runs.")
             }
-            text = try await control.workerLog()
+            text = try await answered(by: id, call: "its log", within: timing.logAnswer) {
+                try await control.workerLog()
+            }
         case .events:
             text = events.filter { $0.machine == id }
                 .map { "\($0.date.formatted(.iso8601))  \($0.kind)" }.joined(separator: "\n")
@@ -1845,7 +2075,7 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         guard let record = records[id] else { throw ServiceError.unknownMachine(id) }
         return MachineAssignment(
             spec: record.spec, sharedNetwork: record.sharedNetwork, protectedFolders: library.protectedFolders,
-            installation: record.installation)
+            installation: record.installation, opensWindow: record.opensWindow)
     }
 
     private func leaseNetwork(of spec: VirtualMachineSpec) async throws -> MachineAssignment {

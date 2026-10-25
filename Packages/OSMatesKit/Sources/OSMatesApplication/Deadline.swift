@@ -16,6 +16,15 @@ public struct DeadlineExceeded: Error, CustomStringConvertible {
 public func withDeadline<T: Sendable>(
     _ duration: Duration, operation: @escaping @Sendable () async throws -> T
 ) async throws -> T {
+    try await withDeadline(duration, standingStill: { .zero }, operation: operation)
+}
+
+// The deadline stands still while `held`, a total that only grows, does: as while a paused machine's guest is held
+// (ADR-0071).
+public func withDeadline<T: Sendable>(
+    _ duration: Duration, standingStill held: @escaping @Sendable () async -> Duration,
+    operation: @escaping @Sendable () async throws -> T
+) async throws -> T {
     let gate = DeadlineGate<T>()
     return try await withTaskCancellationHandler {
         try await withCheckedThrowingContinuation { continuation in
@@ -30,7 +39,14 @@ public func withDeadline<T: Sendable>(
                 })
             gate.keep(
                 Task {
-                    guard (try? await Task.sleep(for: duration)) != nil else { return }
+                    let start = ContinuousClock.now
+                    let heldBefore = await held()
+                    var remaining = duration
+                    repeat {
+                        guard (try? await Task.sleep(for: remaining)) != nil else { return }
+                        let heldSince = await held() - heldBefore
+                        remaining = duration - (ContinuousClock.now - start - heldSince)
+                    } while remaining > .zero
                     gate.finish(.failure(DeadlineExceeded(duration)))
                 })
         }

@@ -81,6 +81,8 @@ public final class XPCWorkerCoordinator: WorkerCoordinator {
                         isWhole: try await control.snapshot(into: directory, includingMemory: includingMemory))
                 case .guest(let request):
                     return .guest(try await control.guest(request))
+                case .waitForAgent(let wait):
+                    return .guestAgentWait(try await control.waitForAgent(upTo: wait))
                 case .agentStatus:
                     return .agentStatus(await control.agentStatus())
                 case .workerLog:

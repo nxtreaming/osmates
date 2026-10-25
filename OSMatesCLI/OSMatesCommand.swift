@@ -69,8 +69,8 @@ func follow(_ job: JobStatus, in service: XPCVirtualMachineService, quiet: Bool 
     return status
 }
 
-// A job that did not succeed ends the command with its reason.
-func result(of status: JobStatus) throws -> JobResult {
+// A job that did not succeed ends the command with its reason, and `failing` as its status.
+func result(of status: JobStatus, failing: Int32 = ExitCode.failure.rawValue) throws -> JobResult {
     switch status.state {
     case .succeeded:
         guard let result = status.result else { throw ValidationError("Job \(status.id) has no result.") }
@@ -79,7 +79,7 @@ func result(of status: JobStatus) throws -> JobResult {
         throw CleanExit.message("Job \(status.id) was cancelled.")
     case .failed, .running:
         printError("osmates: \(status.failure?.description ?? "job \(status.id) did not finish")")
-        throw ExitCode.failure
+        throw ExitCode(failing)
     }
 }
 
@@ -108,4 +108,21 @@ func processExitCode(_ exit: GuestProcessState) -> Int32 {
     if exit.timedOut { return 124 }
     if let signal = exit.signal { return 128 + signal }
     return exit.exitCode ?? 1
+}
+
+// A command that runs a program exits 125 for a failure of its own, as timeout(1) does, so that it is not taken for the
+// program's status; usage errors found before it starts keep their 64 (ADR-0071).
+let ownFailure: Int32 = 125
+
+func exitingOnOwnFailure(_ body: () async throws -> Void) async throws {
+    do {
+        try await body()
+    } catch let error as ExitCode {
+        throw error
+    } catch let error as CleanExit {
+        throw error
+    } catch {
+        printError("osmates: \(error)")
+        throw ExitCode(ownFailure)
+    }
 }

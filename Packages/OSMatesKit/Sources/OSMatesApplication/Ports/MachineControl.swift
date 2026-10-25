@@ -12,8 +12,11 @@ public protocol MachineControl: Sendable {
     func resizeDisplay(_ display: DisplaySpec) async throws -> DisplayResizeResult
     // False when the snapshot has no memory and the guest's cached data was not written to its disks first.
     func snapshot(into directory: URL, includingMemory: Bool) async throws -> Bool
-    // Waits for the guest agent while the guest boots.
+    // Waits for the guest agent while the guest boots; a request that can be sent again waits only for an agent that
+    // answers (ADR-0071).
     func guest(_ request: GuestRequest) async throws -> GuestReply
+    // The agent once it answers, waiting at most `wait` and 30 s; otherwise what the guest did meanwhile.
+    func waitForAgent(upTo wait: Duration) async throws -> GuestAgentWait
     // At once, without waiting for an agent that is not connected.
     func agentStatus() async -> GuestAgentStatus
     // What the worker has logged while running the machine.

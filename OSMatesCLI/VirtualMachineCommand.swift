@@ -25,7 +25,11 @@ struct VirtualMachineCommand: AsyncParsableCommand {
     struct Start: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Start a machine by name, or from a spec file.",
-            discussion: "--wait agent also waits for the guest agent, and prints the guest's addresses.")
+            discussion: """
+                --wait agent also waits for the guest agent, and prints the guest's addresses; it waits longer for a \
+                guest that writes to its disks while it boots, up to 10 minutes. --no-window starts a machine with \
+                its window closed, which the Dock icon opens; its screen and input still work.
+                """)
 
         enum Readiness: String, ExpressibleByArgument, CaseIterable {
             case none, running, agent
@@ -39,9 +43,13 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         @Option(help: "What to wait for: none, running or agent.")
         var wait = Readiness.running
 
+        @Flag(name: .customLong("no-window"), help: "Start the machine with its window closed.")
+        var noWindow = false
+
         func run() async throws {
             let service = makeService()
             if machine.hasSuffix(".json") {
+                guard !noWindow else { throw ValidationError("--no-window starts a machine by its name.") }
                 let spec = try JSONDecoder().decode(
                     VirtualMachineSpec.self, from: Data(contentsOf: URL(filePath: machine)))
                 let started = try await service.start(spec)
@@ -49,12 +57,12 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 return
             }
             guard wait != .none else {
-                let started = try await service.startMachine(named: machine)
+                let started = try await service.startMachine(named: machine, opensWindow: !noWindow)
                 printNow("Starting \(started.name) (\(started.id)).")
                 return
             }
             let job = try await service.startJob(
-                .startMachine(name: machine, readiness: wait == .agent ? .agent : .running))
+                .startMachine(name: machine, readiness: wait == .agent ? .agent : .running, opensWindow: !noWindow))
             guard case .started(let status, let guest) = try result(of: try await follow(job, in: service)) else {
                 return
             }

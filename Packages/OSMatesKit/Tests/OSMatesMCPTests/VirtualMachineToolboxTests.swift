@@ -207,6 +207,43 @@ import Testing
         #expect(control.performed == [.move(to: expected)])
     }
 
+    // A display macOS draws nothing of: the actions go, and the check says it cannot see the screen (ADR-0071).
+    // open_window reaches the worker through the job and osmatesd (ADR-0071).
+    @Test func startsAMachineWithItsWindowClosed() async throws {
+        let machine = try await harness.supervisor.createMachine(
+            MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+        _ = try await harness.callTool("vm_start", ["name": "dev", "open_window": false, "wait_seconds": 1])
+
+        let assignment = try await harness.supervisor.checkIn(machine.id, worker: 9, control: control)
+        #expect(!assignment.opensWindow)
+    }
+
+    @Test func saysWhenItCannotSeeTheScreen() async throws {
+        try await startMachine()
+        let reason = "macOS drew no frame of alpine's window for 9 s: the Mac's displays are asleep."
+        control.undrawn = reason
+
+        let result = try await act([["action": "type", "text": "ok"]])
+
+        #expect(result["isError"] != true)
+        #expect(
+            text(result)
+                == "Performed 1 action(s) on alpine. Unverified: The input was sent; OSMates cannot see the screen to "
+                + "check it: \(reason)")
+        #expect(control.performed == [.type("ok")])
+    }
+
+    @Test func aScreenshotSaysWhyItCannotBeTaken() async throws {
+        try await startMachine()
+        let reason = "macOS drew no frame of alpine's window for 9 s: the Mac's displays are asleep."
+        control.failScreenshots(with: ServiceError.displayNotDrawn(reason))
+
+        let result = try await harness.callTool("screen_capture", ["vm": "alpine"])
+
+        #expect(result["isError"] == true)
+        #expect(text(result).contains(reason))
+    }
+
     // Anthropic's batches: stop at the first failure, with its exact words for the rest.
     @Test func stopsAtTheFirstFailingAction() async throws {
         try await startMachine()

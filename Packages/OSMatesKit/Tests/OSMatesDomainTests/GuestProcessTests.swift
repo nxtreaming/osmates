@@ -6,7 +6,7 @@ import Testing
 @Suite struct GuestProcessTests {
     @Test func refusesAnEmptyUser() {
         #expect(throws: GuestRequestError.emptyUser) { try GuestProcessRequest(["id"], user: "").validate() }
-        #expect(throws: GuestRequestError.emptyUser) { try GuestCommand(["id"], user: "").validate() }
+        #expect(throws: GuestRequestError.emptyUser) { try GuestCommand(["id"], user: "").process.validate() }
     }
 
     @Test func keepsTheDesktopAndTheArchitecture() throws {

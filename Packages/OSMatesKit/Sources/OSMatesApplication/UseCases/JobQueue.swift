@@ -8,6 +8,8 @@ public actor JobQueue {
         var status: JobStatus
         var task: Task<Void, Never>?
         var finishedAt: ContinuousClock.Instant?
+        // The progress before the guest's agent went silent, which comes back once it answers (ADR-0071).
+        var beforeSilence: JobProgress??
     }
 
     // Creations run only as jobs, through the supervisor's own call for them (ADR-0047).
@@ -41,6 +43,25 @@ public actor JobQueue {
         entries[id]?.status.updatedAt = .now
     }
 
+    // While the guest's agent does not answer, the progress says so and what the guest does (ADR-0071).
+    private func noteSilence(_ silence: GuestSilence?, of id: JobID, machine: String) {
+        guard let entry = entries[id], entry.status.state == .running else { return }
+        if let silence {
+            if entry.beforeSilence == nil {
+                entries[id]?.beforeSilence = .some(entry.status.progress)
+            }
+            entries[id]?.status.progress = JobProgress(message: "Waiting for the guest agent of \(machine): \(silence)")
+        } else if let before = entry.beforeSilence {
+            entries[id]?.status.progress = before
+            entries[id]?.beforeSilence = nil
+        }
+        entries[id]?.status.updatedAt = .now
+    }
+
+    private func silenceNote(of id: JobID, machine: String) -> FollowedProcess.Note {
+        { [weak self] silence in await self?.noteSilence(silence, of: id, machine: machine) }
+    }
+
     private func write(_ data: Data, to stream: GuestOutputStream, of id: JobID) async throws {
         guard !data.isEmpty else { return }
         try await output.append(data, to: stream, of: id)
@@ -49,6 +70,10 @@ public actor JobQueue {
     }
 
     private func finish(_ id: JobID, _ state: JobState, result: JobResult? = nil, failure: String? = nil) {
+        if let before = entries[id]?.beforeSilence {
+            entries[id]?.status.progress = before
+            entries[id]?.beforeSilence = nil
+        }
         entries[id]?.status.state = state
         entries[id]?.status.result = result
         entries[id]?.status.failure = failure.map(ServiceFailure.init)
@@ -105,8 +130,8 @@ public actor JobQueue {
             }
             try await service.deleteMachine(named: name)
             return .deleted(creation: creation)
-        case .startMachine(let name, let readiness):
-            return try await start(name, readiness: readiness, progress: progress)
+        case .startMachine(let name, let readiness, let opensWindow):
+            return try await start(name, readiness: readiness, opensWindow: opensWindow, progress: progress)
         case .snapshot(let machine, let name, let includingMemory):
             await progress(JobProgress(message: "Snapshotting \(machine)"))
             return .snapshot(
@@ -115,14 +140,14 @@ public actor JobQueue {
             await progress(JobProgress(message: "Reverting \(machine) to \(snapshot)"))
             return .reverted(try await service.revert(machine, to: snapshot))
         case .execute(let machine, let process, let input):
-            return .process(try await execute(process, input: input, in: running(machine), output: write))
+            return .process(try await execute(process, input: input, in: running(machine), job: id, output: write))
         case .run(let run):
             let disposable = DisposableRun(service: service, host: host, startTimeout: startTimeout)
             return .run(try await disposable.perform(run, progress: progress, output: write))
         case .transfer(let transfer):
             return .transfer(
                 try await FileTransfers(service: service, host: host)
-                    .perform(transfer, in: running(transfer.machine), progress: progress))
+                    .perform(transfer, in: running(transfer.machine).id, progress: progress))
         case .clipboard(let transfer):
             return .clipboard(try await copyClipboardFiles(transfer, progress: progress))
         case .compactDisk(let machine):
@@ -147,7 +172,8 @@ public actor JobQueue {
     private func copyClipboardFiles(_ transfer: ClipboardFileTransfer, progress: @escaping FileTransfers.Progress)
         async throws -> ClipboardFileCopy
     {
-        let clipboard = ServiceGuestClipboard(service: service, machine: try await running(transfer.machine))
+        let machine = try await running(transfer.machine)
+        let clipboard = ServiceGuestClipboard(service: service, machine: machine.id, name: machine.name)
         let files = ClipboardFiles(clipboard: clipboard, host: host)
         let report: ClipboardFiles.Progress = { fraction in
             await progress(JobProgress(fraction: fraction, message: "Copying the files"))
@@ -186,11 +212,11 @@ public actor JobQueue {
         }
     }
 
-    private func start(_ name: String, readiness: MachineReadiness, progress: FileTransfers.Progress) async throws
-        -> JobResult
-    {
+    private func start(
+        _ name: String, readiness: MachineReadiness, opensWindow: Bool, progress: @escaping FileTransfers.Progress
+    ) async throws -> JobResult {
         await progress(JobProgress(message: "Starting \(name)"))
-        var status = try await service.startMachine(named: name)
+        var status = try await service.startMachine(named: name, opensWindow: opensWindow)
         let deadline = ContinuousClock.now + startTimeout
         while status.state == .starting, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(250))
@@ -200,42 +226,45 @@ public actor JobQueue {
             throw ServiceError.launchFailed("\(name) is \(status.state.rawValue): \(status.detail ?? "no detail")")
         }
         guard readiness == .agent else { return .started(status, guest: nil) }
-        await progress(JobProgress(message: "Waiting for the guest agent of \(name)"))
-        return .started(status, guest: try await service.readyGuest(status.id, timeout: startTimeout))
+        let waiting = "Waiting for the guest agent of \(name)"
+        await progress(JobProgress(message: waiting))
+        let guest = try await service.readyGuest(status.id, timeout: startTimeout) { silence in
+            await progress(JobProgress(message: silence.map { "\(waiting): \($0)" } ?? waiting))
+        }
+        return .started(status, guest: guest)
     }
 
-    private func running(_ machine: String) async throws -> VirtualMachineID {
+    private func running(_ machine: String) async throws -> VirtualMachineStatus {
         let found = try await service.virtualMachines().first { status in
             !status.state.isFinal
                 && (status.name == machine || status.id.description.caseInsensitiveCompare(machine) == .orderedSame)
         }
         guard let found else { throw ServiceError.noSuchMachine(machine) }
-        return found.id
+        return found
     }
 
+    // The program starts once the agent answers, a starting machine's included, and is followed through a silent
+    // agent; only a cancel kills it (ADR-0071).
     private func execute(
-        _ request: GuestProcessRequest, input: Data?, in id: VirtualMachineID, output: @escaping DisposableRun.Output
+        _ request: GuestProcessRequest, input: Data?, in machine: VirtualMachineStatus, job: JobID,
+        output: @escaping DisposableRun.Output
     ) async throws -> GuestProcessState {
-        let process = try await service.startProcess(request, in: id)
-        let channel = ServiceProcessChannel(service: service, process: process)
-        do {
-            let exit = try await channel.killingOnCancel {
-                // Nobody can feed a job later, so a program that reads its input gets what there is and its end.
-                async let feeding: Void = Self.feed(request.takesInput ? input ?? Data() : nil, to: channel)
-                async let errors: Void = channel.receiveOutput(.standardError) { try await output(.standardError, $0) }
-                try await channel.receiveOutput(.standardOutput) { try await output(.standardOutput, $0) }
-                _ = try await (feeding, errors)
-                return try await channel.waitForExit()
-            }
-            try? await channel.release()
-            return exit
-        } catch {
-            try? await channel.release()
-            throw error
+        let note = silenceNote(of: job, machine: machine.name)
+        try await service.waitForGuest(machine.id, rule: .exec, note: note)
+        let channel = try await service.startFollowing(request, in: machine.id, machine: machine.name, note: note)
+        let exit = try await channel.killingOnCancel {
+            // Nobody can feed a job later, so a program that reads its input gets what there is and its end.
+            async let feeding: Void = Self.feed(request.takesInput ? input ?? Data() : nil, to: channel)
+            async let errors: Void = channel.receiveOutput(.standardError) { try await output(.standardError, $0) }
+            try await channel.receiveOutput(.standardOutput) { try await output(.standardOutput, $0) }
+            _ = try await (feeding, errors)
+            return try await channel.waitForExit()
         }
+        await channel.releaseWhenAnswered()
+        return exit
     }
 
-    private static func feed(_ input: Data?, to channel: ServiceProcessChannel) async throws {
+    private static func feed(_ input: Data?, to channel: FollowedProcess) async throws {
         guard let input else { return }
         var pending: Data? = input
         try await channel.sendInput {
