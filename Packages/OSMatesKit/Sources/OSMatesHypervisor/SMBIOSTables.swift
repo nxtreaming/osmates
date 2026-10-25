@@ -2,7 +2,8 @@ import Foundation
 import OSMatesDomain
 
 // SMBIOS 3.1 structures (DSP0134), the first version with ARMv8 processors, in the fw_cfg files of QEMU's virt
-// machine, which EDK2's ArmVirtQemu installs (ADR-0039). The firmware adds its own BIOS Information (type 0).
+// machine, which EDK2's ArmVirtQemu installs (ADR-0039), and the vCPU's caches (ADR-0076). The firmware adds its own
+// BIOS Information (type 0).
 struct SMBIOSTables {
     let machine: VirtualMachineID
     let serialNumber: String
@@ -10,13 +11,15 @@ struct SMBIOSTables {
     let memorySize: UInt64
     // vCPU 0's MIDR_EL1.
     let processorID: UInt64
+    let caches: [ProcessorCache]
 
-    init(spec: VirtualMachineSpec, processorID: UInt64) {
+    init(spec: VirtualMachineSpec, processorID: UInt64, caches: [ProcessorCache]) {
         machine = spec.id
         serialNumber = MachineIdentity(machine: spec.id).serial(of: "system")
         cpuCount = spec.cpuCount
         memorySize = spec.memorySize
         self.processorID = processorID
+        self.caches = caches
     }
 
     static let tablesFile = "etc/smbios/smbios-tables"
@@ -30,10 +33,9 @@ struct SMBIOSTables {
     static let processorVersion = "OSMates Virtual CPU"
 
     func files() -> [FirmwareConfiguration.File] {
-        let structures = [
-            system(), baseboard(), chassis(), processor(), memoryArray(), memoryDevice(), mappedAddress(), boot(),
-            Structure(type: 127),
-        ]
+        let structures =
+            [system(), baseboard(), chassis(), processor()] + caches.indices.map(cache(at:))
+            + [memoryArray(), memoryDevice(), mappedAddress(), boot(), Structure(type: 127)]
         let tables = structures.flatMap(\.encoded)
         return [
             FirmwareConfiguration.File(name: Self.tablesFile, data: Data(tables)),
@@ -49,8 +51,8 @@ struct SMBIOSTables {
         return anchor
     }
 
-    private static func handle(of type: UInt8) -> UInt16 {
-        UInt16(type) << 8
+    private static func handle(of type: UInt8, index: Int = 0) -> UInt16 {
+        UInt16(type) << 8 | UInt16(index)
     }
 
     // MARK: - Structures
@@ -58,11 +60,14 @@ struct SMBIOSTables {
     // A formatted area after the 4-byte header, then strings numbered from 1 (6.1.3).
     private struct Structure {
         let type: UInt8
+        // Of the structures of its type.
+        let index: Int
         var fields: [UInt8] = []
         private var strings: [String] = []
 
-        init(type: UInt8) {
+        init(type: UInt8, index: Int = 0) {
             self.type = type
+            self.index = index
         }
 
         mutating func string(_ value: String) -> UInt8 {
@@ -71,7 +76,8 @@ struct SMBIOSTables {
         }
 
         var encoded: [UInt8] {
-            var bytes = [type, UInt8(4 + fields.count)] + AML.bytes(SMBIOSTables.handle(of: type)) + fields
+            var bytes =
+                [type, UInt8(4 + fields.count)] + AML.bytes(SMBIOSTables.handle(of: type, index: index)) + fields
             bytes += strings.flatMap { Array($0.utf8) + [0] }
             bytes += strings.isEmpty ? [0, 0] : [0]
             return bytes
@@ -121,11 +127,54 @@ struct SMBIOSTables {
         processor.fields = [socket, 0x03, 0xFE, maker]
         processor.fields += AML.bytes(UInt32(truncatingIfNeeded: processorID)) + AML.bytes(UInt32(0)) + [version, 0]
         processor.fields += AML.bytes(UInt16(0)) + AML.bytes(UInt16(0)) + AML.bytes(UInt16(0)) + [0x41, 0x06]
-        processor.fields += AML.bytes(UInt16.max) + AML.bytes(UInt16.max) + AML.bytes(UInt16.max) + [0, 0, 0]
+        processor.fields += (1...3).flatMap { AML.bytes(cacheHandle(ofLevel: $0)) } + [0, 0, 0]
         processor.fields += [count, count, count] + AML.bytes(characteristics) + AML.bytes(UInt16(0x0101))
         processor.fields += AML.bytes(wideCount) + AML.bytes(wideCount) + AML.bytes(wideCount)
         return processor
     }
+
+    // The last structure of the level, its data cache when it has one, as EDK2's processor driver ends up with; FFFFh
+    // without a cache.
+    private func cacheHandle(ofLevel level: Int) -> UInt16 {
+        caches.indices.last { caches[$0].level == level }.map { Self.handle(of: 7, index: $0) } ?? .max
+    }
+
+    // Cache Information (7.8), as EDK2's processor driver for Arm hardware writes it: internal and enabled, write-back
+    // but for instructions, its SRAM, speed and error correction unknown. The size is the level's total in the socket,
+    // as 7.8.1 asks, where EDK2 gives one core's.
+    private func cache(at index: Int) -> Structure {
+        let cache = caches[index]
+        var structure = Structure(type: 7, index: index)
+        let (kind, type): (String, UInt8) =
+            switch cache.kind {
+            case .instruction: ("Instruction ", 0x03)
+            case .data: ("Data ", 0x04)
+            case .unified: ("", 0x05)
+            }
+        let socket = structure.string("L\(cache.level) \(kind)Cache")
+        let mode: UInt16 = cache.kind == .instruction ? 3 : 1
+        let configuration = mode << 8 | 1 << 7 | UInt16(cache.level - 1)
+        let instances = cache.isShared ? 1 : UInt64(max(cpuCount, 1))
+        let (size, wideSize) = Self.cacheSizes(kibibytes: Self.units(UInt64(cache.size) * instances, of: 1 << 10))
+        structure.fields = [socket] + AML.bytes(configuration) + AML.bytes(size) + AML.bytes(size)
+        structure.fields += AML.bytes(UInt16(0x0002)) + AML.bytes(UInt16(0x0002)) + [0, 0x02, type]
+        structure.fields += [Self.associativity[cache.ways] ?? 0x01] + AML.bytes(wideSize) + AML.bytes(wideSize)
+        return structure
+    }
+
+    // The 16-bit and 32-bit sizes (7.8.1): KiB below 32 MiB, then 64 KiB units with the granularity bit in both, and
+    // FFFFh in the 16-bit one above 2047 MiB.
+    private static func cacheSizes(kibibytes: UInt64) -> (UInt16, UInt32) {
+        guard kibibytes >= 0x8000 else { return (UInt16(kibibytes), UInt32(kibibytes)) }
+        let blocks = units(kibibytes, of: 64)
+        let wide = 0x8000_0000 | UInt32(min(blocks, 0x7FFF_FFFF))
+        return (kibibytes <= 2047 << 10 ? 0x8000 | UInt16(blocks) : .max, wide)
+    }
+
+    // Ways to the values of Associativity (7.8.5); any other count is Other.
+    private static let associativity: [UInt32: UInt8] = [
+        1: 0x03, 2: 0x04, 4: 0x05, 8: 0x07, 16: 0x08, 12: 0x09, 24: 0x0A, 32: 0x0B, 48: 0x0C, 64: 0x0D, 20: 0x0E,
+    ]
 
     // Physical Memory Array (7.17) of system memory without error correction, holding one device.
     private func memoryArray() -> Structure {

@@ -162,8 +162,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         self.uart = uart
         let realTimeClock = PL031(base: MemoryMap.rtc, file: boot.realTimeClock)
         self.realTimeClock = realTimeClock
+        let caches = Self.processorCaches()
         let tables = ACPITables(
-            cpuCount: spec.cpuCount, interruptController: interruptController, hasTPM: tpm != nil,
+            cpuCount: spec.cpuCount, caches: caches, interruptController: interruptController, hasTPM: tpm != nil,
             batterySerial: identity.serial(of: "battery/0"), hasGenerationCounter: spec.generation != nil)
         let generationCounter = spec.generation.map { GenerationCounter(memory: ram, generation: $0) }
         self.generationCounter = generationCounter
@@ -250,7 +251,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         let configuration = FirmwareConfiguration(
             base: MemoryMap.firmwareConfiguration, memory: ram,
             files: [ramfb?.file].compactMap(\.self) + tables.files() + (generationCounter?.files ?? [])
-                + SMBIOSTables(spec: spec, processorID: cpus[0].midr).files())
+                + SMBIOSTables(spec: spec, processorID: cpus[0].midr, caches: caches).files())
         let trustedPlatform: [any MMIODevice] = tpm.map { [$0, PhysicalPresence()] } ?? []
         bus = MMIOBus(
             devices: [
@@ -261,6 +262,16 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         resettable = [code, variables, uart, configuration, pci, events] + optional.compactMap(\.self)
         if !restoring {
             followTheBattery()
+        }
+    }
+
+    // Without them the guest is told of no cache, as before ADR-0076.
+    private static func processorCaches() -> [ProcessorCache] {
+        do {
+            return try ProcessorCache.hypervisor()
+        } catch {
+            logger.error("The vCPU's caches cannot be read: \(String(describing: error), privacy: .public)")
+            return []
         }
     }
 

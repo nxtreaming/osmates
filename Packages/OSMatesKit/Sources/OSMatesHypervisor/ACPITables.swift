@@ -12,23 +12,25 @@ struct ACPITables {
     let batterySerial: String
     // A VM generation counter, for a machine with a generation (ADR-0064).
     let hasGenerationCounter: Bool
+    let caches: [ProcessorCache]
 
     init(
-        cpuCount: Int, interruptController: InterruptController, hasTPM: Bool, batterySerial: String,
-        hasGenerationCounter: Bool = false
+        cpuCount: Int, caches: [ProcessorCache], interruptController: InterruptController, hasTPM: Bool,
+        batterySerial: String, hasGenerationCounter: Bool = false
     ) {
         self.init(
-            cpuCount: cpuCount, redistributorSize: interruptController.redistributorSize,
+            cpuCount: cpuCount, caches: caches, redistributorSize: interruptController.redistributorSize,
             messageFrameSize: interruptController.messageFrameSize,
             messageInterrupts: interruptController.messageInterrupts, hasTPM: hasTPM, batterySerial: batterySerial,
             hasGenerationCounter: hasGenerationCounter)
     }
 
     init(
-        cpuCount: Int, redistributorSize: UInt64, messageFrameSize: UInt64, messageInterrupts: Range<UInt32>,
-        hasTPM: Bool, batterySerial: String, hasGenerationCounter: Bool = false
+        cpuCount: Int, caches: [ProcessorCache], redistributorSize: UInt64, messageFrameSize: UInt64,
+        messageInterrupts: Range<UInt32>, hasTPM: Bool, batterySerial: String, hasGenerationCounter: Bool = false
     ) {
         self.cpuCount = cpuCount
+        self.caches = caches
         self.redistributorSize = redistributorSize
         self.messageFrameSize = messageFrameSize
         self.messageInterrupts = messageInterrupts
@@ -79,9 +81,11 @@ struct ACPITables {
         var entries = [
             add(fixedDescription(dsdt: dsdt), pointers: pointer(140)),
             add(interruptControllers()),
+            add(processorTopology()),
             add(genericTimer()),
             add(pciConfiguration()),
             add(serialConsole()),
+            add(debugPort()),
         ]
         if hasTPM {
             entries.append(add(trustedPlatformModule()))
@@ -160,6 +164,65 @@ struct ACPITables {
         return Self.table("APIC", revision: 5, body)
     }
 
+    // PPTT 2 as QEMU's virt machine writes it (5.2.30): one package of identical cores with the shared caches, and a leaf
+    // for each vCPU whose ACPI processor ID is its UID in the MADT, with its level 1 caches. The package has no ID, as
+    // no processor container device names one. A node names its lowest level's caches, which point at the next level's
+    // within the node, as Next Level of Cache is private to the node: Linux takes a cache a leaf links to for the
+    // leaf's own.
+    private func processorTopology() -> Data {
+        let shared = caches.filter(\.isShared)
+        let own = caches.filter { !$0.isShared }
+        let package = 36
+        let lowest = shared.map(\.level).min()
+        let named = shared.indices.filter { shared[$0].level == lowest }
+        let sharedOffsets = shared.indices.map { package + 20 + 4 * named.count + 24 * $0 }
+        var nodes = Self.processor(flags: 0x11, parent: 0, id: 0, resources: named.map { sharedOffsets[$0] })
+        for cache in shared {
+            nodes += Self.cacheNode(cache, next: Self.nextLevel(after: cache, in: shared, at: sharedOffsets))
+        }
+        for index in 0..<cpuCount {
+            let ownOffsets = own.indices.map { package + nodes.count + 24 * $0 }
+            for cache in own {
+                nodes += Self.cacheNode(cache, next: 0)
+            }
+            nodes += Self.processor(flags: 0x0A, parent: package, id: index, resources: ownOffsets)
+        }
+        return Self.table("PPTT", revision: 2, Data(nodes))
+    }
+
+    private static func processor(flags: UInt32, parent: Int, id: Int, resources: [Int]) -> [UInt8] {
+        [0, UInt8(20 + 4 * resources.count), 0, 0] + AML.bytes(flags) + AML.bytes(UInt32(parent))
+            + AML.bytes(UInt32(id)) + AML.bytes(UInt32(resources.count)) + resources.flatMap { AML.bytes(UInt32($0)) }
+    }
+
+    // The next shared level's cache of the same kind, or the unified one, that `cache` is backed by; 0 for the last
+    // level.
+    private static func nextLevel(after cache: ProcessorCache, in shared: [ProcessorCache], at offsets: [Int]) -> Int {
+        let next = shared.indices.first { index in
+            shared[index].level == cache.level + 1
+                && (shared[index].kind == .unified || cache.kind == .unified || shared[index].kind == cache.kind)
+        }
+        return next.map { offsets[$0] } ?? 0
+    }
+
+    // A cache type structure without the cache ID of revision 3. Size, sets, associativity, allocation, type, write
+    // policy for caches that write and line size are valid; an associativity past a byte is left out.
+    private static func cacheNode(_ cache: ProcessorCache, next: Int) -> [UInt8] {
+        let fitsAssociativity = cache.ways <= UInt8.max
+        var flags: UInt32 = 0b0101_1111 | (cache.kind == .instruction ? 0 : 1 << 5)
+        if !fitsAssociativity { flags &= ~(1 << 2) }
+        // Read allocation for instructions; read and write allocation, write-back, for data.
+        let attributes: UInt8 =
+            switch cache.kind {
+            case .data: 0x02
+            case .instruction: 0x04
+            case .unified: 0x0A
+            }
+        return [1, 24, 0, 0] + AML.bytes(flags) + AML.bytes(UInt32(next)) + AML.bytes(cache.size)
+            + AML.bytes(cache.sets)
+            + [fitsAssociativity ? UInt8(cache.ways) : 0, attributes] + AML.bytes(cache.lineSize)
+    }
+
     // GTDT: the architected timers' private interrupts, level-triggered, active high and always on (5.2.25).
     private func genericTimer() -> Data {
         var body = Data(AML.bytes(UInt64.max) + AML.bytes(UInt32(0)))
@@ -186,6 +249,20 @@ struct ACPITables {
         body.append(contentsOf: [7, 0, 1, 0, 0, 0] + AML.bytes(UInt16.max) + AML.bytes(UInt16.max))
         body.append(contentsOf: [0, 0, 0] + AML.bytes(UInt32(0)) + [0] + AML.bytes(UInt32(0)))
         return Self.table("SPCR", revision: 2, body)
+    }
+
+    // DBG2 0 (Microsoft's Debug Port Table 2): one device, the PL011, with its registers as in the SPCR and its device's
+    // full path, and no OEM data.
+    private func debugPort() -> Data {
+        let namespace = Array("\\_SB.COM0".utf8) + [0]
+        let (registers, addressSize, name) = (22, 34, 38)
+        var device: [UInt8] = [0] + AML.bytes(UInt16(name + namespace.count)) + [1]
+        device += AML.bytes(UInt16(namespace.count)) + AML.bytes(UInt16(name)) + AML.bytes(UInt32(0))
+        // A serial port, subtype Arm PL011 UART.
+        device += AML.bytes(UInt16(0x8000)) + AML.bytes(UInt16(0x0003)) + AML.bytes(UInt16(0))
+        device += AML.bytes(UInt16(registers)) + AML.bytes(UInt16(addressSize))
+        device += [0, 32, 0, 3] + AML.bytes(MemoryMap.uart) + AML.bytes(UInt32(MemoryMap.deviceSize)) + namespace
+        return Self.table("DBG2", revision: 0, Data(AML.bytes(UInt32(44)) + AML.bytes(UInt32(1)) + device))
     }
 
     // TPM2 4 of a client TPM with the FIFO interface, which needs no start method (TCG ACPI Specification 1.3, 8.3).

@@ -288,8 +288,8 @@ extension IntegrationTests {
             #expect(refused?.output.contains("in steps of 8") == true, "\(String(describing: refused))")
         }
 
-        // EDK2 installs every SMBIOS structure of the engine, and its own BIOS Information (ADR-0039). Its release build
-        // drops a structure it rejects without a word, so the shell's listing is what tells.
+        // EDK2 installs every SMBIOS structure of the engine, the caches' too (ADR-0076), and its own BIOS Information
+        // (ADR-0039). Its release build drops a structure it rejects without a word, so the shell's listing is what tells.
         @Test(.timeLimit(.minutes(10)))
         func describesTheMachineWithSMBIOS() async throws {
             let environment = try #require(environment)
@@ -310,7 +310,7 @@ extension IntegrationTests {
             // One command at a time: the firmware's keyboard buffer is short while a command prints.
             for (command, marker) in [
                 ("smbiosview -s", "Type=127"), ("smbiosview -t 1", "Family: "), ("smbiosview -t 0", "BIOS Version: "),
-                ("smbiosview -t 4", "OSMates Virtual CPU"),
+                ("smbiosview -t 4", "OSMates Virtual CPU"), ("smbiosview -t 7", "L2 Cache"),
             ] {
                 try environment.run(environment.cli, "vm", "type", spec.name, command + "\n")
                 #expect(try await shows(marker), "\(Self.text(of: environment.console(of: spec)).suffix(2000))")
@@ -320,11 +320,11 @@ extension IntegrationTests {
             let listed = text.matches(of: /Type=(\d{3}) +Handle=0x([0-9A-Fa-f]{4})/).map {
                 "\($0.output.1) \($0.output.2.uppercased())"
             }
-            #expect(listed.count == 10, "\(listed)")
+            #expect(listed.count == 13, "\(listed)")
             #expect(
                 Set(listed.filter { !$0.hasPrefix("127") }) == [
-                    "000 0000", "001 0100", "002 0200", "003 0300", "004 0400", "016 1000", "017 1100", "019 1300",
-                    "032 2000",
+                    "000 0000", "001 0100", "002 0200", "003 0300", "004 0400", "007 0700", "007 0701", "007 0702",
+                    "016 1000", "017 1100", "019 1300", "032 2000",
                 ], "\(listed)")
             for line in [
                 "Manufacturer: OSMates", "ProductName: Virtual Machine Arm64", "Family: Virtual Machine",
@@ -1263,6 +1263,74 @@ extension IntegrationTests {
             let busy = threads.filter { $0.cpu >= 50 }
             print("The worker's busy threads ran at priorities \(busy.map(\.priority)).")
             #expect(busy.filter { $0.priority == 37 }.count >= 4, "\(threads)")
+        }
+
+        // Ubuntu with 4 vCPUs finds, from the PPTT, one package and one cluster of 4 cores, each with its level 1 data and
+        // instruction caches, and one level 2 they share, of the sizes Hypervisor.framework's vCPU configuration gives;
+        // and the DBG2, but no IORT (ADR-0076).
+        @Test(.timeLimit(.minutes(10)))
+        func describesItsProcessorsAndCaches() async throws {
+            let environment = try #require(environment)
+            let caches = try VCPUCaches.current()
+            let probe = """
+                systemctl is-system-running --wait > /dev/null 2>&1
+                {
+                for cpu in /sys/devices/system/cpu/cpu[0-9]*; do
+                  topology=$cpu/topology
+                  echo "OSMATES-CPU ${cpu##*cpu} $(cat $topology/physical_package_id) $(cat $topology/cluster_id)" \
+                    "$(cat $topology/core_id) $(cat $topology/thread_siblings_list)"
+                  for index in $cpu/cache/index*; do
+                    echo "OSMATES-CACHE ${cpu##*cpu} ${index##*index} $(cat $index/level) $(cat $index/type)" \
+                      "$(cat $index/size) $(cat $index/ways_of_associativity) $(cat $index/coherency_line_size)" \
+                      "$(cat $index/shared_cpu_list)"
+                  done
+                done
+                echo "OSMATES-TABLES $(ls /sys/firmware/acpi/tables | tr '\\n' ' ')"
+                echo OSMATES-PROCESSORS-DONE
+                } > /dev/ttyAMA0
+                """
+            let (spec, files) = try await environment.startEngineLinux(
+                named: "uefi-processors", running: probe, network: nil, cpuCount: 4)
+            defer { remove(files) }
+            defer { environment.stop(spec) }
+            #expect(
+                try await environment.eventually(timeout: .seconds(300)) {
+                    environment.console(of: spec).contains("OSMATES-PROCESSORS-DONE")
+                }, "\(Self.text(of: environment.console(of: spec)).suffix(2000))")
+            let console = Self.text(of: environment.console(of: spec))
+            Attachment.record(console, named: "\(spec.name)-console.txt")
+
+            let cpus = console.matches(of: /OSMATES-CPU (\d+) (\d+) (\d+) (\d+) (\S+)/).map {
+                (
+                    cpu: String($0.output.1), package: String($0.output.2), cluster: String($0.output.3),
+                    core: String($0.output.4), siblings: String($0.output.5)
+                )
+            }
+            #expect(cpus.map(\.cpu).sorted() == ["0", "1", "2", "3"], "\(cpus)")
+            #expect(Set(cpus.map(\.package)).count == 1 && Set(cpus.map(\.cluster)).count == 1, "\(cpus)")
+            #expect(cpus.map(\.core).sorted() == ["0", "1", "2", "3"], "\(cpus)")
+            #expect(cpus.allSatisfy { $0.siblings == $0.cpu }, "\(cpus)")
+
+            let listed = Set(
+                console.matches(of: /OSMATES-CACHE (\d+ \d+ \d+ \w+ \S+ \d+ \d+ \S+)/).map { String($0.output.1) })
+            // CPU, index, level, type, size, ways, line size and the CPUs that share it, as sysfs gives them.
+            func line(_ cpu: Int, _ index: Int, _ type: String, _ cache: VCPUCaches.Cache, _ shared: String) -> String {
+                let level = type == "Unified" ? 2 : 1
+                return "\(cpu) \(index) \(level) \(type) \(cache.kibibytes)K \(cache.ways) \(cache.lineSize) \(shared)"
+            }
+            let expected = Set(
+                (0..<4).flatMap { cpu in
+                    [
+                        line(cpu, 0, "Data", caches.l1Data, "\(cpu)"),
+                        line(cpu, 1, "Instruction", caches.l1Instruction, "\(cpu)"),
+                        line(cpu, 2, "Unified", caches.l2, "0-3"),
+                    ]
+                })
+            #expect(listed == expected, "\(caches)")
+
+            let tables = try #require(console.firstMatch(of: /OSMATES-TABLES ([^\n]*)/)).output.1.split(separator: " ")
+            #expect(tables.contains("PPTT") && tables.contains("DBG2"), "\(tables)")
+            #expect(!tables.contains("IORT"), "\(tables)")
         }
 
         // Each thread of a process as `ps -M` lists it: its share of a processor in percent, and its priority.

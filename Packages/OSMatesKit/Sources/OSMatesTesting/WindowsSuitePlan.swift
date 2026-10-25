@@ -62,6 +62,7 @@ public enum WindowsSuitePlan {
         Step("network", needs: [.agent]),
         Step("ssh", needs: [.agent]),
         Step("smbios", needs: [.agent]),
+        Step("processors", needs: [.agent]),
         Step("clock", needs: [.agent]),
         Step("device-ids", needs: [.agent]),
         Step("file-copy", needs: [.agent]),

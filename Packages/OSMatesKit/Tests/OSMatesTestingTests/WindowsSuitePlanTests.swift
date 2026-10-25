@@ -122,8 +122,8 @@ struct WindowsSuitePlanTests {
         let steps = Plan.steps
         #expect(
             steps.map(\.id) == [
-                "install", "secure-boot-store", "first-desktop", "agent", "network", "ssh", "smbios", "clock",
-                "device-ids", "file-copy", "agent-update", "agent-silence", "agent-down", "stops", "restarts",
+                "install", "secure-boot-store", "first-desktop", "agent", "network", "ssh", "smbios", "processors",
+                "clock", "device-ids", "file-copy", "agent-update", "agent-silence", "agent-down", "stops", "restarts",
                 "power-supply", "secure-boot", "display", "pause", "desktop-programs", "desktop-run", "paste",
                 "clipboard", "elements", "shares", "shares-reads", "click", "keyboard-wake", "typing", "throughput",
                 "disk", "trim", "disk-fragment", "disk-snapshot", "disk-clone", "disk-clone-boot", "disk-clone-delete",

@@ -51,8 +51,8 @@ final class VirtualCPU: @unchecked Sendable {
 
     var mpidr: UInt64 { 1 << 31 | Self.affinity(ofIndex: index) }
 
-    // Aff0 numbers the CPUs, as in the device tree and the MADT.
-    static func affinity(ofIndex index: Int) -> UInt64 { UInt64(index) }
+    // 16 CPUs to each Aff1 value, as KVM and QEMU give them: a GICv3 SGI names its targets among 16 Aff0 values.
+    static func affinity(ofIndex index: Int) -> UInt64 { UInt64(index / 16) << 8 | UInt64(index % 16) }
 
     var isPoweredOn: Bool {
         condition.withLock { isOn }

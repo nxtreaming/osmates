@@ -1182,6 +1182,7 @@ extension IntegrationTests {
                 },
                 "ssh": { try checksSSH($0) },
                 "smbios": { try checksTheSMBIOS($0) },
+                "processors": { try describesItsProcessors($0) },
                 "clock": { try await checksTheRealTimeClock($0) },
                 "device-ids": { try await checksTheDeviceIDs($0) },
                 "file-copy": { try copiesAFile($0) },

@@ -76,8 +76,8 @@ import Testing
     @Test func pointsFromTheRootToEveryTableWithValidChecksums() throws {
         let loaded = try Loaded(
             ACPITables(
-                cpuCount: 4, redistributorSize: 4 * 0x20000, messageFrameSize: 0x10000, messageInterrupts: 96..<160,
-                hasTPM: true, batterySerial: Self.serial
+                cpuCount: 4, caches: ProcessorCacheTests.thisMac, redistributorSize: 4 * 0x20000,
+                messageFrameSize: 0x10000, messageInterrupts: 96..<160, hasTPM: true, batterySerial: Self.serial
             ).files())
         let rootPointer = try #require(loaded.blobs[ACPITables.rootPointerFile]?.data)
         #expect(String(decoding: rootPointer[0..<8], as: UTF8.self) == "RSD PTR ")
@@ -108,14 +108,15 @@ import Testing
                 #expect(table.count == 44 + 4 * 80 + 24 + 16 + 24)
             }
         }
-        #expect(signatures == ["FACP", "APIC", "GTDT", "MCFG", "SPCR", "TPM2"])
+        #expect(signatures == ["FACP", "APIC", "PPTT", "GTDT", "MCFG", "SPCR", "DBG2", "TPM2"])
+        #expect(!signatures.contains("IORT"), "no ITS and no SMMU to map")
     }
 
     static let serial = "0123456789AB"
 
     static func dsdt(serial: String = serial) throws -> Data {
         let files = ACPITables(
-            cpuCount: 1, redistributorSize: 0x20000, messageFrameSize: 0x10000, messageInterrupts: 96..<160,
+            cpuCount: 1, caches: [], redistributorSize: 0x20000, messageFrameSize: 0x10000, messageInterrupts: 96..<160,
             hasTPM: false, batterySerial: serial
         ).files()
         return try #require(files.first { $0.name == ACPITables.tablesFile }).data
@@ -216,7 +217,8 @@ import Testing
         #expect(Data(ACPITables.physicalPresence(base: 0x0C00_5000)) == Self.physicalPresence)
         let loaded = try Loaded(
             ACPITables(
-                cpuCount: 1, redistributorSize: 0x20000, messageFrameSize: 0x10000, messageInterrupts: 96..<160,
+                cpuCount: 1, caches: [], redistributorSize: 0x20000, messageFrameSize: 0x10000,
+                messageInterrupts: 96..<160,
                 hasTPM: true, batterySerial: Self.serial
             ).files())
         let tables = try #require(loaded.blobs[ACPITables.tablesFile]?.data)
@@ -292,7 +294,7 @@ extension ACPITablesTests {
         let counter = GenerationCounter(
             memory: GuestMemory(base: 0x4000_0000, size: 4096, pointer: pointer), generation: .random(onVolume: nil))
         return ACPITables(
-            cpuCount: 1, redistributorSize: 0x20000, messageFrameSize: 0x10000, messageInterrupts: 96..<160,
+            cpuCount: 1, caches: [], redistributorSize: 0x20000, messageFrameSize: 0x10000, messageInterrupts: 96..<160,
             hasTPM: false, batterySerial: serial, hasGenerationCounter: true
         ).files() + counter.files
     }
@@ -349,11 +351,151 @@ extension ACPITablesTests {
         #expect(tables.firstRange(of: Data("VGEN".utf8)) == nil)
         #expect(tables.firstRange(of: Data("VGIA".utf8)) == nil)
         let files = ACPITables(
-            cpuCount: 1, redistributorSize: 0x20000, messageFrameSize: 0x10000, messageInterrupts: 96..<160,
+            cpuCount: 1, caches: [], redistributorSize: 0x20000, messageFrameSize: 0x10000, messageInterrupts: 96..<160,
             hasTPM: false, batterySerial: Self.serial
         ).files()
         let commands = try #require(files.first { $0.name == ACPITables.loaderFile }).data
         #expect(commands.firstRange(of: Data(GenerationCounter.blobFile.utf8)) == nil)
+    }
+}
+
+// MARK: - Processors and the debug port (ADR-0076)
+
+extension ACPITablesTests {
+    // The tables the XSDT points to, by signature, once the loader ran.
+    static func tables(cpuCount: Int, caches: [ProcessorCache] = ProcessorCacheTests.thisMac) throws -> [String: Data] {
+        let loaded = try Loaded(
+            ACPITables(
+                cpuCount: cpuCount, caches: caches, redistributorSize: UInt64(cpuCount) * 0x20000,
+                messageFrameSize: 0x10000, messageInterrupts: 96..<160, hasTPM: false, batterySerial: serial
+            ).files())
+        let rootPointer = try #require(loaded.blobs[ACPITables.rootPointerFile]?.data)
+        let xsdt = try #require(loaded.table(at: rootPointer.integer(UInt64.self, at: 24)))
+        var tables: [String: Data] = [:]
+        for offset in stride(from: 36, to: xsdt.count, by: 8) {
+            let table = try #require(loaded.table(at: xsdt.integer(UInt64.self, at: offset)))
+            tables[String(decoding: table[0..<4], as: UTF8.self)] = Data(table)
+        }
+        return tables
+    }
+
+    // As QEMU's virt machine writes it: the package at 36 with the L2, then each vCPU's level 1 instruction and data
+    // caches, which point at no next level, and its leaf, whose ACPI processor ID is the vCPU's UID in the MADT.
+    @Test func describesTheProcessorTopology() throws {
+        let tables = try Self.tables(cpuCount: 4)
+        let pptt = try #require(tables["PPTT"])
+        #expect(pptt[8] == 2, "revision")
+        #expect(pptt.count == 388 && pptt.integer(UInt32.self, at: 4) == 388)
+        #expect(pptt.reduce(0, &+) == 0)
+        #expect(Data(pptt[36..<60]) == Self.compiled("00180000 11000000 00000000 00000000 01000000 3C000000"))
+        #expect(Data(pptt[60..<84]) == Self.compiled("01180000 7F000000 00000000 00004000 00080000 100A8000"))
+        #expect(Data(pptt[84..<108]) == Self.compiled("01180000 5F000000 00000000 00000200 00020000 04044000"))
+        #expect(Data(pptt[108..<132]) == Self.compiled("01180000 7F000000 00000000 00000100 80000000 08024000"))
+        #expect(
+            Data(pptt[132..<160]) == Self.compiled("001C0000 0A000000 24000000 00000000 02000000 54000000 6C000000"))
+        let madt = try #require(tables["APIC"])
+        for index in 0..<4 {
+            let leaf = 132 + 76 * index
+            #expect(pptt[leaf] == 0 && pptt.integer(UInt32.self, at: leaf + 4) == 0x0A, "vCPU \(index)")
+            #expect(pptt.integer(UInt32.self, at: leaf + 12) == UInt32(index), "vCPU \(index)")
+            #expect(pptt.integer(UInt32.self, at: leaf + 20) == UInt32(84 + 76 * index), "vCPU \(index)")
+            #expect(pptt.integer(UInt32.self, at: leaf + 24) == UInt32(108 + 76 * index), "vCPU \(index)")
+            #expect(Data(pptt[84 + 76 * index..<132 + 76 * index]) == Data(pptt[84..<132]), "vCPU \(index)")
+            // The GICC's ACPI processor UID, 8 bytes into each 80-byte structure after the MADT's first 44 bytes.
+            #expect(madt.integer(UInt32.self, at: 44 + 80 * index + 8) == UInt32(index), "vCPU \(index)")
+        }
+    }
+
+    // A package and leaves of 20 bytes, with no private resources.
+    @Test func describesNoCachesWhenTheVCPUReportsNone() throws {
+        let pptt = try #require(try Self.tables(cpuCount: 3, caches: [])["PPTT"])
+        #expect(pptt.count == 36 + 20 + 20 * 3)
+        #expect(Data(pptt[36..<56]) == Self.compiled("00140000 11000000 00000000 00000000 00000000"))
+        for index in 0..<3 {
+            let leaf = 56 + 20 * index
+            #expect(
+                Data(pptt[leaf..<leaf + 20])
+                    == Self.compiled("00140000 0A000000 24000000") + Data([UInt8(index), 0, 0, 0, 0, 0, 0, 0]))
+        }
+    }
+
+    @Test func leavesOutAnAssociativityAbovePPTTsRange() throws {
+        let caches =
+            Array(ProcessorCacheTests.thisMac.prefix(2)) + [
+                ProcessorCache(level: 2, kind: .unified, sets: 64, ways: 512, lineSize: 128)
+            ]
+        let pptt = try #require(try Self.tables(cpuCount: 1, caches: caches)["PPTT"])
+        #expect(pptt.integer(UInt32.self, at: 60 + 4) == 0x7B)
+        #expect(pptt.integer(UInt32.self, at: 60 + 12) == 4 << 20)
+        #expect(pptt[60 + 20] == 0)
+    }
+
+    // The package names its lowest level's caches, each pointing at the next level's within the package, and the
+    // leaves' level 1 caches point at none: a unified L2 and L3, then separate L2 caches over a unified L3.
+    @Test func chainsTheSharedLevelsWithinThePackage() throws {
+        let l3 = ProcessorCache(level: 3, kind: .unified, sets: 32768, ways: 12, lineSize: 128)
+        let unified = try #require(try Self.tables(cpuCount: 2, caches: ProcessorCacheTests.thisMac + [l3])["PPTT"])
+        #expect(unified.count == 260)
+        #expect(Data(unified[36..<60]) == Self.compiled("00180000 11000000 00000000 00000000 01000000 3C000000"))
+        #expect(unified.integer(UInt32.self, at: 60 + 8) == 84, "L2")
+        #expect(unified.integer(UInt32.self, at: 84 + 8) == 0, "L3")
+        #expect(unified.integer(UInt32.self, at: 84 + 12) == 48 << 20, "L3")
+        for leaf in [156, 232] {
+            #expect(unified.integer(UInt32.self, at: leaf + 16) == 2, "\(leaf)")
+            for cache in [unified.integer(UInt32.self, at: leaf + 20), unified.integer(UInt32.self, at: leaf + 24)] {
+                #expect(unified.integer(UInt32.self, at: Int(cache) + 8) == 0, "\(leaf)")
+            }
+        }
+
+        let split = [
+            ProcessorCacheTests.thisMac[0], ProcessorCacheTests.thisMac[1],
+            ProcessorCache(level: 2, kind: .instruction, sets: 1024, ways: 8, lineSize: 128),
+            ProcessorCache(level: 2, kind: .data, sets: 1024, ways: 8, lineSize: 128), l3,
+        ]
+        let separate = try #require(try Self.tables(cpuCount: 1, caches: split)["PPTT"])
+        #expect(
+            Data(separate[36..<64]) == Self.compiled("001C0000 11000000 00000000 00000000 02000000 40000000 58000000"))
+        #expect(separate.integer(UInt32.self, at: 64 + 4) == 0x5F && separate.integer(UInt32.self, at: 64 + 8) == 112)
+        #expect(separate.integer(UInt32.self, at: 88 + 4) == 0x7F && separate.integer(UInt32.self, at: 88 + 8) == 112)
+        #expect(separate.integer(UInt32.self, at: 112 + 8) == 0)
+        #expect(separate.integer(UInt32.self, at: 136 + 8) == 0 && separate.integer(UInt32.self, at: 160 + 8) == 0)
+        #expect(
+            separate.integer(UInt32.self, at: 184 + 20) == 136 && separate.integer(UInt32.self, at: 184 + 24) == 160)
+    }
+
+    // One PL011, as the SPCR has it, named by its device's full path.
+    @Test func describesTheDebugPort() throws {
+        let dbg2 = try #require(try Self.tables(cpuCount: 1)["DBG2"])
+        #expect(dbg2[8] == 0, "revision")
+        #expect(dbg2.count == 92)
+        #expect(
+            Data(dbg2[36...])
+                == Self.compiled(
+                    """
+                    2C000000 01000000
+                    00300001 0A002600 00000000 00800300 00001600 2200
+                    00200003 00000009 00000000 00100000
+                    """) + Data("\\_SB.COM0\0".utf8))
+    }
+
+    // 16 vCPUs in each Aff1 group, in the MADT and the device tree; the PPTT goes on by index.
+    @Test func placesSixteenCPUsInEachAffinityGroup() throws {
+        let tables = try Self.tables(cpuCount: 20)
+        let madt = try #require(tables["APIC"])
+        let mpidr = { (index: Int) in madt.integer(UInt64.self, at: 44 + 80 * index + 68) }
+        #expect(mpidr(0) == 0 && mpidr(15) == 0x0F && mpidr(16) == 0x100 && mpidr(19) == 0x103)
+        let pptt = try #require(tables["PPTT"])
+        #expect(pptt.integer(UInt32.self, at: 132 + 76 * 19 + 12) == 19)
+        let cpus = try #require(
+            MachineDescription(
+                cpuCount: 20, memorySize: 1 << 30, distributorSize: 0x10000, redistributorSize: 20 * 0x20000,
+                messageFrameSize: 0x10000, messageInterrupts: 96..<160, hasTPM: false
+            ).deviceTree().children.first { $0.name == "cpus" })
+        let names = cpus.children.map(\.name)
+        #expect(names.prefix(16) == ArraySlice((0..<16).map { "cpu@\(String($0, radix: 16))" }))
+        #expect(names.suffix(4) == ["cpu@100", "cpu@101", "cpu@102", "cpu@103"])
+        let last = try #require(cpus.children.last)
+        #expect(last.properties.first { $0.name == "reg" }?.value == Data([0, 0, 1, 3]))
     }
 }
 

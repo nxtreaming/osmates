@@ -4,8 +4,32 @@ import Hypervisor
 struct MachineDescription {
     let cpuCount: Int
     let memorySize: UInt64
-    let interruptController: InterruptController
+    let distributorSize: UInt64
+    let redistributorSize: UInt64
+    let messageFrameSize: UInt64
+    let messageInterrupts: Range<UInt32>
     let hasTPM: Bool
+
+    init(cpuCount: Int, memorySize: UInt64, interruptController: InterruptController, hasTPM: Bool) {
+        self.init(
+            cpuCount: cpuCount, memorySize: memorySize, distributorSize: interruptController.distributorSize,
+            redistributorSize: interruptController.redistributorSize,
+            messageFrameSize: interruptController.messageFrameSize,
+            messageInterrupts: interruptController.messageInterrupts, hasTPM: hasTPM)
+    }
+
+    init(
+        cpuCount: Int, memorySize: UInt64, distributorSize: UInt64, redistributorSize: UInt64,
+        messageFrameSize: UInt64, messageInterrupts: Range<UInt32>, hasTPM: Bool
+    ) {
+        self.cpuCount = cpuCount
+        self.memorySize = memorySize
+        self.distributorSize = distributorSize
+        self.redistributorSize = redistributorSize
+        self.messageFrameSize = messageFrameSize
+        self.messageInterrupts = messageInterrupts
+        self.hasTPM = hasTPM
+    }
 
     private static let gicHandle: UInt32 = 1
     private static let clockHandle: UInt32 = 2
@@ -28,10 +52,11 @@ struct MachineDescription {
         cpus.set("#address-cells", cells: [1])
         cpus.set("#size-cells", cells: [0])
         for index in 0..<cpuCount {
-            let cpu = cpus.child("cpu@\(index)")
+            let affinity = VirtualCPU.affinity(ofIndex: index)
+            let cpu = cpus.child("cpu@\(String(affinity, radix: 16))")
             cpu.set("device_type", string: "cpu")
             cpu.set("compatible", string: "arm,arm-v8")
-            cpu.set("reg", cells: [UInt32(index)])
+            cpu.set("reg", cells: [UInt32(affinity)])
             cpu.set("enable-method", string: "psci")
         }
 
@@ -50,8 +75,8 @@ struct MachineDescription {
         gic.set(
             "reg",
             regions: [
-                (MemoryMap.gicDistributor, interruptController.distributorSize),
-                (MemoryMap.gicRedistributors, interruptController.redistributorSize),
+                (MemoryMap.gicDistributor, distributorSize),
+                (MemoryMap.gicRedistributors, redistributorSize),
             ])
         gic.set("#redistributor-regions", cells: [1])
         gic.set("#address-cells", cells: [2])
@@ -62,9 +87,9 @@ struct MachineDescription {
         let messageFrame = gic.child("v2m@8020000")
         messageFrame.set("compatible", string: "arm,gic-v2m-frame")
         messageFrame.set("msi-controller")
-        messageFrame.set("reg", regions: [(MemoryMap.gicMessageFrame, interruptController.messageFrameSize)])
-        messageFrame.set("arm,msi-base-spi", cells: [interruptController.messageInterrupts.lowerBound])
-        messageFrame.set("arm,msi-num-spis", cells: [UInt32(interruptController.messageInterrupts.count)])
+        messageFrame.set("reg", regions: [(MemoryMap.gicMessageFrame, messageFrameSize)])
+        messageFrame.set("arm,msi-base-spi", cells: [messageInterrupts.lowerBound])
+        messageFrame.set("arm,msi-num-spis", cells: [UInt32(messageInterrupts.count)])
         messageFrame.set("phandle", cells: [Self.messageFrameHandle])
 
         // Private interrupts of the secure, non-secure, virtual and hypervisor timers, level triggered.
