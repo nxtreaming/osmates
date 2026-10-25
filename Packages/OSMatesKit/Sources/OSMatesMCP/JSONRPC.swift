@@ -50,6 +50,8 @@ struct JSONRPCError: Error, Sendable {
     static let missingCapability = -32021
     // MCP 2026-07-28: the request's protocol version is not supported.
     static let unsupportedProtocolVersion = -32022
+    // MCP 2025-11-25: the request waits for a URL the person opens.
+    static let urlElicitationRequired = -32042
 
     var code: Int
     var message: String

@@ -150,6 +150,8 @@ public actor VirtualMachineSupervisor {
     private let launcher: any WorkerLauncher
     private let library: MachineLibrary
     private let processes: any ProcessMonitor
+    // Grants and questions of agents' sessions, which End Session, Undo and deletions change (ADR-0077).
+    private let access: AgentAccess?
     private let identity: (processIdentifier: Int32, version: String, startedAt: Date)
     private let timing: Timing
     private var records: [VirtualMachineID: Record] = [:]
@@ -181,6 +183,13 @@ public actor VirtualMachineSupervisor {
     // deadline, while which later input is answered at once (ADR-0071).
     private var inputAhead: [VirtualMachineID: [UUID: Duration]] = [:]
     private var stuckInput: [VirtualMachineID: [UUID: ContinuousClock.Instant]] = [:]
+    // Agents' leases, which outlive a stop in memory and a restart through the workers (ADR-0077 point 9).
+    private var leases = LeaseBook()
+    private var leaseWatch: Task<Void, Never>?
+    // The sessions whose process is watched, with the machines they took a snapshot of.
+    private var sessionMachines: [MachineOwner: Set<VirtualMachineID>] = [:]
+    // A lease whose session snapshot is being taken, which the session's other calls wait for.
+    private var leaseStarts: [VirtualMachineID: Task<MachineLease, any Error>] = [:]
 
     static let retainedEvents = 2000
     // Also how long an installation's worker waits for a daemon that takes it back (ADR-0063).
@@ -191,6 +200,7 @@ public actor VirtualMachineSupervisor {
         launcher: any WorkerLauncher,
         library: MachineLibrary,
         processes: any ProcessMonitor,
+        access: AgentAccess? = nil,
         processIdentifier: Int32,
         version: String,
         startedAt: Date = .now,
@@ -200,6 +210,7 @@ public actor VirtualMachineSupervisor {
         self.launcher = launcher
         self.library = library
         self.processes = processes
+        self.access = access
         self.timing = timing
         identity = (processIdentifier, version, startedAt)
     }
@@ -213,6 +224,7 @@ public actor VirtualMachineSupervisor {
                 watch(owner, of: machine.id)
             }
         }
+        await endSessionsWithoutProcess(in: machines)
         let ephemeral = machines.filter(\.isEphemeral).map(\.id)
         let creations = (try? await library.creations()) ?? []
         // A creation that failed stays interrupted by its own failure.
@@ -444,6 +456,12 @@ public actor VirtualMachineSupervisor {
         records[machine.id] = nil
         thumbnails[machine.id] = nil
         forgetLayout(of: machine.id)
+        if let lease = leases.end(machine.id) {
+            append(
+                .controlEnded(holder: lease.holder.displayName, reason: .machineDeleted), for: machine.id,
+                name: machine.name)
+        }
+        try? await access?.machineDeleted(machine.id)
         append(.deleted, for: machine.id, name: machine.name)
     }
 
@@ -610,6 +628,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             statuses.append(
                 VirtualMachineStatus(id: machine.id, name: machine.name, state: .stopped, display: machine.display))
         }
+        expireLeases()
+        for index in statuses.indices {
+            statuses[index].control = leases.lease(of: statuses[index].id).map(ControlSummary.init)
+        }
         return statuses.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
@@ -636,6 +658,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         guard let status = record?.status ?? stopped else { throw ServiceError.noSuchMachine(name) }
         var info = MachineInfo(status: status, configuration: configuration)
+        expireLeases()
+        info.control = leases.lease(of: status.id)
+        info.status.control = info.control.map(ControlSummary.init)
         if let configuration {
             info.snapshots = try await library.snapshots(of: configuration)
             info.disk = await library.diskUsage(of: configuration)
@@ -872,6 +897,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // The worker checks the points against what the display shows when the actions run (ADR-0044).
     public func perform(_ actions: [InputAction], on id: VirtualMachineID) async throws {
+        try await perform(actions, on: id, origin: .person)
+    }
+
+    // An agent's input stops in the worker once the person uses the window (ADR-0077 point 9).
+    public func perform(_ actions: [InputAction], on id: VirtualMachineID, origin: InputOrigin) async throws {
         let control = try await controllableMachine(id)
         do {
             for action in actions {
@@ -881,14 +911,14 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         } catch {
             throw ServiceError.invalidInput(String(describing: error))
         }
-        try await perform(actions, on: id, with: control)
+        try await perform(actions, on: id, with: control, origin: origin)
     }
 
-    private func perform(_ actions: [InputAction], on id: VirtualMachineID, with control: any MachineControl)
-        async throws
-    {
+    private func perform(
+        _ actions: [InputAction], on id: VirtualMachineID, with control: any MachineControl, origin: InputOrigin
+    ) async throws {
         try await answeredInput(by: id, call: "the input", own: InputAction.answerBound(actions) * timing.answerScale) {
-            try await control.perform(actions)
+            try await control.perform(actions, origin: origin)
         }
     }
 
@@ -1025,6 +1055,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // MARK: - Signing in (ADR-0034)
 
     public func signIn(_ name: String, assumingLocked: Bool) async throws -> Verification {
+        try await signIn(name, assumingLocked: assumingLocked, origin: .person)
+    }
+
+    // An agent's presses stop at the person's input in the window, as its other input does (ADR-0077 point 9).
+    public func signIn(_ name: String, assumingLocked: Bool, origin: InputOrigin) async throws -> Verification {
         let machine = try await library.machine(named: name)
         guard machine.operatingSystem != .linux else {
             throw ServiceError.invalidInput("Linux machines from the library have no password to sign in with.")
@@ -1062,16 +1097,16 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             let quiet = DisplayCondition.stable(quiet: timing.signInQuiet)
             _ = try await waitForDisplay(of: id, with: control, until: quiet, timeout: timing.signInSettle)
             let lifting = try await displayState(of: id, with: control).frame
-            try await perform([.press(Keystroke(.control))], on: id, with: control)
+            try await perform([.press(Keystroke(.control))], on: id, with: control, origin: origin)
             _ = try await waitForDisplay(
                 of: id, with: control, until: .changed(since: lifting), timeout: timing.signInSettle)
             _ = try await waitForDisplay(of: id, with: control, until: quiet, timeout: timing.signInSettle)
         } else {
             try await Task.sleep(for: timing.signInUndrawnBefore)
-            try await perform([.press(Keystroke(.control))], on: id, with: control)
+            try await perform([.press(Keystroke(.control))], on: id, with: control, origin: origin)
             try await Task.sleep(for: timing.signInUndrawnAfter)
         }
-        try await perform([.type(password), .press(Keystroke(.return))], on: id, with: control)
+        try await perform([.type(password), .press(Keystroke(.return))], on: id, with: control, origin: origin)
         let unseen = shown.undrawn == nil ? "" : " The password was typed while OSMates could not see the screen."
         guard let before else {
             return Verification(
@@ -1267,6 +1302,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         machines += records.values.filter { !known.contains($0.status.id) && !creating.contains($0.status.id) }
             .map { ListedMachine(status: $0.status) }
         machines.sort { $0.status.name.localizedStandardCompare($1.status.name) == .orderedAscending }
+        expireLeases()
+        for index in machines.indices {
+            machines[index].status.control = leases.lease(of: machines[index].status.id).map(ControlSummary.init)
+        }
         return LibraryListing(machines: machines, creations: creations)
     }
 
@@ -1637,7 +1676,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 try await library.clone(
                     source, files: library.snapshotFiles(snapshot, of: source), snapshot: snapshot.name,
                     as: request.name, isEphemeral: request.isEphemeral, owner: owner, clipboard: request.clipboard,
-                    shares: request.shares)
+                    shares: request.shares, creator: request.creator)
             }
         } else if isActive(source.id) {
             // A running machine's disks are cloned as for a snapshot: once its agent, if it answers, has written the
@@ -1649,7 +1688,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 clone = try await namingCreations {
                     try await library.clone(
                         source, files: files, snapshot: nil, as: request.name, isEphemeral: request.isEphemeral,
-                        owner: owner, clipboard: request.clipboard, shares: request.shares,
+                        owner: owner, clipboard: request.clipboard, shares: request.shares, creator: request.creator,
                         staging: { _ = try await control.snapshot(into: files.url, includingMemory: false) })
                 }
             } catch {
@@ -1661,7 +1700,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             clone = try await namingCreations {
                 try await library.clone(
                     source, files: nil, snapshot: nil, as: request.name, isEphemeral: request.isEphemeral,
-                    owner: owner, clipboard: request.clipboard, shares: request.shares)
+                    owner: owner, clipboard: request.clipboard, shares: request.shares, creator: request.creator)
             }
         }
         if let owner {
@@ -1727,8 +1766,14 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         -> SnapshotRecord
     {
         let machine = try await library.machine(named: name)
+        let snapshot = try await library.newSnapshot(named: snapshotName, includingMemory: includingMemory)
+        return try await take(snapshot, of: machine)
+    }
+
+    private func take(_ snapshot: SnapshotRecord, of machine: MachineConfiguration) async throws -> SnapshotRecord {
         try refuseWhileBusy(machine.id, name: machine.name)
-        var snapshot = try await library.newSnapshot(named: snapshotName, includingMemory: includingMemory)
+        var snapshot = snapshot
+        let includingMemory = snapshot.includesMemory
         if isActive(machine.id) {
             // The worker takes a person's pause into the snapshot and refuses the host's hold (ADR-0048).
             let control = try runningMachine(machine.id, allowingPaused: true)
@@ -1758,7 +1803,12 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     public func revert(_ name: String, to snapshotName: String) async throws -> VirtualMachineStatus {
         let machine = try await library.machine(named: name)
         try refuseWhileBusy(machine.id, name: machine.name)
-        let snapshot = try await library.snapshot(named: snapshotName, of: machine)
+        return try await revert(machine, to: try await library.snapshot(named: snapshotName, of: machine))
+    }
+
+    private func revert(_ machine: MachineConfiguration, to snapshot: SnapshotRecord) async throws
+        -> VirtualMachineStatus
+    {
         let (reverted, wasRunning) = try await revertFiles(of: machine, to: snapshot)
         var spec = library.spec(for: reverted)
         if snapshot.includesMemory {
@@ -2019,7 +2069,7 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         if record.isOrphaned {
             Task { await ownerExited(id) }
         }
-        return try await leaseNetwork(of: record.spec)
+        return try await withControl(leaseNetwork(of: record.spec))
     }
 
     public func rejoin(
@@ -2038,7 +2088,8 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
                 status.workerProcessIdentifier = worker
             }
             records[spec.id]?.control = control
-            return try self.assignment(of: spec.id)
+            await adoptControl(assignment.control)
+            return try await withControl(self.assignment(of: spec.id))
         }
 
         do {
@@ -2060,8 +2111,9 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
                 spec: spec, status: status, control: control, stoppedAt: state.isFinal ? .now : nil)
             append(.state(state, detail: nil), for: spec.id, name: spec.name)
         }
+        await adoptControl(assignment.control)
         // A network ends with the process that created it (ADR-0008), so a restarted supervisor makes a new one.
-        return try await leaseNetwork(of: spec)
+        return try await withControl(leaseNetwork(of: spec))
     }
 
     private static func checkProcess(_ worker: Int32) throws {
@@ -2158,9 +2210,310 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
     public func record(_ event: VirtualMachineEvent.Kind, for id: VirtualMachineID) async throws {
         guard let record = records[id] else { throw ServiceError.unknownMachine(id) }
         append(event, for: id, name: record.status.name)
+        if case .personTookControl = event {
+            await pauseControl(of: id)
+        }
         if case .displayChanged(let display) = event {
             await displayShows(display, on: id)
         }
+    }
+}
+
+// MARK: - Agents' leases (ADR-0077)
+
+extension VirtualMachineSupervisor {
+    static let leaseCheck = Duration.seconds(1)
+
+    // What the rules of agents' sessions need of a machine: the library's, else one started from a spec file.
+    public func facts(of name: String) async throws -> MachineFacts {
+        let (configuration, record) = try await lookUp(name)
+        if let configuration {
+            let count = (try? await library.snapshots(of: configuration).count) ?? 0
+            return MachineFacts(configuration, snapshotCount: count)
+        }
+        guard let record else { throw ServiceError.noSuchMachine(name) }
+        return MachineFacts(record.spec)
+    }
+
+    // Takes or renews the machine's lease for an agent's session, waiting up to `wait` for another session's to end.
+    // A session's first lease of a library machine starts with a snapshot of its disks, which nothing changes before
+    // it is taken; a lease that starts within 30 seconds of the person's input in the window starts paused.
+    public func takeControl(
+        of id: VirtualMachineID, for holder: LeaseHolder, minutes: Int? = nil, waiting wait: Duration = .zero,
+        takingSnapshot: Bool = true
+    ) async throws -> MachineLease {
+        if let minutes, !MachineLease.minutes.contains(minutes) {
+            throw ServiceError.invalidInput(
+                "A lease lasts \(MachineLease.minutes.lowerBound) to \(MachineLease.minutes.upperBound) minutes.")
+        }
+        let deadline = ContinuousClock.now + wait
+        while true {
+            if let start = leaseStarts[id] {
+                _ = try? await start.value
+            }
+            expireLeases()
+            let acquisition: LeaseBook.Acquisition
+            do {
+                acquisition = try leases.acquire(id, by: holder, minutes: minutes, at: .now)
+            } catch {
+                switch error {
+                case .held(let lease):
+                    guard ContinuousClock.now < deadline else {
+                        throw ServiceError.controlHeld(by: lease.holder.displayName, until: lease.expiresAt)
+                    }
+                    try await Task.sleep(for: .milliseconds(200))
+                    continue
+                case .paused(let lease):
+                    throw ServiceError.controlPausedByPerson(since: lease.pausedSince ?? .now)
+                case .notHeld:
+                    throw ServiceError.unknownMachine(id)
+                }
+            }
+            switch acquisition {
+            case .renewed(let lease):
+                return lease
+            case .taken(let lease):
+                let start = Task { try await self.begin(lease, takingSnapshot: takingSnapshot) }
+                leaseStarts[id] = start
+                defer {
+                    if leaseStarts[id] == start {
+                        leaseStarts[id] = nil
+                    }
+                }
+                return try await start.value
+            }
+        }
+    }
+
+    private func begin(_ lease: MachineLease, takingSnapshot: Bool) async throws -> MachineLease {
+        let id = lease.machine
+        watchSession(lease.holder.session)
+        do {
+            if takingSnapshot {
+                try await takeSessionSnapshot(of: id, for: lease.holder)
+            }
+        } catch {
+            _ = leases.end(id)
+            throw error
+        }
+        append(.controlStarted(holder: lease.holder.displayName), for: id, name: name(of: id))
+        startLeaseWatch()
+        guard let control = records[id]?.control, records[id]?.status.state.showsScreen == true else { return lease }
+        let recent = (try? await control.beginControl(ControlState(lease, canUndo: await canUndo(id)))) ?? false
+        if recent, let paused = leases.pause(id, at: .now) {
+            append(.controlPaused(holder: paused.holder.displayName), for: id, name: name(of: id))
+            await showControl(paused, on: id)
+            throw ServiceError.controlPausedByPerson(since: paused.pausedSince ?? .now)
+        }
+        return leases.lease(of: id) ?? lease
+    }
+
+    // A machine that is starting is waited for within the call's 30 seconds; after that the call says so (ADR-0031).
+    private func takeSessionSnapshot(of id: VirtualMachineID, for holder: LeaseHolder) async throws {
+        guard let machine = try await library.machines().first(where: { $0.id == id }) else { return }
+        let latest = try await library.snapshots(of: machine).last { $0.session != nil }?.session
+        guard LeaseBook.needsSnapshot(for: holder, latest: latest) else { return }
+        if records[id]?.status.state == .starting {
+            _ = try? await startedMachine(id, allowingPaused: true)
+            if records[id]?.status.state == .starting { throw ServiceError.workerNotReady(id) }
+        }
+        let now = Date.now
+        var snapshot = try await library.newSnapshot(
+            named: SnapshotRecord.sessionName(for: holder.name, at: now), includingMemory: false)
+        snapshot.session = AgentSessionMark(
+            clientKey: holder.clientKey, clientName: holder.name, session: holder.session, startedAt: now)
+        _ = try await take(snapshot, of: machine)
+        sessionMachines[holder.session, default: []].insert(id)
+        await library.trimSessionSnapshots(of: machine)
+    }
+
+    public func renewControl(of id: VirtualMachineID, by session: MachineOwner) {
+        expireLeases()
+        leases.renew(id, by: session, at: .now)
+    }
+
+    public func releaseControl(of id: VirtualMachineID, by session: MachineOwner) async throws {
+        expireLeases()
+        let lease: MachineLease
+        do {
+            lease = try leases.release(id, by: session)
+        } catch {
+            throw ServiceError.invalidInput("This session does not hold the lease of \(name(of: id)).")
+        }
+        append(.controlEnded(holder: lease.holder.displayName, reason: .released), for: id, name: name(of: id))
+        await showControl(nil, on: id)
+    }
+
+    // The person used the window, or paused the agent from the app or the CLI.
+    private func pauseControl(of id: VirtualMachineID) async {
+        expireLeases()
+        guard let lease = leases.pause(id, at: .now) else { return }
+        append(.controlPaused(holder: lease.holder.displayName), for: id, name: name(of: id))
+        await showControl(lease, on: id)
+    }
+
+    // End Session and Undo: the lease ends, the session's snapshots end with it, and every client asks the person
+    // again before it uses the machine.
+    private func endSession(on id: VirtualMachineID, because reason: LeaseEnd) async {
+        let lease = leases.end(id)
+        let machine = try? await library.machines().first { $0.id == id }
+        if let lease {
+            append(.controlEnded(holder: lease.holder.displayName, reason: reason), for: id, name: name(of: id))
+            await showControl(nil, on: id)
+            await markSessionEnded(lease.holder.session, on: [id])
+        }
+        try? await access?.sessionEnded(on: id, holder: lease?.holder.session, creator: machine?.creator)
+    }
+
+    private func showControl(_ lease: MachineLease?, on id: VirtualMachineID) async {
+        guard let control = records[id]?.control, records[id]?.status.state.isFinal == false else { return }
+        var state: ControlState?
+        if let lease {
+            state = ControlState(lease, canUndo: await canUndo(id))
+        }
+        try? await control.showControl(state)
+    }
+
+    private func canUndo(_ id: VirtualMachineID) async -> Bool {
+        guard let machine = try? await library.machines().first(where: { $0.id == id }) else { return false }
+        return (try? await library.snapshots(of: machine).contains { $0.session != nil }) ?? false
+    }
+
+    private func name(of id: VirtualMachineID) -> String {
+        records[id]?.status.name ?? events.last { $0.machine == id }?.name ?? id.description
+    }
+
+    private func expireLeases() {
+        for lease in leases.expire(at: .now) {
+            append(
+                .controlEnded(holder: lease.holder.displayName, reason: .expired), for: lease.machine,
+                name: name(of: lease.machine))
+            let control = records[lease.machine]?.control
+            Task { try? await control?.showControl(nil) }
+        }
+    }
+
+    private func startLeaseWatch() {
+        guard leaseWatch == nil else { return }
+        leaseWatch = Task { [weak self] in
+            while let self, await self.checkLeases() {
+                try? await Task.sleep(for: Self.leaseCheck)
+            }
+        }
+    }
+
+    private func checkLeases() -> Bool {
+        expireLeases()
+        guard leases.leases.isEmpty else { return true }
+        leaseWatch = nil
+        return false
+    }
+
+    // MARK: Sessions
+
+    private func watchSession(_ session: MachineOwner) {
+        guard sessionMachines[session] == nil else { return }
+        sessionMachines[session] = []
+        processes.watch(session) { [weak self] in
+            Task { await self?.sessionExited(session) }
+        }
+    }
+
+    private func sessionExited(_ session: MachineOwner) async {
+        for lease in leases.sessionEnded(session) {
+            append(
+                .controlEnded(holder: lease.holder.displayName, reason: .sessionEnded), for: lease.machine,
+                name: name(of: lease.machine))
+            await showControl(nil, on: lease.machine)
+        }
+        await markSessionEnded(session, on: sessionMachines.removeValue(forKey: session) ?? [])
+    }
+
+    private func markSessionEnded(_ session: MachineOwner, on machines: Set<VirtualMachineID>) async {
+        let now = Date.now
+        for machine in (try? await library.machines()) ?? [] where machines.contains(machine.id) {
+            for var snapshot in (try? await library.snapshots(of: machine)) ?? []
+            where snapshot.session?.session == session && snapshot.session?.isLive == true {
+                snapshot.session?.endedAt = now
+                try? await library.updateSnapshot(snapshot, of: machine)
+            }
+        }
+    }
+
+    // A restarted osmatesd ends the sessions whose process is gone, and watches the others (ADR-0010).
+    private func endSessionsWithoutProcess(in machines: [MachineConfiguration]) async {
+        for machine in machines {
+            for snapshot in (try? await library.snapshots(of: machine)) ?? [] {
+                guard let mark = snapshot.session, mark.isLive else { continue }
+                if processes.owner(mark.session.processIdentifier) == mark.session {
+                    watchSession(mark.session)
+                    sessionMachines[mark.session, default: []].insert(machine.id)
+                } else {
+                    await markSessionEnded(mark.session, on: [machine.id])
+                }
+            }
+        }
+    }
+
+    // The lease a worker showed outlives a restart while its session's process runs.
+    private func adoptControl(_ lease: MachineLease?) async {
+        guard let lease else { return }
+        let alive = processes.owner(lease.holder.session.processIdentifier) == lease.holder.session
+        guard leases.adopt(lease, holderAlive: alive) else { return }
+        watchSession(lease.holder.session)
+        startLeaseWatch()
+    }
+
+    private func withControl(_ assignment: MachineAssignment) async -> MachineAssignment {
+        var assignment = assignment
+        expireLeases()
+        assignment.control = leases.lease(of: assignment.spec.id)
+        assignment.canUndo = await canUndo(assignment.spec.id)
+        return assignment
+    }
+
+    // MARK: The person
+
+    public func control(_ change: PersonControl, of name: String) async throws -> MachineLease? {
+        let id = try await facts(of: name).id
+        expireLeases()
+        guard let lease = leases.lease(of: id) else {
+            throw ServiceError.invalidInput("No agent drives \(name).")
+        }
+        switch change {
+        case .pause:
+            await pauseControl(of: id)
+        case .resume:
+            guard let resumed = leases.resume(id, at: .now) else { return lease }
+            append(.controlResumed(holder: resumed.holder.displayName), for: id, name: self.name(of: id))
+            await showControl(resumed, on: id)
+        case .end:
+            await endSession(on: id, because: .endedByPerson)
+        }
+        return leases.lease(of: id)
+    }
+
+    // Ends the session and reverts the machine's disks to its latest session snapshot, stopping and starting it
+    // again if it runs (ADR-0077 point 10).
+    public func undoAgentSession(of name: String) async throws -> VirtualMachineStatus {
+        let machine = try await library.machine(named: name)
+        guard let snapshot = try await library.snapshots(of: machine).last(where: { $0.session != nil }) else {
+            throw ServiceError.invalidInput("\(machine.name) has no snapshot of an agent's session to go back to.")
+        }
+        try refuseWhileBusy(machine.id, name: machine.name)
+        await endSession(on: machine.id, because: .undone)
+        if let mark = snapshot.session, mark.isLive {
+            await markSessionEnded(mark.session, on: [machine.id])
+        }
+        return try await revert(machine, to: snapshot)
+    }
+
+    public func acquireControl(of machine: String, minutes: Int?, waiting wait: Duration) async throws -> MachineLease {
+        throw ServiceError.invalidInput("Only an agent's session takes a machine's lease.")
+    }
+
+    public func releaseControl(of machine: String) async throws {
+        throw ServiceError.invalidInput("Only an agent's session gives a machine's lease back.")
     }
 }
 

@@ -11,7 +11,9 @@
   [ADR-0048](0048-the-machine-window.md): every guest's window has the Edit menu, and the window changes the setting
   through `VirtualMachineService` as `vm set` does. Point 8 is amended by
   [ADR-0058](0058-windows-accessibility-tree.md): the resident helper also reads the accessibility tree on a thread of
-  its own, and stays for its refs up to 10 minutes after the last accessibility request.
+  its own, and stays for its refs up to 10 minutes after the last accessibility request. The guest-to-Mac rule is
+  amended by [ADR-0077](0077-agent-permissions-approvals-and-leases.md): nothing the guest copies reaches the Mac while
+  an agent's lease is active and not paused.
 - Date: 2026-10-10
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`: `clipboard_methods_refuse_unknown_fields`,
   `every_method_refuses_unknown_fields`, `a_stage_fills_ranges_in_any_order`, `a_stage_stops_at_its_limit`,

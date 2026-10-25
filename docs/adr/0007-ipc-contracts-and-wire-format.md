@@ -1,6 +1,8 @@
 # ADR-0007: IPC contracts and the XPC wire format
 
-- Status: accepted
+- Status: accepted. The Mach service and the peer requirement are amended by
+  [ADR-0077](0077-agent-permissions-approvals-and-leases.md): one service per program, each held to that program's
+  signing identifier, and clients hold osmatesd to its own.
 - Date: 2026-10-06
 
 ## Context

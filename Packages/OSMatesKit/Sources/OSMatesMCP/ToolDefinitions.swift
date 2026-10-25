@@ -195,6 +195,27 @@ extension VirtualMachineToolbox {
                 ], required: ["vm"]),
             annotations: annotations(readOnly: false, destructive: true)),
         MCPTool(
+            name: "control_acquire", title: "Take a virtual machine's lease",
+            description: """
+                Takes the machine's lease, which one session holds at a time, or renews this session's, for minutes \
+                (default 30). Changes take it by themselves when it is free, and each call of its holder renews it; \
+                this waits up to wait_seconds for another session's to end, and names the holder when it does not. \
+                The first lease of a session starts with a snapshot of the machine's disks. The person can pause it \
+                from the machine's window.
+                """,
+            inputSchema: object(
+                [
+                    "vm": vm, "minutes": integer("Default 30.", MachineLease.minutes),
+                    "wait_seconds": integer("Default 0.", 0...30),
+                ], required: ["vm"]),
+            annotations: annotations(readOnly: false)),
+        MCPTool(
+            name: "control_release", title: "Give a virtual machine's lease back",
+            description:
+                "Ends this session's lease of the machine, so that another session or the person can drive it.",
+            inputSchema: object(["vm": vm], required: ["vm"]),
+            annotations: annotations(readOnly: false)),
+        MCPTool(
             name: "vm_sign_in", title: "Sign in to a virtual machine",
             description: """
                 Types the account's password, which OSMates keeps in the Keychain, at a macOS or Windows machine's \

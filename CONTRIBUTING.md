@@ -151,6 +151,14 @@ tests marked `#[ignore]` need the user's desktop, where Windows delivers a drop 
 from `vm exec --desktop`. The accessibility tests among them open windows of their own, and two hang PowerShell forms
 for 10 and 20 seconds, then end them ([ADR-0058](docs/adr/0058-windows-accessibility-tree.md)).
 
+Suites that start `osmates mcp` first allow the test runner on their machine with `osmates agents allow <runner>
+--for 24h`, on every run: the runner is signed ad hoc, and Xcode changes its code. `IntegrationTests.AgentSafety` also
+answers OSMates' questions in the app's sheet and presses the lease's controls through Accessibility; allow the
+terminal that runs `make integration` in Privacy & Security > Accessibility, or those tests are off and the sheet is
+checked by hand ([ADR-0077](docs/adr/0077-agent-permissions-approvals-and-leases.md)). Its pause test moves the real
+pointer and clicks a machine's window through the window server, on whatever is in front there: run it only at an
+otherwise idle Mac. `make contract` allows each client by its program the same way.
+
 `make contract` runs the clients that `CLIENTS` names (`claude,codex,gemini,cursor` by default), each through its
 own command-line tool, which must be installed and signed in. The first `screen_text` or `vm text` of a new build
 takes minutes, while the system prepares Vision's text model for the binary. A worker readies Vision in the background
@@ -187,7 +195,7 @@ launchctl kickstart -k gui/$(id -u)/com.osmates.OSMates.Daemon
 | A message between processes | `OSMatesContracts` (increment `DaemonContract.version` if its meaning changes) |
 | Code that calls an Apple framework | the adapter module for that framework |
 | Code that runs in a guest | `osmates-agent/` (Rust); its protocol changes with `OSMatesGuestAgent` and ADR-0032, except the bootstrap of ADR-0040 and `osmates-agent/tests/fixtures/bootstrap.json`, which stay as they are from the first release on |
-| An MCP tool | its definition in `OSMatesMCP/ToolDefinitions.swift`, which `ToolSchemaTests` checks, its profile in `ToolProfile`, and the skill in `plugins/osmates` if it changes how tools are used |
+| An MCP tool | its definition in `OSMatesMCP/ToolDefinitions.swift`, which `ToolSchemaTests` checks, the operations it may do in `ToolOperations.swift`, by which profiles list it, and the `AgentOperation` osmatesd classifies its requests as ([ADR-0077](docs/adr/0077-agent-permissions-approvals-and-leases.md)), and the skill in `plugins/osmates` if it changes how tools are used |
 | Wiring, argument parsing, process lifetime | the executable target |
 | A UI model: its state, its rules and the requests it makes | `OSMatesPresentation`, an `@MainActor @Observable` model that returns typed values, tested with fakes in `Packages/OSMatesKit/Tests` |
 | Views, their text and the AppKit they need | the `OSMates` app target; text goes in `OSMates/Localizable.xcstrings` |

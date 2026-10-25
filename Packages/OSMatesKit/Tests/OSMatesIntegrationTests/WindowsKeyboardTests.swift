@@ -117,7 +117,7 @@ extension IntegrationTests.Windows {
         // dead ^. AltGr is the right Option key held, which only input actions name apart from the left one.
         try await records(name, layout: "00000407", in: environment)
         try environment.run(environment.cli, "vm", "key", name, "y", "z", "intl-backslash", "shift+intl-backslash")
-        let session = try MCPSession(cli: environment.cli)
+        let session = try MCPSession(environment: environment, machine: name)
         defer { session.close() }
         _ = try session.call(
             "input_actions",
@@ -269,8 +269,10 @@ extension IntegrationTests.Windows {
             "(Get-AppxPackage -AllUsers Microsoft.WindowsNotepad).Version")
         print("Notepad \(version), spell check \(spellCheck), host load \(Self.hostLoad()).")
         let texts = [SeededText.printable(count: 1000, seed: 3501), SeededText.printable(count: 1000, seed: 3502)]
-        let session = try MCPSession(cli: environment.cli)
+        let session = try MCPSession(environment: environment, machine: name)
         defer { session.close() }
+        // The session's first change takes the lease and a snapshot of the disks, outside the typing timed.
+        _ = try session.call("control_acquire", ["vm": name])
         for trial in 1...8 {
             let text = texts[(trial - 1) % 2]
             let document = try await notepadsDocument(name, in: environment)

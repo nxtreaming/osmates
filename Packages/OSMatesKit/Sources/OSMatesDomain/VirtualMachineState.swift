@@ -58,6 +58,8 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
     public var display: DisplaySpec?
     // A stop that waits for Windows, while it does (ADR-0060).
     public var shutdownWait: ShutdownWait?
+    // The agent that drives it, for lists (ADR-0077).
+    public var control: ControlSummary?
     public var updatedAt: Date
 
     public init(
@@ -69,6 +71,7 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
         pauseReason: PauseReason? = nil,
         display: DisplaySpec? = nil,
         shutdownWait: ShutdownWait? = nil,
+        control: ControlSummary? = nil,
         updatedAt: Date = .now
     ) {
         self.id = id
@@ -79,6 +82,25 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
         self.pauseReason = pauseReason
         self.display = display
         self.shutdownWait = shutdownWait
+        self.control = control
         self.updatedAt = updatedAt
+    }
+}
+
+public struct ControlSummary: Codable, Hashable, Sendable {
+    public var holder: String
+    public var isPaused: Bool
+
+    public init(holder: String, isPaused: Bool) {
+        self.holder = holder
+        self.isPaused = isPaused
+    }
+
+    public init(_ lease: MachineLease) {
+        self.init(holder: lease.holder.displayName, isPaused: lease.isPaused)
+    }
+
+    public var summary: String {
+        isPaused ? "\(holder) is paused" : "\(holder) is driving"
     }
 }

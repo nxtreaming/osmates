@@ -1,0 +1,276 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import OSMatesMCP
+import OSMatesTesting
+import Synchronization
+import Testing
+
+// The names clients gave.
+final class Reported: Sendable {
+    let names = Mutex<[String]>([])
+}
+
+// osmates mcp in front of an agent's session: questions go to the person on the Mac, never answered in the client
+// (ADR-0077 point 8).
+struct GatedHarness {
+    let client = Client()
+    let server: MCPServer
+    let access: AgentAccess
+    let supervisor: VirtualMachineSupervisor
+    let reported = Reported()
+
+    init(profile: AgentProfile = .full) async throws {
+        let store = FakeMachineStore()
+        let processes = FakeProcessMonitor()
+        let identities = FakeCodeIdentity()
+        let files = FakeHostFileSystem()
+        let library = MachineLibrary.fake(store: store)
+        access = AgentAccess(
+            store: FakePermissionStore(), identities: identities, processes: processes,
+            presenter: FakeApprovalPresenter(), files: files, library: library,
+            timing: AgentAccess.Timing(poll: .milliseconds(10)))
+        supervisor = VirtualMachineSupervisor(
+            networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(), library: library, processes: processes,
+            access: access, processIdentifier: 1, version: "1")
+        let queue = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: files)
+        processes.run(300, startedAt: Date(timeIntervalSince1970: 300), parent: 1)
+        processes.run(500, startedAt: Date(timeIntervalSince1970: 500), parent: 300)
+        identities.sign(
+            try #require(processes.owner(300)),
+            as: FakeCodeIdentity.team(
+                "/usr/local/bin/claude", identifier: "com.anthropic.claude-code", team: "Q6L2SF6YDW",
+                organization: "Anthropic PBC"))
+        identities.markCommandLineTool(try #require(processes.owner(500)))
+        let session = try await access.openSession(AgentSessionHello(processIdentifier: 500, profile: profile))
+        let gate = AgentGate(session: session, supervisor: supervisor, queue: queue, access: access, files: files)
+        _ = try await supervisor.createMachine(
+            MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+        let client = client
+        let reported = reported
+        server = MCPServer(
+            toolbox: VirtualMachineToolbox(
+                service: gate, jobs: gate, access: gate, recognizer: FakeTextRecognizer(), profile: profile,
+                session: 500, openFile: { _ in throw CancellationError() }),
+            name: "osmates", version: "1.0", instructions: "Test server.",
+            clientName: { name in reported.names.withLock { $0.append(name) } }, send: { await client.send($0) })
+    }
+
+    static func meta(url: Bool, name: String = "Claude Code") -> JSONValue {
+        [
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": url ? ["elicitation": ["form": [:], "url": [:]]] : [:],
+            "io.modelcontextprotocol/clientInfo": ["name": .string(name), "version": "1"],
+        ]
+    }
+
+    func request(_ id: Int, _ method: String, _ params: JSONValue) async throws -> JSONValue {
+        let message: JSONValue = [
+            "jsonrpc": "2.0", "id": .number(Double(id)), "method": .string(method), "params": params,
+        ]
+        await server.receive(try JSONEncoder().encode(message))
+        return try await client.response(to: id)
+    }
+
+    func call(_ id: Int, _ name: String, _ arguments: JSONValue, meta: JSONValue, extra: [String: JSONValue] = [:])
+        async throws -> JSONValue
+    {
+        var params: [String: JSONValue] = ["name": .string(name), "arguments": arguments, "_meta": meta]
+        params.merge(extra) { _, new in new }
+        return try await request(id, "tools/call", .object(params))
+    }
+
+    func openQuestion() async throws -> ApprovalRequest {
+        try #require(try await access.approvals(after: nil, waiting: .zero).first { $0.state == .pending })
+    }
+}
+
+@Suite(.timeLimit(.minutes(1))) struct MCPApprovalTests {
+    @Test func aPendingQuestionIsInputRequired() async throws {
+        let harness = try await GatedHarness()
+
+        let result = try #require(
+            try await harness.call(1, "vm_info", ["vm": "dev"], meta: GatedHarness.meta(url: true))["result"])
+
+        let question = try await harness.openQuestion()
+        #expect(result["resultType"] == "input_required")
+        #expect(result["requestState"] == .string(question.id.description))
+        let input = try #require(result["inputRequests"]?["approval"])
+        #expect(input["method"] == "elicitation/create")
+        #expect(input["params"]?["mode"] == "url")
+        #expect(input["params"]?["url"] == .string("osmates://approval/\(question.id)"))
+    }
+
+    @Test func noURLElicitationWithoutTheCapability() async throws {
+        let harness = try await GatedHarness()
+
+        let response = try await harness.call(
+            1, "vm_start", ["name": "dev", "wait_seconds": 0], meta: GatedHarness.meta(url: false))
+
+        let result = try #require(response["result"])
+        #expect(result["resultType"] == "complete" && result["isError"] == true)
+        #expect(result["inputRequests"] == nil)
+        #expect(
+            result["content"]?.arrayValue?.first?["text"]?.stringValue?.contains("asking the person on the Mac") == true
+        )
+    }
+
+    @Test func theRetryEchoesStateAndWaits() async throws {
+        let harness = try await GatedHarness()
+        let first = try #require(
+            try await harness.call(1, "vm_info", ["vm": "dev"], meta: GatedHarness.meta(url: true))["result"])
+        let state = try #require(first["requestState"])
+        let question = try await harness.openQuestion()
+        let access = harness.access
+        let answer = Task {
+            try await Task.sleep(for: .milliseconds(100))
+            try await access.answer(question.id, with: .allow(duration: .day, scopes: [.observe]))
+        }
+
+        let retried = try #require(
+            try await harness.call(
+                2, "vm_info", ["vm": "dev"], meta: GatedHarness.meta(url: true),
+                extra: ["requestState": state, "inputResponses": ["approval": ["action": "accept"]]])["result"])
+
+        try await answer.value
+        #expect(retried["resultType"] == "complete" && retried["isError"] == nil)
+        #expect(retried["content"]?.arrayValue?.first?["text"]?.stringValue?.hasPrefix("dev (") == true)
+    }
+
+    @Test(arguments: ["decline", "cancel"]) func aDeclinedOrCancelledLinkLeavesTheQuestionOpen(_ action: String)
+        async throws
+    {
+        let harness = try await GatedHarness()
+        let first = try #require(
+            try await harness.call(1, "vm_info", ["vm": "dev"], meta: GatedHarness.meta(url: true))["result"])
+
+        let state = try #require(first["requestState"])
+        let retried = try #require(
+            try await harness.call(
+                2, "vm_info", ["vm": "dev"], meta: GatedHarness.meta(url: true),
+                extra: ["requestState": state, "inputResponses": ["approval": ["action": .string(action)]]])["result"])
+
+        #expect(retried["isError"] == true)
+        #expect(retried["content"]?.arrayValue?.first?["text"]?.stringValue?.contains("was not opened") == true)
+        #expect(try await harness.openQuestion().state == .pending)
+    }
+
+    @Test func legacyGetsURLElicitationRequiredAndCompletion() async throws {
+        let harness = try await GatedHarness()
+        _ = try await harness.request(
+            1, "initialize",
+            [
+                "protocolVersion": "2025-11-25", "capabilities": ["elicitation": ["url": [:]]],
+                "clientInfo": ["name": "Codex"],
+            ])
+
+        let response = try await harness.request(2, "tools/call", ["name": "vm_info", "arguments": ["vm": "dev"]])
+
+        #expect(response["error"]?["code"] == -32042)
+        let elicitation = try #require(response["error"]?["data"]?["elicitations"]?.arrayValue?.first)
+        let question = try await harness.openQuestion()
+        #expect(elicitation["mode"] == "url" && elicitation["elicitationId"] == .string(question.id.description))
+        #expect(elicitation["url"] == .string(question.id.url.absoluteString))
+
+        try await harness.access.answer(question.id, with: .allow(duration: .session, scopes: [.observe]))
+        for _ in 0..<200 where await harness.client.notifications("notifications/elicitation/complete").isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let complete = await harness.client.notifications("notifications/elicitation/complete")
+        #expect(complete.first?["params"]?["elicitationId"] == .string(question.id.description))
+    }
+
+    @Test func otherClientsGetText() async throws {
+        let harness = try await GatedHarness()
+        _ = try await harness.request(
+            1, "initialize", ["protocolVersion": "2025-06-18", "capabilities": [:], "clientInfo": ["name": "Gemini"]])
+
+        let response = try await harness.request(
+            2, "tools/call", ["name": "vm_start", "arguments": ["name": "dev", "wait_seconds": 0]])
+
+        #expect(response["error"] == nil)
+        #expect(
+            response["result"]?["content"]?.arrayValue?.first?["text"]?.stringValue?.contains("question apr-") == true)
+    }
+
+    @Test func readsLegacyCapabilitiesFromInitialize() async throws {
+        let harness = try await GatedHarness()
+        _ = try await harness.request(
+            1, "initialize", ["protocolVersion": "2025-11-25", "capabilities": [:], "clientInfo": ["name": "x"]])
+
+        let response = try await harness.request(
+            2, "tools/call", ["name": "vm_start", "arguments": ["name": "dev", "wait_seconds": 0]])
+
+        #expect(response["error"] == nil, "no URL elicitation for a client that did not declare it")
+    }
+
+    @Test func capturesClientInfo() async throws {
+        let harness = try await GatedHarness()
+        _ = try await harness.request(
+            1, "initialize", ["protocolVersion": "2025-11-25", "capabilities": [:], "clientInfo": ["name": "Codex"]])
+        _ = try await harness.call(2, "vm_list", [:], meta: GatedHarness.meta(url: false, name: "Claude Code"))
+
+        #expect(harness.reported.names.withLock { $0 } == ["Codex", "Claude Code"])
+    }
+
+    @Test func controlAcquireAndRelease() async throws {
+        let harness = try await GatedHarness()
+        _ = try await PersonAccess(harness.access, machines: harness.supervisor).grant(
+            GrantRequest(client: "claude-code", target: .machine("dev"), scopes: [.input], duration: .day))
+
+        let acquired = try #require(
+            try await harness.call(
+                1, "control_acquire", ["vm": "dev", "minutes": 5], meta: GatedHarness.meta(url: false))[
+                    "result"])
+        #expect(acquired["isError"] == nil)
+        #expect(try await harness.supervisor.info(of: "dev").control?.length == 5)
+
+        let released = try #require(
+            try await harness.call(2, "control_release", ["vm": "dev"], meta: GatedHarness.meta(url: false))["result"])
+        #expect(released["isError"] == nil)
+        #expect(try await harness.supervisor.info(of: "dev").control == nil)
+    }
+
+    @Test func listShowsThisClientsAccess() async throws {
+        let harness = try await GatedHarness()
+
+        let result = try #require(
+            try await harness.call(
+                1, "vm_list", ["include_stopped": true], meta: GatedHarness.meta(url: false))["result"])
+
+        let text = try #require(result["content"]?.arrayValue?.first?["text"]?.stringValue)
+        #expect(text.contains("dev (") && text.contains("you may: no access yet"))
+    }
+
+    @Test func rendersEachDenialWithItsNextStep() {
+        let ticket = ApprovalTicket(id: ApprovalID(), summary: "use dev (input)", expiresAt: .now)
+        let texts = [
+            ServiceError.approvalPending(ticket).description,
+            ServiceError.approvalRefused("use dev (input)", until: .now).description,
+            ServiceError.approvalExpired("use dev (input)").description,
+            ServiceError.controlHeld(by: "“codex”", until: .now).description,
+            ServiceError.controlPausedByPerson(since: .now).description,
+            ServiceError.notPermitted(PermissionDenial(operation: "typing into dev", reason: .profile(.readOnly)))
+                .description,
+            ServiceError.notPermitted(PermissionDenial(operation: "Setting a password", reason: .personOnly))
+                .description,
+        ]
+        #expect(texts[0].contains("Call again with the same arguments"))
+        #expect(texts[1].contains("ask the person"))
+        #expect(texts[2].contains("Call again"))
+        #expect(texts[3].contains("control_acquire"))
+        #expect(texts[4].contains("until they resume you"))
+        #expect(texts[5].contains("register OSMates"))
+        #expect(texts[6].contains("for the person only"))
+    }
+
+    @Test func profilesFilterByOperationKinds() async throws {
+        let harness = try await GatedHarness(profile: .operator)
+        let tools = try #require(
+            try await harness.request(1, "tools/list", ["_meta": GatedHarness.meta(url: false)])["result"]?["tools"]?
+                .arrayValue)
+        let names = Set(tools.compactMap { $0["name"]?.stringValue })
+        #expect(names.contains("control_acquire") && names.contains("vm_exec"))
+        #expect(!names.contains("vm_create") && !names.contains("vm_delete"))
+    }
+}

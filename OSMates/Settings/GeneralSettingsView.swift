@@ -120,6 +120,8 @@ private struct SSHSettingsSection: View {
                 (names.machine, String(localized: "Your ssh configuration has \(pattern)."))
             case .reserved?:
                 (names.machine, String(localized: "It is this Mac's name, or localhost."))
+            case .madeByAgent?:
+                (names.machine, String(localized: "An agent made it."))
             case nil:
                 nil
             }

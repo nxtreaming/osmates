@@ -36,6 +36,17 @@ public struct KeyRouter<Token> {
             self.steps = steps
             self.releasesKeyboard = releasesKeyboard
         }
+
+        // A key for the guest pauses an agent's lease; one the menus take, such as ⌘V for the Mac's paste, does not
+        // (ADR-0077 point 9).
+        public var reachesGuest: Bool {
+            steps.contains { step in
+                switch step {
+                case .key, .pass: true
+                case .menus, .pointer: false
+                }
+            }
+        }
     }
 
     // Nil for a macOS guest, which gets Command at once and as it is.

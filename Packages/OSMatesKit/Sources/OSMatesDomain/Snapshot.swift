@@ -10,10 +10,12 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
     // Taken of a running machine, without its memory, whose guest agent did not write the guest's cached data to its
     // disks first: it holds what was on the disks, as after a power cut.
     public var isCrashConsistent: Bool
+    // Taken as an agent's session began on the machine, which Undo Agent Session returns to (ADR-0077 point 10).
+    public var session: AgentSessionMark?
 
     public init(
         id: UUID = UUID(), name: String, createdAt: Date = .now, includesMemory: Bool, hostBuild: String? = nil,
-        isCrashConsistent: Bool = false
+        isCrashConsistent: Bool = false, session: AgentSessionMark? = nil
     ) {
         self.id = id
         self.name = name
@@ -22,6 +24,20 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
         self.includesMemory = includesMemory
         self.hostBuild = hostBuild
         self.isCrashConsistent = isCrashConsistent
+        self.session = session
+    }
+
+    // Before claude-code, 2026-10-24 10:41
+    public static func sessionName(for client: String, at date: Date) -> String {
+        let time = date.formatted(
+            Date.VerbatimFormatStyle(
+                format:
+                    "\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)",
+                timeZone: .current, calendar: Calendar(identifier: .gregorian)))
+        let suffix = ", \(time)"
+        let room = 100 - "Before ".count - suffix.count
+        let name = GuestText.printable(client)
+        return "Before " + (name.count > room ? String(name.prefix(room - 1)) + "…" : name) + suffix
     }
 
     // What it holds, in a few words.
@@ -43,6 +59,12 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
         }
     }
 
+    // The snapshot whose id this is, else the latest so named: a name can repeat another's id.
+    public static func named(_ reference: String, in snapshots: [SnapshotRecord]) -> SnapshotRecord? {
+        snapshots.first { $0.id.uuidString.caseInsensitiveCompare(reference) == .orderedSame }
+            ?? snapshots.last { $0.name == reference }
+    }
+
     public func encoded() throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -55,6 +77,25 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
         decoder.dateDecodingStrategy = .iso8601
         return try decoder.decode(SnapshotRecord.self, from: data)
     }
+}
+
+// Whose session a snapshot was taken for, and when that session ended on the machine.
+public struct AgentSessionMark: Codable, Hashable, Sendable {
+    public var clientKey: String
+    public var clientName: String
+    public var session: MachineOwner
+    public var startedAt: Date
+    public var endedAt: Date?
+
+    public init(clientKey: String, clientName: String, session: MachineOwner, startedAt: Date, endedAt: Date? = nil) {
+        self.clientKey = clientKey
+        self.clientName = clientName
+        self.session = session
+        self.startedAt = Date(timeIntervalSince1970: startedAt.timeIntervalSince1970.rounded(.down))
+        self.endedAt = endedAt.map { Date(timeIntervalSince1970: $0.timeIntervalSince1970.rounded(.down)) }
+    }
+
+    public var isLive: Bool { endedAt == nil }
 }
 
 public struct SnapshotFiles: Hashable, Sendable {

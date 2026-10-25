@@ -19,11 +19,27 @@
     "%@ did not start" : {
 
     },
+    "%@ is paused." : {
+
+    },
     "%@ is shut down" : {
+
+    },
+    "%@ is using this machine." : {
 
     },
     "%@ stopped" : {
 
+    },
+    "%@’s disks return to %@. Changes since then are lost, yours included. Shared folders and copies on this Mac stay as they are." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@’s disks return to %2$@. Changes since then are lost, yours included. Shared folders and copies on this Mac stay as they are."
+          }
+        }
+      }
     },
     "About OSMates" : {
 
@@ -68,6 +84,9 @@
 
     },
     "Close Window" : {
+
+    },
+    "Closing the lid or a low battery still puts the Mac to sleep." : {
 
     },
     "Command-Space (Spotlight)" : {
@@ -138,6 +157,12 @@
 
     },
     "Edit" : {
+
+    },
+    "End Agent Session" : {
+
+    },
+    "End Session" : {
 
     },
     "Enter Full Screen" : {
@@ -293,6 +318,9 @@
     "Pause" : {
 
     },
+    "Pause Agent" : {
+
+    },
     "Paused" : {
 
     },
@@ -321,6 +349,9 @@
 
     },
     "Resume" : {
+
+    },
+    "Resume Agent" : {
 
     },
     "Save the machine as it is now" : {
@@ -383,6 +414,18 @@
     "The Super key, alone." : {
 
     },
+    "The agent was not paused" : {
+
+    },
+    "The agent was not resumed" : {
+
+    },
+    "The agent's session did not end" : {
+
+    },
+    "The agent's session was not undone" : {
+
+    },
     "The clipboard setting did not change" : {
 
     },
@@ -420,6 +463,22 @@
 
     },
     "Undo" : {
+
+    },
+    "Undo %@’s session on %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Undo %1$@’s session on %2$@?"
+          }
+        }
+      }
+    },
+    "Undo Agent Session…" : {
+
+    },
+    "Undo Session" : {
 
     },
     "View" : {
@@ -471,6 +530,9 @@
 
     },
     "macOS calls this Accessibility. OSMates then turns off the Mac’s shortcuts, such as ⌘Space and Mission Control, while a machine’s window holds the keyboard. Any app allowed here can press buttons and type in other apps. Machines on OSMates’ own engine run their devices inside OSMates, so a guest that broke out of them would get the same control." : {
+
+    },
+    "the agent" : {
 
     },
     "⌘ is the Super key" : {

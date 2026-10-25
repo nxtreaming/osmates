@@ -20,12 +20,14 @@ public struct MachineReport: Hashable, Sendable {
     public var shutdownWait: ShutdownWait?
     // The guest still ran when the window's shut-down notice ended (ADR-0060).
     public var isShutDownUnanswered: Bool
+    // The agent that drives the machine, while one does (ADR-0077 point 12).
+    public var control: ControlState?
 
     public init(
         state: VirtualMachineState, detail: String? = nil, pauseReason: PauseReason? = nil,
         isShutDownRequested: Bool = false, display: DisplaySpec? = nil, clipboard: ClipboardStatus? = nil,
         shortcuts: ShortcutProfile? = nil, isTakingSnapshot: Bool = false, shutdownWait: ShutdownWait? = nil,
-        isShutDownUnanswered: Bool = false
+        isShutDownUnanswered: Bool = false, control: ControlState? = nil
     ) {
         self.state = state
         self.detail = detail
@@ -37,5 +39,6 @@ public struct MachineReport: Hashable, Sendable {
         self.isTakingSnapshot = isTakingSnapshot
         self.shutdownWait = shutdownWait
         self.isShutDownUnanswered = isShutDownUnanswered
+        self.control = control
     }
 }

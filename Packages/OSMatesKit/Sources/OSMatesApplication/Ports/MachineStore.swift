@@ -61,6 +61,8 @@ public protocol MachineStore: Sendable {
     func commitSnapshot(_ record: SnapshotRecord, of id: VirtualMachineID) async throws
     func discardStagedSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async
     func deleteSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async throws
+    // Writes a committed snapshot's record again, as when its agent's session ends.
+    func updateSnapshot(_ record: SnapshotRecord, of id: VirtualMachineID) async throws
     func revert(_ id: VirtualMachineID, to snapshot: UUID) async throws
 
     // What the root disk takes, from one stat; nil when it is missing.

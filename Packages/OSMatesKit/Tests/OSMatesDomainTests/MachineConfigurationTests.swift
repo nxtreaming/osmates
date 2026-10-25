@@ -19,6 +19,18 @@ import Testing
         )
     }
 
+    // Only osmatesd sets the creator, for an agent's creation or clone; every account OSMates makes is an administrator.
+    @Test func keepsTheCreatorAndTheAdministrator() throws {
+        var machine = configuration()
+        machine.creator = "identifier \"com.anthropic.claude-code\""
+
+        let decoded = try MachineConfiguration.decode(try machine.encoded())
+
+        #expect(decoded.creator == machine.creator)
+        #expect(decoded.account.isAdministrator)
+        #expect(configuration().creator == nil)
+    }
+
     @Test func keepsClipboardSharing() throws {
         var machine = configuration()
         machine.operatingSystem = .windows

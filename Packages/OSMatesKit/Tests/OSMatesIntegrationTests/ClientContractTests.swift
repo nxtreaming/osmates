@@ -52,6 +52,14 @@ extension IntegrationTests {
             return URL(filePath: path.trimmingCharacters(in: .whitespacesAndNewlines))
         }
 
+        // The person allows the client before its first call, by its program; a client a script runs in an interpreter is
+        // the interpreter (ADR-0077).
+        func allow(_ programs: [String], on machine: String, in environment: IntegrationEnvironment) throws {
+            for name in programs {
+                try environment.allowAgents(on: machine, scopes: [.observe], client: try program(name).path)
+            }
+        }
+
         var server: [String: Any] {
             get throws { ["command": try #require(environment).cli.path, "args": ["mcp"]] }
         }
@@ -79,6 +87,7 @@ extension IntegrationTests {
             let environment = try #require(environment)
             let spec = try await startMachine("contract-claude", in: environment)
             defer { environment.stop(spec) }
+            try allow(["claude"], on: spec.name, in: environment)
             let configuration = try JSONSerialization.data(withJSONObject: ["mcpServers": ["osmates": server]])
 
             let output = try IntegrationEnvironment.run(
@@ -96,6 +105,7 @@ extension IntegrationTests {
             let environment = try #require(environment)
             let spec = try await startMachine("contract-codex", in: environment)
             defer { environment.stop(spec) }
+            try allow(["codex"], on: spec.name, in: environment)
             let answer = environment.workDirectory.appending(path: "contract-codex.txt")
             defer { try? FileManager.default.removeItem(at: answer) }
 
@@ -116,6 +126,7 @@ extension IntegrationTests {
             let environment = try #require(environment)
             let spec = try await startMachine("contract-gemini", in: environment)
             defer { environment.stop(spec) }
+            try allow(["gemini", "node"], on: spec.name, in: environment)
             let directory = try workspace(
                 "contract-gemini", configuration: ".gemini/settings.json", ["mcpServers": ["osmates": server]])
             defer { try? FileManager.default.removeItem(at: directory) }
@@ -135,6 +146,7 @@ extension IntegrationTests {
             let environment = try #require(environment)
             let spec = try await startMachine("contract-cursor", in: environment)
             defer { environment.stop(spec) }
+            try allow(["cursor-agent", "node"], on: spec.name, in: environment)
             let directory = try workspace(
                 "contract-cursor", configuration: ".cursor/mcp.json", ["mcpServers": ["osmates": server]])
             defer { try? FileManager.default.removeItem(at: directory) }

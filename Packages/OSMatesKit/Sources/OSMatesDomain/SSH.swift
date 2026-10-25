@@ -198,6 +198,8 @@ public enum SSHHostNames {
     public enum Conflict: Codable, Hashable, Sendable {
         case pattern(String)
         case reserved
+        // An agent named it, so it gets no bare name that ssh would take for the person's (ADR-0077).
+        case madeByAgent
     }
 
     public static func qualified(_ name: String) -> String {
@@ -342,7 +344,10 @@ public enum SSHHostNames {
     public static func names(for machine: MachineConfiguration, taken patterns: [String], reserved: Set<String>)
         -> SSHNames
     {
-        SSHNames(machine: machine.name, withheld: conflict(of: machine.name, patterns: patterns, reserved: reserved))
+        SSHNames(
+            machine: machine.name,
+            withheld: machine.creator != nil
+                ? .madeByAgent : conflict(of: machine.name, patterns: patterns, reserved: reserved))
     }
 }
 

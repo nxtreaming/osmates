@@ -1,9 +1,11 @@
 import ArgumentParser
 import Darwin
 import Foundation
+import OSMatesDomain
 import OSMatesMCP
 import OSMatesVision
 import OSMatesXPC
+import Synchronization
 
 struct MCPCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
@@ -18,27 +20,45 @@ struct MCPCommand: AsyncParsableCommand {
             abstract: "Serve the OSMates tools to an AI agent over MCP on standard input and output."
         )
 
-        @Option(help: "The tools the agent may list and call: read-only, operator or full.", transform: toolProfile)
-        var profile = ToolProfile.full
+        @Option(help: "The tools the agent may list and call: read-only, operator or full.", transform: agentProfile)
+        var profile = AgentProfile.full
 
+        // Every session to osmatesd opens as this process's agent session, which osmatesd holds to the profile and
+        // to what the person allowed the program that started it (ADR-0077 point 1).
         func run() async throws {
-            let service = makeService()
+            let process = getpid()
+            let reported = ReportedName()
+            let profile = profile
+            let connection = DaemonConnection.agentSession {
+                AgentSessionHello(processIdentifier: process, profile: profile, reportedName: reported.name)
+            }
+            let service = XPCVirtualMachineService(connection: connection)
             let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
             let toolbox = VirtualMachineToolbox(
-                service: service, jobs: service, recognizer: VisionTextRecognizer(), profile: profile,
+                service: service, jobs: service, access: service, recognizer: VisionTextRecognizer(), profile: profile,
                 session: getpid(),
                 openFile: { path in try HandedFiles.open(URL(filePath: (path as NSString).expandingTildeInPath)) })
             try await StdioTransport.serve { send in
                 MCPServer(
                     toolbox: toolbox, name: "osmates", version: version,
-                    instructions: VirtualMachineToolbox.instructions, send: send)
+                    instructions: VirtualMachineToolbox.instructions, clientName: { reported.name = $0 }, send: send)
             }
         }
     }
 }
 
-func toolProfile(_ text: String) throws -> ToolProfile {
-    guard let profile = ToolProfile(rawValue: text) else {
+// The name the client gave in MCP, shown to the person only as what it reports.
+private final class ReportedName: Sendable {
+    private let value = Mutex<String?>(nil)
+
+    var name: String? {
+        get { value.withLock { $0 } }
+        set { value.withLock { $0 = newValue } }
+    }
+}
+
+func agentProfile(_ text: String) throws -> AgentProfile {
+    guard let profile = AgentProfile(rawValue: text) else {
         throw ValidationError("\"\(text)\" is not a profile; use read-only, operator or full.")
     }
     return profile

@@ -1,4 +1,4 @@
-// osmatesd: the per-user LaunchAgent; launchd starts it on the first message to its Mach service.
+// osmatesd: the per-user LaunchAgent; launchd starts it on the first message to any of its Mach services.
 
 import Foundation
 import OSMatesApplication
@@ -80,15 +80,25 @@ let library = MachineLibrary(
     macName: LocalHostName.current(),
     hostBuild: ProcessInfo.processInfo.operatingSystemVersionString
 )
+let processes = SystemProcessMonitor()
+let hostFiles = HostFiles()
+// The OSMates.app osmatesd runs from asks the person (ADR-0077).
+let application = executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+let access = AgentAccess(
+    store: FilePermissionStore(),
+    identities: SystemCodeIdentity(processes: processes, commandLineIdentifier: PeerRole.commandLine.signingIdentifier),
+    processes: processes, presenter: WorkspaceAppPresenter(application: application), files: hostFiles,
+    library: library)
 let supervisor = VirtualMachineSupervisor(
     networks: networks,
     launcher: WorkspaceWorkerLauncher(workerApplication: workerApplication),
     library: library,
-    processes: SystemProcessMonitor(),
+    processes: processes,
+    access: access,
     processIdentifier: getpid(),
     version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
 )
-let jobs = JobQueue(service: supervisor, output: FileJobOutputStore(), host: HostFiles())
+let jobs = JobQueue(service: supervisor, output: FileJobOutputStore(), host: hostFiles)
 // Downloads an earlier osmatesd left go on by themselves; an installation goes on once its worker rejoins. What an
 // earlier osmatesd left to delete goes first (ADR-0053).
 Task {
@@ -107,12 +117,21 @@ Task {
 
 do {
     let listener = try DaemonListener(
-        service: supervisor,
-        jobs: jobs,
+        person: DaemonListener.Services(
+            service: supervisor, jobs: jobs, access: PersonAccess(access, machines: supervisor)),
         coordinator: supervisor,
+        openAgentSession: { hello in
+            let session = try await access.openSession(hello)
+            logger.notice(
+                "Agent session of \(session.client.displayName, privacy: .public) in process \(session.process.processIdentifier)"
+            )
+            let gate = AgentGate(
+                session: session, supervisor: supervisor, queue: jobs, access: access, files: hostFiles)
+            return DaemonListener.Services(service: gate, jobs: gate, access: gate)
+        },
         networkObject: { networks.serialization(for: $0) }
     )
-    logger.info("osmatesd is listening on \(DaemonContract.machServiceName, privacy: .public)")
+    logger.info("osmatesd is listening on its programs' Mach services")
     withExtendedLifetime(listener) {
         dispatchMain()
     }

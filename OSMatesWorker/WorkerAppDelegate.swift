@@ -20,7 +20,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var opensWindow = true
     private var windowController: MachineWindowController?
     private let pasteboard = SystemPasteboard()
-    private let connection = DaemonConnection()
+    private let connection = DaemonConnection.worker()
     private var copiesOut = 0
     // osmatesd asked the worker to end, or the person quit it: the window goes with the machine (ADR-0048).
     private var isTerminating = false
@@ -90,9 +90,11 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             logger.error("\(String(describing: error), privacy: .public)")
         }
         let logger = logger
+        // HostFiles writes only along a path without a link, and /var is one.
+        let files = HostFiles()
+        let folder = FileManager.default.temporaryDirectory.appending(path: "OSMates Clipboard/\(id)").path
         let clipboard = ClipboardHost(
-            pasteboard: pasteboard, files: HostFiles(),
-            folder: FileManager.default.temporaryDirectory.appending(path: "OSMates Clipboard/\(id)").path)
+            pasteboard: pasteboard, files: files, folder: (try? files.resolve(folder).path) ?? folder)
         // An installation holds its staging bundle's lock for as long as the worker runs (ADR-0063).
         let runner = VirtualMachineRunner(
             id: id, worker: getpid(), coordinator: coordinator, engine: engine, bundleLock: FileBundleLock(),
@@ -256,7 +258,9 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         do {
-            try await runner.copyDragged(file, to: url.path(percentEncoded: false)) { [weak self] fraction in
+            let folder = url.path(percentEncoded: false)
+            try await runner.copyDragged(file, to: (try? HostFiles().resolve(folder).path) ?? folder) {
+                [weak self] fraction in
                 await self?.windowController?.showDrop(
                     Self.progress(String(localized: "Copying from the guest"), fraction))
             }
@@ -274,6 +278,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let controller = MachineWindowController(
             model: model, showing: view, input: input, pasteboard: pasteboard, systemShortcuts: systemShortcuts)
         windowController = controller
+        controller.showsForLease = opensWindow
         if opensWindow {
             controller.show(activating: false)
         }

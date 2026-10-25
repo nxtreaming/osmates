@@ -159,8 +159,10 @@ extension VirtualMachineToolboxTests {
     }
 
     @Test func clipboardToolsFollowTheProfiles() {
-        #expect(ToolProfile.readOnly.allows("vm_read_clipboard") && !ToolProfile.readOnly.allows("vm_write_clipboard"))
-        #expect(ToolProfile.operator.allows("vm_write_clipboard"))
+        #expect(
+            VirtualMachineToolbox.allows(.readOnly, "vm_read_clipboard")
+                && !VirtualMachineToolbox.allows(.readOnly, "vm_write_clipboard"))
+        #expect(VirtualMachineToolbox.allows(.operator, "vm_write_clipboard"))
         let read = VirtualMachineToolbox.allTools.first { $0.name == "vm_read_clipboard" }
         #expect(read?.annotations["readOnlyHint"] == true)
         #expect(read?.description.contains("never reads the Mac's pasteboard") == true)

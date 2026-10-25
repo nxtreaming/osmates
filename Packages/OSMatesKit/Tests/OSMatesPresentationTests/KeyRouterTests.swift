@@ -23,6 +23,12 @@ import Testing
         }
         func up(_ key: Key, mac: Set<Key>? = nil) -> [String] { route(key, isDown: false, mac: mac).steps }
         func releases(_ key: Key) -> Bool { route(key, isDown: false, mac: nil).releases }
+        func reachesGuest(_ key: Key) -> Bool {
+            router.route(
+                .keyDown(key, isRepeat: false, characters: Self.us(key)), "\(key.rawValue)↓", macModifiers: nil
+            )
+            .reachesGuest
+        }
         func repeated(_ key: Key) -> [String] {
             describe(router.route(.keyDown(key, isRepeat: true, characters: Self.us(key)), "\(key.rawValue)↻"))
         }
@@ -94,6 +100,22 @@ import Testing
         #expect(keys.up(.v) == [])
         #expect(keys.up(.command) == [], "no Windows key tap")
         #expect(keys.router.held.isEmpty)
+    }
+
+    // The person's key pauses an agent once it reaches the guest; ⌘V for the Mac's paste and a lone Command do not
+    // (ADR-0077 point 9).
+    @Test(arguments: [ShortcutProfile.mac, .pc])
+    func aKeyForTheGuestIsThePersonsInput(style: ShortcutProfile) {
+        let keys = Router(style: style, pasteIsTheMacs: true)
+        #expect(keys.reachesGuest(.a))
+        _ = keys.up(.a)
+        let command = keys.router.route(.modifier(.command, isDown: true), "command↓", macModifiers: nil)
+        #expect(!command.reachesGuest, "Command waits for the next event")
+        #expect(!keys.reachesGuest(.v), "Edit > Paste takes it")
+        _ = keys.up(.v)
+        _ = keys.up(.command)
+        _ = keys.down(.command)
+        #expect(keys.reachesGuest(.w), "⌘W goes to the guest while it holds the keyboard")
     }
 
     // AppKit may deliver no release of a key pressed with Command, ⌘V's too.

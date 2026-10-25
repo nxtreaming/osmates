@@ -4,7 +4,9 @@
   machines, and by [ADR-0045](0045-clipboard.md), with `vm_read_clipboard` and `vm_write_clipboard` in the guest
   group: 30 tools, and by [ADR-0058](0058-windows-accessibility-tree.md), with `screen_elements` and `element_action`
   in the screen group: 32 tools. [ADR-0060](0060-stops-wait-for-windows-servicing.md) gives `vm_stop` a `force`
-  argument.
+  argument. Point 8 and the last consequence are superseded by
+  [ADR-0077](0077-agent-permissions-approvals-and-leases.md): osmatesd holds the session to its profile and to what
+  the person allowed, and `control_acquire` and `control_release` join the machines: 34 tools.
 - Date: 2026-10-08
 - Evidence: `ToolSchemaTests`, `MCPServerTests`, `VirtualMachineToolboxTests`, `OSMatesClientsTests`,
   `VisionTextRecognizerTests`, `IntegrationTests.AgentProtocol`, `IntegrationTests.ClientContract`

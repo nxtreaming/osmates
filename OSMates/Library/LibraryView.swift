@@ -214,6 +214,8 @@ struct LibraryView: View {
         case .ssh: String(localized: "\(name) could not be reached with ssh")
         case .sshSetup: String(localized: "The Include could not be added to ~/.ssh/config")
         case .renewHostKey: String(localized: "The host key of \(name) changed")
+        case .controlAgent: String(localized: "The agent on \(name) could not be changed")
+        case .undoAgentSession: String(localized: "The agent's session on \(name) could not be undone")
         }
     }
 }

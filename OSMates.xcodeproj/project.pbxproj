@@ -120,6 +120,16 @@
 		100000000000000000000031 /* OSMatesUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OSMatesUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		0B0000000000000000000012 /* Exceptions for "OSMates" folder in "OSMates" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 0C0000000000000000000001 /* OSMates */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet section */
 		0B0000000000000000000011 /* Exceptions for "OSMatesDaemon" folder in "Embed LaunchAgents" phase from "OSMates" target */ = {
 			isa = PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet;
@@ -133,6 +143,9 @@
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		0B0000000000000000000001 /* OSMates */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				0B0000000000000000000012 /* Exceptions for "OSMates" folder in "OSMates" target */,
+			);
 			path = OSMates;
 			sourceTree = "<group>";
 		};
@@ -730,6 +743,7 @@
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = OSMates/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = OSMates;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "OSMates connects ssh in your terminal and editor to your machines.";
@@ -752,6 +766,7 @@
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = OSMates/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = OSMates;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "OSMates connects ssh in your terminal and editor to your machines.";

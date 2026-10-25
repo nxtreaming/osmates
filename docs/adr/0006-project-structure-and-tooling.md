@@ -1,6 +1,8 @@
 # ADR-0006: Committed Xcode project, one local package, swift-format and a Makefile
 
-- Status: accepted. Project file, automation, tests and CI are amended by [ADR-0038](0038-xcode-test-plan.md).
+- Status: accepted. Project file, automation, tests and CI are amended by [ADR-0038](0038-xcode-test-plan.md). Build
+  settings are amended by [ADR-0077](0077-agent-permissions-approvals-and-leases.md): the app's Info.plist file holds
+  its URL scheme, which no `INFOPLIST_KEY_` setting carries.
 - Date: 2026-10-06
 - Evidence: a survey of the project structure and tooling of open-source macOS apps (2026-10-06)
 

@@ -505,7 +505,8 @@ public actor MachineLibrary {
             display: request.display ?? template.display,
             account: GuestAccount(
                 user: user, authorizedKeys: request.authorizedKeys, enablesRemoteLogin: request.enablesRemoteLogin),
-            clipboard: request.clipboard ?? .standard(for: template.system)
+            clipboard: request.clipboard ?? .standard(for: template.system),
+            creator: request.creator
         )
         do {
             try machine.validate()
@@ -602,10 +603,11 @@ public actor MachineLibrary {
     // held (ADR-0053).
     public func clone(
         _ source: MachineConfiguration, files: SnapshotFiles?, snapshot: String?, as name: String, isEphemeral: Bool,
-        owner: MachineOwner?, clipboard: ClipboardSharing? = nil, shares: [SharedFolder]? = nil,
+        owner: MachineOwner?, clipboard: ClipboardSharing? = nil, shares: [SharedFolder]? = nil, creator: String? = nil,
         staging: (@Sendable () async throws -> Void)? = nil
     ) async throws -> MachineConfiguration {
         var clone = source
+        clone.creator = creator
         clone.clipboard = clipboard ?? source.clipboard
         clone.shares = shares ?? source.shares
         clone.id = VirtualMachineID()
@@ -740,12 +742,9 @@ public actor MachineLibrary {
     }
 
     public func snapshot(named name: String, of machine: MachineConfiguration) async throws -> SnapshotRecord {
-        let snapshots = try await snapshots(of: machine)
-        guard
-            let snapshot = snapshots.last(where: {
-                $0.name == name || $0.id.uuidString.caseInsensitiveCompare(name) == .orderedSame
-            })
-        else { throw ServiceError.noSuchSnapshot(name) }
+        guard let snapshot = SnapshotRecord.named(name, in: try await snapshots(of: machine)) else {
+            throw ServiceError.noSuchSnapshot(name)
+        }
         return snapshot
     }
 
@@ -784,6 +783,30 @@ public actor MachineLibrary {
 
     public func deleteSnapshot(_ snapshot: SnapshotRecord, of machine: MachineConfiguration) async throws {
         try await storing { try await store.deleteSnapshot(snapshot.id, of: machine.id) }
+    }
+
+    // A session's end, written into its snapshot's record.
+    public func updateSnapshot(_ snapshot: SnapshotRecord, of machine: MachineConfiguration) async throws {
+        try await storing { try await store.updateSnapshot(snapshot, of: machine.id) }
+    }
+
+    public static let keptSessionSnapshots = 3
+
+    // The last 3 snapshots of agents' sessions stay, and the latest of every session still live; older ones go once a
+    // new one is taken (ADR-0077 point 10).
+    public func trimSessionSnapshots(of machine: MachineConfiguration) async {
+        let sessions = ((try? await snapshots(of: machine)) ?? []).filter { $0.session != nil }
+            .sorted { $0.createdAt < $1.createdAt }
+        var kept = Set(sessions.suffix(Self.keptSessionSnapshots).map(\.id))
+        for snapshot in sessions.reversed() {
+            guard let mark = snapshot.session, mark.isLive else { continue }
+            if !sessions.contains(where: { kept.contains($0.id) && $0.session?.session == mark.session }) {
+                kept.insert(snapshot.id)
+            }
+        }
+        for snapshot in sessions where !kept.contains(snapshot.id) {
+            try? await deleteSnapshot(snapshot, of: machine)
+        }
     }
 
     // Every revert gives a Windows machine a new VM generation, with memory or without: the guest runs again from a

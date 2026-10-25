@@ -14,7 +14,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             """,
         subcommands: [
             Create.self, Clone.self, Start.self, List.self, Info.self, Settings.self, Stop.self, Pause.self,
-            Resume.self, Delete.self, Compact.self,
+            Resume.self, Control.self, UndoSession.self, Delete.self, Compact.self,
             Images.self, SignIn.self, Password.self, Resize.self, Logs.self, Events.self,
             Screenshot.self, Text.self, Elements.self, Act.self, Wait.self, TypeText.self, Key.self, Move.self,
             Click.self, Drag.self,
@@ -90,7 +90,8 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 let state = status.state.rawValue.padding(toLength: 11, withPad: " ", startingAt: 0)
                 let reason = status.state == .paused ? status.detail.map { "  (\($0))" } ?? "" : ""
                 let compaction = machine.compaction.map { "  (compacting its disk, job \($0))" } ?? ""
-                print("\(status.id)  \(state)  \(status.name)\(reason)\(compaction)")
+                let control = status.control.map { "  (\($0.summary))" } ?? ""
+                print("\(status.id)  \(state)  \(status.name)\(reason)\(compaction)\(control)")
             }
             for creation in listing.creations {
                 switch creation.state {
@@ -195,6 +196,90 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             let match = try await runningMachine(machine, in: service)
             try await service.resume(match.id)
             print("Resumed \(match.name).")
+        }
+    }
+
+    struct Control: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Show, pause, resume or end the agent's lease of a machine.",
+            discussion: """
+                While paused, the agent's changes are refused until you resume it. End Session ends the agent's \
+                session on the machine, and every agent asks you again before it uses it.
+                """)
+
+        @Argument(help: "The machine's name or identifier.")
+        var machine: String
+
+        enum Change: String, EnumerableFlag {
+            case pause, resume, end
+
+            var control: PersonControl {
+                switch self {
+                case .pause: .pause
+                case .resume: .resume
+                case .end: .end
+                }
+            }
+
+            static func help(for value: Change) -> ArgumentHelp? {
+                switch value {
+                case .pause: "Pause the agent: its changes wait until you resume it."
+                case .resume: "Let the agent drive again."
+                case .end: "End the agent's session on the machine."
+                }
+            }
+        }
+
+        @Flag(help: "What to do; without one, show who drives the machine.")
+        var change: Change?
+
+        func run() async throws {
+            let service = makeService()
+            guard let change else {
+                print(try await service.info(of: machine).control?.summary ?? "No agent drives \(machine).")
+                return
+            }
+            let lease = try await service.control(change.control, of: machine)
+            print(lease?.summary ?? "The agent's session on \(machine) ended.")
+        }
+    }
+
+    struct UndoSession: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "undo-session",
+            abstract: "End the agent's session on a machine and return its disks to the snapshot it began with.",
+            discussion: """
+                The machine stops and starts again if it runs. Changes since the snapshot are lost, yours included; \
+                shared folders, copies on this Mac and what the guest sent over its network stay as they are.
+                """)
+
+        @Argument(help: "The machine's name or identifier.")
+        var machine: String
+
+        @Flag(help: "Do not ask first.")
+        var yes = false
+
+        func run() async throws {
+            let service = makeService()
+            let info = try await service.info(of: machine)
+            guard let snapshot = info.sessionSnapshot else {
+                throw ValidationError("\(machine) has no snapshot of an agent's session.")
+            }
+            if !yes {
+                guard isatty(STDIN_FILENO) != 0 else {
+                    throw ValidationError("Pass --yes to undo without a terminal to ask on.")
+                }
+                print(
+                    "\(info.status.name)'s disks return to \(snapshot.name). Changes since then are lost, yours "
+                        + "included. Shared folders and copies on this Mac stay as they are. Undo the session? [y/N] ",
+                    terminator: "")
+                guard readLine()?.lowercased().hasPrefix("y") == true else {
+                    print("Nothing changed.")
+                    return
+                }
+            }
+            let status = try await service.undoAgentSession(of: machine)
+            print("\(status.name) is back at \(snapshot.name) and \(VirtualMachineToolbox.state(of: status)).")
         }
     }
 

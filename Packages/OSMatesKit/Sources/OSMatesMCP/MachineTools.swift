@@ -8,13 +8,16 @@ extension VirtualMachineToolbox {
         let listing = try await service.library()
         let listed = listing.machines.filter { includeStopped || !$0.status.state.isFinal }
         let machines = listed.map(\.status)
+        let access = await accessLines(for: machines)
         var lines = listed.map { listed in
             let machine = listed.status
             let display =
                 machine.display.map { ", display \($0.width) x \($0.height) at scale \($0.scale)" } ?? ", no display"
             let reason = machine.state == .paused ? machine.detail.map { " (\($0))" } ?? "" : ""
             let compaction = listed.compaction.map { ", compacting its disk (job \($0))" } ?? ""
-            return "\(machine.name) (\(machine.id)): \(machine.state.rawValue)\(reason)\(display)\(compaction)"
+            let allowed = access[machine.id].map { "; \($0)" } ?? ""
+            return
+                "\(machine.name) (\(machine.id)): \(machine.state.rawValue)\(reason)\(display)\(compaction)\(allowed)"
         }
         lines += listing.creations.map(Self.describe)
         return MCPToolResult(
@@ -119,6 +122,17 @@ extension VirtualMachineToolbox {
         lines.append(
             info.snapshots.isEmpty
                 ? "No snapshots." : "Snapshots: " + info.snapshots.map(\.name).joined(separator: ", ") + ".")
+        if let access = info.access {
+            lines.append("You may: \(access.summary).")
+        }
+        if let lease = info.control {
+            lines.append("Lease: \(lease.summary).")
+        }
+        if info.configuration == nil {
+            lines.append("Started from a spec file: it has no snapshots, so an agent's session on it cannot be undone.")
+        } else if let session = info.sessionSnapshot {
+            lines.append("Undo Agent Session returns its disks to \(session.name).")
+        }
         return lines.joined(separator: "\n")
     }
 

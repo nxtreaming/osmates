@@ -97,6 +97,21 @@ enum ToolSchemaRules {
         #expect(stop.inputSchema["required"] == ["vm"])
     }
 
+    // Each tool's operations are what a profile lists it by and what osmatesd holds its session to (ADR-0077).
+    @Test func everyToolDeclaresItsOperations() {
+        let names = Set(VirtualMachineToolbox.allTools.map(\.name))
+        #expect(Set(VirtualMachineToolbox.operations.keys) == names)
+        #expect(VirtualMachineToolbox.operations.values.allSatisfy { !$0.isEmpty })
+    }
+
+    @Test func theControlToolsAreThere() throws {
+        for name in ["control_acquire", "control_release"] {
+            let tool = try #require(VirtualMachineToolbox.allTools.first { $0.name == name })
+            #expect(tool.annotations["readOnlyHint"] == false && tool.annotations["destructiveHint"] == false)
+            #expect(VirtualMachineToolbox.allows(.operator, name) && !VirtualMachineToolbox.allows(.readOnly, name))
+        }
+    }
+
     @Test func toolNamesAreUnique() {
         let names = VirtualMachineToolbox.allTools.map(\.name)
 

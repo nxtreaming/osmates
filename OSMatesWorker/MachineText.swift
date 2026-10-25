@@ -5,6 +5,15 @@ import OSMatesPresentation
 
 // How the machine's window words its states and commands.
 enum MachineText {
+    // The agent's lease, by the client's name from its signature (ADR-0077 point 12).
+    static func control(_ state: ControlState) -> String {
+        state.isPaused
+            ? String(localized: "\(state.holder) is paused.")
+            : String(localized: "\(state.holder) is using this machine.")
+    }
+
+    static let controlSleep = String(localized: "Closing the lid or a low battery still puts the Mac to sleep.")
+
     // Under the window's title: nothing while the machine simply runs.
     static func subtitle(_ report: MachineReport) -> String? {
         switch report.state {

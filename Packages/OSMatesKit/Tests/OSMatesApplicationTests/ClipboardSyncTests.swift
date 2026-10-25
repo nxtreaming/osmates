@@ -241,6 +241,23 @@ final class Hook: Sendable {
         #expect(pasteboard.writes.count == 1)
     }
 
+    // What an agent copies in the guest while it drives the machine stays there; the person's own copies cross again
+    // once they paused it (ADR-0077 point 11).
+    @Test func guestToMacStopsWhileAnAgentDrives() async throws {
+        let sync = await makeSync()
+        await sync.windowBecameKey()
+        await sync.observeAgent(drives: true)
+        guest.copyInGuest(ClipboardContent(text: "the agent's"))
+        try await settle()
+        #expect(pasteboard.writes.isEmpty)
+
+        await sync.observeAgent(drives: false)
+        try await settle()
+        guest.copyInGuest(ClipboardContent(text: "the person's"))
+        try await eventually { pasteboard.writes.count == 1 }
+        #expect(pasteboard.writes.first?.content == ClipboardContent(text: "the person's"))
+    }
+
     // Into a new folder once the window resigns key, after the copies of before are deleted.
     @Test func carriesFilesWhenTheWindowResignsKey() async throws {
         files[file: "\(folder)/old/a.txt"] = Data("old".utf8)

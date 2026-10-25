@@ -1,0 +1,463 @@
+import Foundation
+
+// What an agent's client may be given on a machine, as roadmap SF-01 names them (ADR-0077).
+public enum AgentScope: String, Codable, Hashable, Sendable, CaseIterable, Comparable {
+    case observe
+    case input
+    case execUser = "exec_user"
+    case execAdmin = "exec_admin"
+    case guestFiles = "guest_files"
+    case hostTransfer = "host_transfer"
+    case snapshots
+    case lifecycle
+    // Needed by nothing until DV-01 and SF-05, which is why nothing shows it.
+    case network
+
+    public static let shown = allCases.filter { $0 != .network }
+
+    public static func < (lhs: AgentScope, rhs: AgentScope) -> Bool {
+        allCases.firstIndex(of: lhs) ?? 0 < allCases.firstIndex(of: rhs) ?? 0
+    }
+
+    public static func parse(list text: String) throws -> Set<AgentScope> {
+        var scopes = Set<AgentScope>()
+        for name in text.split(separator: ",").map({ $0.trimmingCharacters(in: .whitespaces) }) where !name.isEmpty {
+            guard let scope = AgentScope(rawValue: name) else { throw AgentAccessError.unknownScope(name) }
+            scopes.insert(scope)
+        }
+        return scopes
+    }
+}
+
+// The tools a client was registered with, which osmatesd holds every session of it to, whatever the person granted.
+public enum AgentProfile: String, Codable, Hashable, Sendable, CaseIterable {
+    // Looks without changing anything.
+    case readOnly = "read-only"
+    // Uses the machines there are.
+    case `operator`
+    // Also creates, clones, deletes and runs throwaway machines.
+    case full
+
+    public func allows(_ kind: AgentOperation.Kind) -> Bool {
+        switch self {
+        case .readOnly: Self.looking.contains(kind)
+        case .operator: Self.looking.contains(kind) || Self.using.contains(kind)
+        case .full: true
+        }
+    }
+
+    // What a question may offer: a scope the profile can never use is not shown.
+    public var scopes: Set<AgentScope> {
+        switch self {
+        case .readOnly: [.observe, .guestFiles]
+        case .operator, .full: Set(AgentScope.shown)
+        }
+    }
+
+    private static let looking: Set<AgentOperation.Kind> = [.observe, .readFiles]
+    private static let using: Set<AgentOperation.Kind> = [
+        .input, .execute, .writeFiles, .snapshot, .revert, .start, .stop, .copy, .control, .cancel,
+    ]
+}
+
+// A program that runs `osmates mcp`, known by its signature (ADR-0077 point 2).
+public struct AgentClient: Codable, Hashable, Sendable {
+    public enum Kind: String, Codable, Hashable, Sendable {
+        // Valid code of a team, or of Apple outside macOS itself, keyed by its designated requirement.
+        case team
+        case apple
+        // Keyed by its code directory hash, or by its path when it has no signature.
+        case adHoc = "ad-hoc"
+        case unsigned
+        // Nothing before launchd, or a process that changed while it was read: keyed by the session.
+        case unidentified
+
+        public var durations: [GrantDuration] {
+            switch self {
+            case .team, .apple: [.session, .day, .always]
+            case .adHoc, .unsigned: [.session, .day]
+            case .unidentified: [.session]
+            }
+        }
+
+        // Why a duration is missing, for the sheet and `osmates agents allow`.
+        public var limit: String? {
+            switch self {
+            case .team, .apple: nil
+            case .adHoc, .unsigned:
+                "Its signature does not name who made it, so it can be allowed for 24 hours at most."
+            case .unidentified:
+                "OSMates could not tell which program it is, so it can be allowed for this session only."
+            }
+        }
+    }
+
+    public var key: String
+    public var kind: Kind
+    // From the signature: an app's bundle name, a signing identifier's last part, or a file's name.
+    public var name: String
+    public var organization: String?
+    // The leaf certificate's summary, such as Developer ID Application: Anthropic PBC (Q6L2SF6YDW).
+    public var signer: String?
+    public var executable: String?
+    // What the client said over MCP, which is never its name or its key.
+    public var reportedName: String?
+
+    public init(
+        key: String, kind: Kind, name: String, organization: String? = nil, signer: String? = nil,
+        executable: String? = nil, reportedName: String? = nil
+    ) {
+        self.key = key
+        self.kind = kind
+        self.name = name
+        self.organization = organization
+        self.signer = signer
+        self.executable = executable
+        self.reportedName = reportedName
+    }
+
+    public static func unidentified(session: MachineOwner, reportedName: String?) -> AgentClient {
+        AgentClient(
+            key: "session:\(session.processIdentifier)@\(Int(session.startedAt.timeIntervalSince1970))",
+            kind: .unidentified, name: "an unidentified program", reportedName: reportedName.map(GuestText.printable))
+    }
+
+    // “claude-code” by Anthropic PBC; one name everywhere the person sees the client.
+    public var displayName: String {
+        switch kind {
+        case .unidentified: name
+        case .adHoc, .unsigned: "“\(name)” (unverified)"
+        case .team, .apple: organization.map { "“\(name)” by \($0)" } ?? "“\(name)”"
+        }
+    }
+
+    public var reportedLine: String? {
+        reportedName.map { "Reports itself as \(GuestText.quoted($0))." }
+    }
+}
+
+// What a program's signature says, as Security reads it from the running process or its file.
+public struct CodeSignature: Codable, Hashable, Sendable {
+    public var executable: String
+    // Without a signature, nothing but the path is known.
+    public var isSigned: Bool
+    public var identifier: String?
+    public var teamIdentifier: String?
+    // Part of macOS itself, such as a shell, env or Terminal.
+    public var isPlatform: Bool
+    // Anchored to Apple's own certificate rather than a developer's.
+    public var isApple: Bool
+    // Signed without a certificate.
+    public var isAdHoc: Bool
+    public var designatedRequirement: String?
+    public var codeDirectoryHash: String?
+    // The leaf certificate's organization and summary.
+    public var organization: String?
+    public var signer: String?
+    // The bundle's name when the code is an app's main executable.
+    public var bundleName: String?
+
+    public init(
+        executable: String, isSigned: Bool = true, identifier: String? = nil, teamIdentifier: String? = nil,
+        isPlatform: Bool = false, isApple: Bool = false, isAdHoc: Bool = false, designatedRequirement: String? = nil,
+        codeDirectoryHash: String? = nil, organization: String? = nil, signer: String? = nil, bundleName: String? = nil
+    ) {
+        self.executable = executable
+        self.isSigned = isSigned
+        self.identifier = identifier
+        self.teamIdentifier = teamIdentifier
+        self.isPlatform = isPlatform
+        self.isApple = isApple
+        self.isAdHoc = isAdHoc
+        self.designatedRequirement = designatedRequirement
+        self.codeDirectoryHash = codeDirectoryHash
+        self.organization = organization
+        self.signer = signer
+        self.bundleName = bundleName
+    }
+
+    public var fileName: String {
+        String(executable.split(separator: "/").last ?? Substring(executable))
+    }
+}
+
+extension AgentClient {
+    // Every name the person sees comes from here (ADR-0077 point 2).
+    public init(signature: CodeSignature, reportedName: String? = nil) {
+        let reported = reportedName.map { GuestText.printable($0) }
+        let verified = signature.isSigned && !signature.isAdHoc
+        if verified, let requirement = signature.designatedRequirement,
+            signature.teamIdentifier != nil || signature.isApple
+        {
+            let isTeam = signature.teamIdentifier != nil && !signature.isApple
+            let name =
+                signature.bundleName
+                ?? (isTeam ? signature.identifier.map(Self.lastPart) : signature.identifier) ?? signature.fileName
+            self.init(
+                key: requirement, kind: isTeam ? .team : .apple, name: name,
+                organization: isTeam ? signature.organization : "Apple", signer: signature.signer,
+                executable: signature.executable, reportedName: reported)
+        } else if signature.isSigned, let hash = signature.codeDirectoryHash {
+            self.init(
+                key: "cdhash:\(hash)", kind: .adHoc, name: signature.fileName, executable: signature.executable,
+                reportedName: reported)
+        } else {
+            self.init(
+                key: "path:\(signature.executable)", kind: .unsigned, name: signature.fileName,
+                executable: signature.executable, reportedName: reported)
+        }
+    }
+
+    // com.anthropic.claude-code names claude-code.
+    static func lastPart(_ identifier: String) -> String {
+        String(identifier.split(separator: ".").last ?? Substring(identifier))
+    }
+}
+
+// What `osmates mcp` tells osmatesd when it opens an agent session. osmatesd reads the process's start time itself,
+// while the process waits for the answer.
+public struct AgentSessionHello: Codable, Hashable, Sendable {
+    // The `osmates mcp` process itself.
+    public var processIdentifier: Int32
+    public var profile: AgentProfile
+    public var reportedName: String?
+
+    public init(processIdentifier: Int32, profile: AgentProfile, reportedName: String? = nil) {
+        self.processIdentifier = processIdentifier
+        self.profile = profile
+        self.reportedName = reportedName
+    }
+}
+
+public struct AgentSession: Codable, Hashable, Sendable {
+    public var process: MachineOwner
+    public var client: AgentClient
+    public var profile: AgentProfile
+    public var startedAt: Date
+
+    public init(process: MachineOwner, client: AgentClient, profile: AgentProfile, startedAt: Date = .now) {
+        self.process = process
+        self.client = client
+        self.profile = profile
+        self.startedAt = startedAt
+    }
+}
+
+public enum PermissionTarget: Codable, Hashable, Sendable {
+    case machine(VirtualMachineID)
+    // Making machines: creations, clones and throwaway runs.
+    case newMachines
+}
+
+// A Mac folder whose copies do not ask each time.
+public struct FolderAllowance: Codable, Hashable, Sendable {
+    public var path: String
+    public var readOnly: Bool
+
+    public init(path: String, readOnly: Bool = false) {
+        self.path = path
+        self.readOnly = readOnly
+    }
+
+    // A share's folder, which allowing the share allows (ADR-0077 point 6).
+    public init(_ share: SharedFolder) {
+        self.init(path: share.folder.path(percentEncoded: false), readOnly: share.readOnly)
+    }
+}
+
+public enum GrantDuration: String, Codable, Hashable, Sendable, CaseIterable {
+    // Until the asking `osmates mcp` exits; never stored.
+    case session
+    case day = "24h"
+    case always
+
+    public func expiry(from start: Date) -> Date? {
+        switch self {
+        case .session, .always: nil
+        case .day: start.addingTimeInterval(24 * 60 * 60)
+        }
+    }
+
+    public var title: String {
+        switch self {
+        case .session: "For This Session"
+        case .day: "For 24 Hours"
+        case .always: "Always"
+        }
+    }
+}
+
+public struct PermissionGrant: Codable, Hashable, Sendable, Identifiable {
+    public var id: UUID
+    public var clientKey: String
+    public var target: PermissionTarget
+    public var scopes: Set<AgentScope>
+    public var folders: [FolderAllowance]
+    public var grantedAt: Date
+    // Nil lasts until revoked, or, for a session's grant, until its process exits.
+    public var expiresAt: Date?
+    // A session's grant, kept in memory only.
+    public var session: MachineOwner?
+    // Set by End Session and Undo: nothing is given until the person allows the client again (ADR-0077 point 9).
+    public var needsConfirmation: Bool
+
+    public init(
+        id: UUID = UUID(), clientKey: String, target: PermissionTarget, scopes: Set<AgentScope>,
+        folders: [FolderAllowance] = [], grantedAt: Date = .now, expiresAt: Date? = nil, session: MachineOwner? = nil,
+        needsConfirmation: Bool = false
+    ) {
+        self.id = id
+        self.clientKey = clientKey
+        self.target = target
+        self.scopes = scopes
+        self.folders = folders
+        self.grantedAt = grantedAt
+        self.expiresAt = expiresAt
+        self.session = session
+        self.needsConfirmation = needsConfirmation
+    }
+
+    // `session` names the asking session, which a grant for the session needs and no other keeps.
+    public static func granting(
+        _ scopes: Set<AgentScope>, folders: [FolderAllowance] = [], to client: AgentClient, on target: PermissionTarget,
+        for duration: GrantDuration, session: MachineOwner? = nil, at now: Date
+    ) throws -> PermissionGrant {
+        guard client.kind.durations.contains(duration) else {
+            throw AgentAccessError.durationNotAllowed(duration, client.kind.limit ?? "")
+        }
+        guard duration != .session || session != nil else {
+            throw AgentAccessError.durationNotAllowed(duration, "Only an agent's session is allowed for its session.")
+        }
+        return PermissionGrant(
+            clientKey: client.key, target: target, scopes: scopes, folders: folders, grantedAt: now,
+            expiresAt: duration.expiry(from: now), session: duration == .session ? session : nil)
+    }
+
+    public func isExpired(at now: Date) -> Bool {
+        expiresAt.map { now >= $0 } ?? false
+    }
+
+    // What it gives now: nothing once it expired or while it waits for the person's confirmation.
+    public func scopes(at now: Date) -> Set<AgentScope> {
+        isExpired(at: now) || needsConfirmation ? [] : scopes
+    }
+
+    public var duration: GrantDuration {
+        session != nil ? .session : expiresAt == nil ? .always : .day
+    }
+}
+
+// What a client may do with one machine, for its own lists (`vm_list`, `vm_info`).
+public struct MachineAccess: Codable, Hashable, Sendable {
+    public var machine: VirtualMachineID
+    public var scopes: Set<AgentScope>
+    public var folders: [FolderAllowance]
+    // The earliest end of a grant that gives a scope; nil while every one lasts.
+    public var until: Date?
+    // Grants wait for the person after End Session or Undo.
+    public var needsConfirmation: Bool
+    // Made by this client, which has its scopes through that.
+    public var isCreator: Bool
+
+    public init(
+        machine: VirtualMachineID, scopes: Set<AgentScope> = [], folders: [FolderAllowance] = [], until: Date? = nil,
+        needsConfirmation: Bool = false, isCreator: Bool = false
+    ) {
+        self.machine = machine
+        self.scopes = scopes
+        self.folders = folders
+        self.until = until
+        self.needsConfirmation = needsConfirmation
+        self.isCreator = isCreator
+    }
+
+    public var summary: String {
+        if scopes.isEmpty {
+            return needsConfirmation
+                ? "no access until the person allows it again" : "no access yet; a change asks the person on the Mac"
+        }
+        let names = scopes.sorted().map(\.rawValue).joined(separator: ", ")
+        let end = until.map { ", until \($0.formatted(.iso8601))" } ?? ""
+        return names + end + (isCreator ? " (it made the machine)" : "")
+    }
+}
+
+// A client osmatesd has seen, with when.
+public struct KnownClient: Codable, Hashable, Sendable {
+    public var client: AgentClient
+    public var firstSeen: Date
+    public var lastSeen: Date
+
+    public init(client: AgentClient, firstSeen: Date, lastSeen: Date) {
+        self.client = client
+        self.firstSeen = firstSeen
+        self.lastSeen = lastSeen
+    }
+}
+
+// Permissions.json: the clients seen and the grants that outlive a session.
+public struct PermissionBook: Codable, Hashable, Sendable {
+    public static let currentVersion = 1
+
+    public var version: Int
+    public var clients: [KnownClient]
+    public var grants: [PermissionGrant]
+
+    public init(clients: [KnownClient] = [], grants: [PermissionGrant] = []) {
+        version = Self.currentVersion
+        self.clients = clients
+        self.grants = grants
+    }
+
+    public mutating func saw(_ client: AgentClient, at now: Date) {
+        guard client.kind != .unidentified else { return }
+        if let index = clients.firstIndex(where: { $0.client.key == client.key }) {
+            clients[index].client = client
+            clients[index].lastSeen = now
+        } else {
+            clients.append(KnownClient(client: client, firstSeen: now, lastSeen: now))
+        }
+    }
+
+    // Grants of a session never reach the file.
+    public var stored: PermissionBook {
+        var book = self
+        book.grants = grants.filter { $0.session == nil }
+        return book
+    }
+
+    public func encoded() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = .iso8601
+        return try encoder.encode(stored)
+    }
+
+    public static func decode(_ data: Data) throws -> PermissionBook {
+        struct Header: Decodable { var version: Int }
+        let version = try JSONDecoder().decode(Header.self, from: data).version
+        guard version == currentVersion else { throw AgentAccessError.unreadableBook("version \(version)") }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(PermissionBook.self, from: data)
+    }
+}
+
+public enum AgentAccessError: Error, Equatable, Sendable {
+    case unknownScope(String)
+    case durationNotAllowed(GrantDuration, String)
+    case unreadableBook(String)
+}
+
+extension AgentAccessError: CustomStringConvertible {
+    public var description: String {
+        switch self {
+        case .unknownScope(let name):
+            "\"\(name)\" is not a scope; use \(AgentScope.shown.map(\.rawValue).joined(separator: ", "))."
+        case .durationNotAllowed(let duration, let reason):
+            "\(duration.title) is not offered for this client. \(reason)"
+        case .unreadableBook(let reason):
+            "The permissions file cannot be read: \(reason)"
+        }
+    }
+}

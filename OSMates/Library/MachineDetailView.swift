@@ -54,6 +54,7 @@ struct MachineDetailView: View {
                 if item.isInLibrary {
                     MachineSSHSection(item: item)
                 }
+                AgentSection(item: item, info: info)
             } else {
                 Section("Resources") {
                     LabeledContent("Display", value: CreationText.display(item.display))

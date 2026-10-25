@@ -190,7 +190,7 @@ extension IntegrationTests {
             let environment = try #require(environment)
             let name = try machine("m1-session", in: environment)
             defer { environment.remove(name) }
-            let session = try MCPSession(cli: environment.cli)
+            let session = try MCPSession(environment: environment, machine: name)
             defer { session.close() }
 
             func call(_ tool: String, _ arguments: [String: Any], wait: Bool = true) throws -> [String: Any] {
@@ -230,8 +230,13 @@ final class MCPSession: @unchecked Sendable {
     private var buffer = Data()
     private var nextID = 1
 
-    init(cli: URL) throws {
-        process.executableURL = cli
+    // Allows the test runner on `machine` first, as the person would, unless a test leaves that to the sheet
+    // (ADR-0077).
+    init(environment: IntegrationEnvironment, machine: String, allowing: Bool = true) throws {
+        if allowing {
+            try environment.allowAgents(on: machine)
+        }
+        process.executableURL = environment.cli
         process.arguments = ["mcp"]
         process.standardInput = input
         process.standardOutput = output

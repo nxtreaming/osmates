@@ -57,7 +57,9 @@ let package = Package(
 
         .testTarget(name: "OSMatesDomainTests", dependencies: ["OSMatesDomain"]),
         .testTarget(name: "OSMatesApplicationTests", dependencies: ["OSMatesApplication", "OSMatesTesting"]),
-        .testTarget(name: "OSMatesXPCTests", dependencies: ["OSMatesXPC", "OSMatesContracts"]),
+        .testTarget(
+            name: "OSMatesXPCTests",
+            dependencies: ["OSMatesXPC", "OSMatesContracts", "OSMatesApplication", "OSMatesTesting"]),
         .testTarget(
             name: "OSMatesMCPTests", dependencies: ["OSMatesMCP", "OSMatesApplication", "OSMatesTesting"]),
         .testTarget(name: "OSMatesClientsTests", dependencies: ["OSMatesClients", "OSMatesDomain"]),

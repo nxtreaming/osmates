@@ -60,14 +60,27 @@ pub fn spawn(params: &StartParams) -> Result<Spawned, RpcError> {
     })
 }
 
+// macOS's directory finds an account by any of its names and its full name too, so "System Administrator" is root: the
+// host decides what a program may do by the name it sent, and only the account's short name is that name.
+fn account(name: &str) -> Result<Account, RpcError> {
+    let account = Account::named(name)
+        .map_err(|error| RpcError::system("cannot read the account database", &error))?
+        .ok_or_else(|| RpcError::invalid_params(format!("there is no user \"{name}\"")))?;
+    if account.name != name {
+        return Err(RpcError::invalid_params(format!(
+            "\"{name}\" is another name of the account \"{}\"; name it by that",
+            account.name
+        )));
+    }
+    Ok(account)
+}
+
 // A clean environment for the account the process runs as, in its home unless the request names a directory.
 fn prepare(command: &mut Command, params: &StartParams) -> Result<(), RpcError> {
     let current = Account::current()
         .map_err(|error| RpcError::system("cannot read the agent's account", &error))?;
     let account = match &params.user {
-        Some(name) => Account::named(name)
-            .map_err(|error| RpcError::system("cannot read the account database", &error))?
-            .ok_or_else(|| RpcError::invalid_params(format!("there is no user \"{name}\"")))?,
+        Some(name) => account(name)?,
         None => current.clone(),
     };
     let directory = match &params.cwd {
@@ -200,6 +213,31 @@ mod tests {
             let error = spawn(&params).err().unwrap();
             assert_eq!(error.code, RpcError::UNAVAILABLE);
             assert!(error.message.ends_with(&format!("in {SYSTEM} guests")));
+        }
+    }
+
+    #[test]
+    fn an_account_is_named_by_its_short_name() {
+        let current = Account::current().unwrap();
+        assert_eq!(account(&current.name).unwrap(), current);
+        assert_eq!(
+            account("osmates-no-such-user").err().unwrap().code,
+            RpcError::INVALID_PARAMS
+        );
+    }
+
+    // Open Directory's aliases of root, which getpwnam_r finds on any Mac.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn another_name_of_an_account_is_refused() {
+        for alias in ["System Administrator", "Root"] {
+            assert_eq!(
+                Account::named(alias).unwrap().map(|account| account.name),
+                Some("root".to_string())
+            );
+            let error = account(alias).err().unwrap();
+            assert_eq!(error.code, RpcError::INVALID_PARAMS);
+            assert!(error.message.contains("\"root\""), "{}", error.message);
         }
     }
 }

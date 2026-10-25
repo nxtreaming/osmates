@@ -26,6 +26,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var shortcuts: ShortcutProfile?
     // The VM Generation ID of a machine on the engine, renewed at a revert, a clone and on another volume (ADR-0064).
     public var generation: MachineGeneration?
+    // The key of the agent's client that made it, by a creation or a clone; nil for the person's (ADR-0077 point 4).
+    public var creator: String?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -45,7 +47,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         clipboard: ClipboardSharing = .off,
         shares: [SharedFolder] = [],
         shortcuts: ShortcutProfile? = nil,
-        generation: MachineGeneration? = nil
+        generation: MachineGeneration? = nil,
+        creator: String? = nil
     ) {
         version = Self.currentVersion
         self.id = id
@@ -67,6 +70,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.shares = shares
         self.shortcuts = shortcuts
         self.generation = generation
+        self.creator = creator
     }
 
     public func spec(in bundle: MachineBundle) -> VirtualMachineSpec {
@@ -187,6 +191,10 @@ public struct GuestAccount: Codable, Hashable, Sendable {
         self.enablesRemoteLogin = enablesRemoteLogin
         self.isProvisioned = isProvisioned
     }
+
+    // cloud-init gives it passwordless sudo, the answer file puts it in Administrators, and macOS makes its first
+    // account an administrator: a program it runs can act as one (ADR-0077 point 3).
+    public var isAdministrator: Bool { true }
 }
 
 // The host process a machine belongs to: once it exits, the machine stops. The start time tells it from a later

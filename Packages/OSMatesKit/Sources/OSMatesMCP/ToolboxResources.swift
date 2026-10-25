@@ -123,6 +123,24 @@ extension VirtualMachineToolbox {
 
         OSMates runs macOS, Linux and Windows machines on this Mac. These notes help you use its tools well.
 
+        ## Permission, the lease and the person
+        - A machine is off limits until the person allows this client on it. A call that needs more makes OSMates \
+        ask the person in a sheet on the Mac; you get a link to it, or a text, and the same call again finds the same \
+        question. Only the person answers, in OSMates. After Don't Allow OSMates does not ask again for 10 minutes. \
+        `vm_list` says what you may do with each machine.
+        - Copies between the Mac and a machine (`vm_push`, `vm_pull`, `vm_run`'s copies), host files such as \
+        installation media, and deleting a machine you did not make ask each time, unless the person allowed copies in \
+        that folder. A machine's shared folders are part of the question, since programs and keys in the guest reach \
+        them. Running a program as an account OSMates made counts as an administrator's.
+        - One session drives a machine at a time. A change takes the machine's lease when it is free and each of your \
+        calls renews it; `control_acquire` waits for one held by another session, and `control_release` gives it \
+        back. The machine's window shows who drives it.
+        - When the person clicks, scrolls or types in the machine's window, you are paused: changes are refused until \
+        they resume you, while reading the screen and files goes on. Do not work around it.
+        - Your session's first change of a machine takes a snapshot of its disks. The person can go back to it with \
+        Undo Agent Session, which ends your session; copies on the Mac and shared folders stay as they are.
+        - The `osmates` command line is the person's tool, not yours: use these tools.
+
         ## Machines
         - `vm_list` shows running machines, `include_stopped` all of them, and machines being created; `vm_info` one \
         in detail, with its guest agent, addresses, screen state and snapshots.

@@ -29,27 +29,26 @@ public struct HostFiles: HostFileSystem {
         return HostItem(kind: .folder, size: size, mode: mode, count: count)
     }
 
+    // A path with a link on the way is refused, as a guest may have put one in a shared folder (ADR-0077 point 6).
     public func openFile(_ path: String) throws -> any HostByteSource {
-        do {
-            return FileSource(handle: try FileHandle(forReadingFrom: URL(filePath: path)), process: nil)
-        } catch {
-            throw HostFileError.unreadable(path, error.localizedDescription)
-        }
+        let descriptor = open(path, O_RDONLY | O_NOFOLLOW_ANY | O_CLOEXEC)
+        guard descriptor >= 0 else { throw HostFileError.unreadable(path, Self.reason(errno)) }
+        return FileSource(handle: FileHandle(fileDescriptor: descriptor, closeOnDealloc: true), process: nil)
     }
 
-    // Entries are named after `name`, whatever the folder's own name.
+    // Entries are named after `name`, whatever the folder's own name. tar starts in the folder's parent, opened without
+    // following a link.
     public func archive(_ folder: String, as name: String) throws -> any HostByteSource {
         let url = URL(filePath: folder)
         let original = url.lastPathComponent
-        var arguments = [
-            "-c", "-f", "-", "--no-mac-metadata", "--no-xattrs", "-C", url.deletingLastPathComponent().path,
-        ]
+        var arguments = ["-c", "-f", "-", "--no-mac-metadata", "--no-xattrs"]
         if name != original {
             // bsdtar takes any character as the delimiter of its substitution; file names never hold U+0001.
             let pattern = NSRegularExpression.escapedPattern(for: original)
             arguments += ["-s", "\u{1}^\(pattern)\u{1}\(Self.replacement(name))\u{1}"]
         }
-        let process = TarProcess(arguments: arguments + [original], writesOutput: true)
+        let parent = try Self.openFolder(url.deletingLastPathComponent().path, creating: false)
+        let process = TarProcess(arguments: arguments + [original], in: parent, writesOutput: true)
         try process.start()
         return FileSource(handle: process.output, process: process)
     }
@@ -69,7 +68,7 @@ public struct HostFiles: HostFileSystem {
             }
             arguments.append(url.lastPathComponent)
         }
-        let process = TarProcess(arguments: arguments, writesOutput: true)
+        let process = TarProcess(arguments: arguments, in: nil, writesOutput: true)
         try process.start()
         return FileSource(handle: process.output, process: process)
     }
@@ -175,29 +174,139 @@ public struct HostFiles: HostFileSystem {
         }
     }
 
+    // Every step is taken in the folder opened along the path, so a link put on the way meanwhile is refused, not
+    // followed (ADR-0077 point 6).
     public func createFile(_ path: String) throws -> any HostByteSink {
         let destination = URL(filePath: path)
-        let partial = destination.deletingLastPathComponent().appending(
-            path: ".\(destination.lastPathComponent).partial")
-        guard FileManager.default.createFile(atPath: partial.path, contents: nil) else {
-            throw HostFileError.unwritable(partial.path, "the file cannot be created")
+        let name = destination.lastPathComponent
+        guard !["", ".", "..", "/"].contains(name) else { throw HostFileError.unwritable(path, "it names no file") }
+        let folder = try Self.openFolder(destination.deletingLastPathComponent().path, creating: true)
+        let partial = ".\(name).partial"
+        let descriptor = openat(
+            folder.descriptor, partial, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC,
+            S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH)
+        guard descriptor >= 0 else { throw HostFileError.unwritable(path, Self.reason(errno)) }
+        return FileSink(
+            handle: FileHandle(fileDescriptor: descriptor, closeOnDealloc: true),
+            placing: PartialFile(folder: folder, partial: partial, name: name, path: path))
+    }
+
+    // tar unpacks in the folder opened along the path, and refuses links in what it unpacks.
+    public func extract(into folder: String) throws -> any HostByteSink {
+        let opened = try Self.openFolder(folder, creating: true)
+        let process = TarProcess(arguments: ["-x", "-f", "-"], in: opened, writesOutput: false)
+        try process.start()
+        return FileSink(handle: process.input, process: process)
+    }
+}
+
+extension HostFiles {
+    // The deepest item of the path that exists, resolved with realpath(3), and the names after it, none of which may
+    // be `.`, `..` or empty: a new file's folder is decided by what exists (ADR-0077 point 6).
+    public func resolve(_ path: String) throws -> ResolvedHostPath {
+        var expanded = (path as NSString).expandingTildeInPath
+        guard expanded.hasPrefix("/") else { throw HostFileError.unreadable(path, "the path is not absolute") }
+        if expanded.count > 1, expanded.hasSuffix("/") {
+            expanded.removeLast()
         }
+        var names = expanded.split(separator: "/", omittingEmptySubsequences: false).dropFirst().map(String.init)
+        var missing: [String] = []
+        while !names.isEmpty, !FileManager.default.fileExists(atPath: "/" + names.joined(separator: "/")) {
+            missing.insert(names.removeLast(), at: 0)
+        }
+        guard !missing.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }) else {
+            throw HostFileError.unreadable(path, "a folder that does not exist yet is named ., .. or nothing")
+        }
+        let existing = "/" + names.joined(separator: "/")
+        guard let resolved = realpath(existing, nil) else {
+            throw HostFileError.unreadable(existing, String(cString: strerror(errno)))
+        }
+        defer { free(resolved) }
+        return ResolvedHostPath(existing: String(cString: resolved), missing: missing)
+    }
+
+    public func contains(_ folder: String, _ item: String) -> Bool {
+        var relationship = FileManager.URLRelationship.other
         do {
-            return FileSink(handle: try FileHandle(forWritingTo: partial), partial: partial, destination: destination)
+            try FileManager.default.getRelationship(
+                &relationship, ofDirectoryAt: URL(filePath: folder, directoryHint: .isDirectory),
+                toItemAt: URL(filePath: item))
         } catch {
-            throw HostFileError.unwritable(partial.path, error.localizedDescription)
+            return false
+        }
+        return relationship == .same || relationship == .contains
+    }
+
+    public func path(of file: HandedFile) -> String? {
+        var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        guard fcntl(file.handle.fileDescriptor, F_GETPATH, &buffer) == 0 else { return nil }
+        return String(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
+    }
+
+    // A folder opened from / one name at a time, none of them a link, making the missing ones: the path has to be
+    // resolved, as osmatesd resolves an agent's and the command line the person's. What a write does next happens in
+    // this folder, which a link put in place of one of the names cannot move.
+    static func openFolder(_ path: String, creating: Bool) throws -> FolderDescriptor {
+        guard path.hasPrefix("/") else { throw HostFileError.unwritable(path, "the path is not absolute") }
+        let flags = O_EXEC | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
+        var current = open("/", flags)
+        guard current >= 0 else { throw HostFileError.unwritable(path, reason(errno)) }
+        for name in path.split(separator: "/").map(String.init) {
+            guard name != ".", name != ".." else {
+                close(current)
+                throw HostFileError.unwritable(path, "a folder on the way is named . or ..")
+            }
+            var next = openat(current, name, flags)
+            if next < 0, errno == ENOENT, creating {
+                if mkdirat(current, name, S_IRWXU | S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH) == 0 || errno == EEXIST {
+                    next = openat(current, name, flags)
+                }
+            }
+            let failure = errno
+            close(current)
+            guard next >= 0 else { throw HostFileError.unwritable(path, reason(failure)) }
+            current = next
+        }
+        return FolderDescriptor(current)
+    }
+
+    static func reason(_ code: Int32) -> String {
+        switch code {
+        case ELOOP: "a link is on the way"
+        case ENOTDIR: "a file is where a folder goes"
+        default: String(cString: strerror(code))
+        }
+    }
+}
+
+// An open folder, closed with the last write that needs it.
+final class FolderDescriptor: Sendable {
+    let descriptor: Int32
+
+    init(_ descriptor: Int32) {
+        self.descriptor = descriptor
+    }
+
+    deinit {
+        close(descriptor)
+    }
+}
+
+// A file written under a name of its own, which takes its place in the same folder once complete.
+struct PartialFile: Sendable {
+    let folder: FolderDescriptor
+    let partial: String
+    let name: String
+    let path: String
+
+    func place() throws {
+        guard renameat(folder.descriptor, partial, folder.descriptor, name) == 0 else {
+            throw HostFileError.unwritable(path, HostFiles.reason(errno))
         }
     }
 
-    public func extract(into folder: String) throws -> any HostByteSink {
-        do {
-            try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-        } catch {
-            throw HostFileError.unwritable(folder, error.localizedDescription)
-        }
-        let process = TarProcess(arguments: ["-x", "-f", "-", "-C", folder], writesOutput: false)
-        try process.start()
-        return FileSink(handle: process.input, process: process)
+    func discard() {
+        unlinkat(folder.descriptor, partial, 0)
     }
 }
 
@@ -272,16 +381,14 @@ private final class FileSource: HostByteSource {
 
 private final class FileSink: HostByteSink {
     private let handle: FileHandle
-    private let partial: URL?
-    private let destination: URL?
+    private let placing: PartialFile?
     private let process: TarProcess?
     private let io = BlockingIO()
     private let hasher = Hasher()
 
-    init(handle: FileHandle, partial: URL? = nil, destination: URL? = nil, process: TarProcess? = nil) {
+    init(handle: FileHandle, placing: PartialFile? = nil, process: TarProcess? = nil) {
         self.handle = handle
-        self.partial = partial
-        self.destination = destination
+        self.placing = placing
         self.process = process
     }
 
@@ -290,80 +397,113 @@ private final class FileSink: HostByteSink {
         try await io.run { [handle] in try handle.write(contentsOf: data) }
     }
 
+    // The file appears under its own name only once it is complete.
     func finish() async throws -> String {
         try handle.close()
         try await process?.waitForSuccess()
-        if let partial, let destination {
-            // The file appears under its own name only once it is complete.
-            _ = try FileManager.default.replaceItemAt(destination, withItemAt: partial)
-        }
+        try placing?.place()
         return hasher.hex
     }
 
     func cancel() async {
         try? handle.close()
         process?.terminate()
-        if let partial {
-            try? FileManager.default.removeItem(at: partial)
-        }
+        placing?.discard()
     }
 }
 
+// /usr/bin/tar through posix_spawn, which starts it in an open folder (POSIX.1-2024 posix_spawn_file_actions_addfchdir);
+// Process starts a program only in a folder named by its path.
 private final class TarProcess: Sendable {
-    private let process = Process()
+    private let arguments: [String]
+    private let folder: FolderDescriptor?
+    private let writesOutput: Bool
     private let outputPipe = Pipe()
     private let inputPipe = Pipe()
     private let errorPipe = Pipe()
+    private let child = Mutex<pid_t?>(nil)
+    // waitpid's status once tar exited.
+    private let status = Mutex<Int32?>(nil)
     private let exit = Mutex<CheckedContinuation<Void, Never>?>(nil)
-    private let exited = Mutex(false)
 
-    init(arguments: [String], writesOutput: Bool) {
-        process.executableURL = HostFiles.tar
-        process.arguments = arguments
-        // A name that is not ASCII goes as UTF-8, which the guest's tar reads, only in a UTF-8 locale.
-        process.environment = ProcessInfo.processInfo.environment.merging(["LC_ALL": "en_US.UTF-8"]) { $1 }
-        process.standardInput = writesOutput ? FileHandle.nullDevice : inputPipe
-        process.standardOutput = writesOutput ? outputPipe : FileHandle.nullDevice
-        process.standardError = errorPipe
-        process.terminationHandler = { [weak self] _ in
-            guard let self else { return }
-            let waiting = exit.withLock { continuation in
-                defer { continuation = nil }
-                return continuation
-            }
-            exited.withLock { $0 = true }
-            waiting?.resume()
-        }
+    // `folder` nil starts tar where osmatesd is, for arguments that name absolute paths.
+    init(arguments: [String], in folder: FolderDescriptor?, writesOutput: Bool) {
+        self.arguments = arguments
+        self.folder = folder
+        self.writesOutput = writesOutput
     }
 
     var output: FileHandle { outputPipe.fileHandleForReading }
     var input: FileHandle { inputPipe.fileHandleForWriting }
 
     func start() throws {
-        do {
-            try process.run()
-        } catch {
-            throw HostFileError.tarFailed(error.localizedDescription)
+        var actions: posix_spawn_file_actions_t?
+        posix_spawn_file_actions_init(&actions)
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        if writesOutput {
+            posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0)
+            posix_spawn_file_actions_adddup2(&actions, outputPipe.fileHandleForWriting.fileDescriptor, STDOUT_FILENO)
+        } else {
+            posix_spawn_file_actions_adddup2(&actions, inputPipe.fileHandleForReading.fileDescriptor, STDIN_FILENO)
+            posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0)
+        }
+        posix_spawn_file_actions_adddup2(&actions, errorPipe.fileHandleForWriting.fileDescriptor, STDERR_FILENO)
+        if let folder {
+            posix_spawn_file_actions_addfchdir(&actions, folder.descriptor)
+        }
+        var attributes: posix_spawnattr_t?
+        posix_spawnattr_init(&attributes)
+        defer { posix_spawnattr_destroy(&attributes) }
+        // Only standard input, output and error reach tar.
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT))
+        // A name that is not ASCII goes as UTF-8, which the guest's tar reads, only in a UTF-8 locale.
+        let environment = ProcessInfo.processInfo.environment.merging(["LC_ALL": "en_US.UTF-8"]) { $1 }
+        let argv = ([HostFiles.tar.path] + arguments).map { strdup($0) } + [nil]
+        let envp = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
+        defer {
+            for pointer in argv + envp {
+                free(pointer)
+            }
+        }
+        var pid: pid_t = 0
+        let result = posix_spawn(&pid, HostFiles.tar.path, &actions, &attributes, argv, envp)
+        try? (writesOutput ? outputPipe.fileHandleForWriting : inputPipe.fileHandleForReading).close()
+        try? errorPipe.fileHandleForWriting.close()
+        guard result == 0 else { throw HostFileError.tarFailed(String(cString: strerror(result))) }
+        let spawned = pid
+        child.withLock { $0 = spawned }
+        DispatchQueue.global().async { [self] in
+            var code: Int32 = 0
+            while waitpid(spawned, &code, 0) < 0, errno == EINTR {}
+            status.withLock { $0 = code }
+            exit.withLock { continuation in
+                defer { continuation = nil }
+                return continuation
+            }?.resume()
         }
     }
 
     func terminate() {
-        if process.isRunning { process.terminate() }
+        guard status.withLock({ $0 }) == nil, let pid = child.withLock({ $0 }) else { return }
+        kill(pid, SIGTERM)
     }
 
     func waitForSuccess() async throws {
         await withCheckedContinuation { continuation in
-            let done = exited.withLock { exited in
-                if !exited { exit.withLock { $0 = continuation } }
+            let exited = exit.withLock { waiting in
+                let exited = status.withLock { $0 } != nil
+                if !exited { waiting = continuation }
                 return exited
             }
-            if done { continuation.resume() }
+            if exited { continuation.resume() }
         }
-        guard process.terminationStatus == 0 else {
+        let code = status.withLock { $0 } ?? -1
+        // Exited by itself, with status 0, as WIFEXITED and WEXITSTATUS read it.
+        guard code & 0x7f == 0, (code >> 8) & 0xff == 0 else {
             let message = (try? errorPipe.fileHandleForReading.readToEnd()).flatMap {
                 String(data: $0, encoding: .utf8)
             }
-            throw HostFileError.tarFailed(message ?? "exit status \(process.terminationStatus)")
+            throw HostFileError.tarFailed(message ?? "wait status \(code)")
         }
     }
 }

@@ -7,6 +7,7 @@ import OSMatesPresentation
 import OSMatesSSH
 import OSMatesXPC
 import SwiftUI
+import UserNotifications
 
 @main
 struct OSMatesApp: App {
@@ -15,15 +16,28 @@ struct OSMatesApp: App {
 
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @State private var library: LibraryModel
+    @State private var approvals: ApprovalModel
+    @State private var agents: AgentsModel
     @State private var background = BackgroundService(launchAgent: Self.launchAgent)
+    private let notifier: ApprovalNotifier
 
-    // One connection serves both ports; its interruptions tell the library to load again (ADR-0047).
+    // One connection serves every port; its interruptions tell the library to load again (ADR-0047). Only the app
+    // answers agents' questions (ADR-0077).
     init() {
-        let connection = DaemonConnection()
+        let connection = DaemonConnection.app()
         let service = XPCVirtualMachineService(connection: connection)
         _library = State(
             initialValue: LibraryModel(
                 service: service, jobs: service, reconnections: connection.interruptions, ssh: Self.ssh()))
+        let notifier = ApprovalNotifier()
+        let approvals = ApprovalModel(
+            access: service,
+            alerts: ApprovalModel.Alerts(announce: notifier.announce, withdraw: notifier.withdraw))
+        notifier.approvals = approvals
+        UNUserNotificationCenter.current().delegate = notifier
+        self.notifier = notifier
+        _approvals = State(initialValue: approvals)
+        _agents = State(initialValue: AgentsModel(access: service))
     }
 
     // The include in ~/.ssh/config, Terminal and VS Code, with the CLI beside the app, for the library's SSH
@@ -67,6 +81,16 @@ struct OSMatesApp: App {
             LibraryView()
                 .environment(library)
                 .environment(background)
+                .environment(approvals)
+                .sheet(item: Binding(get: { approvals.current }, set: { _ in })) { question in
+                    ApprovalSheet(question: question)
+                        .environment(approvals)
+                        .id(question.id)
+                }
+                .task { await approvals.run() }
+                // osmates://approval/<id> brings that question forward in this window and does nothing else.
+                .handlesExternalEvents(preferring: [ApprovalID.scheme], allowing: [ApprovalID.scheme])
+                .onOpenURL { url in approvals.open(url) }
         }
         .defaultSize(width: 1040, height: 700)
         .commands {
@@ -77,6 +101,7 @@ struct OSMatesApp: App {
             SettingsView()
                 .environment(library)
                 .environment(background)
+                .environment(agents)
         }
     }
 }

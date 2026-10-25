@@ -145,4 +145,16 @@ final class ForwardingService: VirtualMachineService {
     {
         try await current("events").events(after: sequence, of: machine, waiting: wait)
     }
+    func acquireControl(of machine: String, minutes: Int?, waiting wait: Duration) async throws -> MachineLease {
+        try await current("acquireControl").acquireControl(of: machine, minutes: minutes, waiting: wait)
+    }
+    func releaseControl(of machine: String) async throws {
+        try await current("releaseControl").releaseControl(of: machine)
+    }
+    func control(_ change: PersonControl, of machine: String) async throws -> MachineLease? {
+        try await current("control").control(change, of: machine)
+    }
+    func undoAgentSession(of machine: String) async throws -> VirtualMachineStatus {
+        try await current("undoAgentSession").undoAgentSession(of: machine)
+    }
 }

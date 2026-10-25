@@ -14,6 +14,8 @@ public final class FakeHostFileSystem: HostFileSystem {
         var moved: [(from: String, to: String)] = []
         var unpackedLink: String?
         var links: Set<String> = []
+        var aliases: [String: String] = [:]
+        var handed: [String: String] = [:]
     }
 
     private let state = Mutex(State())
@@ -123,6 +125,38 @@ public final class FakeHostFileSystem: HostFileSystem {
             }
             return held
         }
+    }
+
+    // A link whose target `resolve` follows.
+    public func alias(_ path: String, to target: String) {
+        state.withLock { $0.aliases[path] = target }
+    }
+
+    // Where a file handed over with this name is.
+    public func hand(_ name: String, from path: String) {
+        state.withLock { $0.handed[name] = path }
+    }
+
+    public func resolve(_ path: String) throws -> ResolvedHostPath {
+        var existing = path
+        var missing: [String] = []
+        while existing != "/", (try item(at: existing)) == nil, state.withLock({ $0.aliases[existing] }) == nil {
+            missing.insert((existing as NSString).lastPathComponent, at: 0)
+            existing = (existing as NSString).deletingLastPathComponent
+        }
+        guard !missing.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }) else {
+            throw CocoaError(.fileReadInvalidFileName)
+        }
+        let target = state.withLock { $0.aliases[existing] } ?? existing
+        return ResolvedHostPath(existing: target, missing: missing)
+    }
+
+    public func contains(_ folder: String, _ item: String) -> Bool {
+        item == folder || item.hasPrefix(folder.hasSuffix("/") ? folder : folder + "/")
+    }
+
+    public func path(of file: HandedFile) -> String? {
+        state.withLock { $0.handed[file.name] }
     }
 
     public func checkPlainItems(_ names: [String], in folder: String) throws {

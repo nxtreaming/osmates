@@ -1,0 +1,432 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import OSMatesTesting
+import Testing
+
+// osmatesd's own boundary, below whatever `osmates mcp` lists or filters (ADR-0077).
+@Suite(.timeLimit(.minutes(1))) struct AgentGateTests {
+    let world = AgentWorld()
+
+    // What a new client is asked first.
+    enum Asked: Sendable {
+        case grant(AgentScope)
+        case newMachines
+        case copy(CopyQuestion.Direction)
+    }
+
+    // A call, what a new client is asked for it first, and whether it takes the machine's lease once allowed; nil leaves
+    // that to a test of its own.
+    struct Call: Sendable {
+        var name: String
+        var asked: Asked
+        var leases: Bool?
+        var body: @Sendable (AgentGate, MachineConfiguration) async throws -> Void
+    }
+
+    static let process = GuestProcessRequest(["id"])
+    static let calls: [Call] = [
+        Call(name: "info", asked: .grant(.observe), leases: false) { gate, machine in
+            _ = try await gate.info(of: machine.name)
+        },
+        Call(name: "screenshot", asked: .grant(.observe), leases: false) { gate, machine in
+            _ = try await gate.screenshot(of: machine.id)
+        },
+        Call(name: "display state", asked: .grant(.observe), leases: false) { gate, machine in
+            _ = try await gate.displayState(of: machine.id)
+        },
+        Call(name: "wait for display", asked: .grant(.observe), leases: false) { gate, machine in
+            _ = try await gate.waitForDisplay(of: machine.id, until: .stable(quiet: .zero), timeout: .zero)
+        },
+        Call(name: "wait for agent", asked: .grant(.observe), leases: false) { gate, machine in
+            _ = try await gate.waitForGuestAgent(of: machine.id, upTo: .zero)
+        },
+        Call(name: "thumbnail", asked: .grant(.observe), leases: false) { gate, machine in
+            _ = try await gate.thumbnail(of: machine.id)
+        },
+        Call(name: "snapshots", asked: .grant(.observe), leases: false) { gate, machine in
+            _ = try await gate.snapshots(of: machine.name)
+        },
+        Call(name: "log", asked: .grant(.observe), leases: false) { gate, machine in
+            _ = try await gate.log(.events, of: machine.name, limit: 10)
+        },
+        Call(name: "events", asked: .grant(.observe), leases: false) { gate, machine in
+            _ = try await gate.events(after: nil, of: machine.name, waiting: .zero)
+        },
+        Call(name: "perform", asked: .grant(.input), leases: true) { gate, machine in
+            try await gate.perform([.press(Keystroke(.a))], on: machine.id)
+        },
+        Call(name: "resize", asked: .grant(.input), leases: true) { gate, machine in
+            _ = try await gate.resizeDisplay(of: machine.name, width: 1024, height: 768, scale: nil)
+        },
+        Call(name: "sign in", asked: .grant(.input), leases: true) { gate, machine in
+            _ = try await gate.signIn(machine.name, assumingLocked: false)
+        },
+        Call(name: "run", asked: .grant(.execAdmin), leases: true) { gate, machine in
+            _ = try await gate.guest(.startProcess(Self.process, id: "0123456789abcdef", again: false), in: machine.id)
+        },
+        Call(name: "read", asked: .grant(.guestFiles), leases: false) { gate, machine in
+            _ = try await gate.guest(.readFile(path: "/etc/hosts", offset: 0, length: 10), in: machine.id)
+        },
+        Call(name: "write", asked: .grant(.guestFiles), leases: true) { gate, machine in
+            _ = try await gate.guest(
+                .writeFile(GuestFileWrite(path: "/tmp/a", offset: 0, data: Data(), truncates: true)), in: machine.id)
+        },
+        Call(name: "snapshot", asked: .grant(.snapshots), leases: true) { gate, machine in
+            _ = try await gate.createSnapshot(of: machine.name, named: nil, includingMemory: false)
+        },
+        Call(name: "revert", asked: .grant(.snapshots), leases: true) { gate, machine in
+            _ = try await gate.revert(machine.name, to: "x")
+        },
+        Call(name: "delete snapshot", asked: .grant(.snapshots), leases: true) { gate, machine in
+            try await gate.deleteSnapshot("x", of: machine.name)
+        },
+        Call(name: "start", asked: .grant(.lifecycle), leases: true) { gate, machine in
+            _ = try await gate.startMachine(named: machine.name)
+        },
+        Call(name: "stop", asked: .grant(.lifecycle), leases: true) { gate, machine in
+            try await gate.stop(machine.id, force: false)
+        },
+        Call(name: "delete", asked: .grant(.lifecycle), leases: nil) { gate, machine in
+            try await gate.deleteMachine(named: machine.name)
+        },
+        Call(name: "clone", asked: .grant(.lifecycle), leases: false) { gate, machine in
+            _ = try await gate.cloneMachine(CloneRequest(source: machine.name, name: "copy"))
+        },
+        Call(name: "create", asked: .newMachines, leases: nil) { gate, _ in
+            _ = try await gate.startJob(
+                .createMachine(
+                    MachineRequest(
+                        name: "new", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30)),
+                media: nil)
+        },
+        Call(name: "throwaway run", asked: .grant(.execAdmin), leases: false) { gate, machine in
+            _ = try await gate.startJob(.run(RunRequest(source: machine.name, process: Self.process)), media: nil)
+        },
+        Call(name: "exec job", asked: .grant(.execAdmin), leases: true) { gate, machine in
+            _ = try await gate.startJob(.execute(machine: machine.name, process: Self.process, input: nil), media: nil)
+        },
+        Call(name: "push", asked: .copy(.toGuest), leases: true) { gate, machine in
+            _ = try await gate.startJob(
+                .transfer(
+                    FileTransfer(
+                        machine: machine.name, direction: .push,
+                        paths: FileCopy(host: "/Users/dat/Downloads/a.txt", guest: "/tmp/a.txt"))),
+                media: nil)
+        },
+        Call(name: "pull", asked: .copy(.toMac), leases: false) { gate, machine in
+            _ = try await gate.startJob(
+                .transfer(
+                    FileTransfer(
+                        machine: machine.name, direction: .pull,
+                        paths: FileCopy(host: "/Users/dat/Downloads/a.txt", guest: "/tmp/a.txt"))),
+                media: nil)
+        },
+    ]
+
+    // Allows each question a call raises, as the person would for the session, until it asks no more; other errors,
+    // such as a stopped machine's, come after the authorization this is about.
+    func allowing(_ body: () async throws -> Void) async throws {
+        for _ in 0..<4 {
+            do {
+                try await body()
+                return
+            } catch ServiceError.approvalPending(let ticket) {
+                let question = try await world.question(ticket)
+                let scopes: Set<AgentScope> = if case .grant(let grant) = question.subject { grant.needed } else { [] }
+                let duration: GrantDuration? = if case .grant = question.subject { .session } else { nil }
+                try await world.access.answer(ticket.id, with: .allow(duration: duration, scopes: scopes))
+            } catch {
+                return
+            }
+        }
+        Issue.record("It still asks.")
+    }
+
+    @Test(arguments: calls.map(\.name)) func eachCallNeedsItsScopesAndTheLease(_ name: String) async throws {
+        let call = try #require(Self.calls.first { $0.name == name })
+        let machine = try await world.machine()
+        let session = try await world.session()
+        let gate = world.gate(session)
+
+        let ticket = try await world.ticket { try await call.body(gate, machine) }
+
+        switch (call.asked, try await world.question(ticket).subject) {
+        case (.grant(let scope), .grant(let grant)):
+            #expect(grant.needed == [scope] && grant.machineName == machine.name, "\(name)")
+        case (.newMachines, .grant(let grant)):
+            #expect(grant.target == .newMachines && grant.needed == [.lifecycle], "\(name)")
+        case (.copy(let direction), .copy(let copy)):
+            #expect(copy.direction == direction && copy.machineName == machine.name, "\(name)")
+        case (_, let subject):
+            Issue.record("\(name) asks to \(subject.summary).")
+        }
+        try await allowing { try await call.body(gate, machine) }
+        if let leases = call.leases {
+            let holder = try await world.supervisor.info(of: machine.name).control?.holder.session
+            #expect((holder == session.process) == leases, "\(name)")
+        }
+    }
+
+    // Taking the lease on purpose needs a scope that changes the machine.
+    @Test func acquiringTheLeaseNeedsAChangingScope() async throws {
+        let machine = try await world.machine()
+        let gate = world.gate(try await world.session())
+
+        for scopes: Set<AgentScope> in [[], [.observe]] {
+            if !scopes.isEmpty {
+                try await world.grant(scopes, on: .machine("dev"))
+            }
+            await #expect(
+                throws: ServiceError.notPermitted(PermissionDenial(operation: "dev", reason: .nothingToControl))
+            ) {
+                _ = try await gate.acquireControl(of: machine.name, minutes: nil, waiting: .zero)
+            }
+        }
+        try await world.grant([.input], on: .machine("dev"))
+        #expect(try await gate.acquireControl(of: machine.name, minutes: 5, waiting: .zero).length == 5)
+    }
+
+    // Installation media handed to a creation is a file of the Mac's, asked about each time.
+    @Test func handedMediaIsAskedAbout() async throws {
+        world.files.hand("win.iso", from: "/Users/dat/Downloads/win.iso")
+        try await world.grant([.lifecycle], on: .newMachines)
+        let gate = world.gate(try await world.session())
+        let creation = MachineRequest(
+            name: "win", image: "windows-11", cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30)
+
+        let ticket = try await world.ticket {
+            _ = try await gate.startJob(
+                .createMachine(creation), media: HandedFile(handle: FileHandle.nullDevice, name: "win.iso"))
+        }
+
+        #expect(
+            try await world.question(ticket).subject
+                == .hostFile(path: "/Users/dat/Downloads/win.iso", purpose: "installs win"))
+    }
+
+    // The snapshot a session began with is the person's way back, whatever the agent names it by.
+    @Test func aSessionsSnapshotIsNotTheAgentsToDelete() async throws {
+        let machine = try await world.machine()
+        try await world.grant([.snapshots], on: .machine("dev"))
+        let gate = world.gate(try await world.session())
+        _ = try await gate.createSnapshot(of: machine.name, named: "mine", includingMemory: false)
+        let began = try #require(try await world.supervisor.snapshots(of: "dev").first { $0.session != nil })
+        _ = try await gate.createSnapshot(of: machine.name, named: began.id.uuidString, includingMemory: false)
+
+        for reference in [began.name, began.id.uuidString] {
+            do {
+                try await gate.deleteSnapshot(reference, of: machine.name)
+                Issue.record("The agent deleted its session's snapshot by \(reference).")
+            } catch ServiceError.notPermitted(let denial) {
+                #expect(denial.reason == .personOnly)
+            }
+        }
+        try await gate.deleteSnapshot("mine", of: machine.name)
+        #expect(try await world.supervisor.snapshots(of: "dev").contains { $0.id == began.id })
+    }
+
+    @Test func aReadOnlySessionIsRefusedBelowTheMCPFilter() async throws {
+        let machine = try await world.machine()
+        try await world.grant([.observe, .execAdmin], on: .machine("dev"), for: .always)
+        let gate = world.gate(try await world.session(profile: .readOnly))
+
+        await #expect(
+            throws: ServiceError.notPermitted(
+                PermissionDenial(operation: "running programs in dev", reason: .profile(.readOnly)))
+        ) {
+            _ = try await gate.guest(
+                .startProcess(GuestProcessRequest(["id"]), id: "0123456789abcdef", again: false), in: machine.id)
+        }
+    }
+
+    @Test func specFilesPasswordsSettingsAndSharesAreRefused() async throws {
+        let machine = try await world.machine()
+        try await world.grant(Set(AgentScope.shown), on: .machine("dev"), for: .always)
+        let gate = world.gate(try await world.session())
+        let refusals: [@Sendable () async throws -> Void] = [
+            { _ = try await gate.start(Fixtures.spec()) },
+            { try await gate.setPassword("x", of: machine.name) },
+            { _ = try await gate.change(.clipboard(.both), of: machine.name) },
+            {
+                _ = try await gate.change(
+                    .share(SharedFolder(name: "home", folder: URL(filePath: "/Users/dat"))), of: machine.name)
+            },
+            { _ = try await gate.sshEndpoint(of: machine.name, user: nil, renewHostKey: false) },
+            { _ = try await gate.control(.resume, of: machine.name) },
+            { _ = try await gate.undoAgentSession(of: machine.name) },
+            { try await gate.pause(machine.id) },
+            { _ = try await gate.startJob(.compactDisk(machine: machine.name), media: nil) },
+            {
+                _ = try await gate.grant(
+                    GrantRequest(client: "x", target: .newMachines, scopes: [.lifecycle], duration: .day))
+            },
+            { try await gate.answer(ApprovalID(), with: .allow(duration: .always)) },
+        ]
+        for refusal in refusals {
+            do {
+                try await refusal()
+                Issue.record("An agent's session did something the person's alone.")
+            } catch ServiceError.notPermitted(let denial) {
+                #expect(denial.reason == .personOnly)
+            }
+        }
+    }
+
+    @Test func followsOnlyItsOwnProcesses() async throws {
+        let machine = try await world.machine()
+        try await world.grant([.execAdmin], on: .machine("dev"), for: .always)
+        let gate = world.gate(try await world.session())
+
+        await #expect(throws: ServiceError.notThisSessionsProcess("abcd")) {
+            _ = try await gate.guest(
+                .readOutput(process: "abcd", stream: .standardOutput, offset: 0, length: 10, wait: .zero),
+                in: machine.id)
+        }
+        // Another session's id, sent as a start sent again, would answer for its program.
+        try await world.run(machine)
+        let other = world.gate(try await world.session(600))
+        let id = "0123456789abcdef"
+        _ = try await other.guest(
+            .startProcess(GuestProcessRequest(["sleep", "5"]), id: id, again: false), in: machine.id)
+        await #expect(throws: ServiceError.notThisSessionsProcess(id)) {
+            _ = try await gate.guest(
+                .startProcess(GuestProcessRequest(["sleep", "5"]), id: id, again: true), in: machine.id)
+        }
+        _ = try await other.guest(
+            .startProcess(GuestProcessRequest(["sleep", "5"]), id: id, again: true), in: machine.id)
+    }
+
+    @Test func listsJobsOfObservedMachinesAndCancelsOnlyItsOwn() async throws {
+        let machine = try await world.machine()
+        try await world.run(machine)
+        let job = try await world.queue.startJob(
+            .execute(machine: "dev", process: GuestProcessRequest(["sleep", "5"]), input: nil))
+        let gate = world.gate(try await world.session())
+
+        #expect(try await gate.jobs().isEmpty)
+        await #expect(throws: ServiceError.noSuchJob(job.id.description)) { try await gate.job(job.id, waiting: .zero) }
+        await #expect(throws: ServiceError.notThisSessionsJob(job.id.description)) { try await gate.cancelJob(job.id) }
+
+        try await world.grant([.observe], on: .machine("dev"))
+        #expect(try await gate.jobs().map(\.id) == [job.id])
+        try? await world.queue.cancelJob(job.id)
+    }
+
+    @Test func filtersEventsAndJobs() async throws {
+        let seen = try await world.machine("seen")
+        let hidden = try await world.machine("hidden")
+        try await world.run(seen, worker: 7)
+        try await world.run(hidden, worker: 8)
+        var jobs: [JobID] = []
+        for name in ["seen", "hidden"] {
+            let job = try await world.queue.startJob(
+                .execute(machine: name, process: GuestProcessRequest(["sleep", "5"]), input: nil))
+            jobs.append(job.id)
+        }
+        try await world.grant([.observe], on: .machine("seen"))
+        let gate = world.gate(try await world.session())
+
+        let events = try await gate.events(after: nil, of: nil, waiting: .zero)
+
+        #expect(!events.isEmpty && events.allSatisfy { $0.name == "seen" })
+        #expect(try await gate.jobs().map(\.machine) == ["seen"])
+        await #expect(throws: ServiceError.noSuchJob(jobs[1].description)) {
+            try await gate.job(jobs[1], waiting: .zero)
+        }
+        for job in jobs {
+            try? await world.queue.cancelJob(job)
+        }
+    }
+
+    @Test func takesTheLeaseBeforeAChange() async throws {
+        let machine = try await world.machine()
+        try await world.run(machine)
+        try await world.grant([.input], on: .machine("dev"))
+        let session = try await world.session()
+
+        try await world.gate(session).perform([.press(Keystroke(.a))], on: machine.id)
+
+        let info = try await world.supervisor.info(of: "dev")
+        #expect(info.control?.holder.session == session.process)
+        #expect(world.control.inputOrigins == [.agent])
+        #expect(world.control.begunControls.first?.lease.holder.session == session.process)
+    }
+
+    @Test func aHeldMachineNamesItsHolder() async throws {
+        let machine = try await world.machine()
+        try await world.run(machine)
+        try await world.grant([.input, .lifecycle], on: .machine("dev"))
+        try await world.grant(
+            [.input, .lifecycle], on: .machine("dev"), to: AgentWorld.codex.executable)
+        let first = try await world.session()
+        try await world.gate(first).perform([.press(Keystroke(.a))], on: machine.id)
+        let second = world.gate(try await world.session(501, client: AgentWorld.codex, clientProcess: 301))
+
+        do {
+            try await second.perform([.press(Keystroke(.b))], on: machine.id)
+            Issue.record("The second session's change goes through.")
+        } catch ServiceError.controlHeld(let holder, _) {
+            #expect(holder == "“claude-code” by Anthropic PBC")
+        }
+        let deletion = try await world.ticket { try await second.deleteMachine(named: "dev") }
+        try await world.access.answer(deletion.id, with: .allow(duration: nil))
+        do {
+            try await second.deleteMachine(named: "dev")
+            Issue.record("The second session deletes the machine.")
+        } catch ServiceError.controlHeld(let holder, _) {
+            #expect(holder == "“claude-code” by Anthropic PBC")
+        }
+    }
+
+    // An agent's clone is its own, without the source's shares or clipboard.
+    @Test func setsTheCreatorOnCreateAndClone() async throws {
+        _ = try await world.machine()
+        try await world.grant([.lifecycle], on: .machine("dev"))
+        try await world.grant([.lifecycle], on: .newMachines)
+        let session = try await world.session()
+
+        let clone = try await world.gate(session).cloneMachine(
+            CloneRequest(
+                source: "dev", name: "copy", clipboard: .both,
+                shares: [SharedFolder(name: "home", folder: URL(filePath: "/Users/dat"))], creator: "someone else"))
+
+        #expect(clone.creator == session.client.key)
+        #expect(clone.shares.isEmpty && clone.clipboard == .off)
+    }
+
+    @Test func anAgentsCloneGetsNoShares() async throws {
+        var machine = try await world.machine()
+        machine.shares = [SharedFolder(name: "home", folder: URL(filePath: "/Users/dat"))]
+        try await world.store.update(machine)
+        try await world.grant([.lifecycle], on: .machine("dev"))
+        try await world.grant([.lifecycle], on: .newMachines)
+
+        let clone = try await world.gate(try await world.session()).cloneMachine(
+            CloneRequest(source: "dev", name: "copy"))
+
+        #expect(clone.shares.isEmpty)
+    }
+
+    @Test func aPendingQuestionCarriesItsTicket() async throws {
+        let machine = try await world.machine()
+        let gate = world.gate(try await world.session())
+
+        let ticket = try await world.ticket { _ = try await gate.info(of: machine.name) }
+
+        #expect(ticket.summary == "use dev (observe)")
+        #expect(ApprovalID(url: ticket.url) == ticket.id)
+        #expect(try await gate.waitForApproval(ticket.id, waiting: .zero) == .pending(ticket))
+    }
+
+    @Test func inputCarriesTheSessionAsOrigin() async throws {
+        let machine = try await world.machine()
+        try await world.run(machine)
+        try await world.grant([.input], on: .machine("dev"))
+
+        try await world.gate(try await world.session()).perform([.press(Keystroke(.a))], on: machine.id)
+        try await world.supervisor.perform([.press(Keystroke(.b))], on: machine.id)
+
+        #expect(world.control.inputOrigins == [.agent, .person])
+    }
+}

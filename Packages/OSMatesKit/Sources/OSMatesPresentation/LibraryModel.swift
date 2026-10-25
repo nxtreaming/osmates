@@ -30,6 +30,8 @@ public final class LibraryModel {
 
     public enum Action: Hashable, Sendable {
         case start, shutDown, forceStop, delete, cancel, resume, create, compact
+        // Pausing, resuming or ending an agent's session, and undoing it (ADR-0077).
+        case controlAgent, undoAgentSession
         // Reaching a machine with ssh, adding the include to ~/.ssh/config, and a host key that changed, which the
         // person may accept (ADR-0056).
         case ssh, sshSetup, renewHostKey
@@ -430,6 +432,27 @@ public final class LibraryModel {
             try await reloadListing()
         } catch {
             fail(.resume, item, error)
+        }
+    }
+
+    // The agent that drives the machine, as `osmates vm control` does.
+    public func controlAgent(_ change: PersonControl, of item: LibraryEntry) async {
+        do {
+            _ = try await service.control(change, of: item.id.description)
+            refreshSelectedInfo()
+        } catch {
+            fail(.controlAgent, item, error)
+        }
+    }
+
+    // Ends the agent's session and returns the machine's disks to the snapshot it began with.
+    public func undoAgentSession(of item: LibraryEntry) async {
+        do {
+            _ = try await service.undoAgentSession(of: item.id.description)
+            try await reloadListing()
+            refreshSelectedInfo()
+        } catch {
+            fail(.undoAgentSession, item, error)
         }
     }
 

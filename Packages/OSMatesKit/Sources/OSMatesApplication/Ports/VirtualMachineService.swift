@@ -67,6 +67,15 @@ public protocol VirtualMachineService: Sendable {
     // osmatesd no longer lists is found by its events.
     func events(after sequence: UInt64?, of machine: String?, waiting wait: Duration) async throws
         -> [VirtualMachineEvent]
+
+    // An agent's session takes or renews the machine's lease for 1 to 240 minutes, waiting up to `wait` for another
+    // session's to end, and gives it back (ADR-0077 point 9).
+    func acquireControl(of machine: String, minutes: Int?, waiting wait: Duration) async throws -> MachineLease
+    func releaseControl(of machine: String) async throws
+    // The person pauses, resumes or ends the agent's lease; nil once none is left.
+    func control(_ change: PersonControl, of machine: String) async throws -> MachineLease?
+    // Ends the agent's session on the machine and reverts it to the snapshot the session began with.
+    func undoAgentSession(of machine: String) async throws -> VirtualMachineStatus
 }
 
 public protocol JobService: Sendable {

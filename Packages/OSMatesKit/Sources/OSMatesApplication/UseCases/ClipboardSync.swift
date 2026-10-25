@@ -47,6 +47,8 @@ public actor ClipboardSync {
     private var isLocked = false
     // Why the machine holds its guest, while it does: nothing new is asked of the guest meanwhile (ADR-0046).
     private var pauseReason: String?
+    // An agent's lease is active and not paused: what it copies in the guest must not reach the Mac (ADR-0077).
+    private var agentDrives = false
     // An answer of the agent that holds until the setting or the agent changes, or a failure until the next carry.
     private var problem: ClipboardChannel?
     private var copying: (direction: ClipboardDirection, fraction: Double?)?
@@ -151,6 +153,16 @@ public actor ClipboardSync {
         }
     }
 
+    // Files the guest copied meanwhile cross once the person has the machine again.
+    public func observeAgent(drives: Bool) {
+        guard drives != agentDrives else { return }
+        agentDrives = drives
+        followWindow()
+        if !drives, !isKey {
+            copyPendingFiles()
+        }
+    }
+
     public func windowBecameKey() {
         isKey = true
         followWindow()
@@ -164,14 +176,16 @@ public actor ClipboardSync {
     }
 
     private func copyPendingFiles() {
-        guard sharing.carriesToMac, pauseReason == nil, let files = pendingFiles else { return }
+        guard sharing.carriesToMac, pauseReason == nil, !agentDrives, let files = pendingFiles else { return }
         pendingFiles = nil
         fileCopy?.cancel()
         fileCopy = Task { await copyFilesToMac(files) }
     }
 
     private func followWindow() {
-        let watches = isKey && sharing.carriesToMac && agentIsReady && user != nil && !isLocked && pauseReason == nil
+        let watches =
+            isKey && sharing.carriesToMac && agentIsReady && user != nil && !isLocked && pauseReason == nil
+            && !agentDrives
         if watches, watcher == nil {
             watcher = Task { await watchGuest() }
         } else if !watches {

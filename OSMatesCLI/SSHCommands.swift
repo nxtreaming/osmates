@@ -237,6 +237,7 @@ private func printNames(from service: XPCVirtualMachineService) async throws {
             switch names.withheld {
             case .pattern(let pattern)?: "\(names.machine) matches \(pattern) in your ssh configuration"
             case .reserved?: "\(names.machine) is this Mac's or localhost"
+            case .madeByAgent?: "an agent made \(names.machine)"
             case nil: nil
             }
         rows.append([names.machine, names.served.joined(separator: ", ") + (why.map { " (\($0))" } ?? "")])

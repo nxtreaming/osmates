@@ -1,0 +1,775 @@
+import Foundation
+import OSMatesDomain
+
+// Who agents' sessions are, what the person granted their clients and the questions for the person, in osmatesd
+// (ADR-0077). Nothing waits here for the person: a call that needs an answer gets its question at once.
+public actor AgentAccess {
+    public struct Timing: Sendable {
+        // An app that asked for questions this recently is taken to be waiting for the next.
+        public var appWaiting: Duration
+        // How often waits for questions and answers look again.
+        public var poll: Duration
+
+        public init(appWaiting: Duration = .seconds(40), poll: Duration = .milliseconds(100)) {
+            self.appWaiting = appWaiting
+            self.poll = poll
+        }
+    }
+
+    private struct Refusal: Hashable {
+        var client: String
+        var target: PermissionTarget
+    }
+
+    // A question answered for one operation, which the session's next try of it uses up.
+    private struct OneTime: Hashable {
+        var session: MachineOwner
+        var subject: ApprovalSubject
+    }
+
+    private let store: any PermissionStore
+    private let identities: any CodeIdentityReader
+    private let processes: any ProcessMonitor
+    private let presenter: any ApprovalPresenter
+    private let files: any HostFileSystem
+    private let library: MachineLibrary
+    private let timing: Timing
+    private let now: @Sendable () -> Date
+    private var loaded: PermissionBook?
+    private var sessions: [MachineOwner: AgentSession] = [:]
+    private var sessionGrants: [PermissionGrant] = []
+    private var questions: [ApprovalID: ApprovalRequest] = [:]
+    private var lastSequence: UInt64 = 0
+    // Until when, and which scopes; nil refuses everything on the target.
+    private var refusals: [Refusal: (until: Date, scopes: Set<AgentScope>?)] = [:]
+    private var oneTime: Set<OneTime> = []
+    private var lastAppPoll: ContinuousClock.Instant?
+
+    public init(
+        store: any PermissionStore, identities: any CodeIdentityReader, processes: any ProcessMonitor,
+        presenter: any ApprovalPresenter, files: any HostFileSystem, library: MachineLibrary,
+        timing: Timing = Timing(), now: @escaping @Sendable () -> Date = { .now }
+    ) {
+        self.store = store
+        self.identities = identities
+        self.processes = processes
+        self.presenter = presenter
+        self.files = files
+        self.library = library
+        self.timing = timing
+        self.now = now
+    }
+
+    private func book() throws -> PermissionBook {
+        if let loaded { return loaded }
+        do {
+            let book = try store.load()
+            loaded = book
+            return book
+        } catch {
+            throw ServiceError.storageFailed("The permissions cannot be read: \(error)")
+        }
+    }
+
+    private func change(_ body: (inout PermissionBook) throws -> Void) throws {
+        var book = try book()
+        try body(&book)
+        do {
+            try store.save(book)
+        } catch {
+            throw ServiceError.storageFailed("The permissions cannot be saved: \(error)")
+        }
+        loaded = book
+    }
+
+    // MARK: - Sessions
+
+    // A restarted osmatesd learns it again from the same hello.
+    public func openSession(_ hello: AgentSessionHello) throws -> AgentSession {
+        guard let process = processes.owner(hello.processIdentifier), identities.isCommandLineTool(process) else {
+            throw ServiceError.invalidInput(
+                "Process \(hello.processIdentifier) is not OSMates' command-line tool, which alone opens an agent's "
+                    + "session.")
+        }
+        if let session = sessions[process] { return session }
+        let client = ClientLocator(processes: processes, identities: identities)
+            .client(of: process, reportedName: hello.reportedName)
+        try change { $0.saw(client, at: now()) }
+        let session = AgentSession(process: process, client: client, profile: hello.profile, startedAt: now())
+        sessions[process] = session
+        processes.watch(process) { [weak self] in
+            Task { await self?.sessionEnded(process) }
+        }
+        return session
+    }
+
+    private func sessionEnded(_ process: MachineOwner) {
+        sessions[process] = nil
+        sessionGrants.removeAll { $0.session == process }
+        oneTime = oneTime.filter { $0.session != process }
+        for (id, question) in questions where question.session == process && question.state == .pending {
+            answered(id, .expired)
+        }
+    }
+
+    // MARK: - Authorizing an agent's operations
+
+    // Throws the question asked now, which the same call finds again; nil `facts` are looked up for its text.
+    public func authorize(
+        _ operation: AgentOperation, for session: AgentSession, on facts: MachineFacts?
+    ) async throws {
+        var facts = facts
+        if facts == nil, let id = operation.machine {
+            facts = try? await self.facts(of: id)
+        }
+        guard session.profile.allows(operation.kind) else {
+            throw ServiceError.notPermitted(
+                PermissionDenial(operation: Self.describe(operation, facts), reason: .profile(session.profile)))
+        }
+        guard let target = operation.target else { return }
+        let client = session.client
+        try checkRefusal(client: client.key, target: target, scopes: operation.scopes)
+        var question = try await needs(operation, of: session, on: facts)
+        // A machine's shares add host_transfer, which a refusal may hold.
+        if case .grant(let grant) = question {
+            try checkRefusal(client: client.key, target: target, scopes: grant.needed)
+        }
+        if question == nil, let subject = operation.question {
+            question = try await perOperation(subject, of: session)
+        }
+        guard let question else { return }
+        throw ServiceError.approvalPending(try await ask(question, for: session))
+    }
+
+    private func checkRefusal(client: String, target: PermissionTarget, scopes: Set<AgentScope>) throws {
+        let key = Refusal(client: client, target: target)
+        guard let refusal = refusals[key] else { return }
+        let until = refusal.until
+        guard now() < until else {
+            refusals[key] = nil
+            return
+        }
+        if let refused = refusal.scopes, refused.isDisjoint(with: scopes) { return }
+        let summary = questions.values.filter { $0.client.key == client && $0.subject.target == target }
+            .max { $0.sequence < $1.sequence }?.subject.summary
+        throw ServiceError.approvalRefused(summary ?? "use it", until: until)
+    }
+
+    // The question the operation's scopes need, nil when the client has them.
+    private func needs(_ operation: AgentOperation, of session: AgentSession, on facts: MachineFacts?) async throws
+        -> ApprovalSubject?
+    {
+        guard let target = operation.target else { return nil }
+        let client = session.client
+        if case .machine(let id) = target, try waitsForConfirmation(client: client.key, machine: id) {
+            return .useAgain(machine: id, name: facts?.name ?? id.description)
+        }
+        let held = try await heldScopes(of: session, on: target, facts: facts)
+        if operation.kind == .control {
+            guard !held.scopes.subtracting([.observe, .network]).isEmpty else {
+                throw ServiceError.notPermitted(
+                    PermissionDenial(operation: facts?.name ?? "this machine", reason: .nothingToControl))
+            }
+            return nil
+        }
+        // A copy asks once, its own question allowing host_transfer with the folder or for the one copy.
+        var needed = operation.scopes
+        if case .copy = operation.question {
+            needed.remove(.hostTransfer)
+        }
+        var shares: [SharedFolder] = []
+        if operation.reachesGuest, let facts, !facts.shares.isEmpty {
+            let uncovered = facts.shares.filter { share in
+                !held.scopes.contains(.hostTransfer)
+                    || !covers(held.folders, share.folder.path(percentEncoded: false), writing: !share.readOnly)
+            }
+            if !uncovered.isEmpty {
+                needed.insert(.hostTransfer)
+                shares = facts.shares
+            }
+        }
+        let missing = needed.subtracting(held.scopes)
+        guard !missing.isEmpty || !shares.isEmpty else { return nil }
+        guard missing.isSubset(of: session.profile.scopes) else {
+            throw ServiceError.notPermitted(
+                PermissionDenial(operation: Self.describe(operation, facts), reason: .profile(session.profile)))
+        }
+        return .grant(
+            GrantQuestion(
+                target: target, machineName: facts?.name, needed: missing.union(shares.isEmpty ? [] : [.hostTransfer]),
+                offered: session.profile.scopes, shares: shares, administrator: facts?.administrator))
+    }
+
+    // These ask each time unless an allowed folder covers them (ADR-0077 point 6).
+    private func perOperation(_ subject: ApprovalSubject, of session: AgentSession) async throws -> ApprovalSubject? {
+        var subject = subject
+        if case .copy(var copy) = subject {
+            let held = try await heldScopes(of: session, on: .machine(copy.machine), facts: nil)
+            let resolved = try resolve(copy.hostPath)
+            if held.scopes.contains(.hostTransfer),
+                covers(held.folders, resolved.existing, writing: copy.direction == .toMac)
+            {
+                return nil
+            }
+            copy.folder = folder(for: resolved, direction: copy.direction)
+            subject = .copy(copy)
+        }
+        let key = OneTime(session: session.process, subject: subject)
+        if oneTime.contains(key) {
+            oneTime.remove(key)
+            return nil
+        }
+        return subject
+    }
+
+    private func resolve(_ path: String) throws -> ResolvedHostPath {
+        do {
+            return try files.resolve(path)
+        } catch {
+            throw ServiceError.invalidInput("\(path) on this Mac cannot be used: \(error)")
+        }
+    }
+
+    // The folder an allowance would name: the folder a copy writes into, or the one its source is in.
+    private func folder(for path: ResolvedHostPath, direction: CopyQuestion.Direction) -> String {
+        if !path.missing.isEmpty || (try? files.item(at: path.existing))?.kind == .folder {
+            return path.existing
+        }
+        return (path.existing as NSString).deletingLastPathComponent
+    }
+
+    private func covers(_ folders: [FolderAllowance], _ path: String, writing: Bool) -> Bool {
+        folders.contains { (!writing || !$0.readOnly) && files.contains($0.path, path) }
+    }
+
+    // MARK: - What a client holds
+
+    private struct Held {
+        var scopes: Set<AgentScope> = []
+        var folders: [FolderAllowance] = []
+        var until: Date?
+        var isCreator = false
+    }
+
+    private func grants(of client: String, session: MachineOwner?) throws -> [PermissionGrant] {
+        try book().grants.filter { $0.clientKey == client }
+            + sessionGrants.filter { $0.clientKey == client && (session == nil || $0.session == session) }
+    }
+
+    private func waitsForConfirmation(client: String, machine: VirtualMachineID) throws -> Bool {
+        try grants(of: client, session: nil).contains { $0.target == .machine(machine) && $0.needsConfirmation }
+    }
+
+    // Explicit grants of the client and this session, and what making the machine gives it (ADR-0077 point 4).
+    private func heldScopes(
+        of session: AgentSession, on target: PermissionTarget, facts: MachineFacts?, depth: Int = 0
+    ) async throws -> Held {
+        let at = now()
+        var held = Held()
+        for grant in try grants(of: session.client.key, session: session.process) where grant.target == target {
+            let scopes = grant.scopes(at: at)
+            guard !scopes.isEmpty else { continue }
+            held.scopes.formUnion(scopes)
+            held.folders += grant.folders
+            if let end = grant.expiresAt {
+                held.until = min(held.until ?? end, end)
+            }
+        }
+        guard case .machine(let id) = target, depth < 8 else { return held }
+        var facts = facts
+        if facts == nil {
+            facts = try? await self.facts(of: id)
+        }
+        guard let facts, facts.creator == session.client.key else { return held }
+        held.isCreator = true
+        if let origin = facts.origin {
+            let source = try await heldScopes(of: session, on: .machine(origin), facts: nil, depth: depth + 1)
+            held.scopes.formUnion(source.scopes)
+            held.folders += source.folders
+        } else if try await heldScopes(of: session, on: .newMachines, facts: nil, depth: depth + 1).scopes
+            .contains(.lifecycle)
+        {
+            held.scopes.formUnion(Set(AgentScope.allCases).subtracting([.hostTransfer, .network]))
+        }
+        return held
+    }
+
+    private func facts(of id: VirtualMachineID) async throws -> MachineFacts? {
+        try await library.machines().first { $0.id == id }.map { MachineFacts($0) }
+    }
+
+    // What the session's client may do with each of the machines.
+    public func machineAccess(for session: AgentSession, on machines: [MachineFacts]) async throws -> [MachineAccess] {
+        var access: [MachineAccess] = []
+        for machine in machines {
+            let held = try await heldScopes(of: session, on: .machine(machine.id), facts: machine)
+            access.append(
+                MachineAccess(
+                    machine: machine.id, scopes: held.scopes, folders: held.folders, until: held.until,
+                    needsConfirmation: try waitsForConfirmation(client: session.client.key, machine: machine.id),
+                    isCreator: held.isCreator))
+        }
+        return access
+    }
+
+    // Whether the session's client has the scope on the target now, without asking anyone.
+    public func holds(_ scope: AgentScope, on target: PermissionTarget, for session: AgentSession) async -> Bool {
+        if case .machine(let id) = target, (try? waitsForConfirmation(client: session.client.key, machine: id)) == true
+        {
+            return false
+        }
+        return (try? await heldScopes(of: session, on: target, facts: nil).scopes.contains(scope)) ?? false
+    }
+
+    // MARK: - Questions
+
+    // One open grant question per session and target, which scopes and shares needed meanwhile join; any other
+    // subject is asked once while it is open.
+    private func ask(_ subject: ApprovalSubject, for session: AgentSession) async throws -> ApprovalTicket {
+        expireQuestions()
+        let at = now()
+        if let open = questions.values.first(where: { $0.session == session.process && Self.same($0.subject, subject) }
+        ) {
+            switch open.state {
+            case .pending:
+                if case .grant(var current) = open.subject, case .grant(let added) = subject {
+                    current.needed.formUnion(added.needed)
+                    if current.shares.isEmpty {
+                        current.shares = added.shares
+                    }
+                    if open.subject != .grant(current) {
+                        questions[open.id]?.subject = .grant(current)
+                        // The app's poll sends it again, so that the sheet shows what joined.
+                        lastSequence += 1
+                        questions[open.id]?.sequence = lastSequence
+                    }
+                }
+                return questions[open.id]?.ticket ?? open.ticket
+            case .expired:
+                questions[open.id] = nil
+                throw ServiceError.approvalExpired(open.subject.summary)
+            case .allowed, .denied:
+                questions[open.id] = nil
+            }
+        }
+        lastSequence += 1
+        let question = ApprovalRequest(
+            sequence: lastSequence, client: session.client, session: session.process, subject: subject, createdAt: at)
+        questions[question.id] = question
+        if !isAppWaiting {
+            await presenter.openApp()
+        }
+        return question.ticket
+    }
+
+    // Grant questions are the same for a target whatever scopes they hold; others by what they ask.
+    private static func same(_ lhs: ApprovalSubject, _ rhs: ApprovalSubject) -> Bool {
+        switch (lhs, rhs) {
+        case (.grant(let left), .grant(let right)): left.target == right.target
+        default: lhs == rhs
+        }
+    }
+
+    private var isAppWaiting: Bool {
+        lastAppPoll.map { ContinuousClock.now - $0 < timing.appWaiting } ?? false
+    }
+
+    // Answered questions stay a while for the sessions that wait for them.
+    private func expireQuestions() {
+        let at = now()
+        for (id, question) in questions where question.hasExpired(at: at) {
+            answered(id, .expired)
+        }
+        questions = questions.filter {
+            !$0.value.state.isFinal || at < $0.value.expiresAt.addingTimeInterval(ApprovalRequest.lifetime)
+        }
+    }
+
+    // The app's long poll: questions after `sequence`, open or answered since.
+    public func approvals(after sequence: UInt64?, waiting wait: Duration) async throws -> [ApprovalRequest] {
+        guard wait >= .zero, wait <= .seconds(30) else {
+            throw ServiceError.invalidInput("A wait for questions lasts at most 30 seconds.")
+        }
+        let deadline = ContinuousClock.now + wait
+        while true {
+            lastAppPoll = .now
+            expireQuestions()
+            let found = questions.values.filter { $0.sequence > (sequence ?? 0) }.sorted { $0.sequence < $1.sequence }
+            if !found.isEmpty || ContinuousClock.now >= deadline {
+                return found
+            }
+            try await Task.sleep(for: timing.poll)
+        }
+    }
+
+    // An answer moves a question past the poll's sequence so that every app sees it end.
+    private func answered(_ id: ApprovalID, _ state: ApprovalState) {
+        lastSequence += 1
+        questions[id]?.state = state
+        questions[id]?.sequence = lastSequence
+    }
+
+    // Only the sheet answers. A refusal holds the client and target for 10 minutes without a new question.
+    public func answer(_ id: ApprovalID, with answer: ApprovalAnswer) throws {
+        expireQuestions()
+        guard let question = questions[id] else { throw ServiceError.invalidInput("There is no question \(id).") }
+        guard question.state == .pending else {
+            throw ServiceError.invalidInput("Question \(id) is \(question.state.rawValue) already.")
+        }
+        let at = now()
+        switch answer {
+        case .deny:
+            let target = question.subject.target
+            refusals[Refusal(client: question.client.key, target: target)] =
+                (at.addingTimeInterval(ApprovalRequest.refusalHold), nil)
+            // The refusal holds them all, so none is left to allow.
+            for (other, open) in questions
+            where open.state == .pending && open.client.key == question.client.key && open.subject.target == target {
+                answered(other, .denied)
+            }
+        case .allow(let duration, let scopes, let folder, let shown):
+            // Scopes joined after the sheet showed it would count as refused without the person seeing them.
+            if let shown, shown != question.sequence {
+                throw ServiceError.invalidInput(
+                    "Question \(id) changed after it was shown: it now asks to \(question.subject.summary).")
+            }
+            do {
+                try allow(question, duration: duration, scopes: scopes, folder: folder, at: at)
+            } catch let error as AgentAccessError {
+                throw ServiceError.invalidInput(error.description)
+            }
+            answered(id, .allowed)
+        }
+    }
+
+    private func allow(
+        _ question: ApprovalRequest, duration: GrantDuration?, scopes: Set<AgentScope>, folder: String?, at: Date
+    ) throws {
+        let client = question.client
+        switch question.subject {
+        case .grant(let asked):
+            let chosen = scopes.intersection(asked.offered)
+            guard !chosen.isEmpty else {
+                throw ServiceError.invalidInput("Tick a scope to allow, or choose Don't Allow.")
+            }
+            // The scopes the person left out count as refused.
+            let left = asked.needed.subtracting(chosen)
+            if !left.isEmpty {
+                refusals[Refusal(client: client.key, target: asked.target)] =
+                    (at.addingTimeInterval(ApprovalRequest.refusalHold), left)
+            }
+            let folders = chosen.contains(.hostTransfer) ? asked.shares.map(FolderAllowance.init) : []
+            try add(
+                PermissionGrant.granting(
+                    chosen, folders: folders, to: client, on: asked.target, for: duration ?? .session,
+                    session: question.session, at: at))
+        case .copy(let copy):
+            guard let folder else {
+                oneTime.insert(OneTime(session: question.session, subject: question.subject))
+                return
+            }
+            try add(
+                PermissionGrant.granting(
+                    [.hostTransfer], folders: [FolderAllowance(path: folder, readOnly: copy.direction == .toGuest)],
+                    to: client, on: .machine(copy.machine), for: duration ?? .session, session: question.session,
+                    at: at))
+        case .hostFile, .deleteMachine:
+            oneTime.insert(OneTime(session: question.session, subject: question.subject))
+        case .useAgain(let machine, _):
+            try confirm(client.key, on: machine)
+        }
+    }
+
+    private func add(_ grant: PermissionGrant) throws {
+        if grant.session != nil {
+            sessionGrants.append(grant)
+        } else {
+            try change { $0.grants.append(grant) }
+        }
+    }
+
+    private func confirm(_ client: String, on machine: VirtualMachineID) throws {
+        let flagged = { (grant: PermissionGrant) in grant.clientKey == client && grant.target == .machine(machine) }
+        for index in sessionGrants.indices where flagged(sessionGrants[index]) {
+            sessionGrants[index].needsConfirmation = false
+        }
+        try change { book in
+            for index in book.grants.indices where flagged(book.grants[index]) {
+                book.grants[index].needsConfirmation = false
+            }
+            book.grants.removeAll { flagged($0) && $0.scopes.isEmpty }
+        }
+    }
+
+    // The asking session waits for the person's answer, at most `wait`.
+    public func waitForApproval(_ id: ApprovalID, for session: AgentSession, waiting wait: Duration) async throws
+        -> ApprovalOutcome
+    {
+        guard let first = questions[id] else { throw ServiceError.invalidInput("There is no question \(id).") }
+        guard first.session == session.process else {
+            throw ServiceError.invalidInput("Question \(id) is another session's.")
+        }
+        let deadline = ContinuousClock.now + min(wait, .seconds(30))
+        while true {
+            expireQuestions()
+            guard let question = questions[id] else { return .expired }
+            switch question.state {
+            case .allowed: return .allowed
+            case .denied: return .denied
+            case .expired: return .expired
+            case .pending where ContinuousClock.now >= deadline: return .pending(question.ticket)
+            case .pending: try await Task.sleep(for: timing.poll)
+            }
+        }
+    }
+
+    // MARK: - The person's view and changes
+
+    public func permissions() throws -> AgentPermissions {
+        expireQuestions()
+        return AgentPermissions(
+            clients: try knownClients(), grants: try book().grants + sessionGrants,
+            questions: questions.values.filter { $0.state == .pending }.sorted { $0.sequence < $1.sequence })
+    }
+
+    // The clients seen, and the unidentified programs of running sessions, which are never kept.
+    private func knownClients() throws -> [KnownClient] {
+        var known = try book().clients
+        for session in sessions.values.sorted(by: { $0.startedAt < $1.startedAt })
+        where session.client.kind == .unidentified && !known.contains(where: { $0.client.key == session.client.key }) {
+            known.append(KnownClient(client: session.client, firstSeen: session.startedAt, lastSeen: session.startedAt))
+        }
+        return known
+    }
+
+    // The one client a grant names: by its key, by a name only one client has, or as the program at a path now, whose
+    // signature osmatesd reads before the client's first call.
+    private func client(_ reference: String) throws -> AgentClient {
+        let known = try knownClients()
+        if let found = known.first(where: { $0.client.key == reference }) { return found.client }
+        if reference.hasPrefix("/") {
+            let client = AgentClient(signature: try signature(ofExecutable: reference))
+            try change { $0.saw(client, at: now()) }
+            return client
+        }
+        let named = known.filter { $0.client.name == reference || $0.client.displayName == reference }
+        guard named.count < 2 else {
+            let keys = named.map { "\($0.client.key) (last seen \($0.lastSeen.formatted(.iso8601)))" }
+            throw ServiceError.invalidInput(
+                "\(named.count) clients are called \(reference): \(keys.joined(separator: ", ")). Name one by its key "
+                    + "or by the path of its executable.")
+        }
+        guard let found = named.first else { throw Self.unknown(reference) }
+        return found.client
+    }
+
+    // Every client a revocation names: by its key, every client with the name, or the program at a path now with every
+    // build seen there before, as an ad hoc program gets a new key with each.
+    private func clients(_ reference: String) throws -> [AgentClient] {
+        let known = try knownClients().map(\.client)
+        if let found = known.first(where: { $0.key == reference }) { return [found] }
+        guard reference.hasPrefix("/") else {
+            let named = known.filter { $0.name == reference || $0.displayName == reference }
+            guard !named.isEmpty else { throw Self.unknown(reference) }
+            return named
+        }
+        let earlier = known.filter { $0.executable == reference }
+        do {
+            let current = AgentClient(signature: try signature(ofExecutable: reference))
+            return [current] + earlier.filter { $0.key != current.key }
+        } catch  where !earlier.isEmpty {
+            return earlier
+        }
+    }
+
+    private func signature(ofExecutable path: String) throws -> CodeSignature {
+        do {
+            return try identities.signature(ofExecutable: path)
+        } catch {
+            throw ServiceError.invalidInput("\(path) cannot be read as a program: \(error)")
+        }
+    }
+
+    private static func unknown(_ reference: String) -> ServiceError {
+        .invalidInput("OSMates has not seen a client called \(reference). Name it by the path of its executable.")
+    }
+
+    // `target` is the request's, which the caller found.
+    public func grant(_ request: GrantRequest, on target: PermissionTarget) throws -> PermissionGrant {
+        let client = try client(request.client)
+        guard request.duration != .session else {
+            throw ServiceError.invalidInput("A grant from the person lasts 24 hours or always.")
+        }
+        guard !request.scopes.isEmpty else { throw ServiceError.invalidInput("Name at least one scope.") }
+        if target == .newMachines, request.scopes != [.lifecycle] {
+            throw ServiceError.invalidInput("On new machines only lifecycle can be granted.")
+        }
+        let at = now()
+        let grant: PermissionGrant
+        do {
+            grant = try PermissionGrant.granting(
+                request.scopes, folders: request.folders, to: client, on: target, for: request.duration, at: at)
+        } catch let error as AgentAccessError {
+            throw ServiceError.invalidInput(error.description)
+        }
+        try add(grant)
+        refusals = refusals.filter { $0.key.client != client.key || $0.key.target != target }
+        if case .machine(let machine) = target {
+            try confirm(client.key, on: machine)
+        }
+        settle(client.key, on: target, granted: grant.scopes)
+        return grant
+    }
+
+    // No sheet asks for what the person has allowed from the command line.
+    private func settle(_ client: String, on target: PermissionTarget, granted: Set<AgentScope>) {
+        expireQuestions()
+        for (id, question) in questions where question.client.key == client && question.state == .pending {
+            switch question.subject {
+            case .grant(let asked) where asked.target == target && asked.needed.isSubset(of: granted):
+                answered(id, .allowed)
+            case .useAgain(let machine, _) where target == .machine(machine):
+                answered(id, .allowed)
+            default:
+                break
+            }
+        }
+    }
+
+    // `target` nil revokes on every machine.
+    public func revoke(_ request: RevokeRequest, on target: PermissionTarget?) throws -> Int {
+        let keys = Set(try clients(request.client).map(\.key))
+        let matches = { (grant: PermissionGrant) in
+            keys.contains(grant.clientKey) && (target.map { grant.target == $0 } ?? true)
+        }
+        let revoke = { (grant: inout PermissionGrant) -> Bool in
+            guard matches(grant) else { return false }
+            if request.scopes.isEmpty {
+                grant.scopes = []
+            } else {
+                guard !grant.scopes.isDisjoint(with: request.scopes) else { return false }
+                grant.scopes.subtract(request.scopes)
+            }
+            return true
+        }
+        var count = 0
+        for index in sessionGrants.indices where revoke(&sessionGrants[index]) {
+            count += 1
+        }
+        sessionGrants.removeAll { $0.scopes.isEmpty }
+        try change { book in
+            for index in book.grants.indices where revoke(&book.grants[index]) {
+                count += 1
+            }
+            book.grants.removeAll { $0.scopes.isEmpty && !$0.needsConfirmation }
+        }
+        return count
+    }
+
+    // A deleted machine takes its grants and questions with it.
+    public func machineDeleted(_ id: VirtualMachineID) throws {
+        sessionGrants.removeAll { $0.target == .machine(id) }
+        for (key, question) in questions where question.subject.target == .machine(id) && question.state == .pending {
+            answered(key, .expired)
+        }
+        try change { $0.grants.removeAll { $0.target == .machine(id) } }
+    }
+
+    // End Session and Undo: the holder's grants for this session go, and every client asks the person again before it
+    // uses the machine, the creator too (ADR-0077 point 9).
+    public func sessionEnded(on machine: VirtualMachineID, holder: MachineOwner?, creator: String?) throws {
+        sessionGrants.removeAll { $0.session == holder && $0.target == .machine(machine) }
+        for index in sessionGrants.indices where sessionGrants[index].target == .machine(machine) {
+            sessionGrants[index].needsConfirmation = true
+        }
+        try change { book in
+            for index in book.grants.indices where book.grants[index].target == .machine(machine) {
+                book.grants[index].needsConfirmation = true
+            }
+            if let creator, !book.grants.contains(where: { $0.clientKey == creator && $0.target == .machine(machine) })
+            {
+                book.grants.append(
+                    PermissionGrant(clientKey: creator, target: .machine(machine), scopes: [], needsConfirmation: true))
+            }
+        }
+    }
+
+    private static func describe(_ operation: AgentOperation, _ facts: MachineFacts?) -> String {
+        let what =
+            switch operation.kind {
+            case .observe: "seeing"
+            case .readFiles: "reading files of"
+            case .input: "typing into"
+            case .execute: "running programs in"
+            case .writeFiles: "writing files in"
+            case .snapshot: "taking snapshots of"
+            case .revert: "reverting"
+            case .start: "starting"
+            case .stop: "stopping"
+            case .copy: "copying files between this Mac and"
+            case .control: "taking the lease of"
+            case .cancel: "cancelling jobs of"
+            case .create: "creating machines"
+            case .clone: "cloning"
+            case .run: "running throwaway clones of"
+            case .delete: "deleting"
+            }
+        guard operation.kind != .create else { return what }
+        return "\(what) \(facts?.name ?? "machines")"
+    }
+}
+
+// The person's side of permissions, for the app and the command line: grants by machine name, and the questions only
+// the app answers.
+public struct PersonAccess: AgentAccessService {
+    let access: AgentAccess
+    let supervisor: VirtualMachineSupervisor
+
+    public init(_ access: AgentAccess, machines supervisor: VirtualMachineSupervisor) {
+        self.access = access
+        self.supervisor = supervisor
+    }
+
+    public func permissions() async throws -> AgentPermissions {
+        var permissions = try await access.permissions()
+        for machine in try await supervisor.virtualMachines() {
+            permissions.machineNames[machine.id] = machine.name
+        }
+        return permissions
+    }
+
+    public func grant(_ request: GrantRequest) async throws -> PermissionGrant {
+        let target: PermissionTarget =
+            switch request.target {
+            case .machine(let name): .machine(try await supervisor.facts(of: name).id)
+            case .newMachines: .newMachines
+            }
+        return try await access.grant(request, on: target)
+    }
+
+    public func revoke(_ request: RevokeRequest) async throws -> Int {
+        let target: PermissionTarget? =
+            switch request.target {
+            case .everything: nil
+            case .machine(let name): .machine(try await supervisor.facts(of: name).id)
+            case .newMachines: .newMachines
+            }
+        return try await access.revoke(request, on: target)
+    }
+
+    public func approvals(after sequence: UInt64?, waiting wait: Duration) async throws -> [ApprovalRequest] {
+        try await access.approvals(after: sequence, waiting: wait)
+    }
+
+    public func answer(_ id: ApprovalID, with answer: ApprovalAnswer) async throws {
+        try await access.answer(id, with: answer)
+    }
+
+    public func waitForApproval(_ id: ApprovalID, waiting wait: Duration) async throws -> ApprovalOutcome {
+        throw ServiceError.invalidInput("Only the agent's session that asked waits for a question's answer.")
+    }
+
+    public func machineAccess() async throws -> [MachineAccess] {
+        throw ServiceError.invalidInput("The person has every machine; access is an agent's session's.")
+    }
+}

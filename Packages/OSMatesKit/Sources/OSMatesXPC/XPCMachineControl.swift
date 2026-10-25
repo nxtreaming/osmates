@@ -24,8 +24,18 @@ struct XPCMachineControl: MachineControl {
         }
     }
 
-    func perform(_ actions: [InputAction]) async throws {
-        try await send(.perform(actions)) { if case .done = $0 { () } else { nil } }
+    func perform(_ actions: [InputAction], origin: InputOrigin) async throws {
+        try await send(.perform(actions, origin: origin)) { if case .done = $0 { () } else { nil } }
+    }
+
+    func beginControl(_ state: ControlState) async throws -> Bool {
+        try await send(.beginControl(state)) {
+            if case .controlBegan(let paused) = $0 { paused } else { nil }
+        }
+    }
+
+    func showControl(_ state: ControlState?) async throws {
+        try await send(.showControl(state)) { if case .done = $0 { () } else { nil } }
     }
 
     func resizeDisplay(_ display: DisplaySpec) async throws -> DisplayResizeResult {

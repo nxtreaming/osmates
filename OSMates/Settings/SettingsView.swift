@@ -7,6 +7,9 @@ struct SettingsView: View {
             Tab("General", systemImage: "gearshape") {
                 GeneralSettingsView()
             }
+            Tab("Agents", systemImage: "person.badge.key") {
+                AgentsSettingsView()
+            }
         }
         .frame(width: 480)
     }

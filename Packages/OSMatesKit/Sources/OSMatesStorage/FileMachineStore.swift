@@ -612,6 +612,18 @@ public struct FileMachineStore: MachineStore {
         try trash.discard(files.url)
     }
 
+    public func updateSnapshot(_ record: SnapshotRecord, of id: VirtualMachineID) async throws {
+        let files = bundle(for: id).snapshot(record.id)
+        guard FileManager.default.fileExists(atPath: files.manifest.path) else {
+            throw StorageError.noSnapshot(record.id)
+        }
+        do {
+            try record.encoded().write(to: files.manifest, options: .atomic)
+        } catch {
+            throw StorageError.writeFailed(files.manifest.path, error.localizedDescription)
+        }
+    }
+
     public func revert(_ id: VirtualMachineID, to snapshot: UUID) async throws {
         let bundle = bundle(for: id)
         let files = bundle.snapshot(snapshot)

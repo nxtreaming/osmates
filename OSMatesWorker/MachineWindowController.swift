@@ -25,6 +25,10 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     private var dropStatus: String?
     private var shownDisplay: DisplaySpec?
     private var snapshotSheet: SnapshotSheet?
+    // While an agent drives the machine (ADR-0077 point 12).
+    private var controlAccessory: ControlAccessory?
+    // False for a machine started without its window, which a lease leaves closed (ADR-0071 point 13).
+    var showsForLease = true
     // Once its Start has the machine running in a new worker, the window goes and hands the person over to it.
     var handOver: (_ worker: Int32) -> Void = { _ in }
 
@@ -83,6 +87,10 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             window: window, container: container, input: input, style: model.shortcuts,
             system: model.traits.system)
         capture.changed = { [weak self] change in self?.captureChanged(change) }
+        capture.personUsed = { [weak model] in
+            guard let model else { return }
+            Task { await model.personUsedWindow() }
+        }
         self.capture = capture
         window.firstResponderChanged = { [weak capture] responder in capture?.firstResponderChanged(responder) }
         observeModel()
@@ -139,7 +147,89 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         toolbarDelegate.update(commands: model.commands)
         stoppedView?.isStarting = model.isStarting
         followPause(report)
+        followControl(container == nil ? nil : report.control)
         machineWindow.toolbar?.validateVisibleItems()
+    }
+
+    // MARK: - An agent's lease (ADR-0077)
+
+    // The window keeps its display's size as the accessory comes and goes, and a lease shows a window the person
+    // closed without taking the focus.
+    private func followControl(_ control: ControlState?) {
+        guard let control else {
+            if let accessory = controlAccessory,
+                let index = machineWindow.titlebarAccessoryViewControllers.firstIndex(
+                    of: accessory)
+            {
+                keepingContentSize { machineWindow.removeTitlebarAccessoryViewController(at: index) }
+            }
+            controlAccessory = nil
+            return
+        }
+        if controlAccessory == nil {
+            let accessory = ControlAccessory(target: self)
+            controlAccessory = accessory
+            keepingContentSize { machineWindow.addTitlebarAccessoryViewController(accessory) }
+            if showsForLease, !machineWindow.isVisible {
+                show(activating: false)
+            }
+        }
+        controlAccessory?.show(control)
+    }
+
+    // Full screen keeps its frame: the display letterboxes there.
+    private func keepingContentSize(_ change: () -> Void) {
+        guard !machineWindow.styleMask.contains(.fullScreen), let content = machineWindow.contentView else {
+            change()
+            return
+        }
+        let before = content.frame.height
+        let shown = contentSize
+        change()
+        machineWindow.layoutIfNeeded()
+        let kept = WindowFrames.keepingContent(
+            of: machineWindow.frame, from: before, to: content.frame.height, within: machineWindow.screen?.visibleFrame)
+        // The frame below gives the content its size from before, which asks the display for nothing.
+        sizing.keepsContent(shown)
+        machineWindow.setFrame(kept, display: true)
+    }
+
+    @objc func pauseAgent(_ sender: Any?) {
+        run(failure: String(localized: "The agent was not paused")) { try await $0.controlAgent(.pause) }
+    }
+
+    @objc func resumeAgent(_ sender: Any?) {
+        run(failure: String(localized: "The agent was not resumed")) { try await $0.controlAgent(.resume) }
+    }
+
+    @objc func endAgentSession(_ sender: Any?) {
+        run(failure: String(localized: "The agent's session did not end")) { try await $0.controlAgent(.end) }
+    }
+
+    // The person chose it, so the alert has no destructive style; it has no default button either, so that Return
+    // does not undo by habit.
+    @objc func undoAgentSession(_ sender: Any?) {
+        Task { [weak self] in
+            guard let self, let snapshot = try? await model.sessionSnapshot(), machineWindow.attachedSheet == nil
+            else { return }
+            let holder = model.report.control?.holder ?? snapshot.session?.clientName ?? String(localized: "the agent")
+            let alert = NSAlert()
+            alert.messageText = String(localized: "Undo \(holder)’s session on \(model.spec.name)?")
+            alert.informativeText = String(
+                localized:
+                    "\(model.spec.name)’s disks return to \(snapshot.createdAt.formatted(date: .omitted, time: .shortened)). Changes since then are lost, yours included. Shared folders and copies on this Mac stay as they are."
+            )
+            let undo = alert.addButton(withTitle: String(localized: "Undo Session"))
+            undo.keyEquivalent = ""
+            alert.addButton(withTitle: String(localized: "Cancel")).keyEquivalent = "\u{1b}"
+            show(activating: true)
+            alert.beginSheetModal(for: machineWindow) { response in
+                guard response == .alertFirstButtonReturn else { return }
+                self.run(failure: String(localized: "The agent's session was not undone")) {
+                    _ = try await $0.undoAgentSession()
+                }
+            }
+        }
     }
 
     private func updateSubtitle() {
@@ -500,7 +590,10 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     @objc func paste(_ sender: Any?) {
         let read = pasteboard.readForPaste()
         let model = model
-        Task { await model.paste(await read.pasted()) }
+        Task {
+            await model.personUsedWindow()
+            await model.paste(await read.pasted())
+        }
     }
 
     private func pause() {
@@ -572,6 +665,14 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             return container != nil && (state.isCaptured || state.canCapture)
         case #selector(paste(_:)):
             return model.report.clipboard.map { $0.sharing.carriesToGuest && $0.channel.isReady } ?? false
+        case #selector(pauseAgent(_:)):
+            return model.report.control.map { !$0.isPaused } ?? false
+        case #selector(resumeAgent(_:)):
+            return model.report.control?.isPaused ?? false
+        case #selector(endAgentSession(_:)):
+            return model.report.control != nil
+        case #selector(undoAgentSession(_:)):
+            return model.report.control?.canUndo ?? false
         default:
             return true
         }

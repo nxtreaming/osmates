@@ -56,6 +56,7 @@ extension VirtualMachineRunner {
         guard let sync = clipboardSync() else { return }
         await sync.start()
         await sync.apply(sharing)
+        await sync.observeAgent(drives: control.map { !$0.isPaused } ?? false)
     }
 
     // Nil while the agent does not answer.
