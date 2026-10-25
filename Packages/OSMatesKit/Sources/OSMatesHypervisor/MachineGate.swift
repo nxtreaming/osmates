@@ -16,11 +16,18 @@ final class MachineGate: @unchecked Sendable {
         stopping.load(ordering: .sequentiallyConsistent)
     }
 
-    // The offset of the guest's counter for the vCPU to run with; nil once the machine stops.
+    // The offset of the guest's counter for the vCPU to run with; nil once the machine stops. A vCPU held here is idle
+    // (ADR-0076).
     func enter(serving cpu: VirtualCPU) -> UInt64? {
         condition.lock()
         defer { condition.unlock() }
+        var isHeld = false
+        defer { if isHeld { cpu.endIdle() } }
         while !holds.allowsGuest, !isStopping {
+            if !isHeld {
+                isHeld = true
+                cpu.beginIdle()
+            }
             guard cpu.hasMail else {
                 condition.wait()
                 continue

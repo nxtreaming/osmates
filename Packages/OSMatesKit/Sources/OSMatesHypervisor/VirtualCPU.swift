@@ -1,12 +1,14 @@
 import Darwin
 import Foundation
 import Hypervisor
+import Synchronization
 import os
 
 // One vCPU on a thread of its own: Hypervisor.framework runs a vCPU only on the thread that created it.
 final class VirtualCPU: @unchecked Sendable {
     // `create` sets `handle`, `exit`, `midr` and what the framework accepts on the vCPU's thread, which the machine waits
-    // for; `condition` guards the power state and the mail, and the rest is the vCPU thread's own.
+    // for; `condition` guards the power state and the mail, `activity` its own record, and the rest is the vCPU
+    // thread's own.
     let index: Int
     private(set) var handle: hv_vcpu_t = 0
     private var exit: UnsafeMutablePointer<hv_vcpu_exit_t>?
@@ -29,6 +31,12 @@ final class VirtualCPU: @unchecked Sendable {
     // Work for this thread, which alone may touch the vCPU's registers.
     private var mail: [Letter] = []
     private var isMailClosed = false
+    // The activity meter asks; the vCPU reads its count at its next exit (ADR-0076).
+    private let sampleRequested = Atomic(false)
+    private let activity = Mutex(ActivityRecord())
+    private let readWaitTime: WaitTimeReader
+
+    typealias WaitTimeReader = @Sendable (hv_vcpu_t, UnsafeMutablePointer<UInt64>) -> hv_return_t
 
     enum Start: Equatable {
         // At the firmware's entry or a CPU_ON's, in the warm reset state.
@@ -44,9 +52,13 @@ final class VirtualCPU: @unchecked Sendable {
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
 
-    init(index: Int, machine: MachineContext) {
+    init(
+        index: Int, machine: MachineContext,
+        readWaitTime: @escaping WaitTimeReader = hv_vcpu_get_wait_for_interrupt_time
+    ) {
         self.index = index
         self.machine = machine
+        self.readWaitTime = readWaitTime
     }
 
     var mpidr: UInt64 { 1 << 31 | Self.affinity(ofIndex: index) }
@@ -221,6 +233,8 @@ final class VirtualCPU: @unchecked Sendable {
     }
 
     private func waitForPowerOn() -> Start? {
+        beginIdle()
+        defer { endIdle() }
         condition.lock()
         defer { condition.unlock() }
         while !machine.isStopping {
@@ -263,6 +277,9 @@ final class VirtualCPU: @unchecked Sendable {
             try followCounter(to: offset)
             try updateTimer()
             try check(hv_vcpu_run(handle), "hv_vcpu_run")
+            if sampleRequested.load(ordering: .acquiring), sampleRequested.exchange(false, ordering: .acquiring) {
+                recordActivity()
+            }
             switch exit.pointee.reason {
             case HV_EXIT_REASON_EXCEPTION:
                 if try handle(exit.pointee.exception) == .poweredOff {
@@ -453,6 +470,8 @@ final class VirtualCPU: @unchecked Sendable {
             guard deadline > now else { return }
             wait = min(wait, Self.seconds(ticks: deadline - now))
         }
+        beginIdle()
+        defer { endIdle() }
         condition.withLock {
             if !kicked, !machine.isStopping {
                 _ = condition.wait(until: Date.now.addingTimeInterval(wait))
@@ -468,6 +487,51 @@ final class VirtualCPU: @unchecked Sendable {
         var timebase = mach_timebase_info_data_t()
         mach_timebase_info(&timebase)
         return Double(ticks) * Double(timebase.numer) / Double(timebase.denom) / 1e9
+    }
+
+    // MARK: - Activity (ADR-0076)
+
+    func requestSample() {
+        sampleRequested.store(true, ordering: .releasing)
+    }
+
+    func sample(at now: UInt64) -> ActivityMeter.VCPUSample? {
+        activity.withLock { $0.sample(at: now) }
+    }
+
+    // On the vCPU's thread, as it begins to wait in the engine, with no guest to run until `endIdle`.
+    func beginIdle() {
+        guard let waited = waitedForInterrupts() else { return }
+        let now = mach_absolute_time()
+        activity.withLock { $0.beginIdle(waited: waited, at: now) }
+    }
+
+    func endIdle() {
+        let now = mach_absolute_time()
+        activity.withLock { $0.endIdle(at: now) }
+    }
+
+    private func recordActivity() {
+        guard let waited = waitedForInterrupts() else { return }
+        let now = mach_absolute_time()
+        activity.withLock { $0.record(waited: waited, at: now) }
+    }
+
+    // How long the guest waited at WFI in Hypervisor.framework, which only the vCPU's thread may ask.
+    private func waitedForInterrupts() -> UInt64? {
+        var time: UInt64 = 0
+        let result = readWaitTime(handle, &time)
+        guard result != HV_SUCCESS else { return time }
+        let isFirst = activity.withLock { record in
+            defer { record.markUnavailable() }
+            return !record.isUnavailable
+        }
+        if isFirst {
+            Self.logger.error(
+                "vCPU \(self.index) cannot read its time at WFI (\(String(UInt32(bitPattern: result), radix: 16), privacy: .public)), so the machine reports no activity"
+            )
+        }
+        return nil
     }
 
     // MARK: - Registers

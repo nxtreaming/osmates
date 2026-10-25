@@ -712,6 +712,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 info.agent = GuestAgentStatus(problem: String(describing: error))
             }
             info.shares = try? await answered(by: id, call: "the shares", within: quick) { try await control.shares() }
+            if record.status.state == .running {
+                info.activity = try? await answered(by: id, call: "the activity", within: quick) {
+                    try await control.activity()
+                }
+            }
             do {
                 info.clipboard = try await answered(by: id, call: "the clipboard's status", within: quick) {
                     try await control.clipboardStatus()

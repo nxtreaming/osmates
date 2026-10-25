@@ -112,6 +112,29 @@ final class LibraryUITests: XCTestCase {
 
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { UITestSupport.status(of: name)?.state == .running })
         XCTAssertTrue(app.images["Screen of \(name)"].firstMatch.waitForExistence(timeout: 30))
+        // Virtualization.framework runs the machine in a process the worker cannot measure (ADR-0076).
+        XCTAssertFalse(app.staticTexts["Guest CPU"].waitForExistence(timeout: 6))
+    }
+
+    // An engine machine that runs shows how busy it is, with the rest of its detail (ADR-0076).
+    @MainActor
+    func testShowsTheActivityOfARunningEngineMachine() async throws {
+        let work = FileManager.default.temporaryDirectory.appending(
+            path: "osmates-ui-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: work) }
+        waitForTheLibrary()
+        let spec = try await UITestSupport.startFirmwareMachine(UITestSupport.uniqueName("uiactivity"), in: work)
+        defer {
+            _ = try? UITestSupport.osmates("vm", "stop", "--force", spec.id.description)
+            _ = UITestSupport.waitUntil(timeout: 60) { UITestSupport.status(of: spec.name)?.state.isFinal ?? true }
+        }
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { UITestSupport.status(of: spec.name)?.state == .running })
+
+        select(spec.name)
+
+        XCTAssertTrue(app.staticTexts["Guest CPU"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Mac CPU"].exists)
     }
 
     @MainActor

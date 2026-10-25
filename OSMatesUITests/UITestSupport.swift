@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 import OSMatesDomain
+import OSMatesImages
 import OSMatesTesting
 import XCTest
 
@@ -113,6 +114,22 @@ enum UITestSupport {
             arguments += ["--display", "1280x800"]
         }
         try run(cli, arguments)
+    }
+
+    // The engine's firmware without disks or a display, from a spec file in `work`: it runs its shell, and shows in
+    // the library while it runs.
+    static func startFirmwareMachine(_ name: String, in work: URL) async throws -> VirtualMachineSpec {
+        let firmware = try await ImageCache().firmware(.edk2)
+        let variables = work.appending(path: "variables.fd")
+        try FileManager.default.copyItem(at: firmware.variables, to: variables)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: variables.path)
+        let spec = VirtualMachineSpec(
+            name: name, cpuCount: 2, memorySize: 512 << 20,
+            boot: .firmware(FirmwareBoot(code: firmware.code, variables: variables)))
+        let url = work.appending(path: "spec.json")
+        try JSONEncoder().encode(spec).write(to: url)
+        try osmates("vm", "start", url.path)
+        return spec
     }
 
     static func listing() throws -> LibraryListing {

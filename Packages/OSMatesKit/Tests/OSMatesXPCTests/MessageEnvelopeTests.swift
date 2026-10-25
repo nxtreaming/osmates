@@ -191,6 +191,26 @@ import XPC
         #expect(error == refusal)
     }
 
+    // A running engine machine's activity, or the worker's nil when it cannot tell (ADR-0076).
+    @Test func roundTripsActivity() throws {
+        let request = try MessageEnvelope.decode(
+            WorkerRequest.self, from: MessageEnvelope.encode(WorkerRequest.activity))
+        guard case .activity = request.body else {
+            Issue.record("Decoded \(request.body)")
+            return
+        }
+        let activity = MachineActivity(seconds: 5.02, guestCPUs: 4, guestBusy: 0.034, macCPU: 0.123, watts: 0.42)
+        for sent in [activity, nil, MachineActivity(seconds: 5, guestCPUs: 1, guestBusy: 1, macCPU: 1, watts: nil)] {
+            let reply = try MessageEnvelope.decode(
+                WorkerReply.self, from: MessageEnvelope.encode(WorkerReply.activity(sent)))
+            guard case .activity(let decoded) = reply.body else {
+                Issue.record("Decoded \(reply.body)")
+                return
+            }
+            #expect(decoded == sent)
+        }
+    }
+
     // A machine's events by its name or identifier, also once osmatesd no longer lists it (ADR-0035).
     @Test func roundTripsEventsOfAMachineByName() throws {
         let request = try MessageEnvelope.decode(

@@ -584,6 +584,31 @@ import Testing
         #expect(refused.contains("Defender blocked it"))
     }
 
+    // ADR-0076: whole percents and watts to a tenth, after the screen; no line without activity.
+    @Test func describesActivity() async throws {
+        let activity = MachineActivity(seconds: 5.02, guestCPUs: 4, guestBusy: 0.034, macCPU: 0.123, watts: 0.42)
+        #expect(
+            VirtualMachineToolbox.describe(activity)
+                == "In the last 5 s the guest's 4 CPUs were 3% busy, and the machine took 12% CPU and 0.4 W on the Mac."
+        )
+        var untold = activity
+        untold.watts = nil
+        untold.guestCPUs = 1
+        #expect(
+            VirtualMachineToolbox.describe(untold)
+                == "In the last 5 s the guest's CPU was 3% busy, and the machine took 12% CPU on the Mac.")
+
+        try await startMachine()
+        #expect(!text(try await harness.callTool("vm_info", ["vm": "alpine"])).contains("In the last"))
+        control.activityResult = activity
+        let result = try await harness.callTool("vm_info", ["vm": "alpine"])
+        let lines = text(result).split(separator: "\n").map(String.init)
+        let line = try #require(lines.firstIndex { $0.hasPrefix("In the last 5 s") })
+        let display = try #require(lines.firstIndex { $0.hasPrefix("Display ") })
+        #expect(line > display)
+        #expect(result["structuredContent"]?["activity"]?["guestCPUs"] == 4)
+    }
+
     // MARK: - Display (ADR-0044)
 
     // A Windows machine on the engine, from a spec file.

@@ -199,6 +199,7 @@ public enum WorkerRequest: Codable, Sendable {
     case apply(MachineSettingChange)
     case clipboardStatus
     case shares
+    case activity
     case pause
     case resume
     // A forced stop, and a creation's end, turn the machine off at once (ADR-0060, ADR-0063).
@@ -215,6 +216,7 @@ public enum WorkerReply: Codable, Sendable {
     case agentStatus(GuestAgentStatus)
     case clipboardStatus(ClipboardStatus)
     case shares([ShareStatus])
+    case activity(MachineActivity?)
     case log(String)
     case snapshot(isWhole: Bool)
     case controlBegan(pausedByPerson: Bool)

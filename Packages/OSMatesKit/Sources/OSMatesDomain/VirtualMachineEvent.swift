@@ -128,12 +128,14 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     // What the asking agent's client may do with it; nil for the person (ADR-0077).
     public var access: MachineAccess?
     public var control: MachineLease?
+    // An engine machine's, while it runs and is not paused (ADR-0076).
+    public var activity: MachineActivity?
 
     public init(
         status: VirtualMachineStatus, configuration: MachineConfiguration? = nil, display: DisplayState? = nil,
         agent: GuestAgentStatus? = nil, snapshots: [SnapshotRecord] = [], clipboard: ClipboardStatus? = nil,
         shares: [ShareStatus]? = nil, disk: DiskUsage? = nil, compaction: JobID? = nil, access: MachineAccess? = nil,
-        control: MachineLease? = nil
+        control: MachineLease? = nil, activity: MachineActivity? = nil
     ) {
         self.status = status
         self.configuration = configuration
@@ -146,6 +148,7 @@ public struct MachineInfo: Codable, Hashable, Sendable {
         self.compaction = compaction
         self.access = access
         self.control = control
+        self.activity = activity
     }
 
     // The latest snapshot of an agent's session, which Undo Agent Session reverts to.

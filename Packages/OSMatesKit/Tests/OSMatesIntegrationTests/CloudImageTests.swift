@@ -45,6 +45,8 @@ extension IntegrationTests {
                     ).agent?.guest)
                 let address = info.addresses.map(\.address).first { $0.hasPrefix("192.168.") }
                 #expect(address != nil, "boot \(boot) has no address: \(info)")
+                // Virtualization.framework runs the machine in a process the worker cannot measure (ADR-0076).
+                #expect(try environment.info(of: name).activity == nil)
                 #expect(try environment.guestOutput(name, "systemctl", "is-active", "osmates-agent") == "active")
                 if boot == 1, let address {
                     #expect(try environment.ssh(address, user: "osmates", key: key, "id -un") == "osmates")

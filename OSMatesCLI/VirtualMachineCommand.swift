@@ -133,8 +133,8 @@ struct VirtualMachineCommand: AsyncParsableCommand {
     struct Info: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract:
-                "Describe a machine: its state, system, guest agent, addresses, screen, snapshots and the space its disk takes."
-        )
+                "Describe a machine: its state, system, guest agent, addresses, screen, snapshots, the space its disk takes "
+                + "and how busy an engine machine is.")
 
         @Argument(help: "The machine's name or identifier.")
         var machine: String

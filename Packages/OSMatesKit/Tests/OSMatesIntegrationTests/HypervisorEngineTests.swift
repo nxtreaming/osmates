@@ -1333,6 +1333,85 @@ extension IntegrationTests {
             #expect(!tables.contains("IORT"), "\(tables)")
         }
 
+        // Every 5 seconds an engine machine tells how busy its guest kept its vCPUs, which Ubuntu's /proc/stat agrees
+        // with, and the CPU and power its worker takes on the Mac (ADR-0076). The watts while the guest spins on its 4
+        // vCPUs are ADR-0002's canary for ri_energy_nj.
+        @Test(.timeLimit(.minutes(10)))
+        func reportsWhatTheGuestAndItsProcessDo() async throws {
+            let environment = try #require(environment)
+            let probe = """
+                systemctl is-system-running --wait > /dev/null 2>&1
+                mark() { echo "OSMATES-$1 $(head -1 /proc/stat)" > /dev/ttyAMA0; }
+                mark IDLE; sleep 15; mark IDLE15; sleep 30; mark IDLE45
+                for cpu in 0 1 2 3; do
+                  taskset -c $cpu timeout 50 sh -c 'while :; do :; done' &
+                done
+                mark BUSY; sleep 10; mark BUSY10; sleep 30; mark BUSY40
+                wait
+                mark DONE
+                """
+            let (spec, files) = try await environment.startEngineLinux(
+                named: "uefi-activity", running: probe, network: nil, cpuCount: 4)
+            defer { remove(files) }
+            defer { environment.stop(spec) }
+
+            var marks: [String: (seen: ContinuousClock.Instant, stat: [UInt64])] = [:]
+            var readings: [(at: ContinuousClock.Instant, activity: MachineActivity?)] = []
+            let deadline = ContinuousClock.now + .seconds(420)
+            var lastReading = ContinuousClock.now - .seconds(5)
+            while marks["DONE"] == nil, ContinuousClock.now < deadline {
+                let now = ContinuousClock.now
+                for match in Self.text(of: environment.console(of: spec)).matches(of: /OSMATES-(\w+) cpu +([\d ]+)/)
+                where marks[String(match.output.1)] == nil {
+                    marks[String(match.output.1)] = (
+                        now, match.output.2.split(separator: " ").compactMap { UInt64($0) }
+                    )
+                }
+                if now - lastReading >= .seconds(5) {
+                    lastReading = now
+                    readings.append((now, try environment.info(of: spec.name).activity))
+                }
+                try await Task.sleep(for: .milliseconds(250))
+            }
+            try #require(marks["DONE"] != nil, "\(Self.text(of: environment.console(of: spec)).suffix(2000))")
+
+            // 1 - (idle + iowait) / (user, nice, system, idle, iowait, irq, softirq and steal), between two marks.
+            func guestShare(_ from: String, _ to: String) throws -> Double {
+                let (first, last) = (try #require(marks[from]?.stat), try #require(marks[to]?.stat))
+                try #require(first.count >= 8 && last.count >= 8)
+                let delta = (0..<8).map { Double(last[$0] - first[$0]) }
+                return 1 - (delta[3] + delta[4]) / delta.reduce(0, +)
+            }
+            // The readings taken `range` seconds after the mark, whose 5 seconds lie between its two /proc/stat lines.
+            func activities(after mark: String, _ range: ClosedRange<Double>) throws -> [MachineActivity] {
+                let start = try #require(marks[mark]?.seen)
+                return readings.filter { range.contains(($0.at - start) / .seconds(1)) }.compactMap(\.activity)
+            }
+            func mean(_ values: [Double]) -> Double { values.reduce(0, +) / Double(max(values.count, 1)) }
+
+            let idle = try activities(after: "IDLE", 25...45)
+            let busy = try activities(after: "BUSY", 20...40)
+            try #require(idle.count >= 3 && busy.count >= 3, "\(readings)")
+            let (idleShare, busyShare) = (try guestShare("IDLE15", "IDLE45"), try guestShare("BUSY10", "BUSY40"))
+            let (idleBusy, busyBusy) = (mean(idle.map(\.guestBusy)), mean(busy.map(\.guestBusy)))
+            let idleWatts = mean(idle.compactMap(\.watts))
+            let busyWatts = mean(busy.compactMap(\.watts))
+            let busyCPU = mean(busy.map(\.macCPU))
+            print(
+                "Idle: guest \(idleBusy) against /proc/stat's \(idleShare), Mac CPU \(mean(idle.map(\.macCPU))), "
+                    + "\(idleWatts) W. Busy: guest \(busyBusy) against \(busyShare), Mac CPU \(busyCPU), \(busyWatts) W."
+            )
+            Attachment.record(
+                readings.map { "\($0.at) \(String(describing: $0.activity))" }.joined(separator: "\n"),
+                named: "\(spec.name)-activity.txt")
+            #expect(idleBusy < 0.3 && abs(idleBusy - idleShare) <= 0.1, "\(idle)")
+            #expect(busyBusy > 0.8 && abs(busyBusy - busyShare) <= 0.1, "\(busy)")
+            #expect(busyCPU >= 3.0, "\(busy)")
+            #expect((idle + busy).allSatisfy { (4...7).contains($0.seconds) && $0.guestCPUs == 4 }, "\(readings)")
+            // ADR-0002's canary: ri_energy_nj counts the worker's energy, or no watts show.
+            #expect(busy.allSatisfy { $0.watts != nil } && busyWatts >= idleWatts + 1, "\(idle) \(busy)")
+        }
+
         // Each thread of a process as `ps -M` lists it: its share of a processor in percent, and its priority.
         private static func threads(
             of process: Int32, in environment: IntegrationEnvironment

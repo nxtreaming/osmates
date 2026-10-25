@@ -2588,6 +2588,12 @@ extension VirtualMachineRunner: MachineControl {
         try await readWorkerLog()
     }
 
+    // A paused machine's state says why its guest does nothing (ADR-0076).
+    public func activity() async throws -> MachineActivity? {
+        guard pauseReason == nil else { return nil }
+        return try await withRunningMachine { await $0.activity }
+    }
+
     // ServiceError is the only error type that crosses processes.
     func withRunningMachine<Result: Sendable>(
         _ body: (any RunningMachine) async throws -> Result

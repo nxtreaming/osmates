@@ -119,6 +119,9 @@ extension VirtualMachineToolbox {
                 lines.append("Screen: \(state)\(prompts).")
             }
         }
+        if let activity = info.activity {
+            lines.append(describe(activity))
+        }
         if let clipboard = info.clipboard, clipboard.sharing != .off || info.configuration?.operatingSystem == .windows
         {
             lines.append(describe(clipboard))
@@ -143,6 +146,15 @@ extension VirtualMachineToolbox {
             lines.append("Undo Agent Session returns its disks to \(session.name).")
         }
         return lines.joined(separator: "\n")
+    }
+
+    // ADR-0076: whole percents, where a CPU of the Mac is 100, and watts to a tenth.
+    public static func describe(_ activity: MachineActivity) -> String {
+        func percent(_ share: Double) -> String { "\(Int((share * 100).rounded()))%" }
+        let cpus = activity.guestCPUs == 1 ? "CPU was" : "\(activity.guestCPUs) CPUs were"
+        let power = activity.watts.map { String(format: " and %.1f W", $0) } ?? ""
+        return "In the last \(Int(activity.seconds.rounded())) s the guest's \(cpus) \(percent(activity.guestBusy)) "
+            + "busy, and the machine took \(percent(activity.macCPU)) CPU\(power) on the Mac."
     }
 
     public static func describe(_ shortcuts: ShortcutProfile) -> String {
