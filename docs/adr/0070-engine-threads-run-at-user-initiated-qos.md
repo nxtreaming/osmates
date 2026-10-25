@@ -6,7 +6,9 @@
   busy, and the vCPU threads no longer run at the default QoS. The same holds for the vCPUs' QoS in
   [ADR-0062](0062-share-reads-that-viofs-fails.md). Keeps the App Nap activity of point 8 of
   [ADR-0053](0053-disk-image-copies-take-the-clone-work.md). The QoS part of roadmap WE-17; its processor tables,
-  cache structures, debug port table and MPIDR groups, and WE-15's activity meter, come later.
+  cache structures, debug port table and MPIDR groups, and WE-15's activity meter, are
+  [ADR-0076](0076-processors-caches-and-activity.md), which amends point 1: the machine's own queue runs at
+  user-initiated QoS too, as the activity meter's timer runs on it.
 - Date: 2026-10-22
 - Evidence: `BlockIOThreadsTests.runsDiskWorkAtUserInitiatedQoS`, `VirtioNetTests.receivesAtUserInitiatedQoS`,
   `USBSerialPortTests.pumpsAtUserInitiatedQoS`, each failing without this decision;

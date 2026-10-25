@@ -2,7 +2,9 @@
 
 - Status: accepted. Amends [ADR-0020](0020-hypervisor-devices.md), point 1, and the third consequence of
   [ADR-0033](0033-clones-and-runs.md). The VM Generation ID this ADR's consequences leave to WE-03 is part 2 of
-  [ADR-0064](0064-hypervisor-memory-and-suspend.md).
+  [ADR-0064](0064-hypervisor-memory-and-suspend.md). Points 2 and 5 and the consequence on the PPTT are amended by
+  [ADR-0076](0076-processors-caches-and-activity.md): a type 7 describes each of the vCPU's caches, type 4 names them,
+  `SMBIOSTables` also takes the vCPU's caches, and Windows makes one processor with a core for each vCPU.
 - Date: 2026-10-09
 - Evidence: `SMBIOSTablesTests`, `VirtualMachineSpecTests.refusesAFirmwareMachineWithoutAUsableIdentifier`,
   `IntegrationTests.HypervisorEngine` (`describesTheMachineWithSMBIOS`, `bootsLinuxWithSecureBootAndATPM`),

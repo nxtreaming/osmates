@@ -29,6 +29,9 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
   one: guest agent, addresses, screen, snapshots, the space its disk takes on the Mac, and the folders of the Mac a
   Windows machine shares, with their drive in the guest.
 - `vm_list` also says what you may do with each machine, and who drives it.
+- For a running machine on OSMates' own engine (every Windows machine), `vm_info`'s `activity.guestBusy` says how
+  busy the guest kept its CPUs over the last 5 seconds: wait for it to fall before a snapshot after an update, or
+  before timing anything.
 - A machine in state `paused` waits for room on the host's disk, as its detail says, and so does a creation whose
   installation says paused; new guest commands, clipboard reads and writes and resizes fail until then, and one
   already running finishes after it. Tell the user to free space there, or stop the machine. A machine the person

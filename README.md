@@ -65,7 +65,9 @@ double-click starts a stopped machine and brings a running one's window forward,
 headless one. A machine without a display is marked Headless, and its detail, like every library machine's, has an
 SSH section: the address, the command with Copy, Open in Terminal, which runs `osmates ssh <name>` in your default
 terminal, and Open in VS Code, which opens the account's home over Remote-SSH and first offers to add the Include
-below when it is missing ([ADR-0056](docs/adr/0056-ssh.md)). A machine that shuts down keeps Show
+below when it is missing ([ADR-0056](docs/adr/0056-ssh.md)). While a machine on OSMates' own engine runs and is not
+paused, a Windows machine for one, its detail shows how busy the guest kept its CPUs and the CPU and power it takes on
+the Mac ([ADR-0076](docs/adr/0076-processors-caches-and-activity.md)). A machine that shuts down keeps Show
 Window and has Force Stop…, which warns while Windows installs updates. A machine's window belongs to its own process,
 and comes back from the Dock when it was closed. New Machine… (⌘N) chooses a system: Debian, Ubuntu or
 Fedora, macOS from Apple or from an IPSW file, or Windows 11 for Arm from Microsoft's ISO image. Its form takes the
@@ -106,7 +108,7 @@ OSMATES="$APP/Contents/Helpers/osmates"
 "$OSMATES" vm images                                     # what machines can be made from, with defaults
 "$OSMATES" vm create dev --memory 4G --disk 32G --ssh-key ~/.ssh/id_ed25519.pub
 "$OSMATES" vm start dev --wait agent                     # or a spec file: vm start <spec.json>
-"$OSMATES" vm info dev                                   # state, system, agent, addresses, screen, snapshots, disk space
+"$OSMATES" vm info dev                                   # state, system, agent, addresses, screen, snapshots, disk, activity
 "$OSMATES" vm list                                       # machines, and creations with their progress
 "$OSMATES" vm events dev --follow                        # the agent, the login screen, prompts, state changes
 "$OSMATES" vm logs dev --source console                  # or worker, or events

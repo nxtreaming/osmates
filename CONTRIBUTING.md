@@ -110,7 +110,11 @@ more, and deletes the snapshot whether it passes or fails
 ([ADR-0064](docs/adr/0064-hypervisor-memory-and-suspend.md)). The `trim` step writes 5 GiB on C: and frees it, 4 GiB
 with Windows' delete notifications off and then a retrim, 1 GiB with them on and then another retrim; it needs that
 room in the guest and on the Mac while it runs, and turns the notifications back on whether it passes or fails
-([ADR-0075](docs/adr/0075-disks-give-freed-blocks-back.md)).
+([ADR-0075](docs/adr/0075-disks-give-freed-blocks-back.md)). The `processors` step compares Windows' processors,
+caches and ACPI tables with the vCPU configuration's caches. The `activity` step keeps a thread busy on each of the
+guest's CPUs for 40 seconds, reads `vm info` every 5 seconds meanwhile and for 40 seconds after, then takes a snapshot
+with memory of the machine, which needs the same room as `memory-snapshot`, and deletes it
+([ADR-0076](docs/adr/0076-processors-caches-and-activity.md)).
 `restart-loop` boots a clone of the machine without its disk driver, and `servicing-stop` stages a pinned cumulative
 update with DISM on the machine and stops it over the update, then on a clone and forces the clone's stop in it; on a
 clone of the base DISM took 7 minutes and the stop 1 to 6. The step runs from the ISO, and from a base or on a kept
