@@ -5,9 +5,18 @@ import Testing
 @testable import OSMatesPlatform
 
 @Suite(.timeLimit(.minutes(1))) struct HostFilesTests {
+    // The temporary folder resolved, as /var is /private/var: HostFiles writes only along paths without a link.
+    static func temporaryRoot() throws -> URL {
+        guard let resolved = realpath(FileManager.default.temporaryDirectory.path, nil) else {
+            throw POSIXError(.ENOENT)
+        }
+        defer { free(resolved) }
+        return URL(filePath: String(cString: resolved)).appending(path: "osmates-host-files-\(UUID().uuidString)")
+    }
+
     // A folder of a file dragged off a guest's window moves to where the person dropped it, and never over another.
     @Test func movesAFolderToWhereNothingIs() throws {
-        let root = FileManager.default.temporaryDirectory.appending(path: "osmates-host-files-\(UUID().uuidString)")
+        let root = try Self.temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(
             at: root.appending(path: ".x.partial/b"), withIntermediateDirectories: true)
@@ -25,7 +34,7 @@ import Testing
     }
 
     @Test func archivesSeveralItemsUnderAFolder() async throws {
-        let root = FileManager.default.temporaryDirectory.appending(path: "osmates-host-files-\(UUID().uuidString)")
+        let root = try Self.temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root.appending(path: "a/Ảnh"), withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: root.appending(path: "b"), withIntermediateDirectories: true)
@@ -67,7 +76,7 @@ import Testing
 
     // bsdtar's replacement takes & as itself and ~ as the match, unlike sed's.
     @Test func namesEntriesWithAnyCharacters() async throws {
-        let root = FileManager.default.temporaryDirectory.appending(path: "osmates-host-files-\(UUID().uuidString)")
+        let root = try Self.temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root.appending(path: "src"), withIntermediateDirectories: true)
         try Data("a".utf8).write(to: root.appending(path: "src/a.txt"))
@@ -85,7 +94,7 @@ import Testing
     }
 
     @Test func checksThatItemsAreOnlyFilesAndFolders() throws {
-        let root = FileManager.default.temporaryDirectory.appending(path: "osmates-host-files-\(UUID().uuidString)")
+        let root = try Self.temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let manager = FileManager.default
         try manager.createDirectory(at: root.appending(path: "folder/inner"), withIntermediateDirectories: true)
@@ -109,7 +118,7 @@ import Testing
     // A share's path the guest named reaches its file through folders only, and the Mac gets the names its folders hold
     // (ADR-0043).
     @Test func findsPathsThatFoldersLeadTo() throws {
-        let root = FileManager.default.temporaryDirectory.appending(path: "osmates-host-files-\(UUID().uuidString)")
+        let root = try Self.temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let manager = FileManager.default
         try manager.createDirectory(at: root.appending(path: "share/folder/inner"), withIntermediateDirectories: true)

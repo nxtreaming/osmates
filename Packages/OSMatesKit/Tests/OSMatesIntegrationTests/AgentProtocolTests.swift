@@ -14,10 +14,12 @@ extension IntegrationTests {
 
         let environment = IntegrationEnvironment.current
 
-        // Closes stdin after the messages, as a client does when its session ends.
-        func exchange(_ messages: [[String: Any]], in environment: IntegrationEnvironment) throws -> [Int: [String:
-            Any]]
+        // Closes stdin after the messages, as a client does when its session ends. The test runner is allowed on the
+        // machine first, as the person would allow it (ADR-0077).
+        func exchange(_ messages: [[String: Any]], on machine: String, in environment: IntegrationEnvironment) throws
+            -> [Int: [String: Any]]
         {
+            try environment.allowAgents(on: machine)
             let process = Process()
             process.executableURL = environment.cli
             process.arguments = ["mcp"]
@@ -77,7 +79,7 @@ extension IntegrationTests {
                             "vm": spec.name,
                             "actions": [["action": "type", "text": "mcp"], ["action": "key", "text": "return"]],
                         ]),
-                ], in: environment)
+                ], on: spec.name, in: environment)
 
             let discover = try #require(responses[1]?["result"] as? [String: Any])
             #expect((discover["supportedVersions"] as? [String])?.contains("2025-06-18") == true)
@@ -129,7 +131,7 @@ extension IntegrationTests {
                         "jsonrpc": "2.0", "id": 2, "method": "tools/call",
                         "params": ["name": "vm_list", "arguments": [String: Any]()],
                     ],
-                ], in: environment)
+                ], on: spec.name, in: environment)
 
             #expect((responses[1]?["result"] as? [String: Any])?["protocolVersion"] as? String == "2025-06-18")
             let list = try #require(responses[2]?["result"] as? [String: Any])

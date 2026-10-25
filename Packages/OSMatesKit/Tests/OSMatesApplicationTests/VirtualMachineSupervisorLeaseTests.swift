@@ -1,0 +1,304 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import OSMatesTesting
+import Testing
+
+// Agents' leases and the snapshot each session starts with (ADR-0077 points 9 and 10).
+@Suite(.timeLimit(.minutes(1))) struct VirtualMachineSupervisorLeaseTests {
+    let world = AgentWorld()
+
+    var supervisor: VirtualMachineSupervisor { world.supervisor }
+
+    func holder(_ process: Int32 = 500, client: String = "claude") -> LeaseHolder {
+        world.processes.run(process, startedAt: Date(timeIntervalSince1970: Double(process)), parent: 1)
+        let session = world.processes.owner(process) ?? MachineOwner(processIdentifier: process, startedAt: .now)
+        return LeaseHolder(session: session, clientKey: client, name: client, displayName: "“\(client)”")
+    }
+
+    func sessionSnapshots(_ machine: MachineConfiguration) async throws -> [SnapshotRecord] {
+        try await supervisor.snapshots(of: machine.name).filter { $0.session != nil }
+    }
+
+    func eventually(_ condition: () async throws -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !(try await condition()), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(try await condition())
+    }
+
+    @Test func aSessionStartsWithAFlushedSnapshot() async throws {
+        let machine = try await world.machine()
+        try await world.run(machine)
+        let holder = holder()
+
+        _ = try await supervisor.takeControl(of: machine.id, for: holder)
+
+        let snapshots = try await sessionSnapshots(machine)
+        #expect(snapshots.count == 1)
+        #expect(snapshots.first?.session?.session == holder.session && snapshots.first?.session?.isLive == true)
+        #expect(snapshots.first?.name.hasPrefix("Before claude, ") == true)
+        #expect(snapshots.first?.isCrashConsistent == false && snapshots.first?.includesMemory == false)
+    }
+
+    @Test func aLaterLeaseOfTheSameSessionTakesNone() async throws {
+        let machine = try await world.machine()
+        try await world.run(machine)
+        let holder = holder()
+        _ = try await supervisor.takeControl(of: machine.id, for: holder)
+        try await supervisor.releaseControl(of: machine.id, by: holder.session)
+
+        _ = try await supervisor.takeControl(of: machine.id, for: holder)
+
+        #expect(try await sessionSnapshots(machine).count == 1)
+    }
+
+    // Undo then goes back to before the new lease, not past what the person did after ending the session.
+    @Test(arguments: [false, true]) func aSessionThePersonEndedTakesANewSnapshot(undoes: Bool) async throws {
+        let machine = try await world.machine()
+        let holder = holder()
+        _ = try await supervisor.takeControl(of: machine.id, for: holder)
+        if undoes {
+            _ = try await supervisor.undoAgentSession(of: "dev")
+        } else {
+            _ = try await supervisor.control(.end, of: "dev")
+        }
+
+        _ = try await supervisor.takeControl(of: machine.id, for: holder)
+
+        let snapshots = try await sessionSnapshots(machine)
+        #expect(snapshots.map { $0.session?.isLive } == [false, true])
+        #expect(snapshots.allSatisfy { $0.session?.session == holder.session })
+        _ = try await supervisor.undoAgentSession(of: "dev")
+        #expect(await world.store.reverts.last?.snapshot == snapshots.last?.id)
+    }
+
+    @Test func aFailedSnapshotRefusesTheLease() async throws {
+        let machine = try await world.machine()
+        try await world.run(machine)
+        let refusal = ServiceError.machinePaused(machine.id, "the volume holding disk.img is full")
+        world.control.snapshotRefusal = refusal
+
+        await #expect(throws: refusal) { try await supervisor.takeControl(of: machine.id, for: holder()) }
+
+        #expect(try await supervisor.info(of: "dev").control == nil)
+    }
+
+    @Test func aStartingMachineIsWaitedFor() async throws {
+        let machine = try await world.machine()
+        _ = try await supervisor.startMachine(named: "dev")
+        _ = try await supervisor.checkIn(machine.id, worker: 7, control: world.control)
+        let holder = holder()
+        let lease = Task { try await supervisor.takeControl(of: machine.id, for: holder) }
+        try await Task.sleep(for: .milliseconds(100))
+
+        try await supervisor.report(.running, detail: nil, for: machine.id)
+
+        #expect(try await lease.value.holder == holder)
+        #expect(try await sessionSnapshots(machine).count == 1)
+    }
+
+    @Test func keepsTheLastThreeAndEveryLiveSessionsSnapshot() async throws {
+        let machine = try await world.machine()
+        let live = holder(500)
+        _ = try await supervisor.takeControl(of: machine.id, for: live)
+        try await supervisor.releaseControl(of: machine.id, by: live.session)
+        for process in Int32(501)...Int32(504) {
+            let ended = holder(process)
+            _ = try await supervisor.takeControl(of: machine.id, for: ended)
+            try await supervisor.releaseControl(of: machine.id, by: ended.session)
+            world.processes.exit(process)
+            try await eventually {
+                try await sessionSnapshots(machine).first { $0.session?.session == ended.session }?.session?.isLive
+                    == false
+            }
+        }
+        try await eventually { try await sessionSnapshots(machine).filter { $0.session?.isLive == true }.count == 1 }
+
+        let kept = try await sessionSnapshots(machine)
+        #expect(kept.count == 4)
+        #expect(kept.contains { $0.session?.session == live.session })
+    }
+
+    @Test func theWorkerShowsTheLease() async throws {
+        let machine = try await world.machine()
+        try await world.run(machine)
+
+        let lease = try await supervisor.takeControl(of: machine.id, for: holder())
+
+        #expect(world.control.begunControls == [ControlState(lease, canUndo: true)])
+    }
+
+    @Test func thePersonsInputPausesTheLease() async throws {
+        let machine = try await world.machine()
+        try await world.run(machine)
+        let holder = holder()
+        _ = try await supervisor.takeControl(of: machine.id, for: holder)
+
+        try await supervisor.record(.personTookControl, for: machine.id)
+
+        let lease = try #require(try await supervisor.info(of: "dev").control)
+        #expect(lease.isPaused)
+        #expect(world.control.shownControls.last??.isPaused == true)
+        await #expect(throws: ServiceError.self) { try await supervisor.takeControl(of: machine.id, for: holder) }
+    }
+
+    @Test func aLeaseStartsPausedWhenTheWorkerSawInput() async throws {
+        let machine = try await world.machine()
+        try await world.run(machine)
+        world.control.personUsedWindowRecently()
+
+        do {
+            _ = try await supervisor.takeControl(of: machine.id, for: holder())
+            Issue.record("The lease starts as the agent's.")
+        } catch ServiceError.controlPausedByPerson {
+        }
+        #expect(try await supervisor.info(of: "dev").control?.isPaused == true)
+    }
+
+    @Test func aRejoiningWorkerKeepsItsLease() async throws {
+        let machine = try await world.machine()
+        let holder = holder()
+        let lease = MachineLease(machine: machine.id, holder: holder, acquiredAt: .now)
+        let spec = try await world.library.startSpec(for: machine)
+
+        let assignment = try await supervisor.rejoin(
+            MachineAssignment(spec: spec, control: lease), state: .running, worker: 7, control: world.control)
+
+        #expect(assignment.control == lease)
+        #expect(try await supervisor.info(of: "dev").control == lease)
+    }
+
+    @Test func aLeaseOfAnEndedSessionEndsOnRejoin() async throws {
+        let machine = try await world.machine()
+        let gone = LeaseHolder(
+            session: MachineOwner(processIdentifier: 999, startedAt: .now), clientKey: "c", name: "c", displayName: "c")
+        let spec = try await world.library.startSpec(for: machine)
+
+        let assignment = try await supervisor.rejoin(
+            MachineAssignment(spec: spec, control: MachineLease(machine: machine.id, holder: gone, acquiredAt: .now)),
+            state: .running, worker: 7, control: world.control)
+
+        #expect(assignment.control == nil)
+    }
+
+    @Test func undoRevertsToTheLatestSessionSnapshotAndEndsTheSession() async throws {
+        let machine = try await world.machine()
+        try await world.run(machine)
+        let holder = holder()
+        _ = try await supervisor.takeControl(of: machine.id, for: holder)
+        let snapshot = try #require(try await sessionSnapshots(machine).first)
+        try await supervisor.report(.stopped, detail: nil, for: machine.id)
+
+        _ = try await supervisor.undoAgentSession(of: "dev")
+
+        #expect(await world.store.reverts.last?.snapshot == snapshot.id)
+        #expect(try await supervisor.info(of: "dev").control == nil)
+        #expect(try await sessionSnapshots(machine).first?.session?.isLive == false)
+    }
+
+    // The newer of two sessions' snapshots, not a later snapshot an agent named after its id.
+    @Test func undoGoesBackToTheLatestSessionsSnapshot() async throws {
+        let machine = try await world.machine()
+        let first = holder(500)
+        _ = try await supervisor.takeControl(of: machine.id, for: first)
+        try await supervisor.releaseControl(of: machine.id, by: first.session)
+        let second = holder(501)
+        _ = try await supervisor.takeControl(of: machine.id, for: second)
+        let latest = try #require(try await sessionSnapshots(machine).last)
+        #expect(latest.session?.session == second.session)
+        _ = try await supervisor.createSnapshot(of: "dev", named: latest.id.uuidString, includingMemory: false)
+
+        _ = try await supervisor.undoAgentSession(of: "dev")
+
+        #expect(await world.store.reverts.last?.snapshot == latest.id)
+    }
+
+    @Test func undoStopsAndStartsARunningMachine() async throws {
+        let machine = try await world.machine()
+        try await world.run(machine, worker: 8)
+        _ = try await supervisor.takeControl(of: machine.id, for: holder())
+        let snapshot = try #require(try await sessionSnapshots(machine).first)
+
+        let undo = Task { try await supervisor.undoAgentSession(of: "dev") }
+        try await eventually { world.launcher.terminated == [8] }
+        world.launcher.exit(8)
+
+        #expect(try await undo.value.state == .starting)
+        #expect(await world.store.reverts.last?.snapshot == snapshot.id)
+        #expect(world.launcher.launched == [machine.id, machine.id])
+    }
+
+    // End Session and Undo make the client ask the person before its next change.
+    @Test(arguments: [false, true]) func endingOrUndoingMakesTheNextChangeAsk(undoes: Bool) async throws {
+        let machine = try await world.machine()
+        try await world.grant([.snapshots], on: .machine("dev"))
+        let gate = world.gate(try await world.session())
+        _ = try await gate.createSnapshot(of: "dev", named: "mine", includingMemory: false)
+
+        if undoes {
+            _ = try await supervisor.undoAgentSession(of: "dev")
+        } else {
+            _ = try await supervisor.control(.end, of: "dev")
+        }
+
+        let ticket = try await world.ticket {
+            _ = try await gate.createSnapshot(of: "dev", named: "again", includingMemory: false)
+        }
+        #expect(try await world.question(ticket).subject == .useAgain(machine: machine.id, name: "dev"))
+    }
+
+    @Test func aStoppedMachineKeepsItsLease() async throws {
+        let machine = try await world.machine()
+        try await world.run(machine)
+        let holder = holder()
+        _ = try await supervisor.takeControl(of: machine.id, for: holder)
+
+        try await supervisor.report(.stopped, detail: nil, for: machine.id)
+
+        #expect(try await supervisor.info(of: "dev").control?.holder == holder)
+    }
+
+    @Test func deletingAMachineNeedsAndEndsItsLease() async throws {
+        let machine = try await world.machine()
+        _ = try await supervisor.takeControl(of: machine.id, for: holder(), takingSnapshot: false)
+
+        try await supervisor.deleteMachine(named: "dev")
+
+        let events = try await supervisor.events(after: nil, of: machine.id.description, waiting: .zero)
+        #expect(events.contains { $0.kind == .controlEnded(holder: "“claude”", reason: .machineDeleted) })
+    }
+
+    @Test func leaseChangesAreEvents() async throws {
+        let machine = try await world.machine()
+        try await world.run(machine)
+        let holder = holder()
+        _ = try await supervisor.takeControl(of: machine.id, for: holder)
+        _ = try await supervisor.control(.pause, of: "dev")
+        _ = try await supervisor.control(.resume, of: "dev")
+        _ = try await supervisor.control(.end, of: "dev")
+
+        let kinds = try await supervisor.events(after: nil, of: "dev", waiting: .zero).map(\.kind)
+        #expect(
+            kinds.filter {
+                switch $0 {
+                case .controlStarted, .controlPaused, .controlResumed, .controlEnded: true
+                default: false
+                }
+            } == [
+                .controlStarted(holder: "“claude”"), .controlPaused(holder: "“claude”"),
+                .controlResumed(holder: "“claude”"), .controlEnded(holder: "“claude”", reason: .endedByPerson),
+            ])
+    }
+
+    @Test func aSessionsExitEndsItsLease() async throws {
+        let machine = try await world.machine()
+        _ = try await supervisor.takeControl(of: machine.id, for: holder())
+
+        world.processes.exit(500)
+
+        try await eventually { try await supervisor.info(of: "dev").control == nil }
+        #expect(try await sessionSnapshots(machine).first?.session?.isLive == false)
+    }
+}

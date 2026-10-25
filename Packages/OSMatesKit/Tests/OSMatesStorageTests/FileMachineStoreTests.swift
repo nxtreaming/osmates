@@ -425,6 +425,34 @@ extension FileMachineStoreTests {
         #expect(try await store.snapshots(of: configuration.id).map(\.name) == records.map(\.name))
     }
 
+    @Test func recordsTheEndOfTheSessionASnapshotWasTakenFor() async throws {
+        let configuration = configuration()
+        _ = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
+        let started = Date(timeIntervalSince1970: 1_791_955_993)
+        var record = SnapshotRecord(
+            name: "Before claude", includesMemory: false,
+            session: AgentSessionMark(
+                clientKey: "c", clientName: "claude",
+                session: MachineOwner(processIdentifier: 500, startedAt: started), startedAt: started))
+        try await store.stageSnapshot(record.id, of: configuration.id)
+        try await store.commitSnapshot(record, of: configuration.id)
+
+        record.session?.endedAt = started.addingTimeInterval(600)
+        try await store.updateSnapshot(record, of: configuration.id)
+
+        let read = try await store.snapshots(of: configuration.id)
+        #expect(read == [record])
+        #expect(read.first?.session?.isLive == false)
+    }
+
+    @Test func refusesToUpdateASnapshotItDoesNotHave() async throws {
+        let configuration = configuration()
+        _ = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
+        await #expect(throws: StorageError.self) {
+            try await store.updateSnapshot(SnapshotRecord(name: "gone", includesMemory: false), of: configuration.id)
+        }
+    }
+
     // The TPM's state goes back with the disk it sealed secrets for.
     @Test func keepsTheTPMStateWithASnapshot() async throws {
         let configuration = configuration()

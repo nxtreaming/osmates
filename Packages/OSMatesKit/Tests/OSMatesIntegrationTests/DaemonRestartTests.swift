@@ -24,6 +24,30 @@ extension IntegrationTests {
             address[..<(address.lastIndex(of: ".") ?? address.endIndex)]
         }
 
+        // The worker hands a restarted osmatesd the lease its window shows, while the session's process runs; the
+        // session takes no second snapshot (ADR-0077).
+        @Test(.timeLimit(.minutes(10))) func aLeaseOutlivesADaemonRestart() async throws {
+            let environment = try #require(environment)
+            let name = "lease-restart-\(UUID().uuidString.prefix(6).lowercased())"
+            try environment.run(
+                environment.cli, "vm", "create", name, "--memory", "2G", "--disk", "8G", "--user", "osmates")
+            defer { environment.remove(name) }
+            try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
+            let session = try MCPSession(environment: environment, machine: name)
+            defer { session.close() }
+            #expect(try session.call("control_acquire", ["vm": name])["isError"] == nil)
+            let snapshots = try environment.run(environment.cli, "snapshot", "list", name)
+
+            try environment.killDaemon()
+
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    (try? environment.run(environment.cli, "vm", "control", name))?.contains("is driving") == true
+                })
+            #expect(try session.call("vm_exec", ["vm": name, "argv": ["true"]])["isError"] == nil)
+            #expect(try environment.run(environment.cli, "snapshot", "list", name) == snapshots)
+        }
+
         @Test func aRestartedDaemonLearnsTheRunningMachinesAgain() async throws {
             let environment = try #require(environment)
             let machine = try environment.makeMachine(

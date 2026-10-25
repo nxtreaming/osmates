@@ -43,7 +43,7 @@ struct Harness {
 
     init(
         control: FakeMachineControl = FakeMachineControl(), recognizer: FakeTextRecognizer = FakeTextRecognizer(),
-        profile: ToolProfile = .full, store: FakeMachineStore = FakeMachineStore()
+        profile: AgentProfile = .full, store: FakeMachineStore = FakeMachineStore()
     ) {
         let client = client
         supervisor = VirtualMachineSupervisor(

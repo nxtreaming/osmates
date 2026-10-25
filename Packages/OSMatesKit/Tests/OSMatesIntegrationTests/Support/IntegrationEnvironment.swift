@@ -42,6 +42,27 @@ struct IntegrationEnvironment: Sendable {
 
     // The state probe, which `make integration` builds and signs (ADR-0064).
     static let stateProbe = setting("OSMATES_STATE_PROBE").map { URL(filePath: $0) }
+
+    // The test runner starts `osmates mcp`, so it is the agent's client. It is signed ad hoc, by a code that changes with
+    // Xcode, so every run allows it again, for 24 hours (ADR-0077).
+    static var runner: String {
+        Bundle.main.executablePath ?? CommandLine.arguments[0]
+    }
+
+    func allowAgents(
+        on machine: String, scopes: [AgentScope] = AgentScope.shown, folders: [URL] = [], client: String = runner
+    ) throws {
+        try Self.run(
+            cli,
+            [
+                "agents", "allow", client, "--vm", machine, "--scope", scopes.map(\.rawValue).joined(separator: ","),
+                "--for", "24h",
+            ] + folders.flatMap { ["--folder", $0.path] })
+    }
+
+    func allowAgentsToMakeMachines(client: String = runner) throws {
+        try Self.run(cli, ["agents", "allow", client, "--new-machines", "--for", "24h"])
+    }
 }
 
 // What fio's JSON output says of a job's reads (fio's HOWTO, "JSON output").

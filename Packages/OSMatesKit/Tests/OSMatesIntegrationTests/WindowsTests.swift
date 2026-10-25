@@ -826,7 +826,7 @@ extension IntegrationTests {
                 if size == "3840x2400" {
                     try environment.run(environment.cli, "vm", "move", name, "3000", "2000")
                     _ = try environment.run(environment.cli, "vm", "resize", name, "1600x1000", "--scale", "1")
-                    let session = try MCPSession(cli: environment.cli)
+                    let session = try MCPSession(environment: environment, machine: name)
                     defer { session.close() }
                     let position = try session.call(
                         "input_actions", ["vm": name, "actions": [["action": "cursor_position"]]])
@@ -1883,9 +1883,11 @@ extension IntegrationTests {
                         name, options: ["--desktop"], "powershell.exe", "-NoProfile", "-Command",
                         "@(Get-Process powershell | ? MainWindowTitle -eq 'AG-07').Count") == "1"
                 }, "the window to click")
-            let session = try MCPSession(cli: environment.cli)
+            let session = try MCPSession(environment: environment, machine: name)
             defer { session.close() }
             _ = try session.call("screen_wait", ["vm": name, "until": "stable", "screenshot": false])
+            // The session's first change takes the lease and a snapshot of the disks, which the click should not time.
+            _ = try session.call("control_acquire", ["vm": name])
             let clicked = ContinuousClock.now
             let click = try session.call(
                 "input_actions", ["vm": name, "actions": [["action": "left_click", "coordinate": [960, 600]]]])
@@ -2388,7 +2390,7 @@ extension IntegrationTests {
             let keys = clocks[1]
             let reports = try powerLog(Self.keyboardBugchecks, of: name, in: environment)
             let pressed = Date.now
-            let session = try MCPSession(cli: environment.cli)
+            let session = try MCPSession(environment: environment, machine: name)
             defer { session.close() }
             let crash = try session.call(
                 "input_actions",
@@ -2539,7 +2541,7 @@ extension IntegrationTests {
             let described = try environment.run(environment.cli, "vm", "info", name)
             let shown = try #require(described.firstMatch(of: /Display (\d+) x (\d+)/), "\(described)")
             let display = (width: try #require(Double(shown.output.1)), height: try #require(Double(shown.output.2)))
-            let session = try MCPSession(cli: environment.cli)
+            let session = try MCPSession(environment: environment, machine: name)
             defer { session.close() }
 
             func idles(for idle: Duration, phase: String) async throws {

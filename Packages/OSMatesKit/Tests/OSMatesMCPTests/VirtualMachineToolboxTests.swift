@@ -704,12 +704,16 @@ import Testing
 
     @Test func profilesNest() {
         for tool in VirtualMachineToolbox.allTools.map(\.name) {
-            if ToolProfile.readOnly.allows(tool) { #expect(ToolProfile.operator.allows(tool)) }
-            #expect(ToolProfile.full.allows(tool))
+            if VirtualMachineToolbox.allows(.readOnly, tool) { #expect(VirtualMachineToolbox.allows(.operator, tool)) }
+            #expect(VirtualMachineToolbox.allows(.full, tool))
         }
-        #expect(!ToolProfile.operator.allows("vm_create") && !ToolProfile.operator.allows("vm_run"))
-        #expect(ToolProfile.operator.allows("vm_exec") && !ToolProfile.readOnly.allows("vm_exec"))
-        #expect(ToolProfile.operator.allows("vm_resize") && !ToolProfile.readOnly.allows("vm_resize"))
+        #expect(
+            !VirtualMachineToolbox.allows(.operator, "vm_create") && !VirtualMachineToolbox.allows(.operator, "vm_run"))
+        #expect(
+            VirtualMachineToolbox.allows(.operator, "vm_exec") && !VirtualMachineToolbox.allows(.readOnly, "vm_exec"))
+        #expect(
+            VirtualMachineToolbox.allows(.operator, "vm_resize")
+                && !VirtualMachineToolbox.allows(.readOnly, "vm_resize"))
     }
 
     static func png(width: Int, height: Int) throws -> Screenshot {

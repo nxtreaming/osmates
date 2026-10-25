@@ -161,6 +161,17 @@ enum SSHKeyLines {
         #expect(scan.includes == ["config.d/*", "~/my ssh/extra"])
     }
 
+    // An agent could name a machine as one of the person's hosts; its machines answer to <name>.osmates only.
+    @Test func anAgentsMachineHasNoBareName() {
+        var machine = MachineConfiguration(
+            name: "github", cpuCount: 1, memorySize: 1 << 30, diskSize: 8 << 30, network: nil,
+            account: GuestAccount(user: "dat"))
+        #expect(SSHHostNames.names(for: machine, taken: [], reserved: []).served == ["github", "github.osmates"])
+        machine.creator = "identifier \"codex\""
+        let names = SSHHostNames.names(for: machine, taken: [], reserved: [])
+        #expect(names.withheld == .madeByAgent && names.served == ["github.osmates"])
+    }
+
     @Test func matchesAsSSHDoes() {
         #expect(SSHHostNames.matches("dev1", pattern: "dev*"))
         #expect(SSHHostNames.matches("dev", pattern: "dev*"))

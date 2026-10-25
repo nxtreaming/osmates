@@ -211,8 +211,10 @@ extension VirtualMachineToolboxTests {
     }
 
     @Test func theProfilesTakeTheElementTools() {
-        #expect(ToolProfile.readOnly.allows("screen_elements") && !ToolProfile.readOnly.allows("element_action"))
-        #expect(ToolProfile.operator.allows("element_action"))
+        #expect(
+            VirtualMachineToolbox.allows(.readOnly, "screen_elements")
+                && !VirtualMachineToolbox.allows(.readOnly, "element_action"))
+        #expect(VirtualMachineToolbox.allows(.operator, "element_action"))
         #expect(VirtualMachineToolbox.allTools.map(\.name).filter { $0.contains("element") }.count == 2)
     }
 }
