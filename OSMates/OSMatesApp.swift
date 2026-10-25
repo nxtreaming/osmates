@@ -21,8 +21,7 @@ struct OSMatesApp: App {
     @State private var background = BackgroundService(launchAgent: Self.launchAgent)
     private let notifier: ApprovalNotifier
 
-    // One connection serves every port; its interruptions tell the library to load again (ADR-0047). Only the app
-    // answers agents' questions (ADR-0077).
+    // One connection serves every port; its interruptions reload the library (ADR-0047).
     init() {
         let connection = DaemonConnection.app()
         let service = XPCVirtualMachineService(connection: connection)
@@ -40,8 +39,7 @@ struct OSMatesApp: App {
         _agents = State(initialValue: AgentsModel(access: service))
     }
 
-    // The include in ~/.ssh/config, Terminal and VS Code, with the CLI beside the app, for the library's SSH
-    // (ADR-0056).
+    // The library's SSH: ~/.ssh/config's include and the CLI beside the app (ADR-0056).
     private static func ssh() -> SSHSetup {
         let editor = SSHConfigEditor(
             home: FileManager.default.homeDirectoryForCurrentUser, includedFile: SSHConfigEditor.defaultIncludedFile)
@@ -94,6 +92,7 @@ struct OSMatesApp: App {
         }
         .defaultSize(width: 1040, height: 700)
         .commands {
+            UpdateCommands(updater: appDelegate.updater)
             LibraryCommands()
         }
 
@@ -102,6 +101,7 @@ struct OSMatesApp: App {
                 .environment(library)
                 .environment(background)
                 .environment(agents)
+                .environment(appDelegate.updater)
         }
     }
 }

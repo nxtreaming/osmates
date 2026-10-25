@@ -27,8 +27,12 @@ CLIENTS       ?= claude,codex,gemini,cursor
 # What `make integration` runs: a suite or a test, such as IntegrationTests/Windows/checksWindows.
 INTEGRATION_FILTER ?= OSMatesIntegrationTests
 
+# What `make release` makes and `make publish` uploads: VERSION is MARKETING_VERSION, CHANNEL=beta for a beta.
+VERSION       ?=
+CHANNEL       ?=
+
 .PHONY: all build build-tests agent agent-variant libtpms test integration windows-base uitest contract format lint \
-	check clean integration-locked windows-base-locked uitest-locked contract-locked
+	check clean integration-locked windows-base-locked uitest-locked contract-locked release publish
 
 all: build
 
@@ -73,6 +77,7 @@ $(LIBTPMS): scripts/build-libtpms.sh
 test: $(LIBTPMS)
 	swift test --package-path $(PACKAGE) --skip OSMatesIntegrationTests
 	cd $(AGENT) && cargo test --locked
+	scripts/test-appcast.sh
 
 ## The Windows architecture probes the integration tests copy into the guest (ADR-0041).
 $(ARCH_PROBES)/arch-probe-arm64x.exe: scripts/make-arch-probes.sh scripts/arch-probe/arch-probe.c \
@@ -157,6 +162,16 @@ contract-locked: build
 	OSMATES_CONTRACT_CLIENTS="$(CLIENTS)" OSMATES_APP="$(abspath $(APP))" \
 		OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
 		swift test --package-path $(PACKAGE) --filter "IntegrationTests/ClientContract"
+
+## A notarized DMG and its appcast in .build/release/$(VERSION), the same here and in CI (ADR-0083).
+release: $(LIBTPMS)
+	@test -n "$(VERSION)" || { echo "Set VERSION to MARKETING_VERSION, such as make release VERSION=0.2.0." >&2; exit 64; }
+	scripts/release.sh $(VERSION) $(CHANNEL)
+
+## Uploads a release to downloads.osmates.com with the R2_* credentials in the environment (ADR-0083).
+publish:
+	@test -n "$(VERSION)" || { echo "Set VERSION to the release's, such as make publish VERSION=0.2.0." >&2; exit 64; }
+	scripts/publish.sh .build/release/$(VERSION)/feed
 
 # A checkout gives the inputs new mtimes, so the guest is rebuilt only when their hash differs from the one it recorded.
 TEST_GUEST_HASH := $(shell scripts/make-test-guest.sh --inputs-hash)

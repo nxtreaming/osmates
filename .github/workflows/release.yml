@@ -1,0 +1,138 @@
+name: Release
+
+# v<version> releases with `make release` and `make publish`; v<version>-beta.<n> goes to the beta channel (ADR-0083).
+# The first release cannot come from a tag: it needs FIRST_RELEASE=1, made on a Mac.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Sign, notarize and publish
+    # The runner of ci.yml: macOS 27, which the deployment target requires.
+    runs-on: xcode-27
+    timeout-minutes: 120
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Read the tag
+        id: tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ ! "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-beta\.[0-9]+)?$ ]]; then
+            echo "::error::$TAG is not v<major>.<minor>.<patch>, with -beta.<n> for a beta."
+            exit 1
+          fi
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$TAG is not on main."
+            exit 1
+          fi
+          echo "version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          echo "channel=${BASH_REMATCH[2]:+beta}" >> "$GITHUB_OUTPUT"
+
+      # The toolchain, components and target that osmates-agent/rust-toolchain.toml pins, for the guest agent.
+      - name: Install Rust
+        working-directory: osmates-agent
+        run: rustup toolchain install
+
+      - name: Cache libtpms
+        id: libtpms
+        uses: actions/cache@v6
+        with:
+          path: Packages/OSMatesKit/Frameworks/CLibTPMS.xcframework
+          key: libtpms-${{ hashFiles('scripts/build-libtpms.sh') }}
+
+      # A restored framework is older than the checked-out script, which make would rebuild it for.
+      - name: Build libtpms
+        run: |
+          if [ "${{ steps.libtpms.outputs.cache-hit }}" = true ]; then
+            touch Packages/OSMatesKit/Frameworks/CLibTPMS.xcframework
+          else
+            brew install autoconf automake libtool
+            make libtpms
+          fi
+
+      - name: Cache llvm-mingw
+        uses: actions/cache@v6
+        with:
+          path: .build/llvm-mingw
+          key: llvm-mingw-${{ hashFiles('scripts/fetch-llvm-mingw.sh') }}
+
+      # One .p12 holds the Developer ID Application and Developer ID Installer identities. The keychain lives only for
+      # this job, with a password of its own, as GitHub's guide for Apple certificates on macOS runners does.
+      - name: Import the Developer ID identities
+        env:
+          DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          password="$(openssl rand -base64 32)"
+          echo "::add-mask::$password"
+          echo -n "$DEVELOPER_ID_P12" | base64 --decode -o "$RUNNER_TEMP/identities.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/identities.p12" -P "$DEVELOPER_ID_P12_PASSWORD" -A -t cert -f pkcs12 \
+            -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain"
+          security list-keychain -d user -s "$keychain"
+          rm "$RUNNER_TEMP/identities.p12"
+
+      - name: Write the notary API key
+        env:
+          NOTARY_API_KEY_P8: ${{ secrets.NOTARY_API_KEY_P8 }}
+        run: |
+          echo -n "$NOTARY_API_KEY_P8" | base64 --decode -o "$RUNNER_TEMP/notary.p8"
+          echo "NOTARY_API_KEY_PATH=$RUNNER_TEMP/notary.p8" >> "$GITHUB_ENV"
+
+      # release.sh takes SPARKLE_PRIVATE_KEY out of the build's environment and hands it to Sparkle's tools alone.
+      - name: Release
+        env:
+          NOTARY_API_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
+          NOTARY_API_ISSUER_ID: ${{ secrets.NOTARY_API_ISSUER_ID }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          VERSION: ${{ steps.tag.outputs.version }}
+          CHANNEL: ${{ steps.tag.outputs.channel }}
+        run: make release VERSION="$VERSION" CHANNEL="$CHANNEL"
+
+      - name: Publish
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          command -v aws >/dev/null || brew install awscli
+          make publish VERSION="$VERSION"
+
+      # The dSYMs symbolicate crash reports of this build; the notary log and the appcast show what was published.
+      - name: Keep the dSYMs, the notary log and the appcast
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ steps.tag.outputs.version }}
+          path: |
+            .build/release/*/OSMates-*-dSYMs.zip
+            .build/release/*/notary-log.json
+            .build/release/*/feed/appcast.xml
+          if-no-files-found: ignore
+
+      - name: Delete the keychain and the notary key
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
+          rm -f "$RUNNER_TEMP/notary.p8"

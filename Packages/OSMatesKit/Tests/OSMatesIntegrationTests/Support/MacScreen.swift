@@ -3,8 +3,7 @@ import OSMatesDomain
 import OSMatesTesting
 import Testing
 
-// A macOS machine's screen as `vm text` reads it, without the icons in front of names; keys go to the frontmost app,
-// so each waits for the menu bar.
+// Keys go to the frontmost app, so each waits for the menu bar.
 struct MacScreen {
     let machine: String
     let height: Int
@@ -68,8 +67,91 @@ struct MacScreen {
             "Terminal's prompt: \(textOrError())")
     }
 
-    // A window's title is its topmost line with the folder's name; a click there changes no selection. The line's box
-    // can take in the back and forward buttons, so the click goes a line's height in from its end, on the name.
+    // Through Terminal and the keyboard, each line once the screen asks for it (ADR-0019).
+    func installsAgent(user: String, password: String) async throws {
+        try await opensTerminal(user: user)
+        try await type("sudo installer -pkg '/Volumes/My Shared Files/OSMates Agent.pkg' -target /\n", to: "Terminal")
+        // sudo drops what is typed before it asks.
+        #expect(
+            try await shows(timeout: .seconds(60)) { $0.contains { $0.text.contains("Password:") } },
+            "sudo's prompt: \(textOrError())")
+        try await type(password + "\n", to: "Terminal")
+        #expect(
+            try await environment.eventually(timeout: .seconds(120)) {
+                try environment.screenText(of: machine).contains("The install was successful")
+            }, "the agent's install: \(textOrError())")
+    }
+
+    // The lowest line that reads `text`, as a window's button below its other text.
+    func clicks(_ text: String) throws {
+        let line = try #require(
+            try lines().filter { $0.text == text }.max { $0.y < $1.y }, "\(text) in \(textOrError())")
+        try vm("click", "\(line.x + line.width / 2)", "\(line.y + line.height / 2)")
+    }
+
+    // One menu bar line can hold several menus, so the click goes where the app's name is in it.
+    func choosesFromAppMenu(_ item: String, of app: String) async throws {
+        try await waitsForFront(app, before: item)
+        let bar = try #require(
+            try environment.screenLines(of: machine).filter { $0.y + $0.height <= height * 4 / 100 }
+                .first { $0.text.contains(app) }, "\(app) in the menu bar: \(textOrError())")
+        let name = try #require(bar.text.range(of: app))
+        let middle = bar.text.distance(from: bar.text.startIndex, to: name.lowerBound) + app.count / 2
+        try vm("click", "\(bar.x + bar.width * middle / bar.text.count)", "\(bar.y + bar.height / 2)")
+        var entry: ScreenText?
+        #expect(
+            try await shows { lines in
+                entry = lines.first { $0.text.hasPrefix(item) }
+                return entry != nil
+            }, "\(item) in \(app)'s menu: \(textOrError())")
+        let chosen = try #require(entry)
+        try vm("click", "\(chosen.x + chosen.width / 2)", "\(chosen.y + chosen.height / 2)")
+    }
+
+    // Keys typed before the password field asks are lost (ADR-0037).
+    func signsIn(as name: String, password: String) async throws {
+        if try await !shows(timeout: .seconds(120), { $0.contains { $0.text == name } }) {
+            try vm("key", "escape")
+        }
+        #expect(
+            try await shows(timeout: .seconds(30)) { $0.contains { $0.text == name } },
+            "\(name) at the login window: \(textOrError())")
+        try clicks(name)
+        #expect(
+            try await shows(timeout: .seconds(30)) { $0.contains { $0.text.contains("Password") } },
+            "\(name)'s password field: \(textOrError())")
+        try vm("type", password + "\n")
+    }
+
+    // A sheet's Skip comes before the pane behind it.
+    func passesSetupAssistant() async throws {
+        let answers = ["Skip", "Set Up Later", "Not Now", "Don't Use", "Continue", "Get Started"]
+        var answered: [String] = []
+        let deadline = ContinuousClock.now + .seconds(600)
+        while ContinuousClock.now < deadline {
+            let shown = try lines()
+            if frontmostApp(in: shown)?.hasPrefix("Finder") == true {
+                print("Setup Assistant for a new account: \(answered.joined(separator: ", ")).")
+                return
+            }
+            let button = answers.lazy.compactMap { answer in
+                shown.filter { $0.text == answer }.max { $0.y < $1.y }
+            }.first
+            guard let button else {
+                try await Task.sleep(for: .seconds(2))
+                continue
+            }
+            try vm("click", "\(button.x + button.width / 2)", "\(button.y + button.height / 2)")
+            answered.append(button.text)
+            // The next pane slides in; its buttons read before then would answer this pane twice.
+            _ = try await environment.eventually(timeout: .seconds(15)) {
+                try lines().map(\.text) != shown.map(\.text)
+            }
+        }
+        Issue.record("Setup Assistant after \(answered): \(textOrError())")
+    }
+
+    // The line's box can include the back and forward buttons, so the click goes a line's height in from its end.
     func clickTitle(_ title: String) async throws {
         #expect(try await shows(timeout: .seconds(30)) { $0.contains { $0.text == title } }, "the window \(title)")
         let line = try #require(try lines().filter { $0.text == title }.min { $0.y < $1.y })

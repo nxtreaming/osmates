@@ -20,7 +20,7 @@ Signing uses the development team in `Configs/Shared.xcconfig`.
 
 ```sh
 make build          # builds and signs .build/xcode/Build/Products/Debug/OSMates.app
-make test           # unit tests of the shared modules and the guest agent
+make test           # unit tests of the shared modules, the guest agent and the release's appcast check
 make build-tests    # builds the unit tests as Xcode does, through the OSMates scheme's test plan
 make integration    # end-to-end tests with real VMs (builds the app, an agent variant, the state probe and the Linux test guest)
 make windows-base   # installs the Windows suite's base from OSMATES_WINDOWS_ISO, or names the one that matches
@@ -31,6 +31,8 @@ make libtpms        # builds libtpms and OpenSSL's libcrypto for the TPM; build,
 make format         # formats the Swift sources with swift-format and the Rust sources with cargo fmt
 make lint           # checks formatting, and the guest agent with clippy
 make check          # lint and unit tests
+make release VERSION=0.2.0   # a notarized release of this commit, with its appcast; CONTRIBUTING lists what it needs
+make publish VERSION=0.2.0   # uploads that release to downloads.osmates.com
 ```
 
 `make integration` registers the `osmatesd` LaunchAgent for the duration of the run and unregisters it
@@ -41,6 +43,18 @@ account; a second one says which checkout holds it and waits.
 In Xcode, Product > Test on the `OSMates` scheme runs the Swift unit tests through `UnitTests.xctestplan`, and so do
 the test tools of Xcode's MCP server. Run `make libtpms` once first, and again after `scripts/build-libtpms.sh`
 changes.
+
+## Installing a release
+
+A release is a notarized disk image, `OSMates-<version>.dmg`, from `https://downloads.osmates.com`. Open it, drag
+OSMates to Applications and open it from there: macOS asks once whether to open an app downloaded from the Internet.
+Opened on the disk image, OSMates does not register its background service and says to move it first
+([ADR-0083](docs/adr/0083-notarized-releases-and-sparkle-updates.md)).
+
+A release updates itself with [Sparkle](https://sparkle-project.org) while the app is open, so updates are found only
+then: OSMates > Check for Updates…, or Settings > Updates, which has Sparkle's automatic check and automatic download,
+and Include beta versions for the beta channel. Sparkle asks at the second launch whether to check automatically.
+Only a release checks for updates: no other build, such as `make build`'s, carries Sparkle's key.
 
 ## Using the app
 
@@ -313,10 +327,10 @@ a keyboard and a pointer. Coordinates are guest pixels from the top-left corner,
 | `osmates-agent/` | the guest agent, in Rust |
 | `plugins/osmates/` | the Claude Code plugin: the MCP server and a skill |
 | `ThirdParty/` | files from other projects that the app carries, with their licenses |
-| `Configs/` | build settings shared by every target |
-| `scripts/` | building the test guest and the guest agent |
-| `docs/` | roadmap, architecture, decisions, spike reports |
-| `.github/workflows/` | CI: lint, unit tests, unsigned build, test build for Xcode; nightly client contract tests |
+| `Configs/` | build settings shared by every target, and a release's export options |
+| `scripts/` | building the test guest, the guest agent and a release |
+| `docs/` | roadmap, architecture, decisions, spike reports; `releases/` for a release's notes, once one has them |
+| `.github/workflows/` | CI: lint, unit tests, unsigned build, test build for Xcode; nightly client contract tests; the release on a `v*` tag |
 
 ## Contributing
 
@@ -330,6 +344,8 @@ The app carries, unchanged, virtio-win's drivers for Windows guests (BSD 3-Claus
 [`ThirdParty/virtio-win`](ThirdParty/virtio-win)) and the installer of WinFsp - Windows File System Proxy, Copyright (C)
 Bill Zissimopoulos, <https://github.com/winfsp/winfsp> (GPLv3 with its exception for free and open source software,
 in [`ThirdParty/winfsp`](ThirdParty/winfsp)), whose source for the release the app carries is
-<https://github.com/winfsp/winfsp/tree/v2.1>. A Windows machine's dbx is Microsoft's list from
+<https://github.com/winfsp/winfsp/tree/v2.1>. The app updates itself with Sparkle,
+<https://github.com/sparkle-project/Sparkle> (MIT, with the licenses its `LICENSE` lists for the code it carries, such
+as bsdiff's BSD license, in [`ThirdParty/sparkle`](ThirdParty/sparkle)). A Windows machine's dbx is Microsoft's list from
 `microsoft/secureboot_objects` (BSD-2-Clause-Patent, in
 [`ThirdParty/secureboot_objects`](ThirdParty/secureboot_objects)).

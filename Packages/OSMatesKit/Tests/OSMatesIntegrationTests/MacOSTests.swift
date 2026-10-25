@@ -3,8 +3,7 @@ import OSMatesDomain
 import OSMatesTesting
 import Testing
 
-// Installs macOS, which takes several minutes: set OSMATES_MACOS_IPSW to an IPSW file to run it, or to `latest` for
-// the newest image this Mac supports, which osmatesd downloads into its image cache once.
+// OSMATES_MACOS_IPSW: an IPSW file, or `latest` for the newest image this Mac supports.
 extension IntegrationTests {
     @Suite(.enabled(if: IntegrationEnvironment.setting("OSMATES_MACOS_IPSW") != nil, "Set OSMATES_MACOS_IPSW."))
     struct MacOS {
@@ -52,21 +51,9 @@ extension IntegrationTests {
             }
             #expect(loggedIn, "the desktop did not appear")
 
-            // Installs the agent through the keyboard, as a person would, each line once the screen asks for it.
             let screen = MacScreen(
                 machine: name, height: try #require(machine.display).height, environment: environment)
-            try await screen.opensTerminal(user: user)
-            try await screen.type(
-                "sudo installer -pkg '/Volumes/My Shared Files/OSMates Agent.pkg' -target /\n", to: "Terminal")
-            // sudo drops what is typed before it asks.
-            #expect(
-                try await screen.shows(timeout: .seconds(60)) { $0.contains { $0.text.contains("Password:") } },
-                "sudo's prompt: \(screen.textOrError())")
-            try await screen.type(Self.password + "\n", to: "Terminal")
-            #expect(
-                try await environment.eventually(timeout: .seconds(120)) {
-                    try environment.screenText(of: name).contains("The install was successful")
-                }, "the agent's install: \(screen.textOrError())")
+            try await screen.installsAgent(user: user, password: Self.password)
 
             // macOS, like Linux, lets only root listen on a vsock port below 1024, which keeps the agent's port.
             let bind = """
@@ -122,8 +109,7 @@ extension IntegrationTests {
             defer { try? FileManager.default.removeItem(at: gibibyte.url) }
             #expect(try environment.sha256(of: gibibyte.url, echoedBy: ["/bin/cat"], in: name) == gibibyte.sha256)
 
-            // FX-35 (ADR-0066): 1000 characters typed at the keyboard's pace reach Terminal exact, one canonical line
-            // (MAX_CANON is 1024).
+            // One canonical line under MAX_CANON (1024) (ADR-0066).
             let typed = SeededText.printable(count: 1000, seed: 3501)
             try environment.run(
                 environment.cli, "vm", "type", name, "--method", "keys", "cat > /tmp/osmates-typed.txt\\n")
@@ -142,8 +128,7 @@ extension IntegrationTests {
 
             try await scrollsFinderAndSystemSettings(screen)
 
-            // AG-17: macOS does not tell whether its screen is locked, so nothing is typed until the caller says it
-            // is; then the password from the Keychain brings Terminal's window back.
+            // macOS does not tell whether its screen is locked, so nothing is typed until the caller says it is.
             func showsTerminal() throws -> Bool {
                 try environment.screenText(of: name).contains("The install was successful")
             }
