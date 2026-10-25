@@ -109,6 +109,24 @@ import Testing
         #expect(model.problems(for: .cpuCount) == [MachineRequestProblem(.cpuCount, .tooManyCPUs(maximum: 10))])
     }
 
+    // macOS from Apple makes the account in its set-up boot; an IPSW's version is known once copied (ADR-0080).
+    @Test func macOSAsksForAPasswordUnlessAnIPSWIsChosen() async throws {
+        let model = try await makeModel()
+        await model.load()
+        try choose("macos", in: model)
+        #expect(model.problems(for: .password) == [MachineRequestProblem(.password, .passwordRequired)])
+        model.password = "sec\nret"
+        model.passwordConfirmation = "sec\nret"
+        #expect(model.problems(for: .password) == [MachineRequestProblem(.password, .passwordHasLineBreak)])
+
+        model.password = ""
+        model.passwordConfirmation = ""
+        try choose("macos-file", in: model)
+        #expect(model.problems(for: .password).isEmpty)
+        await model.chooseFile(try FakeHandedFiles.make(Data("IPSW".utf8), named: "Restore.ipsw"))
+        #expect(model.problems(for: .password).isEmpty)
+    }
+
     // osmatesd loads an IPSW only from its copy, which the creation makes.
     @Test func usesTheTemplatesMinimumsForAnIPSW() async throws {
         let model = try await makeModel()

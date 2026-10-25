@@ -13,6 +13,8 @@ struct GuestQuiet {
     private var writes: UInt64?
     private(set) var answeredSinceStart = false
     private var holds: [(start: Instant, end: Instant?, reason: String)] = []
+    // Of the holds that ended; unlike `holds`, it is never trimmed.
+    private var heldBefore = Duration.zero
     // Why the worker's last attempt to connect to the agent failed.
     var problem: String?
 
@@ -55,6 +57,7 @@ struct GuestQuiet {
             holds.append((instant, nil, reason))
         case (nil, true):
             holds[holds.count - 1].end = instant
+            heldBefore += instant - holds[holds.count - 1].start
         case (nil, false):
             break
         }
@@ -64,6 +67,11 @@ struct GuestQuiet {
 
     var heldFor: String? {
         holds.last.flatMap { $0.end == nil ? $0.reason : nil }
+    }
+
+    // All the time the host held the guest, which only grows.
+    func held(at instant: Instant) -> Duration {
+        heldBefore + (holds.last.flatMap { $0.end == nil ? instant - $0.start : nil } ?? .zero)
     }
 
     // The time from `start` to `end` that the host did not hold the guest.

@@ -78,17 +78,9 @@ public actor MachineLibrary {
         machine.spec(in: store.bundle(for: machine.id))
     }
 
-    // The spec of a boot, with the guest account to provision on the first boot of a macOS machine, and a Windows
-    // machine's VM generation, given on the bundle's volume.
+    // With a Windows machine's VM generation. Never provisioning: the creation's set-up boot used it (ADR-0080).
     public func startSpec(for machine: MachineConfiguration) async throws -> VirtualMachineSpec {
-        let machine = try await withGeneration(machine)
-        var spec = spec(for: machine)
-        if machine.operatingSystem == .macOS, !machine.account.isProvisioned, let password = try password(of: machine) {
-            spec.provisioning = GuestProvisioning(
-                fullName: machine.account.user, user: machine.account.user, password: password,
-                enablesRemoteLogin: machine.account.enablesRemoteLogin)
-        }
-        return spec
+        spec(for: try await withGeneration(machine))
     }
 
     // MARK: - VM Generation ID (ADR-0064)
@@ -126,15 +118,6 @@ public actor MachineLibrary {
             throw ServiceError.invalidSpecification(String(describing: error))
         }
         try await storing { try await store.update(changed) }
-    }
-
-    // macOS creates the account on the machine's first boot only.
-    public func markProvisioned(_ id: VirtualMachineID) async {
-        guard var machine = try? await machines().first(where: { $0.id == id }), !machine.account.isProvisioned else {
-            return
-        }
-        machine.account.isProvisioned = true
-        try? await store.update(machine)
     }
 
     // The account's password, which the Keychain keeps for signing in (ADR-0034).
@@ -310,10 +293,12 @@ public actor MachineLibrary {
             }
             file = try await fetching { try await images.restoreImage(image, progress: progress) }
         }
-        try validate(creation.request, restoreImage: image)
+        // The record keeps no password: the Keychain does.
+        var request = creation.request
+        request.password = try password(ofCreation: creation.id)
+        try validate(request, restoreImage: image)
         var machine = try newMachine(for: creation, template: template)
         machine.source = ImageSource(image: RestoreImage.catalogID, build: image.build)
-        machine.account.isProvisioned = try password(ofCreation: creation.id) == nil
         creation.phase = .install
         try await update(creation)
         let bundle = try await storing { try await store.stage(machine) }
@@ -323,6 +308,31 @@ public actor MachineLibrary {
                 hardwareModel: bundle.hardwareModel, auxiliaryStorage: bundle.auxiliaryStorage, restoreImage: file))
         install.network = nil
         return (creation, machine, install)
+    }
+
+    // Every set-up boot carries the options: macOS reads them on its first boot only, and before 27 never (ADR-0080).
+    public func setUpSpec(for creation: MachineCreation, machine: MachineConfiguration) throws -> VirtualMachineSpec? {
+        guard creation.restoreImage?.providesAccount == true else { return nil }
+        guard let password = try password(ofCreation: creation.id), !password.isEmpty else {
+            throw ServiceError.invalidSpecification(MachineRequestProblem(.password, .passwordRequired).description)
+        }
+        var spec = machine.spec(in: store.stagingBundle(for: creation.id))
+        spec.provisioning = GuestProvisioning(
+            fullName: machine.account.user, user: machine.account.user, password: password,
+            enablesRemoteLogin: machine.account.enablesRemoteLogin)
+        return spec
+    }
+
+    public func stagedMachine(of creation: MachineCreation) async throws -> MachineConfiguration {
+        try await storing { try await store.stagedConfiguration(of: creation.id) }
+    }
+
+    // Resume then runs the set-up again without installing again.
+    public func beginSetUp(_ creation: MachineCreation) async throws -> MachineCreation {
+        var creation = creation
+        creation.phase = .setUp
+        try await update(creation)
+        return creation
     }
 
     // A Windows machine in its staging bundle beside the installation media it copied, and the spec that runs Setup:
@@ -454,6 +464,8 @@ public actor MachineLibrary {
     // Before a resumed creation goes on, from its record: a file it was handed is staged, or is handed again and
     // checked as it is received, and a macOS download goes on with the image it began.
     public func checkSpace(for creation: MachineCreation) async throws {
+        // Its system is on its disk already.
+        guard creation.phase != .setUp else { return }
         let staged = creation.installationFile.map { InstallationFileInfo(name: $0.name, size: $0.size) }
         try await checkSpace(
             template(named: creation.request.image), diskSize: creation.request.diskSize, file: staged,

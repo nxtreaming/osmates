@@ -42,10 +42,13 @@ public final class VirtualizationEngine: VirtualMachineEngine {
             -> GuestAgentConnection
 
         public var port: UInt32
+        // Where a macOS creation's set-up agent listens as the account (ADR-0080).
+        public var setUpPort: UInt32
         public var connect: Connect
 
-        public init(port: UInt32, connect: @escaping Connect) {
+        public init(port: UInt32, setUpPort: UInt32, connect: @escaping Connect) {
             self.port = port
+            self.setUpPort = setUpPort
             self.connect = connect
         }
     }
@@ -56,7 +59,8 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     private let macGuestTools: URL?
     private let diskImages: any DiskImageCopier
 
-    // - macGuestTools: a folder that macOS guests see at /Volumes/My Shared Files, with the agent's installer.
+    // - macGuestTools: a folder that macOS guests see at /Volumes/My Shared Files, with the agent's installer and the
+    //   agent binary its set-up runs.
     public init(
         bindNetwork: @escaping NetworkBinder,
         presentDisplay: @escaping DisplayPresenter,

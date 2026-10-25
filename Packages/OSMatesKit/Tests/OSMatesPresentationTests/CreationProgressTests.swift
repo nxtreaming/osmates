@@ -17,6 +17,13 @@ struct CreationProgressTests {
         }
     }
 
+    // A macOS set-up runs in the installed machine, whose screen the library shows (ADR-0080).
+    @Test func setUpStepsAreAnInstallationTheLibraryShows() {
+        #expect(CreationProgress(.startingMacOS).phase == .startingMacOS)
+        #expect(CreationProgress(.installingGuestAgent).phase == .installingGuestAgent)
+        #expect(CreationProgress(.installingGuestAgent).fraction == nil)
+    }
+
     @Test func windowsInstallIsIndeterminate() {
         let progress = CreationProgress(.installingWindows)
         #expect(progress.phase == .installing && progress.fraction == nil)

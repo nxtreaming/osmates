@@ -151,9 +151,13 @@ extension IntegrationTests {
                 try await environment.eventually(timeout: .seconds(600)) {
                     try environment.screenText(of: name).contains("Finder")
                 }, "the desktop did not appear")
+            // The creation installed the agent (ADR-0080).
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    (try? environment.guestOutput(name, "id", "-un")) == "root"
+                }, "the guest agent")
             let screen = MacScreen(
                 machine: name, height: try #require(machine.display).height, environment: environment)
-            try await screen.installsAgent(user: user, password: password)
             return try Guest(machine: name, screen: screen, environment: environment)
         }
 

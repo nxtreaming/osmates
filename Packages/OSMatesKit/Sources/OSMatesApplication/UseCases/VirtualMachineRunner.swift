@@ -59,6 +59,7 @@ public actor VirtualMachineRunner {
         public var addressRecheck: Duration
         public var readinessRecheck: Duration
         public var probeTimeout: Duration
+        public var macOSSetUp: MacOSSetUp.Timing
 
         public init(
             guestAgentWait: Duration = .seconds(60), heartbeatInterval: Duration = .seconds(2),
@@ -79,7 +80,8 @@ public actor VirtualMachineRunner {
             installRejoinLimit: Duration = VirtualMachineSupervisor.rejoinGrace,
             addressWithin: Duration = .seconds(20), addressPoll: Duration = .seconds(1),
             addressRecheck: Duration = .seconds(5), readinessRecheck: Duration = .seconds(30),
-            probeTimeout: Duration = .seconds(3)
+            probeTimeout: Duration = .seconds(3),
+            macOSSetUp: MacOSSetUp.Timing = MacOSSetUp.Timing()
         ) {
             self.guestAgentWait = guestAgentWait
             self.heartbeatInterval = heartbeatInterval
@@ -113,6 +115,7 @@ public actor VirtualMachineRunner {
             self.addressRecheck = addressRecheck
             self.readinessRecheck = readinessRecheck
             self.probeTimeout = probeTimeout
+            self.macOSSetUp = macOSSetUp
         }
     }
 
@@ -262,6 +265,8 @@ public actor VirtualMachineRunner {
     private var isPoweredOff = false
     // A macOS installation under way, which the installer's end or `endInstallation(_:)` resumes once.
     private var installerEnd: CheckedContinuation<InstallerOutcome, Never>?
+    // A macOS creation's set-up, which ends with the machine (ADR-0080).
+    var setUp: Task<Void, Never>?
 
     public init(
         id: VirtualMachineID,
@@ -335,8 +340,8 @@ public actor VirtualMachineRunner {
             if let renewed = self.assignment, renewed.sharedNetwork != assignment.sharedNetwork {
                 try await machine.reconnectNetwork(to: renewed.sharedNetwork)
             }
-            // Vision prepares its model for each new binary, which takes minutes, before a stop or a restart needs it.
-            if isWindowsOnEngine, let screenReader {
+            // Vision prepares its model for each new binary, which takes minutes, before a stop, a restart or a set-up.
+            if isWindowsOnEngine || setsUpMacOS, let screenReader {
                 let log = log
                 Task {
                     let started = ContinuousClock.now
@@ -374,6 +379,9 @@ public actor VirtualMachineRunner {
             await report(.running)
             if !isShuttingDown {
                 monitor = Task { await monitorGuest() }
+                if setsUpMacOS {
+                    startSetUp(on: machine)
+                }
             }
             if assignment.spec.network == nil {
                 await showNetwork(.off)
@@ -428,6 +436,7 @@ public actor VirtualMachineRunner {
             monitor?.cancel()
             heartbeats?.cancel()
             startedProcesses = [:]
+            setUp?.cancel()
             connectStep?.cancel()
             clockStep?.cancel()
             readiness.task?.cancel()
@@ -1081,6 +1090,13 @@ public actor VirtualMachineRunner {
         try? await coordinator.record(event, for: id)
     }
 
+    // The installation keeps the step, so that a rejoin tells a restarted osmatesd how far the set-up is (ADR-0080).
+    func reportSetUpStep(_ step: CreationStep) async {
+        installation?.setUpStep = step
+        guard !isDetached else { return }
+        try? await coordinator.reportStep(step, worker: worker, for: id)
+    }
+
     // Off the event loop, so that a pause while the agent answers is reported at once.
     private func startClockStep() {
         guard needsClock, pauseReason == nil, clockStep == nil else { return }
@@ -1151,6 +1167,8 @@ public actor VirtualMachineRunner {
 
     // Paused, or held for a snapshot: neither its display driver nor its agent answers (ADR-0053).
     var isGuestHeld: Bool { pauseReason != nil || isTakingSnapshot }
+
+    var heldTime: Duration { quiet.held(at: .now) }
 
     // What the display did while the guest was held is taken up now that it runs again.
     private func takeUpHeldDisplay() async {
@@ -1331,9 +1349,8 @@ public actor VirtualMachineRunner {
             case .unavailable(let reason):
                 startConnectStep()
                 problem =
-                    "Nothing answered in the guest within \(wait.spoken). Linux and Windows machines from the "
-                    + "library run the agent once they have booted; a macOS guest needs OSMates Agent.pkg from "
-                    + "/Volumes/My Shared Files installed once." + (reason.map { " (\($0))" } ?? "")
+                    "Nothing answered in the guest within \(wait.spoken). \(ServiceError.whereTheAgentComesFrom)"
+                    + (reason.map { " (\($0))" } ?? "")
             case .ready:
                 startConnectStep()
                 problem = "The connection to the guest agent closed, and it has not answered again."

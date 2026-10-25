@@ -28,6 +28,8 @@ public protocol MachineStore: Sendable {
     func stage(_ configuration: MachineConfiguration, rootDiskFrom baseImage: URL, seed: CloudInitSeed) async throws
     // An empty disk and the configuration, for a system that installs into it.
     func stage(_ configuration: MachineConfiguration) async throws -> MachineBundle
+    // The configuration a staging bundle holds, as a resumed macOS set-up boots it (ADR-0080).
+    func stagedConfiguration(of id: VirtualMachineID) async throws -> MachineConfiguration
     // A Windows machine's firmware, which boots Setup once, and the answer disc it boots, with the answer file and
     // the media's boot files, beside the installation media it received (ADR-0051).
     func stageWindows(_ configuration: MachineConfiguration, firmware: UEFIFirmware, answerFile: WindowsAnswerFile)

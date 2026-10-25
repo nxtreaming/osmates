@@ -202,6 +202,10 @@ public final class MachineCreatorModel {
         var found = request.problems(
             template: template, host: host, restoreImage: restoreImage, freeSpace: estimate?.available,
             takenNames: takenNames)
+        // An IPSW's version is known once its creation has copied it, so its password stays optional here (ADR-0080).
+        if choice?.takesFile == true, template.system == .macOS {
+            found.removeAll { $0.reason == .passwordRequired }
+        }
         if template.takesPassword, password != passwordConfirmation {
             found.append(MachineRequestProblem(.passwordConfirmation, .passwordsDiffer))
         }

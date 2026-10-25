@@ -23,7 +23,8 @@ import Testing
     func makeSupervisor(
         setupBootTimeout: Duration = .seconds(10), rejoinGrace: Duration = .milliseconds(50),
         thumbnailReuse: Duration = .seconds(2), finalThumbnail: Duration = .seconds(2),
-        installTimeout: Duration = .seconds(2 * 60 * 60), workerExit: Duration = .seconds(10),
+        installTimeout: Duration = .seconds(2 * 60 * 60), setUpTimeout: Duration = .seconds(30 * 60),
+        workerExit: Duration = .seconds(10),
         powerOffTimeout: Duration = .milliseconds(100), forceQuitTimeout: Duration = .milliseconds(100),
         stopTimeout: Duration = .seconds(65), recordRetention: Duration = .seconds(3600),
         sshAddressWait: Duration = .milliseconds(300), launcher: FakeWorkerLauncher? = nil
@@ -36,7 +37,8 @@ import Testing
                 setupBootTimeout: setupBootTimeout, signInSettle: .milliseconds(100), signInQuiet: .milliseconds(1),
                 signInVerification: .seconds(1),
                 rejoinGrace: rejoinGrace, thumbnailReuse: thumbnailReuse, finalThumbnail: finalThumbnail,
-                installTimeout: installTimeout, workerExit: workerExit, powerOffTimeout: powerOffTimeout,
+                installTimeout: installTimeout, setUpTimeout: setUpTimeout, workerExit: workerExit,
+                powerOffTimeout: powerOffTimeout,
                 forceQuitTimeout: forceQuitTimeout, stopTimeout: stopTimeout, sshAddressWait: sshAddressWait,
                 sshAccess: SSHAccess.Timing(hostKeyWait: .milliseconds(100), poll: .milliseconds(10)),
                 recordRetention: recordRetention))
@@ -605,24 +607,53 @@ extension VirtualMachineSupervisorTests {
         return try #require(launcher.launched.last)
     }
 
+    static let macOSRequest = MachineRequest(
+        name: "mac", image: RestoreImage.catalogID, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
+        password: "secret")
+
     func installMacOS(in supervisor: VirtualMachineSupervisor) async throws -> MachineConfiguration {
-        let request = MachineRequest(
-            name: "mac", image: RestoreImage.catalogID, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
-            password: "secret")
-        let creation = Task { try await supervisor.createMachine(request) }
+        let creation = Task { try await supervisor.createMachine(Self.macOSRequest) }
         let id = try await launchedWorker()
         let assignment = try await supervisor.checkIn(id, worker: 9, control: control)
         guard case .macOS(let boot) = assignment.spec.boot else { throw TestFailure() }
         #expect(boot.restoreImage != nil)
+        #expect(assignment.spec.provisioning == nil, "the installer boots no account")
         try await supervisor.reportProgress(0.5, for: id)
         try await until {
             try await supervisor.creations().map(\.state) == [
                 .inProgress(step: .installingMacOS(fraction: 0.5), job: nil)
             ]
         }
+        try await finishInstalling(id, in: supervisor)
+        _ = try await setUpMacOS(id, in: supervisor)
+        return try await creation.value
+    }
+
+    // The installer's worker reports macOS installed and quits; the set-up's worker comes next (ADR-0080).
+    func finishInstalling(
+        _ id: VirtualMachineID, in supervisor: VirtualMachineSupervisor, launcher: FakeWorkerLauncher? = nil
+    ) async throws {
+        let launcher = launcher ?? self.launcher
+        launcher.nextWorker = 10
         try await supervisor.report(.stopped, detail: "macOS is installed.", for: id)
         launcher.exit(9)
-        return try await creation.value
+    }
+
+    // The set-up's worker, which reports its steps before the guest's own stop, and quits.
+    func setUpMacOS(
+        _ id: VirtualMachineID, in supervisor: VirtualMachineSupervisor, launches: Int = 2,
+        stoppingAt last: CreationStep = .finishing
+    ) async throws -> MachineAssignment {
+        try await until { launcher.launched.count == launches }
+        let assignment = try await supervisor.checkIn(id, worker: 10, control: control)
+        try await supervisor.report(.running, detail: nil, for: id)
+        try await supervisor.reportStep(.installingGuestAgent, for: id)
+        if last == .finishing {
+            try await supervisor.reportStep(.finishing, for: id)
+        }
+        try await supervisor.report(.stopped, detail: nil, for: id)
+        launcher.exit(10)
+        return assignment
     }
 
     @Test func installsAMacOSMachineBeforeItJoinsTheLibrary() async throws {
@@ -637,10 +668,7 @@ extension VirtualMachineSupervisorTests {
 
     @Test func keepsAMacOSCreationThatFailsToInstallForResume() async throws {
         let supervisor = makeSupervisor()
-        let request = MachineRequest(
-            name: "mac", image: RestoreImage.catalogID, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
-            password: "secret")
-        let creation = Task { try await supervisor.createMachine(request) }
+        let creation = Task { try await supervisor.createMachine(Self.macOSRequest) }
         let id = try await launchedWorker()
         _ = try await supervisor.checkIn(id, worker: 9, control: control)
         try await supervisor.report(.failed, detail: "The installer failed.", for: id)
@@ -764,16 +792,16 @@ extension VirtualMachineSupervisorTests {
         #expect(control.performed.isEmpty)
     }
 
-    @Test func provisionsAMacOSMachineOnItsFirstBootOnly() async throws {
+    // The creation's set-up boot made the account (ADR-0080).
+    @Test func aLibraryMachineStartsWithoutProvisioning() async throws {
         let supervisor = makeSupervisor()
         let machine = try await installMacOS(in: supervisor)
 
         _ = try await supervisor.startMachine(named: "mac")
-        let assignment = try await supervisor.checkIn(machine.id, worker: 10, control: control)
-        try await supervisor.report(.running, detail: nil, for: machine.id)
+        let assignment = try await supervisor.checkIn(machine.id, worker: 11, control: control)
 
-        #expect(assignment.spec.provisioning?.password == "secret")
-        #expect(await store.configurations[machine.id]?.account.isProvisioned == true)
+        #expect(assignment.spec.provisioning == nil)
+        #expect(assignment.installation == nil)
         #expect(secrets.keys == [machine.id.description], "the password stays for signing in")
     }
 }

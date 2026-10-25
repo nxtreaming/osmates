@@ -254,6 +254,9 @@ struct Router: Sendable {
             case .reportProgress(let fraction, let id):
                 try await coordinator.reportProgress(fraction, for: id)
                 return (.done, nil)
+            case .reportStep(let step, let worker, let id):
+                try await coordinator.reportStep(step, worker: worker, for: id)
+                return (.done, nil)
             case .record(let event, let id):
                 try await coordinator.record(event, for: id)
                 return (.done, nil)

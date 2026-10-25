@@ -76,6 +76,8 @@ enum CreationText {
         case .copying: return String(localized: "Copying the installation file, \(amount)")
         case .installing:
             return system == .windows ? String(localized: "Installing Windows") : String(localized: "Installing macOS")
+        case .startingMacOS: return String(localized: "Starting macOS for the first time")
+        case .installingGuestAgent: return String(localized: "Installing the guest agent")
         case .finishing: return String(localized: "Finishing")
         case .stopping: return String(localized: "Stopping the installation")
         }
@@ -87,6 +89,8 @@ enum CreationText {
             String(localized: "OSMates restarted while it copied \(name). Resume, and choose the file again.")
         case .installerStopped:
             String(localized: "The installation stopped, as when the Mac restarts. Resume starts it over.")
+        case .setUpStopped:
+            String(localized: "The set-up stopped, as when the Mac restarts. Resume starts it again.")
         case .failed(let reason):
             reason
         }
@@ -107,11 +111,13 @@ enum CreationText {
         case .rootUser:
             String(localized: "The account cannot be root.")
         case .passwordRequired:
-            String(localized: "Windows needs a password for its account.")
+            String(localized: "This system needs a password for its account.")
         case .passwordTooShort(let minimum):
             String(localized: "Use at least \(minimum) characters.")
         case .passwordNotTypeable:
             String(localized: "Use characters a US keyboard has: OSMates types the password to sign in.")
+        case .passwordHasLineBreak:
+            String(localized: "Use a password without a line break.")
         case .passwordsDiffer:
             String(localized: "The passwords differ.")
         case .tooFewCPUs(let minimum):

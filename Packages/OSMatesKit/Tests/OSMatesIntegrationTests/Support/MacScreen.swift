@@ -67,21 +67,6 @@ struct MacScreen {
             "Terminal's prompt: \(textOrError())")
     }
 
-    // Through Terminal and the keyboard, each line once the screen asks for it (ADR-0019).
-    func installsAgent(user: String, password: String) async throws {
-        try await opensTerminal(user: user)
-        try await type("sudo installer -pkg '/Volumes/My Shared Files/OSMates Agent.pkg' -target /\n", to: "Terminal")
-        // sudo drops what is typed before it asks.
-        #expect(
-            try await shows(timeout: .seconds(60)) { $0.contains { $0.text.contains("Password:") } },
-            "sudo's prompt: \(textOrError())")
-        try await type(password + "\n", to: "Terminal")
-        #expect(
-            try await environment.eventually(timeout: .seconds(120)) {
-                try environment.screenText(of: machine).contains("The install was successful")
-            }, "the agent's install: \(textOrError())")
-    }
-
     // The lowest line that reads `text`, as a window's button below its other text.
     func clicks(_ text: String) throws {
         let line = try #require(

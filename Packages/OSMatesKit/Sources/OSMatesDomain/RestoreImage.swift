@@ -17,4 +17,11 @@ public struct RestoreImage: Codable, Hashable, Sendable {
         self.minimumCPUCount = minimumCPUCount
         self.minimumMemorySize = minimumMemorySize
     }
+
+    // macOS makes the account of Virtualization's provisioning options from macOS 27 on; older guests ignore them.
+    public var providesAccount: Bool {
+        guard let major = version.split(separator: ".", omittingEmptySubsequences: false).first.flatMap({ Int($0) })
+        else { return false }
+        return major >= 27
+    }
 }

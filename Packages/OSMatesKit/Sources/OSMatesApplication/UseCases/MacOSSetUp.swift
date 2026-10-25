@@ -1,0 +1,475 @@
+import Foundation
+import OSMatesDomain
+
+// A macOS creation's set-up boot, in its worker (ADR-0080). Each key waits until the menu bar shows the app it is for.
+public struct MacOSSetUp: Sendable {
+    public struct Timing: Sendable {
+        // From the boot to the stop request, on the suspending clock less the host's holds; each wait ends with it.
+        public var budget: Duration
+        public var screenPoll: Duration
+        public var utilitiesWait: Duration
+        public var appWait: Duration
+        public var promptWait: Duration
+        // How long an agent that answers already has, as after a Resume past the installation.
+        public var agentProbe: Duration
+        public var setUpAgentWait: Duration
+        public var setUpAgentRetry: Duration
+        public var installerLimit: Duration
+        // How long the package's agent has to answer on port 1023.
+        public var agentWait: Duration
+        public var stopWait: Duration
+        // The bytes of each of the installer's streams a failure keeps, from their end.
+        public var outputKept: Int
+
+        public init(
+            budget: Duration = .seconds(15 * 60), screenPoll: Duration = .seconds(2),
+            utilitiesWait: Duration = .seconds(30), appWait: Duration = .seconds(60),
+            promptWait: Duration = .seconds(60), agentProbe: Duration = .seconds(5),
+            setUpAgentWait: Duration = .seconds(60), setUpAgentRetry: Duration = .seconds(1),
+            installerLimit: Duration = .seconds(5 * 60), agentWait: Duration = .seconds(60),
+            stopWait: Duration = .seconds(2 * 60), outputKept: Int = 4096
+        ) {
+            self.budget = budget
+            self.screenPoll = screenPoll
+            self.utilitiesWait = utilitiesWait
+            self.appWait = appWait
+            self.promptWait = promptWait
+            self.agentProbe = agentProbe
+            self.setUpAgentWait = setUpAgentWait
+            self.setUpAgentRetry = setUpAgentRetry
+            self.installerLimit = installerLimit
+            self.agentWait = agentWait
+            self.stopWait = stopWait
+            self.outputKept = outputKept
+        }
+    }
+
+    // The height places the menu bar, the top 4 %.
+    public struct Screen: Sendable {
+        public var lines: [ScreenText]
+        public var height: Int
+
+        public init(lines: [ScreenText], height: Int) {
+            self.lines = lines
+            self.height = height
+        }
+    }
+
+    // MG-11's language, region, time zone and layout come here, before the stop, so that the next login uses them.
+    public struct GuestStep: Sendable {
+        public var name: String
+        public var run: @Sendable (any GuestAgent) async throws -> Void
+
+        public init(name: String, run: @escaping @Sendable (any GuestAgent) async throws -> Void) {
+            self.name = name
+            self.run = run
+        }
+    }
+
+    public var timing: Timing
+    // Nil when the screen could not be read.
+    public var readScreen: @Sendable () async -> Screen?
+    public var perform: @Sendable ([InputAction]) async throws -> Void
+    public var connectSetUpAgent: @Sendable () async throws -> GuestAgentConnection
+    // The root agent of the app's build, within the wait given.
+    public var guestAgent: @Sendable (Duration) async throws -> any GuestAgent
+    // The machine's power button, which macOS guests take (ADR-0049).
+    public var requestStop: @Sendable () async throws -> Void
+    public var isStopped: @Sendable () async -> Bool
+    // Paused, or held for a snapshot: the set-up waits, and no wait counts the time (ADR-0046).
+    public var isHeld: @Sendable () async -> Bool
+    // All the time the host held the machine, which only grows.
+    public var heldTime: @Sendable () async -> Duration
+    public var reportStep: @Sendable (CreationStep) async -> Void
+    public var log: @Sendable (String) -> Void
+
+    public init(
+        timing: Timing = Timing(),
+        readScreen: @escaping @Sendable () async -> Screen?,
+        perform: @escaping @Sendable ([InputAction]) async throws -> Void,
+        connectSetUpAgent: @escaping @Sendable () async throws -> GuestAgentConnection,
+        guestAgent: @escaping @Sendable (Duration) async throws -> any GuestAgent,
+        requestStop: @escaping @Sendable () async throws -> Void,
+        isStopped: @escaping @Sendable () async -> Bool,
+        isHeld: @escaping @Sendable () async -> Bool,
+        heldTime: @escaping @Sendable () async -> Duration,
+        reportStep: @escaping @Sendable (CreationStep) async -> Void,
+        log: @escaping @Sendable (String) -> Void = { _ in }
+    ) {
+        self.timing = timing
+        self.readScreen = readScreen
+        self.perform = perform
+        self.connectSetUpAgent = connectSetUpAgent
+        self.guestAgent = guestAgent
+        self.requestStop = requestStop
+        self.isStopped = isStopped
+        self.isHeld = isHeld
+        self.heldTime = heldTime
+        self.reportStep = reportStep
+        self.log = log
+    }
+
+    // Finder's Go > Utilities, File > Open, Quit and Close Window.
+    public static let goToUtilities = Keystroke(.u, modifiers: [.shift, .command])
+    public static let open = Keystroke(.o, modifiers: [.command])
+    public static let quit = Keystroke(.q, modifiers: [.command])
+    public static let closeWindow = Keystroke(.w, modifiers: [.command])
+
+    // Throws MacOSSetUpFailure, or CancellationError once the machine stops otherwise.
+    public func run(user: String, password: String, guestSteps: [GuestStep] = []) async throws {
+        var run = await Run(setUp: self, user: user)
+        try await run.start(password: password, guestSteps: guestSteps)
+    }
+}
+
+// What failed, at which step, and what the screen showed last; never the password.
+public struct MacOSSetUpFailure: Error, Equatable, CustomStringConvertible {
+    public var step: CreationStep
+    public var reason: String
+    public var screen: [String]
+
+    public init(step: CreationStep, reason: String, screen: [String] = []) {
+        self.step = step
+        self.reason = reason
+        self.screen = screen
+    }
+
+    public var description: String {
+        let shown = screen.isEmpty ? "" : "; the screen showed: \(screen.joined(separator: " | "))"
+        return Self.printable("\(reason)\(shown)")
+    }
+
+    // The guest's text with its control characters as spaces, whole: the installer's output is bounded already.
+    static func printable(_ text: String) -> String {
+        String(
+            text.map { character in
+                character.unicodeScalars.contains { $0.properties.generalCategory == .control } ? " " : character
+            })
+    }
+}
+
+extension MacOSSetUp {
+    // Every instant is on the suspending clock less the host's holds, so that a hold takes nothing from a wait.
+    private struct Run {
+        let setUp: MacOSSetUp
+        let user: String
+        let ends: SuspendingClock.Instant
+        var step = CreationStep.startingMacOS
+        var screen: Screen?
+
+        init(setUp: MacOSSetUp, user: String) async {
+            self.setUp = setUp
+            self.user = user
+            ends = await Self.now(of: setUp) + setUp.timing.budget
+        }
+
+        var timing: Timing { setUp.timing }
+
+        mutating func start(password: String, guestSteps: [GuestStep]) async throws {
+            await report(.startingMacOS)
+            try await waitFor("Finder", within: timing.budget, failing: "macOS did not show Finder's desktop")
+            if let agent = try? await waiting(min(timing.agentProbe, await left()), for: setUp.guestAgent) {
+                setUp.log("The guest agent answers already; the set-up goes on to its end.")
+                return try await finish(with: agent, guestSteps)
+            }
+            await report(.installingGuestAgent)
+            try await press(MacOSSetUp.goToUtilities, for: "Finder")
+            try await waitForLine("Utilities", within: timing.utilitiesWait, failing: "Finder did not open Utilities")
+            try await type("Terminal", for: "Finder")
+            try await press(MacOSSetUp.open, for: "Finder")
+            try await waitFor("Terminal", within: timing.appWait, failing: "Terminal did not open")
+            try await waitForPrompt()
+            try await type(MacGuestTools.setUpCommand, for: "Terminal")
+            let setUpAgent = try await connectSetUpAgent()
+            try await install(through: setUpAgent, password: password)
+            let agent = try await rootAgent()
+            try await finish(with: agent, guestSteps)
+        }
+
+        private mutating func finish(with agent: any GuestAgent, _ guestSteps: [GuestStep]) async throws {
+            for guestStep in guestSteps {
+                try await waitOutHold()
+                do {
+                    try await guestStep.run(agent)
+                } catch {
+                    throw failure("\(guestStep.name) failed: \(error)")
+                }
+            }
+            await report(.finishing)
+            try await quitTerminal()
+            try await closeFinderWindow()
+            try await waitOutHold()
+            do {
+                try await agent.flushDisks()
+            } catch {
+                setUp.log("The guest agent did not flush the guest's disks before the shutdown: \(error)")
+            }
+            try await requestStop()
+            let stopped = await now() + timing.stopWait
+            while await !setUp.isStopped() {
+                guard await now() < stopped else {
+                    throw failure("macOS did not shut down within \(timing.stopWait.spoken) of the request")
+                }
+                try await Task.sleep(for: .milliseconds(250))
+            }
+        }
+
+        // The next login shows the desktop alone, not Terminal's window again.
+        private mutating func quitTerminal() async throws {
+            try await waitOutHold()
+            guard let screen = await read(), Self.front(of: screen)?.hasPrefix("Terminal") == true else { return }
+            do {
+                try await perform([.press(MacOSSetUp.quit)])
+            } catch let failure as MacOSSetUpFailure {
+                setUp.log("Terminal was not asked to quit: \(failure.reason)")
+                return
+            }
+            let ends = await now() + timing.appWait
+            while await now() < ends {
+                try await waitOutHold()
+                if let screen = await read(), Self.front(of: screen)?.hasPrefix("Terminal") != true { return }
+                try await Task.sleep(for: timing.screenPoll)
+            }
+            setUp.log("Terminal did not quit; the shutdown closes it.")
+        }
+
+        // Go > Utilities left a Finder window, which the next login would show again; with none, cmd+w does nothing.
+        private mutating func closeFinderWindow() async throws {
+            do {
+                try await press(MacOSSetUp.closeWindow, for: "Finder")
+            } catch let failure as MacOSSetUpFailure {
+                setUp.log("Finder's window stays open: \(failure.reason)")
+            }
+        }
+
+        // The power button does nothing while the machine is paused.
+        private func requestStop() async throws {
+            while true {
+                try await waitOutHold()
+                do {
+                    return try await setUp.requestStop()
+                } catch {
+                    guard await setUp.isHeld() else { throw failure("macOS could not be asked to shut down: \(error)") }
+                }
+            }
+        }
+
+        private mutating func connectSetUpAgent() async throws -> (
+            agent: any GuestAgent, updater: any GuestAgentUpdater
+        ) {
+            let ends = min(self.ends, await now() + timing.setUpAgentWait)
+            var problem = "nothing listened"
+            while true {
+                try await waitOutHold()
+                do {
+                    let connection = try await setUp.connectSetUpAgent()
+                    guard let agent = connection.agent else {
+                        connection.updater.close()
+                        throw failure("The set-up agent on vsock port 1024 does not speak the host's protocol")
+                    }
+                    return (agent, connection.updater)
+                } catch let failure as MacOSSetUpFailure {
+                    throw failure
+                } catch {
+                    problem = String(describing: error)
+                }
+                guard await now() + timing.setUpAgentRetry < ends else { break }
+                try await Task.sleep(for: timing.setUpAgentRetry)
+            }
+            _ = await read()
+            throw failure(
+                "The set-up agent did not listen on vsock port 1024 within \(timing.setUpAgentWait.spoken) "
+                    + "(\(problem))")
+        }
+
+        // The set-up agent exits once its connection closes, and Terminal's shell with it.
+        private mutating func install(
+            through setUpAgent: (agent: any GuestAgent, updater: any GuestAgentUpdater), password: String
+        ) async throws {
+            defer { setUpAgent.updater.close() }
+            let agent = setUpAgent.agent
+            let request = GuestProcessRequest(
+                MacGuestTools.installArguments, takesInput: true, timeout: timing.installerLimit)
+            let kept = timing.outputKept
+            let outcome: (state: GuestProcessState, output: String)
+            do {
+                let started = try await agent.startProcess(request, id: GuestProcessID.makeProcess(), again: false)
+                let channel = AgentProcessChannel(agent: agent, process: started.process)
+                let limit = min(await left(), timing.installerLimit + .seconds(30))
+                outcome = try await withDeadline(limit, standingStill: setUp.heldTime) {
+                    async let output = Self.tail(of: .standardOutput, channel, keeping: kept)
+                    async let errors = Self.tail(of: .standardError, channel, keeping: kept)
+                    var pending: Data? = Data((password + "\n").utf8)
+                    try await channel.sendInput {
+                        defer { pending = nil }
+                        return pending
+                    }
+                    let state = try await channel.waitForExit()
+                    let text = [try await output, try await errors].filter { !$0.isEmpty }.joined(separator: " ")
+                    try? await channel.release()
+                    return (state, text)
+                }
+            } catch {
+                throw failure("The installer could not run through the set-up agent: \(error)")
+            }
+            let output = outcome.output.replacingOccurrences(of: password, with: "•••")
+            guard outcome.state.exitCode == 0 else {
+                let ended =
+                    outcome.state.timedOut
+                    ? "did not finish within \(timing.installerLimit.spoken)"
+                    : outcome.state.exitCode.map { "exited with \($0)" }
+                        ?? "ended by signal \(outcome.state.signal ?? 0)"
+                throw failure("The installer \(ended): \(output)")
+            }
+            setUp.log("OSMates Agent.pkg is installed: \(MacOSSetUpFailure.printable(output))")
+        }
+
+        private static func tail(of stream: GuestOutputStream, _ channel: AgentProcessChannel, keeping limit: Int)
+            async throws -> String
+        {
+            var kept = Data()
+            try await channel.receiveOutput(stream) { data in
+                kept.append(data)
+                if kept.count > limit {
+                    kept.removeFirst(kept.count - limit)
+                }
+            }
+            return String(decoding: kept, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        // Only root listens on port 1023 and vsock reaches only this machine, so the answer is the proof.
+        private mutating func rootAgent() async throws -> any GuestAgent {
+            do {
+                return try await waiting(min(await left(), timing.agentWait), for: setUp.guestAgent)
+            } catch {
+                throw failure(
+                    "The guest agent did not answer on vsock port 1023 within \(timing.agentWait.spoken) of its "
+                        + "installation: \(error)")
+            }
+        }
+
+        private mutating func press(_ keystroke: Keystroke, for app: String) async throws {
+            try await waitFor(app, within: timing.appWait, failing: "\(keystroke) is for \(app)")
+            try await perform([.press(keystroke)])
+        }
+
+        private mutating func type(_ text: String, for app: String) async throws {
+            try await waitFor(app, within: timing.appWait, failing: "Typing is for \(app)")
+            try await perform([.type(text)])
+        }
+
+        // A hold that began after the check refuses the input before any of it goes, so it goes once the hold ends.
+        private func perform(_ actions: [InputAction]) async throws {
+            while true {
+                try await waitOutHold()
+                do {
+                    return try await setUp.perform(actions)
+                } catch ServiceError.machinePaused {
+                    continue
+                } catch {
+                    throw failure("The keyboard did not take the input: \(error)")
+                }
+            }
+        }
+
+        // `body` gets what is left of `wait`, and again once a hold that took from it ends.
+        private func waiting<Result>(_ wait: Duration, for body: (Duration) async throws -> Result) async throws
+            -> Result
+        {
+            let ends = await now() + wait
+            while true {
+                try await waitOutHold()
+                let held = await setUp.heldTime()
+                do {
+                    return try await body(max(.zero, ends - (await now())))
+                } catch {
+                    guard !(error is CancellationError), await setUp.heldTime() > held, await now() < ends else {
+                        throw error
+                    }
+                }
+            }
+        }
+
+        private func waitOutHold() async throws {
+            guard await setUp.isHeld() else { return }
+            setUp.log("The machine is held; the set-up waits until it runs again.")
+            while await setUp.isHeld() {
+                try await Task.sleep(for: timing.screenPoll)
+            }
+            setUp.log("The machine runs again; the set-up goes on.")
+        }
+
+        private mutating func waitFor(_ app: String, within wait: Duration, failing reason: String) async throws {
+            try await poll(
+                within: wait, until: { Self.front(of: $0)?.hasPrefix(app) == true },
+                failing: { front in "\(reason), and the menu bar shows \(front ?? "nothing")" })
+        }
+
+        private mutating func waitForLine(_ text: String, within wait: Duration, failing reason: String) async throws {
+            try await poll(
+                within: wait, until: { MacScreenText.withoutIcons($0.lines).contains { $0.text == text } },
+                failing: { _ in reason })
+        }
+
+        // Typing before the prompt is lost.
+        private mutating func waitForPrompt() async throws {
+            let (user, wait) = (user, timing.promptWait)
+            try await poll(
+                within: wait, until: { MacScreenText.showsPrompt(of: user, in: MacScreenText.withoutIcons($0.lines)) },
+                failing: { _ in "Terminal did not show the prompt of \(user) within \(wait.spoken)" })
+        }
+
+        private mutating func poll(
+            within wait: Duration, until isShown: (Screen) -> Bool, failing reason: (String?) -> String
+        ) async throws {
+            let ends = min(self.ends, await now() + wait)
+            while true {
+                try await waitOutHold()
+                if let screen = await read(), isShown(screen) { return }
+                let instant = await now()
+                guard instant + timing.screenPoll < ends else {
+                    let front = screen.flatMap(Self.front(of:))
+                    throw failure(
+                        instant >= self.ends || ends == self.ends
+                            ? "\(reason(front)); the set-up ran out of its \(timing.budget.spoken)"
+                            : reason(front))
+                }
+                try await Task.sleep(for: timing.screenPoll)
+            }
+        }
+
+        private mutating func read() async -> Screen? {
+            let read = await setUp.readScreen()
+            if let read {
+                screen = read
+            }
+            return read
+        }
+
+        private static func front(of screen: Screen) -> String? {
+            MacScreenText.frontmostApp(in: screen.lines, height: screen.height)
+        }
+
+        private mutating func report(_ step: CreationStep) async {
+            self.step = step
+            await setUp.reportStep(step)
+        }
+
+        private static func now(of setUp: MacOSSetUp) async -> SuspendingClock.Instant {
+            SuspendingClock.now - (await setUp.heldTime())
+        }
+
+        private func now() async -> SuspendingClock.Instant {
+            await Self.now(of: setUp)
+        }
+
+        private func left() async -> Duration {
+            max(.zero, ends - (await now()))
+        }
+
+        private func failure(_ reason: String) -> MacOSSetUpFailure {
+            let lines = screen.map { MacScreenText.withoutIcons($0.lines).prefix(20).map(\.text) } ?? []
+            return MacOSSetUpFailure(step: step, reason: reason, screen: lines)
+        }
+    }
+}

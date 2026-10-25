@@ -1,0 +1,112 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import Synchronization
+
+// A provisioned macOS machine's first login at 2880 x 1800 as Vision reads it, after the machine's input (ADR-0080).
+public final class FakeMacScreen: TextRecognizer {
+    public static let height = 1800
+
+    private struct State {
+        var opensUtilities = true
+        var frontOverUtilities: String?
+        var showsPrompt = true
+        var reads = 0
+        var preparations = 0
+    }
+
+    private let user: String
+    private let input: @Sendable () -> [InputAction]
+    private let state = Mutex(State())
+
+    public init(user: String, input: @escaping @Sendable () -> [InputAction]) {
+        self.user = user
+        self.input = input
+    }
+
+    // False keeps Finder's window as it is after Go > Utilities.
+    public var opensUtilities: Bool {
+        get { state.withLock { $0.opensUtilities } }
+        set { state.withLock { $0.opensUtilities = newValue } }
+    }
+
+    // An app in front of Finder once Utilities shows, as a dialog that took the focus.
+    public var frontOverUtilities: String? {
+        get { state.withLock { $0.frontOverUtilities } }
+        set { state.withLock { $0.frontOverUtilities = newValue } }
+    }
+
+    // False keeps Terminal's window empty, as a shell that has not started yet.
+    public var showsPrompt: Bool {
+        get { state.withLock { $0.showsPrompt } }
+        set { state.withLock { $0.showsPrompt = newValue } }
+    }
+
+    public var reads: Int {
+        state.withLock { $0.reads }
+    }
+
+    public func lines() -> [ScreenText] {
+        let (opensUtilities, frontOverUtilities, showsPrompt) = state.withLock {
+            ($0.opensUtilities, $0.frontOverUtilities, $0.showsPrompt)
+        }
+        var front = "Finder"
+        var lines: [ScreenText] = []
+        var inUtilities = false
+        var typed = ""
+        for action in input() {
+            switch action {
+            case .press(MacOSSetUp.goToUtilities) where front == "Finder" && opensUtilities:
+                inUtilities = true
+            case .type(let text):
+                typed += text
+            case .press(MacOSSetUp.open) where front == "Finder" && inUtilities && typed.hasSuffix("Terminal"):
+                front = "Terminal"
+                typed = ""
+            case .press(MacOSSetUp.quit) where front == "Terminal":
+                front = "Finder"
+                typed = ""
+            case .press(MacOSSetUp.closeWindow) where front == "Finder":
+                inUtilities = false
+            default:
+                break
+            }
+        }
+        let shown = inUtilities && front == "Finder" ? frontOverUtilities ?? front : front
+        lines.append(Self.line("• \(shown) File Edit View Window Help", x: 25, y: 4, width: 741, height: 51))
+        lines.append(Self.line("Q 8 Tue Oct 20 11:51 AM", x: 2428, y: 13, width: 419, height: 34))
+        if inUtilities, front == "Finder" {
+            lines.append(Self.line("< > Utilities", x: 959, y: 330, width: 255, height: 38))
+            lines.append(Self.line("Terminal", x: 1105, y: 640, width: 147, height: 36))
+        }
+        if front == "Terminal", showsPrompt {
+            lines.append(Self.line("Last login: Tue Oct 20 11:50:12 on console", x: 700, y: 420, width: 700))
+            let prompt = "[\(user)@\(user)s-Virtual-Machine ~ % "
+            lines.append(Self.line(prompt + typed.replacingOccurrences(of: "\n", with: ""), x: 700, y: 460, width: 900))
+            if typed.hasPrefix(MacGuestTools.setUpCommand) {
+                lines.append(
+                    Self.line(
+                        "OSMates is installing its guest agent. This window closes when it is done.", x: 700, y: 500,
+                        width: 1200))
+            }
+        }
+        return lines
+    }
+
+    public var preparations: Int {
+        state.withLock { $0.preparations }
+    }
+
+    public func recognizeText(in png: Data) async throws -> [ScreenText] {
+        state.withLock { $0.reads += 1 }
+        return lines()
+    }
+
+    public func prepare() async {
+        state.withLock { $0.preparations += 1 }
+    }
+
+    private static func line(_ text: String, x: Int, y: Int, width: Int, height: Int = 32) -> ScreenText {
+        ScreenText(text: text, confidence: 1, x: x, y: y, width: width, height: height)
+    }
+}

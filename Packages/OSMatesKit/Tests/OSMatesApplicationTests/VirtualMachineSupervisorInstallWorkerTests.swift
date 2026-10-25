@@ -17,8 +17,7 @@ extension VirtualMachineSupervisorTests {
         }
     }
 
-    static let macRequest = MachineRequest(
-        name: "mac", image: RestoreImage.catalogID, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30)
+    static let macRequest = macOSRequest
 
     // What a daemon that died during Setup leaves; its own launcher keeps worker 9 running for the next one.
     func installationLeftBehind() async throws -> (id: VirtualMachineID, assignment: MachineAssignment) {
@@ -478,6 +477,7 @@ extension VirtualMachineSupervisorTests {
     @Test func refusesTheRejoinOfAnInstallationAResumeClaimed() async throws {
         let creation = MachineCreation(request: Self.macRequest, phase: .install, failure: "The installer failed.")
         await store.record(creation)
+        try secrets.store("secret", for: creation.id.description)
         let restarted = makeSupervisor(rejoinGrace: .seconds(10))
         await restarted.resume()
         await images.holdSizes()

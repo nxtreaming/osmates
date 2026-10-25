@@ -76,7 +76,11 @@ struct MachineSSHSection: View {
                 : String(localized: "Start the machine to reach it with ssh.")
         }
         return switch item.system {
-        case .macOS: String(localized: "macOS needs Remote Login and the guest agent.")
+        case .macOS:
+            String(
+                localized:
+                    "macOS needs Remote Login, in System Settings > General > Sharing in the guest, and before macOS 27 the guest agent from /Volumes/My Shared Files."
+            )
         case .windows: String(localized: "Windows needs OpenSSH Server, which OSMates does not install.")
         case .linux, nil: nil
         }

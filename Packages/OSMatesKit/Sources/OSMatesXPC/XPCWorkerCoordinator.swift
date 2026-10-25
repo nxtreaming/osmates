@@ -46,6 +46,12 @@ public final class XPCWorkerCoordinator: WorkerCoordinator {
         }
     }
 
+    public func reportStep(_ step: CreationStep, worker: Int32, for id: VirtualMachineID) async throws {
+        guard case .done = try await connection.send(.reportStep(step, worker: worker, machine: id)).reply else {
+            throw XPCTransportError.unexpectedReply("reportStep")
+        }
+    }
+
     public func networkObject(for lease: NetworkLease) -> XPCObject? {
         networkObjects.withLock { $0[lease.id] }
     }

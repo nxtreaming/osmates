@@ -49,6 +49,8 @@ public protocol RunningMachine: Sendable {
     func snapshot(into directory: URL, includingMemory: Bool) async throws
     // Throws while nothing in the guest answers yet, for example during boot.
     func connectGuestAgent() async throws -> GuestAgentConnection
+    // A macOS creation's set-up agent (ADR-0080); throws while it does not listen, and on an engine without macOS.
+    func connectSetUpAgent() async throws -> GuestAgentConnection
     // The folders the guest sees from now on, in the order given, each with why it is left out when the worker cannot
     // open it or its real path holds or is inside one of `protected` (ADR-0043). Throws on an engine without shares.
     func setShares(_ shares: [SharedFolder], outside protected: [URL]) async throws -> [ShareStatus]

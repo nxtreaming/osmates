@@ -11,8 +11,9 @@ extension VirtualMachineCommand {
             discussion: """
                 The first machine made from an image downloads the image, which can take a few minutes. A macOS \
                 machine downloads Apple's newest restore image for this Mac, about 17 GB, unless --ipsw names one, \
-                and installs it, which takes several minutes more. With --password-stdin, its first boot creates \
-                your account and logs in; without, Setup Assistant runs in its window. A Windows machine installs \
+                and installs it, which takes several minutes more. macOS 27 or later needs --password-stdin: the \
+                first boot creates your account with it and installs the guest agent, and the machine stops. An \
+                older IPSW runs Setup Assistant in its window instead. A Windows machine installs \
                 Windows 11 Pro from the ISO image that --iso names, which takes about 20 minutes, and needs \
                 --password-stdin for its account. Resources left out take the image's defaults (`osmates vm \
                 images`). A creation that was interrupted goes on with --resume, or goes with `osmates vm delete`; \
@@ -56,7 +57,7 @@ extension VirtualMachineCommand {
         @Flag(help: "macOS and Windows: read the account's password from standard input.")
         var passwordStdin = false
 
-        @Flag(help: "macOS: turn on Remote Login (SSH) for the account.")
+        @Flag(help: "macOS: turn on Remote Login (SSH) for the account, for `osmates ssh`.")
         var remoteLogin = false
 
         @Option(help: "How the clipboard meets the Mac's: off, to-guest, to-mac or both; both for Windows by default.")

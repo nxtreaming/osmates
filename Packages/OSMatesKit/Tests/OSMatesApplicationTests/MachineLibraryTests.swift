@@ -143,16 +143,14 @@ import Testing
         // The record knows the restore image, so the download goes on with the same one.
         let recorded = try #require(try await library.creation(named: "mac"))
         #expect(recorded.restoreImage == FakeRestoreImageCatalog.latest)
-        let (_, machine, install) = try await library.stageMacOS(recorded) { _ in }
+        let (staged, machine, install) = try await library.stageMacOS(recorded) { _ in }
 
-        #expect(machine.account.isProvisioned == false, "the first boot creates the account from the Keychain")
         guard case .macOS(let boot) = install.boot else {
             Issue.record("expected a macOS boot")
             return
         }
         #expect(boot.restoreImage == URL(filePath: "/fake/Images/macos-26A434/restore.ipsw"))
-        try await library.commitStaged(machine)
-        #expect(try await library.startSpec(for: machine).provisioning?.password == "secret")
+        #expect(try await library.setUpSpec(for: staged, machine: machine)?.provisioning?.password == "secret")
     }
 
     @Test func resumeAsksForTheFileWhenTheCopyDidNotFinish() async throws {
@@ -316,7 +314,7 @@ import Testing
         #expect(machine.operatingSystem == .macOS)
         #expect(machine.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
         #expect(machine.source == ImageSource(image: "macos", build: "26A434"))
-        #expect(machine.account == GuestAccount(user: "dat", enablesRemoteLogin: true, isProvisioned: false))
+        #expect(machine.account == GuestAccount(user: "dat", enablesRemoteLogin: true))
         #expect(await store.staged[machine.id] == machine)
         guard case .macOS(let boot) = install.boot else {
             Issue.record("expected a macOS boot")
@@ -394,18 +392,86 @@ import Testing
         #expect(secrets.keys.isEmpty)
     }
 
-    @Test func provisionsTheFirstBootOnly() async throws {
+    // ADR-0080: the set-up boot is the staged machine's own, with the account from the Keychain.
+    @Test func givesTheSetUpBootTheAccountTheNetworkAndRemoteLogin() async throws {
+        let creation = try await library.beginCreation(macOSRequest(), file: nil)
+        let (staged, machine, install) = try await library.stageMacOS(creation) { _ in }
+
+        let setUp = try #require(try await library.setUpSpec(for: staged, machine: machine))
+
+        #expect(
+            setUp.provisioning
+                == GuestProvisioning(fullName: "dat", user: "dat", password: "secret", enablesRemoteLogin: true))
+        #expect(setUp.network == machine.network && setUp.network != nil, "the installer had none")
+        #expect(setUp.display == machine.display)
+        #expect(setUp.id == install.id && setUp.disks == install.disks)
+        guard case .macOS(let boot) = setUp.boot else {
+            Issue.record("expected a macOS boot")
+            return
+        }
+        #expect(boot.restoreImage == nil)
+        #expect(try await library.stagedMachine(of: staged) == machine)
+        let setUpCreation = try await library.beginSetUp(staged)
+        #expect(setUpCreation.phase == .setUp)
+        #expect(await store.records[creation.id]?.phase == .setUp)
+    }
+
+    @Test func theSetUpBootLeavesRemoteLoginOffUnlessAsked() async throws {
+        var request = macOSRequest()
+        request.enablesRemoteLogin = false
+        let creation = try await library.beginCreation(request, file: nil)
+        let (staged, machine, _) = try await library.stageMacOS(creation) { _ in }
+
+        let setUp = try #require(try await library.setUpSpec(for: staged, machine: machine))
+
+        #expect(setUp.provisioning?.enablesRemoteLogin == false)
+    }
+
+    // A set-up's system is on its disk already: Resume needs no room for an install.
+    @Test func resumesASetUpWithoutRoomForAnInstall() async throws {
+        let creation = try await library.beginCreation(macOSRequest(), file: nil)
+        let (staged, _, _) = try await library.stageMacOS(creation) { _ in }
+        let setUp = try await library.beginSetUp(staged)
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 1 << 30))
+
+        try await library.checkSpace(for: setUp)
+
+        await #expect(throws: ServiceError.self) { try await library.checkSpace(for: staged) }
+    }
+
+    // macOS before 27 ignores provisioning: Setup Assistant runs and the package is installed by hand (ADR-0019).
+    @Test func noSetUpWithoutAnAccountImage() async throws {
+        var older = FakeRestoreImageCatalog.latest
+        older.version = "26.6"
+        restoreImages.setFile(older)
+        let file = try FakeHandedFiles.make(Data("IPSW".utf8), named: "UniversalMac_26.6.ipsw")
+        var creation = try await library.beginCreation(macOSRequest(password: nil), file: file)
+        creation = try await library.receiveInstallationFile(file, for: creation) { _ in }
+
+        let (staged, machine, _) = try await library.stageMacOS(creation) { _ in }
+
+        #expect(try await library.setUpSpec(for: staged, machine: machine) == nil)
+    }
+
+    // A handed IPSW of macOS 27 or later needs the password it could not be asked for before its copy.
+    @Test func refusesAnIPSWOfMacOS27WithoutAPassword() async throws {
+        let file = try FakeHandedFiles.make(Data("IPSW".utf8), named: "UniversalMac_27.0.1.ipsw")
+        var creation = try await library.beginCreation(macOSRequest(password: nil), file: file)
+        creation = try await library.receiveInstallationFile(file, for: creation) { _ in }
+
+        await #expect(
+            throws: ServiceError.invalidSpecification(MachineRequestProblem(.password, .passwordRequired).description)
+        ) { try await library.stageMacOS(creation) { _ in } }
+        #expect(await store.staged.isEmpty)
+    }
+
+    @Test func aLibraryMachineStartsWithoutProvisioning() async throws {
         let (machine, _) = try await stageMacOS(macOSRequest())
         try await library.commitStaged(machine)
 
-        let first = try await library.startSpec(for: machine)
-        await library.markProvisioned(machine.id)
-        let second = try await library.startSpec(for: library.machine(named: machine.name))
+        let spec = try await library.startSpec(for: machine)
 
-        #expect(
-            first.provisioning
-                == GuestProvisioning(fullName: "dat", user: "dat", password: "secret", enablesRemoteLogin: true))
-        #expect(second.provisioning == nil)
+        #expect(spec.provisioning == nil)
         #expect(try await library.password(of: machine) == "secret", "the password stays for signing in")
     }
 

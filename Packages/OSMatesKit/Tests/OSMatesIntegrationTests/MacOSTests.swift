@@ -16,23 +16,28 @@ extension IntegrationTests {
             let ipsw = try #require(IntegrationEnvironment.setting("OSMATES_MACOS_IPSW"))
             let latest = ipsw == "latest"
             let name = "it-macos-\(UUID().uuidString.prefix(8).lowercased())"
-            let user = Self.user
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
+            // ADR-0080: the account is the Mac's user's, and nothing turns Remote Login on.
+            let created = ContinuousClock.now
             let machine = try decoder.decode(
                 MachineConfiguration.self,
                 from: Data(
                     IntegrationEnvironment.run(
                         environment.cli,
                         ["vm", "create", name, "--image", "macos"] + (latest ? [] : ["--ipsw", ipsw])
-                            + ["--user", user, "--password-stdin", "--remote-login", "--json"],
+                            + ["--password-stdin", "--json"],
                         input: Self.password + "\n", timeout: .seconds(latest ? 7200 : 2700)
                     ).utf8))
+            print("vm create took \(ContinuousClock.now - created).")
+            let user = machine.account.user
+            #expect(user == GuestUserName.suggested(from: NSUserName()), "the Mac's user name")
+            #expect(!machine.account.enablesRemoteLogin)
             let bundle = MachineBundle(library: IntegrationTests.CloudImages.library, id: machine.id)
             let spec = machine.spec(in: bundle)
             defer { environment.remove(name) }
-            // The machine joins the library once its install worker has exited (ADR-0063).
-            #expect(environment.workers(of: machine.id).isEmpty, "the install worker outlived vm create")
+            // The machine joins the library once its set-up's worker has exited (ADR-0063, ADR-0080).
+            #expect(environment.workers(of: machine.id).isEmpty, "the set-up's worker outlived vm create")
             #expect(machine.operatingSystem == .macOS)
             #expect(machine.display == DisplaySpec(width: 2880, height: 1800, scale: 2), "made for a Retina screen")
             for file in [
@@ -43,29 +48,57 @@ extension IntegrationTests {
             }
             #expect(!FileManager.default.fileExists(atPath: bundle.seed.path))
 
+            // The set-up's own boot installed the agent, which answered before the machine joined the library.
+            let events = try environment.events(of: spec)
+            print("The creation's events:\n" + events.joined(separator: "\n"))
+            let connected = events.firstIndex { $0.contains("guest agent ") && $0.hasSuffix(" connected") }
+            let joined = events.firstIndex { $0.hasSuffix("  created") }
+            #expect(connected != nil && joined != nil && connected! < joined!, "agentConnected before created")
+            #expect(!events.contains { $0.contains("stopping") }, "the set-up's stop is the guest's own")
+            // How long the set-up took, and whether Vision readied its model first.
+            let workerLog = try environment.run(environment.cli, "vm", "logs", name, "--source", "worker")
+            print(
+                "The set-up's worker log:\n"
+                    + workerLog.split(separator: "\n").filter {
+                        $0.contains("set-up") || $0.contains("Text recognition") || $0.contains("Agent.pkg")
+                    }.joined(separator: "\n"))
+
             try environment.run(environment.cli, "vm", "start", name)
 
-            // The provisioned account logs in by itself, and the desktop's menu bar shows Finder.
+            // The account logs in by itself, and the agent answers with nothing typed.
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    (try? environment.guestOutput(name, options: ["--user", user], "id", "-un")) == user
+                }, "vm exec as \(user)")
             let loggedIn = try await environment.eventually(timeout: .seconds(600)) {
                 try environment.screenText(of: name).contains("Finder")
             }
             #expect(loggedIn, "the desktop did not appear")
+            // Finder reopens its windows a few seconds after the desktop; the set-up closed the one it opened.
+            try await Task.sleep(for: .seconds(15))
+            let firstScreen = try environment.screenLines(of: name).map(\.text)
+            #expect(!firstScreen.contains { $0.hasSuffix("Utilities") }, "Finder's window: \(firstScreen)")
 
-            let screen = MacScreen(
-                machine: name, height: try #require(machine.display).height, environment: environment)
-            try await screen.installsAgent(user: user, password: Self.password)
+            // Remote Login stays off: sshd is not loaded and nothing listens on port 22.
+            #expect(try environment.exec(name, ["launchctl", "print", "system/com.openssh.sshd"]).exitCode != 0)
+            #expect(try environment.exec(name, ["/usr/bin/nc", "-z", "-G", "2", "127.0.0.1", "22"]).exitCode == 1)
+            let installs =
+                "grep -c 'Executing script \"postinstall\" in .*com.osmates.agent' /var/log/install.log || true"
+            #expect(try environment.guestOutput(name, "/bin/sh", "-c", installs) == "1", "one installation")
 
             // macOS, like Linux, lets only root listen on a vsock port below 1024, which keeps the agent's port.
             let bind = """
                 use Socket; socket(S, 40, SOCK_STREAM, 0) or die; \
                 print bind(S, pack("CCSLL", 12, 40, 0, 1022, 0xFFFFFFFF)) ? "bound" : "refused";
                 """
-            let probe = try environment.exec(name, ["perl", "-e", bind], options: ["--user", Self.user])
+            let probe = try environment.exec(name, ["perl", "-e", bind], options: ["--user", user])
             #expect(String(decoding: probe.standardOutput, as: UTF8.self) == "refused")
 
             #expect(try environment.guestOutput(name, "sw_vers", "-productName") == "macOS")
-            #expect(try environment.exec(name, ["id", "-un"], options: ["--user", Self.user]).exitCode == 0)
-            // ADR-0056: Remote Login and the agent let `osmates ssh` in, with the host keys of the guest's sshd.
+            // ADR-0056: once Remote Login is on, `osmates ssh` gets in, with the host keys of the guest's sshd.
+            _ = try environment.guestOutput(name, "launchctl", "enable", "system/com.openssh.sshd")
+            _ = try environment.guestOutput(
+                name, "launchctl", "bootstrap", "system", "/System/Library/LaunchDaemons/ssh.plist")
             #expect(try environment.osmatesSSH(name, "sw_vers -productName") == "macOS")
             #expect(try environment.exec(name, ["test", "-f", "/etc/ssh/ssh_host_ed25519_key.pub"]).exitCode == 0)
             environment.expectsNoDesktopOrArchitecture(in: name)
@@ -109,7 +142,10 @@ extension IntegrationTests {
             defer { try? FileManager.default.removeItem(at: gibibyte.url) }
             #expect(try environment.sha256(of: gibibyte.url, echoedBy: ["/bin/cat"], in: name) == gibibyte.sha256)
 
-            // One canonical line under MAX_CANON (1024) (ADR-0066).
+            // The set-up quit its Terminal. One canonical line under MAX_CANON (1024) (ADR-0066).
+            let screen = MacScreen(
+                machine: name, height: try #require(machine.display).height, environment: environment)
+            try await screen.opensTerminal(user: user)
             let typed = SeededText.printable(count: 1000, seed: 3501)
             try environment.run(
                 environment.cli, "vm", "type", name, "--method", "keys", "cat > /tmp/osmates-typed.txt\\n")
@@ -130,7 +166,7 @@ extension IntegrationTests {
 
             // macOS does not tell whether its screen is locked, so nothing is typed until the caller says it is.
             func showsTerminal() throws -> Bool {
-                try environment.screenText(of: name).contains("The install was successful")
+                MacScreenText.showsPrompt(of: user, in: try screen.lines())
             }
             try environment.run(environment.cli, "vm", "key", name, "ctrl+cmd+q")
             #expect(try await environment.eventually(timeout: .seconds(60)) { try !showsTerminal() }, "the lock screen")
@@ -213,7 +249,6 @@ extension IntegrationTests {
             }
         }
 
-        static let user = "osmates"
         static let password = "osmates-test"
     }
 }

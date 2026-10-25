@@ -1,5 +1,4 @@
 import OSMatesDomain
-import OSMatesTesting
 import Testing
 
 // Lines as `vm text` read them on macOS 27.0.1 (26A434) at 2880x1800, in the MacOS suite's runs of 2026-10-20.
@@ -92,5 +91,19 @@ struct MacScreenTextTests {
         let named = MacScreenText.withoutIcons(texts.enumerated().map { Self.line($1, x: 100, y: 200 + 40 * $0) })
 
         #expect(named.map(\.text) == texts)
+    }
+
+    // zsh's prompt is `<user>@<host> ~ %`; another account whose name ends in the user's is not it (ADR-0080).
+    @Test func showsThePromptOfTheAccount() {
+        let prompt = [Self.line("ana@ana-Virtual-Machine ~ %", x: 700, y: 460)]
+        let read = [Self.line("[osmates@osmatess-Virtual-Machine ~ % sudo installer", x: 700, y: 460)]
+
+        #expect(MacScreenText.showsPrompt(of: "ana", in: prompt))
+        #expect(!MacScreenText.showsPrompt(of: "an", in: prompt))
+        #expect(!MacScreenText.showsPrompt(of: "na", in: prompt))
+        #expect(MacScreenText.showsPrompt(of: "osmates", in: read))
+        #expect(!MacScreenText.showsPrompt(of: "ana", in: [Self.line("banana@mac ~ %", x: 700, y: 460)]))
+        #expect(MacScreenText.showsPrompt(of: "ana", in: [Self.line("banana@mac ~ % ana@mac", x: 700, y: 460)]))
+        #expect(!MacScreenText.showsPrompt(of: "ana", in: [Self.line("Last login: Tue", x: 700, y: 420)]))
     }
 }

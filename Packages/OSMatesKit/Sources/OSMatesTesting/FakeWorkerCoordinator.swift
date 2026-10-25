@@ -207,6 +207,16 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
         fractions.withLock { $0.append(fraction) }
     }
 
+    private let reportedSteps = Mutex<[CreationStep]>([])
+
+    public var steps: [CreationStep] {
+        reportedSteps.withLock { $0 }
+    }
+
+    public func reportStep(_ step: CreationStep, worker: Int32, for id: VirtualMachineID) async throws {
+        reportedSteps.withLock { $0.append(step) }
+    }
+
     public func record(_ event: VirtualMachineEvent.Kind, for id: VirtualMachineID) async throws {
         state.withLock { $0.events.append(event) }
     }

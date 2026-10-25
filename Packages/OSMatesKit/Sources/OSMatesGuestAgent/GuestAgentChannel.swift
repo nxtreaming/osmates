@@ -9,8 +9,10 @@ import Synchronization
 // bootstrap.json holds these messages, which GuestAgentChannelTests and the agent's own tests read.
 // The guest is untrusted: a bad reply closes the connection, and every request has a deadline on the guest's clock.
 public final class GuestAgentChannel: GuestAgentUpdater {
-    // Only root can listen on a vsock port below 1024 in a Linux guest.
+    // Only root can listen on a vsock port below 1024 in a Linux or macOS guest.
     public static let port: UInt32 = 1023
+    // The account's set-up agent of a macOS creation (ADR-0080).
+    public static let setUpPort: UInt32 = 1024
     // A message's JSON and the bytes it carries, each at most this long.
     public static let maximumMessage = 1 << 20
     // A chunk of an update at most this long; agents of every build refuse more.

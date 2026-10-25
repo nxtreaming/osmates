@@ -84,7 +84,7 @@ struct MachineFormView: View {
                 if creator.template?.system == .macOS {
                     Toggle(isOn: $creator.enablesRemoteLogin) {
                         Text("Remote Login (SSH)")
-                        Text("Lets `osmates ssh \(sshName)` reach the machine once its guest agent is installed.")
+                        Text("Turns on SSH for `osmates ssh \(sshName)`.")
                     }
                 }
                 if creator.template?.system == .linux {
@@ -182,7 +182,7 @@ struct MachineFormView: View {
             ? String(localized: "OSMates keeps the password in your Keychain, and types it to sign in.")
             : String(
                 localized:
-                    "Optional. With a password, macOS creates your account and signs in; without, Setup Assistant runs in the machine's window."
+                    "OSMates keeps it in your Keychain, creates your account with it and uses it once to install its guest agent. An IPSW older than macOS 27 runs Setup Assistant instead."
             )
     }
 
