@@ -1,6 +1,8 @@
 # ADR-0037: Signing in waits for the login screen to stand still
 
 - Status: accepted. Amends [ADR-0034](0034-signing-in.md), point 2.
+  Amended by [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md): a display macOS does not draw is signed in to
+  with fixed waits, 1 second before Control and 3 after.
 - Date: 2026-10-09
 - Evidence: `VirtualMachineSupervisorTests.signsInWithThePasswordFromTheKeychain`, `IntegrationTests.Windows`
 

@@ -10,6 +10,9 @@
   before, where a keystroke went whole with 1 ms after it. Points 4 and 5 are amended by
   [ADR-0067](0067-scrolls-follow-the-guests-pointing-device.md) for scrolls: a scroll is a wheel event of the window at
   its point; a part of a line is a whole line, away from zero, and a macOS guest's notch is one line.
+  Point 3 is amended by [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md): a capture waits at most 10
+  seconds, a window the stream gives nothing of is read by captures, and a display counts as seen only while macOS
+  draws it.
 - Date: 2026-10-07
 - Evidence: [spike S1](../spikes/2026-10-07-s1-display-and-input.md), `IntegrationTests.DisplayControl`
 

@@ -33,6 +33,8 @@
   Part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) adds `memory-snapshot` after `snapshot-revert` to point
   1, 48 steps in all, and to point 11 that a revert waits as a start does and its new worker runs the run's own
   machine.
+  [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md) adds `agent-silence` and `agent-down` after
+  `agent-update` to point 1, 50 steps in all.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `keepsOneBase`, `comparesDevicesWithoutSerials`,
@@ -199,7 +201,7 @@ at once is the running machine's writes while a copy of it boots, which FX-21 me
 
 ## Decision
 
-1. **Named steps.** `checksWindows` runs the 48 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
+1. **Named steps.** `checksWindows` runs the 50 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
    what it needs and the setting it needs, if any; the integration tests give each its body.
    - `install` is the only step a clone cannot run: `vm create` from the ISO, the bundle's files, Setup's discs gone,
      the firmware's first boot from the answer disc, the ISO unchanged, the CLI's clipboard default.
@@ -268,6 +270,11 @@ at once is the running machine's writes while a copy of it boots, which FX-21 me
    - `typing`, after `keyboard-wake`, turns Notepad's Spell check off on the clone and leaves it off, then types 1000
      characters into Notepad four times through `vm type` and four through `type_text`, each exact and within 30 s
      ([ADR-0066](0066-keys-at-a-measured-pace.md)).
+   - `agent-silence`, after `agent-update`, holds the agent's service in a debugger for 45 seconds while a job runs
+     `ping -n 61`: the job succeeds with 61 replies, the agent's PID stays the same, and the machine's events say the
+     agent stopped answering and connected again. `agent-down` stops the agent's service for two minutes: `vm exec`
+     exits 125 within 75 seconds with the reason, and answers again once the service is back
+     ([ADR-0071](0071-guest-programs-outlive-a-silent-agent.md)).
 2. **Three modes.**
    - `OSMATES_WINDOWS_ISO` alone installs, as before.
    - `OSMATES_WINDOWS_BASE=<base>` or `auto` needs the ISO too. It clones the base with `vm clone --clipboard off`,
