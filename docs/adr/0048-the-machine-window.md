@@ -43,7 +43,11 @@
   it stops. Point 14 is amended by part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md): Include Memory is on by
   default on the engine too. [ADR-0077](0077-agent-permissions-approvals-and-leases.md) gives the worker a Mach
   service of its own, shows an agent's lease below the title bar and in the Machine menu, and pauses the agent at the
-  person's click, scroll or key in the display.
+  person's click, scroll or key in the display. Points 5 and 16 are amended by
+  [ADR-0074](0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md): a window opened
+  without the person's request opens released and takes no keys, the menus' included, until the person comes to it,
+  also once its machine stopped, and the Start of a stopped window the person came to asks osmatesd to show the new
+  worker's window before it hands the person over.
 - Date: 2026-10-12
 - Evidence: `KeyRouterTests`, `CaptureStateTests`, `FullScreenPresentationTests`, `MachineCommandsTests`,
   `StopPolicyTests`, `DisplayLayoutTests`, `DisplayWindowSizingTests`, `MachineWindowModelTests`, `PersonInputTests`,

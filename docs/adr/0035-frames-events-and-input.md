@@ -22,7 +22,10 @@
   display, an undrawn display counts toward no unresponsive guest, and the agent is silent once a heartbeat is 5
   seconds old with nothing heard since. Points 4 and 7 are amended by
   [ADR-0077](0077-agent-permissions-approvals-and-leases.md): an agent's input goes one action at a time and stops at
-  the person's input in the window, and events record each change of a machine's lease.
+  the person's input in the window, and events record each change of a machine's lease. Point 4 is also amended by
+  [ADR-0074](0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md): each input request to
+  a worker names its caller, which osmatesd gives every client session, and what only that caller holds goes up when
+  its session ends.
 - Date: 2026-10-08
 - Evidence: `FrameChangeTests`, `MachineDisplayTests`, `USBInputTests`, `InputTests`,
   `VirtualMachineRunnerTests`, `VirtualMachineSupervisorTests`, `IntegrationTests.DisplayControl`,

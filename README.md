@@ -92,7 +92,10 @@ machine is shut down, and the display, the clipboard and a Windows machine's sha
 A machine's window has the machine's menus and a toolbar: Start, Pause or Resume, Shut Down, Take Snapshot, Keys and,
 for Windows, Clipboard. Click into the display and every key goes to the guest, ⌘Q and ⌘W too; ⌘V still pastes the
 Mac's clipboard into a Windows guest. Control-Option, or Machine > Release Keyboard, gives the keyboard back to the
-Mac. A Windows or Linux machine takes Mac Style keyboard shortcuts unless Machine > Keyboard Shortcuts says PC Style:
+Mac. A window that the CLI or an agent opened takes no keys, ⌘W and ⌘R included, until you click in it: the click that
+brings it forward only does that, and a click into the display captures
+([ADR-0074](docs/adr/0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md)).
+A Windows or Linux machine takes Mac Style keyboard shortcuts unless Machine > Keyboard Shortcuts says PC Style:
 ⌘C is Ctrl+C, ⌘Tab Alt+Tab, ⌘Space the Windows or Super key and, on Windows, ⌘Q Alt+F4; in PC Style ⌘ is the Windows
 key. Captured full screen takes ⌘Tab; ⌘Space, Mission Control and ⌘Tab in a window go to the guest once Machine >
 Keyboard Shortcuts > Allow System Shortcuts… has OSMates trusted for Accessibility, which the alert there explains.
@@ -344,7 +347,9 @@ long operation answers within 30 seconds or returns a job ([ADR-0031](docs/adr/0
 most 30 seconds, which a guest slow to take keys can stretch to 39.5 seconds on the engine
 ([ADR-0066](docs/adr/0066-keys-at-a-measured-pace.md)). `input_actions` takes the computer-use actions of Anthropic,
 OpenAI and Gemini as they are, and results say whether their effect was verified
-([ADR-0035](docs/adr/0035-frames-events-and-input.md)).
+([ADR-0035](docs/adr/0035-frames-events-and-input.md)). Keys and buttons a session holds go up when its `osmates mcp`
+ends, also when it is killed
+([ADR-0074](docs/adr/0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md)).
 
 A spec is a `VirtualMachineSpec` in JSON; `display` (`{"width": 1024, "height": 768, "scale": 1}`) gives the machine a screen,
 a keyboard and a pointer. Coordinates are guest pixels from the top-left corner, as in screenshots.

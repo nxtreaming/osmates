@@ -1,7 +1,10 @@
 # ADR-0077: Agents act on a machine only as far as the person allows, the Mac approves what crosses into it, and one session drives a machine at a time
 
-- Status: accepted. Roadmap SF-01, SF-02, SF-03 and SF-04. Supersedes point 8 of [ADR-0036](0036-mcp-surface.md) and
-  its last consequence, and the last consequence of [ADR-0012](0012-mcp-server.md). Amends:
+- Status: accepted. Roadmap SF-01, SF-02, SF-03 and SF-04. Point 1 is amended by
+  [ADR-0074](0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md): only the app and a
+  machine's worker ask osmatesd to show a window, and an agent's input reaches the worker as its session's caller once
+  its gate passed it. Supersedes point 8 of [ADR-0036](0036-mcp-surface.md) and its last consequence, and the last
+  consequence of [ADR-0012](0012-mcp-server.md). Amends:
   - the build settings of [ADR-0006](0006-project-structure-and-tooling.md): the app has an Info.plist file for its URL
     scheme;
   - the Mach service and the peer requirement of [ADR-0007](0007-ipc-contracts-and-wire-format.md): one service per
