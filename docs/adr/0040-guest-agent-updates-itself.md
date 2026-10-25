@@ -10,7 +10,8 @@
   later build; `bootstrap.json` holds the channels. Roadmap FX-31 amends points 8, 9 and 10 in place: a restart of the
   guest during an update is no failure of it, and the update is sent again after the boot. Point 10's clock is
   amended by [ADR-0065](0065-windows-clock-keeps-local-time.md): the worker sets it on every run's first connection
-  and on the first after a restart of the guest.
+  and on the first after a restart of the guest. Point 11 is amended by
+  [ADR-0083](0083-notarized-releases-and-sparkle-updates.md): the package is notarized inside the release's disk image.
 - Date: 2026-10-09
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`: `keeps_the_bootstrap`, the `update`, `install` and
   `server` tests), `GuestAgentChannelTests`, `GuestAgentClientTests`, `VirtualMachineRunnerTests`,

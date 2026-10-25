@@ -51,7 +51,7 @@ Decisions and their reasons are recorded as ADRs in [`docs/adr`](adr/).
 
 | Process | Bundle identifier | Lifetime | Owns |
 |---|---|---|---|
-| `OSMates.app` | `com.osmates.OSMates` | while the user has it open | the library window, the creator and Settings ([ADR-0047](adr/0047-library-window-and-machine-creator.md)); registering the LaunchAgent; no machine |
+| `OSMates.app` | `com.osmates.OSMates` | while the user has it open | the library window, the creator and Settings ([ADR-0047](adr/0047-library-window-and-machine-creator.md)); registering the LaunchAgent, never from a read-only volume; updating itself with Sparkle ([ADR-0083](adr/0083-notarized-releases-and-sparkle-updates.md)); no machine |
 | `osmatesd` | `com.osmates.OSMates.Daemon` | started on demand by launchd, per user; with `--latest-restore-image`, by `osmatesd` for one lookup ([ADR-0068](adr/0068-the-newest-restore-image-is-looked-up-in-a-process-of-its-own.md)) | the list of machines and their states; the machine library and the image cache ([ADR-0014](adr/0014-machine-bundles.md), [ADR-0015](adr/0015-linux-machines-from-cloud-images.md)), and the library's trash ([ADR-0053](adr/0053-disk-image-copies-take-the-clone-work.md)); shared vmnet networks ([ADR-0008](adr/0008-vmnet-network-ownership.md)); jobs and their output ([ADR-0031](adr/0031-jobs.md)); the machines' events ([ADR-0035](adr/0035-frames-events-and-input.md)) |
 | `OSMatesWorker.app` | `com.osmates.OSMates.Worker` | one instance per running VM; a stopped machine's window may outlive the machine, until it is closed, started again or deleted ([ADR-0048](adr/0048-the-machine-window.md), [ADR-0051](adr/0051-firmware-trust-setup-and-tpm-state.md)); a creation's worker holds its staging bundle's lock, ends with its creation and keeps no window ([ADR-0063](adr/0063-a-creations-worker-ends-with-its-creation.md)) | the machine's window, its menus, toolbar and keyboard capture ([ADR-0048](adr/0048-the-machine-window.md)); the `VZVirtualMachine`, or the Hypervisor.framework VM ([ADR-0018](adr/0018-hypervisor-engine.md)) with the file server of its shares ([ADR-0043](adr/0043-shared-folders.md)), its own vmnet network, its Dock tile ([ADR-0009](adr/0009-per-vm-dock-identity.md), [ADR-0061](adr/0061-app-icon.md)) |
 | `osmates` | `com.osmates.OSMates.CLI` | one command, an agent's MCP session (`osmates mcp`), or ssh's ProxyCommand (`osmates ssh-proxy`), which connects to a guest for the person's ssh and hands ssh the socket ([ADR-0056](adr/0056-ssh.md)) | nothing; it is a client of `osmatesd`, the person's but for `osmates mcp`, whose every session is an agent's ([ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md)) |
@@ -137,6 +137,7 @@ OSMates.app/Contents/
   Helpers/osmatesd
   Helpers/osmates
   Helpers/OSMatesWorker.app
+  Frameworks/Sparkle.framework           Sparkle 2, which updates a release (ADR-0083)
   Library/LaunchAgents/com.osmates.OSMates.Daemon.plist
   Resources/osmates-agent-linux-arm64    the guest agent, which new Linux machines get on their seed volume
   Resources/osmates-agent-windows-arm64.exe   the agent new Windows machines get on their answer disc
@@ -144,6 +145,7 @@ OSMates.app/Contents/
   Resources/WindowsDrivers/              virtio-win's GPU, network and file system drivers and WinFsp's installer,
                                          for Windows machines' answer disc
   Resources/GuestAgents.json             each system's agent with its SHA-256, which workers update agents to
+  Resources/Licenses/Sparkle/LICENSE     Sparkle's license, with those of the code it carries, such as bsdiff
 ```
 
 ## Layers
@@ -273,7 +275,7 @@ its `ElementActionOutcome`, from the effect the agent reads back or else a chang
 |---|---|
 | `OSMatesDaemon/main.swift` | the library's leftovers and trash, taken up before the supervisor resumes ([ADR-0053](adr/0053-disk-image-copies-take-the-clone-work.md)); the host's capacity, with Virtualization.framework's allowed ranges; `FileMachineStore` (with the guest agents that `GuestAgents.json` names in the app's resources, the Windows drivers and WinFsp in `WindowsDrivers`, and OSMates' ssh_config), `ImageCache`, `RestoreImages` with `osmatesd` itself, which answers `--latest-restore-image` before anything else ([ADR-0068](adr/0068-the-newest-restore-image-is-looked-up-in-a-process-of-its-own.md)), `KeychainSecretStore`, `SystemResolvers`, the CLI beside `osmatesd` as ssh's ProxyCommand, `SSHUserConfiguration` and the Mac's name into `MachineLibrary`, which writes the ssh_config at start ([ADR-0056](adr/0056-ssh.md)); `FileBundleLock` into `MachineLibrary` ([ADR-0063](adr/0063-a-creations-worker-ends-with-its-creation.md)); the library, `VmnetNetworkProvider`, `WorkspaceWorkerLauncher` and `SystemProcessMonitor` into `VirtualMachineSupervisor`; the supervisor, `FileJobOutputStore` and `HostFiles` into `JobQueue`, which resumes recorded downloads at start; `FilePermissionStore`, `SystemCodeIdentity`, `SystemProcessMonitor`, `WorkspaceAppPresenter` and `HostFiles` into `AgentAccess`, which the supervisor takes; all exposed through `DaemonListener`'s three listeners, the person's through the supervisor, the queue and `PersonAccess`, and each agent's session through an `AgentGate` ([ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md)) |
 | `OSMatesWorker/WorkerAppDelegate.swift` | `XPCWorkerCoordinator`, and an `EngineRouter` over `VirtualizationEngine` (with `NetworkBinder`, the machine's window to show the display, and `GuestAgentClient` for the guest agent's port, with the machine's paused time) and `HypervisorEngine` (whose framebuffer shows in the same window, with `GuestAgentClient` for its serial port, `NetworkBinder`'s `VmnetInterface` for its network device's link, a `FUSEServer` per machine for its file system, which keeps shares out of the protected folders the assignment carries, the window's drop of files and drag of them off it, and `HostPowerSource` for its battery), both with one `APFSDiskImageCopier` ([ADR-0053](adr/0053-disk-image-copies-take-the-clone-work.md)), into `VirtualMachineRunner`, with `FileBundleLock` for an installation ([ADR-0063](adr/0063-a-creations-worker-ends-with-its-creation.md)), the app's agents from `GuestAgentPackages`, `ProcessLog` for the worker's log, and `SystemPasteboard` and `HostFiles` for the clipboard; the connection's interruptions into `rejoin()`; the open-file limit, raised to the system's for the file server ([ADR-0043](adr/0043-shared-folders.md)); a user-initiated, latency-critical activity while the machine runs, which keeps App Nap off a worker whose window is hidden ([ADR-0053](adr/0053-disk-image-copies-take-the-clone-work.md)); the runner and an `XPCVirtualMachineService` on the worker's own connection into `MachineWindowModel`, which `MachineWindowController` shows with the main menu, the toolbar, the Dock menu and `InputCapture`, which hands keys to Virtualization.framework's view through `PersonInput` and to the engine's keyboard through the runner's input turns, with `SystemShortcuts` over `SymbolicHotKeys` ([ADR-0054](adr/0054-keyboard-shortcuts-and-layouts.md)), and `StopPolicy` once the machine stops: the window stays with Start, or the worker ends ([ADR-0048](adr/0048-the-machine-window.md)); `VisionTextRecognizer` into the runner; a Quit refused while a stop waits for Windows, and SIGTERM, through `TerminationSignal`, into the runner's `terminate()` before the worker exits, at most 10 seconds later ([ADR-0060](adr/0060-stops-wait-for-windows-servicing.md)); an installation's window takes its origin from the assignment and never stays ([ADR-0063](adr/0063-a-creations-worker-ends-with-its-creation.md)); a machine started without its window has it built and not shown ([ADR-0071](adr/0071-guest-programs-outlive-a-silent-agent.md)) |
-| `OSMates/OSMatesApp.swift` | the app's `DaemonConnection` and `XPCVirtualMachineService` for its ports into `LibraryModel`, `ApprovalModel` with `ApprovalNotifier`'s notifications and the URL scheme, and `AgentsModel` ([ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md)), with the connection's interruptions, which builds the creator's model with them; an `SSHSetup` over `SSHConfigEditor`, `TerminalScript`, `VSCode` and `SSHDialer`'s networks, with the CLI in the app's `Helpers` ([ADR-0056](adr/0056-ssh.md)); `LaunchAgentRegistration` into `BackgroundService`; the library `Window`, its commands and `Settings` ([ADR-0047](adr/0047-library-window-and-machine-creator.md)) |
+| `OSMates/OSMatesApp.swift` | the app's `DaemonConnection` and `XPCVirtualMachineService` for its ports into `LibraryModel`, `ApprovalModel` with `ApprovalNotifier`'s notifications and the URL scheme, and `AgentsModel` ([ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md)), with the connection's interruptions, which builds the creator's model with them; an `SSHSetup` over `SSHConfigEditor`, `TerminalScript`, `VSCode` and `SSHDialer`'s networks, with the CLI in the app's `Helpers` ([ADR-0056](adr/0056-ssh.md)); `LaunchAgentRegistration` into `BackgroundService`; the library `Window`, its commands and `Settings` ([ADR-0047](adr/0047-library-window-and-machine-creator.md)); the app delegate's `SoftwareUpdater` over Sparkle's `SPUStandardUpdaterController`, started once a launch with windows finishes and never in a build without `SUPublicEDKey`, into Check for Updates… and the Updates pane ([ADR-0083](adr/0083-notarized-releases-and-sparkle-updates.md)) |
 | `OSMatesCLI/OSMatesCommand.swift` | `XPCVirtualMachineService` on the command line's connection for every command; `osmates mcp` opens each session as an agent's, with its process, its profile and the name the client gave, and puts the service, the profile, `VisionTextRecognizer` and `HandedFiles.open` behind `VirtualMachineToolbox` and `MCPServer` on stdio ([ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md)) |
 | `OSMatesCLI/MCPClientCommands.swift` | `ClientRegistrar` with the user's home and environment, for `osmates mcp install`, `uninstall` and `clients` |
 | `OSMatesCLI/SSHCommands.swift` | `osmates ssh`, which runs `/usr/bin/ssh` on OSMates' ssh_config after the endpoint; `osmates ssh-proxy`, `SSHDialer` behind ssh's ProxyCommand; `osmates ssh-config` over `SSHConfigEditor`, with the names the library listing carries ([ADR-0056](adr/0056-ssh.md)) |
@@ -295,17 +297,22 @@ OSMatesCLI/              osmates command-line tool target
 Packages/OSMatesKit/     local Swift package, a folder of the project: Sources/<Module>, Tests/<Module>Tests
 osmates-agent/           the guest agent, a Rust crate built for arm64 Linux, macOS and Windows (ADR-0016, 0019, 0028, 0032)
 plugins/osmates/         the Claude Code plugin: the MCP server and a skill; .claude-plugin/ is its marketplace
-ThirdParty/              files from other projects that the app carries, unchanged, with their licenses (ADR-0030, ADR-0043)
-Configs/Shared.xcconfig  settings shared by every target
-scripts/                 longer procedures, such as building the Linux test guest and the guest agent
-docs/                    roadmap, architecture, ADRs, spike reports
-.github/workflows/       CI: lint, unit tests, unsigned build, test build for Xcode; the nightly client contract tests
-Makefile                 build, build-tests, test, integration, windows-base, uitest, contract, format, lint, check
+ThirdParty/              files from other projects that the app carries, unchanged, with their licenses (ADR-0030, ADR-0043,
+                         ADR-0083)
+Configs/                 Shared.xcconfig, the settings shared by every target; ExportOptions.plist, a release's export
+scripts/                 longer procedures, such as building the Linux test guest, the guest agent and a release
+docs/                    roadmap, architecture, ADRs, spike reports; releases/ for a release's notes, once one has them (ADR-0083)
+.github/workflows/       CI: lint, unit tests, unsigned build, test build for Xcode; the nightly client contract tests;
+                         the release on a v* tag (ADR-0083)
+Makefile                 build, build-tests, test, integration, windows-base, uitest, contract, format, lint, check,
+                         release, publish
 ```
 
 Each target folder is named after its target. Entitlements sit in the target's folder as
-`<Target>.entitlements`, and Info.plist content comes from `INFOPLIST_KEY_*` build settings, but for the app's URL scheme,
-which no setting carries and `OSMates/Info.plist` holds alone ([ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md)). Executables that a
+`<Target>.entitlements`, and Info.plist content comes from `INFOPLIST_KEY_*` build settings, but for the app's URL scheme
+and Sparkle's feed, key and checks, which no setting carries and `OSMates/Info.plist` holds alone
+([ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md), [ADR-0083](adr/0083-notarized-releases-and-sparkle-updates.md)).
+`MARKETING_VERSION` in `Configs/Shared.xcconfig` is the release version and `CFBundleVersion` too. Executables that a
 user types have lowercase Unix names (`osmates`, `osmatesd`). Targets and modules use the `OSMates` prefix, so
 that a module never shadows an Apple framework of the same name.
 
@@ -327,8 +334,9 @@ that a module never shadows an Apple framework of the same name.
   ([ADR-0007](adr/0007-ipc-contracts-and-wire-format.md), [ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md)).
 - **Formatting:** `swift format` with `.swift-format` at the root, `cargo fmt` and `cargo clippy` for the guest
   agent; `.editorconfig` for editors. `make format` formats and `make lint` checks.
-- **Tests:** Swift Testing. `make test` runs the unit tests in `Packages/OSMatesKit/Tests` and the guest agent's
-  `cargo test`. In Xcode, the `OSMates` scheme runs the same Swift tests through `UnitTests.xctestplan`, which
+- **Tests:** Swift Testing. `make test` runs the unit tests in `Packages/OSMatesKit/Tests`, the guest agent's
+  `cargo test` and `scripts/test-appcast.sh`, which checks a release's version against appcast files
+  ([ADR-0083](adr/0083-notarized-releases-and-sparkle-updates.md)). In Xcode, the `OSMates` scheme runs the same Swift tests through `UnitTests.xctestplan`, which
   `make build-tests` builds ([ADR-0038](adr/0038-xcode-test-plan.md)).
   `make integration` builds and signs the app, builds the Linux test guest and runs
   `OSMatesIntegrationTests` against real VMs. It, `make windows-base`, `make contract` and `make uitest` share the
@@ -431,4 +439,5 @@ but for vmnet's offloads, which spike S8's probe (`docs/spikes/probes/s8`) check
 | Windows draws a ghost of a hung window, a window of `dwm.exe` in front of it, and the GetWindow chain lists neither Start nor Search while they show | The hung window is listed `unresponsive`, its ghost as Windows draws it, and, while the foreground window is not in the chain, the roots take UI Automation's root children that the chain lacks ([ADR-0058](adr/0058-windows-accessibility-tree.md)) |
 | `virtiofs.exe` reads FUSE error numbers as Microsoft's C runtime numbers them, not as Linux does | Read-only shares answer `EACCES`, which Windows shows as Access denied; a few uncommon errors show as other ones ([ADR-0043](adr/0043-shared-folders.md)) |
 | `virtiofs.exe` deletes a file when its handle closes, where WinFsp drops the error, and opens a volume's root by looking up `.` | A read-only share shows no write permission, which makes WinFsp refuse the delete, and `LOOKUP` alone takes `.` and `..` ([ADR-0043](adr/0043-shared-folders.md)) |
+| Gatekeeper translocates a downloaded app that the person did not move with Finder, such as one opened on its disk image, to a random read-only place | The app registers `osmatesd` only from a writable volume, and otherwise says to move it to Applications ([ADR-0083](adr/0083-notarized-releases-and-sparkle-updates.md)) |
 | macOS asks the person before a process reads Documents, Desktop or Downloads | The daemon checks a share's path without opening it, and the worker that serves it is the process macOS asks ([ADR-0043](adr/0043-shared-folders.md)) |

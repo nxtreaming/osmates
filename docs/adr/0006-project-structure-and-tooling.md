@@ -2,7 +2,9 @@
 
 - Status: accepted. Project file, automation, tests and CI are amended by [ADR-0038](0038-xcode-test-plan.md). Build
   settings are amended by [ADR-0077](0077-agent-permissions-approvals-and-leases.md): the app's Info.plist file holds
-  its URL scheme, which no `INFOPLIST_KEY_` setting carries.
+  its URL scheme, which no `INFOPLIST_KEY_` setting carries. Build settings, automation and CI are amended by
+  [ADR-0083](0083-notarized-releases-and-sparkle-updates.md): `CFBundleVersion` is `MARKETING_VERSION`, the Info.plist
+  file holds Sparkle's keys, and `make release`, `make publish` and a release workflow on tags make releases.
 - Date: 2026-10-06
 - Evidence: a survey of the project structure and tooling of open-source macOS apps (2026-10-06)
 

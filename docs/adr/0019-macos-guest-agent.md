@@ -1,6 +1,8 @@
 # ADR-0019: macOS guests get the agent as an installer package on a shared folder
 
-- Status: accepted. Points 2 and 4 are amended by [ADR-0040](0040-guest-agent-updates-itself.md).
+- Status: accepted. Points 2 and 4 are amended by [ADR-0040](0040-guest-agent-updates-itself.md). The consequence on
+  releases is amended by [ADR-0083](0083-notarized-releases-and-sparkle-updates.md): a release signs the package with
+  Developer ID Installer as it builds it, and notarizes it inside the disk image.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.MacOS` (opt-in), the agent's tests on macOS
 

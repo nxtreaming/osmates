@@ -232,13 +232,65 @@ Rules:
   consequences ([ADR-0001](docs/adr/0001-record-architecture-decisions.md)). Do not edit an accepted ADR's
   decision; supersede it with a new one.
 
+## Releases
+
+A release's version is `MARKETING_VERSION` in `Configs/Shared.xcconfig`: each beta is `0.N.0`, counting up from 0.1.0,
+a fix `0.N.P`, and 1.0.0 comes at M8. `CFBundleVersion` is the same number, which Sparkle compares, and a version is
+published once ([ADR-0083](docs/adr/0083-notarized-releases-and-sparkle-updates.md)). Set it in the release's pull
+request, with the update's notes in `docs/releases/<version>.md`, which Sparkle shows; a release without the file has
+no notes. After the merge, tag the merge commit `v<version>`, or `v<version>-beta.<n>` for Sparkle's beta channel, and
+push the tag: `.github/workflows/release.yml` runs the two targets below on it. The same targets make a release on a
+Mac:
+
+```sh
+make release VERSION=0.2.0 [CHANNEL=beta]   # .build/release/0.2.0: the notarized DMG, its checks, dSYMs, appcast
+make publish VERSION=0.2.0                  # uploads feed/ to the bucket behind downloads.osmates.com
+```
+
+`make release` first checks that the tree is committed, with no untracked file in the folders the build reads, and that
+every credential is there, and names any that is not. While `downloads.osmates.com` has no appcast it stops, since a
+missing feed is also a domain or a bucket that is not set up: the first release is
+`make release VERSION=0.1.0 CHANNEL=beta FIRST_RELEASE=1`, made on a Mac: `release.yml` never sets `FIRST_RELEASE`,
+so the first release cannot come from a tag. On a Mac the credentials are:
+
+- the team's Developer ID Application and Developer ID Installer identities in the login keychain. Only the team's
+  Account Holder makes them; choose the G2 Sub-CA, since a certificate of the previous one expires in February 2027;
+- `notarytool`'s keychain profile `osmates-notary`:
+  `xcrun notarytool store-credentials osmates-notary --key AuthKey_<id>.p8 --key-id <id> --issuer <issuer>`, with a
+  team API key from App Store Connect;
+- Sparkle's EdDSA key in the login keychain under the account `osmates`, whose public key `scripts/release.sh` holds
+  and passes to the release's archive alone: no other build, Debug or Release, checks for updates. Sparkle's tools are
+  in `.build/xcode/SourcePackages/artifacts/sparkle/Sparkle/bin` after a build: `generate_keys --account osmates -p`
+  prints the public key and `-x <file>` exports the private one. macOS may ask once whether `generate_appcast` and
+  `sign_update` may use the key.
+
+`make publish` needs the AWS CLI (`brew install awscli`), which speaks R2's S3 API, and `R2_ACCOUNT_ID`,
+`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_BUCKET` (`osmates-downloads`) in the environment, from an R2 API
+token with Object Read & Write on that bucket. It uploads what the bucket does not have, and stops at a file the bucket
+has with other bytes, since the appcast describes the local one: once a disk image is up, its version is spent, and a
+release made again needs a new `MARKETING_VERSION`. The workflow takes the same credentials from repository secrets:
+`DEVELOPER_ID_P12` (one `.p12` with both identities, base64) and `DEVELOPER_ID_P12_PASSWORD`, `NOTARY_API_KEY_P8` (the
+`.p8`, base64), `NOTARY_API_KEY_ID` and `NOTARY_API_ISSUER_ID`, `SPARKLE_PRIVATE_KEY` (what
+`generate_keys --account osmates -x <file>` writes), and the four `R2_` values. A release builds with the network, for
+the timestamps and the notary service, and downloads the disk images of the appcast's items, which Sparkle makes its
+deltas from.
+
+`IntegrationTests.ReleaseInstall` checks a release on a clean Mac: with `OSMATES_MACOS_IPSW`, it installs a new macOS
+machine and opens `OSMATES_RELEASE_APP`, the app `make release` exported, for the first time with the system in
+German, Japanese and English; `OSMATES_RELEASE_DMG`, the notarized disk image, adds Gatekeeper's checks of a download
+dragged to Applications in Finder, offline too, Register, a machine's worker launched from that copy, and a second
+account that registers its own `osmatesd`. `OSMATES_RELEASE_PREVIOUS_DMG`, a release older than the feed's newest beta,
+runs `updatesThroughSparkle` on a machine of its own: that release installed, then updated through Sparkle from
+`downloads.osmates.com`.
+
 ## Commits and pull requests
 
 - Keep each commit to one logical change and make sure it builds.
 - Write the subject line in the imperative mood.
 - A pull request says what changed and why, and how it was tested. Name the integration tests you ran if the
   change touches workers, networking or the daemon.
-- CI runs `make lint`, `make test`, an unsigned `make build` and `make build-tests` on every pull request.
+- CI runs `make lint`, `make test`, an unsigned `make build` and `make build-tests` on every pull request, and a
+  release on every `v*` tag.
 
 ## License
 
