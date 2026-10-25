@@ -25,6 +25,8 @@ mod server;
 #[cfg(windows)]
 mod service;
 mod session;
+#[cfg(target_os = "macos")]
+mod setup;
 mod update;
 #[cfg(unix)]
 mod users;
@@ -33,8 +35,47 @@ mod vsock;
 
 use std::process::ExitCode;
 
+// In macOS, `setup` serves the host once on port 1024 as the account while a new machine is created (ADR-0080).
 #[cfg(unix)]
 fn main() -> ExitCode {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    match mode(&arguments) {
+        Some(Mode::Serve) => serve(),
+        #[cfg(target_os = "macos")]
+        Some(Mode::SetUp) => setup::run(),
+        None => {
+            eprintln!("usage: {USAGE}");
+            ExitCode::from(64)
+        }
+    }
+}
+
+#[cfg(unix)]
+#[derive(Debug, PartialEq)]
+enum Mode {
+    Serve,
+    #[cfg(target_os = "macos")]
+    SetUp,
+}
+
+#[cfg(unix)]
+fn mode(arguments: &[&str]) -> Option<Mode> {
+    match arguments {
+        [] => Some(Mode::Serve),
+        #[cfg(target_os = "macos")]
+        ["setup"] => Some(Mode::SetUp),
+        _ => None,
+    }
+}
+
+#[cfg(target_os = "macos")]
+const USAGE: &str = "osmates-agent [setup]";
+#[cfg(all(unix, not(target_os = "macos")))]
+const USAGE: &str = "osmates-agent";
+
+#[cfg(unix)]
+fn serve() -> ExitCode {
     let updates = update::this_agent();
     let listener = match vsock::Listener::bind(protocol::PORT) {
         Ok(listener) => listener,
@@ -133,6 +174,19 @@ fn display_scale(arguments: &[&str]) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn main_takes_setup_on_macos_only() {
+        assert_eq!(mode(&[]), Some(Mode::Serve));
+        #[cfg(target_os = "macos")]
+        assert_eq!(mode(&["setup"]), Some(Mode::SetUp));
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(mode(&["setup"]), None);
+        assert_eq!(mode(&["setup", "now"]), None);
+        assert_eq!(mode(&["install"]), None);
+        assert_eq!(mode(&["serve"]), None);
+    }
 
     #[test]
     fn display_takes_a_scale() {
