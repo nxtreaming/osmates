@@ -996,8 +996,9 @@ extension IntegrationTests {
 
         // ADR-0054: the engine's keyboard declares usages up to 0xFF, so Ubuntu reads the ISO and JIS keys. A reader of
         // the keyboard's evdev node writes each press and release to the serial console, and KEYPROBE-DROPPED when
-        // evdev dropped events for it; at the keyboard's pace it keeps up with a long line (ADR-0066).
-        // agetty hangs up the serial port when it starts, so each line opens it again.
+        // evdev dropped events for it; at the keyboard's pace it keeps up with a long line (ADR-0066), and a killed
+        // MCP session's held key goes up (ADR-0074). agetty hangs up the serial port when it starts, so each line opens
+        // it again.
         @Test(.timeLimit(.minutes(15)))
         func reportsISOAndJISKeysToUbuntu() async throws {
             let environment = try #require(environment)
@@ -1068,6 +1069,20 @@ extension IntegrationTests {
                 })
             #expect(Array(probed().dropFirst(expected.count)) == typed)
             #expect(!Self.text(of: environment.console(of: spec)).contains("KEYPROBE-DROPPED"))
+
+            // FX-24 (ADR-0074): an MCP session killed while hold_key holds right Control, KEY_RIGHTCTRL, lets it go.
+            let before = probed().count
+            let session = try MCPSession(environment: environment, machine: spec.name)
+            try session.send(
+                "input_actions",
+                ["vm": spec.name, "actions": [["action": "hold_key", "text": "right-control", "duration": 30]]])
+            #expect(try await environment.eventually(timeout: .seconds(10)) { probed().count > before })
+            session.kill()
+            let killed = ContinuousClock.now
+            while probed().count < before + 2, ContinuousClock.now - killed < .seconds(2) {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            #expect(Array(probed().dropFirst(before)) == ["KEYPROBE 97 1", "KEYPROBE 97 0"])
         }
 
         // The keys of DisplayControl's sentence in Linux's input-event-codes.h.

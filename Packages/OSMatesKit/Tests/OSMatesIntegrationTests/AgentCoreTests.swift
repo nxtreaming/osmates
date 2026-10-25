@@ -248,23 +248,11 @@ final class MCPSession: @unchecked Sendable {
     // test that waits on a pipe.
     func call(_ tool: String, _ arguments: [String: Any]) throws -> [String: Any] {
         let timeout = IntegrationEnvironment.commandTimeout
-        guard process.isRunning else { throw CommandFailure(command: "osmates mcp", output: "has ended") }
-        nextID += 1
-        let request: [String: Any] = [
-            "jsonrpc": "2.0", "id": nextID, "method": "tools/call",
-            "params": [
-                "name": tool, "arguments": arguments,
-                "_meta": [
-                    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-                    "io.modelcontextprotocol/clientCapabilities": [String: Any](),
-                ],
-            ],
-        ]
         let started = ContinuousClock.now
         let deadline = DispatchWorkItem { [process] in process.terminate() }
         DispatchQueue.global().asyncAfter(deadline: .now() + Double(timeout.components.seconds), execute: deadline)
         defer { deadline.cancel() }
-        input.fileHandleForWriting.write(try JSONSerialization.data(withJSONObject: request) + Data("\n".utf8))
+        try send(tool, arguments)
         while true {
             if let newline = buffer.firstIndex(of: UInt8(ascii: "\n")) {
                 let line = buffer[..<newline]
@@ -283,6 +271,37 @@ final class MCPSession: @unchecked Sendable {
                 throw CommandFailure(command: "osmates mcp", output: ended ?? "closed its output")
             }
             buffer.append(data)
+        }
+    }
+
+    // Writes a call without waiting for its answer, as an agent does that is killed before it comes.
+    func send(_ tool: String, _ arguments: [String: Any]) throws {
+        guard process.isRunning else { throw CommandFailure(command: "osmates mcp", output: "has ended") }
+        nextID += 1
+        let request: [String: Any] = [
+            "jsonrpc": "2.0", "id": nextID, "method": "tools/call",
+            "params": [
+                "name": tool, "arguments": arguments,
+                "_meta": [
+                    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                    "io.modelcontextprotocol/clientCapabilities": [String: Any](),
+                ],
+            ],
+        ]
+        input.fileHandleForWriting.write(try JSONSerialization.data(withJSONObject: request) + Data("\n".utf8))
+    }
+
+    // SIGKILL, which lets the process send nothing more.
+    func kill() {
+        Darwin.kill(process.processIdentifier, SIGKILL)
+        process.waitUntilExit()
+    }
+
+    // Whether the answer to the last call sent came out before the process ended.
+    func answeredTheLastCall() -> Bool {
+        buffer.append(output.fileHandleForReading.readDataToEndOfFile())
+        return buffer.split(separator: UInt8(ascii: "\n")).contains { line in
+            (try? JSONSerialization.jsonObject(with: line) as? [String: Any])?["id"] as? Int == nextID
         }
     }
 

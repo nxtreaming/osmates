@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -87,15 +88,24 @@ extension IntegrationTests {
             }
         }
 
+        // FX-39: a worker that became active without the person says which app was in use before it (ADR-0074).
+        func stop(_ spec: VirtualMachineSpec, in environment: IntegrationEnvironment) {
+            let log = (try? environment.run(environment.cli, "vm", "logs", spec.name, "--source", "worker")) ?? ""
+            for line in log.split(separator: "\n") where line.contains("became active without the person") {
+                print("\(spec.name)'s worker: \(line)")
+            }
+            environment.stop(spec)
+        }
+
         // The guest pixel that an absolute pointer value lands on.
         func pixel(_ value: Int, across size: Int) -> Int {
             value * size / Self.absoluteRange
         }
 
-        @Test func screenshotsShowTheGuestDisplayPixelForPixel() async throws {
+        @Test(.timeLimit(.minutes(10))) func screenshotsShowTheGuestDisplayPixelForPixel() async throws {
             let environment = try #require(environment)
             let spec = try await startMachine(named: "s1-screenshot", in: environment)
-            defer { environment.stop(spec) }
+            defer { stop(spec, in: environment) }
             let file = environment.workDirectory.appending(path: "s1-screenshot.png")
 
             try environment.run(environment.cli, "vm", "screenshot", spec.name, "--output", file.path)
@@ -106,10 +116,10 @@ extension IntegrationTests {
             #expect(try TestPattern.yellowSquare(in: image) == CGRect(x: 200, y: 100, width: 100, height: 100))
         }
 
-        @Test func typedTextArrivesAsKeystrokesWithShift() async throws {
+        @Test(.timeLimit(.minutes(10))) func typedTextArrivesAsKeystrokesWithShift() async throws {
             let environment = try #require(environment)
             let spec = try await startMachine(named: "s1-keyboard", in: environment)
-            defer { environment.stop(spec) }
+            defer { stop(spec, in: environment) }
 
             let typed = try await events(from: "type", "Ab1!", on: spec, in: environment)
             #expect(
@@ -139,7 +149,7 @@ extension IntegrationTests {
         @Test(.timeLimit(.minutes(10))) func isoKeysReachALinuxGuestAndTheOthersAreRefused() async throws {
             let environment = try #require(environment)
             let spec = try await startMachine(named: "s1-iso", in: environment)
-            defer { environment.stop(spec) }
+            defer { stop(spec, in: environment) }
 
             let iso = try await events(from: "key", "grave", "intl-backslash", on: spec, in: environment)
             #expect(
@@ -173,7 +183,7 @@ extension IntegrationTests {
         @Test(.timeLimit(.minutes(10))) func longTextArrivesWholeAndInOrder() async throws {
             let environment = try #require(environment)
             let spec = try await startMachine(named: "s1-long-text", in: environment)
-            defer { environment.stop(spec) }
+            defer { stop(spec, in: environment) }
             let text = String(repeating: Self.sentence, count: 10)
 
             let before = environment.console(of: spec).count
@@ -191,7 +201,7 @@ extension IntegrationTests {
         @Test(.timeLimit(.minutes(10))) func keysSendLongerTextInParts() async throws {
             let environment = try #require(environment)
             let spec = try await startMachine(named: "s1-parts", in: environment)
-            defer { environment.stop(spec) }
+            defer { stop(spec, in: environment) }
             let text = String(repeating: Self.sentence, count: 15)
             let parts = try InputAction.typingParts(of: text)
             #expect(parts.count == 2)
@@ -228,7 +238,7 @@ extension IntegrationTests {
         @Test(.timeLimit(.minutes(10))) func pointerActionsLandOnTheGuestPixel() async throws {
             let environment = try #require(environment)
             let spec = try await startMachine(named: "s1-pointer", in: environment)
-            defer { environment.stop(spec) }
+            defer { stop(spec, in: environment) }
 
             let click = try await events(from: "click", "250", "150", "--button", "right", on: spec, in: environment)
             let x = try #require(click.last { $0.code == "ABS_X" }?.value)
@@ -264,7 +274,7 @@ extension IntegrationTests {
         @Test(.timeLimit(.minutes(10))) func pointerActionsHoldModifiersAndScrollByPartOfANotch() async throws {
             let environment = try #require(environment)
             let spec = try await startMachine(named: "m1-pointer", in: environment)
-            defer { environment.stop(spec) }
+            defer { stop(spec, in: environment) }
 
             let click = try await events(from: "click", "250", "150", "--holding", "shift", on: spec, in: environment)
             #expect(
@@ -293,7 +303,7 @@ extension IntegrationTests {
         @Test(.timeLimit(.minutes(10))) func resizesTheDisplayAndInputFollowsTheShownSize() async throws {
             let environment = try #require(environment)
             let spec = try await startMachine(named: "ui03-resize", in: environment)
-            defer { environment.stop(spec) }
+            defer { stop(spec, in: environment) }
 
             let refusal = environment.failure(["vm", "resize", spec.name, "1280x800", "--scale", "2"])
             #expect(refusal?.contains("without a scale") == true, "\(String(describing: refusal))")
@@ -325,7 +335,7 @@ extension IntegrationTests {
         @Test(.timeLimit(.minutes(10))) func pausesAndResumes() async throws {
             let environment = try #require(environment)
             let spec = try await startMachine(named: "ui03-pause", in: environment)
-            defer { environment.stop(spec) }
+            defer { stop(spec, in: environment) }
 
             try environment.run(environment.cli, "vm", "pause", spec.name)
 
@@ -347,11 +357,105 @@ extension IntegrationTests {
             #expect(again?.contains("is not paused") == true, "\(String(describing: again))")
         }
 
+        // FX-24 (ADR-0074): what an MCP session holds goes up when the session ends, killed or closed, a key_down still on
+        // its way included. One agent's session drives a machine at a time, so each one acts once osmatesd saw the one
+        // before end (ADR-0077 point 9). A lease's end lets go too, so only a key_down that reaches the worker after it
+        // needs the caller's end.
+        @Test(.timeLimit(.minutes(10))) func aCallersKeysAndButtonsGoUpWhenItsSessionEnds() async throws {
+            let environment = try #require(environment)
+            let spec = try await startMachine(named: "fx24-callers", in: environment)
+            defer { stop(spec, in: environment) }
+            func seen(_ code: String, _ value: Int, since mark: Int) -> Bool {
+                events(since: mark, on: spec, in: environment).contains(InputEvent(code: code, value: value))
+            }
+            func within(_ limit: Duration, _ condition: () -> Bool) async throws -> Bool {
+                let deadline = ContinuousClock.now + limit
+                while !condition(), ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                return condition()
+            }
+            func act(_ session: MCPSession, _ action: [String: Any]) throws {
+                let result = try session.call("input_actions", ["vm": spec.name, "actions": [action]])
+                #expect(result["isError"] as? Bool != true, "\(result)")
+            }
+            func session() async throws -> MCPSession {
+                let free = try await environment.eventually(timeout: .seconds(10)) {
+                    (try? environment.run(environment.cli, "vm", "control", spec.name))?.contains("No agent") == true
+                }
+                #expect(free, "the session before still drives \(spec.name)")
+                return try MCPSession(environment: environment, machine: spec.name)
+            }
+
+            let holding = try await session()
+            var mark = environment.console(of: spec).count
+            try holding.send(
+                "input_actions", ["vm": spec.name, "actions": [["action": "hold_key", "text": "alt", "duration": 30]]])
+            #expect(try await within(.seconds(10)) { seen("KEY_LEFTALT", 1, since: mark) })
+            mark = environment.console(of: spec).count
+            holding.kill()
+            #expect(try await within(.seconds(2)) { seen("KEY_LEFTALT", 0, since: mark) }, "hold_key's alt went up")
+
+            let button = try await session()
+            try act(button, ["action": "left_mouse_down", "coordinate": [300, 200]])
+            mark = environment.console(of: spec).count
+            button.kill()
+            #expect(try await within(.seconds(2)) { seen("BTN_LEFT", 0, since: mark) }, "the left button went up")
+
+            // Killed before its answer, at times from before osmatesd had the key_down to after its reply. A session
+            // that already talked to osmatesd sends it at once. A key that went down without an answer before the kill
+            // was still on its way when the session ended.
+            var wentDown: [String] = []
+            for delay in [0, 5, 10, 20, 50] {
+                let early = try await session()
+                _ = try early.call("vm_info", ["vm": spec.name])
+                mark = environment.console(of: spec).count
+                try early.send("input_actions", ["vm": spec.name, "actions": [["action": "key_down", "key": "ctrl"]]])
+                try await Task.sleep(for: .milliseconds(delay))
+                early.kill()
+                let answered = early.answeredTheLastCall()
+                try await Task.sleep(for: .seconds(3))
+                if seen("KEY_LEFTCTRL", 1, since: mark) {
+                    wentDown.append("\(delay) ms \(answered ? "after" : "before") its answer")
+                    #expect(seen("KEY_LEFTCTRL", 0, since: mark), "\(events(since: mark, on: spec, in: environment))")
+                }
+            }
+            print("The killed session's key_down went down when it was killed \(wentDown).")
+            #expect(!wentDown.isEmpty, "every kill came before osmatesd had the key_down")
+
+            let shift = try await session()
+            mark = environment.console(of: spec).count
+            try act(shift, ["action": "key_down", "key": "shift"])
+            #expect(try await within(.seconds(5)) { seen("KEY_LEFTSHIFT", 1, since: mark) })
+            mark = environment.console(of: spec).count
+            shift.close()
+            #expect(try await within(.seconds(2)) { seen("KEY_LEFTSHIFT", 0, since: mark) }, "its session closed")
+        }
+
+        // FX-39 (ADR-0074): a machine started from the CLI shows its window and leaves the app in use frontmost.
+        @Test(.timeLimit(.minutes(10))) func aCLIStartLeavesTheAppInUseFrontmost() async throws {
+            let environment = try #require(environment)
+            let spec = try await startMachine(named: "fx39-cli-start", in: environment)
+            defer { stop(spec, in: environment) }
+            let worker = try #require(try environment.status(of: spec)?.workerProcessIdentifier)
+            func windowsOnScreen() -> Int {
+                let windows =
+                    CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                    as? [[String: Any]] ?? []
+                return windows.filter { ($0[kCGWindowOwnerPID as String] as? pid_t) == worker }.count
+            }
+
+            #expect(try await environment.eventually(timeout: .seconds(10)) { windowsOnScreen() > 0 }, "its window")
+            // A new instance: a running application's properties change only while the main run loop runs.
+            let application = try #require(NSRunningApplication(processIdentifier: worker))
+            #expect(!application.isActive, "the worker took the foreground")
+        }
+
         // AG-07: input changes the frame count, which a wait sees.
-        @Test func inputMovesTheFrameCount() async throws {
+        @Test(.timeLimit(.minutes(10))) func inputMovesTheFrameCount() async throws {
             let environment = try #require(environment)
             let spec = try await startMachine(named: "m1-frames", in: environment)
-            defer { environment.stop(spec) }
+            defer { stop(spec, in: environment) }
             func frame() throws -> UInt64 {
                 let output = try environment.run(
                     environment.cli, "vm", "wait", spec.name, "--until", "stable", "--quiet", "300")
