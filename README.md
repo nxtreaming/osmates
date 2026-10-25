@@ -92,7 +92,7 @@ OSMATES="$APP/Contents/Helpers/osmates"
 "$OSMATES" vm images                                     # what machines can be made from, with defaults
 "$OSMATES" vm create dev --memory 4G --disk 32G --ssh-key ~/.ssh/id_ed25519.pub
 "$OSMATES" vm start dev --wait agent                     # or a spec file: vm start <spec.json>
-"$OSMATES" vm info dev                                   # state, system, agent, addresses, screen, snapshots
+"$OSMATES" vm info dev                                   # state, system, agent, addresses, screen, snapshots, disk space
 "$OSMATES" vm list                                       # machines, and creations with their progress
 "$OSMATES" vm events dev --follow                        # the agent, the login screen, prompts, state changes
 "$OSMATES" vm logs dev --source console                  # or worker, or events
@@ -223,7 +223,10 @@ Compact Disk… in the library rewrite a stopped machine's disk in fewer, and ne
 With less than 20 GiB left after the copy, the disk may stay in many pieces, and both say so before they start
 ([ADR-0053](docs/adr/0053-disk-image-copies-take-the-clone-work.md)). What is left of a stall, Windows rides out by
 resetting its disk controller, with stornvme event 129 for each reset
-([ADR-0052](docs/adr/0052-nvme-resets-without-waiting-for-the-host.md)).
+([ADR-0052](docs/adr/0052-nvme-resets-without-waiting-for-the-host.md)). Space Windows frees leaves the disk image:
+NTFS trims as it deletes and Optimize Drives retrims each week, and `vm info` and the library show what the disk takes
+on the Mac. The Mac's volume gets it back once no snapshot or clone holds those blocks; a disk on an ExFAT or FAT
+volume cannot give space back ([ADR-0075](docs/adr/0075-disks-give-freed-blocks-back.md)).
 
 `osmates ssh <machine>` reaches a running library machine with ssh and a key of the machine's own, which OSMates makes
 and adds for the account ssh logs in as; the guest's host key is pinned at the first connection, read through the

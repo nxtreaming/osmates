@@ -126,7 +126,7 @@ struct WindowsSuitePlanTests {
                 "device-ids", "file-copy", "agent-update", "agent-silence", "agent-down", "stops", "restarts",
                 "power-supply", "secure-boot", "display", "pause", "desktop-programs", "desktop-run", "paste",
                 "clipboard", "elements", "shares", "shares-reads", "click", "keyboard-wake", "typing", "throughput",
-                "disk", "disk-fragment", "disk-snapshot", "disk-clone", "disk-clone-boot", "disk-clone-delete",
+                "disk", "trim", "disk-fragment", "disk-snapshot", "disk-clone", "disk-clone-boot", "disk-clone-delete",
                 "disk-desktop-run", "disk-snapshot-delete", "disk-compact", "restart-loop", "bitlocker",
                 "keyboard-layouts", "lock-and-sign-out", "power-button", "snapshot-revert", "memory-snapshot", "clone",
                 "keyboard-bugcheck", "moved-bundle", "servicing-stop",
@@ -151,6 +151,8 @@ struct WindowsSuitePlanTests {
         #expect(try step("moved-bundle").needs == [.bitLocker])
         // FX-26: the clock's step stops and starts the machine, and leaves its zone as it found it (ADR-0065).
         #expect(try step("clock") == Plan.Step("clock", needs: [.agent]))
+        // WE-06: after fio's measures, on a disk not yet in pieces (ADR-0075).
+        #expect(try step("trim") == Plan.Step("trim", needs: [.agent]))
         #expect(
             steps.compactMap { step in step.setting.map { "\(step.id) \($0)" } } == [
                 "agent-update OSMATES_AGENT_VARIANT", "disk OSMATES_FIO_MSI", "servicing-stop OSMATES_WINDOWS_UPDATE",
@@ -174,7 +176,7 @@ struct WindowsSuitePlanTests {
             ])
     }
 
-    // FX-21's checks, between fio's measures and BitLocker's encryption (ADR-0053).
+    // FX-21's checks, between fio's measures with the trim and BitLocker's encryption (ADR-0053).
     @Test func listsTheDiskSteps() throws {
         let ids = Plan.steps.map(\.id)
         let disk = try Plan.select("disk-fragment...disk-compact", from: ids)
@@ -184,7 +186,7 @@ struct WindowsSuitePlanTests {
                 "disk-desktop-run", "disk-snapshot-delete", "disk-compact",
             ])
         let first = try #require(ids.firstIndex(of: "disk-fragment"))
-        #expect(ids[first - 1] == "disk" && ids[first + disk.count] == "restart-loop")
+        #expect(ids[first - 2] == "disk" && ids[first - 1] == "trim" && ids[first + disk.count] == "restart-loop")
         let steps = Plan.steps.filter { disk.contains($0.id) }
         #expect(steps.allSatisfy { $0.kind == .anyMachine && $0.setting == nil })
         #expect(steps.first?.needs == [.agent])

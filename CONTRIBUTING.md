@@ -92,7 +92,10 @@ of the running machine and reverts to it, printing how long each took. It types 
 control, and again after the revert; keys that miss Notepad attach a screenshot, `vm info`, the events and the worker's
 lines since the revert, and say where Windows' keyboard focus was. It needs room for the machine's memory and 1 GiB
 more, and deletes the snapshot whether it passes or fails
-([ADR-0064](docs/adr/0064-hypervisor-memory-and-suspend.md)).
+([ADR-0064](docs/adr/0064-hypervisor-memory-and-suspend.md)). The `trim` step writes 5 GiB on C: and frees it, 4 GiB
+with Windows' delete notifications off and then a retrim, 1 GiB with them on and then another retrim; it needs that
+room in the guest and on the Mac while it runs, and turns the notifications back on whether it passes or fails
+([ADR-0075](docs/adr/0075-disks-give-freed-blocks-back.md)).
 `restart-loop` boots a clone of the machine without its disk driver, and `servicing-stop` stages a pinned cumulative
 update with DISM on the machine and stops it over the update, then on a clone and forces the clone's stop in it; on a
 clone of the base DISM took 7 minutes and the stop 1 to 6. The step runs from the ISO, and from a base or on a kept

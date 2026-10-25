@@ -6,6 +6,7 @@
   is FX-21. Its first two consequences are amended by
   [ADR-0053](0053-disk-image-copies-take-the-clone-work.md): a clone's or snapshot's copy gets its own data inside the
   hold, whose guest counter stands still, and deletes leave through the library's trash.
+  [ADR-0075](0075-disks-give-freed-blocks-back.md) does its last consequence.
 - Date: 2026-10-13
 - Evidence: `NVMeTests` (`clearsReadyWithinItsTimeoutWhileATransferIsStuck`, `startsAgainWhileATransferIsStuck`,
   `leavesGuestMemoryAloneAfterAReset`, `writesWhatTheCommandHeldWhenItStarted`,

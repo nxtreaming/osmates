@@ -10,8 +10,12 @@ protocol BlockStorage: AnyObject, Sendable {
     // Named when the volume that holds it is full.
     var path: String { get }
     var isReadOnly: Bool { get }
+    // The volume's block when the image can give blocks back to it; nil for a read-only image or a volume without holes.
+    var deallocationBlock: UInt64? { get }
     func read(into buffer: UnsafeMutableRawBufferPointer, at offset: UInt64) -> TransferResult
     func write(from buffer: UnsafeRawBufferPointer, at offset: UInt64) -> TransferResult
+    // Makes `range`, whole blocks of `deallocationBlock` or an end past the image's, a hole that reads as zeros.
+    func deallocate(_ range: Range<UInt64>) -> DeallocationResult
     // Moves what was written to permanent storage.
     func synchronize() -> SyncResult
     // Lets go of the image; nothing reads, writes or syncs it after.
@@ -23,6 +27,17 @@ enum TransferResult: Equatable, Sendable {
     // ENOSPC or EDQUOT, after `transferred` bytes went through.
     case full(transferred: Int)
     case failed(Int32)
+}
+
+enum DeallocationResult: Equatable, Sendable {
+    case done
+    // The volume did not punch the range, which keeps its data.
+    case left(Int32)
+    case failed(Int32)
+
+    init(punchError error: Int32) {
+        self = [ENOTSUP, ENOTTY, EINVAL, ENOSPC, EDQUOT].contains(error) ? .left(error) : .failed(error)
+    }
 }
 
 enum SyncResult: Equatable, Sendable {
@@ -37,6 +52,7 @@ final class FileBlockStorage: BlockStorage {
     let size: UInt64
     let path: String
     let isReadOnly: Bool
+    let deallocationBlock: UInt64?
     private let descriptor: Int32
     private let usesFsync = Atomic(false)
     private let isClosed = Atomic(false)
@@ -55,6 +71,54 @@ final class FileBlockStorage: BlockStorage {
         size = UInt64(max(0, status.st_size))
         path = url.path
         isReadOnly = readOnly
+        deallocationBlock = readOnly ? nil : Self.deallocationBlock(of: descriptor)
+        if !readOnly, deallocationBlock == nil {
+            Self.logger.notice(
+                "The file system of \(url.path, privacy: .public) cannot punch holes; the guest's TRIM frees no space")
+        }
+    }
+
+    private static func deallocationBlock(of descriptor: Int32) -> UInt64? {
+        var volume = Darwin.statfs()
+        guard punchesHoles(descriptor), fstatfs(descriptor, &volume) == 0, volume.f_bsize > 0,
+            volume.f_bsize % 512 == 0
+        else { return nil }
+        return UInt64(volume.f_bsize)
+    }
+
+    // VOL_CAP_INT_PUNCHHOLE in the volume's interface capabilities, which count only where `valid` has them too.
+    // getattrlist(2) packs the length, then the capabilities.
+    private static func punchesHoles(_ descriptor: Int32) -> Bool {
+        var request = attrlist()
+        request.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
+        request.volattr = attrgroup_t(ATTR_VOL_INFO) | attrgroup_t(ATTR_VOL_CAPABILITIES)
+        let offset = MemoryLayout<UInt32>.size
+        let size = offset + MemoryLayout<vol_capabilities_attr_t>.size
+        return withUnsafeTemporaryAllocation(byteCount: size, alignment: 8) { buffer in
+            guard let start = buffer.baseAddress, fgetattrlist(descriptor, &request, start, size, 0) == 0 else {
+                return false
+            }
+            let volume = start.loadUnaligned(fromByteOffset: offset, as: vol_capabilities_attr_t.self)
+            let interfaces = { (set: vol_capabilities_set_t) in
+                withUnsafeBytes(of: set) {
+                    $0.load(
+                        fromByteOffset: Int(VOL_CAPABILITIES_INTERFACES) * MemoryLayout<UInt32>.size, as: UInt32.self)
+                }
+            }
+            return interfaces(volume.capabilities) & interfaces(volume.valid) & UInt32(VOL_CAP_INT_PUNCHHOLE) != 0
+        }
+    }
+
+    // 0, or the error of F_PUNCHHOLE.
+    private static func punch(_ descriptor: Int32, _ range: Range<UInt64>) -> Int32 {
+        var hole = fpunchhole_t(
+            fp_flags: 0, reserved: 0, fp_offset: off_t(range.lowerBound),
+            fp_length: off_t(range.upperBound - range.lowerBound))
+        while fcntl(descriptor, F_PUNCHHOLE, &hole) == -1 {
+            let error = errno
+            if error != EINTR { return error }
+        }
+        return 0
     }
 
     deinit {
@@ -78,6 +142,14 @@ final class FileBlockStorage: BlockStorage {
         guard let base = buffer.baseAddress else { return .done }
         return transfer(buffer.count, at: offset) { done, offset in
             pwrite(descriptor, base.advanced(by: done), buffer.count - done, offset)
+        }
+    }
+
+    func deallocate(_ range: Range<UInt64>) -> DeallocationResult {
+        guard deallocationBlock != nil else { return .left(ENOTSUP) }
+        switch Self.punch(descriptor, range) {
+        case 0: return .done
+        case let error: return DeallocationResult(punchError: error)
         }
     }
 

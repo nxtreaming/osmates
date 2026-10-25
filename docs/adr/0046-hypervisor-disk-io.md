@@ -20,7 +20,8 @@
   is still held. Part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves each NVMe controller's registers,
   queues and outstanding event requests once it has quiesced.
   Point 10 is amended by [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md): a request about a program waits
-  for a held guest through its follower, which asks again.
+  for a held guest through its follower, which asks again. The closing paragraph's Dataset Management is amended by
+  [ADR-0075](0075-disks-give-freed-blocks-back.md): it and Write Zeroes punch holes in the disk image.
 - Date: 2026-10-11
 - Evidence: `NVMeTests`, `BlockStorageTests`, `MachineHoldsTests` and `PCISlotsTests`, also under Thread Sanitizer,
   `VirtualMachineRunnerTests` (`reportsAPauseWhileTheHostDiskIsFull`, `stopsAPausedMachineAtOnce`,

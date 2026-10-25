@@ -52,6 +52,11 @@ extension VirtualMachineToolbox {
                 "\(machine.operatingSystem.rawValue), \(machine.cpuCount) CPUs, \(machine.memorySize >> 30) GiB memory, "
                     + "\(machine.diskSize >> 30) GiB disk, account \(machine.account.user)"
                     + (machine.source.map { ", from \($0.image)" } ?? "") + ".")
+            if let disk = info.disk {
+                // String(format:), so that every Mac writes a point.
+                let allocated = String(format: "%.1f", Double(disk.allocated) / Double(1 << 30))
+                lines.append("Its disk takes \(allocated) of \(disk.size >> 30) GiB on the Mac.")
+            }
             if let job = info.compaction {
                 lines.append("Its disk image is being compacted (job \(job)); wait for it or cancel it.")
             } else if let disk = info.disk, disk.isFragmented, let extents = disk.layout?.extents {

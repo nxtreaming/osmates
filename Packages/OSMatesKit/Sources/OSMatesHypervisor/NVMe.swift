@@ -3,7 +3,7 @@ import Foundation
 import Synchronization
 import os
 
-// NVM Express Base 1.4, whose section numbers these are, with one namespace on a disk image (ADR-0046).
+// NVM Express Base 1.4, whose section numbers these are, with one namespace on a disk image (ADR-0046, ADR-0075).
 final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
     // `registers` guards the registers, features, queue tables and flags; `progress`, what waits for room.
     struct Registers: Codable, Equatable, Sendable {
@@ -34,25 +34,58 @@ final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
     }
 
     private struct Transfer: Sendable {
+        enum Source: Sendable {
+            case guest(GuestRanges)
+            case zeros(Int)
+        }
+
         var isWrite: Bool
-        var ranges: GuestRanges
+        var source: Source
         var offset: UInt64
         var forceUnitAccess: Bool
         // A write that completes only after a sync: FUA, or the cache off.
         var synchronizes: Bool
+        // The pieces of the same command that follow this one.
+        var rest: [Transfer] = []
 
-        var range: Range<UInt64> { offset..<offset + UInt64(ranges.count) }
+        var count: Int {
+            switch source {
+            case .guest(let ranges): ranges.count
+            case .zeros(let count): count
+            }
+        }
+
+        var range: Range<UInt64> { offset..<offset + UInt64(count) }
 
         func advanced(by count: Int) -> Self {
             var next = self
-            next.ranges = ranges.dropping(count)
+            switch source {
+            case .guest(let ranges): next.source = .guest(ranges.dropping(count))
+            case .zeros(let left): next.source = .zeros(left - count)
+            }
             next.offset += UInt64(count)
+            return next
+        }
+
+        var next: Transfer? {
+            guard var next = rest.first else { return nil }
+            next.rest = Array(rest.dropFirst())
             return next
         }
     }
 
+    // Write Zeroes (6.17): `hole`, whole blocks of the volume inside `range`, when the command deallocates.
+    private struct Zeroing: Sendable {
+        var range: Range<UInt64>
+        var hole: Range<UInt64>?
+        var synchronizes: Bool
+    }
+
     private enum Work: Sendable {
         case transfer(Transfer)
+        // Dataset Management's ranges, sorted, apart and in whole blocks of the volume.
+        case deallocate([Range<UInt64>], synchronizes: Bool)
+        case zeroes(Zeroing)
         case flush
         case complete(UInt16)
     }
@@ -98,6 +131,10 @@ final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
     private let recovered: @Sendable () -> Void
     private let generation = Atomic(0)
     private let writeCache = Atomic(true)
+    // Whether Identify offers Dataset Management: fixed at power-on by the volume, and kept by a restore (ADR-0075).
+    private let offersDeallocation: Atomic<Bool>
+    private let reportedLeftRanges = Atomic(false)
+    private let reportedFailedDeallocation = Atomic(false)
 
     private let registers = NSLock()
     private var state = Registers()
@@ -136,6 +173,8 @@ final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
     static let threads = 32
     // MDTS: 2^5 pages.
     static let largestTransfer = 32 * pageSize
+    // What Write Zeroes writes from, a piece at a time.
+    private static let zeros = [UInt8](repeating: 0, count: 1 << 20)
     // AERL in the controller's identity, plus one.
     private static let eventRequestLimit = 4
     private static let slowHostCall = Duration.seconds(5)
@@ -151,6 +190,7 @@ final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
         self.memory = memory
         self.storage = storage
         blocks = storage.size / UInt64(Self.blockSize)
+        offersDeallocation = Atomic(storage.deallocationBlock != nil)
         self.serial = serial
         self.namespaceUUID = namespaceUUID
         self.subsystemUUID = subsystemUUID
@@ -465,16 +505,89 @@ final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
             case .success(let ranges):
                 return .transfer(
                     Transfer(
-                        isWrite: isWrite, ranges: ranges, offset: start * UInt64(Self.blockSize),
+                        isWrite: isWrite, source: .guest(ranges), offset: start * UInt64(Self.blockSize),
                         forceUnitAccess: forceUnitAccess,
                         synchronizes: isWrite && (forceUnitAccess || !writeCache.load(ordering: .relaxed))))
             }
+        case 0x08:
+            guard command.namespace == 1 else { return .complete(Status.invalidNamespace) }
+            let start = UInt64(command[10]) | UInt64(command[11]) << 32
+            let count = UInt64(command[12] & 0xFFFF) + 1
+            // No data moves, so MDTS does not apply.
+            guard start < blocks, count <= blocks - start else { return .complete(Status.lbaOutOfRange) }
+            if storage.isReadOnly { return .complete(Status.writeFault) }
+            let sector = UInt64(Self.blockSize)
+            let range = start * sector..<(start + count) * sector
+            let deallocates = command[12] & 1 << 25 != 0 && offersDeallocation.load(ordering: .relaxed)
+            return .zeroes(
+                Zeroing(
+                    range: range,
+                    hole: storage.deallocationBlock.flatMap {
+                        deallocates ? Self.inward(range, $0, end: blocks * sector) : nil
+                    },
+                    synchronizes: command[12] & 1 << 30 != 0 || !writeCache.load(ordering: .relaxed)))
         case 0x09:
-            // Dataset Management, which needs nothing done until TRIM (WE-06).
-            return .complete(Status.success)
+            guard offersDeallocation.load(ordering: .relaxed) else { return .complete(Status.invalidOpcode) }
+            guard command.namespace == 1 else { return .complete(Status.invalidNamespace) }
+            // Without AD the command only gives hints, which the controller may ignore (NVM Command Set 1.1, 3.3.3).
+            guard command[11] & 1 << 2 != 0 else { return .complete(Status.success) }
+            let count = Int(command[10] & 0xFF) + 1
+            switch Self.ranges(length: count * 16, prp1: command.prp1, prp2: command.prp2, in: memory) {
+            case .failure(let failure):
+                return .complete(failure.status)
+            case .success(let ranges):
+                var list = [UInt8](repeating: 0, count: ranges.count)
+                list.withUnsafeMutableBytes { ranges.gather(into: $0) }
+                let deallocation = list.withUnsafeBytes {
+                    Self.deallocation(list: $0, blocks: blocks, block: storage.deallocationBlock)
+                }
+                switch deallocation {
+                case .failure(let failure):
+                    return .complete(failure.status)
+                case .success(let ranges) where ranges.isEmpty:
+                    return .complete(Status.success)
+                case .success(let ranges):
+                    return .deallocate(ranges, synchronizes: !writeCache.load(ordering: .relaxed))
+                }
+            }
         default:
             return .complete(Status.invalidOpcode)
         }
+    }
+
+    // Ranges are joined before rounding, so that pieces of a block that make one up free it.
+    static func deallocation(list: UnsafeRawBufferPointer, blocks: UInt64, block: UInt64?)
+        -> Result<[Range<UInt64>], CommandFailure>
+    {
+        let sector = UInt64(blockSize)
+        var ranges: [Range<UInt64>] = []
+        for index in 0..<list.count / 16 {
+            let offset = index * 16
+            let length = UInt64(UInt32(littleEndian: list.loadUnaligned(fromByteOffset: offset + 4, as: UInt32.self)))
+            let start = UInt64(littleEndian: list.loadUnaligned(fromByteOffset: offset + 8, as: UInt64.self))
+            guard length > 0 else { continue }
+            guard start < blocks, length <= blocks - start else {
+                return .failure(CommandFailure(status: Status.lbaOutOfRange))
+            }
+            ranges.append(start * sector..<(start + length) * sector)
+        }
+        guard let block else { return .success([]) }
+        var joined: [Range<UInt64>] = []
+        for range in ranges.sorted(by: { $0.lowerBound < $1.lowerBound }) {
+            if let last = joined.last, range.lowerBound <= last.upperBound {
+                joined[joined.count - 1] = last.lowerBound..<max(last.upperBound, range.upperBound)
+            } else {
+                joined.append(range)
+            }
+        }
+        return .success(joined.compactMap { inward($0, block, end: blocks * sector) })
+    }
+
+    // An end at the namespace's rounds up: a punch past the image's end keeps its size.
+    private static func inward(_ range: Range<UInt64>, _ block: UInt64, end: UInt64) -> Range<UInt64>? {
+        let lower = (range.lowerBound + block - 1) / block * block
+        let upper = range.upperBound == end ? (end + block - 1) / block * block : range.upperBound / block * block
+        return lower < upper ? lower..<upper : nil
     }
 
     // On the queue's pass, on an I/O thread.
@@ -483,10 +596,7 @@ final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
         case .complete(let status):
             complete(fetched, status)
         case .flush:
-            synchronize(
-                Waiter(generation: fetched.generation, isCommand: true) { [self] result in
-                    complete(fetched, result == .done ? Status.success : Status.writeFault)
-                })
+            completeAfterSync(fetched)
         case .transfer(let transfer) where !transfer.isWrite && transfer.forceUnitAccess:
             // A read with FUA reads what is on permanent storage, so a sync comes first.
             synchronize(
@@ -496,6 +606,10 @@ final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
                 })
         case .transfer(let transfer):
             perform(transfer, fetched, buffer)
+        case .deallocate(let ranges, let synchronizes):
+            deallocate(ranges, synchronizes: synchronizes, fetched, buffer)
+        case .zeroes(let zeroing):
+            zero(zeroing, fetched, buffer)
         }
     }
 
@@ -503,20 +617,26 @@ final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
         guard pool.submit({ [self] buffer in perform(transfer, fetched, buffer) }) else { return finish(fetched) }
     }
 
-    // On an I/O thread. A transfer of an earlier generation never starts: its memory may be the driver's again.
-    private func perform(_ transfer: Transfer, _ fetched: Fetched, _ buffer: UnsafeMutableRawBufferPointer) {
+    // A command of an earlier generation never starts: its memory may be the driver's again (ADR-0052).
+    private func admit(
+        _ range: Range<UInt64>, isWrite: Bool, _ fetched: Fetched, _ buffer: UnsafeMutableRawBufferPointer,
+        _ body: @escaping @Sendable (RunningWrites.Admission, UnsafeMutableRawBufferPointer) -> Void
+    ) {
         guard isCurrent(fetched.generation) else { return finish(fetched) }
         let resume: RunningWrites.Resume = { [self] admission in
             if case .stale = admission { return finish(fetched) }
-            guard pool.submit({ [self] buffer in carryOut(transfer, fetched, admission, buffer) }) else {
+            guard pool.submit({ buffer in body(admission, buffer) }) else {
                 if case .write(let token) = admission { run(writes.end(token)) }
                 return finish(fetched)
             }
         }
-        carryOut(
-            transfer, fetched,
-            writes.admit(transfer.range, generation: fetched.generation, isWrite: transfer.isWrite, resume: resume),
-            buffer)
+        body(writes.admit(range, generation: fetched.generation, isWrite: isWrite, resume: resume), buffer)
+    }
+
+    private func perform(_ transfer: Transfer, _ fetched: Fetched, _ buffer: UnsafeMutableRawBufferPointer) {
+        admit(transfer.range, isWrite: transfer.isWrite, fetched, buffer) { [self] admission, buffer in
+            carryOut(transfer, fetched, admission, buffer)
+        }
     }
 
     // Moves the data through the thread's buffer: the host call never sees guest memory, and guest memory is copied
@@ -527,10 +647,11 @@ final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
     ) {
         switch admission {
         case .read:
-            let data = UnsafeMutableRawBufferPointer(rebasing: buffer[..<transfer.ranges.count])
-            switch hostCall(transfer, { storage.read(into: data, at: transfer.offset) }) {
+            guard case .guest(let ranges) = transfer.source else { return complete(fetched, Status.internalError) }
+            let data = UnsafeMutableRawBufferPointer(rebasing: buffer[..<ranges.count])
+            switch hostCall("read", transfer.range, { storage.read(into: data, at: transfer.offset) }) {
             case .done:
-                guard copy(fetched.generation, { transfer.ranges.scatter(from: UnsafeRawBufferPointer(data)) }) else {
+                guard copy(fetched.generation, { ranges.scatter(from: UnsafeRawBufferPointer(data)) }) else {
                     return finish(fetched)
                 }
                 complete(fetched, Status.success)
@@ -551,28 +672,52 @@ final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
         }
     }
 
-    // Copies the write's guest memory into the thread's buffer and writes it, then ends its token. Nil when a reset
-    // made the command stale before the copy.
+    // Nil when a reset made the command stale before the write.
     private func hostWrite(
         _ transfer: Transfer, _ fetched: Fetched, _ token: RunningWrites.Token, _ buffer: UnsafeMutableRawBufferPointer
     ) -> TransferResult? {
         defer { run(writes.end(token)) }
-        let data = UnsafeMutableRawBufferPointer(rebasing: buffer[..<transfer.ranges.count])
-        guard copy(fetched.generation, { transfer.ranges.gather(into: data) }) else { return nil }
-        let result = hostCall(transfer) { storage.write(from: UnsafeRawBufferPointer(data), at: transfer.offset) }
+        let result: TransferResult
+        switch transfer.source {
+        case .guest(let ranges):
+            let data = UnsafeMutableRawBufferPointer(rebasing: buffer[..<ranges.count])
+            guard copy(fetched.generation, { ranges.gather(into: data) }) else { return nil }
+            result = hostCall("write", transfer.range) {
+                storage.write(from: UnsafeRawBufferPointer(data), at: transfer.offset)
+            }
+        case .zeros(let count):
+            guard isCurrent(fetched.generation) else { return nil }
+            result = hostCall("write", transfer.range) { storeZeros(count, at: transfer.offset) }
+        }
         switch result {
-        case .done: written.add(UInt64(transfer.ranges.count), ordering: .relaxed)
+        case .done: written.add(UInt64(transfer.count), ordering: .relaxed)
         case .full(let transferred): written.add(UInt64(transferred), ordering: .relaxed)
         case .failed: break
         }
         return result
     }
 
+    private func storeZeros(_ count: Int, at offset: UInt64) -> TransferResult {
+        Self.zeros.withUnsafeBytes { zeros in
+            var done = 0
+            while done < count {
+                let piece = min(count - done, zeros.count)
+                switch storage.write(from: UnsafeRawBufferPointer(rebasing: zeros[..<piece]), at: offset + UInt64(done))
+                {
+                case .done: done += piece
+                case .full(let transferred): return .full(transferred: done + transferred)
+                case .failed(let error): return .failed(error)
+                }
+            }
+            return .done
+        }
+    }
+
     var bytesWritten: UInt64 {
         written.load(ordering: .relaxed)
     }
 
-    private func hostCall(_ transfer: Transfer, _ call: () -> TransferResult) -> TransferResult {
+    private func hostCall<Result>(_ kind: StaticString, _ range: Range<UInt64>, _ call: () -> Result) -> Result {
         hostCalls.add(1, ordering: .relaxed)
         let started = ContinuousClock.now
         let result = call()
@@ -581,10 +726,106 @@ final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
         if took >= Self.slowHostCall {
             let seconds = Double(took.components.seconds) + Double(took.components.attoseconds) / 1e18
             Self.logger.notice(
-                "NVMe \(self.serial, privacy: .public): a \(transfer.isWrite ? "write" : "read", privacy: .public) of \(transfer.ranges.count) at \(transfer.offset) took \(seconds, format: .fixed(precision: 1)) s on the host"
+                "NVMe \(self.serial, privacy: .public): a \(kind, privacy: .public) of \(range.upperBound - range.lowerBound) at \(range.lowerBound) took \(seconds, format: .fixed(precision: 1)) s on the host"
             )
         }
         return result
+    }
+
+    // MARK: - Deallocation (ADR-0075)
+
+    // A range the volume cannot punch keeps its data, and the command still succeeds (NVM Command Set 1.1, 3.3.3).
+    private func deallocate(
+        _ ranges: [Range<UInt64>], synchronizes: Bool, _ fetched: Fetched, _ buffer: UnsafeMutableRawBufferPointer
+    ) {
+        guard let first = ranges.first, let last = ranges.last else { return complete(fetched, Status.success) }
+        admit(first.lowerBound..<last.upperBound, isWrite: true, fetched, buffer) { [self] admission, _ in
+            guard case .write(let token) = admission else {
+                if case .stale = admission { finish(fetched) }
+                return
+            }
+            let status = punch(ranges, fetched)
+            run(writes.end(token))
+            switch status {
+            case nil: finish(fetched)
+            case .some(Status.success) where synchronizes: completeAfterSync(fetched)
+            case .some(let status): complete(fetched, status)
+            }
+        }
+    }
+
+    // In order, until one fails; nil once a reset made the command stale.
+    private func punch(_ ranges: [Range<UInt64>], _ fetched: Fetched) -> UInt16? {
+        for range in ranges {
+            switch punch(range, fetched) {
+            case nil: return nil
+            case .failed?: return Status.internalError
+            case .done?, .left?: continue
+            }
+        }
+        return Status.success
+    }
+
+    // A range of a command registered as a write; nil once a reset made the command stale.
+    private func punch(_ range: Range<UInt64>, _ fetched: Fetched) -> DeallocationResult? {
+        guard isCurrent(fetched.generation) else { return nil }
+        let result = hostCall("deallocation", range) { storage.deallocate(range) }
+        switch result {
+        case .done:
+            break
+        case .left(let error):
+            guard !reportedLeftRanges.exchange(true, ordering: .relaxed) else { break }
+            Self.logger.notice(
+                "NVMe \(self.serial, privacy: .public) keeps blocks the guest freed: the volume did not punch \(range.upperBound - range.lowerBound) at \(range.lowerBound): \(String(cString: strerror(error)), privacy: .public)"
+            )
+        case .failed(let error):
+            guard !reportedFailedDeallocation.exchange(true, ordering: .relaxed) else { break }
+            Self.logger.error(
+                "NVMe \(self.serial, privacy: .public) could not punch \(range.upperBound - range.lowerBound) at \(range.lowerBound): \(String(cString: strerror(error)), privacy: .public)"
+            )
+        }
+        return result
+    }
+
+    // A punch that does not go through leaves the whole range to be written with zeros.
+    private func zero(_ zeroing: Zeroing, _ fetched: Fetched, _ buffer: UnsafeMutableRawBufferPointer) {
+        guard let hole = zeroing.hole else { return writeZeros(over: [zeroing.range], zeroing, fetched, buffer) }
+        admit(hole, isWrite: true, fetched, buffer) { [self] admission, buffer in
+            guard case .write(let token) = admission else {
+                if case .stale = admission { finish(fetched) }
+                return
+            }
+            let result = punch(hole, fetched)
+            run(writes.end(token))
+            switch result {
+            case nil:
+                finish(fetched)
+            case .done?:
+                let range = zeroing.range
+                let ends = [
+                    range.lowerBound..<hole.lowerBound, min(hole.upperBound, range.upperBound)..<range.upperBound,
+                ]
+                writeZeros(over: ends.filter { !$0.isEmpty }, zeroing, fetched, buffer)
+            case .left?, .failed?:
+                writeZeros(over: [zeroing.range], zeroing, fetched, buffer)
+            }
+        }
+    }
+
+    // As writes, one after another, the last with the command's sync; with none, the command is done.
+    private func writeZeros(
+        over ranges: [Range<UInt64>], _ zeroing: Zeroing, _ fetched: Fetched, _ buffer: UnsafeMutableRawBufferPointer
+    ) {
+        let pieces = ranges.enumerated().map { index, range in
+            Transfer(
+                isWrite: true, source: .zeros(Int(range.upperBound - range.lowerBound)), offset: range.lowerBound,
+                forceUnitAccess: false, synchronizes: zeroing.synchronizes && index == ranges.count - 1)
+        }
+        guard var first = pieces.first else {
+            return zeroing.synchronizes ? completeAfterSync(fetched) : complete(fetched, Status.success)
+        }
+        first.rest = Array(pieces.dropFirst())
+        perform(first, fetched, buffer)
     }
 
     // Copies guest memory only while the controller is in `generation`. A reset moves the generation on first and
@@ -619,7 +860,13 @@ final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
     }
 
     private func wrote(_ transfer: Transfer, _ fetched: Fetched) {
+        if let next = transfer.next { return submit(next, fetched) }
         guard transfer.synchronizes else { return complete(fetched, Status.success) }
+        completeAfterSync(fetched)
+    }
+
+    // Once a sync that starts from now on has moved what the command did to permanent storage.
+    private func completeAfterSync(_ fetched: Fetched) {
         synchronize(
             Waiter(generation: fetched.generation, isCommand: true) { [self] result in
                 complete(fetched, result == .done ? Status.success : Status.writeFault)
@@ -789,6 +1036,7 @@ final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
 
     // A held write that went through waits for its sync after what is held, as a sync that starts after it.
     private func wroteHeld(_ transfer: Transfer, _ fetched: Fetched) {
+        if let next = transfer.next { return submit(next, fetched) }
         guard transfer.synchronizes else { return complete(fetched, Status.success) }
         hold(
             .sync([
@@ -844,6 +1092,8 @@ final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
         var vectorConfiguration: [Int: UInt32]
         var eventRequests: [UInt16]
         var writeCache: Bool
+        // What Identify told the driver, which the restored controller keeps on any volume (ADR-0075).
+        var offersDeallocation: Bool
         var submissionQueues: [SavedSubmissionQueue]
         var completionQueues: [SavedCompletionQueue]
     }
@@ -863,6 +1113,7 @@ final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
                     hasCreatedQueues: features.hasCreatedQueues, coalescing: features.coalescing,
                     vectorConfiguration: features.vectorConfiguration, eventRequests: features.eventRequests,
                     writeCache: writeCache.load(ordering: .relaxed),
+                    offersDeallocation: offersDeallocation.load(ordering: .relaxed),
                     submissionQueues: submissionQueues.values.sorted { $0.id < $1.id }.map { queue in
                         let (head, tail) = queue.positions
                         return SavedSubmissionQueue(
@@ -958,6 +1209,7 @@ final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
                 coalescing: saved.coalescing, vectorConfiguration: saved.vectorConfiguration,
                 eventRequests: saved.eventRequests)
             writeCache.store(saved.writeCache, ordering: .relaxed)
+            offersDeallocation.store(saved.offersDeallocation, ordering: .relaxed)
             submissionQueues = submissions
             completionQueues = completions
             isQuiesced = true
@@ -1332,9 +1584,12 @@ final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
         switch structure {
         case 0x00:
             guard namespace == 1 else { return nil }
+            // NUSE equal to NSZE and NSFEAT 0: not thin provisioned, and no write or deallocation granularity.
             put(blocks, at: 0)
             put(blocks, at: 8)
             put(blocks, at: 16)
+            // DLFEAT: deallocated blocks read as zeros, and Write Zeroes takes DEAC where they are offered (ADR-0075).
+            data[33] = offersDeallocation.load(ordering: .relaxed) ? 0x09 : 0x01
             // One LBA format: 512-byte blocks.
             put(UInt32(9) << 16, at: 128)
         case 0x01:
@@ -1356,6 +1611,8 @@ final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
             data[512] = 0x66
             data[513] = 0x44
             put(UInt32(1), at: 516)
+            // ONCS: Write Zeroes, and Dataset Management where the volume punches holes (ADR-0075).
+            put(UInt16(0b1000 | (offersDeallocation.load(ordering: .relaxed) ? 0b0100 : 0)), at: 520)
             // A volatile write cache, and Flush with the broadcast namespace (6.8): 1.4 rules out 00b in bits 2:1.
             data[525] = 0b111
             // The UUID form of an NQN (NVM Express Base 1.4, 7.9), which needs no domain of OSMates'.

@@ -34,7 +34,8 @@
   1, 48 steps in all, and to point 11 that a revert waits as a start does and its new worker runs the run's own
   machine.
   [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md) adds `agent-silence` and `agent-down` after
-  `agent-update` to point 1, 50 steps in all.
+  `agent-update` to point 1, 50 steps in all. [ADR-0075](0075-disks-give-freed-blocks-back.md) adds `trim` after
+  `disk` to point 1, 51 steps in all.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `keepsOneBase`, `comparesDevicesWithoutSerials`,
@@ -201,7 +202,7 @@ at once is the running machine's writes while a copy of it boots, which FX-21 me
 
 ## Decision
 
-1. **Named steps.** `checksWindows` runs the 50 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
+1. **Named steps.** `checksWindows` runs the 51 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
    what it needs and the setting it needs, if any; the integration tests give each its body.
    - `install` is the only step a clone cannot run: `vm create` from the ISO, the bundle's files, Setup's discs gone,
      the firmware's first boot from the answer disc, the ISO unchanged, the CLI's clipboard default.
@@ -240,7 +241,10 @@ at once is the running machine's writes while a copy of it boots, which FX-21 me
    - `ssh`, after `network`, adds OpenSSH Server with Microsoft's line from `osmates ssh`'s error and checks the
      machine's key and the firewall rule ([ADR-0056](0056-ssh.md)). On a machine that has the server from an earlier
      run it stops it and sets it to Manual first, and checks the stopped server's line.
-   - FX-21's eight steps, `disk-fragment` to `disk-compact`, run between `disk` and `bitlocker`
+   - `trim`, after `disk`, writes 5 GiB on C:, so it needs that room in the guest and on the Mac, and checks that
+     what Windows deletes and retrims leaves `disk.img`. It turns delete notifications off for one delete and puts
+     `DisableDeleteNotify` back to 0 also when it fails ([ADR-0075](0075-disks-give-freed-blocks-back.md)).
+   - FX-21's eight steps, `disk-fragment` to `disk-compact`, run between `trim` and `bitlocker`
      ([ADR-0053](0053-disk-image-copies-take-the-clone-work.md)). `disk-fragment` fragments the disk on the host
      with the machine stopped. The others need a disk in more than 400,000 extents, which the runner fragments the
      same way first when it is not. Each starts its own load and waits for a quiet host. `disk-snapshot` deletes the

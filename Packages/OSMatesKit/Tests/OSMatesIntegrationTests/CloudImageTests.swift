@@ -69,6 +69,12 @@ extension IntegrationTests {
                 #expect(try environment.event("stopping: Pressing the power button.", of: name, after: mark) != nil)
                 #expect(try environment.event("could not shut the guest down", of: name, after: mark) == nil)
                 #expect(try environment.status(of: spec)?.detail == nil, "turned off")
+                // What the disk takes, on Virtualization.framework too (ADR-0075).
+                if boot == 1 {
+                    let disk = try #require(try environment.info(of: name).disk)
+                    #expect(
+                        disk.size == machine.diskSize && disk.allocated > 0 && disk.allocated < disk.size, "\(disk)")
+                }
             }
             // The engine creates these on the first boot.
             #expect(FileManager.default.fileExists(atPath: bundle.machineIdentifier.path))

@@ -26,8 +26,8 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
 ## Pick a machine
 
 - `vm_list` shows running machines and machines being created; `include_stopped` shows all. `vm_info` describes
-  one: guest agent, addresses, screen, snapshots, and the folders of the Mac a Windows machine shares, with their
-  drive in the guest.
+  one: guest agent, addresses, screen, snapshots, the space its disk takes on the Mac, and the folders of the Mac a
+  Windows machine shares, with their drive in the guest.
 - `vm_list` also says what you may do with each machine, and who drives it.
 - A machine in state `paused` waits for room on the host's disk, as its detail says, and so does a creation whose
   installation says paused; new guest commands, clipboard reads and writes and resizes fail until then, and one
