@@ -2,7 +2,8 @@ import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
-// A machine: its screen, system, resources, account, and while it runs its addresses and agent.
+// A machine: its screen, system, resources, account, and while it runs its addresses, its agent and, on the engine, how
+// busy it is (ADR-0076).
 struct MachineDetailView: View {
     @Environment(LibraryModel.self) private var model
     let item: LibraryEntry
@@ -92,6 +93,22 @@ struct MachineDetailView: View {
                     }
                 }
             }
+            if item.state == .running, let activity = info?.activity {
+                Section("Activity") {
+                    LabeledContent("Guest CPU", value: activity.guestBusy.formatted(Self.percent))
+                        .help("Share of the guest's CPU time it did not spend waiting, over the last 5 seconds.")
+                    LabeledContent("Mac CPU", value: activity.macCPU.formatted(Self.percent))
+                        .help(
+                            "CPU time this machine takes on the Mac, as Activity Monitor counts it: a whole core is 100 percent."
+                        )
+                    if let watts = activity.watts {
+                        LabeledContent(
+                            "Power", value: Measurement(value: watts, unit: UnitPower.watts).formatted(Self.power)
+                        )
+                        .help("Power the machine's process draws on the Mac.")
+                    }
+                }
+            }
             Section {
                 if let machine = item.configuration {
                     LabeledContent("Created", value: machine.createdAt.formatted(date: .abbreviated, time: .shortened))
@@ -126,6 +143,10 @@ struct MachineDetailView: View {
         guard let disk = info?.disk else { return size }
         return String(localized: "\(size) (\(CreationText.size(disk.allocated)) on this Mac)")
     }
+
+    private static let percent = FloatingPointFormatStyle<Double>.Percent().precision(.fractionLength(0))
+    private static let power = Measurement<UnitPower>.FormatStyle(
+        width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(1)))
 
     private var system: String {
         let title = item.systemTitle ?? CreationText.system(item.system)

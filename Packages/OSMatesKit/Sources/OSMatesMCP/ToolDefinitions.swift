@@ -91,7 +91,9 @@ extension VirtualMachineToolbox {
                 the guest's system and addresses, who is signed in at its screen and any prompt there, its clipboard, \
                 the folders of the Mac it shares with the drive the guest sees them under, its snapshots, and the space \
                 its disk takes on the Mac. It says when the machine's disk image is in so many pieces on the Mac that \
-                snapshots and clones hold it longer.
+                snapshots and clones hold it longer. For a running machine on the Hypervisor.framework engine \
+                that is not paused, activity gives how busy the guest kept its CPUs over the last 5 seconds, and the CPU and power its \
+                process takes on the Mac.
                 """,
             inputSchema: object(["vm": vm], required: ["vm"]), annotations: annotations(readOnly: true)),
         MCPTool(

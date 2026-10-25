@@ -80,6 +80,13 @@ struct XPCMachineControl: MachineControl {
         try await send(.shares) { if case .shares(let statuses) = $0 { statuses } else { nil } }
     }
 
+    // The worker's nil is an answer: the machine cannot tell.
+    func activity() async throws -> MachineActivity? {
+        try await send(.activity) { reply -> MachineActivity?? in
+            if case .activity(let activity) = reply { activity } else { nil }
+        }
+    }
+
     func pause() async throws {
         try await send(.pause) { if case .done = $0 { () } else { nil } }
     }

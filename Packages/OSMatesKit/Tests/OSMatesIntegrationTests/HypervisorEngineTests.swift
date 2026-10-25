@@ -288,8 +288,8 @@ extension IntegrationTests {
             #expect(refused?.output.contains("in steps of 8") == true, "\(String(describing: refused))")
         }
 
-        // EDK2 installs every SMBIOS structure of the engine, and its own BIOS Information (ADR-0039). Its release build
-        // drops a structure it rejects without a word, so the shell's listing is what tells.
+        // EDK2 installs every SMBIOS structure of the engine, the caches' too (ADR-0076), and its own BIOS Information
+        // (ADR-0039). Its release build drops a structure it rejects without a word, so the shell's listing is what tells.
         @Test(.timeLimit(.minutes(10)))
         func describesTheMachineWithSMBIOS() async throws {
             let environment = try #require(environment)
@@ -310,7 +310,7 @@ extension IntegrationTests {
             // One command at a time: the firmware's keyboard buffer is short while a command prints.
             for (command, marker) in [
                 ("smbiosview -s", "Type=127"), ("smbiosview -t 1", "Family: "), ("smbiosview -t 0", "BIOS Version: "),
-                ("smbiosview -t 4", "OSMates Virtual CPU"),
+                ("smbiosview -t 4", "OSMates Virtual CPU"), ("smbiosview -t 7", "L2 Cache"),
             ] {
                 try environment.run(environment.cli, "vm", "type", spec.name, command + "\n")
                 #expect(try await shows(marker), "\(Self.text(of: environment.console(of: spec)).suffix(2000))")
@@ -320,11 +320,11 @@ extension IntegrationTests {
             let listed = text.matches(of: /Type=(\d{3}) +Handle=0x([0-9A-Fa-f]{4})/).map {
                 "\($0.output.1) \($0.output.2.uppercased())"
             }
-            #expect(listed.count == 10, "\(listed)")
+            #expect(listed.count == 13, "\(listed)")
             #expect(
                 Set(listed.filter { !$0.hasPrefix("127") }) == [
-                    "000 0000", "001 0100", "002 0200", "003 0300", "004 0400", "016 1000", "017 1100", "019 1300",
-                    "032 2000",
+                    "000 0000", "001 0100", "002 0200", "003 0300", "004 0400", "007 0700", "007 0701", "007 0702",
+                    "016 1000", "017 1100", "019 1300", "032 2000",
                 ], "\(listed)")
             for line in [
                 "Manufacturer: OSMates", "ProductName: Virtual Machine Arm64", "Family: Virtual Machine",
@@ -1263,6 +1263,153 @@ extension IntegrationTests {
             let busy = threads.filter { $0.cpu >= 50 }
             print("The worker's busy threads ran at priorities \(busy.map(\.priority)).")
             #expect(busy.filter { $0.priority == 37 }.count >= 4, "\(threads)")
+        }
+
+        // Ubuntu with 4 vCPUs finds, from the PPTT, one package and one cluster of 4 cores, each with its level 1 data and
+        // instruction caches, and one level 2 they share, of the sizes Hypervisor.framework's vCPU configuration gives;
+        // and the DBG2, but no IORT (ADR-0076).
+        @Test(.timeLimit(.minutes(10)))
+        func describesItsProcessorsAndCaches() async throws {
+            let environment = try #require(environment)
+            let caches = try VCPUCaches.current()
+            let probe = """
+                systemctl is-system-running --wait > /dev/null 2>&1
+                {
+                for cpu in /sys/devices/system/cpu/cpu[0-9]*; do
+                  topology=$cpu/topology
+                  echo "OSMATES-CPU ${cpu##*cpu} $(cat $topology/physical_package_id) $(cat $topology/cluster_id)" \
+                    "$(cat $topology/core_id) $(cat $topology/thread_siblings_list)"
+                  for index in $cpu/cache/index*; do
+                    echo "OSMATES-CACHE ${cpu##*cpu} ${index##*index} $(cat $index/level) $(cat $index/type)" \
+                      "$(cat $index/size) $(cat $index/ways_of_associativity) $(cat $index/coherency_line_size)" \
+                      "$(cat $index/shared_cpu_list)"
+                  done
+                done
+                echo "OSMATES-TABLES $(ls /sys/firmware/acpi/tables | tr '\\n' ' ')"
+                echo OSMATES-PROCESSORS-DONE
+                } > /dev/ttyAMA0
+                """
+            let (spec, files) = try await environment.startEngineLinux(
+                named: "uefi-processors", running: probe, network: nil, cpuCount: 4)
+            defer { remove(files) }
+            defer { environment.stop(spec) }
+            #expect(
+                try await environment.eventually(timeout: .seconds(300)) {
+                    environment.console(of: spec).contains("OSMATES-PROCESSORS-DONE")
+                }, "\(Self.text(of: environment.console(of: spec)).suffix(2000))")
+            let console = Self.text(of: environment.console(of: spec))
+            Attachment.record(console, named: "\(spec.name)-console.txt")
+
+            let cpus = console.matches(of: /OSMATES-CPU (\d+) (\d+) (\d+) (\d+) (\S+)/).map {
+                (
+                    cpu: String($0.output.1), package: String($0.output.2), cluster: String($0.output.3),
+                    core: String($0.output.4), siblings: String($0.output.5)
+                )
+            }
+            #expect(cpus.map(\.cpu).sorted() == ["0", "1", "2", "3"], "\(cpus)")
+            #expect(Set(cpus.map(\.package)).count == 1 && Set(cpus.map(\.cluster)).count == 1, "\(cpus)")
+            #expect(cpus.map(\.core).sorted() == ["0", "1", "2", "3"], "\(cpus)")
+            #expect(cpus.allSatisfy { $0.siblings == $0.cpu }, "\(cpus)")
+
+            let listed = Set(
+                console.matches(of: /OSMATES-CACHE (\d+ \d+ \d+ \w+ \S+ \d+ \d+ \S+)/).map { String($0.output.1) })
+            // CPU, index, level, type, size, ways, line size and the CPUs that share it, as sysfs gives them.
+            func line(_ cpu: Int, _ index: Int, _ type: String, _ cache: VCPUCaches.Cache, _ shared: String) -> String {
+                let level = type == "Unified" ? 2 : 1
+                return "\(cpu) \(index) \(level) \(type) \(cache.kibibytes)K \(cache.ways) \(cache.lineSize) \(shared)"
+            }
+            let expected = Set(
+                (0..<4).flatMap { cpu in
+                    [
+                        line(cpu, 0, "Data", caches.l1Data, "\(cpu)"),
+                        line(cpu, 1, "Instruction", caches.l1Instruction, "\(cpu)"),
+                        line(cpu, 2, "Unified", caches.l2, "0-3"),
+                    ]
+                })
+            #expect(listed == expected, "\(caches)")
+
+            let tables = try #require(console.firstMatch(of: /OSMATES-TABLES ([^\n]*)/)).output.1.split(separator: " ")
+            #expect(tables.contains("PPTT") && tables.contains("DBG2"), "\(tables)")
+            #expect(!tables.contains("IORT"), "\(tables)")
+        }
+
+        // Every 5 seconds an engine machine tells how busy its guest kept its vCPUs, which Ubuntu's /proc/stat agrees
+        // with, and the CPU and power its worker takes on the Mac (ADR-0076). The watts while the guest spins on its 4
+        // vCPUs are ADR-0002's canary for ri_energy_nj.
+        @Test(.timeLimit(.minutes(10)))
+        func reportsWhatTheGuestAndItsProcessDo() async throws {
+            let environment = try #require(environment)
+            let probe = """
+                systemctl is-system-running --wait > /dev/null 2>&1
+                mark() { echo "OSMATES-$1 $(head -1 /proc/stat)" > /dev/ttyAMA0; }
+                mark IDLE; sleep 15; mark IDLE15; sleep 30; mark IDLE45
+                for cpu in 0 1 2 3; do
+                  taskset -c $cpu timeout 50 sh -c 'while :; do :; done' &
+                done
+                mark BUSY; sleep 10; mark BUSY10; sleep 30; mark BUSY40
+                wait
+                mark DONE
+                """
+            let (spec, files) = try await environment.startEngineLinux(
+                named: "uefi-activity", running: probe, network: nil, cpuCount: 4)
+            defer { remove(files) }
+            defer { environment.stop(spec) }
+
+            var marks: [String: (seen: ContinuousClock.Instant, stat: [UInt64])] = [:]
+            var readings: [(at: ContinuousClock.Instant, activity: MachineActivity?)] = []
+            let deadline = ContinuousClock.now + .seconds(420)
+            var lastReading = ContinuousClock.now - .seconds(5)
+            while marks["DONE"] == nil, ContinuousClock.now < deadline {
+                let now = ContinuousClock.now
+                for match in Self.text(of: environment.console(of: spec)).matches(of: /OSMATES-(\w+) cpu +([\d ]+)/)
+                where marks[String(match.output.1)] == nil {
+                    marks[String(match.output.1)] = (
+                        now, match.output.2.split(separator: " ").compactMap { UInt64($0) }
+                    )
+                }
+                if now - lastReading >= .seconds(5) {
+                    lastReading = now
+                    readings.append((now, try environment.info(of: spec.name).activity))
+                }
+                try await Task.sleep(for: .milliseconds(250))
+            }
+            try #require(marks["DONE"] != nil, "\(Self.text(of: environment.console(of: spec)).suffix(2000))")
+
+            // 1 - (idle + iowait) / (user, nice, system, idle, iowait, irq, softirq and steal), between two marks.
+            func guestShare(_ from: String, _ to: String) throws -> Double {
+                let (first, last) = (try #require(marks[from]?.stat), try #require(marks[to]?.stat))
+                try #require(first.count >= 8 && last.count >= 8)
+                let delta = (0..<8).map { Double(last[$0] - first[$0]) }
+                return 1 - (delta[3] + delta[4]) / delta.reduce(0, +)
+            }
+            // The readings taken `range` seconds after the mark, whose 5 seconds lie between its two /proc/stat lines.
+            func activities(after mark: String, _ range: ClosedRange<Double>) throws -> [MachineActivity] {
+                let start = try #require(marks[mark]?.seen)
+                return readings.filter { range.contains(($0.at - start) / .seconds(1)) }.compactMap(\.activity)
+            }
+            func mean(_ values: [Double]) -> Double { values.reduce(0, +) / Double(max(values.count, 1)) }
+
+            let idle = try activities(after: "IDLE", 25...45)
+            let busy = try activities(after: "BUSY", 20...40)
+            try #require(idle.count >= 3 && busy.count >= 3, "\(readings)")
+            let (idleShare, busyShare) = (try guestShare("IDLE15", "IDLE45"), try guestShare("BUSY10", "BUSY40"))
+            let (idleBusy, busyBusy) = (mean(idle.map(\.guestBusy)), mean(busy.map(\.guestBusy)))
+            let idleWatts = mean(idle.compactMap(\.watts))
+            let busyWatts = mean(busy.compactMap(\.watts))
+            let busyCPU = mean(busy.map(\.macCPU))
+            print(
+                "Idle: guest \(idleBusy) against /proc/stat's \(idleShare), Mac CPU \(mean(idle.map(\.macCPU))), "
+                    + "\(idleWatts) W. Busy: guest \(busyBusy) against \(busyShare), Mac CPU \(busyCPU), \(busyWatts) W."
+            )
+            Attachment.record(
+                readings.map { "\($0.at) \(String(describing: $0.activity))" }.joined(separator: "\n"),
+                named: "\(spec.name)-activity.txt")
+            #expect(idleBusy < 0.3 && abs(idleBusy - idleShare) <= 0.1, "\(idle)")
+            #expect(busyBusy > 0.8 && abs(busyBusy - busyShare) <= 0.1, "\(busy)")
+            #expect(busyCPU >= 3.0, "\(busy)")
+            #expect((idle + busy).allSatisfy { (4...7).contains($0.seconds) && $0.guestCPUs == 4 }, "\(readings)")
+            // ADR-0002's canary: ri_energy_nj counts the worker's energy, or no watts show.
+            #expect(busy.allSatisfy { $0.watts != nil } && busyWatts >= idleWatts + 1, "\(idle) \(busy)")
         }
 
         // Each thread of a process as `ps -M` lists it: its share of a processor in percent, and its priority.

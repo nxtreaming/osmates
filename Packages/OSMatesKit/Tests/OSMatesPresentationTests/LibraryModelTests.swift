@@ -440,6 +440,35 @@ import Testing
         running.cancel()
     }
 
+    // The detail's Activity follows the selected running machine on the poll while the window is active, and a
+    // stopped one shows none (ADR-0076).
+    @Test func followsTheSelectedMachinesActivityWhileActive() async throws {
+        let dev = try await machine("dev")
+        let first = MachineActivity(seconds: 5, guestCPUs: 2, guestBusy: 0.03, macCPU: 0.12, watts: 0.4)
+        let second = MachineActivity(seconds: 5, guestCPUs: 2, guestBusy: 0.97, macCPU: 2.01, watts: 9.5)
+        control.activityResult = first
+        try await runMachine(dev)
+        let model = makeModel()
+        let running = try await run(model)
+        model.isActive = true
+        model.selection = dev.id
+        try await until { model.selectedInfo?.activity == first }
+
+        model.isActive = false
+        try await Task.sleep(for: .milliseconds(100))
+        control.activityResult = second
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(model.selectedInfo?.activity == first, "not asked while inactive")
+
+        model.isActive = true
+        try await until { model.selectedInfo?.activity == second }
+
+        try await supervisor.report(.stopped, detail: nil, for: dev.id)
+        try await until { model.selectedInfo?.status.state == .stopped }
+        #expect(model.selectedInfo?.activity == nil)
+        running.cancel()
+    }
+
     @Test func dropsTheGuestOfAnotherSelection() async throws {
         let dev = try await machine("dev")
         let other = try await machine("other")

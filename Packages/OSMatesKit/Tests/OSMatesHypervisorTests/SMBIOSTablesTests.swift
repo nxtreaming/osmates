@@ -74,17 +74,22 @@ import Testing
             boot: .firmware(FirmwareBoot(code: URL(filePath: "/firmware.fd"), variables: URL(filePath: "/nvram.bin"))))
     }
 
-    func files(cpuCount: Int = 4, memorySize: UInt64 = 4 << 30) throws -> (tables: [UInt8], anchor: [UInt8]) {
+    func files(
+        cpuCount: Int = 4, memorySize: UInt64 = 4 << 30, caches: [ProcessorCache] = []
+    ) throws -> (tables: [UInt8], anchor: [UInt8]) {
         let id = try #require(VirtualMachineID(Self.example))
-        let files = SMBIOSTables(spec: spec(id, cpuCount: cpuCount, memorySize: memorySize), processorID: Self.midr)
-            .files()
+        let files = SMBIOSTables(
+            spec: spec(id, cpuCount: cpuCount, memorySize: memorySize), processorID: Self.midr, caches: caches
+        ).files()
         let tables = try #require(files.first { $0.name == SMBIOSTables.tablesFile })
         let anchor = try #require(files.first { $0.name == SMBIOSTables.anchorFile })
         return ([UInt8](tables.data), [UInt8](anchor.data))
     }
 
-    func installed(cpuCount: Int = 4, memorySize: UInt64 = 4 << 30) throws -> Installed {
-        try Installed(files(cpuCount: cpuCount, memorySize: memorySize).tables)
+    func installed(
+        cpuCount: Int = 4, memorySize: UInt64 = 4 << 30, caches: [ProcessorCache] = []
+    ) throws -> Installed {
+        try Installed(files(cpuCount: cpuCount, memorySize: memorySize, caches: caches).tables)
     }
 
     // DetectSmbiosVersionLib takes a 24-byte SMBIOS 3 entry point whose maximum size is the size of the tables.
@@ -171,6 +176,62 @@ import Testing
         #expect(single.word(at: 0x26) == 0x0024, "not multi-core")
     }
 
+    // One type 7 for each cache, level by level and instruction before data, as EDK2's processor driver for Arm
+    // hardware writes them, and type 4 names the L1 data cache and the L2 (ADR-0076). An L1's size is its 4 vCPUs'
+    // total.
+    @Test func describesTheCaches() throws {
+        let installed = try installed(caches: ProcessorCacheTests.thisMac)
+        let caches = installed.structures.filter { $0.type == 7 }
+        #expect(installed.structures.map(\.type) == [1, 2, 3, 4, 7, 7, 7, 16, 17, 19, 32, 127])
+        #expect(
+            caches.map { Array($0.bytes.prefix($0.length)) } == [
+                [
+                    0x07, 0x1B, 0x00, 0x07, 0x01, 0x80, 0x03, 0x00, 0x02, 0x00, 0x02, 0x02, 0x00, 0x02, 0x00, 0x00,
+                    0x02, 0x03, 0x05, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00,
+                ],
+                [
+                    0x07, 0x1B, 0x01, 0x07, 0x01, 0x80, 0x01, 0x00, 0x01, 0x00, 0x01, 0x02, 0x00, 0x02, 0x00, 0x00,
+                    0x02, 0x04, 0x07, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
+                ],
+                [
+                    0x07, 0x1B, 0x02, 0x07, 0x01, 0x81, 0x01, 0x00, 0x10, 0x00, 0x10, 0x02, 0x00, 0x02, 0x00, 0x00,
+                    0x02, 0x05, 0x08, 0x00, 0x10, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00,
+                ],
+            ])
+        #expect(caches.map(\.strings) == [["L1 Instruction Cache"], ["L1 Data Cache"], ["L2 Cache"]])
+        let processor = try #require(installed[4])
+        #expect([0x1A, 0x1C, 0x1E].map { processor.word(at: $0) } == [0x0701, 0x0702, 0xFFFF])
+
+        // A 48 MiB L3 of 12 ways: 64 KiB granularity in the 16-bit and 32-bit sizes from 32 MiB.
+        let withL3 = try self.installed(
+            caches: ProcessorCacheTests.thisMac + [
+                ProcessorCache(level: 3, kind: .unified, sets: 32768, ways: 12, lineSize: 128)
+            ])
+        let l3 = try #require(withL3.structures.last { $0.type == 7 })
+        #expect(l3.handle == 0x0703 && l3.string(at: 0x04) == "L3 Cache")
+        #expect(l3.word(at: 0x05) == 0x0182)
+        #expect(l3.word(at: 0x07) == 0x8300 && l3.word(at: 0x09) == 0x8300)
+        #expect(l3.dword(at: 0x13) == 0x8000_0300 && l3.dword(at: 0x17) == 0x8000_0300)
+        #expect(l3.bytes[0x12] == 0x09)
+        #expect(withL3[4]?.word(at: 0x1E) == 0x0703)
+        // 2047 MiB still fits the 16-bit sizes; above it only the 32-bit ones tell.
+        for (ways, sets, size, wideSize) in [(2047, 8192, 0xFFF0, 0x8000_7FF0), (16, 1 << 20, 0xFFFF, 0x8000_8000)] {
+            let large = try self.installed(
+                caches: [
+                    ProcessorCache(level: 2, kind: .unified, sets: UInt32(sets), ways: UInt32(ways), lineSize: 128)
+                ])
+            let cache = try #require(large[7])
+            #expect(cache.word(at: 0x07) == UInt16(size) && cache.word(at: 0x09) == UInt16(size), "\(ways) ways")
+            #expect(
+                cache.dword(at: 0x13) == UInt32(wideSize) && cache.dword(at: 0x17) == UInt32(wideSize), "\(ways) ways")
+        }
+        let threeWays = try self.installed(
+            caches: [ProcessorCache(level: 1, kind: .unified, sets: 64, ways: 3, lineSize: 64)])
+        #expect(threeWays[7]?.bytes[0x12] == 0x01, "other")
+        #expect(threeWays[7]?.string(at: 0x04) == "L1 Cache")
+        #expect([0x1A, 0x1C, 0x1E].map { threeWays[4]?.word(at: $0) } == [0x0700, 0xFFFF, 0xFFFF])
+    }
+
     @Test func describesTheMemory() throws {
         let installed = try installed()
         let array = try #require(installed[16])
@@ -219,7 +280,7 @@ import Testing
 
     @Test func givesTheFilesQEMUsNames() throws {
         let id = try #require(VirtualMachineID(Self.example))
-        let files = SMBIOSTables(spec: spec(id), processorID: Self.midr).files()
+        let files = SMBIOSTables(spec: spec(id), processorID: Self.midr, caches: []).files()
         #expect(Set(files.map(\.name)) == ["etc/smbios/smbios-tables", "etc/smbios/smbios-anchor"])
         #expect(files.allSatisfy { $0.written == nil }, "read-only")
     }
@@ -231,17 +292,18 @@ import Testing
             network: nil, account: GuestAccount(user: "osmates"))
         let library = URL(filePath: "/Users/someone/Library/Application Support/OSMates/Machines")
         let here = SMBIOSTables(
-            spec: configuration.spec(in: MachineBundle(library: library, id: configuration.id)), processorID: Self.midr)
+            spec: configuration.spec(in: MachineBundle(library: library, id: configuration.id)), processorID: Self.midr,
+            caches: [])
         let there = SMBIOSTables(
             spec: configuration.spec(
                 in: MachineBundle(library: URL(filePath: "/Volumes/Archive"), id: configuration.id)),
-            processorID: Self.midr)
+            processorID: Self.midr, caches: [])
         #expect(here.files().map(\.data) == there.files().map(\.data))
 
         var clone = configuration
         clone.id = VirtualMachineID()
         let cloned = SMBIOSTables(
-            spec: clone.spec(in: MachineBundle(library: library, id: clone.id)), processorID: Self.midr)
+            spec: clone.spec(in: MachineBundle(library: library, id: clone.id)), processorID: Self.midr, caches: [])
         let system = try systemInformation(in: here)
         let clonedSystem = try systemInformation(in: cloned)
         #expect(system.bytes[0x08..<0x18] != clonedSystem.bytes[0x08..<0x18], "UUID")

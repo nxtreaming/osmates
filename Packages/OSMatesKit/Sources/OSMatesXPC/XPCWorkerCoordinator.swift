@@ -94,6 +94,8 @@ public final class XPCWorkerCoordinator: WorkerCoordinator {
                     return .clipboardStatus(try await control.clipboardStatus())
                 case .shares:
                     return .shares(try await control.shares())
+                case .activity:
+                    return .activity(try await control.activity())
                 case .pause:
                     try await control.pause()
                     return .done

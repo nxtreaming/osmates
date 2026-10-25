@@ -160,6 +160,7 @@ public final class FakeMachine: RunningMachine {
         var stopRequests = 0
         var stops = 0
         var diskWrites: UInt64? = 0
+        var activity: MachineActivity?
         var ignoresStopRequests = false
         var failsStopRequests = false
         var reconnections: [NetworkLease?] = []
@@ -429,6 +430,14 @@ public final class FakeMachine: RunningMachine {
 
     public func setDiskWrites(_ bytes: UInt64?) {
         state.withLock { $0.diskWrites = bytes }
+    }
+
+    public var activity: MachineActivity? {
+        get async { state.withLock { $0.activity } }
+    }
+
+    public func setActivity(_ activity: MachineActivity?) {
+        state.withLock { $0.activity = activity }
     }
 
     // "pause" and "resume", as the runner asked.

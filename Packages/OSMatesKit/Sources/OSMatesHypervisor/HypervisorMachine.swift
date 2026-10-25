@@ -22,8 +22,10 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private let running = Mutex(false)
     // Every vCPU reads it on every exit.
     private let resetCount = Atomic(0)
-    // Not .global(), which starts nothing while every cooperative thread is busy.
-    private let queue = DispatchQueue(label: "com.osmates.hypervisor.machine")
+    // Not .global(), which starts nothing while every cooperative thread is busy. User-initiated for the activity
+    // meter's timer, which reads the vCPUs right after it kicks them (ADR-0076).
+    private let queue: DispatchQueue
+    private let meter: ActivityMeter
     // A snapshot's hold, which lasts as long as APFS takes to give the copies their own data (ADR-0053).
     private let snapshotQueue = DispatchQueue(label: "com.osmates.hypervisor.snapshot", qos: .userInitiated)
     private let diskImages: any DiskImageCopier
@@ -102,6 +104,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         let ramfb = spec.display == nil ? nil : Ramfb(memory: ram)
         self.ramfb = ramfb
         display = ramfb.map { MachineDisplay(ramfb: $0, scale: spec.display?.scale ?? 1) }
+        let queue = DispatchQueue(label: "com.osmates.hypervisor.machine", qos: .userInitiated)
+        self.queue = queue
+        meter = ActivityMeter(queue: queue)
     }
 
     deinit {
@@ -120,6 +125,10 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
 
     public var diskWrites: UInt64? {
         get async { disks.reduce(0) { $0 + $1.bytesWritten } }
+    }
+
+    public var activity: MachineActivity? {
+        get async { meter.activity }
     }
 
     var resets: Int {
@@ -162,8 +171,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         self.uart = uart
         let realTimeClock = PL031(base: MemoryMap.rtc, file: boot.realTimeClock)
         self.realTimeClock = realTimeClock
+        let caches = Self.processorCaches()
         let tables = ACPITables(
-            cpuCount: spec.cpuCount, interruptController: interruptController, hasTPM: tpm != nil,
+            cpuCount: spec.cpuCount, caches: caches, interruptController: interruptController, hasTPM: tpm != nil,
             batterySerial: identity.serial(of: "battery/0"), hasGenerationCounter: spec.generation != nil)
         let generationCounter = spec.generation.map { GenerationCounter(memory: ram, generation: $0) }
         self.generationCounter = generationCounter
@@ -250,7 +260,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         let configuration = FirmwareConfiguration(
             base: MemoryMap.firmwareConfiguration, memory: ram,
             files: [ramfb?.file].compactMap(\.self) + tables.files() + (generationCounter?.files ?? [])
-                + SMBIOSTables(spec: spec, processorID: cpus[0].midr).files())
+                + SMBIOSTables(spec: spec, processorID: cpus[0].midr, caches: caches).files())
         let trustedPlatform: [any MMIODevice] = tpm.map { [$0, PhysicalPresence()] } ?? []
         bus = MMIOBus(
             devices: [
@@ -261,6 +271,16 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         resettable = [code, variables, uart, configuration, pci, events] + optional.compactMap(\.self)
         if !restoring {
             followTheBattery()
+        }
+    }
+
+    // Without them the guest is told of no cache, as before ADR-0076.
+    private static func processorCaches() -> [ProcessorCache] {
+        do {
+            return try ProcessorCache.hypervisor()
+        } catch {
+            logger.error("The vCPU's caches cannot be read: \(String(describing: error), privacy: .public)")
+            return []
         }
     }
 
@@ -299,6 +319,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             stopThreads()
             throw error
         }
+        meter.start(cpus)
         threads.notify(queue: queue) { [self] in finish() }
     }
 
@@ -405,6 +426,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private static let tpmStateKey = "tpm"
 
     private func stopThreads() {
+        meter.stop()
         gate.stop()
         tpm?.stop()
         VirtualCPU.kick(cpus)

@@ -122,14 +122,14 @@ struct WindowsSuitePlanTests {
         let steps = Plan.steps
         #expect(
             steps.map(\.id) == [
-                "install", "secure-boot-store", "first-desktop", "agent", "network", "ssh", "smbios", "clock",
-                "device-ids", "file-copy", "agent-update", "agent-silence", "agent-down", "stops", "restarts",
-                "power-supply", "secure-boot", "display", "pause", "desktop-programs", "desktop-run", "paste",
-                "clipboard", "elements", "shares", "shares-reads", "click", "keyboard-wake", "typing", "throughput",
-                "disk", "trim", "disk-fragment", "disk-snapshot", "disk-clone", "disk-clone-boot", "disk-clone-delete",
-                "disk-desktop-run", "disk-snapshot-delete", "disk-compact", "restart-loop", "bitlocker",
-                "keyboard-layouts", "lock-and-sign-out", "power-button", "snapshot-revert", "memory-snapshot", "clone",
-                "keyboard-bugcheck", "moved-bundle", "servicing-stop",
+                "install", "secure-boot-store", "first-desktop", "agent", "network", "ssh", "smbios", "processors",
+                "clock", "device-ids", "file-copy", "agent-update", "agent-silence", "agent-down", "stops", "restarts",
+                "power-supply", "secure-boot", "display", "pause", "activity", "desktop-programs", "desktop-run",
+                "paste", "clipboard", "elements", "shares", "shares-reads", "click", "keyboard-wake", "typing",
+                "throughput", "disk", "trim", "disk-fragment", "disk-snapshot", "disk-clone", "disk-clone-boot",
+                "disk-clone-delete", "disk-desktop-run", "disk-snapshot-delete", "disk-compact", "restart-loop",
+                "bitlocker", "keyboard-layouts", "lock-and-sign-out", "power-button", "snapshot-revert",
+                "memory-snapshot", "clone", "keyboard-bugcheck", "moved-bundle", "servicing-stop",
             ])
         #expect(steps.filter { $0.kind == .install }.map(\.id) == ["install"])
         func step(_ id: String) throws -> Plan.Step { try #require(steps.first { $0.id == id }) }

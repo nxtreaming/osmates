@@ -35,7 +35,8 @@
   machine.
   [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md) adds `agent-silence` and `agent-down` after
   `agent-update` to point 1, 50 steps in all. [ADR-0075](0075-disks-give-freed-blocks-back.md) adds `trim` after
-  `disk` to point 1, 51 steps in all.
+  `disk` to point 1, 51 steps in all. [ADR-0076](0076-processors-caches-and-activity.md) adds `processors` after
+  `smbios` and `activity` after `pause` to point 1, 53 steps in all.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `keepsOneBase`, `comparesDevicesWithoutSerials`,
@@ -202,7 +203,7 @@ at once is the running machine's writes while a copy of it boots, which FX-21 me
 
 ## Decision
 
-1. **Named steps.** `checksWindows` runs the 51 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
+1. **Named steps.** `checksWindows` runs the 53 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
    what it needs and the setting it needs, if any; the integration tests give each its body.
    - `install` is the only step a clone cannot run: `vm create` from the ISO, the bundle's files, Setup's discs gone,
      the firmware's first boot from the answer disc, the ISO unchanged, the CLI's clipboard default.
@@ -257,8 +258,12 @@ at once is the running machine's writes while a copy of it boots, which FX-21 me
    - `clock`, after `smbios`, checks Setup's clock from the ISO and on a base's clone, then with W32Time disabled a
      cold start, a change of zone, a restart and a start in that zone, and puts the zone and W32Time back; it leaves
      the machine stopped ([ADR-0065](0065-windows-clock-keeps-local-time.md)).
+   - `processors`, after `smbios`, compares WMI, `GetLogicalProcessorInformationEx` and `EnumSystemFirmwareTables`
+     with the vCPU configuration's caches ([ADR-0076](0076-processors-caches-and-activity.md)).
    - `device-ids`, after `clock`, stops the machine, starts it once with the worker's `TestSerialPortIDs` for its
      clone, then stops it ([ADR-0057](0057-device-ids.md)).
+   - `activity`, after `pause`, spins every vCPU for 40 s and reads `vm info` every 5 s, then takes and deletes a
+     snapshot with memory, so it needs `memory-snapshot`'s room ([ADR-0076](0076-processors-caches-and-activity.md)).
    - `restarts`, after `stops`, has Windows restart itself 20 times, about 7 minutes. Each restart must start
      Windows Boot Manager on the console within 120 seconds, and the agent must answer again. When Boot Manager
      does not start, the step forces the machine off, so the steps after it start it again

@@ -62,6 +62,7 @@ public enum WindowsSuitePlan {
         Step("network", needs: [.agent]),
         Step("ssh", needs: [.agent]),
         Step("smbios", needs: [.agent]),
+        Step("processors", needs: [.agent]),
         Step("clock", needs: [.agent]),
         Step("device-ids", needs: [.agent]),
         Step("file-copy", needs: [.agent]),
@@ -76,6 +77,7 @@ public enum WindowsSuitePlan {
         Step("secure-boot", needs: [.desktop]),
         Step("display", needs: [.desktop]),
         Step("pause", needs: [.agent]),
+        Step("activity", needs: [.agent]),
         Step("desktop-programs", needs: [.desktop]),
         // FX-40: stops the machine before its throwaway clone starts, so it needs no desktop of its own.
         Step("desktop-run", needs: [.agent]),

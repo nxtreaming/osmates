@@ -128,8 +128,8 @@ public final class FakeMachineControl: MachineControl {
 
     private let hanging = Mutex<(calls: Set<String>, waiting: [String: [CheckedContinuation<Void, Never>]])>(([], [:]))
 
-    // Calls by name ("screenshot", "displayState", "perform", "guest", "snapshot", "waitForAgent", "workerLog") that
-    // wait until `answer(_:)`, cancelled or not, as a worker that does not answer leaves them.
+    // Calls by name ("screenshot", "displayState", "perform", "guest", "snapshot", "waitForAgent", "workerLog",
+    // "activity") that wait until `answer(_:)`, cancelled or not, as a worker that does not answer leaves them.
     public func hang(_ call: String) {
         hanging.withLock { _ = $0.calls.insert(call) }
     }
@@ -504,6 +504,26 @@ public final class FakeMachineControl: MachineControl {
     // The shares the changes applied so far leave the machine.
     public func shares() async throws -> [ShareStatus] {
         appliedChanges.reduce([SharedFolder]()) { $1.applied(to: $0) }.map { ShareStatus(share: $0) }
+    }
+
+    private let activities = Mutex<(result: MachineActivity?, calls: Int)>((nil, 0))
+
+    // What the worker answers `activity()` with.
+    public var activityResult: MachineActivity? {
+        get { activities.withLock { $0.result } }
+        set { activities.withLock { $0.result = newValue } }
+    }
+
+    public var activityCalls: Int {
+        activities.withLock { $0.calls }
+    }
+
+    public func activity() async throws -> MachineActivity? {
+        await pass("activity")
+        return activities.withLock {
+            $0.calls += 1
+            return $0.result
+        }
     }
 
     private let pauses = Mutex<(calls: [String], refusal: ServiceError?, snapshotRefusal: ServiceError?)>(

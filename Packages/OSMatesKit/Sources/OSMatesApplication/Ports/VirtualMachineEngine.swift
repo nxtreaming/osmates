@@ -20,6 +20,9 @@ public protocol RunningMachine: Sendable {
     // A number that grows as the guest writes to its disks: the bytes on the engine, the disk images' changes on
     // Virtualization.framework; nil where unknown (ADR-0071).
     var diskWrites: UInt64? { get async }
+    // What the guest and the machine's process did over the last few seconds; nil on an engine that cannot tell, and
+    // until it can (ADR-0076).
+    var activity: MachineActivity? { get async }
     // Whether `requestStop` reaches the guest now: not while Virtualization.framework restores, pauses or saves the
     // machine. The engine's press waits out a hold of its vCPUs.
     var canRequestStop: Bool { get async }

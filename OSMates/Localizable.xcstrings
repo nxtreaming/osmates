@@ -150,6 +150,9 @@
     "Account" : {
 
     },
+    "Activity" : {
+
+    },
     "Add" : {
 
     },
@@ -252,6 +255,9 @@
 
     },
     "Bring the machine's window forward" : {
+
+    },
+    "CPU time this machine takes on the Mac, as Activity Monitor counts it: a whole core is 100 percent." : {
 
     },
     "CPUs" : {
@@ -448,6 +454,9 @@
     "Guest Agent" : {
 
     },
+    "Guest CPU" : {
+
+    },
     "Headless" : {
 
     },
@@ -546,6 +555,9 @@
 
     },
     "Lowercase letters, digits and hyphens" : {
+
+    },
+    "Mac CPU" : {
 
     },
     "Machine" : {
@@ -677,6 +689,12 @@
     "Paused" : {
 
     },
+    "Power" : {
+
+    },
+    "Power the machine's process draws on the Mac." : {
+
+    },
     "Preparing" : {
 
     },
@@ -753,6 +771,9 @@
 
     },
     "Set Up…" : {
+
+    },
+    "Share of the guest's CPU time it did not spend waiting, over the last 5 seconds." : {
 
     },
     "Shared Networks" : {

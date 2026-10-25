@@ -32,6 +32,8 @@ public protocol MachineControl: Sendable {
     func clipboardStatus() async throws -> ClipboardStatus
     // What the guest sees of the machine's shares (ADR-0043).
     func shares() async throws -> [ShareStatus]
+    // Nil while the machine is paused, and on an engine that cannot tell (ADR-0076).
+    func activity() async throws -> MachineActivity?
     // The person's pause, from `osmates vm pause` as from the window; resume refuses a hold of the host's (ADR-0048).
     func pause() async throws
     func resume() async throws

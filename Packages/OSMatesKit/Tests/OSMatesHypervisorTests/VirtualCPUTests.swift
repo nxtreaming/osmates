@@ -1,4 +1,5 @@
 import Foundation
+import Hypervisor
 import Testing
 
 @testable import OSMatesHypervisor
@@ -80,6 +81,39 @@ import Testing
 
         machine.gate.releaseSnapshot()
         #expect(entered.wait(timeout: .now() + 10) == .success)
+        machine.gate.leave()
+    }
+
+    // ADR-0076: from the moment the gate holds a vCPU to the hold's end, the vCPU is idle; the framework's count, read
+    // as the hold begins, stays as it was.
+    @Test func countsTheTimeTheGateHoldsItAsIdle() throws {
+        let machine = Machine()
+        machine.gate.holdForSnapshot([])
+        let cpu = VirtualCPU(index: 1, machine: machine) { _, time in
+            time.pointee = 7
+            return hv_return_t(HV_SUCCESS)
+        }
+        let before = mach_absolute_time()
+        let entered = Self.onThread(named: "vCPU 1") { _ = machine.gate.enter(serving: cpu) }
+        let deadline = Date.now.addingTimeInterval(10)
+        while cpu.sample(at: mach_absolute_time()) == nil, Date.now < deadline {
+            Thread.sleep(forTimeInterval: 0.001)
+        }
+        let seen = mach_absolute_time()
+        Thread.sleep(forTimeInterval: 0.02)
+
+        let now = mach_absolute_time()
+        let held = try #require(cpu.sample(at: now), "held")
+        #expect(held.at == now)
+        #expect((now - seen...now - before).contains(held.idle - 7), "\(held)")
+
+        machine.gate.releaseSnapshot()
+        #expect(entered.wait(timeout: .now() + 10) == .success)
+        let after = mach_absolute_time()
+        let released = try #require(cpu.sample(at: after))
+        #expect((now...after).contains(released.at), "dated at the release")
+        #expect(released.idle - held.idle == released.at - held.at)
+        #expect(cpu.sample(at: after + 1000) == released)
         machine.gate.leave()
     }
 
