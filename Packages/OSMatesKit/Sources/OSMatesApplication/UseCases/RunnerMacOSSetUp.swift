@@ -14,7 +14,7 @@ extension VirtualMachineRunner {
             readScreen: { [weak self] in await self?.readMacScreen() },
             perform: { [weak self] actions in
                 guard let self else { throw CancellationError() }
-                try await self.perform(actions)
+                try await self.perform(actions, by: .osmatesd)
             },
             connectSetUpAgent: { try await machine.connectSetUpAgent() },
             guestAgent: { [weak self] wait in

@@ -20,6 +20,8 @@ public protocol VirtualMachineService: Sendable {
     func waitForDisplay(of id: VirtualMachineID, until condition: DisplayCondition, timeout: Duration) async throws
         -> DisplayWait
     func perform(_ actions: [InputAction], on id: VirtualMachineID) async throws
+    // The person asked for the machine's window; the worker answers once the window has their attention (ADR-0074).
+    func showWindow(of id: VirtualMachineID) async throws
     // Changes the display of a running machine, or the configuration of a stopped one; without a scale, it keeps the
     // machine's.
     func resizeDisplay(of machine: String, width: Int, height: Int, scale: Int?) async throws -> DisplayResizeResult

@@ -83,6 +83,10 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
         try await perform(.perform(actions, machine: id), "perform")
     }
 
+    public func showWindow(of id: VirtualMachineID) async throws {
+        try await perform(.showWindow(machine: id), "showWindow")
+    }
+
     public func resizeDisplay(of machine: String, width: Int, height: Int, scale: Int?) async throws
         -> DisplayResizeResult
     {

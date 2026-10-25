@@ -128,8 +128,9 @@ public final class FakeMachineControl: MachineControl {
 
     private let hanging = Mutex<(calls: Set<String>, waiting: [String: [CheckedContinuation<Void, Never>]])>(([], [:]))
 
-    // Calls by name ("screenshot", "displayState", "perform", "guest", "snapshot", "waitForAgent", "workerLog",
-    // "activity") that wait until `answer(_:)`, cancelled or not, as a worker that does not answer leaves them.
+    // Calls by name ("screenshot", "displayState", "perform", "callerEnded", "showWindow", "guest", "snapshot",
+    // "waitForAgent", "workerLog", "activity") that wait until `answer(_:)`, cancelled or not, as a worker that does
+    // not answer leaves them.
     public func hang(_ call: String) {
         hanging.withLock { _ = $0.calls.insert(call) }
     }
@@ -232,9 +233,35 @@ public final class FakeMachineControl: MachineControl {
         }
     }
 
+    private let callers = Mutex<(performers: [InputCaller], ended: [InputCaller], windowShows: Int)>(([], [], 0))
+
+    // The caller of each perform, in order.
+    public var performers: [InputCaller] {
+        callers.withLock { $0.performers }
+    }
+
+    public var endedCallers: [InputCaller] {
+        callers.withLock { $0.ended }
+    }
+
+    public var windowShows: Int {
+        callers.withLock { $0.windowShows }
+    }
+
+    public func callerEnded(_ caller: InputCaller) async throws {
+        callers.withLock { $0.ended.append(caller) }
+        await pass("callerEnded")
+    }
+
+    public func showWindow() async throws {
+        callers.withLock { $0.windowShows += 1 }
+        await pass("showWindow")
+    }
+
     // Pasting goes through the guest's clipboard, as the real control does, so a signed-out guest refuses it. Points
     // are checked against what the display shows, as the worker checks them.
-    public func perform(_ actions: [InputAction], origin: InputOrigin) async throws {
+    public func perform(_ actions: [InputAction], by caller: InputCaller, origin: InputOrigin) async throws {
+        callers.withLock { $0.performers.append(caller) }
         control.withLock { $0.origins.append(origin) }
         await pass("perform")
         if refusesInputWhileUndrawn, let undrawn { throw ServiceError.displayNotDrawn(undrawn) }

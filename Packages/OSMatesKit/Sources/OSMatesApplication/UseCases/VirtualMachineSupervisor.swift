@@ -206,6 +206,8 @@ public actor VirtualMachineSupervisor {
     private var sessionMachines: [MachineOwner: Set<VirtualMachineID>] = [:]
     // A lease whose session snapshot is being taken, which the session's other calls wait for.
     private var leaseStarts: [VirtualMachineID: Task<MachineLease, any Error>] = [:]
+    // The machines each client's caller sent a key or button down to, which hear of its end (ADR-0074).
+    private var leftDown: [InputCaller: Set<VirtualMachineID>] = [:]
 
     static let retainedEvents = 2000
     // Also how long an installation's worker waits for a daemon that takes it back (ADR-0063).
@@ -990,13 +992,16 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     static let maximumDisplayWait = Duration.seconds(300)
 
-    // The worker checks the points against what the display shows when the actions run (ADR-0044).
     public func perform(_ actions: [InputAction], on id: VirtualMachineID) async throws {
-        try await perform(actions, on: id, origin: .person)
+        try await perform(actions, on: id, by: .osmatesd, origin: .person)
     }
 
-    // An agent's input stops in the worker once the person uses the window (ADR-0077 point 9).
-    public func perform(_ actions: [InputAction], on id: VirtualMachineID, origin: InputOrigin) async throws {
+    // The worker checks the points against what the display shows when the actions run (ADR-0044). A client's machine
+    // is noted before the actions go: of a list that fails part way, any may have (ADR-0074). An agent's input stops in
+    // the worker once the person uses the window (ADR-0077 point 9).
+    public func perform(
+        _ actions: [InputAction], on id: VirtualMachineID, by caller: InputCaller, origin: InputOrigin
+    ) async throws {
         let control = try await controllableMachine(id)
         do {
             for action in actions {
@@ -1006,14 +1011,33 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         } catch {
             throw ServiceError.invalidInput(String(describing: error))
         }
-        try await perform(actions, on: id, with: control, origin: origin)
+        if case .client = caller, actions.contains(where: \.leavesInputDown) {
+            leftDown[caller, default: []].insert(id)
+        }
+        try await perform(actions, on: id, with: control, by: caller, origin: origin)
     }
 
     private func perform(
-        _ actions: [InputAction], on id: VirtualMachineID, with control: any MachineControl, origin: InputOrigin
+        _ actions: [InputAction], on id: VirtualMachineID, with control: any MachineControl, by caller: InputCaller,
+        origin: InputOrigin
     ) async throws {
         try await answeredInput(by: id, call: "the input", own: InputAction.answerBound(actions) * timing.answerScale) {
-            try await control.perform(actions, origin: origin)
+            try await control.perform(actions, by: caller, origin: origin)
+        }
+    }
+
+    // The library offers Show Window while a machine stops too, with or without a wait for Windows.
+    public func showWindow(of id: VirtualMachineID) async throws {
+        reapExitedWorkers()
+        let control: any MachineControl
+        if let record = records[id], record.status.state == .stopping, let stopping = record.control {
+            guard record.spec.display != nil else { throw ServiceError.displayUnavailable(id) }
+            control = stopping
+        } else {
+            control = try await controllableMachine(id, allowingPaused: true)
+        }
+        try await answered(by: id, call: "the request to show its window", within: timing.quickAnswer) {
+            try await control.showWindow()
         }
     }
 
@@ -1196,16 +1220,17 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             let quiet = DisplayCondition.stable(quiet: timing.signInQuiet)
             _ = try await waitForDisplay(of: id, with: control, until: quiet, timeout: timing.signInSettle)
             let lifting = try await displayState(of: id, with: control).frame
-            try await perform([.press(Keystroke(.control))], on: id, with: control, origin: origin)
+            try await perform([.press(Keystroke(.control))], on: id, with: control, by: .osmatesd, origin: origin)
             _ = try await waitForDisplay(
                 of: id, with: control, until: .changed(since: lifting), timeout: timing.signInSettle)
             _ = try await waitForDisplay(of: id, with: control, until: quiet, timeout: timing.signInSettle)
         } else {
             try await Task.sleep(for: timing.signInUndrawnBefore)
-            try await perform([.press(Keystroke(.control))], on: id, with: control, origin: origin)
+            try await perform([.press(Keystroke(.control))], on: id, with: control, by: .osmatesd, origin: origin)
             try await Task.sleep(for: timing.signInUndrawnAfter)
         }
-        try await perform([.type(password), .press(Keystroke(.return))], on: id, with: control, origin: origin)
+        try await perform(
+            [.type(password), .press(Keystroke(.return))], on: id, with: control, by: .osmatesd, origin: origin)
         let unseen = shown.undrawn == nil ? "" : " The password was typed while OSMates could not see the screen."
         guard let before else {
             return Verification(
@@ -2417,6 +2442,32 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         guard let id = events.last(where: { Self.names($0.machine, $0.name, name) })?.machine ?? VirtualMachineID(name)
         else { throw ServiceError.noSuchMachine(name) }
         return id
+    }
+}
+
+extension VirtualMachineSupervisor: ClientSessions {
+    // The person's sessions: the app's and the command line's (ADR-0077 point 1).
+    public func perform(_ actions: [InputAction], on id: VirtualMachineID, by caller: InputCaller) async throws {
+        try await perform(actions, on: id, by: caller, origin: .person)
+    }
+
+    // A worker that is gone has nothing of the caller's down; one that stops may still, while Windows works on its
+    // shutdown. The release waits in the worker's input turn, so it is bounded as input (ADR-0071).
+    public func sessionEnded(_ caller: InputCaller) async {
+        guard let machines = leftDown.removeValue(forKey: caller) else { return }
+        reapExitedWorkers()
+        let controls = machines.compactMap { id in
+            records[id].flatMap { $0.status.state.isFinal ? nil : $0.control.map { (id, $0) } }
+        }
+        await withTaskGroup(of: Void.self) { group in
+            for (id, control) in controls {
+                group.addTask {
+                    try? await self.answeredInput(by: id, call: "the release of a session's input", own: .zero) {
+                        try await control.callerEnded(caller)
+                    }
+                }
+            }
+        }
     }
 }
 

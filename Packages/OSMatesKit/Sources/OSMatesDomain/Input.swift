@@ -86,6 +86,23 @@ public enum InputAction: Codable, Hashable, Sendable {
         case .paste, .move, .buttonDown, .buttonUp: []
         }
     }
+
+    public var leavesInputDown: Bool {
+        switch self {
+        case .keyDown, .buttonDown: true
+        default: false
+        }
+    }
+}
+
+// Who sent input to a machine. osmatesd names each client's session when it accepts it; a client never names itself,
+// so one cannot let go of another's keys (ADR-0074).
+public enum InputCaller: Hashable, Codable, Sendable {
+    case client(UUID)
+    // The machine's window: the person's keys on the engine and Send Keys.
+    case window
+    // OSMates' own presses: signing in and a macOS set-up's typing.
+    case osmatesd
 }
 
 public struct KeyTransition: Hashable, Sendable, CustomStringConvertible {
@@ -135,6 +152,60 @@ public struct HeldInput: Hashable, Sendable {
 
     public func releases(at point: DisplayPoint) -> [InputAction] {
         keys.map(InputAction.keyUp) + buttons.map { .buttonUp($0, at: point) }
+    }
+}
+
+// What callers' actions left down in the guest, and which callers hold each key and button. The guest has one of each,
+// so a release from any caller lifts it for all (ADR-0074).
+public struct CallersHeldInput: Hashable, Sendable {
+    private var held = HeldInput()
+    private var keyHolders: [Key: Set<InputCaller>] = [:]
+    private var buttonHolders: [MouseButton: Set<InputCaller>] = [:]
+
+    public init() {}
+
+    public var isEmpty: Bool { held.isEmpty }
+
+    public mutating func note(_ action: InputAction, by caller: InputCaller) {
+        held.note(action)
+        switch action {
+        case .keyDown(let key): keyHolders[key, default: []].insert(caller)
+        case .keyUp(let key): keyHolders[key] = nil
+        case .buttonDown(let button, _): buttonHolders[button, default: []].insert(caller)
+        case .buttonUp(let button, _): buttonHolders[button] = nil
+        default: break
+        }
+    }
+
+    // What only `caller` held, which goes up; what another caller holds too stays down for it.
+    public mutating func end(_ caller: InputCaller) -> HeldInput {
+        let order = held
+        let keys = order.keys.filter { Self.drop(caller, from: &keyHolders[$0]) }
+        let buttons = order.buttons.filter { Self.drop(caller, from: &buttonHolders[$0]) }
+        held.keys.removeAll(where: keys.contains)
+        held.buttons.removeAll(where: buttons.contains)
+        return HeldInput(keys: keys, buttons: buttons)
+    }
+
+    // Every caller's but what only the window holds, which is the person's for capture's end to let go.
+    public mutating func endAll() -> HeldInput {
+        let window: Set<InputCaller> = [.window]
+        let ended = HeldInput(
+            keys: held.keys.filter { keyHolders[$0] != window },
+            buttons: held.buttons.filter { buttonHolders[$0] != window })
+        held.keys.removeAll(where: ended.keys.contains)
+        held.buttons.removeAll(where: ended.buttons.contains)
+        keyHolders = keyHolders.filter { $0.value == window }
+        buttonHolders = buttonHolders.filter { $0.value == window }
+        return ended
+    }
+
+    // True when the caller was the last to hold it.
+    private static func drop(_ caller: InputCaller, from holders: inout Set<InputCaller>?) -> Bool {
+        guard holders?.remove(caller) != nil else { return false }
+        guard holders?.isEmpty == true else { return false }
+        holders = nil
+        return true
     }
 }
 

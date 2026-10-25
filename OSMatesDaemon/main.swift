@@ -123,7 +123,7 @@ Task {
 do {
     let listener = try DaemonListener(
         person: DaemonListener.Services(
-            service: supervisor, jobs: jobs, access: PersonAccess(access, machines: supervisor)),
+            service: supervisor, jobs: jobs, access: PersonAccess(access, machines: supervisor), sessions: supervisor),
         coordinator: supervisor,
         openAgentSession: { hello in
             let session = try await access.openSession(hello)
@@ -132,7 +132,7 @@ do {
             )
             let gate = AgentGate(
                 session: session, supervisor: supervisor, queue: jobs, access: access, files: hostFiles)
-            return DaemonListener.Services(service: gate, jobs: gate, access: gate)
+            return DaemonListener.Services(service: gate, jobs: gate, access: gate, sessions: gate)
         },
         networkObject: { networks.serialization(for: $0) }
     )

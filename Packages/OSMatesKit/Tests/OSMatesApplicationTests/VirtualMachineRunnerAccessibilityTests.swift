@@ -100,7 +100,7 @@ import Testing
         let (runner, _, run, machine) = try await running()
         _ = try await read(runner)
         machine.holdInput()
-        let typing = Task { try await runner.perform([.type("abc")]) }
+        let typing = Task { try await runner.perform([.type("abc")], by: .agent) }
         try await display.eventually { machine.performed.contains(.type("abc")) }
 
         let acting = Task { try await act(runner, "kqzxw2") }
@@ -122,7 +122,7 @@ import Testing
         let acting = Task { try await act(runner, "kqzxw2") }
         try await display.eventually { machine.guest.heldActs == 1 }
         machine.windowInput(.press(Keystroke(.a)))
-        try await runner.perform([.type("xy")])
+        try await runner.perform([.type("xy")], by: .agent)
         try await display.eventually { machine.performed.contains(.press(Keystroke(.a))) }
 
         #expect(machine.guest.heldActs == 1)
@@ -161,7 +161,7 @@ import Testing
     @Test func aPauseDuringTheInputTurnRefusesTheAct() async throws {
         let (runner, _, run, machine) = try await running()
         machine.holdInput()
-        let typing = Task { try await runner.perform([.type("abc")]) }
+        let typing = Task { try await runner.perform([.type("abc")], by: .agent) }
         try await display.eventually { machine.performed.contains(.type("abc")) }
         let acting = Task { try await act(runner, "kqzxw2") }
         try await Task.sleep(for: .milliseconds(100))

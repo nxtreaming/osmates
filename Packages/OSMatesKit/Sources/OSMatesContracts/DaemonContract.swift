@@ -64,6 +64,7 @@ public enum DaemonRequest: Codable, Sendable {
     case displayState(VirtualMachineID)
     case waitForDisplay(VirtualMachineID, until: DisplayCondition, timeout: Duration)
     case perform([InputAction], machine: VirtualMachineID)
+    case showWindow(machine: VirtualMachineID)
     case resizeDisplay(machine: String, width: Int, height: Int, scale: Int?)
     case guest(GuestRequest, machine: VirtualMachineID)
     case waitForGuestAgent(VirtualMachineID, wait: Duration)
@@ -131,6 +132,9 @@ public enum DaemonRequest: Codable, Sendable {
             [.person]
         case .start, .pause, .resume, .changeSetting, .setPassword, .personControl, .undoAgentSession:
             [.app, .person, .worker]
+        // Only the library and the machine's window ask for it for the person (ADR-0074 point 8).
+        case .showWindow:
+            [.app, .worker]
         case .machineAccess, .acquireControl, .releaseControl, .waitForApproval:
             [.agent]
         case .status, .stop, .listVirtualMachines, .info, .screenshot, .displayState, .waitForDisplay, .perform,
@@ -194,7 +198,10 @@ public enum WorkerRequest: Codable, Sendable {
     case screenshot(maxPixelSize: Int?)
     case displayState
     case waitForDisplay(DisplayCondition, timeout: Duration)
-    case perform([InputAction], origin: InputOrigin)
+    // osmatesd names the caller: the client's session, or itself (ADR-0074).
+    case perform([InputAction], by: InputCaller, origin: InputOrigin)
+    case callerEnded(InputCaller)
+    case showWindow
     // An agent's lease, which the window shows (ADR-0077 point 12).
     case beginControl(ControlState)
     case showControl(ControlState?)

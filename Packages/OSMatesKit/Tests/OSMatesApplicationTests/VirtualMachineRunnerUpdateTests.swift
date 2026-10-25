@@ -436,8 +436,8 @@ extension VirtualMachineRunnerTests {
         let (runner, machine, run, _) = try await runningOldAgent(spec, pasteWait: .milliseconds(200), held: true)
         try await eventually { await runner.agentStatus().update != nil }
 
-        let paste = Task { try await runner.perform([.paste("x")]) }
-        let click = Task { try await runner.perform([.press(Keystroke(.return))]) }
+        let paste = Task { try await runner.perform([.paste("x")], by: .agent) }
+        let click = Task { try await runner.perform([.press(Keystroke(.return))], by: .agent) }
         await #expect {
             try await paste.value
         } throws: { error in

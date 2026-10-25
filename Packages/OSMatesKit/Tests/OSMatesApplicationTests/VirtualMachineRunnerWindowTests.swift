@@ -1,12 +1,29 @@
 import Foundation
 import OSMatesDomain
 import OSMatesTesting
+import Synchronization
 import Testing
 
 @testable import OSMatesApplication
 
 // The person's pause, the window's stops and its reports (ADR-0048).
 extension VirtualMachineRunnerTests {
+    // osmatesd's reply, and with it the library's yield of activation, comes after the window's change (ADR-0074).
+    @Test func showWindowAnswersAfterTheWindow() async {
+        let shown = Mutex(false)
+        let runner = VirtualMachineRunner(
+            id: spec.id, worker: 77, coordinator: FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec)),
+            engine: engine, hostNetwork: FakeHostNetwork(), guestAgents: .success(FakeGuestAgent.packages),
+            showWindow: {
+                try? await Task.sleep(for: .milliseconds(50))
+                shown.withLock { $0 = true }
+            })
+
+        await runner.showWindow()
+
+        #expect(shown.withLock { $0 })
+    }
+
     @Test func pausesAndResumesTheMachine() async throws {
         let (runner, machine, run, coordinator) = try await runningMachine()
 
@@ -60,7 +77,7 @@ extension VirtualMachineRunnerTests {
         try await runner.pause()
         let paused = ServiceError.machinePaused(spec.id, PauseReason.person.description)
 
-        await #expect(throws: paused) { try await runner.perform([.type("a")]) }
+        await #expect(throws: paused) { try await runner.perform([.type("a")], by: .agent) }
         await #expect(throws: paused) { try await runner.guest(.info) }
         #expect(machine.performed.isEmpty)
         machine.finish(with: .stopped)

@@ -518,7 +518,7 @@ extension VirtualMachineToolbox {
                 Page_Up, ARROWLEFT, and the W3C codes of keys a US keyboard lacks: IntlBackslash, IntlYen, IntlRo, \
                 Lang1, Lang2. Keys go as named, whatever keyboard shortcuts the machine's window uses for a person. \
                 Text is typed on a US layout; type_text pastes other text. A call types at most 30 seconds of keys, \
-                counted at the keyboard's pace.
+                counted at the keyboard's pace. Keys and buttons a session holds go up when the session ends.
                 """,
             inputSchema: object(
                 [

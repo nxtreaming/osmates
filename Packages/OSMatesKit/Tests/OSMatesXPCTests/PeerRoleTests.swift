@@ -35,34 +35,39 @@ import Testing
         let (access, supervisor, queue, files) = (access, supervisor, queue, files)
         return Router(
             person: DaemonListener.Services(
-                service: supervisor, jobs: queue, access: PersonAccess(access, machines: supervisor)),
+                service: supervisor, jobs: queue, access: PersonAccess(access, machines: supervisor),
+                sessions: supervisor),
             coordinator: supervisor,
             openAgentSession: { hello in
                 let session = try await access.openSession(hello)
                 let gate = AgentGate(
                     session: session, supervisor: supervisor, queue: queue, access: access, files: files)
-                return DaemonListener.Services(service: gate, jobs: gate, access: gate)
+                return DaemonListener.Services(service: gate, jobs: gate, access: gate, sessions: gate)
             },
             networkObject: { _ in nil })
+    }
+
+    func peer(_ role: PeerRole) -> Peer {
+        Peer(role: role, sessions: supervisor)
     }
 
     func send(_ request: DaemonRequest, from peer: Peer) async -> DaemonReply {
         await router.respond(to: .success((request, nil)), from: peer, isFirst: peer.receive()).0
     }
 
+    static let claude = FakeCodeIdentity.team(
+        "/usr/local/bin/claude", identifier: "com.anthropic.claude-code", team: "Q6L2SF6YDW",
+        organization: "Anthropic PBC")
+
     // `osmates mcp` as process 500, which Claude Code (300) started.
     func agentPeer(profile: AgentProfile = .full) async -> Peer {
         processes.run(300, startedAt: Date(timeIntervalSince1970: 300), parent: 1)
         processes.run(500, startedAt: Date(timeIntervalSince1970: 500), parent: 300)
         if let client = processes.owner(300), let session = processes.owner(500) {
-            identities.sign(
-                client,
-                as: FakeCodeIdentity.team(
-                    "/usr/local/bin/claude", identifier: "com.anthropic.claude-code", team: "Q6L2SF6YDW",
-                    organization: "Anthropic PBC"))
+            identities.sign(client, as: Self.claude)
             identities.markCommandLineTool(session)
         }
-        let peer = Peer(role: .commandLine)
+        let peer = self.peer(.commandLine)
         _ = await send(.openAgentSession(AgentSessionHello(processIdentifier: 500, profile: profile)), from: peer)
         return peer
     }
@@ -84,7 +89,7 @@ import Testing
         #expect(DaemonRequest.undoAgentSession(machine: "dev").allowedCallers.contains(.worker))
         #expect(!DaemonRequest.answerApproval(ApprovalID(), .deny).allowedCallers.contains(.worker))
 
-        let reply = await send(.checkIn(VirtualMachineID(), worker: 7), from: Peer(role: .commandLine))
+        let reply = await send(.checkIn(VirtualMachineID(), worker: 7), from: peer(.commandLine))
         #expect(Self.refusal(reply) == .invalidInput("osmatesd does not take checkIn from the person."))
     }
 
@@ -92,12 +97,12 @@ import Testing
         #expect(DaemonRequest.approvals(after: nil, wait: .zero).allowedCallers == [.app])
         #expect(DaemonRequest.answerApproval(ApprovalID(), .deny).allowedCallers == [.app])
 
-        let fromApp = await send(.approvals(after: nil, wait: .zero), from: Peer(role: .app))
+        let fromApp = await send(.approvals(after: nil, wait: .zero), from: peer(.app))
         guard case .approvals = fromApp else {
             Issue.record("The app lists the questions.")
             return
         }
-        let fromCommandLine = await send(.approvals(after: nil, wait: .zero), from: Peer(role: .commandLine))
+        let fromCommandLine = await send(.approvals(after: nil, wait: .zero), from: peer(.commandLine))
         #expect(Self.refusal(fromCommandLine) != nil)
     }
 
@@ -122,7 +127,7 @@ import Testing
     }
 
     @Test func aCommandLineSessionIsThePersonUntilItOpensASession() async throws {
-        let person = Peer(role: .commandLine)
+        let person = peer(.commandLine)
         #expect(person.caller == .person)
         _ = await send(.status, from: person)
         let late = await send(
@@ -147,5 +152,63 @@ import Testing
         #expect(
             Self.refusal(reply)
                 == .notPermitted(PermissionDenial(operation: "running programs in dev", reason: .profile(.readOnly))))
+    }
+
+    // The input goes on as the session's own only once the gate passed it (ADR-0074, ADR-0077 point 3).
+    @Test func anAgentSessionsInputPassesItsGate() async throws {
+        let machine = try await supervisor.createMachine(
+            MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+        let peer = await agentPeer(profile: .readOnly)
+
+        let reply = await send(.perform([.keyDown(.shift)], machine: machine.id), from: peer)
+
+        #expect(
+            Self.refusal(reply)
+                == .notPermitted(PermissionDenial(operation: "typing into dev", reason: .profile(.readOnly))))
+    }
+
+    // Each session's input reaches the worker as its own caller, and its end lets go of what that caller left down,
+    // also while an agent's process runs and its lease holds (ADR-0074).
+    @Test func aSessionsInputAndEndReachTheWorkerAsItsCaller() async throws {
+        let control = FakeMachineControl()
+        let machine = try await supervisor.createMachine(
+            MachineRequest(
+                name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30,
+                display: DisplaySpec(width: 1280, height: 800)))
+        _ = try await supervisor.startMachine(named: machine.name)
+        _ = try await supervisor.checkIn(machine.id, worker: 7, control: control)
+        try await supervisor.report(.running, detail: nil, for: machine.id)
+        identities.sign(file: Self.claude.executable, as: Self.claude)
+        _ = try await PersonAccess(access, machines: supervisor).grant(
+            GrantRequest(client: Self.claude.executable, target: .machine("dev"), scopes: [.input], duration: .day))
+        let agent = await agentPeer(profile: .operator)
+        let person = peer(.commandLine)
+
+        for peer in [agent, person] {
+            let reply = await send(.perform([.keyDown(.shift)], machine: machine.id), from: peer)
+            #expect(Self.refusal(reply) == nil, "\(reply)")
+        }
+        #expect(control.performers == [agent.input.caller, person.input.caller])
+        #expect(control.inputOrigins == [.agent, .person])
+        #expect(try await supervisor.info(of: "dev").control?.holder.session == processes.owner(500))
+
+        await agent.input.ended()
+        #expect(control.endedCallers == [agent.input.caller])
+        await person.input.ended()
+        #expect(control.endedCallers == [agent.input.caller, person.input.caller])
+    }
+
+    // A window shown for the person takes their keys, so neither an agent nor the command line asks for it
+    // (ADR-0074 point 8).
+    @Test func onlyTheLibraryAndTheWindowShowAWindow() async throws {
+        let request = DaemonRequest.showWindow(machine: VirtualMachineID())
+        #expect(request.allowedCallers == [.app, .worker])
+
+        guard case .notPermitted(let denial)? = Self.refusal(await send(request, from: await agentPeer())) else {
+            Issue.record("An agent's session asked for a machine's window.")
+            return
+        }
+        #expect(denial.reason == .personOnly)
+        #expect(Self.refusal(await send(request, from: peer(.commandLine))) != nil)
     }
 }

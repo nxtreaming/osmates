@@ -129,7 +129,7 @@ public final class MachineWindowModel {
     }
 
     public func send(_ keys: SendKeys) async throws {
-        try await runner.perform([.press(keys.keystroke)])
+        try await runner.perform([.press(keys.keystroke)], by: .window)
     }
 
     // osmatesd checks the change, the worker applies it, then osmatesd records it, as for `osmates vm set` (ADR-0045).

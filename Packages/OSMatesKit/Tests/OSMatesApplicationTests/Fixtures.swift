@@ -24,6 +24,11 @@ enum Fixtures {
     }
 }
 
+extension InputCaller {
+    // A client's session, as osmatesd names it.
+    static let agent = InputCaller.client(UUID())
+}
+
 struct TestFailure: Error, CustomStringConvertible {
     var description = "simulated failure"
 }

@@ -142,7 +142,7 @@ extension VirtualMachineRunnerTests {
         let paste = Task {
             await runner.paste(PastedContent(content: ClipboardContent(text: "a"), isConcealed: false, changeCount: 3))
         }
-        let input = Task { try await runner.perform([.paste("b")]) }
+        let input = Task { try await runner.perform([.paste("b")], by: .agent) }
         try await Task.sleep(for: .milliseconds(100))
         machine.emit(.paused(Self.volumeFull))
         try await eventually { await runner.clipboardStatus().channel == Self.pausedChannel }

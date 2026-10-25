@@ -29,9 +29,9 @@ extension VirtualMachineRunnerTests {
         try await runner.showControl(ControlState(paused))
 
         await #expect(throws: ServiceError.controlPausedByPerson(since: paused.pausedSince ?? .now)) {
-            try await runner.perform([.press(Keystroke(.a))], origin: .agent)
+            try await runner.perform([.press(Keystroke(.a))], by: .agent, origin: .agent)
         }
-        try await runner.perform([.press(Keystroke(.b))], origin: .person)
+        try await runner.perform([.press(Keystroke(.b))], by: .window, origin: .person)
         #expect(machine.performed == [.press(Keystroke(.b))])
         machine.finish(with: .stopped)
         await run.value
@@ -41,7 +41,7 @@ extension VirtualMachineRunnerTests {
         let (runner, machine, run, _) = try await drivenMachine()
         machine.holdInput()
         let batch = Task {
-            try await runner.perform([.press(Keystroke(.a)), .press(Keystroke(.b))], origin: .agent)
+            try await runner.perform([.press(Keystroke(.a)), .press(Keystroke(.b))], by: .agent, origin: .agent)
         }
         try await eventually { machine.performed == [.press(Keystroke(.a))] }
 
@@ -59,7 +59,8 @@ extension VirtualMachineRunnerTests {
         let (runner, machine, run, _) = try await drivenMachine()
         machine.holdInput()
         let batch = Task {
-            try await runner.perform([.keyDown(.shift), .press(Keystroke(.a)), .keyUp(.shift)], origin: .agent)
+            try await runner.perform(
+                [.keyDown(.shift), .press(Keystroke(.a)), .keyUp(.shift)], by: .agent, origin: .agent)
         }
         try await eventually { machine.performed == [.keyDown(.shift)] }
 
@@ -68,6 +69,20 @@ extension VirtualMachineRunnerTests {
 
         await #expect(throws: ServiceError.self) { try await batch.value }
         try await eventually { machine.performed == [.keyDown(.shift), .keyUp(.shift)] }
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    // An agent's input, which goes one action at a time, is its session's: the session's end lets go of it (ADR-0074).
+    @Test(.timeLimit(.minutes(1))) func anAgentsSessionEndLetsGoOfWhatItHeld() async throws {
+        let (runner, machine, run, _) = try await drivenMachine()
+        try await runner.perform([.keyDown(.shift), .keyDown(.a)], by: .agent, origin: .agent)
+        try await runner.perform([.keyDown(.control)], by: .window, origin: .person)
+
+        await runner.callerEnded(.agent)
+
+        #expect(machine.performed.suffix(2) == [.keyUp(.a), .keyUp(.shift)])
+        #expect(!machine.performed.contains(.keyUp(.control)))
         machine.finish(with: .stopped)
         await run.value
     }
