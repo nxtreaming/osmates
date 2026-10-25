@@ -76,6 +76,7 @@ import Testing
             .checkIn(VirtualMachineID(), worker: 7),
             .report(WorkerReport(.running, worker: 7), machine: VirtualMachineID()),
             .record(.personTookControl, machine: VirtualMachineID()), .reportProgress(0.5, machine: VirtualMachineID()),
+            .reportStep(.installingGuestAgent, worker: 7, machine: VirtualMachineID()),
         ] {
             #expect(request.allowedCallers == [.worker], "\(request)")
         }

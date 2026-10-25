@@ -13,7 +13,9 @@
   machine's detail has an SSH section. Points 14 and 15 are amended by
   [ADR-0063](0063-a-creations-worker-ends-with-its-creation.md): a cancel or delete turns the installation off at once
   and returns once its worker has exited, a creation shows Stopping the installation while its worker ends, and a
-  restarted daemon takes back only a live installation.
+  restarted daemon takes back only a live installation. Point 10 is amended by
+  [ADR-0080](0080-a-new-macos-machine-installs-its-guest-agent-in-its-creation.md): the creator asks for the macOS
+  password unless an IPSW is chosen.
 - Date: 2026-10-12
 - Evidence: `MachineTemplateTests`, `MachineRequestValidationTests`, `StorageEstimateTests`, `MachineCreationTests`,
   `DisplayPresetTests`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueCreationTests`,

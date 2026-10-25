@@ -88,11 +88,7 @@ extension VirtualMachineService {
     }
 
     static func nothingAnswered(_ silence: GuestSilence) -> String {
-        let hint =
-            silence.answeredSinceStart
-            ? ""
-            : " Linux and Windows machines from the library run the agent once they have booted; a macOS guest needs "
-                + "OSMates Agent.pkg from /Volumes/My Shared Files installed once."
+        let hint = silence.answeredSinceStart ? "" : " \(ServiceError.whereTheAgentComesFrom)"
         return "Nothing answered in the guest. \(silence)\(hint)"
     }
 

@@ -178,18 +178,13 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
 public struct GuestAccount: Codable, Hashable, Sendable {
     public var user: String
     public var authorizedKeys: [String]
-    // macOS guests only; Linux guests always run SSH.
+    // macOS: provisioning turns Remote Login on in the creation's set-up boot (ADR-0080). Linux guests always run SSH.
     public var enablesRemoteLogin: Bool
-    // False while a macOS machine's first boot has yet to create the account from its password.
-    public var isProvisioned: Bool
 
-    public init(
-        user: String, authorizedKeys: [String] = [], enablesRemoteLogin: Bool = false, isProvisioned: Bool = true
-    ) {
+    public init(user: String, authorizedKeys: [String] = [], enablesRemoteLogin: Bool = false) {
         self.user = user
         self.authorizedKeys = authorizedKeys
         self.enablesRemoteLogin = enablesRemoteLogin
-        self.isProvisioned = isProvisioned
     }
 
     // cloud-init gives it passwordless sudo, the answer file puts it in Administrators, and macOS makes its first

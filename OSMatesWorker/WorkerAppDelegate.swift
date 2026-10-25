@@ -48,8 +48,9 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 try await networks.bind(attachment, lease: lease, system: system)
             },
             presentDisplay: { [weak self] view, _, input in self?.present(view, input: input) },
-            guestAgent: VirtualizationEngine.GuestAgentEndpoint(port: GuestAgentChannel.port) {
-                connection, frozenTime in
+            guestAgent: VirtualizationEngine.GuestAgentEndpoint(
+                port: GuestAgentChannel.port, setUpPort: GuestAgentChannel.setUpPort
+            ) { connection, frozenTime in
                 try await GuestAgentClient.connect(over: connection, frozenTime: frozenTime)
             },
             macGuestTools: resources.appending(path: "MacGuestTools", directoryHint: .isDirectory),

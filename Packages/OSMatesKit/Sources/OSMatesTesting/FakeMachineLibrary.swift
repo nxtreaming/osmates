@@ -146,6 +146,12 @@ public actor FakeMachineStore: MachineStore {
         return stagingBundle(for: configuration.id)
     }
 
+    public func stagedConfiguration(of id: VirtualMachineID) async throws -> MachineConfiguration {
+        if let failure { throw failure }
+        guard let configuration = staged[id] else { throw FakeStoreError.noCreation }
+        return configuration
+    }
+
     public func stageWindows(
         _ configuration: MachineConfiguration, firmware: UEFIFirmware, answerFile: WindowsAnswerFile
     )

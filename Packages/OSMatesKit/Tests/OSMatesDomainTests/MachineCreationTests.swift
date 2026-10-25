@@ -42,6 +42,19 @@ struct MachineCreationTests {
 
     @Test func interruptionsSayWhy() {
         #expect(CreationInterruption.installationFileNeeded("Win11.iso").description.contains("Win11.iso"))
+        #expect(CreationInterruption.setUpStopped.description.contains("Resume starts it again"))
+    }
+
+    // A macOS creation's set-up boot shows its own steps, which only its worker reports (ADR-0080).
+    @Test func describesTheSetUpSteps() throws {
+        #expect(CreationStep.startingMacOS.description == "Starting macOS for the first time")
+        #expect(CreationStep.installingGuestAgent.description == "Installing the guest agent")
+        #expect(
+            [CreationStep.startingMacOS, .installingGuestAgent, .finishing, .installingMacOS(fraction: 1), .stopping]
+                .map(\.isMacOSSetUp) == [true, true, true, false, false])
+        #expect([CreationPhase.download, .copy, .install, .setUp].map(\.hasWorker) == [false, false, true, true])
+        let steps: [CreationStep] = [.startingMacOS, .installingGuestAgent]
+        #expect(try JSONDecoder().decode([CreationStep].self, from: JSONEncoder().encode(steps)) == steps)
     }
 
     // A worker can send any number; one that is not a fraction counts as none.

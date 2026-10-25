@@ -14,7 +14,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     public var serialConsoleLog: URL?
     // The folder of a saved state the machine resumes from instead of booting (SavedStateFiles).
     public var savedState: URL?
-    // Applies to the first boot of a macOS guest after its installation only.
+    // Only a macOS creation's set-up boot carries it (ADR-0080).
     public var provisioning: GuestProvisioning?
     // Which of the app's guest agents the guest gets (ADR-0040). A spec file may leave it out; the agent then says.
     public var guestSystem: GuestOperatingSystem?
@@ -264,7 +264,7 @@ public struct MacOSBoot: Codable, Hashable, Sendable {
     }
 }
 
-// The account a macOS guest creates on its first boot, which then logs in automatically.
+// The account a macOS guest of macOS 27 or later creates on its first boot, which then logs in automatically.
 public struct GuestProvisioning: Codable, Hashable, Sendable {
     public var fullName: String
     public var user: String
@@ -284,6 +284,9 @@ public struct GuestProvisioning: Codable, Hashable, Sendable {
     public func validate() throws {
         guard password.count >= Self.minimumPasswordLength else {
             throw VirtualMachineSpecError.invalidProvisioning("the password is too short")
+        }
+        guard !password.unicodeScalars.contains(where: { $0 == "\r" || $0 == "\n" }) else {
+            throw VirtualMachineSpecError.invalidProvisioning("the password has a line break")
         }
         guard user != "root" else { throw VirtualMachineSpecError.invalidProvisioning("the user cannot be root") }
         try GuestUserName.validate(user)

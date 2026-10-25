@@ -136,6 +136,12 @@ public enum SpacePurpose: String, Codable, Hashable, Sendable {
     case memory
 }
 
+extension ServiceError {
+    static let whereTheAgentComesFrom =
+        "Linux and Windows machines from the library run the agent once they have booted; a macOS guest older than "
+        + "macOS 27 needs OSMates Agent.pkg from \(MacGuestTools.mountPoint) installed once."
+}
+
 extension ServiceError: CustomStringConvertible {
     private static func gigabytes(_ bytes: UInt64) -> String {
         bytes.formatted(.byteCount(style: .file))

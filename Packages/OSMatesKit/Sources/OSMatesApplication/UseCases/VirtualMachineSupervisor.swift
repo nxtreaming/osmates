@@ -80,8 +80,10 @@ public actor VirtualMachineSupervisor {
         public var thumbnailSaving: Duration
         // How long the picture of a machine it stops may take.
         public var finalThumbnail: Duration
-        // How long an installation may run, not counting the time its machine waits for room (ADR-0046).
+        // How long an installation may run, leaving out the time its machine is paused and the Mac sleeps (ADR-0046).
         public var installTimeout: Duration
+        // The worker's 15 minutes to the stop request, and the stop, with room to spare, counted as installTimeout.
+        public var setUpTimeout: Duration
         // A deleted machine's or a creation's worker gets this from the stop to exit (ADR-0063).
         public var workerExit: Duration
         // How long a worker gets to turn its machine off, and a force-quit one to exit before it is killed (ADR-0060,
@@ -117,7 +119,8 @@ public actor VirtualMachineSupervisor {
             signInVerification: Duration = .seconds(20), rejoinGrace: Duration = VirtualMachineSupervisor.rejoinGrace,
             thumbnailReuse: Duration = .seconds(2), thumbnailSaving: Duration = .seconds(30),
             finalThumbnail: Duration = .seconds(2), installTimeout: Duration = .seconds(2 * 60 * 60),
-            workerExit: Duration = .seconds(10), powerOffTimeout: Duration = .seconds(5),
+            setUpTimeout: Duration = .seconds(30 * 60), workerExit: Duration = .seconds(10),
+            powerOffTimeout: Duration = .seconds(5),
             forceQuitTimeout: Duration = VirtualMachineRunner.longestTermination + .seconds(5),
             stopTimeout: Duration = VirtualMachineRunner.longestShutDown + .seconds(15),
             sshAddressWait: Duration = .seconds(30), sshAccess: SSHAccess.Timing = SSHAccess.Timing(),
@@ -146,6 +149,7 @@ public actor VirtualMachineSupervisor {
             self.thumbnailSaving = thumbnailSaving
             self.finalThumbnail = finalThumbnail
             self.installTimeout = installTimeout
+            self.setUpTimeout = setUpTimeout
             self.workerExit = workerExit
             self.powerOffTimeout = powerOffTimeout
             self.forceQuitTimeout = forceQuitTimeout
@@ -242,11 +246,11 @@ public actor VirtualMachineSupervisor {
         for creation in creations where creation.failure == nil {
             if creation.needsInstallationFile {
                 interrupt(creation, .installationFileNeeded(creation.installationFile?.name ?? creation.name))
-            } else if creation.phase == .install, records[creation.id] == nil {
+            } else if creation.phase.hasWorker, records[creation.id] == nil {
                 pendingInstalls.insert(creation.id)
             }
         }
-        guard !ephemeral.isEmpty || creations.contains(where: { $0.phase == .install }) else { return }
+        guard !ephemeral.isEmpty || creations.contains(where: \.phase.hasWorker) else { return }
         Task {
             try? await Task.sleep(for: timing.rejoinGrace)
             for id in ephemeral {
@@ -259,12 +263,12 @@ public actor VirtualMachineSupervisor {
     // A worker that hangs and never rejoined may still hold a creation's files (ADR-0063).
     private func interruptStoppedInstalls() async {
         let creations = (try? await library.creations()) ?? []
-        for creation in creations where creation.phase == .install && !isTakenBack(creation.id) {
+        for creation in creations where creation.phase.hasWorker && !isTakenBack(creation.id) {
             await endInstallWorker(of: creation.id, name: creation.name)
         }
         for id in pendingInstalls where activeCreations[id] == nil {
             if let creation = creations.first(where: { $0.id == id }) {
-                interrupt(creation, .installerStopped)
+                interrupt(creation, creation.phase == .setUp ? .setUpStopped : .installerStopped)
             }
         }
         pendingInstalls = []
@@ -284,7 +288,7 @@ public actor VirtualMachineSupervisor {
     public func resumableCreations() async -> [String] {
         let creations = (try? await library.creations()) ?? []
         return creations.filter { creation in
-            creation.phase != .install && !creation.needsInstallationFile && creation.failure == nil
+            !creation.phase.hasWorker && !creation.needsInstallationFile && creation.failure == nil
                 && !isWorkedOn(creation.id) && interruptions[creation.id] == nil && !deleting.contains(creation.id)
         }
         .map(\.name)
@@ -1309,18 +1313,26 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             return CreationStatus(creation: creation, state: .interrupted(.failed(failure)))
         }
         if pendingInstalls.contains(creation.id) {
-            return CreationStatus(creation: creation, state: .inProgress(step: installing(creation), job: nil))
+            return CreationStatus(creation: creation, state: .inProgress(step: workerStep(of: creation), job: nil))
         }
-        let interruption =
-            interruptions[creation.id]
-            ?? (creation.needsInstallationFile
-                ? .installationFileNeeded(creation.installationFile?.name ?? creation.name)
-                : creation.phase == .install ? .installerStopped : .failed("osmatesd stopped while it worked on it."))
+        let interruption: CreationInterruption
+        if let known = interruptions[creation.id] {
+            interruption = known
+        } else if creation.needsInstallationFile {
+            interruption = .installationFileNeeded(creation.installationFile?.name ?? creation.name)
+        } else {
+            switch creation.phase {
+            case .install: interruption = .installerStopped
+            case .setUp: interruption = .setUpStopped
+            case .download, .copy: interruption = .failed("osmatesd stopped while it worked on it.")
+            }
+        }
         return CreationStatus(creation: creation, state: .interrupted(interruption))
     }
 
-    private func installing(_ creation: MachineCreation) -> CreationStep {
-        creation.request.image == RestoreImage.catalogID ? .installingMacOS(fraction: 0) : .installingWindows
+    private func workerStep(of creation: MachineCreation) -> CreationStep {
+        if creation.phase == .setUp { return .startingMacOS }
+        return creation.request.image == RestoreImage.catalogID ? .installingMacOS(fraction: 0) : .installingWindows
     }
 
     // The library's machines with the names ssh reaches them by, machines from spec files, and creations, with a
@@ -1510,11 +1522,29 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         case .linux:
             return try await library.finishLinuxCreation(creation, progress: progress)
         case .macOS:
-            // A worker installs macOS into the staged bundle and stops.
+            if resuming, creation.phase == .setUp {
+                // macOS is installed: only the set-up boot runs again (ADR-0080).
+                await endInstallWorker(of: creation.id, name: creation.name)
+                let machine = try await library.stagedMachine(of: creation)
+                guard let setUp = try await library.setUpSpec(for: creation, machine: machine) else {
+                    throw ServiceError.installationFailed("\(creation.name)'s restore image provides no account.")
+                }
+                try await self.setUp(creation, with: setUp, progress: progress)
+                try await library.commitStaged(machine)
+                return machine
+            }
+            // A worker installs macOS into the staged bundle and stops; from macOS 27 on, the set-up boot follows.
             let (staged, machine, install) = try await library.stageMacOS(creation, progress: progress)
             setRecord(staged)
+            let setUp = try await library.setUpSpec(for: staged, machine: machine)
             progress(.installingMacOS(fraction: 0))
-            try await self.install("macOS", in: machine, with: install, progress: progress)
+            try await self.install(
+                "macOS", with: install, then: setUp == nil ? .finishing : .startingMacOS,
+                progress: progress)
+            if let setUp {
+                try await self.setUp(staged, with: setUp, progress: progress)
+            }
+            try await library.commitStaged(machine)
             return machine
         case .windows:
             // Setup runs in the staged machine and shuts it down at the end, as the answer file has it do.
@@ -1522,35 +1552,82 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             setRecord(staged)
             progress(.installingWindows)
             try await self.install(
-                "Windows", in: machine, with: install, progress: progress,
+                "Windows", with: install, then: .finishing, progress: progress,
                 afterStart: { try await self.waitForSetup(of: install) },
                 failure: { self.setupFailure(of: install) })
+            try await library.commitStaged(machine)
             return machine
         }
     }
 
-    // The staged bundle joins the library only once its worker has exited.
+    // Goes on once the machine stopped by itself and the worker has exited, showing `next` meanwhile.
     private func install(
-        _ system: String, in machine: MachineConfiguration, with spec: VirtualMachineSpec,
-        progress: ImageProgress, afterStart: () async throws -> Void = {}, failure: () -> String? = { nil }
+        _ system: String, with spec: VirtualMachineSpec, then next: CreationStep,
+        progress: (CreationStep) -> Void, afterStart: () async throws -> Void = {}, failure: () -> String? = { nil }
     ) async throws {
         _ = try await launch(spec, installation: MachineAssignment.Installation(lock: library.workerLock(of: spec.id)))
         try await afterStart()
-        try await waitUntilInstalled(machine.id, system: system, failure: failure)
-        progress(.finishing)
-        await endInstallWorker(of: machine.id, name: machine.name)
-        records[machine.id] = nil
-        // A job cancelled while the worker exited discards the creation, as `vm create` says.
-        try Task.checkCancellation()
-        try await library.commitStaged(machine)
+        try await waitUntilInstalled(spec.id, system: system, failure: failure)
+        try await endWorker(of: spec.id, name: spec.name, showing: next, progress: progress)
     }
 
-    // Throws once cancelled, once its machine stopped other than by itself, and once `failure` says why.
+    // The boot after a macOS installation that makes the account and installs the guest agent (ADR-0080).
+    private func setUp(
+        _ creation: MachineCreation, with spec: VirtualMachineSpec, progress: (CreationStep) -> Void
+    ) async throws {
+        setRecord(try await library.beginSetUp(creation))
+        progress(.startingMacOS)
+        _ = try await launch(
+            spec,
+            installation: MachineAssignment.Installation(
+                lock: library.workerLock(of: spec.id), setUpStep: .startingMacOS))
+        try await waitUntilSetUp(spec.id)
+        try await endWorker(of: spec.id, name: spec.name, showing: .finishing, progress: progress)
+    }
+
+    // The staged bundle joins the library only once its worker has exited.
+    private func endWorker(
+        of id: VirtualMachineID, name: String, showing next: CreationStep, progress: (CreationStep) -> Void
+    ) async throws {
+        progress(next)
+        await endInstallWorker(of: id, name: name)
+        records[id] = nil
+        // A job cancelled while the worker exited discards the creation, as `vm create` says.
+        try Task.checkCancellation()
+    }
+
     private func waitUntilInstalled(
         _ id: VirtualMachineID, system: String, failure: () -> String? = { nil }
     ) async throws {
-        var installing = Duration.zero
-        var checked = ContinuousClock.now
+        try await waitUntilStopped(
+            id, within: timing.installTimeout, late: "\(system) was not installed in time.", failure: failure
+        ) { status in
+            guard status.state == .stopped else {
+                throw ServiceError.installationFailed(status.detail ?? "\(system) was not installed.")
+            }
+        }
+    }
+
+    // The set-up's own stop counts once its worker reported the last step before it (ADR-0080).
+    private func waitUntilSetUp(_ id: VirtualMachineID) async throws {
+        try await waitUntilStopped(id, within: timing.setUpTimeout, late: "macOS was not set up in time.") { status in
+            guard status.state == .stopped else {
+                throw ServiceError.installationFailed(
+                    "macOS could not be set up: \(status.detail ?? "its machine failed.")")
+            }
+            guard records[id]?.installation?.setUpStep == .finishing else {
+                throw ServiceError.installationFailed("macOS stopped before its set-up finished.")
+            }
+        }
+    }
+
+    // Throws once cancelled, once its machine stopped other than by itself, and once `failure` says why.
+    private func waitUntilStopped(
+        _ id: VirtualMachineID, within limit: Duration, late: String, failure: () -> String? = { nil },
+        outcome: (VirtualMachineStatus) throws -> Void
+    ) async throws {
+        var running = Duration.zero
+        var checked = SuspendingClock.now
         while true {
             reapExitedWorkers()
             if let stopped = stopOnRequest(of: id) {
@@ -1561,19 +1638,14 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             }
             let status = records[id]?.status
             if let status, status.state.isFinal {
-                guard status.state == .stopped else {
-                    throw ServiceError.installationFailed(status.detail ?? "\(system) was not installed.")
-                }
-                return
+                return try outcome(status)
             }
-            let now = ContinuousClock.now
+            let now = SuspendingClock.now
             if status?.state != .paused {
-                installing += now - checked
+                running += now - checked
             }
             checked = now
-            guard installing < timing.installTimeout else {
-                throw ServiceError.installationFailed("\(system) was not installed in time.")
-            }
+            guard running < limit else { throw ServiceError.installationFailed(late) }
             try await Task.sleep(for: .milliseconds(250))
         }
     }
@@ -1581,26 +1653,42 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // Why an installation failed once someone stopped its machine, whatever the machine reported then.
     private func stopOnRequest(of id: VirtualMachineID) -> String? {
         guard let record = records[id], record.status.state.isFinal, record.stopRequested else { return nil }
+        if record.installation?.setsUpMacOS == true {
+            return "macOS was stopped before its set-up finished."
+        }
         return record.spec.system == .windows
             ? "Windows was stopped before Setup finished." : "macOS was stopped before its installation finished."
     }
 
-    // An install worker that rejoined a restarted daemon goes on; its machine joins the library when it stops.
+    // A creation's worker that rejoined a restarted daemon goes on; an installed macOS then gets its set-up (ADR-0080).
     private func adoptInstall(_ creation: MachineCreation) {
         pendingInstalls.remove(creation.id)
         interruptions[creation.id] = nil
         let task = Task { try await self.finishAdoptedInstall(creation) }
-        activeCreations[creation.id] = ActiveCreation(record: creation, step: installing(creation), task: task)
+        activeCreations[creation.id] = ActiveCreation(record: creation, step: workerStep(of: creation), task: task)
     }
 
     private func finishAdoptedInstall(_ creation: MachineCreation) async throws -> MachineConfiguration {
-        let system = creation.request.image == RestoreImage.catalogID ? "macOS" : "Windows"
+        let id = creation.id
+        let progress: (CreationStep) -> Void = { self.setStep($0, of: id) }
         do {
-            try await waitUntilInstalled(creation.id, system: system)
-            setStep(.finishing, of: creation.id)
-            await endInstallWorker(of: creation.id, name: creation.name)
-            records[creation.id] = nil
-            try Task.checkCancellation()
+            if creation.phase == .setUp {
+                try await waitUntilSetUp(id)
+                try await endWorker(of: id, name: creation.name, showing: .finishing, progress: progress)
+            } else if creation.request.image == RestoreImage.catalogID {
+                let setUp = try await library.setUpSpec(
+                    for: creation, machine: library.stagedMachine(of: creation))
+                try await waitUntilInstalled(id, system: "macOS")
+                try await endWorker(
+                    of: id, name: creation.name, showing: setUp == nil ? .finishing : .startingMacOS,
+                    progress: progress)
+                if let setUp {
+                    try await self.setUp(creation, with: setUp, progress: progress)
+                }
+            } else {
+                try await waitUntilInstalled(id, system: "Windows")
+                try await endWorker(of: id, name: creation.name, showing: .finishing, progress: progress)
+            }
             let machine = try await library.commitCreation(creation.id)
             activeCreations[creation.id] = nil
             append(.created, for: creation.id, name: machine.name)
@@ -2150,6 +2238,12 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         // Only the connection was interrupted; this supervisor still owns the machine and its network.
         if let record = records[spec.id], assignment.installation == nil || record.isWorker(worker) {
             guard !record.isEnding else { throw ServiceError.installationEnded("\(spec.name)'s creation ended") }
+            // Before the state: a set-up whose report of its last step was lost meanwhile may have stopped since.
+            if let step = assignment.installation?.setUpStep, step.isMacOSSetUp,
+                record.installation?.setsUpMacOS == true
+            {
+                records[spec.id]?.installation?.setUpStep = step
+            }
             update(spec.id) { status in
                 status.state = state
                 status.workerProcessIdentifier = worker
@@ -2171,7 +2265,7 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         var status = VirtualMachineStatus(id: spec.id, name: spec.name, state: state, display: spec.display)
         status.workerProcessIdentifier = worker
         if let installation = assignment.installation {
-            let creation = try await liveCreation(installed: spec, by: worker)
+            let creation = try await liveCreation(installed: spec, by: worker, as: installation)
             records[spec.id] = Record(
                 spec: spec, status: status, control: control, installation: installation,
                 stopRequested: state == .stopping)
@@ -2229,12 +2323,14 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
     }
 
     // Checked again after the wait for the record, so that a delete, a resume or another worker meanwhile wins.
-    private func liveCreation(installed spec: VirtualMachineSpec, by worker: Int32) async throws -> MachineCreation {
+    private func liveCreation(
+        installed spec: VirtualMachineSpec, by worker: Int32, as installation: MachineAssignment.Installation
+    ) async throws -> MachineCreation {
         try refuseTakingBack(spec)
         let creation = try await library.creations().first { $0.id == spec.id }
         let holder = await library.installWorker(of: spec.id)
         try refuseTakingBack(spec)
-        guard let creation, creation.phase == .install else {
+        guard let creation, creation.phase == (installation.setsUpMacOS ? .setUp : .install) else {
             throw ServiceError.installationEnded("\(spec.name)'s creation ended")
         }
         if let failure = creation.failure {
@@ -2280,10 +2376,6 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
                 status.networkProblem = problem
             }
         }
-        if report.state == .running, record.spec.provisioning != nil {
-            records[id]?.spec.provisioning = nil
-            await library.markProvisioned(id)
-        }
     }
 
     // Through the creation's own reporter when its task runs here, so that its steps keep their order.
@@ -2291,6 +2383,21 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         guard records[id] != nil else { throw ServiceError.unknownMachine(id) }
         guard fraction.isFinite else { throw ServiceError.invalidInput("A fraction of progress is a finite number.") }
         let step = CreationStep.installingMacOS(fraction: min(max(fraction, 0), 1))
+        if let reporter = reporters[id] {
+            reporter.yield(step)
+        } else {
+            setStep(step, of: id)
+        }
+    }
+
+    // A step from another worker, or after the machine's end, counts for nothing (ADR-0078, ADR-0080).
+    public func reportStep(_ step: CreationStep, worker: Int32, for id: VirtualMachineID) async throws {
+        guard let record = records[id] else { throw ServiceError.unknownMachine(id) }
+        guard record.installation?.setsUpMacOS == true, step.isMacOSSetUp else {
+            throw ServiceError.invalidInput("Only a macOS creation's set-up reports \(step).")
+        }
+        guard record.isWorker(worker), !record.status.state.isFinal, !record.isEnding else { return }
+        records[id]?.installation?.setUpStep = step
         if let reporter = reporters[id] {
             reporter.yield(step)
         } else {

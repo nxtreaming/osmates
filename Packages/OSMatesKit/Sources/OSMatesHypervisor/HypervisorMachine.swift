@@ -829,6 +829,10 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         return try await guestAgent(serialPort.open()) { [weak self] in self?.gate.frozenTime ?? .zero }
     }
 
+    public func connectSetUpAgent() async throws -> GuestAgentConnection {
+        throw HypervisorError.unsupported("macOS")
+    }
+
     // MARK: - Memory
 
     // The variable store is shared with its file, so what the firmware writes persists.

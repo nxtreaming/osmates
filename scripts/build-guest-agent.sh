@@ -2,8 +2,9 @@
 set -euo pipefail
 
 # Usage: build-guest-agent.sh <resources folder>
-# Writes osmates-agent-linux-arm64, osmates-agent-windows-arm64.exe and MacGuestTools/OSMates Agent.pkg there
-# (ADR-0016, ADR-0019, ADR-0028), GuestAgents.json, which lists them with their SHA-256 (ADR-0040), and
+# Writes osmates-agent-linux-arm64, osmates-agent-windows-arm64.exe, and MacGuestTools/OSMates Agent.pkg with the
+# signed agent beside it, which a new macOS machine's set-up runs (ADR-0016, ADR-0019, ADR-0028, ADR-0080),
+# GuestAgents.json, which lists them with their SHA-256 (ADR-0040), and
 # WindowsDrivers with virtio-win's display, network and file system drivers and their license, and WinFsp's installer
 # and license (ADR-0030, ADR-0042, ADR-0043).
 
@@ -78,6 +79,7 @@ if [[ ! -f "$SIGNED/osmates-agent" || "$(cat "$SIGNED/unsigned" 2>/dev/null)" !=
     printf '%s' "$BINARY" > "$SIGNED/unsigned"
 fi
 install -m 0755 "$SIGNED/osmates-agent" "$AGENT"
+install -m 0755 "$SIGNED/osmates-agent" "$OUTPUT/MacGuestTools/osmates-agent"
 install -m 0644 macos/com.osmates.agent.plist "$PACKAGE/root/Library/LaunchDaemons/"
 install -m 0755 macos/postinstall "$PACKAGE/scripts/"
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"

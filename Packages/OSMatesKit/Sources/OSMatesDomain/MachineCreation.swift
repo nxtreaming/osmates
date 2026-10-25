@@ -11,6 +11,9 @@ public enum CreationStep: Codable, Hashable, Sendable, CustomStringConvertible {
     case installingMacOS(fraction: Double)
     // Windows Setup reports no progress.
     case installingWindows
+    // A macOS creation's set-up boot (ADR-0080).
+    case startingMacOS
+    case installingGuestAgent
     case finishing
     // The creation was cancelled, deleted or failed, and its install worker ends first (ADR-0063).
     case stopping
@@ -40,8 +43,17 @@ public enum CreationStep: Codable, Hashable, Sendable, CustomStringConvertible {
             "Copying the installation file, \(copied >> 20) of \(total >> 20) MiB"
         case .installingMacOS(let fraction): "Installing macOS, \(Int((Self.clamped(fraction) ?? 0) * 100))%"
         case .installingWindows: "Installing Windows"
+        case .startingMacOS: "Starting macOS for the first time"
+        case .installingGuestAgent: "Installing the guest agent"
         case .finishing: "Finishing"
         case .stopping: "Stopping the installation"
+        }
+    }
+
+    public var isMacOSSetUp: Bool {
+        switch self {
+        case .startingMacOS, .installingGuestAgent, .finishing: true
+        default: false
         }
     }
 }
@@ -54,6 +66,13 @@ public enum CreationPhase: String, Codable, Hashable, Sendable {
     case copy
     // A worker installs the system: it goes on if the worker rejoins, and starts over on Resume.
     case install
+    // The first boot of a macOS machine makes its account and installs its agent; Resume runs it again (ADR-0080).
+    case setUp
+
+    // Goes on if the worker rejoins a restarted osmatesd (ADR-0063).
+    public var hasWorker: Bool {
+        self == .install || self == .setUp
+    }
 }
 
 public enum CreationInterruption: Codable, Hashable, Sendable, CustomStringConvertible {
@@ -61,12 +80,15 @@ public enum CreationInterruption: Codable, Hashable, Sendable, CustomStringConve
     case installationFileNeeded(String)
     // The worker that installed the system is gone, as after a restart of the Mac.
     case installerStopped
+    // The worker of a macOS machine's set-up boot is gone (ADR-0080).
+    case setUpStopped
     case failed(String)
 
     public var description: String {
         switch self {
         case .installationFileNeeded(let name): "osmatesd restarted while it copied \(name); hand it over again."
         case .installerStopped: "The installation stopped with its worker, as when the Mac restarts."
+        case .setUpStopped: "The set-up stopped with its worker, as when the Mac restarts; Resume starts it again."
         case .failed(let reason): reason
         }
     }

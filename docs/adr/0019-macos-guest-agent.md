@@ -1,8 +1,11 @@
 # ADR-0019: macOS guests get the agent as an installer package on a shared folder
 
-- Status: accepted. Points 2 and 4 are amended by [ADR-0040](0040-guest-agent-updates-itself.md). The consequence on
-  releases is amended by [ADR-0083](0083-notarized-releases-and-sparkle-updates.md): a release signs the package with
-  Developer ID Installer as it builds it, and notarizes it inside the disk image.
+- Status: accepted. Points 2 and 4 are amended by [ADR-0040](0040-guest-agent-updates-itself.md). Points 3 and 4
+  are amended by [ADR-0080](0080-a-new-macos-machine-installs-its-guest-agent-in-its-creation.md): the share also
+  carries the agent's binary, and OSMates installs the package in a machine of macOS 27 or later during its
+  creation; a person installs it only in an older one. The consequence on releases is amended by
+  [ADR-0083](0083-notarized-releases-and-sparkle-updates.md): a release signs the package with Developer ID
+  Installer as it builds it, and notarizes it inside the disk image.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.MacOS` (opt-in), the agent's tests on macOS
 

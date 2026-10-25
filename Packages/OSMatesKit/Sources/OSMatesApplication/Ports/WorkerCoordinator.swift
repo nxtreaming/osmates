@@ -21,6 +21,8 @@ public protocol WorkerCoordinator: Sendable {
     func report(_ report: WorkerReport, for id: VirtualMachineID) async throws
     // How far a macOS installation is, from 0 to 1.
     func reportProgress(_ fraction: Double, for id: VirtualMachineID) async throws
+    // Where a macOS creation's set-up is, as its worker `worker` says (ADR-0080).
+    func reportStep(_ step: CreationStep, worker: Int32, for id: VirtualMachineID) async throws
     // What the worker saw of the guest: its agent coming and going, the login screen, prompts.
     func record(_ event: VirtualMachineEvent.Kind, for id: VirtualMachineID) async throws
 }
@@ -56,10 +58,15 @@ public struct MachineAssignment: Codable, Hashable, Sendable {
     // The worker installs a creation's system, holds `lock` until it ends and ends with the creation (ADR-0063).
     public struct Installation: Codable, Hashable, Sendable {
         public var lock: URL
+        // A macOS set-up's last step, which a rejoin carries to a restarted osmatesd (ADR-0080).
+        public var setUpStep: CreationStep?
 
-        public init(lock: URL) {
+        public init(lock: URL, setUpStep: CreationStep? = nil) {
             self.lock = lock
+            self.setUpStep = setUpStep
         }
+
+        public var setsUpMacOS: Bool { setUpStep != nil }
     }
 
     public var spec: VirtualMachineSpec

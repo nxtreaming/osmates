@@ -76,6 +76,29 @@ import XPC
         #expect(library.creations == [stopping])
     }
 
+    // A macOS set-up's worker and its steps; a rejoin carries the last (ADR-0080).
+    @Test func carriesASetUpAndItsSteps() throws {
+        let spec = VirtualMachineSpec(
+            name: "mac", cpuCount: 4, memorySize: 8 << 30,
+            boot: .macOS(MacOSBoot(hardwareModel: URL(filePath: "/m/hw"), auxiliaryStorage: URL(filePath: "/m/aux"))),
+            provisioning: GuestProvisioning(fullName: "ana", user: "ana", password: "secret"))
+        let assignment = MachineAssignment(
+            spec: spec,
+            installation: MachineAssignment.Installation(
+                lock: URL(filePath: "/m/.x.creating/worker.lock"), setUpStep: .installingGuestAgent))
+        let id = VirtualMachineID()
+
+        let reply = try MessageEnvelope.decode(
+            DaemonReply.self, from: MessageEnvelope.encode(DaemonReply.assignment(assignment)))
+        let step = try MessageEnvelope.decode(
+            DaemonRequest.self,
+            from: MessageEnvelope.encode(DaemonRequest.reportStep(.finishing, worker: 10, machine: id)))
+
+        guard case .assignment(let carried) = reply.body else { throw XPCTransportError.malformedMessage("") }
+        #expect(carried == assignment && carried.installation?.setsUpMacOS == true)
+        guard case .reportStep(.finishing, 10, id) = step.body else { throw XPCTransportError.malformedMessage("") }
+    }
+
     @Test func rejectsAnotherProtocolVersion() throws {
         var dictionary = try MessageEnvelope.encode(DaemonRequest.status)
         dictionary[MessageEnvelope.versionKey] = Int64(DaemonContract.version + 1)

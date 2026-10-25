@@ -252,6 +252,15 @@ public struct FileMachineStore: MachineStore {
         return staging
     }
 
+    public func stagedConfiguration(of id: VirtualMachineID) async throws -> MachineConfiguration {
+        let file = stagingBundle(for: id).configuration
+        do {
+            return try MachineConfiguration.decode(Data(contentsOf: file))
+        } catch {
+            throw StorageError.readFailed(file.path, error.localizedDescription)
+        }
+    }
+
     private func prepareStaging(for configuration: MachineConfiguration) throws -> MachineBundle {
         guard !exists(bundle(for: configuration.id).url) else {
             throw StorageError.bundleExists(bundle(for: configuration.id).url.path)

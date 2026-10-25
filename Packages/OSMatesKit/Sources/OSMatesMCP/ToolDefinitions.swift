@@ -102,8 +102,9 @@ extension VirtualMachineToolbox {
                 Creates a virtual machine from an image without starting it: a Linux image such as debian-13, macos \
                 for the newest macOS this Mac runs or one from an IPSW file, or windows for Windows 11 from an ISO \
                 image. Resources left out take the image's defaults. The first machine from an image downloads it; \
-                macos downloads about 17 GB and installs for several minutes; windows installs for about 20 \
-                minutes. It runs as a job: see wait_seconds. A creation that was interrupted, which vm_list shows, \
+                macos downloads about 17 GB and installs for several minutes, then boots once to create the \
+                account and install the guest agent, and ends stopped; windows installs for about 20 minutes. It \
+                runs as a job: see wait_seconds. A creation that was interrupted, which vm_list shows, \
                 goes on with resume, or goes with vm_delete.
                 """,
             inputSchema: object(
@@ -112,7 +113,8 @@ extension VirtualMachineToolbox {
                     "image": string("Default debian-13."),
                     "password": string(
                         "macos and windows: the account's password, kept in the Keychain for vm_sign_in. Required for "
-                            + "windows; without it, macos runs Setup Assistant on the screen."),
+                            + "windows, and for macos unless an IPSW older than macOS 27 is handed, which runs Setup "
+                            + "Assistant on the screen without it."),
                     "installation_media": string(
                         "windows: the path of the ISO image of Windows 11 for Arm. macos: an IPSW file instead of the "
                             + "newest macOS. With resume: the file again, when its copy was cut off."),

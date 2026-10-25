@@ -21,6 +21,8 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case passwordRequired
         case passwordTooShort(minimum: Int)
         case passwordNotTypeable
+        // The worker hands the password to sudo as one line (ADR-0080).
+        case passwordHasLineBreak
         // The creator's check of the password typed twice.
         case passwordsDiffer
         case tooFewCPUs(minimum: Int)
@@ -68,11 +70,13 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case .rootUser:
             "The account cannot be root."
         case .passwordRequired:
-            "A Windows machine needs a password for its account."
+            "A Windows machine, or a macOS machine of macOS 27 or later, needs a password for its account."
         case .passwordTooShort(let minimum):
             "The password needs at least \(minimum) characters."
         case .passwordNotTypeable:
             "The password has characters a US keyboard layout cannot type, and OSMates types it to sign in."
+        case .passwordHasLineBreak:
+            "The password cannot have a line break."
         case .passwordsDiffer:
             "The passwords differ."
         case .tooFewCPUs(let minimum):
@@ -135,7 +139,7 @@ extension MachineRequest {
                 problems.append(MachineRequestProblem(.user, .rootUser))
             }
         }
-        problems += passwordProblems(template: template)
+        problems += passwordProblems(template: template, restoreImage: restoreImage)
 
         var minimums = template.minimums
         if let restoreImage {
@@ -183,10 +187,20 @@ extension MachineRequest {
         return problems
     }
 
-    private func passwordProblems(template: MachineTemplate) -> [MachineRequestProblem] {
+    // Without a file, macOS is the newest this Mac runs, 27 or later; a handed IPSW is known once copied (ADR-0080).
+    public func needsPassword(template: MachineTemplate, restoreImage: RestoreImage?) -> Bool {
+        guard template.system == .macOS else { return template.needsPassword }
+        return restoreImage?.providesAccount ?? (installationFileName == nil)
+    }
+
+    private func passwordProblems(template: MachineTemplate, restoreImage: RestoreImage?) -> [MachineRequestProblem] {
         guard template.takesPassword else { return [] }
         guard let password, !password.isEmpty else {
-            return template.needsPassword ? [MachineRequestProblem(.password, .passwordRequired)] : []
+            return needsPassword(template: template, restoreImage: restoreImage)
+                ? [MachineRequestProblem(.password, .passwordRequired)] : []
+        }
+        if password.unicodeScalars.contains(where: { $0 == "\r" || $0 == "\n" }) {
+            return [MachineRequestProblem(.password, .passwordHasLineBreak)]
         }
         if !USKeyboardLayout.canType(password) {
             return [MachineRequestProblem(.password, .passwordNotTypeable)]

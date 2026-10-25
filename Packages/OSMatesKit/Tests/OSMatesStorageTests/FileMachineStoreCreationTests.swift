@@ -171,6 +171,25 @@ extension FileMachineStoreTests {
         #expect(try await store.creations() == [creation])
     }
 
+    // Resume reads it back to run a macOS set-up again (ADR-0080).
+    @Test func readsAStagedMachineBack() async throws {
+        let creation = creation()
+        let machine = MachineConfiguration(
+            id: creation.id, name: "win", cpuCount: 2, memorySize: 4 << 30, diskSize: 8 << 30, network: nil,
+            account: GuestAccount(user: "dat"))
+        try await store.beginCreation(creation)
+        _ = try await store.stage(machine)
+        let missing = VirtualMachineID()
+
+        #expect(try await store.stagedConfiguration(of: machine.id) == machine)
+        let error = await #expect(throws: StorageError.self) { try await store.stagedConfiguration(of: missing) }
+        guard case .readFailed(let path, _)? = error else {
+            Issue.record("\(String(describing: error))")
+            return
+        }
+        #expect(path == store.stagingBundle(for: missing).configuration.path)
+    }
+
     @Test func discardingACreationRemovesItsStagingBundle() async throws {
         let creation = creation()
         try await store.beginCreation(creation)

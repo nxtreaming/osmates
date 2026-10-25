@@ -114,6 +114,10 @@ import Testing
             try GuestProvisioning(fullName: "Root", user: "root", password: "secret").validate()
         }
         #expect(throws: Never.self) { try GuestProvisioning(fullName: "Dat", user: "dat", password: "abcd").validate() }
+        // The set-up hands the password to sudo as one line (ADR-0080).
+        #expect(throws: VirtualMachineSpecError.self) {
+            try GuestProvisioning(fullName: "Dat", user: "dat", password: "ab\ncd").validate()
+        }
     }
 
     @Test func roundTripsThroughItsFileFormat() throws {

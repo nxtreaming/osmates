@@ -21,12 +21,15 @@ make contract       # real MCP clients against a machine; they call models
 
 The macOS suite installs from `OSMATES_MACOS_IPSW` and runs only when it is set; `latest` installs the newest image
 this Mac supports, which `osmatesd` downloads into its image cache once, about 27 GB, and the install takes about
-27 GiB more. An IPSW file is copied for the install, so it needs its size again. The Windows suite installs Windows 11
-for Arm from `OSMATES_WINDOWS_ISO`, which takes about 30 minutes and up to 20 more while BitLocker encrypts the drive
-and Secure Boot's servicing restarts Windows, or runs on a base's clone as described below. The Windows ISO needs the
-servicing of November 2025 or later; on an older one nothing applies the 2023 Secure Boot certificates and the suite's
-`UEFICA2023Status` check fails ([ADR-0051](docs/adr/0051-firmware-trust-setup-and-tpm-state.md)). `make integration`
-saves the tests' attachments, such as the Windows suite's screenshot of Device security, in
+27 GiB more. An IPSW file is copied for the install, so it needs its size again. A creation from macOS 27 or later then
+boots once more and types into its own Terminal to install the guest agent, for a few minutes that need no answer from
+you; typing into its window meanwhile can disturb it
+([ADR-0080](docs/adr/0080-a-new-macos-machine-installs-its-guest-agent-in-its-creation.md)). The Windows suite installs
+Windows 11 for Arm from `OSMATES_WINDOWS_ISO`, which takes about 30 minutes and up to 20 more while BitLocker encrypts
+the drive and Secure Boot's servicing restarts Windows, or runs on a base's clone as described below. The Windows ISO
+needs the servicing of November 2025 or later; on an older one nothing applies the 2023 Secure Boot certificates and
+the suite's `UEFICA2023Status` check fails ([ADR-0051](docs/adr/0051-firmware-trust-setup-and-tpm-state.md)).
+`make integration` saves the tests' attachments, such as the Windows suite's screenshot of Device security, in
 `.cache/integration-attachments`. The CLI opens the image and hands it to `osmatesd` as a descriptor, so neither
 `osmatesd` nor a worker reads Downloads, Documents or the Desktop
 ([ADR-0047](docs/adr/0047-library-window-and-machine-creator.md)); macOS may ask once for the app that runs the tests.

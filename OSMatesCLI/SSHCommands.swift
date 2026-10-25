@@ -16,10 +16,12 @@ struct SSHCommand: AsyncParsableCommand {
             Runs /usr/bin/ssh with OSMates' own configuration only, so it offers the machine's key and no other, \
             with or without the Include of `osmates ssh-config install`. Arguments after -- go to ssh, such as a \
             command: osmates ssh dev -- uname -a. The machine must be running: Linux from the library always takes \
-            it; macOS needs Remote Login and the guest agent; Windows needs OpenSSH Server, whose commands the \
-            error gives, and its key opens administrators' accounts only. The guest's host key is pinned at the \
-            first connection, and a different one is refused until --renew-host-key. Another account needs its \
-            name each time: --user other, or ssh other@dev through the Include.
+            it; macOS needs Remote Login (vm create --remote-login from macOS 27, System Settings > General > \
+            Sharing before) and, before macOS 27, the guest agent from /Volumes/My Shared Files; Windows needs \
+            OpenSSH Server, whose commands the error gives, and its key opens administrators' accounts only. The \
+            guest's host key is pinned at the first connection, and a different one is refused until \
+            --renew-host-key. Another account needs its name each time: --user other, or ssh other@dev through the \
+            Include.
             """
     )
 

@@ -7,6 +7,12 @@ use serde_json::{Value, json};
 #[cfg(unix)]
 pub const PORT: u32 = 1023;
 
+// The account's set-up agent while a new macOS machine installs the agent (ADR-0080); ports below 1024 are root's.
+#[cfg(target_os = "macos")]
+pub const SETUP_PORT: u32 = 1024;
+#[cfg(target_os = "macos")]
+const _: () = assert!(SETUP_PORT >= 1024 && SETUP_PORT != PORT);
+
 // The product string of the USB serial port the agent serves in Windows. It finds the port by it, whatever the
 // port's vendor and product IDs are (ADR-0040, ADR-0057).
 #[cfg(any(windows, test))]

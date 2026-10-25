@@ -52,6 +52,21 @@ import Testing
         #expect(silence.held == nil)
     }
 
+    // A macOS set-up's bounds leave it out (ADR-0080).
+    @Test func addsUpEveryHold() {
+        var quiet = GuestQuiet(startedAt: start)
+        quiet.hold("the person paused it", at: at(5))
+        quiet.hold("Taking a snapshot.", at: at(8))
+        #expect(quiet.held(at: at(9)) == .seconds(4))
+        quiet.hold(nil, at: at(10))
+        quiet.started(at: at(100))
+        quiet.heard(at: at(100))
+        quiet.hold("the person paused it", at: at(120))
+        quiet.hold(nil, at: at(121))
+
+        #expect(quiet.held(at: at(200)) == .seconds(6), "the first hold is no longer kept for the silence")
+    }
+
     @Test func aHeartbeatFiveSecondsOldMakesTheAgentSilentUntilALateReply() {
         var quiet = GuestQuiet(startedAt: start)
         quiet.heard(at: at(0))

@@ -25,10 +25,58 @@ struct MachineRequestValidationTests {
         MachineRequest(template: MachineTemplate.named("debian-13")!, name: name)
     }
 
+    func mac(password: String? = "secret", file: String? = nil) -> MachineRequest {
+        var request = MachineRequest(template: .macOS, name: "mac")
+        request.password = password
+        request.installationFileName = file
+        return request
+    }
+
+    func image(_ version: String) -> RestoreImage {
+        RestoreImage(
+            url: URL(filePath: "/tmp/restore.ipsw"), build: "26A434", version: version, minimumCPUCount: 2,
+            minimumMemorySize: 4 << 30)
+    }
+
     @Test func acceptsTheTemplateDefaults() {
         #expect(problems(windows()).isEmpty)
         #expect(problems(linux(), template: MachineTemplate.named("debian-13")!).isEmpty)
-        #expect(problems(MachineRequest(template: .macOS, name: "mac"), template: .macOS).isEmpty)
+        #expect(problems(mac(), template: .macOS).isEmpty)
+    }
+
+    // The newest restore image of a macOS 27 host makes the account in its set-up boot (ADR-0080).
+    @Test func theNewestMacOSNeedsAPassword() {
+        for password in [nil, ""] {
+            #expect(
+                problems(mac(password: password), template: .macOS) == [
+                    MachineRequestProblem(.password, .passwordRequired)
+                ])
+        }
+        #expect(mac(password: nil).needsPassword(template: .macOS, restoreImage: nil))
+        #expect(!linux().needsPassword(template: .named("debian-13")!, restoreImage: nil))
+        #expect(windows().needsPassword(template: .windows, restoreImage: nil))
+    }
+
+    @Test func aHandedIPSWIsCheckedOnceItsVersionIsKnown() {
+        let handed = mac(password: nil, file: "UniversalMac_27.0.1.ipsw")
+        #expect(problems(handed, template: .macOS).isEmpty, "at begin, the IPSW's version is not known yet")
+        #expect(
+            handed.problems(template: .macOS, host: host, restoreImage: image("27.0.1"))
+                == [MachineRequestProblem(.password, .passwordRequired)])
+        #expect(handed.problems(template: .macOS, host: host, restoreImage: image("26.6")).isEmpty)
+        #expect(mac(file: "a.ipsw").problems(template: .macOS, host: host, restoreImage: image("27.0.1")).isEmpty)
+    }
+
+    // The worker hands the password to sudo as one line.
+    @Test func refusesALineBreakInThePassword() {
+        for password in ["sec\nret", "sec\rret", "secret\r\n"] {
+            #expect(
+                problems(mac(password: password), template: .macOS)
+                    == [MachineRequestProblem(.password, .passwordHasLineBreak)])
+            var request = windows()
+            request.password = password
+            #expect(problems(request) == [MachineRequestProblem(.password, .passwordHasLineBreak)])
+        }
     }
 
     @Test func refusesNamesThatAreNotDNSLabels() {
@@ -83,7 +131,7 @@ struct MachineRequestValidationTests {
                 MachineRequestProblem(.memorySize, .tooMuchMemory(maximum: 32 << 30)),
             ])
         // Virtualization.framework has its own ranges.
-        var mac = MachineRequest(template: .macOS, name: "mac")
+        var mac = self.mac()
         mac.memorySize = 30 << 30
         #expect(
             problems(mac, template: .macOS) == [MachineRequestProblem(.memorySize, .tooMuchMemory(maximum: 28 << 30))])
@@ -91,8 +139,7 @@ struct MachineRequestValidationTests {
             url: URL(filePath: "/restore.ipsw"), build: "27A1", version: "27.1", minimumCPUCount: 6,
             minimumMemorySize: 12 << 30)
         #expect(
-            MachineRequest(template: .macOS, name: "mac").problems(
-                template: .macOS, host: host, restoreImage: demanding)
+            self.mac().problems(template: .macOS, host: host, restoreImage: demanding)
                 == [
                     MachineRequestProblem(.cpuCount, .tooFewCPUs(minimum: 6)),
                     MachineRequestProblem(.memorySize, .tooLittleMemory(minimum: 12 << 30)),

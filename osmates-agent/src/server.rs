@@ -654,6 +654,8 @@ mod tests {
         );
         #[cfg(unix)]
         assert_eq!(channels["vsockPort"], protocol::PORT);
+        #[cfg(target_os = "macos")]
+        assert_eq!(channels["setUpPort"], protocol::SETUP_PORT);
     }
 
     // A message may gain fields, such as hello's methods, which the other side ignores.

@@ -135,7 +135,9 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     // Cancelling then loses an installation that ran for minutes, which the person confirms first.
     public var cancellingLosesAnInstallation: Bool {
         switch state {
-        case .creating(.installingMacOS, _), .creating(.installingWindows, _): true
+        case .creating(.installingMacOS, _), .creating(.installingWindows, _), .creating(.startingMacOS, _),
+            .creating(.installingGuestAgent, _):
+            true
         default: false
         }
     }

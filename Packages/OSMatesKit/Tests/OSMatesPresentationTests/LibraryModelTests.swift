@@ -594,6 +594,23 @@ import Testing
         #expect(item.state == .creating(.installingWindows, job: nil) && item.canCancel)
     }
 
+    // A macOS set-up runs for minutes in the installed machine, whose screen shows (ADR-0080).
+    @Test func showsAMacOSSetUpAsAnInstallation() throws {
+        let request = MachineRequest(
+            name: "mac", image: RestoreImage.catalogID, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30)
+        for step in [CreationStep.startingMacOS, .installingGuestAgent] {
+            let status = CreationStatus(
+                creation: MachineCreation(request: request, phase: .setUp), state: .inProgress(step: step, job: nil))
+
+            let item = try #require(
+                LibraryEntry.items(from: LibraryListing(machines: [], creations: [status]), templates: [.macOS]).first)
+
+            #expect(item.state == .creating(step, job: nil) && item.canCancel)
+            #expect(item.cancellingLosesAnInstallation && item.showsLiveScreen)
+            #expect(item.progress == CreationProgress(step))
+        }
+    }
+
     // A creation whose worker ends was cancelled already (ADR-0063).
     @Test func cannotCancelACreationThatStops() throws {
         let request = MachineRequest(

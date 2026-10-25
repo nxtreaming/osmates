@@ -154,6 +154,9 @@ public final class FakeMachine: RunningMachine {
     public let events: AsyncStream<MachineEvent>
     public let windowInputs: AsyncStream<InputAction>
     public let guest = FakeGuestAgent()
+    // Listens once the set-up's command was typed; its installer brings `guest` up unless `installerResult` fails.
+    public let setUpGuest: FakeGuestAgent
+    private let installer: FakeInstaller
 
     private struct State {
         var running = false
@@ -218,6 +221,16 @@ public final class FakeMachine: RunningMachine {
     init(spec: VirtualMachineSpec, sharedNetwork: NetworkLease?) {
         self.spec = spec
         self.sharedNetwork = sharedNetwork
+        let root = guest
+        let installer = FakeInstaller()
+        self.installer = installer
+        setUpGuest = FakeGuestAgent { command in
+            let result = installer.result
+            if command.arguments == MacGuestTools.installArguments, result.exitCode == 0 {
+                root.isReachable = true
+            }
+            return result
+        }
         (events, continuation) = AsyncStream.makeStream(of: MachineEvent.self)
         (windowInputs, windowInputContinuation) = AsyncStream.makeStream(of: InputAction.self)
         guest.whenPoweredOff = { [weak self] eventDelay in self?.powerOff(eventAfter: eventDelay) }
@@ -510,6 +523,21 @@ public final class FakeMachine: RunningMachine {
             identity: guest.identity, agent: guest.speaksProtocol ? guest : nil, updater: guest)
     }
 
+    // What the installer the set-up runs through the set-up agent answers.
+    public var installerResult: GuestCommandResult {
+        get { installer.result }
+        set { installer.result = newValue }
+    }
+
+    public func connectSetUpAgent() async throws -> GuestAgentConnection {
+        try state.withLock { state in
+            guard state.running, state.performed.contains(.type(MacGuestTools.setUpCommand)), setUpGuest.isReachable
+            else { throw FakeMachineError.connectionRefused }
+        }
+        setUpGuest.reconnect()
+        return GuestAgentConnection(identity: setUpGuest.identity, agent: setUpGuest, updater: setUpGuest)
+    }
+
     public func reconnectNetwork(to sharedNetwork: NetworkLease?) async throws {
         state.withLock { $0.reconnections.append(sharedNetwork) }
     }
@@ -683,6 +711,16 @@ extension FakeMachine {
                 state.realTimeClockOffsets.append(offset)
             }
         }
+    }
+}
+
+// The installer's answer, which tests change while the set-up agent's responder reads it.
+private final class FakeInstaller: Sendable {
+    private let answer = Mutex(GuestCommandResult(exitCode: 0))
+
+    var result: GuestCommandResult {
+        get { answer.withLock { $0 } }
+        set { answer.withLock { $0 = newValue } }
     }
 }
 

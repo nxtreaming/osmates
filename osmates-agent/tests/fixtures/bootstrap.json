@@ -1,6 +1,7 @@
 {
   "channels": {
     "vsockPort": 1023,
+    "setUpPort": 1024,
     "serialPort": {
       "product": "OSMates Serial Port"
     }

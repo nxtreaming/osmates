@@ -39,9 +39,7 @@ extension VirtualMachineSupervisorTests {
 
     @Test func installProgressReachesTheCreation() async throws {
         let supervisor = makeSupervisor()
-        let request = MachineRequest(
-            name: "mac", image: RestoreImage.catalogID, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30)
-        let creation = Task { try await supervisor.createMachine(request) }
+        let creation = Task { try await supervisor.createMachine(Self.macOSRequest) }
         let id = try await launchedWorker()
         _ = try await supervisor.checkIn(id, worker: 9, control: control)
 
@@ -53,8 +51,8 @@ extension VirtualMachineSupervisorTests {
         try await until {
             try await state(of: "mac", in: supervisor) == .inProgress(step: .installingMacOS(fraction: 0.25), job: nil)
         }
-        try await supervisor.report(.stopped, detail: "macOS is installed.", for: id)
-        launcher.exit(9)
+        try await finishInstalling(id, in: supervisor)
+        _ = try await setUpMacOS(id, in: supervisor)
         _ = try await creation.value
     }
 

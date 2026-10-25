@@ -98,6 +98,7 @@ public enum DaemonRequest: Codable, Sendable {
     case rejoin(MachineAssignment, state: VirtualMachineState, worker: Int32)
     case report(WorkerReport, machine: VirtualMachineID)
     case reportProgress(Double, machine: VirtualMachineID)
+    case reportStep(CreationStep, worker: Int32, machine: VirtualMachineID)
     case record(VirtualMachineEvent.Kind, machine: VirtualMachineID)
 
     // The first message of `osmates mcp`'s every session (ADR-0077 point 1).
@@ -117,7 +118,7 @@ public enum DaemonRequest: Codable, Sendable {
     // Checked for every request before anything else.
     public var allowedCallers: Set<DaemonCaller> {
         switch self {
-        case .checkIn, .rejoin, .report, .reportProgress, .record:
+        case .checkIn, .rejoin, .report, .reportProgress, .reportStep, .record:
             [.worker]
         case .approvals, .answerApproval:
             [.app]

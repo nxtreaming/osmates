@@ -411,13 +411,24 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     }
 
     func connectGuestAgent() async throws -> GuestAgentConnection {
+        try await connectAgent(on: \.port)
+    }
+
+    func connectSetUpAgent() async throws -> GuestAgentConnection {
+        try await connectAgent(on: \.setUpPort)
+    }
+
+    private func connectAgent(on port: KeyPath<VirtualizationEngine.GuestAgentEndpoint, UInt32>) async throws
+        -> GuestAgentConnection
+    {
         guard let guestAgent, let device = virtualMachine.socketDevices.first as? VZVirtioSocketDevice else {
             throw VirtualizationError.guestAgentUnreachable("the machine has no socket device")
         }
+        let port = guestAgent[keyPath: port]
         let descriptor: Int32
         do {
             descriptor = try await withCheckedThrowingContinuation { continuation in
-                device.connect(toPort: guestAgent.port) { result in
+                device.connect(toPort: port) { result in
                     // The duplicate outlives the connection object, which closes its own descriptor.
                     continuation.resume(
                         with: result.map { connection in
