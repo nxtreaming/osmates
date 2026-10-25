@@ -162,9 +162,12 @@ creation that fails, or that a restart of the Mac cut, waits in `vm list` for `v
 ([ADR-0072](docs/adr/0072-guest-side-faults.md)). The CLI opens the file `--iso` or `--ipsw` names and hands it to
 `osmatesd` ([ADR-0047](docs/adr/0047-library-window-and-machine-creator.md)).
 
-`vm create --image macos` downloads Apple's newest restore image for this Mac, or installs the one `--ipsw` names,
-and its first boot creates your account and logs in ([ADR-0017](docs/adr/0017-macos-machines.md)). Install
-`OSMates Agent.pkg` from `/Volumes/My Shared Files` in the guest once to use `vm exec` and `vm copy` there
+`vm create --image macos` downloads Apple's newest restore image for this Mac, or installs the one `--ipsw` names
+([ADR-0017](docs/adr/0017-macos-machines.md)). For macOS 27 or later it needs `--password-stdin`: the machine then
+boots once to create your account, which logs in by itself, and to install the guest agent, and `vm create` returns
+it stopped, ready for `vm exec` and `vm copy`. Remote Login stays off unless `--remote-login` asks for it
+([ADR-0080](docs/adr/0080-a-new-macos-machine-installs-its-guest-agent-in-its-creation.md)). An older IPSW runs Setup
+Assistant at the first start; install `OSMates Agent.pkg` from `/Volumes/My Shared Files` in it once
 ([ADR-0019](docs/adr/0019-macos-guest-agent.md)). Its display is 2880x1800 at 200%, a window of 1440x900 points
 that a Retina screen shows pixel for pixel; dragging the window asks macOS for a display made for the window's
 screen, and `vm resize mac 1600x1000` keeps the display's density ([ADR-0048](docs/adr/0048-the-machine-window.md)).
@@ -268,7 +271,8 @@ not touched. `osmates ssh-config install` puts a marked `Include` at the top of 
 manager's can be; then `ssh <name>` and `ssh <name>.osmates` work, but for a name your ssh configuration,
 localhost or this Mac already uses, which is `<name>.osmates` only. Agent and X11 forwarding are off, and another
 account needs its name each time: `ssh other@dev`, or `osmates ssh dev --user other`. Linux machines from the library
-always take it; macOS needs Remote Login (`vm create --remote-login`) and the guest agent; Windows needs OpenSSH
+always take it; macOS needs Remote Login (`vm create --remote-login` from macOS 27, System Settings > General >
+Sharing before) and, before macOS 27, the guest agent installed from `/Volumes/My Shared Files`; Windows needs OpenSSH
 Server, which OSMates does not install: `osmates vm exec win -- powershell -NoProfile -Command "Add-WindowsCapability
 -Online -Name OpenSSH.Server~~~~0.0.1.0; Set-Service sshd -StartupType Automatic; Start-Service sshd;
 Set-NetFirewallRule -Name OpenSSH-Server-In-TCP -Profile Any"`, whose last command lets the server's firewall rule

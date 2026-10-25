@@ -4,7 +4,9 @@
   [ADR-0063](0063-a-creations-worker-ends-with-its-creation.md) that a stop of a creation's machine counts as Setup
   done. Amends point 15 of [ADR-0048](0048-the-machine-window.md): a machine whose guest answers Shut Down reports
   `stopping` before it stops. Amends point 5 of [ADR-0060](0060-stops-wait-for-windows-servicing.md): the stop of a
-  SIGTERM reports `stopping` before `stopped`.
+  SIGTERM reports `stopping` before `stopped`. Amended by
+  [ADR-0080](0080-a-new-macos-machine-installs-its-guest-agent-in-its-creation.md): a macOS set-up's own stop
+  request, after its last step, makes the machine, and a stop before that step fails the creation.
 - Date: 2026-10-22
 - Evidence: `VirtualMachineSupervisorTests` (in `VirtualMachineSupervisorSetupEndTests.swift`:
   `aStopBeforeTheInstallationFinishesFailsTheCreation`, `aForcedStopBeforeSetupFinishesFailsTheCreation`,

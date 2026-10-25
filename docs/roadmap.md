@@ -600,10 +600,17 @@ Linux:
 
 macOS:
 
-- [ ] **MG-01** (P0, M) Cài agent tự động:
-  - Provisioning bật Remote Login cho một khóa sinh riêng; daemon cài `.pkg` qua SSH rồi tắt lại.
-  - Không còn bước cài tay (ADR-0019).
-  - Xong khi: máy macOS mới từ IPSW có agent trả lời trước khi `vm create` xong, không bước tay nào; sau đó Remote Login tắt; `IntegrationTests.MacOS` không còn bước cài agent tay.
+- [ ] **MG-01** (P0, M) Cài agent tự động cho máy macOS 27 trở lên ([ADR-0080](adr/0080-a-new-macos-machine-installs-its-guest-agent-in-its-creation.md)):
+  - Cài macOS xong, `vm create` boot máy thêm một lần: provisioning tạo tài khoản và tự đăng nhập; Remote Login chỉ bật khi có `--remote-login`.
+  - Virtualization không nhận khóa SSH nên không dùng SSH: worker mở Terminal qua menu Go của Finder (đọc thanh menu và dấu nhắc bằng Vision) rồi gõ một lệnh cố định chạy `osmates-agent setup` từ `/Volumes/My Shared Files` dưới quyền tài khoản, nghe vsock cổng 1024.
+  - Worker đưa mật khẩu qua vsock cho `sudo -S installer`; không gõ mật khẩu, không TCP, không hỏi Local Network.
+  - Agent root trả lời ở cổng 1023 (`agentConnected`), rồi máy tắt qua `requestStop`; máy mới vào thư viện.
+  - Resume chạy lại lần boot này, không cài lại macOS; worker của lần boot này được nhận lại khi `osmatesd` khởi động lại.
+  - macOS 27 trở lên cần mật khẩu; IPSW cũ hơn vẫn qua Setup Assistant và cài agent tay (ADR-0019).
+  - MG-11 thêm bước của nó trước khi tắt máy.
+  - Xong khi: máy macOS 27 mới từ IPSW, tạo với tên người dùng mặc định và không `--remote-login`, có `agentConnected` trước `created` mà không bước tay nào; sau đó Remote Login tắt (`launchctl print system/com.openssh.sshd` lỗi, cổng 22 trong guest đóng); `IntegrationTests.MacOS` không còn bước cài agent tay.
+  - Đã làm: phase `setUp` của việc tạo, `MacOSSetUp` trong worker, `osmates-agent setup` (chỉ macOS) và agent đặt cạnh `OSMates Agent.pkg` trong `MacGuestTools`, `reportStep` qua XPC, luật mật khẩu, bỏ `isProvisioned`; `IntegrationTests.MacOS` tạo máy không `--user`, không `--remote-login` và không gõ gì để cài agent.
+  - Còn lại: `IntegrationTests.MacOS` từ IPSW (`OSMATES_MACOS_IPSW=latest`) trên guest, kiểm luôn tên người dùng mặc định của MG-08; sau đó chuyển "cài agent tự động" của macOS ở mục 1 sang Đã có.
 - [ ] **MG-02** (P1, M) Danh mục phiên bản: IPSW N, N-1, N-2 và beta; tải tiếp được, có kiểm; một cache dùng chung, đặt được vị trí.
 - [ ] **MG-03** (P1, M) Clipboard và kéo thả qua helper app trong phiên người dùng.
   - `clipboard/watch`, `read`, và `set` có ảnh hay file thay câu trả lời `-32007` ([ADR-0045](adr/0045-clipboard.md)); cho phép setting khác off.

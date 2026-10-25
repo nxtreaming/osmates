@@ -12,6 +12,8 @@
   Amends its point 7: an installation's worker does not wait for a late read of a restart loop's stop code. Its
   consequence that a stop of a creation's machine, Shut Down or Force Stop in its window, or a Force Quit of its worker
   still counts as Setup done is amended by [ADR-0072](0072-guest-side-faults.md): such a stop fails the creation.
+  Amended by [ADR-0080](0080-a-new-macos-machine-installs-its-guest-agent-in-its-creation.md): the worker of a macOS
+  creation's set-up boot is the creation's, holds its lock and is taken back like an install worker.
 - Date: 2026-10-19
 - Evidence: `VirtualMachineSupervisorTests` (the install worker's tests, in
   `VirtualMachineSupervisorInstallWorkerTests.swift`, `cancellingAnInstallKillsAWorkerThatOutlastsItsForceQuit` among
