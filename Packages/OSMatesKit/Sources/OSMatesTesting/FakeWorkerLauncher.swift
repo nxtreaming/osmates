@@ -12,8 +12,12 @@ public final class FakeWorkerLauncher: WorkerLauncher {
         var outlastingForceQuit: Set<Int32> = []
         var exited: Set<Int32> = []
         var failure: (any Error)?
-        var nextWorker: Int32 = 9
+        var nextWorker: Int32 = FakeWorkerLauncher.firstWorker
+        var exitsAt: [Int32: ContinuousClock.Instant] = [:]
     }
+
+    // The process identifier the first launch hands out.
+    public static let firstWorker: Int32 = 9
 
     private let state = Mutex(State())
 
@@ -49,6 +53,14 @@ public final class FakeWorkerLauncher: WorkerLauncher {
     // A worker that exits on its own, as after a crash.
     public func exit(_ worker: Int32) {
         _ = state.withLock { $0.exited.insert(worker) }
+    }
+
+    // A worker that exits on its own after `delay`, as one that ends with a machine it could not stop (ADR-0078).
+    public func exit(_ worker: Int32, after delay: Duration) {
+        state.withLock { state in
+            state.exited.remove(worker)
+            state.exitsAt[worker] = .now + delay
+        }
     }
 
     // A worker whose SIGTERM handler never returns, which only `kill` ends; others end at `forceTerminate`.
@@ -89,6 +101,12 @@ public final class FakeWorkerLauncher: WorkerLauncher {
     }
 
     public func isRunning(_ worker: Int32) -> Bool {
-        state.withLock { worker > 0 && !$0.exited.contains(worker) }
+        state.withLock { state in
+            if let exitsAt = state.exitsAt[worker], ContinuousClock.now >= exitsAt {
+                state.exited.insert(worker)
+                state.exitsAt[worker] = nil
+            }
+            return worker > 0 && !state.exited.contains(worker)
+        }
     }
 }

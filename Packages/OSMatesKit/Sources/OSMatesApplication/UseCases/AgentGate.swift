@@ -230,10 +230,10 @@ extension AgentGate: VirtualMachineService {
         return request
     }
 
-    public func startMachine(named name: String, opensWindow: Bool) async throws -> VirtualMachineStatus {
+    public func startMachine(named name: String, options: StartOptions) async throws -> VirtualMachineStatus {
         let facts = try await lookUp(name)
         try await authorize(.start(facts), facts)
-        return try await supervisor.startMachine(named: name, opensWindow: opensWindow)
+        return try await supervisor.startMachine(named: name, options: options)
     }
 
     public func deleteMachine(named name: String) async throws {

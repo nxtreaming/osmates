@@ -17,6 +17,11 @@ final class VirtualizationMachine: NSObject, RunningMachine {
 
     // Detaching makes the guest see its link go down (spike S3b); the pause lets it notice.
     static let linkDownInterval = Duration.seconds(2)
+    // Provisional until the owner's timed starts and restores, which ADR-0078 checks each limit against; spike S4
+    // restored up to 3.2 s per GiB.
+    static let startLimit = Duration.seconds(15)
+    static let restoreLimit = Duration.seconds(15)
+    static let restoreLimitPerGiB = Duration.seconds(15)
 
     nonisolated let events: AsyncStream<MachineEvent>
     // VZVirtualMachineView hands the person's input to the guest itself.
@@ -141,32 +146,89 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         eventContinuation.yield(.resumed)
     }
 
+    // With a limit: a machine still starting cannot be stopped, so one past it ends with its worker (ADR-0078).
     func start() async throws {
-        do {
-            if let provisioning {
-                let account = VZMacGuestProvisioningOptions()
-                account.fullName = provisioning.fullName
-                account.username = provisioning.user
-                account.password = provisioning.password
-                account.logsInAutomatically = true
-                account.enablesRemoteLogin = provisioning.enablesRemoteLogin
-                let options = VZMacOSVirtualMachineStartOptions()
-                try options.setGuestProvisioning(account)
-                try await virtualMachine.start(options: options)
-            } else {
-                try await virtualMachine.start()
+        var options: VZMacOSVirtualMachineStartOptions?
+        if let provisioning {
+            let account = VZMacGuestProvisioningOptions()
+            account.fullName = provisioning.fullName
+            account.username = provisioning.user
+            account.password = provisioning.password
+            account.logsInAutomatically = true
+            account.enablesRemoteLogin = provisioning.enablesRemoteLogin
+            let macOptions = VZMacOSVirtualMachineStartOptions()
+            do {
+                try macOptions.setGuestProvisioning(account)
+            } catch {
+                throw VirtualizationError.startFailed(error.localizedDescription)
             }
+            options = macOptions
+        }
+        let clock = ContinuousClock()
+        let started = clock.now
+        do {
+            try await FrameworkDeadline.run(within: Self.startLimit, on: .main) { answer in
+                let completion = { @Sendable (error: (any Error)?) in answer(error.map { .failure($0) } ?? .success(()))
+                }
+                if let options {
+                    virtualMachine.start(options: options, completionHandler: completion)
+                } else {
+                    virtualMachine.start { result in answer(result.mapError { $0 }) }
+                }
+            }
+        } catch let passed as FrameworkDeadline.Passed {
+            throw await notStarted(within: passed.after)
         } catch {
             throw VirtualizationError.startFailed(error.localizedDescription)
         }
+        Self.logger.notice(
+            "The framework started \(self.name, privacy: .public) in \((clock.now - started) / .milliseconds(1), format: .fixed(precision: 0), privacy: .public) ms"
+        )
     }
 
+    // 15 s plus 15 s per GiB of the saved state. The guest renews its address on the new run's network (ADR-0078).
     func restore(from savedState: SavedStateFiles) async throws {
+        let size = (try? savedState.virtualizationState.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        let limit = Self.restoreLimit + Self.restoreLimitPerGiB * (Double(size) / Double(1 << 30))
+        let url = savedState.virtualizationState
+        let clock = ContinuousClock()
+        let started = clock.now
         do {
-            try await virtualMachine.restoreMachineStateFrom(url: savedState.virtualizationState)
+            try await FrameworkDeadline.run(within: limit, on: .main) { answer in
+                virtualMachine.restoreMachineStateFrom(url: url) { error in
+                    answer(error.map { .failure($0) } ?? .success(()))
+                }
+            }
             try await virtualMachine.resume()
+        } catch let passed as FrameworkDeadline.Passed {
+            throw await notStarted(within: passed.after)
         } catch {
             throw VirtualizationError.restoreFailed(error.localizedDescription)
+        }
+        Self.logger.notice(
+            "The framework restored \(self.name, privacy: .public) from \(size >> 20) MiB in \((clock.now - started) / .milliseconds(1), format: .fixed(precision: 0), privacy: .public) ms"
+        )
+        cycleLink()
+    }
+
+    // The framework starts the machine's network as it starts the machine, so a machine with one names the host's
+    // problem; the framework's NAT asks the sharing service once more, through vmnet, which says more.
+    private func notStarted(within limit: Duration) async -> any Error {
+        guard let networkBinding else { return VirtualizationError.startTimedOut(after: limit) }
+        if let diagnose = networkBinding.diagnose, let problem = await diagnose() {
+            return NetworkSetupError(problem)
+        }
+        return NetworkSetupError(
+            HostNetworkProblem(step: .startMachine, cause: .noAnswer(afterMilliseconds: Int(limit / .milliseconds(1)))))
+    }
+
+    // The restored guest still has the saved run's address, on a network of its own that has ended.
+    private func cycleLink() {
+        guard let reattach = networkBinding?.reattach, let device = virtualMachine.networkDevices.first else { return }
+        device.attachment = nil
+        Task {
+            try? await Task.sleep(for: Self.linkDownInterval)
+            device.attachment = reattach()
         }
     }
 

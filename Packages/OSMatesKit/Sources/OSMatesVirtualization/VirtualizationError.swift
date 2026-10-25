@@ -8,6 +8,8 @@ public enum VirtualizationError: Error, Sendable, Equatable {
     case diskUnavailable(String, String)
     case configurationRejected(String)
     case startFailed(String)
+    // A machine without a network device that did not start within the limit (ADR-0078).
+    case startTimedOut(after: Duration)
     case restoreFailed(String)
     case snapshotFailed(String)
     case stopFailed(String)
@@ -39,6 +41,8 @@ extension VirtualizationError: CustomStringConvertible {
             "The Virtualization framework rejected the configuration: \(reason)"
         case .startFailed(let reason):
             "The virtual machine could not start: \(reason)"
+        case .startTimedOut(let limit):
+            "The virtual machine did not finish starting within \(limit.formatted(.units(allowed: [.seconds])))."
         case .restoreFailed(let reason):
             "The virtual machine could not be restored from its saved memory: \(reason)"
         case .snapshotFailed(let reason):

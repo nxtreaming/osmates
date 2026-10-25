@@ -17,7 +17,8 @@ import Testing
     init() {
         supervisor = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: launcher,
-            library: .fake(store: store, images: images, secrets: secrets), processes: FakeProcessMonitor(),
+            library: .fake(store: store, images: images, secrets: secrets), hostNetwork: FakeHostNetwork(),
+            processes: FakeProcessMonitor(),
             processIdentifier: 1, version: "1",
             timing: VirtualMachineSupervisor.Timing(
                 rejoinGrace: .seconds(10), workerExit: .milliseconds(200), powerOffTimeout: .milliseconds(100),
@@ -92,7 +93,8 @@ import Testing
 
     @Test func refusesAFileForAnotherJob() async throws {
         await #expect(throws: ServiceError.self) {
-            try await jobs.startJob(.startMachine(name: "dev", readiness: .running), media: try media())
+            try await jobs.startJob(
+                .startMachine(name: "dev", readiness: .running, options: StartOptions()), media: try media())
         }
     }
 

@@ -233,7 +233,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     }
 
     private func updateSubtitle() {
-        machineWindow.subtitle = MachineText.subtitle(model.report) ?? dropStatus ?? ""
+        machineWindow.subtitle = MachineText.subtitle(model.report, network: model.networkNotice) ?? dropStatus ?? ""
     }
 
     // Only over a window on screen: the overlay is a child window, which would bring a hidden parent back.
@@ -734,16 +734,36 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         modelChanged()
     }
 
-    private func start() {
+    private func start(withoutNetwork: Bool = false) {
         guard stoppedView != nil, !model.isStarting else { return }
         machineWindow.saveFrame(usingName: "OSMates machine \(model.spec.id)")
         let model = model
         Task {
             do {
-                handOver(try await model.start())
+                handOver(try await model.start(withoutNetwork: withoutNetwork))
+            } catch ServiceError.networkUnavailable(let problem) where !withoutNetwork {
+                offerStartWithoutNetwork(problem)
             } catch {
                 alert(String(localized: "\(model.spec.name) did not start"), Self.words(error))
             }
+        }
+    }
+
+    // OK stays the default; the other button starts the machine once without its network device (ADR-0078).
+    private func offerStartWithoutNetwork(_ problem: HostNetworkProblem) {
+        let alert = NSAlert()
+        alert.messageText = String(localized: "\(model.spec.name) did not start")
+        alert.informativeText = problem.description
+        alert.addButton(withTitle: String(localized: "OK"))
+        alert.addButton(withTitle: String(localized: "Start Without Network"))
+        let respond = { [weak self] (response: NSApplication.ModalResponse) in
+            guard response == .alertSecondButtonReturn else { return }
+            self?.start(withoutNetwork: true)
+        }
+        if machineWindow.isVisible, machineWindow.attachedSheet == nil {
+            alert.beginSheetModal(for: machineWindow, completionHandler: respond)
+        } else {
+            respond(alert.runModal())
         }
     }
 

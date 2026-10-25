@@ -23,7 +23,8 @@ extension VirtualMachineRunnerTests {
         let assignment = MachineAssignment(spec: spec, protectedFolders: Self.protected)
         let coordinator = FakeWorkerCoordinator(assignment: assignment)
         let runner = VirtualMachineRunner(
-            id: spec.id, worker: 77, coordinator: coordinator, engine: engine, retryDelays: [.milliseconds(1)],
+            id: spec.id, worker: 77, coordinator: coordinator, engine: engine, hostNetwork: FakeHostNetwork(),
+            retryDelays: [.milliseconds(1)],
             timing: VirtualMachineRunner.Timing(heartbeatInterval: .milliseconds(20)),
             guestAgents: .success(FakeGuestAgent.packages),
             clipboardHost: ClipboardHost(

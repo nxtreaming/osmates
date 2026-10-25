@@ -27,7 +27,8 @@ import Testing
     init() {
         library = .fake(store: store, images: images, personSSH: person)
         supervisor = VirtualMachineSupervisor(
-            networks: FakeNetworkProvider(), launcher: launcher, library: library, processes: FakeProcessMonitor(),
+            networks: FakeNetworkProvider(), launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),
+            processes: FakeProcessMonitor(),
             processIdentifier: 1, version: "1", startedAt: Date(timeIntervalSince1970: 1000), timing: Self.timing)
         jobs = JobQueue(
             service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem(),
@@ -174,7 +175,7 @@ import Testing
         service.restart(
             as: VirtualMachineSupervisor(
                 networks: FakeNetworkProvider(), launcher: launcher, library: library,
-                processes: FakeProcessMonitor(), processIdentifier: 2, version: "1",
+                hostNetwork: FakeHostNetwork(), processes: FakeProcessMonitor(), processIdentifier: 2, version: "1",
                 startedAt: Date(timeIntervalSince1970: 2000), timing: Self.timing))
 
         try await until { item(model, "quiet") != nil && model.status?.processIdentifier == 2 }

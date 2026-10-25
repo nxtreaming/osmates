@@ -65,7 +65,10 @@ extension VirtualMachineRunnerTests {
         machine.guest.releaseUpdates()
         _ = try await request.value
 
-        #expect(machine.guest.infoRequests == 1)
+        // And the worker's readiness check, once it asked for the guest's network: once for the clock it set and once
+        // for the address (ADR-0078). The agent's status would read guest/info too.
+        try await eventually { machine.guest.networkChecks.count == 1 }
+        #expect(machine.guest.infoRequests == 1 + 2)
         #expect(machine.guest.identity == Self.app)
         #expect(machine.guest.appliedPackages == [FakeGuestAgent.package(for: .linux)])
         try await eventually { coordinator.events.contains(.agentConnected(agent: "0.2.0 (aaaaaaaa)")) }
@@ -108,7 +111,10 @@ extension VirtualMachineRunnerTests {
 
         #expect(machine.guest.appliedPackages.count == 1)
         #expect(machine.guest.speaksProtocol)
-        #expect(machine.guest.infoRequests == 1)
+        // And the worker's readiness check, once it asked for the guest's network: once for the clock it set and once
+        // for the address (ADR-0078). The agent's status would read guest/info too.
+        try await eventually { machine.guest.networkChecks.count == 1 }
+        #expect(machine.guest.infoRequests == 1 + 2)
         machine.finish(with: .stopped)
         await run.value
     }
@@ -387,7 +393,10 @@ extension VirtualMachineRunnerTests {
 
         #expect(machine.mostGuestAgentConnectionsAtOnce == 1)
         #expect(machine.guest.sentPackages.count == 1)
-        #expect(machine.guest.infoRequests == 8)
+        // And the worker's readiness check, once it asked for the guest's network: once for the clock it set and once
+        // for the address (ADR-0078). The agent's status would read guest/info too.
+        try await eventually { machine.guest.networkChecks.count == 1 }
+        #expect(machine.guest.infoRequests == 8 + 2)
         machine.finish(with: .stopped)
         await run.value
     }
@@ -478,9 +487,13 @@ extension VirtualMachineRunnerTests {
         try await Task.sleep(for: .milliseconds(300))
         machine.guest.releaseUpdates()
 
-        #expect(
-            try await request.value
-                == (asksForInfo ? .info(FakeGuestAgent.info) : .session(machine.guest.session)))
+        var answer = try await request.value
+        // The guest's clock as it answered.
+        if case .info(var info) = answer {
+            info.time = nil
+            answer = .info(info)
+        }
+        #expect(answer == (asksForInfo ? .info(FakeGuestAgent.info) : .session(machine.guest.session)))
         #expect(machine.guest.identity == Self.app)
         machine.finish(with: .stopped)
         await run.value
@@ -511,7 +524,10 @@ extension VirtualMachineRunnerTests {
         let setting = try #require(machine.guest.clockSettings.first)
         #expect(setting.build == FakeGuestAgent.appBuild)
         #expect(setting.requestsBefore == 0)
-        #expect(machine.guest.infoRequests == 1)
+        // And the worker's readiness check, once it asked for the guest's network: once for the clock it set and once
+        // for the address (ADR-0078). The agent's status would read guest/info too.
+        try await eventually { machine.guest.networkChecks.count == 1 }
+        #expect(machine.guest.infoRequests == 1 + 2)
         machine.finish(with: .stopped)
         await run.value
     }

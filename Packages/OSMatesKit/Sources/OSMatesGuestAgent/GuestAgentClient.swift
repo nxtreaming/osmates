@@ -148,11 +148,75 @@ public final class GuestAgentClient: GuestAgent {
     }
 
     public func info() async throws -> GuestInfo {
-        let info: GuestInfo = try await channel.call("guest/info", Empty())
-        if let root = info.sharesRoot, !SharePaths.isDriveRoot(root) {
+        let message: InfoMessage = try await channel.call("guest/info", Empty())
+        if let root = message.sharesRoot, !SharePaths.isDriveRoot(root) {
             throw channel.violation("The agent named \(GuestText.quoted(root)) as the shares' drive.")
         }
-        return info
+        // Checked before any conversion, which a time far off would trap in (ADR-0078).
+        var time: Date?
+        if let reported = message.time {
+            let now = Date.now.timeIntervalSince1970
+            guard reported.nanoseconds < 1_000_000_000, abs(Double(reported.seconds) - now) <= Self.longestClockOffset
+            else {
+                throw channel.violation(
+                    "The agent sent a time of \(reported.seconds) s and \(reported.nanoseconds) ns.")
+            }
+            time = Date(timeIntervalSince1970: Double(reported.seconds) + Double(reported.nanoseconds) / 1e9)
+        }
+        return GuestInfo(
+            hostname: message.hostname, operatingSystem: message.operatingSystem, kernel: message.kernel,
+            addresses: message.addresses, sharesRoot: message.sharesRoot, time: time)
+    }
+
+    static let longestClockOffset: Double = 100 * 365.25 * 86_400
+
+    private static func isIPAddress(_ text: String) -> Bool {
+        var v4 = in_addr()
+        var v6 = in6_addr()
+        return text.withCString { inet_pton(AF_INET, $0, &v4) == 1 || inet_pton(AF_INET6, $0, &v6) == 1 }
+    }
+
+    static let checkTargets = 4
+    static let checkLookups = 3
+    static let checkTimeouts = Duration.milliseconds(100)...Duration.seconds(10)
+
+    // The agent answers each target in the order asked, and up to three of its own name servers (ADR-0078).
+    public func checkNetwork(_ targets: [String], lookup: Bool, timeout: Duration) async throws -> NetworkCheck {
+        guard targets.count <= Self.checkTargets, Self.checkTimeouts.contains(timeout) else {
+            throw ServiceError.invalidGuestRequest("A network check takes up to 4 targets and 0.1 to 10 seconds.")
+        }
+        let params = NetworkCheckParams(targets: targets, timeoutMs: Self.milliseconds(timeout), lookup: lookup)
+        let reply: NetworkCheckReply = try await channel.call(
+            "network/check", params, timeout: timeout * 2 + .seconds(5))
+        guard reply.results.map(\.target) == targets else {
+            throw channel.violation("The agent answered for other targets than it was asked to connect to.")
+        }
+        guard reply.lookups.count <= (lookup ? Self.checkLookups : 0) else {
+            throw channel.violation("The agent asked \(reply.lookups.count) name servers.")
+        }
+        var probes: [NetworkProbe] = []
+        for result in reply.results {
+            guard let outcome = NetworkProbe.Outcome(rawValue: result.outcome) else {
+                throw channel.violation("The agent named an outcome \(GuestText.quoted(result.outcome)).")
+            }
+            probes.append(
+                NetworkProbe(
+                    target: result.target, outcome: outcome, error: result.error.map(GuestText.escaped)))
+        }
+        var lookups: [NameLookup] = []
+        for lookup in reply.lookups {
+            guard Self.isIPAddress(lookup.server) else {
+                throw channel.violation("The agent named a name server \(GuestText.quoted(lookup.server)).")
+            }
+            guard let outcome = NameLookup.Outcome(rawValue: lookup.outcome) else {
+                throw channel.violation("The agent named an outcome \(GuestText.quoted(lookup.outcome)).")
+            }
+            if let rcode = lookup.rcode, !(0...15).contains(rcode) {
+                throw channel.violation("The agent sent a response code \(rcode).")
+            }
+            lookups.append(NameLookup(server: lookup.server, outcome: outcome, rcode: lookup.rcode))
+        }
+        return NetworkCheck(probes: probes, lookups: lookups)
     }
 
     public func sessionState() async throws -> GuestSessionState {
@@ -456,6 +520,43 @@ private struct StartParams: Encodable {
 private struct Started: Decodable {
     let process: String
     let pid: UInt64
+}
+
+private struct InfoMessage: Decodable {
+    struct Time: Decodable {
+        let seconds: Int64
+        let nanoseconds: UInt64
+    }
+
+    let hostname: String
+    let operatingSystem: String
+    let kernel: String
+    let addresses: [GuestAddress]
+    let sharesRoot: String?
+    let time: Time?
+}
+
+private struct NetworkCheckParams: Encodable {
+    let targets: [String]
+    let timeoutMs: Int64
+    let lookup: Bool
+}
+
+private struct NetworkCheckReply: Decodable {
+    struct Result: Decodable {
+        let target: String
+        let outcome: String
+        let error: String?
+    }
+
+    struct Lookup: Decodable {
+        let server: String
+        let outcome: String
+        let rcode: Int?
+    }
+
+    let results: [Result]
+    let lookups: [Lookup]
 }
 
 private struct ProcessParams: Encodable {

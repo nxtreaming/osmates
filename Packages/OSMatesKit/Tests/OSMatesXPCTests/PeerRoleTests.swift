@@ -25,7 +25,8 @@ import Testing
             store: FakePermissionStore(), identities: identities, processes: processes,
             presenter: FakeApprovalPresenter(), files: files, library: library)
         supervisor = VirtualMachineSupervisor(
-            networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(), library: library, processes: processes,
+            networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(), library: library,
+            hostNetwork: FakeHostNetwork(), processes: processes,
             access: access, processIdentifier: 1, version: "1")
         queue = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: files)
     }
@@ -73,7 +74,7 @@ import Testing
     @Test func workersCheckInReportAndActForThePersonButNeverAnswer() async throws {
         for request: DaemonRequest in [
             .checkIn(VirtualMachineID(), worker: 7),
-            .report(.running, detail: nil, pauseReason: nil, shutdownWait: nil, machine: VirtualMachineID()),
+            .report(WorkerReport(.running, worker: 7), machine: VirtualMachineID()),
             .record(.personTookControl, machine: VirtualMachineID()), .reportProgress(0.5, machine: VirtualMachineID()),
         ] {
             #expect(request.allowedCallers == [.worker], "\(request)")

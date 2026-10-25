@@ -46,15 +46,23 @@ public struct DisposableRun: Sendable {
         var status = started
         while status.state == .starting, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(250))
-            status = try await service.virtualMachines().first { $0.id == clone.id } ?? status
+            if let listed = try await service.virtualMachines().first(where: { $0.id == clone.id }) {
+                status = listed
+            } else {
+                status = try await endedStatus(of: clone, after: status)
+            }
         }
         guard status.state == .running else {
+            if let problem = status.networkProblem {
+                throw ServiceError.networkUnavailable(problem)
+            }
             throw ServiceError.launchFailed("\(clone.name) did not start: \(status.detail ?? status.state.rawValue)")
         }
         let waiting = "Waiting for the guest agent of \(clone.name)"
-        _ = try await service.readyGuest(clone.id, timeout: startTimeout) { silence in
+        // The command runs whatever the guest's network and clock are; the result says what they were (ADR-0078).
+        let readiness = try await service.readyGuest(clone.id, timeout: startTimeout) { silence in
             await progress(JobProgress(message: silence.map { "\(waiting): \($0)" } ?? waiting))
-        }
+        }.readiness
         let owner = try await account(for: request, in: clone, progress: progress)
         for copy in request.copiesIn {
             _ = try await transfers.perform(
@@ -84,7 +92,22 @@ public struct DisposableRun: Sendable {
                     FileTransfer(machine: clone.name, direction: .pull, paths: copy), in: clone.id,
                     progress: progress))
         }
-        return RunResult(clone: clone.name, exit: exit, copiedOut: copiedOut)
+        return RunResult(clone: clone.name, exit: exit, copiedOut: copiedOut, readiness: readiness)
+    }
+
+    // osmatesd deletes a clone that ended at once, which its last state event still tells.
+    private func endedStatus(of clone: MachineConfiguration, after status: VirtualMachineStatus) async throws
+        -> VirtualMachineStatus
+    {
+        let events = try await service.events(after: nil, of: clone.id.description, waiting: .zero)
+        for event in events.reversed() {
+            guard case .state(let state, let detail) = event.kind else { continue }
+            var ended = status
+            ended.state = state
+            ended.detail = detail
+            return ended
+        }
+        return status
     }
 
     // The account that owns what is copied in, the one the program runs as (ADR-0041). Windows takes no owner.

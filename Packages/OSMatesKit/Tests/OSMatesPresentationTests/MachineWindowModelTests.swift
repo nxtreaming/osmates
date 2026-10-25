@@ -17,7 +17,8 @@ import Testing
     // This worker keeps its window after a stop, and a delete waits for it up to `workerExit` from the stop.
     init() {
         supervisor = VirtualMachineSupervisor(
-            networks: FakeNetworkProvider(), launcher: launcher, library: .fake(), processes: FakeProcessMonitor(),
+            networks: FakeNetworkProvider(), launcher: launcher, library: .fake(), hostNetwork: FakeHostNetwork(),
+            processes: FakeProcessMonitor(),
             processIdentifier: 1, version: "1", timing: VirtualMachineSupervisor.Timing(workerExit: .milliseconds(500)))
     }
 
@@ -43,14 +44,14 @@ import Testing
     }
 
     // A machine osmatesd started in worker 7, and the window this worker shows of it.
-    func window(of spec: VirtualMachineSpec, startWait: Duration = .seconds(5)) async throws
-        -> (model: MachineWindowModel, machine: FakeMachine, run: Task<Void, Never>)
-    {
+    func window(
+        of spec: VirtualMachineSpec, startWait: Duration = .seconds(5), hostNetwork: FakeHostNetwork = FakeHostNetwork()
+    ) async throws -> (model: MachineWindowModel, machine: FakeMachine, run: Task<Void, Never>) {
         _ = try await supervisor.checkIn(spec.id, worker: 7, control: control)
         try await supervisor.report(.running, detail: nil, for: spec.id)
         let runner = VirtualMachineRunner(
             id: spec.id, worker: 7, coordinator: FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec)),
-            engine: engine, guestAgents: .success(FakeGuestAgent.packages))
+            engine: engine, hostNetwork: hostNetwork, guestAgents: .success(FakeGuestAgent.packages))
         let model = MachineWindowModel(
             spec: spec, runner: runner, service: supervisor, worker: 7,
             timing: MachineWindowModel.Timing(eventWait: .milliseconds(100), startWait: startWait))
@@ -86,7 +87,7 @@ import Testing
                 shortcuts: shortcuts)
             let runner = VirtualMachineRunner(
                 id: spec.id, worker: 7, coordinator: FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec)),
-                engine: engine, guestAgents: .success(FakeGuestAgent.packages))
+                engine: engine, hostNetwork: FakeHostNetwork(), guestAgents: .success(FakeGuestAgent.packages))
             return MachineWindowModel(spec: spec, runner: runner, service: supervisor, worker: 7)
         }
 
@@ -104,7 +105,7 @@ import Testing
             display: DisplaySpec(width: 1920, height: 1200))
         let runner = VirtualMachineRunner(
             id: spec.id, worker: 7, coordinator: FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec)),
-            engine: engine, guestAgents: .success(FakeGuestAgent.packages))
+            engine: engine, hostNetwork: FakeHostNetwork(), guestAgents: .success(FakeGuestAgent.packages))
         let model = MachineWindowModel(spec: spec, runner: runner, service: supervisor, worker: 7)
 
         #expect(model.shortcuts == nil)
@@ -148,7 +149,7 @@ import Testing
         let service = ForwardingService(supervisor)
         let runner = VirtualMachineRunner(
             id: spec.id, worker: 7, coordinator: FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec)),
-            engine: engine, guestAgents: .success(FakeGuestAgent.packages))
+            engine: engine, hostNetwork: FakeHostNetwork(), guestAgents: .success(FakeGuestAgent.packages))
         let model = MachineWindowModel(spec: spec, runner: runner, service: service, worker: 7, origin: .installation)
 
         #expect(try await model.learnTraits() == .installation)
@@ -163,10 +164,11 @@ import Testing
         let service = ForwardingService(
             VirtualMachineSupervisor(
                 networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(), library: .fake(),
-                processes: FakeProcessMonitor(), processIdentifier: 1, version: "1"))
+                hostNetwork: FakeHostNetwork(), processes: FakeProcessMonitor(), processIdentifier: 1, version: "1"))
         let runner = VirtualMachineRunner(
             id: machine.spec.id, worker: 7,
             coordinator: FakeWorkerCoordinator(assignment: MachineAssignment(spec: machine.spec)), engine: engine,
+            hostNetwork: FakeHostNetwork(),
             guestAgents: .success(FakeGuestAgent.packages))
         let model = MachineWindowModel(spec: machine.spec, runner: runner, service: service, worker: 7)
 

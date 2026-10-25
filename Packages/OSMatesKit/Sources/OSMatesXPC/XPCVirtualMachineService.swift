@@ -161,8 +161,8 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
         }
     }
 
-    public func startMachine(named name: String, opensWindow: Bool) async throws -> VirtualMachineStatus {
-        try await send(.startMachine(named: name, opensWindow: opensWindow), "startMachine") {
+    public func startMachine(named name: String, options: StartOptions) async throws -> VirtualMachineStatus {
+        try await send(.startMachine(named: name, options: options), "startMachine") {
             if case .virtualMachine(let status) = $0 { status } else { nil }
         }
     }

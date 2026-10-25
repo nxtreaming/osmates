@@ -21,7 +21,8 @@ import Testing
         programClock: @escaping @Sendable () -> SuspendingClock.Instant = { .now }
     ) -> VirtualMachineRunner {
         VirtualMachineRunner(
-            id: spec.id, worker: 77, coordinator: coordinator, engine: engine, retryDelays: [.milliseconds(1)],
+            id: spec.id, worker: 77, coordinator: coordinator, engine: engine, hostNetwork: FakeHostNetwork(),
+            retryDelays: [.milliseconds(1)],
             timing: VirtualMachineRunner.Timing(
                 guestAgentWait: guestAgentWait, heartbeatInterval: .milliseconds(20),
                 heartbeatTimeout: heartbeatTimeout, heartbeatReplyDeadline: heartbeatReplyDeadline,
@@ -363,11 +364,16 @@ import Testing
     @Test func runsGuestRequestsOverOneAgentConnection() async throws {
         let (runner, machine, run, _) = try await runningMachine()
 
-        let result = try await runner.guest(.info)
+        var result = try await runner.guest(.info)
         _ = try await runner.guest(
             .writeFile(GuestFileWrite(path: "/tmp/note", offset: 0, data: Data("hi".utf8), truncates: true)))
         let chunk = try await runner.guest(.readFile(path: "/tmp/note", offset: 0, length: 10))
 
+        // The guest's clock as it answered.
+        if case .info(var info) = result {
+            info.time = nil
+            result = .info(info)
+        }
         #expect(result == .info(FakeGuestAgent.info))
         #expect(chunk == .fileChunk(GuestFileChunk(data: Data("hi".utf8), isEnd: true)))
         #expect(machine.guestAgentConnections == 1)
@@ -444,12 +450,17 @@ import Testing
     @Test func connectsAgainAfterTheConnectionCloses() async throws {
         let (runner, machine, run, _) = try await runningMachine()
         _ = try await runner.guest(.info)
+        // The worker's readiness check reads guest/info once for the clock it set and once for the address before it
+        // asks for the guest's network (ADR-0078). The agent's status would read guest/info too.
+        try await eventually { machine.guest.networkChecks.count == 1 }
 
         machine.guest.disconnect()
         _ = try await runner.guest(.info)
 
         #expect(machine.guestAgentConnections >= 2)
-        #expect(machine.guest.infoRequests == 2)
+        // On the new connection the clock stays set, and the check reads the address once.
+        try await eventually { machine.guest.networkChecks.count == 2 }
+        #expect(machine.guest.infoRequests == 2 + 2 + 1)
         machine.finish(with: .stopped)
         await run.value
     }

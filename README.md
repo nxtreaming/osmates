@@ -242,6 +242,22 @@ NTFS trims as it deletes and Optimize Drives retrims each week, and `vm info` an
 on the Mac. The Mac's volume gets it back once no snapshot or clone holds those blocks; a disk on an ExFAT or FAT
 volume cannot give space back ([ADR-0075](docs/adr/0075-disks-give-freed-blocks-back.md)).
 
+A machine's network starts within limits: making a network and starting an interface each get 8 seconds, and
+Virtualization.framework's start 15. When macOS's network sharing service does not answer, as on macOS 27.0 unless the
+firewall's stealth mode is on, the machine stops instead of waiting, or, on Virtualization.framework's NAT, starts and
+warns that the guest has no address; `vm info`, the events, the library and the window say which step failed, what the
+firewall reports and how the Mac reaches the internet. Turning the firewall on in System Settings > Network > Firewall,
+then Enable stealth mode in its Options, and restarting the Mac avoids it. `vm start <machine> --no-network`,
+`vm_start` with `network: false`, or Start Without Network in the library or on the window's alert starts the machine
+once without its network device. Once the guest agent answers, OSMates checks that the guest has an address, reaches
+the Mac's name servers on its way to the internet, resolves names through its own and keeps the clock OSMates set:
+`vm start --wait agent` and `vm info` print Network and Clock lines, `osmates run` and `vm_run` add a line starting
+"Warning:" and run the command anyway, and the window says No Internet Connection
+([ADR-0078](docs/adr/0078-network-start-and-readiness.md)). Known issues: with a full-tunnel VPN on the Mac, machines
+on NAT may get an address while nothing past the Mac answers, since by public reports macOS's NAT does not translate
+into the VPN's tunnel without root, and the window and `vm info` say so (roadmap NW-04, NW-08); a network sharing
+service that stopped answering needs the Mac restarted.
+
 `osmates ssh <machine>` reaches a running library machine with ssh and a key of the machine's own, which OSMates makes
 and adds for the account ssh logs in as; the guest's host key is pinned at the first connection, read through the
 guest agent, and a different one is refused until `osmates ssh <machine> --renew-host-key`. `~/.ssh/known_hosts` is

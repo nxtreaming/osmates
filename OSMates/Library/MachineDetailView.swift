@@ -19,9 +19,22 @@ struct MachineDetailView: View {
                 if case .failed(let detail?) = item.state {
                     Label(detail, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.secondary)
+                    if item.canStartWithoutNetwork {
+                        Button("Start Without Network") { Task { await model.startWithoutNetwork(item) } }
+                            .accessibilityIdentifier("library.startWithoutNetwork")
+                    }
                 } else if case .paused(let reason?) = item.state {
                     Label(reason, systemImage: "pause.circle")
                         .foregroundStyle(.secondary)
+                }
+                switch item.shownNetwork {
+                case .off?:
+                    LabeledContent("Network", value: String(localized: "No Network"))
+                case let network?:
+                    Label(String(describing: network), systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.secondary)
+                case nil:
+                    EmptyView()
                 }
             }
             if let machine = item.configuration {

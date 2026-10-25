@@ -16,7 +16,7 @@ extension IntegrationTests {
         func bootsUEFIFirmwareToItsShell() async throws {
             let environment = try #require(environment)
             let firmware = try await ImageCache().firmware(.edk2)
-            let (spec, work) = try await makeMachine(named: "uefi-shell", in: environment)
+            let (spec, work) = try await environment.makeFirmwareMachine(named: "uefi-shell")
             defer { try? FileManager.default.removeItem(at: work) }
             defer { environment.stop(spec) }
 
@@ -43,8 +43,8 @@ extension IntegrationTests {
         @Test(.timeLimit(.minutes(10)))
         func resetsAndBootsAgain() async throws {
             let environment = try #require(environment)
-            let (spec, work) = try await makeMachine(
-                named: "uefi-reset", in: environment, display: DisplaySpec(width: 1280, height: 800))
+            let (spec, work) = try await environment.makeFirmwareMachine(
+                named: "uefi-reset", display: DisplaySpec(width: 1280, height: 800))
             defer { try? FileManager.default.removeItem(at: work) }
             defer { environment.stop(spec) }
 
@@ -80,8 +80,8 @@ extension IntegrationTests {
         @Test(.timeLimit(.minutes(10)))
         func pausesAndResumes() async throws {
             let environment = try #require(environment)
-            let (spec, work) = try await makeMachine(
-                named: "uefi-pause", in: environment, display: DisplaySpec(width: 1280, height: 800))
+            let (spec, work) = try await environment.makeFirmwareMachine(
+                named: "uefi-pause", display: DisplaySpec(width: 1280, height: 800))
             defer { try? FileManager.default.removeItem(at: work) }
             defer { environment.stop(spec) }
             try environment.run(environment.cli, "vm", "start", work.appending(path: "spec.json").path)
@@ -194,8 +194,8 @@ extension IntegrationTests {
                 URL(filePath: "/usr/sbin/diskutil"), "image", "create", "blank", "--fs", "MS-DOS", "--size", "64m",
                 "--volumeName", "UEFI", disk.path)
             defer { try? FileManager.default.removeItem(at: disk) }
-            let (spec, work) = try await makeMachine(
-                named: "uefi-devices", in: environment, disks: [DiskSpec(image: disk)],
+            let (spec, work) = try await environment.makeFirmwareMachine(
+                named: "uefi-devices", disks: [DiskSpec(image: disk)],
                 display: DisplaySpec(width: 1280, height: 800))
             defer { try? FileManager.default.removeItem(at: work) }
             defer { environment.stop(spec) }
@@ -243,8 +243,8 @@ extension IntegrationTests {
             try environment.run(
                 URL(filePath: "/usr/bin/hdiutil"), "makehybrid", "-quiet", "-ov", "-udf", "-udf-volume-name", "OSMATES",
                 "-o", disc.path, contents.path)
-            let (spec, work) = try await makeMachine(
-                named: "uefi-disc", in: environment, disks: [.opticalDisc(disc)],
+            let (spec, work) = try await environment.makeFirmwareMachine(
+                named: "uefi-disc", disks: [.opticalDisc(disc)],
                 display: DisplaySpec(width: 1280, height: 800))
             defer { try? FileManager.default.removeItem(at: work) }
             defer { environment.stop(spec) }
@@ -267,8 +267,8 @@ extension IntegrationTests {
         @Test(.timeLimit(.minutes(10)))
         func aResizeInTheFirmwareWaitsForADriver() async throws {
             let environment = try #require(environment)
-            let (spec, work) = try await makeMachine(
-                named: "uefi-resize", in: environment, display: DisplaySpec(width: 1280, height: 800))
+            let (spec, work) = try await environment.makeFirmwareMachine(
+                named: "uefi-resize", display: DisplaySpec(width: 1280, height: 800))
             defer { try? FileManager.default.removeItem(at: work) }
             defer { environment.stop(spec) }
 
@@ -294,8 +294,8 @@ extension IntegrationTests {
         func describesTheMachineWithSMBIOS() async throws {
             let environment = try #require(environment)
             let firmware = try await ImageCache().firmware(.edk2)
-            let (spec, work) = try await makeMachine(
-                named: "uefi-smbios", in: environment, display: DisplaySpec(width: 1280, height: 800))
+            let (spec, work) = try await environment.makeFirmwareMachine(
+                named: "uefi-smbios", display: DisplaySpec(width: 1280, height: 800))
             defer { try? FileManager.default.removeItem(at: work) }
             defer { environment.stop(spec) }
 
@@ -371,7 +371,7 @@ extension IntegrationTests {
                 echo NETPROBE-END
                 } 2>&1 | while IFS= read -r line; do printf '%s\\n' "$line" > /dev/ttyAMA0; done
                 """
-            let (spec, files) = try await startLinux(
+            let (spec, files) = try await environment.startEngineLinux(
                 named: "uefi-network", running: probe, network: .nat(macAddress: address))
             defer { remove(files) }
             defer { environment.stop(spec) }
@@ -434,7 +434,7 @@ extension IntegrationTests {
                 echo IDPROBE-END
                 } 2>&1 | while IFS= read -r line; do printf '%s\\n' "$line" > /dev/ttyAMA0; done
                 """
-            let (spec, files) = try await startLinux(
+            let (spec, files) = try await environment.startEngineLinux(
                 named: "uefi-ids", image: image, display: DisplaySpec(width: 1280, height: 800), running: probe,
                 network: .nat(macAddress: try #require(MACAddress("02:05:a7:de:00:ef"))),
                 dataDisks: [.opticalDisc(disc)])
@@ -484,7 +484,7 @@ extension IntegrationTests {
                   sleep 2
                 done
                 """
-            let (spec, files) = try await startLinux(
+            let (spec, files) = try await environment.startEngineLinux(
                 named: "uefi-moving", running: probe,
                 network: .vmnet(
                     network: NetworkSpec(name: "integration-engine-restart"), ownership: .daemon,
@@ -559,7 +559,7 @@ extension IntegrationTests {
                 echo SHAREPROBE-END
                 } 2>&1 | while IFS= read -r line; do printf '%s\\n' "$line" > /dev/ttyAMA0; done
                 """
-            let (spec, files) = try await startLinux(
+            let (spec, files) = try await environment.startEngineLinux(
                 named: "uefi-shares", running: probe, network: .nat(macAddress: .randomLocallyAdministered()),
                 shares: [
                     SharedFolder(name: "work", folder: work), SharedFolder(name: "docs", folder: docs, readOnly: true),
@@ -623,7 +623,8 @@ extension IntegrationTests {
                   sleep 0.25
                 done
                 """
-            let (spec, files) = try await startLinux(named: "uefi-battery", running: probe, network: nil)
+            let (spec, files) = try await environment.startEngineLinux(
+                named: "uefi-battery", running: probe, network: nil)
             defer { remove(files) }
             defer { environment.stop(spec) }
             func console() -> String { Self.text(of: environment.console(of: spec)) }
@@ -756,7 +757,7 @@ extension IntegrationTests {
                 echo DONE
                 } 2>&1 | while IFS= read -r line; do printf '%s\\n' "$line" > /dev/ttyAMA0; done
                 """
-            let (spec, removable) = try await startLinux(
+            let (spec, removable) = try await environment.startEngineLinux(
                 named: "uefi-full", running: probe, network: .nat(macAddress: .randomLocallyAdministered()),
                 cpuCount: 4,
                 files: files,
@@ -835,7 +836,7 @@ extension IntegrationTests {
             let stream = try IntegrationEnvironment.cloneID(of: host)
             #expect(try IntegrationEnvironment.fullClones(of: data) == 2)
 
-            let (spec, removable) = try await startLinux(
+            let (spec, removable) = try await environment.startEngineLinux(
                 named: "uefi-shared", running: "echo SHARED-PROBE > /dev/ttyAMA0", network: nil,
                 dataDisks: [DiskSpec(image: data)])
             defer { remove(removable) }
@@ -922,7 +923,7 @@ extension IntegrationTests {
                 echo DONE
                 } 2>&1 | while IFS= read -r line; do printf '%s\\n' "$line" > /dev/ttyAMA0; done
                 """
-            let (spec, removable) = try await startLinux(
+            let (spec, removable) = try await environment.startEngineLinux(
                 named: "uefi-trim", running: probe, network: nil,
                 dataDisks: [DiskSpec(image: data), DiskSpec(image: exfat)])
             defer { remove(removable) }
@@ -1018,7 +1019,7 @@ extension IntegrationTests {
                         say('KEYPROBE-DROPPED')
                 PYTHON
                 """
-            let (spec, files) = try await startLinux(
+            let (spec, files) = try await environment.startEngineLinux(
                 named: "uefi-keys", display: DisplaySpec(width: 1280, height: 800), running: probe, network: nil)
             defer { remove(files) }
             defer { environment.stop(spec) }
@@ -1149,7 +1150,7 @@ extension IntegrationTests {
                         told = True
                 PYTHON
                 """
-            let (spec, files) = try await startLinux(
+            let (spec, files) = try await environment.startEngineLinux(
                 named: "uefi-wake", display: DisplaySpec(width: 1280, height: 800), running: probe, network: nil)
             defer { remove(files) }
             defer { environment.stop(spec) }
@@ -1242,7 +1243,8 @@ extension IntegrationTests {
                 wait
                 echo QOSPROBE-DONE > /dev/ttyAMA0
                 """
-            let (spec, files) = try await startLinux(named: "uefi-qos", running: probe, network: nil, cpuCount: 4)
+            let (spec, files) = try await environment.startEngineLinux(
+                named: "uefi-qos", running: probe, network: nil, cpuCount: 4)
             defer { remove(files) }
             defer { environment.stop(spec) }
             #expect(
@@ -1278,51 +1280,6 @@ extension IntegrationTests {
                 }
         }
 
-        // cloud-init runs `script` as a service at the first boot; returns the files to remove afterwards.
-        private func startLinux(
-            named name: String, image id: String = "ubuntu-26.04", firmware: FirmwarePackage = .edk2,
-            tpm: Bool = false, display: DisplaySpec? = nil, running script: String, network: NetworkAttachment?,
-            shares: [SharedFolder] = [], cpuCount: Int = 2, files: URL? = nil, dataDisks: [DiskSpec] = [],
-            prepare: () throws -> [URL] = { [] }
-        ) async throws -> (VirtualMachineSpec, [URL]) {
-            let environment = try #require(environment)
-            let image = try #require(GuestImage.catalog.first { $0.id == id })
-            let base = try await ImageCache().baseImage(of: image) { _ in }
-            let unique = "\(name)-\(UUID().uuidString.prefix(8))"
-            let disk = environment.workDirectory.appending(path: "\(unique).img")
-            let seed = environment.workDirectory.appending(path: "\(unique)-seed", directoryHint: .isDirectory)
-            let disc = seed.appendingPathExtension("iso")
-            try FileManager.default.copyItem(at: base.url, to: disk)
-            try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: disk.path)
-            try FileManager.default.createDirectory(at: seed, withIntermediateDirectories: true)
-            let content = ("#!/bin/sh\n" + script).split(separator: "\n", omittingEmptySubsequences: false)
-                .map { "      " + $0 }.joined(separator: "\n")
-            let userData = """
-                #cloud-config
-                write_files:
-                  - path: /usr/local/bin/osmates-probe
-                    permissions: '0755'
-                    content: |
-                \(content)
-                runcmd:
-                  - [ systemd-run, --unit, osmates-probe, /usr/local/bin/osmates-probe ]
-
-                """
-            try Data(userData.utf8).write(to: seed.appending(path: "user-data"))
-            try Data("instance-id: \(unique)\nlocal-hostname: network\n".utf8).write(
-                to: seed.appending(path: "meta-data"))
-            try environment.run(
-                URL(filePath: "/usr/bin/hdiutil"), "makehybrid", "-quiet", "-ov", "-iso", "-joliet",
-                "-default-volume-name", "cidata", "-o", disc.path, seed.path)
-            let (spec, work) = try await makeMachine(
-                named: name, in: environment, firmware: firmware,
-                disks: [DiskSpec(image: disk)] + dataDisks + [DiskSpec(image: disc, readOnly: true)], network: network,
-                display: display, tpm: tpm, shares: shares, cpuCount: cpuCount, directory: files)
-            let prepared = try prepare()
-            try environment.run(environment.cli, "vm", "start", work.appending(path: "spec.json").path)
-            return (spec, [disk, seed, disc, work] + prepared)
-        }
-
         private func remove(_ files: [URL]) {
             for file in files {
                 try? FileManager.default.removeItem(at: file)
@@ -1337,7 +1294,7 @@ extension IntegrationTests {
             let probe = """
                 echo "ppi=$(cat /sys/class/tpm/tpm0/ppi/version)" > /dev/ttyAMA0
                 """
-            let (spec, files) = try await startLinux(
+            let (spec, files) = try await environment.startEngineLinux(
                 named: "secure-linux", image: "debian-13", firmware: .edk2SecureBoot, tpm: true,
                 display: DisplaySpec(width: 1280, height: 800), running: probe, network: nil)
             defer { remove(files) }
@@ -1415,31 +1372,6 @@ extension IntegrationTests {
         }
 
         // The machine's spec, variables and serial log go in `directory`, a new folder of the work directory by default.
-        private func makeMachine(
-            named name: String, in environment: IntegrationEnvironment, firmware package: FirmwarePackage = .edk2,
-            disks: [DiskSpec] = [], network: NetworkAttachment? = nil, display: DisplaySpec? = nil, tpm: Bool = false,
-            shares: [SharedFolder] = [], cpuCount: Int = 2, directory: URL? = nil
-        ) async throws -> (VirtualMachineSpec, URL) {
-            let firmware = try await ImageCache().firmware(package)
-            let work =
-                directory
-                ?? environment.workDirectory.appending(
-                    path: "\(name)-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
-            try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
-            let variables = work.appending(path: "variables.fd")
-            try FileManager.default.copyItem(at: firmware.variables, to: variables)
-            try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: variables.path)
-            let spec = VirtualMachineSpec(
-                name: name, cpuCount: cpuCount, memorySize: 1 << 30,
-                boot: .firmware(
-                    FirmwareBoot(
-                        code: firmware.code, variables: variables,
-                        tpmState: tpm ? work.appending(path: "tpm", directoryHint: .isDirectory) : nil)),
-                disks: disks, network: network,
-                display: display, serialConsoleLog: work.appending(path: "serial.log"), shares: shares)
-            try JSONEncoder().encode(spec).write(to: work.appending(path: "spec.json"))
-            return (spec, work)
-        }
 
         // The console without its terminal escape sequences and carriage returns.
         // ECMA-48's control sequences, such as `ESC [ ! p`, and its operating system commands, such as `ESC ] 104 BEL`.

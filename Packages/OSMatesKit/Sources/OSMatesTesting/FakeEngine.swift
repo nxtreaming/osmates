@@ -11,6 +11,7 @@ public final class FakeEngine: VirtualMachineEngine {
     private let unopenable = Mutex<Set<URL>>([])
     private let startsHeld = Mutex(false)
     private let restoresDisplay = Mutex<DisplaySpec?>(nil)
+    private let startFailure = Mutex<(error: any Error, staysRunning: Bool)?>(nil)
 
     public init() {}
 
@@ -44,6 +45,12 @@ public final class FakeEngine: VirtualMachineEngine {
 
     public func fail(with error: any Error) {
         state.withLock { $0.failure = error }
+    }
+
+    // New machines throw `error` from their start or restore and, with `staysRunning`, still run, as a
+    // Virtualization.framework machine whose start passed its limit does (ADR-0078).
+    public func failStarts(with error: any Error, staysRunning: Bool) {
+        startFailure.withLock { $0 = (error, staysRunning) }
     }
 
     public var installations: [VirtualMachineSpec] {
@@ -129,6 +136,9 @@ public final class FakeEngine: VirtualMachineEngine {
             return machine
         }
         prepareGuest(machine.guest)
+        if let failure = startFailure.withLock({ $0 }) {
+            machine.failStart(with: failure.error, staysRunning: failure.staysRunning)
+        }
         machine.unopenableFolders = unopenableFolders
         machine.restoredDisplay = restoredDisplay
         if holdsStarts {
@@ -191,6 +201,7 @@ public final class FakeMachine: RunningMachine {
         var endsReconfigurations = true
         // Why macOS draws nothing of the window, on Virtualization.framework (ADR-0071).
         var undrawn: String?
+        var startFailure: (error: any Error, staysRunning: Bool)?
     }
 
     // Calls that wait while it is on, until it is released.
@@ -274,23 +285,34 @@ public final class FakeMachine: RunningMachine {
         state.withLock { $0.runsWhileHeld = true }
     }
 
+    public func failStart(with error: any Error, staysRunning: Bool) {
+        state.withLock { $0.startFailure = (error, staysRunning) }
+    }
+
     public func start() async throws {
         state.withLock { $0.starting += 1 }
         await pass(\.startHold)
-        state.withLock { state in
+        try endStart()
+    }
+
+    private func endStart(restoring savedState: URL? = nil) throws {
+        let failure = state.withLock { state -> (any Error)? in
             state.starting -= 1
-            state.running = true
+            guard let failure = state.startFailure else {
+                state.running = true
+                state.restoredFrom = savedState ?? state.restoredFrom
+                return nil
+            }
+            state.running = failure.staysRunning
+            return failure.error
         }
+        if let failure { throw failure }
     }
 
     public func restore(from savedState: SavedStateFiles) async throws {
         state.withLock { $0.starting += 1 }
         await pass(\.startHold)
-        state.withLock { state in
-            state.starting -= 1
-            state.running = true
-            state.restoredFrom = savedState.url
-        }
+        try endStart(restoring: savedState.url)
         if let display = restoredDisplay {
             continuation.yield(.displayChanged(display))
         }

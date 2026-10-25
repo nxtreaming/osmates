@@ -12,10 +12,12 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
     public var isCrashConsistent: Bool
     // Taken as an agent's session began on the machine, which Undo Agent Session returns to (ADR-0077 point 10).
     public var session: AgentSessionMark?
+    // Its memory was saved from a run without the machine's network device, and is restored without it (ADR-0078).
+    public var withoutNetwork: Bool
 
     public init(
         id: UUID = UUID(), name: String, createdAt: Date = .now, includesMemory: Bool, hostBuild: String? = nil,
-        isCrashConsistent: Bool = false, session: AgentSessionMark? = nil
+        isCrashConsistent: Bool = false, session: AgentSessionMark? = nil, withoutNetwork: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -25,6 +27,7 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
         self.hostBuild = hostBuild
         self.isCrashConsistent = isCrashConsistent
         self.session = session
+        self.withoutNetwork = withoutNetwork
     }
 
     // Before claude-code, 2026-10-24 10:41

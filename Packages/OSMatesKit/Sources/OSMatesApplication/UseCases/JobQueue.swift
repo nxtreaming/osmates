@@ -69,14 +69,14 @@ public actor JobQueue {
         entries[id]?.status.updatedAt = .now
     }
 
-    private func finish(_ id: JobID, _ state: JobState, result: JobResult? = nil, failure: String? = nil) {
+    private func finish(_ id: JobID, _ state: JobState, result: JobResult? = nil, failure: ServiceFailure? = nil) {
         if let before = entries[id]?.beforeSilence {
             entries[id]?.status.progress = before
             entries[id]?.beforeSilence = nil
         }
         entries[id]?.status.state = state
         entries[id]?.status.result = result
-        entries[id]?.status.failure = failure.map(ServiceFailure.init)
+        entries[id]?.status.failure = failure
         entries[id]?.status.updatedAt = .now
         entries[id]?.task = nil
         entries[id]?.finishedAt = .now
@@ -100,7 +100,13 @@ public actor JobQueue {
         } catch is CancellationError {
             finish(id, .cancelled)
         } catch {
-            finish(id, Task.isCancelled ? .cancelled : .failed, failure: String(describing: error))
+            var problem: HostNetworkProblem?
+            if case ServiceError.networkUnavailable(let unavailable) = error {
+                problem = unavailable
+            }
+            finish(
+                id, Task.isCancelled ? .cancelled : .failed,
+                failure: ServiceFailure(String(describing: error), networkProblem: problem))
         }
     }
 
@@ -130,8 +136,8 @@ public actor JobQueue {
             }
             try await service.deleteMachine(named: name)
             return .deleted(creation: creation)
-        case .startMachine(let name, let readiness, let opensWindow):
-            return try await start(name, readiness: readiness, opensWindow: opensWindow, progress: progress)
+        case .startMachine(let name, let readiness, let options):
+            return try await start(name, readiness: readiness, options: options, progress: progress)
         case .snapshot(let machine, let name, let includingMemory):
             await progress(JobProgress(message: "Snapshotting \(machine)"))
             return .snapshot(
@@ -213,25 +219,28 @@ public actor JobQueue {
     }
 
     private func start(
-        _ name: String, readiness: MachineReadiness, opensWindow: Bool, progress: @escaping FileTransfers.Progress
+        _ name: String, readiness: MachineReadiness, options: StartOptions, progress: @escaping FileTransfers.Progress
     ) async throws -> JobResult {
         await progress(JobProgress(message: "Starting \(name)"))
-        var status = try await service.startMachine(named: name, opensWindow: opensWindow)
+        var status = try await service.startMachine(named: name, options: options)
         let deadline = ContinuousClock.now + startTimeout
         while status.state == .starting, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(250))
             status = try await service.virtualMachines().first { $0.id == status.id } ?? status
         }
         guard status.state == .running else {
+            if let problem = status.networkProblem {
+                throw ServiceError.networkUnavailable(problem)
+            }
             throw ServiceError.launchFailed("\(name) is \(status.state.rawValue): \(status.detail ?? "no detail")")
         }
-        guard readiness == .agent else { return .started(status, guest: nil) }
+        guard readiness == .agent else { return .started(status, guest: nil, readiness: nil) }
         let waiting = "Waiting for the guest agent of \(name)"
         await progress(JobProgress(message: waiting))
         let guest = try await service.readyGuest(status.id, timeout: startTimeout) { silence in
             await progress(JobProgress(message: silence.map { "\(waiting): \($0)" } ?? waiting))
         }
-        return .started(status, guest: guest)
+        return .started(status, guest: guest.info, readiness: guest.readiness)
     }
 
     private func running(_ machine: String) async throws -> VirtualMachineStatus {

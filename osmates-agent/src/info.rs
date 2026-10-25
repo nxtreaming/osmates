@@ -2,6 +2,7 @@
 use std::ffi::CStr;
 use std::io;
 use std::net::{Ipv4Addr, Ipv6Addr};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
@@ -17,6 +18,14 @@ pub struct Info {
     // Where Windows mounted the host's shares (ADR-0043).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shares_root: Option<String>,
+    // The guest's clock as it answers, which the host reads back after it sets it (ADR-0078).
+    pub time: Time,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Time {
+    pub seconds: i64,
+    pub nanoseconds: u32,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -35,7 +44,33 @@ pub fn read() -> Result<Info, RpcError> {
         addresses: addresses()
             .map_err(|error| RpcError::system("cannot list the network interfaces", &error))?,
         shares_root: shares_root(),
+        // Last, so that it is as close to the reply as the agent can make it.
+        time: now(),
     })
+}
+
+fn now() -> Time {
+    match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(since) => Time {
+            seconds: i64::try_from(since.as_secs()).unwrap_or(i64::MAX),
+            nanoseconds: since.subsec_nanos(),
+        },
+        // A clock before 1970: whole seconds down, and the nanoseconds up from there.
+        Err(error) => {
+            let before = error.duration();
+            let seconds = i64::try_from(before.as_secs()).unwrap_or(i64::MAX);
+            match before.subsec_nanos() {
+                0 => Time {
+                    seconds: -seconds,
+                    nanoseconds: 0,
+                },
+                nanoseconds => Time {
+                    seconds: -seconds - 1,
+                    nanoseconds: 1_000_000_000 - nanoseconds,
+                },
+            }
+        }
+    }
 }
 
 #[cfg(unix)]
@@ -421,5 +456,8 @@ mod tests {
                 .iter()
                 .all(|address| !address.address.starts_with("fe80"))
         );
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        assert!(info.time.nanoseconds < 1_000_000_000);
+        assert!((now.as_secs() as i64 - info.time.seconds).abs() <= 1);
     }
 }

@@ -244,17 +244,20 @@ extension MessageEnvelopeTests {
         let report = try MessageEnvelope.decode(
             DaemonRequest.self,
             from: MessageEnvelope.encode(
-                DaemonRequest.report(.stopping, detail: "updates", pauseReason: nil, shutdownWait: wait, machine: id)))
+                DaemonRequest.report(
+                    WorkerReport(.stopping, detail: "updates", shutdownWait: wait, worker: 42, endsWorker: true),
+                    machine: id)))
         let powerOff = try MessageEnvelope.decode(
             WorkerRequest.self, from: MessageEnvelope.encode(WorkerRequest.powerOff))
         guard case .stop(let stopped, let force) = stop.body,
-            case .report(.stopping, "updates", nil, let reported, let machine) = report.body,
+            case .report(let reported, let machine) = report.body,
+            reported.state == .stopping, reported.detail == "updates", reported.worker == 42, reported.endsWorker,
             case .powerOff = powerOff.body
         else {
             Issue.record("Decoded \(stop.body), \(report.body) and \(powerOff.body)")
             return
         }
-        #expect(stopped == id && force && machine == id && reported == wait)
+        #expect(stopped == id && force && machine == id && reported.shutdownWait == wait)
         let status = VirtualMachineStatus(id: id, name: "win", state: .stopping, shutdownWait: wait)
         let listed = try MessageEnvelope.decode(
             DaemonReply.self, from: MessageEnvelope.encode(DaemonReply.virtualMachines([status])))

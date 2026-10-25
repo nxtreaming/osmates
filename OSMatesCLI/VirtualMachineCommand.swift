@@ -26,9 +26,11 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Start a machine by name, or from a spec file.",
             discussion: """
-                --wait agent also waits for the guest agent, and prints the guest's addresses; it waits longer for a \
-                guest that writes to its disks while it boots, up to 10 minutes. --no-window starts a machine with \
-                its window closed, which the Dock icon opens; its screen and input still work.
+                --wait agent also waits for the guest agent, and prints the guest's addresses, whether it reaches the \
+                internet and resolves names, and whether its clock was set; it waits longer for a guest that writes \
+                to its disks while it boots, up to 10 minutes. --no-window starts a machine with its window closed, \
+                which the Dock icon opens; its screen and input still work. A machine whose network does not start \
+                stops with why; --no-network starts it once without its network device.
                 """)
 
         enum Readiness: String, ExpressibleByArgument, CaseIterable {
@@ -46,10 +48,23 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         @Flag(name: .customLong("no-window"), help: "Start the machine with its window closed.")
         var noWindow = false
 
+        @Flag(help: "Start once without the machine's network device.")
+        var noNetwork = false
+
+        func validate() throws {
+            guard machine.hasSuffix(".json") else { return }
+            if noWindow {
+                throw ValidationError("--no-window starts a machine by its name.")
+            }
+            if noNetwork {
+                throw ValidationError("--no-network starts a library machine; edit the spec file's network instead.")
+            }
+        }
+
         func run() async throws {
             let service = makeService()
+            let options = StartOptions(opensWindow: !noWindow, withoutNetwork: noNetwork)
             if machine.hasSuffix(".json") {
-                guard !noWindow else { throw ValidationError("--no-window starts a machine by its name.") }
                 let spec = try JSONDecoder().decode(
                     VirtualMachineSpec.self, from: Data(contentsOf: URL(filePath: machine)))
                 let started = try await service.start(spec)
@@ -57,18 +72,28 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 return
             }
             guard wait != .none else {
-                let started = try await service.startMachine(named: machine, opensWindow: !noWindow)
+                let started = try await service.startMachine(named: machine, options: options)
                 printNow("Starting \(started.name) (\(started.id)).")
                 return
             }
             let job = try await service.startJob(
-                .startMachine(name: machine, readiness: wait == .agent ? .agent : .running, opensWindow: !noWindow))
-            guard case .started(let status, let guest) = try result(of: try await follow(job, in: service)) else {
+                .startMachine(name: machine, readiness: wait == .agent ? .agent : .running, options: options))
+            let finished = try await follow(job, in: service)
+            if finished.state == .failed, finished.failure?.networkProblem != nil {
+                printError("osmates: \(finished.failure?.description ?? "")")
+                printError("Start it without a network with: osmates vm start \(machine) --no-network")
+                throw ExitCode.failure
+            }
+            guard case .started(let status, let guest, let readiness) = try result(of: finished) else {
                 return
             }
             printNow("\(status.name) is \(VirtualMachineToolbox.state(of: status)).")
             if let guest {
                 printNow("Its agent answers: \(guest.operatingSystem), \(addresses(of: guest)).")
+            }
+            if let readiness {
+                printNow("Network: \(readiness.network).")
+                printNow("Clock: \(readiness.clock).")
             }
         }
     }

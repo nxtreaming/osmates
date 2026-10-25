@@ -3,24 +3,27 @@ import OSMatesDomain
 import XPC
 import vmnet
 
-/// A vmnet logical network.
-///
-/// The owning process creates it from a `NetworkSpec`. Other processes rebuild it from the owner's
-/// serialisation, but the network ends when its owner releases it or exits (spike S3). Requires the
-/// `com.apple.security.virtualization` entitlement.
+// A vmnet logical network, made through `VmnetCalls`. The owning process creates it from a `NetworkSpec`; other
+// processes rebuild it from the owner's serialisation, but the network ends when its owner releases it or exits (spike
+// S3). Requires the `com.apple.security.virtualization` entitlement.
 public final class VmnetNetwork: @unchecked Sendable {
     // Sendable because a vmnet network object is immutable after creation. This class only reads it
     // (subnet, serialisation) and releases it exactly once, in deinit.
     public let reference: vmnet_network_ref
 
-    /// Creates a network from `spec`, which must be valid.
-    public init(spec: NetworkSpec) throws {
+    // From a valid `spec`, on the calling thread, which waits for vmnet.
+    init(spec: NetworkSpec) throws(VmnetError) {
         var status = vmnet_return_t.VMNET_SUCCESS
         guard let configuration = vmnet_network_configuration_create(spec.mode.vmnetMode, &status) else {
             throw VmnetError(operation: .createConfiguration, status: status)
         }
         defer { Self.release(configuration) }
 
+        if let externalInterface = spec.externalInterface {
+            try check(
+                .setExternalInterface,
+                vmnet_network_configuration_set_external_interface(configuration, externalInterface))
+        }
         if let subnet = spec.subnet {
             var address = in_addr(subnet.address)
             var mask = in_addr(subnet.mask)
@@ -55,8 +58,7 @@ public final class VmnetNetwork: @unchecked Sendable {
         reference = network
     }
 
-    /// Rebuilds a network from another process's `serialization()`.
-    public init(serialization: xpc_object_t) throws {
+    init(serialization: xpc_object_t) throws(VmnetError) {
         var status = vmnet_return_t.VMNET_SUCCESS
         guard let network = vmnet_network_create_with_serialization(serialization, &status) else {
             throw VmnetError(operation: .deserialize, status: status)
@@ -68,7 +70,7 @@ public final class VmnetNetwork: @unchecked Sendable {
         Self.release(reference)
     }
 
-    /// A copy of the network that another process can rebuild with `init(serialization:)`.
+    // What another process rebuilds the network from.
     public func serialization() throws -> xpc_object_t {
         var status = vmnet_return_t.VMNET_SUCCESS
         guard let serialization = vmnet_network_copy_serialization(reference, &status) else {
@@ -77,7 +79,7 @@ public final class VmnetNetwork: @unchecked Sendable {
         return serialization
     }
 
-    /// The subnet in use, including one the system chose when the spec left it open.
+    // Including one the system chose when the spec left it open.
     public var subnet: IPv4Subnet {
         var address = in_addr()
         var mask = in_addr()
@@ -88,14 +90,13 @@ public final class VmnetNetwork: @unchecked Sendable {
         )
     }
 
-    /// Balances the +1 reference that vmnet's create functions return. Swift does not manage these objects
-    /// because vmnet exposes them as opaque pointers.
+    // Balances the +1 reference that vmnet's create functions return, which vmnet exposes as opaque pointers.
     private static func release(_ object: OpaquePointer) {
         Unmanaged<AnyObject>.fromOpaque(UnsafeRawPointer(object)).release()
     }
 }
 
-private func check(_ operation: VmnetError.Operation, _ status: vmnet_return_t) throws {
+private func check(_ operation: VmnetError.Operation, _ status: vmnet_return_t) throws(VmnetError) {
     guard status == .VMNET_SUCCESS else { throw VmnetError(operation: operation, status: status) }
 }
 

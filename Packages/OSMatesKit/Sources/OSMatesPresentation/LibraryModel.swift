@@ -125,6 +125,8 @@ public final class LibraryModel {
     private let timing: Timing
     private var session: Task<Void, Never>?
     private var lastSequence: UInt64?
+    // The latest check of each running guest's network, from the machines' events (ADR-0078).
+    private var guestNetworks: [VirtualMachineID: GuestNetwork] = [:]
     // Machines started from here, whose window shows once they run.
     private var windowsToShow: Set<VirtualMachineID> = []
     // A creation started from here, selected once it is listed.
@@ -224,6 +226,8 @@ public final class LibraryModel {
             let events = try await service.events(after: nil, of: nil, waiting: .zero)
             self.status = status
             lastSequence = events.last?.sequence ?? 0
+            guestNetworks = [:]
+            noteNetworks(in: events)
             try await reloadListing()
             connectionProblem = nil
             isLoaded = true
@@ -245,6 +249,7 @@ public final class LibraryModel {
                 followCompaction(listed.job, of: item.id)
             }
             item.compaction = compactions[item.id]
+            item.network = guestNetworks[item.id]
             return item
         }
         for item in items {
@@ -283,6 +288,7 @@ public final class LibraryModel {
                 }
                 // A daemon that restarted numbers its events from 1 again.
                 guard try await service.status().startedAt == status?.startedAt else { return }
+                noteNetworks(in: events)
                 if !events.isEmpty {
                     try await reloadListing()
                 }
@@ -292,6 +298,20 @@ public final class LibraryModel {
                 }
             } catch {
                 return
+            }
+        }
+    }
+
+    // A run's check holds until the machine starts again or stops.
+    private func noteNetworks(in events: [VirtualMachineEvent]) {
+        for event in events {
+            switch event.kind {
+            case .networkChanged(let network):
+                guestNetworks[event.machine] = network
+            case .state(let state, _) where state == .starting || state.isFinal:
+                guestNetworks[event.machine] = nil
+            default:
+                break
             }
         }
     }
@@ -347,8 +367,18 @@ public final class LibraryModel {
 
     public func start(_ item: LibraryEntry) async {
         guard item.canStart else { return }
+        await start(item, options: StartOptions())
+    }
+
+    // Once, after its network did not start (ADR-0078).
+    public func startWithoutNetwork(_ item: LibraryEntry) async {
+        guard item.canStartWithoutNetwork else { return }
+        await start(item, options: StartOptions(withoutNetwork: true))
+    }
+
+    private func start(_ item: LibraryEntry, options: StartOptions) async {
         do {
-            _ = try await service.startMachine(named: item.name)
+            _ = try await service.startMachine(named: item.name, options: options)
             if item.hasDisplay {
                 windowsToShow.insert(item.id)
             }

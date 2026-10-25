@@ -832,6 +832,18 @@ import Testing
         #expect(PCISlots(diskCount: 28) == nil)
     }
 
+    // A start without a network leaves its slot empty; the GPU and the file system stay where the guest knows them.
+    @Test func aMachineWithoutANetworkKeepsTheOtherSlots() throws {
+        let slots = try #require(PCISlots(diskCount: 1))
+        let host = PCIHost(devices: [
+            slots.display: BARFunction(vendor: 0x1AF4, device: 0x1050, classCode: 0x03_8000),
+            slots.fileSystem: BARFunction(vendor: 0x1AF4, device: 0x105A, classCode: 0x01_8000),
+        ])
+        #expect(host.read(at: UInt64(slots.display) << 15, width: 4) == 0x1050_1AF4)
+        #expect(host.read(at: UInt64(slots.fileSystem) << 15, width: 4) == 0x105A_1AF4)
+        #expect(host.read(at: UInt64(slots.network) << 15, width: 4) == 0xFFFF_FFFF)
+    }
+
     @Test func answersAtTheDeviceNumbersItWasGiven() {
         let function = BARFunction(vendor: 0x1AF4, device: 0x1041, classCode: 0x02_0000)
         let host = PCIHost(devices: [4: function])

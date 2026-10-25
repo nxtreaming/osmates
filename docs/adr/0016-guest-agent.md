@@ -1,8 +1,10 @@
 # ADR-0016: A Rust guest agent serves JSON-RPC over vsock to the host alone
 
-- Status: accepted. The protocol of point 3 is superseded by [ADR-0032](0032-agent-protocol-2.md). Point 4 is amended
-  by [ADR-0065](0065-windows-clock-keeps-local-time.md): the worker sets the guest's clock at the agent's first answer
-  of every run and after each restart of the guest.
+- Status: accepted. The protocol of point 3 is superseded by [ADR-0032](0032-agent-protocol-2.md). Point 4 is amended by
+  [ADR-0065](0065-windows-clock-keeps-local-time.md): the worker sets the guest's clock at the agent's first answer of
+  every run and after each restart of the guest. Point 6 is amended by [ADR-0078](0078-network-start-and-readiness.md):
+  `--wait agent` and `wait_for: agent` return once the worker has a verdict on the guest's network, whatever it is, and
+  ssh waits up to 30 seconds for the address.
 - Date: 2026-10-07
 - Evidence: `IntegrationTests.GuestAgent`, `IntegrationTests.Snapshots`, `IntegrationTests.CloudImages`,
   `OSMatesGuestAgentTests`, the agent's own tests (`cd osmates-agent && cargo test`)

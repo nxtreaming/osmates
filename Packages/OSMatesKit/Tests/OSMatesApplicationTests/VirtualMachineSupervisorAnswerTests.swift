@@ -11,7 +11,8 @@ extension VirtualMachineSupervisorTests {
         -> VirtualMachineSupervisor
     {
         VirtualMachineSupervisor(
-            networks: networks, launcher: launcher, library: library, processes: processes, processIdentifier: 100,
+            networks: networks, launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),
+            processes: processes, processIdentifier: 100,
             version: "1.0",
             timing: VirtualMachineSupervisor.Timing(
                 signInSettle: .milliseconds(100), signInQuiet: .milliseconds(1), signInVerification: .seconds(1),
@@ -191,8 +192,8 @@ extension VirtualMachineSupervisorTests {
         let supervisor = makeSupervisor()
         let closed = try await libraryMachine(supervisor)
         let shown = try await libraryMachine(supervisor, name: "shown")
-        _ = try await supervisor.startMachine(named: closed.name, opensWindow: false)
-        _ = try await supervisor.startMachine(named: shown.name, opensWindow: true)
+        _ = try await supervisor.startMachine(named: closed.name, options: StartOptions(opensWindow: false))
+        _ = try await supervisor.startMachine(named: shown.name, options: StartOptions(opensWindow: true))
 
         #expect(try await !supervisor.checkIn(closed.id, worker: 7, control: control).opensWindow)
         #expect(try await supervisor.checkIn(shown.id, worker: 8, control: control).opensWindow)
@@ -296,9 +297,11 @@ extension VirtualMachineSupervisorTests {
         defer { answers.cancel() }
 
         let started = ContinuousClock.now
-        let info = try await supervisor.readyGuest(machine.id, timeout: .milliseconds(300))
+        var info = try await supervisor.readyGuest(machine.id, timeout: .milliseconds(300)).info
 
         #expect(ContinuousClock.now - started >= .milliseconds(600))
+        // The guest's clock as it answered.
+        info.time = nil
         #expect(info == FakeGuestAgent.info)
     }
 

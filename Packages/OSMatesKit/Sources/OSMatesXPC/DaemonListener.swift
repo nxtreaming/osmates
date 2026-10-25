@@ -209,8 +209,8 @@ struct Router: Sendable {
                 return (.estimate(estimate), nil)
             case .cloneMachine(let request):
                 return (.machine(try await service.cloneMachine(request)), nil)
-            case .startMachine(let name, let opensWindow):
-                return (.virtualMachine(try await service.startMachine(named: name, opensWindow: opensWindow)), nil)
+            case .startMachine(let name, let options):
+                return (.virtualMachine(try await service.startMachine(named: name, options: options)), nil)
             case .deleteMachine(let name):
                 try await service.deleteMachine(named: name)
                 return (.done, nil)
@@ -248,9 +248,8 @@ struct Router: Sendable {
                 let renewed = try await coordinator.rejoin(
                     assignment, state: state, worker: worker, control: try control(of: peer))
                 return (.assignment(renewed), renewed.sharedNetwork.flatMap(networkObject))
-            case .report(let state, let detail, let pauseReason, let shutdownWait, let id):
-                try await coordinator.report(
-                    state, detail: detail, pauseReason: pauseReason, shutdownWait: shutdownWait, for: id)
+            case .report(let report, let id):
+                try await coordinator.report(report, for: id)
                 return (.done, nil)
             case .reportProgress(let fraction, let id):
                 try await coordinator.reportProgress(fraction, for: id)

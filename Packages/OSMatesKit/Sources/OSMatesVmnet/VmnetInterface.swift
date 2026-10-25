@@ -7,56 +7,91 @@ import vmnet
 // Checksum offload has vmnet verify the checksums of what it delivers and compute those of what it is given; TCP
 // segmentation offload lets it coalesce what the host sends into frames of up to 64 KiB.
 public final class VmnetInterface: @unchecked Sendable {
-    // `reference` is set once in `init` and released once, in `stop`; `calls` and `stopped`, under `condition`, keep
-    // `stop` from releasing it while a read or a write uses it.
+    // `reference` is set once in `init` and released once, in `stop`; `inFlight` and `stopped`, under `condition`,
+    // keep `stop` from releasing it while a read or a write uses it.
     public let maximumFrameSize: Int
     private let reference: interface_ref
     private let network: VmnetNetwork
     // vmnet calls back on it when frames arrive, which a guest waits for (ADR-0070).
-    private let queue = DispatchQueue(label: "com.osmates.vmnet.interface", qos: .userInitiated)
+    private let queue: DispatchQueue
+    private let calls: VmnetCalls
     private let readLimit: Int
     private let writeLimit: Int
     private let condition = NSCondition()
-    private var calls = 0
+    private var inFlight = 0
     private var stopped = false
 
-    public init(network: VmnetNetwork) throws {
+    private init(
+        reference: interface_ref, network: VmnetNetwork, queue: DispatchQueue, calls: VmnetCalls, started: Started
+    ) {
+        self.reference = reference
         self.network = network
+        self.queue = queue
+        self.calls = calls
+        maximumFrameSize = started.frameSize
+        readLimit = max(started.readLimit, 1)
+        writeLimit = max(started.writeLimit, 1)
+    }
+
+    // Through `VmnetCalls`, which bounds the wait for the start block. The block can run before the start returns the
+    // handle, so whichever comes second answers.
+    static func start(
+        on network: VmnetNetwork, calls: VmnetCalls,
+        answer: @escaping @Sendable (Result<VmnetInterface, VmnetError>) -> Void
+    ) {
+        let queue = DispatchQueue(label: "com.osmates.vmnet.interface", qos: .userInitiated)
         let description = xpc_dictionary_create(nil, nil, 0)
         xpc_dictionary_set_bool(description, vmnet_allocate_mac_address_key, false)
         xpc_dictionary_set_bool(description, vmnet_enable_checksum_offload_key, true)
         xpc_dictionary_set_bool(description, vmnet_enable_tso_key, true)
-        let started = DispatchSemaphore(value: 0)
-        let result = Mutex(Started())
+        let pending = Pending()
+        let finish = { @Sendable (change: (inout PendingStart) -> Void) in
+            let ready = pending.state.withLock { pending -> (InterfaceReference, Started)? in
+                change(&pending)
+                guard let reference = pending.reference, let started = pending.started else { return nil }
+                return (reference, started)
+            }
+            guard let (reference, started) = ready else { return }
+            guard started.status == .VMNET_SUCCESS, started.frameSize > 0 else {
+                return answer(.failure(VmnetError(operation: .startInterface, status: started.status)))
+            }
+            answer(
+                .success(
+                    VmnetInterface(
+                        reference: reference.reference, network: network, queue: queue, calls: calls, started: started)
+                ))
+        }
         let reference = vmnet_interface_start_with_network(network.reference, description, queue) {
             status, parameters in
-            result.withLock { result in
-                result.status = status
-                guard let parameters else { return }
-                result.frameSize = Int(xpc_dictionary_get_uint64(parameters, vmnet_max_packet_size_key))
-                result.readLimit = Int(xpc_dictionary_get_uint64(parameters, vmnet_read_max_packets_key))
-                result.writeLimit = Int(xpc_dictionary_get_uint64(parameters, vmnet_write_max_packets_key))
+            var started = Started(status: status)
+            if let parameters {
+                started.frameSize = Int(xpc_dictionary_get_uint64(parameters, vmnet_max_packet_size_key))
+                started.readLimit = Int(xpc_dictionary_get_uint64(parameters, vmnet_read_max_packets_key))
+                started.writeLimit = Int(xpc_dictionary_get_uint64(parameters, vmnet_write_max_packets_key))
             }
-            started.signal()
+            finish { $0.started = started }
         }
-        guard let reference else { throw VmnetError(operation: .startInterface, status: .VMNET_FAILURE) }
-        started.wait()
-        let parameters = result.withLock { $0 }
-        guard parameters.status == .VMNET_SUCCESS, parameters.frameSize > 0 else {
-            throw VmnetError(operation: .startInterface, status: parameters.status)
+        guard let reference else {
+            return answer(.failure(VmnetError(operation: .startInterface, status: .VMNET_FAILURE)))
         }
-        self.reference = reference
-        maximumFrameSize = parameters.frameSize
-        readLimit = max(parameters.readLimit, 1)
-        writeLimit = max(parameters.writeLimit, 1)
+        finish { $0.reference = InterfaceReference(reference: reference) }
     }
 
     // What the interface's start gives.
     private struct Started {
-        var status = vmnet_return_t.VMNET_FAILURE
+        var status: vmnet_return_t
         var frameSize = 0
         var readLimit = 0
         var writeLimit = 0
+    }
+
+    private struct PendingStart {
+        var reference: InterfaceReference?
+        var started: Started?
+    }
+
+    private final class Pending: Sendable {
+        let state = Mutex(PendingStart())
     }
 
     deinit {
@@ -99,33 +134,37 @@ public final class VmnetInterface: @unchecked Sendable {
         }
     }
 
+    // Waits for the reads and writes in flight, then hands vmnet's stop to `VmnetCalls` and returns.
     public func stop() {
         let wasStopped = condition.withLock {
             let wasStopped = stopped
             stopped = true
-            while calls > 0 { condition.wait() }
+            while inFlight > 0 { condition.wait() }
             return wasStopped
         }
         guard !wasStopped else { return }
         vmnet_interface_set_event_callback(reference, .VMNET_INTERFACE_PACKETS_AVAILABLE, nil, nil)
-        let done = DispatchSemaphore(value: 0)
-        if vmnet_stop_interface(reference, queue, { _ in done.signal() }) == .VMNET_SUCCESS {
-            done.wait()
+        let (handle, queue) = (InterfaceReference(reference: reference), self.queue)
+        calls.stop(keeping: network) { answer in
+            let status = vmnet_stop_interface(handle.reference, queue) { _ in answer(.success(())) }
+            if status != .VMNET_SUCCESS {
+                answer(.failure(VmnetError(operation: .stopInterface, status: status)))
+            }
         }
     }
 
     private func enter() -> Bool {
         condition.withLock {
             guard !stopped else { return false }
-            calls += 1
+            inFlight += 1
             return true
         }
     }
 
     private func leave() {
         condition.withLock {
-            calls -= 1
-            if calls == 0 { condition.broadcast() }
+            inFlight -= 1
+            if inFlight == 0 { condition.broadcast() }
         }
     }
 

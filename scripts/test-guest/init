@@ -16,6 +16,8 @@
 # Kernel command line options:
 #   osmates.address=<IPv4>/<prefix>   configure this address statically instead of using DHCP
 #   osmates.peer=<IPv4 address>       ping this address once the network is up and report the result
+#   osmates.probe=<IPv4>:<port>       report whether a TCP connection to it opens within 3 s once the network is up
+#   osmates.lookup=<name>             report the IPv4 address the guest's name servers give for it, or none
 #   osmates.disk=format               create a new ext4 file system on the disk before mounting it
 #   osmates.disk=check                check the disk instead of mounting it: e2fsck, then every file the load wrote
 #   osmates.load=io                   write 1 MiB files of random data to the disk, each with its SHA-256, and
@@ -244,6 +246,28 @@ if [ -n "$peer" ]; then
         else
             echo "OSMATES-TEST-GUEST peer=$peer unreachable"
         fi
+    ) &
+fi
+
+probe=$(option probe)
+if [ -n "$probe" ]; then
+    (
+        sleep 3
+        if nc -w 3 "${probe%:*}" "${probe##*:}" < /dev/null > /dev/null 2>&1; then
+            echo "OSMATES-TEST-GUEST probe=$probe reached"
+        else
+            echo "OSMATES-TEST-GUEST probe=$probe not-reached"
+        fi
+    ) &
+fi
+
+lookup=$(option lookup)
+if [ -n "$lookup" ]; then
+    (
+        sleep 3
+        # busybox's nslookup prints the server as "Address:<tab><server>:53", the answers as "Address: <IPv4>".
+        answer=$(nslookup "$lookup" 2> /dev/null | sed -n 's/^Address: \([0-9.]*\)$/\1/p' | tail -n 1)
+        echo "OSMATES-TEST-GUEST lookup=$lookup ${answer:-none}"
     ) &
 fi
 

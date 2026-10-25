@@ -62,6 +62,7 @@ let networks = VmnetNetworkProvider()
 // ssh runs the CLI beside osmatesd as its ProxyCommand, with OSMates' file, which avoids the names the person's own
 // configuration and this Mac use (ADR-0056).
 let sshConfiguration = SSHConfigEditor.defaultIncludedFile
+let hostNetwork = SystemHostNetwork()
 let store = FileMachineStore(
     sshConfiguration: sshConfiguration, guestAgent: guestAgents[.linux], windowsGuestAgent: guestAgents[.windows],
     windowsDrivers: windowsDrivers)
@@ -70,7 +71,7 @@ let library = MachineLibrary(
     images: ImageCache(),
     restoreImages: RestoreImages(executable: executable),
     secrets: KeychainSecretStore(),
-    resolvers: SystemResolvers(),
+    hostNetwork: hostNetwork,
     bundleLock: FileBundleLock(),
     host: host,
     defaultUser: GuestUserName.suggested(from: NSUserName()),
@@ -93,6 +94,7 @@ let supervisor = VirtualMachineSupervisor(
     networks: networks,
     launcher: WorkspaceWorkerLauncher(workerApplication: workerApplication),
     library: library,
+    hostNetwork: hostNetwork,
     processes: processes,
     access: access,
     processIdentifier: getpid(),

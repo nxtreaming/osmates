@@ -127,6 +127,13 @@
     {
       "target" : {
         "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "OSMatesVmnetTests",
+        "name" : "OSMatesVmnetTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
         "identifier" : "OSMatesXPCTests",
         "name" : "OSMatesXPCTests"
       }

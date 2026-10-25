@@ -6,7 +6,9 @@ import OSMatesVmnet
 import OSMatesXPC
 import Virtualization
 
-// Gives both engines their network from the vmnet and XPC adapters, which neither may import (ADR-0004).
+// Gives both engines their network from the vmnet and XPC adapters, which neither may import (ADR-0004). Every vmnet
+// call goes through VmnetCalls, and one that fails or does not answer is a NetworkSetupError naming its step
+// (ADR-0078).
 struct NetworkBinder {
     enum Failure: Error, CustomStringConvertible {
         case missingSharedNetwork(String)
@@ -21,19 +23,24 @@ struct NetworkBinder {
 
     let coordinator: XPCWorkerCoordinator
 
+    // A machine on NAT takes the framework's NAT or a network of its worker's own, as its guest's probe results say.
     @MainActor
-    func bind(_ attachment: NetworkAttachment, lease: NetworkLease?) async throws -> VirtualizationEngine.NetworkBinding
-    {
+    func bind(
+        _ attachment: NetworkAttachment, lease: NetworkLease?, system: GuestOperatingSystem?
+    ) async throws -> VirtualizationEngine.NetworkBinding {
         switch attachment {
         case .nat:
-            return VirtualizationEngine.NetworkBinding(attachment: VZNATNetworkDeviceAttachment())
-        case .vmnet(let spec, .worker, _):
-            return binding(for: try VmnetNetwork(spec: spec))
-        case .vmnet(let spec, .daemon, _):
-            guard let lease, let object = coordinator.networkObject(for: lease) else {
-                throw Failure.missingSharedNetwork(spec.name)
+            switch VirtualizationNAT.path(for: system) {
+            case .framework:
+                return VirtualizationEngine.NetworkBinding(
+                    attachment: VZNATNetworkDeviceAttachment(), diagnose: Self.askTheSharingService)
+            case .workerNetwork:
+                return binding(for: try await Self.network(NetworkSpec(name: "nat")))
             }
-            return binding(for: try VmnetNetwork(serialization: object.object))
+        case .vmnet(let spec, .worker, _):
+            return binding(for: try await Self.network(spec))
+        case .vmnet(let spec, .daemon, _):
+            return binding(for: try await sharedNetwork(spec, lease: lease))
         }
     }
 
@@ -43,26 +50,59 @@ struct NetworkBinder {
         let network: VmnetNetwork
         switch attachment {
         case .nat:
-            network = try VmnetNetwork(spec: NetworkSpec(name: "nat"))
+            network = try await Self.network(NetworkSpec(name: "nat"))
         case .vmnet(let spec, .worker, _):
-            network = try VmnetNetwork(spec: spec)
+            network = try await Self.network(spec)
         case .vmnet(let spec, .daemon, _):
-            guard let lease, let object = coordinator.networkObject(for: lease) else {
-                throw Failure.missingSharedNetwork(spec.name)
-            }
-            network = try VmnetNetwork(serialization: object.object)
+            network = try await sharedNetwork(spec, lease: lease)
         }
-        let interface = try VmnetInterface(network: network)
+        let interface: VmnetInterface
+        do throws(VmnetError) {
+            interface = try await VmnetCalls.process.interface(on: network)
+        } catch {
+            throw NetworkSetupError(error.problem(at: .startInterface))
+        }
         return HypervisorEngine.NetworkLink(
             maximumFrameSize: interface.maximumFrameSize, write: interface.write, read: interface.read(into:),
             onReadable: interface.onReadable, stop: interface.stop)
+    }
+
+    private static func network(_ spec: NetworkSpec) async throws -> VmnetNetwork {
+        do throws(VmnetError) {
+            return try await VmnetCalls.process.network(spec)
+        } catch {
+            throw NetworkSetupError(error.problem(at: .createNetwork))
+        }
+    }
+
+    private func sharedNetwork(_ spec: NetworkSpec, lease: NetworkLease?) async throws -> VmnetNetwork {
+        guard let lease, let object = coordinator.networkObject(for: lease) else {
+            throw Failure.missingSharedNetwork(spec.name)
+        }
+        do throws(VmnetError) {
+            return try await VmnetCalls.process.network(serialization: object.object)
+        } catch {
+            throw NetworkSetupError(error.problem(at: .rebuildNetwork))
+        }
+    }
+
+    // The framework's NAT says nothing when it does not start; a network of vmnet's, made and let go at once, says
+    // whether the network sharing service answers.
+    private static let askTheSharingService: @Sendable () async -> HostNetworkProblem? = {
+        do throws(VmnetError) {
+            _ = try await VmnetCalls.process.network(NetworkSpec(name: "check"))
+            return nil
+        } catch {
+            return error.problem(at: .createNetwork)
+        }
     }
 
     @MainActor
     private func binding(for network: VmnetNetwork) -> VirtualizationEngine.NetworkBinding {
         VirtualizationEngine.NetworkBinding(
             attachment: VZVmnetNetworkDeviceAttachment(network: network.reference),
-            retainedObject: network
+            retainedObject: network,
+            reattach: { VZVmnetNetworkDeviceAttachment(network: network.reference) }
         )
     }
 }

@@ -60,6 +60,8 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
     public var shutdownWait: ShutdownWait?
     // The agent that drives it, for lists (ADR-0077).
     public var control: ControlSummary?
+    // Why the host could not give the machine its network, until its next start (ADR-0078).
+    public var networkProblem: HostNetworkProblem?
     public var updatedAt: Date
 
     public init(
@@ -72,6 +74,7 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
         display: DisplaySpec? = nil,
         shutdownWait: ShutdownWait? = nil,
         control: ControlSummary? = nil,
+        networkProblem: HostNetworkProblem? = nil,
         updatedAt: Date = .now
     ) {
         self.id = id
@@ -83,6 +86,7 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
         self.display = display
         self.shutdownWait = shutdownWait
         self.control = control
+        self.networkProblem = networkProblem
         self.updatedAt = updatedAt
     }
 }
@@ -102,5 +106,18 @@ public struct ControlSummary: Codable, Hashable, Sendable {
 
     public var summary: String {
         isPaused ? "\(holder) is paused" : "\(holder) is driving"
+    }
+}
+
+// How one start of a library machine differs from its configuration, for that run only.
+public struct StartOptions: Codable, Hashable, Sendable {
+    // Without a window, the machine's window waits for the Dock icon or Show Window (ADR-0071).
+    public var opensWindow: Bool
+    // The machine runs without its network device, as a PC with its network card out (ADR-0078).
+    public var withoutNetwork: Bool
+
+    public init(opensWindow: Bool = true, withoutNetwork: Bool = false) {
+        self.opensWindow = opensWindow
+        self.withoutNetwork = withoutNetwork
     }
 }

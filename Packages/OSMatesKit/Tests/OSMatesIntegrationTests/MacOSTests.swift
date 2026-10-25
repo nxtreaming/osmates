@@ -159,6 +159,8 @@ extension IntegrationTests {
                     return abs(guestTime - Date.now.timeIntervalSince1970) < 2
                 }, "the guest's clock after the resume")
 
+            try await checksReadinessAndARevert(of: name, in: environment)
+
             try environment.run(environment.cli, "vm", "stop", name)
             #expect(
                 try await environment.eventually(timeout: .seconds(120)) {
@@ -172,6 +174,43 @@ extension IntegrationTests {
                 snapshots.contains {
                     FileManager.default.fileExists(atPath: SnapshotFiles(url: $0).auxiliaryStorage.path)
                 })
+        }
+
+        // ADR-0078: the start reports the guest's network and clock, and a revert to memory is connected again within
+        // 15 s without a verdict of no internet on the way. Decision 2 moves macOS guests to a network of their
+        // worker's own only once this passes.
+        private func checksReadinessAndARevert(of name: String, in environment: IntegrationEnvironment) async throws {
+            try await environment.stopsAndWaits(name)
+            let started = try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
+            print("macOS started:\n\(started)")
+            #expect(started.contains("Network: connected."), "\(started)")
+            #expect(started.contains("Clock: set;"), "\(started)")
+            let before = try addresses(of: name, in: environment)
+
+            try environment.run(environment.cli, "snapshot", "create", name, "--name", "nw-warm", "--memory")
+            let mark = try environment.lastEvent(of: name)
+            try environment.run(environment.cli, "snapshot", "revert", name, "nw-warm")
+            let reverted = ContinuousClock.now
+            let connected = try await environment.eventually(timeout: .seconds(15)) {
+                try environment.event("the guest's network: connected", of: name, after: mark) != nil
+            }
+            let events = try environment.events(of: name, after: mark)
+            print(
+                "macOS was connected \(ContinuousClock.now - reverted) after the revert; before \(before), now \(try addresses(of: name, in: environment))."
+            )
+            #expect(connected, "\(events)")
+            #expect(!events.contains { $0.contains(/the guest's network: no (internet|name service)/) }, "\(events)")
+            if VirtualizationNAT.path(for: .macOS) == .workerNetwork, let old = before.first {
+                let new = try #require(try addresses(of: name, in: environment).first)
+                #expect(new.split(separator: ".").prefix(3) != old.split(separator: ".").prefix(3), "\(old), \(new)")
+            }
+            try environment.run(environment.cli, "snapshot", "delete", name, "nw-warm")
+        }
+
+        private func addresses(of name: String, in environment: IntegrationEnvironment) throws -> [String] {
+            (try environment.info(of: name).agent?.guest?.addresses ?? []).map(\.address).filter {
+                IPv4Address($0) != nil
+            }
         }
 
         static let user = "osmates"

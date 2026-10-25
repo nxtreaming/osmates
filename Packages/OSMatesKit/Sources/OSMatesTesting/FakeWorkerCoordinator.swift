@@ -40,6 +40,7 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
         var control: (any MachineControl)?
         var rejoins: [Rejoin] = []
         var reports: [Report] = []
+        var workerReports: [WorkerReport] = []
         var events: [VirtualMachineEvent.Kind] = []
         var failingRejoins = 0
         var failsRejoins = false
@@ -73,6 +74,11 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
 
     public var reports: [Report] {
         state.withLock { $0.reports }
+    }
+
+    // Each report as the worker sent it, with its worker and network problem.
+    public var workerReports: [WorkerReport] {
+        state.withLock { $0.workerReports }
     }
 
     public var reportedStates: [VirtualMachineState] {
@@ -178,13 +184,13 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
         set { state.withLock { $0.holdsReports = newValue } }
     }
 
-    public func report(
-        _ state: VirtualMachineState, detail: String?, pauseReason: PauseReason?, shutdownWait: ShutdownWait?,
-        for id: VirtualMachineID
-    ) async throws {
-        self.state.withLock { recorded in
+    public func report(_ report: WorkerReport, for id: VirtualMachineID) async throws {
+        state.withLock { recorded in
             recorded.reports.append(
-                Report(state: state, detail: detail, pauseReason: pauseReason, shutdownWait: shutdownWait))
+                Report(
+                    state: report.state, detail: report.detail, pauseReason: report.pauseReason,
+                    shutdownWait: report.shutdownWait))
+            recorded.workerReports.append(report)
         }
         while holdsReports {
             try await Task.sleep(for: .milliseconds(10))

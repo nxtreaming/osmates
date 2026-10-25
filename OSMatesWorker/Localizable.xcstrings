@@ -291,6 +291,12 @@
     "Name:" : {
 
     },
+    "No Internet Connection" : {
+
+    },
+    "No Network" : {
+
+    },
     "Not available: %@" : {
 
     },
@@ -301,6 +307,9 @@
 
     },
     "Num Lock" : {
+
+    },
+    "OK" : {
 
     },
     "Off" : {
@@ -385,6 +394,9 @@
 
     },
     "Start" : {
+
+    },
+    "Start Without Network" : {
 
     },
     "Start, pause or resume the machine" : {

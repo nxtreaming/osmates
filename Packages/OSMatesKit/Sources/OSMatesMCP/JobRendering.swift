@@ -13,11 +13,14 @@ extension VirtualMachineToolbox {
                 content: [.text("Job \(status.id) (\(status.summary)) was cancelled.")],
                 structuredContent: ["job": .string(status.id.description), "state": "cancelled"], isError: true)
         case .failed:
+            var reason = status.failure?.description ?? ""
+            if status.kind == .startMachine, status.failure?.networkProblem != nil {
+                reason += " Start it once without a network with vm_start network: false."
+            }
             return MCPToolResult(
-                content: [.text("Job \(status.id) (\(status.summary)) failed: \(status.failure?.description ?? "")")],
+                content: [.text("Job \(status.id) (\(status.summary)) failed: \(reason)")],
                 structuredContent: [
-                    "job": .string(status.id.description), "state": "failed",
-                    "error": .string(status.failure?.description ?? ""),
+                    "job": .string(status.id.description), "state": "failed", "error": .string(reason),
                 ],
                 isError: true)
         case .succeeded:
@@ -30,9 +33,18 @@ extension VirtualMachineToolbox {
                 let copies = run.copiedOut.map { "Copied \($0.bytes) bytes to \($0.destination). \($0.verification)" }
                 rendered.content.append(
                     .text(([" Ran in clone \(run.clone), which is deleted."] + copies).joined(separator: "\n")))
-                rendered.structuredContent = rendered.structuredContent?.merging([
+                // The command ran anyway; a model reads the first line first (ADR-0078).
+                if let warning = run.readiness?.warning {
+                    rendered.content.insert(.text(warning), at: 0)
+                }
+                var fields: [String: JSONValue] = [
                     "clone": .string(run.clone), "copied_out": try JSONValue(encoding: run.copiedOut),
-                ])
+                ]
+                if let readiness = run.readiness {
+                    fields["network"] = try JSONValue(encoding: readiness.network)
+                    fields["clock"] = try JSONValue(encoding: readiness.clock)
+                }
+                rendered.structuredContent = rendered.structuredContent?.merging(.object(fields))
                 return rendered
             default:
                 var rendered = Self.render(result, of: status.machine)
@@ -62,7 +74,7 @@ extension VirtualMachineToolbox {
                             ? "Stopped creating \(machine) and deleted what it had made."
                             : "Deleted \(machine) and its disk and snapshots.")
                 ])
-        case .started(let status, let guest):
+        case .started(let status, let guest, let readiness):
             var text = "\(status.name) is \(Self.state(of: status))."
             if let guest {
                 text +=
@@ -70,9 +82,20 @@ extension VirtualMachineToolbox {
                     + (guest.addresses.isEmpty
                         ? "no addresses." : guest.addresses.map(\.address).joined(separator: ", ") + ".")
             }
+            if let readiness {
+                if readiness.network.warns || readiness.network == .off {
+                    text += " Network: \(readiness.network)."
+                }
+                if !readiness.clock.isSynced {
+                    text += " Clock: \(readiness.clock)."
+                }
+            }
             var structured = (try? JSONValue(encoding: status)) ?? [:]
             if let guest, let encoded = try? JSONValue(encoding: guest) {
                 structured = structured.merging(["guest": encoded])
+            }
+            if let readiness, let encoded = try? JSONValue(encoding: readiness) {
+                structured = structured.merging(["readiness": encoded])
             }
             return MCPToolResult(content: [.text(text)], structuredContent: structured)
         case .snapshot(let snapshot):

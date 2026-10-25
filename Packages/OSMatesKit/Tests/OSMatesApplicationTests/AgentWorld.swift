@@ -47,7 +47,8 @@ struct AgentWorld {
             library: library, timing: AgentAccess.Timing(appWaiting: .seconds(40), poll: .milliseconds(10)),
             now: { clock.now })
         supervisor = VirtualMachineSupervisor(
-            networks: FakeNetworkProvider(), launcher: launcher, library: library, processes: processes,
+            networks: FakeNetworkProvider(), launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),
+            processes: processes,
             access: access, processIdentifier: 1, version: "1",
             timing: VirtualMachineSupervisor.Timing(rejoinGrace: .milliseconds(10)))
         queue = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: files, startTimeout: .seconds(5))

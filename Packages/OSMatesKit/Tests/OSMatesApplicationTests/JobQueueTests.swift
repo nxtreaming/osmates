@@ -33,7 +33,7 @@ import Testing
             })
         supervisor = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: launcher, library: .fake(store: store),
-            processes: FakeProcessMonitor(), processIdentifier: 1, version: "1",
+            hostNetwork: FakeHostNetwork(), processes: FakeProcessMonitor(), processIdentifier: 1, version: "1",
             timing: VirtualMachineSupervisor.Timing(
                 signInSettle: .milliseconds(100), signInQuiet: .milliseconds(1),
                 signInVerification: .milliseconds(500), rejoinGrace: .milliseconds(10)))
@@ -214,7 +214,7 @@ import Testing
         _ = try await supervisor.createMachine(
             MachineRequest(name: "slow", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
         // Its worker never checks in, so the job waits for it to run.
-        let job = try await jobs.startJob(.startMachine(name: "slow", readiness: .running))
+        let job = try await jobs.startJob(.startMachine(name: "slow", readiness: .running, options: StartOptions()))
         #expect(try await jobs.job(job.id, waiting: .milliseconds(100)).state == .running)
 
         try await jobs.cancelJob(job.id)

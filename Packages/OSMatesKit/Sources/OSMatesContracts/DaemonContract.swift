@@ -78,7 +78,7 @@ public enum DaemonRequest: Codable, Sendable {
     case inspectInstallationFile(template: String, name: String)
     case storageEstimate(template: String, diskSize: UInt64, file: InstallationFileInfo?)
     case cloneMachine(CloneRequest)
-    case startMachine(named: String, opensWindow: Bool)
+    case startMachine(named: String, options: StartOptions)
     case deleteMachine(named: String)
     case createSnapshot(machine: String, name: String?, includingMemory: Bool)
     case listSnapshots(machine: String)
@@ -96,9 +96,7 @@ public enum DaemonRequest: Codable, Sendable {
 
     case checkIn(VirtualMachineID, worker: Int32)
     case rejoin(MachineAssignment, state: VirtualMachineState, worker: Int32)
-    case report(
-        VirtualMachineState, detail: String?, pauseReason: PauseReason?, shutdownWait: ShutdownWait?,
-        machine: VirtualMachineID)
+    case report(WorkerReport, machine: VirtualMachineID)
     case reportProgress(Double, machine: VirtualMachineID)
     case record(VirtualMachineEvent.Kind, machine: VirtualMachineID)
 

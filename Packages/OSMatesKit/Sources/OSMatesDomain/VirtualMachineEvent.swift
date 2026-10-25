@@ -46,6 +46,9 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         case controlEnded(holder: String, reason: LeaseEnd)
         // The worker saw the person's input in the window while an agent drove it.
         case personTookControl
+        // The worker's check of the guest's network, and its clock read back, each time it changes (ADR-0078).
+        case networkChanged(GuestNetwork)
+        case clockChanged(GuestClock)
     }
 
     public var sequence: UInt64
@@ -100,6 +103,8 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible {
         case .controlResumed(let holder): "\(holder) drives it again"
         case .controlEnded(let holder, let reason): "\(holder) no longer drives it: \(reason.description)"
         case .personTookControl: "the person used its window"
+        case .networkChanged(let network): "the guest's network: \(network)"
+        case .clockChanged(let clock): "the guest's clock was \(clock)"
         }
     }
 }
@@ -158,10 +163,13 @@ public struct GuestAgentStatus: Codable, Hashable, Sendable {
     public var display: GuestDisplayState?
     // Why the agent did not answer, or is not used.
     public var problem: String?
+    // The worker's last check of the guest's network and clock (ADR-0078).
+    public var readiness: GuestReadiness?
 
     public init(
         identity: GuestAgentIdentity? = nil, guest: GuestInfo? = nil, session: GuestSessionState? = nil,
-        update: GuestAgentUpdate? = nil, display: GuestDisplayState? = nil, problem: String? = nil
+        update: GuestAgentUpdate? = nil, display: GuestDisplayState? = nil, problem: String? = nil,
+        readiness: GuestReadiness? = nil
     ) {
         self.identity = identity
         self.guest = guest
@@ -169,6 +177,7 @@ public struct GuestAgentStatus: Codable, Hashable, Sendable {
         self.update = update
         self.display = display
         self.problem = problem
+        self.readiness = readiness
     }
 }
 

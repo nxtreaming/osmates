@@ -232,33 +232,54 @@ import Testing
 
     // Shut Down or Force Stop from the window or its Dock menu, or the guest's own shutdown.
     @Test func keepsTheWindowAfterAStopOsmatesdDidNotAskFor() {
-        #expect(StopPolicy.keepsWindow(isTerminating: false, windowIsVisible: true, traits: library))
+        #expect(
+            StopPolicy.keepsWindow(
+                isTerminating: false, windowIsVisible: true, traits: library, machineIsRunning: false))
     }
 
     @Test func keepsAVisibleWindowOfASpecFileMachine() {
         var specFile = library
         specFile.origin = .specFile
-        #expect(StopPolicy.keepsWindow(isTerminating: false, windowIsVisible: true, traits: specFile))
+        #expect(
+            StopPolicy.keepsWindow(
+                isTerminating: false, windowIsVisible: true, traits: specFile, machineIsRunning: false)
+        )
     }
 
     @Test func endsAfterAStopThroughOsmatesdOrQuit() {
-        #expect(!StopPolicy.keepsWindow(isTerminating: true, windowIsVisible: true, traits: library))
+        #expect(
+            !StopPolicy.keepsWindow(
+                isTerminating: true, windowIsVisible: true, traits: library, machineIsRunning: false))
+    }
+
+    // A machine still starting cannot be stopped, so the worker ends with it, window and all (ADR-0078).
+    @Test func endsWithAMachineItCouldNotLetGo() {
+        #expect(
+            !StopPolicy.keepsWindow(
+                isTerminating: false, windowIsVisible: true, traits: library, machineIsRunning: true))
     }
 
     @Test func endsWithAHiddenWindow() {
-        #expect(!StopPolicy.keepsWindow(isTerminating: false, windowIsVisible: false, traits: library))
+        #expect(
+            !StopPolicy.keepsWindow(
+                isTerminating: false, windowIsVisible: false, traits: library, machineIsRunning: false))
     }
 
     @Test func endsForAnEphemeralMachine() {
         var clone = library
         clone.origin = .library(isEphemeral: true)
-        #expect(!StopPolicy.keepsWindow(isTerminating: false, windowIsVisible: true, traits: clone))
+        #expect(
+            !StopPolicy.keepsWindow(isTerminating: false, windowIsVisible: true, traits: clone, machineIsRunning: false)
+        )
     }
 
     @Test func endsWhileOsmatesdHasNotDescribedTheMachine() {
         var unknown = library
         unknown.origin = nil
-        #expect(!StopPolicy.keepsWindow(isTerminating: false, windowIsVisible: true, traits: unknown))
+        #expect(
+            !StopPolicy.keepsWindow(
+                isTerminating: false, windowIsVisible: true, traits: unknown, machineIsRunning: false)
+        )
     }
 
     // Force Stop warns while Windows works on its shutdown, and a Quit then is refused (ADR-0060).
@@ -291,7 +312,9 @@ import Testing
     @Test func anInstallationsWindowNeverStays() {
         var installation = library
         installation.origin = .installation
-        #expect(!StopPolicy.keepsWindow(isTerminating: false, windowIsVisible: true, traits: installation))
+        #expect(
+            !StopPolicy.keepsWindow(
+                isTerminating: false, windowIsVisible: true, traits: installation, machineIsRunning: false))
         let stopped = MachineCommands(MachineReport(state: .stopped), traits: installation)
         #expect(stopped.primary == .start && !stopped.canDoPrimary)
         #expect(!installation.isLibraryMachine)

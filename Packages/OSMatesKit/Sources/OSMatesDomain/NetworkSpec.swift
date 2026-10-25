@@ -1,41 +1,53 @@
 import Foundation
 
-/// A virtual network that VMs join: its addressing, DHCP reservations and port forwarding rules.
-///
-/// A spec is immutable once a network has been created from it; changing a reservation or a rule means
-/// creating a new network.
+// A virtual network that VMs join: its addressing, DHCP reservations and port forwarding rules.
+//
+// A spec is immutable once a network has been created from it; changing a reservation or a rule means
+// creating a new network.
 public struct NetworkSpec: Codable, Hashable, Sendable {
     public enum Mode: String, Codable, Sendable {
-        /// VMs reach each other, the host and, through NAT, the outside world.
+        // VMs reach each other, the host and, through NAT, the outside world.
         case shared
-        /// VMs reach each other and the host only.
+        // VMs reach each other and the host only.
         case hostOnly
     }
 
     public var name: String
     public var mode: Mode
-    /// The IPv4 subnet. When `nil`, the system picks a free /24; reservations and port forwarding rules
-    /// need an explicit subnet.
+    // The IPv4 subnet. When `nil`, the system picks a free /24; reservations and port forwarding rules
+    // need an explicit subnet.
     public var subnet: IPv4Subnet?
     public var dhcpReservations: [DHCPReservation]
     public var portForwards: [PortForward]
+    // The Mac's interface a shared network's NAT sends through, such as a VPN's `utun`; the routing table's default
+    // interface when `nil` (ADR-0078).
+    public var externalInterface: String?
 
     public init(
         name: String,
         mode: Mode = .shared,
         subnet: IPv4Subnet? = nil,
         dhcpReservations: [DHCPReservation] = [],
-        portForwards: [PortForward] = []
+        portForwards: [PortForward] = [],
+        externalInterface: String? = nil
     ) {
         self.name = name
         self.mode = mode
         self.subnet = subnet
         self.dhcpReservations = dhcpReservations
         self.portForwards = portForwards
+        self.externalInterface = externalInterface
     }
 
     public func validate() throws {
         guard !name.trimmingCharacters(in: .whitespaces).isEmpty else { throw NetworkSpecError.emptyName }
+        if let externalInterface {
+            guard mode == .shared else { throw NetworkSpecError.externalInterfaceNeedsSharedMode }
+            // IFNAMSIZ less its terminator.
+            guard (1...15).contains(externalInterface.count),
+                externalInterface.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) })
+            else { throw NetworkSpecError.invalidExternalInterface(externalInterface) }
+        }
         guard let subnet else {
             if !dhcpReservations.isEmpty || !portForwards.isEmpty { throw NetworkSpecError.subnetRequired }
             return
@@ -68,10 +80,10 @@ public struct NetworkSpec: Codable, Hashable, Sendable {
     }
 }
 
-/// An IPv4 subnet in CIDR form, encoded as `"192.168.205.0/24"`.
+// An IPv4 subnet in CIDR form, encoded as `"192.168.205.0/24"`.
 public struct IPv4Subnet: Hashable, Sendable {
-    /// vmnet reserves the first, second (the host) and last address of a subnet, so the smallest usable
-    /// subnet is a /30.
+    // vmnet reserves the first, second (the host) and last address of a subnet, so the smallest usable
+    // subnet is a /30.
     public static let prefixLengths = 8...30
 
     public var address: IPv4Address
@@ -94,7 +106,7 @@ public struct IPv4Subnet: Hashable, Sendable {
         IPv4Address.mask(prefixLength: prefixLength)
     }
 
-    /// The address vmnet gives the host on this subnet: the second address.
+    // The address vmnet gives the host on this subnet: the second address.
     public var hostAddress: IPv4Address {
         IPv4Address(address.value + 1)
     }
@@ -108,8 +120,8 @@ public struct IPv4Subnet: Hashable, Sendable {
         guard address.value & ~mask.value == 0 else { throw .subnetHasHostBits(self) }
     }
 
-    /// Throws unless `candidate` can be given to a VM: inside the subnet and not one of the addresses vmnet
-    /// reserves.
+    // Throws unless `candidate` can be given to a VM: inside the subnet and not one of the addresses vmnet
+    // reserves.
     func validateAssignable(_ candidate: IPv4Address) throws(NetworkSpecError) {
         guard contains(candidate) else { throw .addressOutsideSubnet(candidate) }
         let broadcast = address.value | ~mask.value
@@ -141,7 +153,7 @@ extension IPv4Subnet: Codable {
     }
 }
 
-/// Gives the VM with `macAddress` the same address every time it asks for a lease.
+// Gives the VM with `macAddress` the same address every time it asks for a lease.
 public struct DHCPReservation: Codable, Hashable, Sendable {
     public var macAddress: MACAddress
     public var ipAddress: IPv4Address
@@ -152,7 +164,7 @@ public struct DHCPReservation: Codable, Hashable, Sendable {
     }
 }
 
-/// Forwards connections to `hostPort` on the host to `guestPort` on `guestAddress`.
+// Forwards connections to `hostPort` on the host to `guestPort` on `guestAddress`.
 public struct PortForward: Codable, Hashable, Sendable {
     public enum TransportProtocol: String, Codable, Sendable {
         case tcp
@@ -198,6 +210,8 @@ public enum NetworkSpecError: Error, Equatable, Sendable {
     case duplicateReservedAddress(IPv4Address)
     case duplicateHostPort(UInt16)
     case invalidPort
+    case externalInterfaceNeedsSharedMode
+    case invalidExternalInterface(String)
 }
 
 extension NetworkSpecError: CustomStringConvertible {
@@ -225,6 +239,10 @@ extension NetworkSpecError: CustomStringConvertible {
             "Host port \(port) is forwarded more than once."
         case .invalidPort:
             "Port 0 cannot be forwarded."
+        case .externalInterfaceNeedsSharedMode:
+            "Only a shared network has an external interface."
+        case .invalidExternalInterface(let name):
+            "\"\(name)\" is not an interface name: use 1 to 15 letters and digits, such as utun4."
         }
     }
 }

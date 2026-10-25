@@ -1,0 +1,79 @@
+import Foundation
+import OSMatesDomain
+import OSMatesImages
+import Testing
+
+// Machines on OSMates' own engine (ADR-0018), which boots EDK2 from Debian's archive.
+extension IntegrationEnvironment {
+    // A spec file in a folder of its own, with a copy of the firmware's variable store.
+    func makeFirmwareMachine(
+        named name: String, firmware package: FirmwarePackage = .edk2,
+        disks: [DiskSpec] = [], network: NetworkAttachment? = nil, display: DisplaySpec? = nil, tpm: Bool = false,
+        shares: [SharedFolder] = [], cpuCount: Int = 2, directory: URL? = nil
+    ) async throws -> (VirtualMachineSpec, URL) {
+        let firmware = try await ImageCache().firmware(package)
+        let work =
+            directory
+            ?? workDirectory.appending(
+                path: "\(name)-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        let variables = work.appending(path: "variables.fd")
+        try FileManager.default.copyItem(at: firmware.variables, to: variables)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: variables.path)
+        let spec = VirtualMachineSpec(
+            name: name, cpuCount: cpuCount, memorySize: 1 << 30,
+            boot: .firmware(
+                FirmwareBoot(
+                    code: firmware.code, variables: variables,
+                    tpmState: tpm ? work.appending(path: "tpm", directoryHint: .isDirectory) : nil)),
+            disks: disks, network: network,
+            display: display, serialConsoleLog: work.appending(path: "serial.log"), shares: shares)
+        try JSONEncoder().encode(spec).write(to: work.appending(path: "spec.json"))
+        return (spec, work)
+    }
+
+    // A copy of a cloud image, started, in which cloud-init runs `script` as a service at the first boot; returns the
+    // files to remove afterwards.
+    func startEngineLinux(
+        named name: String, image id: String = "ubuntu-26.04", firmware: FirmwarePackage = .edk2,
+        tpm: Bool = false, display: DisplaySpec? = nil, running script: String, network: NetworkAttachment?,
+        shares: [SharedFolder] = [], cpuCount: Int = 2, files: URL? = nil, dataDisks: [DiskSpec] = [],
+        prepare: () throws -> [URL] = { [] }
+    ) async throws -> (VirtualMachineSpec, [URL]) {
+        let image = try #require(GuestImage.catalog.first { $0.id == id })
+        let base = try await ImageCache().baseImage(of: image) { _ in }
+        let unique = "\(name)-\(UUID().uuidString.prefix(8))"
+        let disk = workDirectory.appending(path: "\(unique).img")
+        let seed = workDirectory.appending(path: "\(unique)-seed", directoryHint: .isDirectory)
+        let disc = seed.appendingPathExtension("iso")
+        try FileManager.default.copyItem(at: base.url, to: disk)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: disk.path)
+        try FileManager.default.createDirectory(at: seed, withIntermediateDirectories: true)
+        let content = ("#!/bin/sh\n" + script).split(separator: "\n", omittingEmptySubsequences: false)
+            .map { "      " + $0 }.joined(separator: "\n")
+        let userData = """
+            #cloud-config
+            write_files:
+              - path: /usr/local/bin/osmates-probe
+                permissions: '0755'
+                content: |
+            \(content)
+            runcmd:
+              - [ systemd-run, --unit, osmates-probe, /usr/local/bin/osmates-probe ]
+
+            """
+        try Data(userData.utf8).write(to: seed.appending(path: "user-data"))
+        try Data("instance-id: \(unique)\nlocal-hostname: network\n".utf8).write(
+            to: seed.appending(path: "meta-data"))
+        try run(
+            URL(filePath: "/usr/bin/hdiutil"), "makehybrid", "-quiet", "-ov", "-iso", "-joliet",
+            "-default-volume-name", "cidata", "-o", disc.path, seed.path)
+        let (spec, work) = try await makeFirmwareMachine(
+            named: name, firmware: firmware,
+            disks: [DiskSpec(image: disk)] + dataDisks + [DiskSpec(image: disc, readOnly: true)], network: network,
+            display: display, tpm: tpm, shares: shares, cpuCount: cpuCount, directory: files)
+        let prepared = try prepare()
+        try run(cli, "vm", "start", work.appending(path: "spec.json").path)
+        return (spec, [disk, seed, disc, work] + prepared)
+    }
+}

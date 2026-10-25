@@ -40,6 +40,9 @@ public actor VirtualMachineSupervisor {
                 heldSince = nil
             }
         }
+        // A worker that said it ends with its report, as with a machine still starting that it could not stop; the
+        // next start waits for it (ADR-0078).
+        var endingWorker: Int32?
 
         // The pid it reported, or the one osmatesd launched.
         func isWorker(_ worker: Int32) -> Bool {
@@ -105,6 +108,8 @@ public actor VirtualMachineSupervisor {
         // A sign-in while macOS draws nothing of the window: the waits before Control and between it and the password.
         public var signInUndrawnBefore: Duration
         public var signInUndrawnAfter: Duration
+        // How long a start waits for the worker of the last run that said it ends (ADR-0078).
+        public var endingWorkerWait: Duration
 
         public init(
             setupBootTimeout: Duration = .seconds(60), signInSettle: Duration = .seconds(10),
@@ -119,7 +124,8 @@ public actor VirtualMachineSupervisor {
             recordRetention: Duration = .seconds(60 * 60),
             screenshotAnswer: Duration = .seconds(30), quickAnswer: Duration = .seconds(10),
             logAnswer: Duration = .seconds(5 * 60), answerScale: Double = 1,
-            signInUndrawnBefore: Duration = .seconds(1), signInUndrawnAfter: Duration = .seconds(3)
+            signInUndrawnBefore: Duration = .seconds(1), signInUndrawnAfter: Duration = .seconds(3),
+            endingWorkerWait: Duration = .seconds(5)
         ) {
             self.sshAddressWait = sshAddressWait
             self.sshAccess = sshAccess
@@ -130,6 +136,7 @@ public actor VirtualMachineSupervisor {
             self.signInUndrawnBefore = signInUndrawnBefore
             self.signInUndrawnAfter = signInUndrawnAfter
             self.recordRetention = recordRetention
+            self.endingWorkerWait = endingWorkerWait
             self.setupBootTimeout = setupBootTimeout
             self.signInSettle = signInSettle
             self.signInQuiet = signInQuiet
@@ -149,6 +156,8 @@ public actor VirtualMachineSupervisor {
     private let networks: any NetworkProvider
     private let launcher: any WorkerLauncher
     private let library: MachineLibrary
+    // The Mac's firewall and route, which a network problem names (ADR-0078).
+    private let hostNetwork: any HostNetwork
     private let processes: any ProcessMonitor
     // Grants and questions of agents' sessions, which End Session, Undo and deletions change (ADR-0077).
     private let access: AgentAccess?
@@ -199,6 +208,7 @@ public actor VirtualMachineSupervisor {
         networks: any NetworkProvider,
         launcher: any WorkerLauncher,
         library: MachineLibrary,
+        hostNetwork: any HostNetwork,
         processes: any ProcessMonitor,
         access: AgentAccess? = nil,
         processIdentifier: Int32,
@@ -209,6 +219,7 @@ public actor VirtualMachineSupervisor {
         self.networks = networks
         self.launcher = launcher
         self.library = library
+        self.hostNetwork = hostNetwork
         self.processes = processes
         self.access = access
         self.timing = timing
@@ -355,6 +366,12 @@ public actor VirtualMachineSupervisor {
     // A worker that exits before it checks in is known by the process osmatesd launched. A creation's end records its
     // worker's force-quit itself and drops the record once the worker has gone (ADR-0063).
     private func reapExitedWorkers() {
+        // Once gone, its process identifier may be another process's.
+        for (id, record) in records {
+            if let ending = record.endingWorker, !launcher.isRunning(ending) {
+                records[id]?.endingWorker = nil
+            }
+        }
         for (id, record) in records where !record.status.state.isFinal && !record.isEnding {
             let reported = record.status.workerProcessIdentifier
             guard let worker = reported ?? record.launched, !launcher.isRunning(worker) else { continue }
@@ -511,6 +528,17 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.alreadyRunning(spec.id)
         }
         try refuseWhileBusy(spec.id, name: spec.name)
+        // A machine never runs in two workers: one still starting in the framework ends with its worker (ADR-0078).
+        if let ending = records[spec.id]?.endingWorker, launcher.isRunning(ending) {
+            guard await waitForExit(of: ending, until: .now + timing.endingWorkerWait) else {
+                throw ServiceError.previousWorkerRunning(spec.name, worker: ending)
+            }
+            // A compaction, a revert or a delete may have begun meanwhile.
+            if isActive(spec.id) {
+                throw ServiceError.alreadyRunning(spec.id)
+            }
+            try refuseWhileBusy(spec.id, name: spec.name)
+        }
         let status = VirtualMachineStatus(id: spec.id, name: spec.name, state: .starting, display: spec.display)
         records[spec.id] = Record(
             spec: spec, status: status, installation: installation, opensWindow: opensWindow)
@@ -1170,9 +1198,15 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         let id = machine.id
         _ = try await startedMachine(id)
-        let info: GuestInfo
+        let started = ContinuousClock.now
+        var info: GuestInfo
         do {
-            info = try await readyGuest(id, timeout: timing.sshAddressWait)
+            info = try await readyGuest(id, timeout: timing.sshAddressWait).info
+            // A verdict can come before the address, as a guest's agent can start before DHCP answers.
+            while SSHRoute.ipv4(info.addresses).isEmpty, ContinuousClock.now < started + timing.sshAddressWait {
+                try await Task.sleep(for: .milliseconds(500))
+                info = try await guestInfo(of: id)
+            }
         } catch ServiceError.guestAgentUnavailable(let reason) {
             throw ServiceError.sshUnavailable(
                 "OSMates sets up ssh to \(machine.name) through its guest agent, which does not answer: \(reason)")
@@ -1711,11 +1745,16 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return clone
     }
 
-    public func startMachine(named name: String, opensWindow: Bool) async throws -> VirtualMachineStatus {
+    // Without its network for this run only: the configuration keeps it (ADR-0078).
+    public func startMachine(named name: String, options: StartOptions) async throws -> VirtualMachineStatus {
         let machine = try await library.machine(named: name)
         try refuseWhileBusy(machine.id, name: machine.name)
         try await refreshSeed(of: machine)
-        return try await launch(library.startSpec(for: machine), installation: nil, opensWindow: opensWindow)
+        var spec = try await library.startSpec(for: machine)
+        if options.withoutNetwork {
+            spec.network = nil
+        }
+        return try await launch(spec, installation: nil, opensWindow: options.opensWindow)
     }
 
     private func refreshSeed(of machine: MachineConfiguration) async throws {
@@ -1779,6 +1818,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             let control = try runningMachine(machine.id, allowingPaused: true)
             holdForSnapshot(machine.id, true)
             defer { holdForSnapshot(machine.id, false) }
+            // Memory of a run without the network device is restored without it (ADR-0078).
+            snapshot.withoutNetwork =
+                includingMemory && records[machine.id]?.spec.network == nil && machine.network != nil
             do {
                 snapshot.isCrashConsistent = try await !control.snapshot(
                     into: library.stagedSnapshot(snapshot, of: machine), includingMemory: includingMemory)
@@ -1813,6 +1855,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         var spec = library.spec(for: reverted)
         if snapshot.includesMemory {
             spec.savedState = library.savedState(of: snapshot, of: machine)
+            if snapshot.withoutNetwork {
+                spec.network = nil
+            }
             return try await start(spec)
         }
         if wasRunning {
@@ -2069,7 +2114,24 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         if record.isOrphaned {
             Task { await ownerExited(id) }
         }
-        return try await withControl(leaseNetwork(of: record.spec))
+        // Before the worker ends, so that the machine's state names why (ADR-0078).
+        do {
+            return try await withControl(leaseNetwork(of: record.spec))
+        } catch let error as NetworkSetupError {
+            let problem = await hostNetwork.explain(error.problem)
+            update(id) { status in
+                status.state = .failed
+                status.detail = problem.description
+                status.networkProblem = problem
+            }
+            throw ServiceError.networkUnavailable(problem)
+        } catch {
+            update(id) { status in
+                status.state = .failed
+                status.detail = String(describing: error)
+            }
+            throw error
+        }
     }
 
     public func rejoin(
@@ -2089,6 +2151,10 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
             }
             records[spec.id]?.control = control
             await adoptControl(assignment.control)
+            // A rejoin that found no network to make has none; this one makes it (ADR-0078).
+            if record.sharedNetwork == nil, case .vmnet(_, .daemon, _) = record.spec.network {
+                return try await withControl(leaseNetworkKeepingTheMachine(of: record.spec))
+            }
             return try await withControl(self.assignment(of: spec.id))
         }
 
@@ -2112,8 +2178,9 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
             append(.state(state, detail: nil), for: spec.id, name: spec.name)
         }
         await adoptControl(assignment.control)
-        // A network ends with the process that created it (ADR-0008), so a restarted supervisor makes a new one.
-        return try await withControl(leaseNetwork(of: spec))
+        // A network ends with the process that created it (ADR-0008), so a restarted supervisor makes a new one; the
+        // machine stays when it cannot, and the next rejoin tries again (ADR-0078).
+        return try await withControl(leaseNetworkKeepingTheMachine(of: spec))
     }
 
     private static func checkProcess(_ worker: Int32) throws {
@@ -2130,16 +2197,30 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
             installation: record.installation, opensWindow: record.opensWindow)
     }
 
+    // Throws NetworkSetupError when the network does not start (ADR-0078).
     private func leaseNetwork(of spec: VirtualMachineSpec) async throws -> MachineAssignment {
         if case .vmnet(let network, .daemon, _) = spec.network {
+            let lease: NetworkLease
             do {
-                let lease = try await networks.acquire(network)
-                records[spec.id]?.sharedNetwork = lease
+                lease = try await networks.acquire(network)
+            } catch let error as NetworkSetupError {
+                throw error
             } catch {
-                throw ServiceError.networkUnavailable(String(describing: error))
+                throw ServiceError.invalidSpecification(String(describing: error))
             }
+            records[spec.id]?.sharedNetwork = lease
         }
         return try assignment(of: spec.id)
+    }
+
+    private func leaseNetworkKeepingTheMachine(of spec: VirtualMachineSpec) async throws -> MachineAssignment {
+        do {
+            return try await leaseNetwork(of: spec)
+        } catch let error as NetworkSetupError {
+            var assignment = try assignment(of: spec.id)
+            assignment.networkProblem = await hostNetwork.explain(error.problem)
+            return assignment
+        }
     }
 
     // Checked again after the wait for the record, so that a delete, a resume or another worker meanwhile wins.
@@ -2178,18 +2259,23 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         }
     }
 
-    public func report(
-        _ state: VirtualMachineState, detail: String?, pauseReason: PauseReason? = nil,
-        shutdownWait: ShutdownWait? = nil, for id: VirtualMachineID
-    ) async throws {
+    // A worker that is not the machine's, as one that ended a start a later start replaced, is not heard (ADR-0078).
+    public func report(_ report: WorkerReport, for id: VirtualMachineID) async throws {
         guard let record = records[id] else { throw ServiceError.unknownMachine(id) }
-        update(id) { status in
-            status.state = state
-            status.detail = detail
-            status.pauseReason = pauseReason
-            status.shutdownWait = shutdownWait
+        guard record.isWorker(report.worker) else { return }
+        if report.endsWorker {
+            records[id]?.endingWorker = report.worker
         }
-        if state == .running, record.spec.provisioning != nil {
+        update(id) { status in
+            status.state = report.state
+            status.detail = report.detail
+            status.pauseReason = report.pauseReason
+            status.shutdownWait = report.shutdownWait
+            if let problem = report.networkProblem {
+                status.networkProblem = problem
+            }
+        }
+        if report.state == .running, record.spec.provisioning != nil {
             records[id]?.spec.provisioning = nil
             await library.markProvisioned(id)
         }

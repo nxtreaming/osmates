@@ -176,7 +176,7 @@ extension VirtualMachineRunnerTests {
     @Test func aRequestKeepsTheMachineRunning() async throws {
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
         let runner = VirtualMachineRunner(
-            id: spec.id, worker: 77, coordinator: coordinator, engine: engine,
+            id: spec.id, worker: 77, coordinator: coordinator, engine: engine, hostNetwork: FakeHostNetwork(),
             timing: VirtualMachineRunner.Timing(shutDownRequestShown: .milliseconds(200)),
             guestAgents: .success(FakeGuestAgent.packages))
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }

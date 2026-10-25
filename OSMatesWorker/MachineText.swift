@@ -14,8 +14,8 @@ enum MachineText {
 
     static let controlSleep = String(localized: "Closing the lid or a low battery still puts the Mac to sleep.")
 
-    // Under the window's title: nothing while the machine simply runs.
-    static func subtitle(_ report: MachineReport) -> String? {
+    // Under the window's title: nothing while the machine simply runs with its network.
+    static func subtitle(_ report: MachineReport, network: MachineWindowModel.NetworkNotice? = nil) -> String? {
         switch report.state {
         case .starting: String(localized: "Starting")
         case .running:
@@ -23,8 +23,14 @@ enum MachineText {
                 stopping(report)
             } else if report.isShutDownUnanswered {
                 String(localized: "Did Not Shut Down")
+            } else if report.isTakingSnapshot {
+                String(localized: "Taking Snapshot")
             } else {
-                report.isTakingSnapshot ? String(localized: "Taking Snapshot") : nil
+                switch network {
+                case .noInternet?: String(localized: "No Internet Connection")
+                case .off?: String(localized: "No Network")
+                case nil: nil
+                }
             }
         case .paused: pause(report.pauseReason)
         case .stopping: stopping(report)

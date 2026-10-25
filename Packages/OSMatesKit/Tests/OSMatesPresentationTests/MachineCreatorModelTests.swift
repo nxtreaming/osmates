@@ -18,7 +18,8 @@ import Testing
     init() {
         supervisor = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: launcher,
-            library: .fake(store: store, images: images, restoreImages: restoreImages), processes: FakeProcessMonitor(),
+            library: .fake(store: store, images: images, restoreImages: restoreImages), hostNetwork: FakeHostNetwork(),
+            processes: FakeProcessMonitor(),
             processIdentifier: 1, version: "1",
             timing: VirtualMachineSupervisor.Timing(
                 workerExit: .milliseconds(200), powerOffTimeout: .milliseconds(100),

@@ -98,6 +98,10 @@ extension VirtualMachineToolbox {
             } else {
                 lines.append("Guest agent: \(agent.problem ?? "not answering.")")
             }
+            if let readiness = agent.readiness {
+                lines.append("Network: \(readiness.network).")
+                lines.append("Clock: \(readiness.clock).")
+            }
             if let session = agent.session, session.isGraphical {
                 let state =
                     session.showsLoginScreen
@@ -260,9 +264,10 @@ extension VirtualMachineToolbox {
             case "agent": .agent
             default: throw ToolError("wait_for must be running or agent.")
             }
-        return .startMachine(
-            name: try Self.string(arguments, "name"), readiness: readiness,
-            opensWindow: arguments["open_window"]?.boolValue ?? true)
+        let options = StartOptions(
+            opensWindow: arguments["open_window"]?.boolValue ?? true,
+            withoutNetwork: arguments["network"]?.boolValue == false)
+        return .startMachine(name: try Self.string(arguments, "name"), readiness: readiness, options: options)
     }
 
     func cloneMachine(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
