@@ -651,6 +651,35 @@ extension IntegrationEnvironment {
         timeout: Duration = commandTimeout
     ) throws -> String {
         let command = ([executable.lastPathComponent] + arguments).joined(separator: " ")
+        let ended = try finished(executable, arguments, input: input, in: directory, timeout: timeout)
+        if ended.timedOut {
+            throw CommandFailure(command: command, output: "did not end in \(timeout)")
+        }
+        guard ended.status == 0 else {
+            throw CommandFailure(
+                command: command, output: String(bytes: ended.errorData + ended.outputData, encoding: .utf8) ?? "",
+                status: ended.status)
+        }
+        return String(bytes: ended.outputData, encoding: .utf8) ?? ""
+    }
+
+    // How a command ended and what it printed, whatever its status, ended at `timeout` like `run`.
+    struct Finished {
+        var status: Int32
+        var outputData: Data
+        var errorData: Data
+        var took: Duration
+        var timedOut: Bool
+
+        var worked: Bool { status == 0 && !timedOut }
+        var output: String { String(decoding: outputData, as: UTF8.self) }
+        var errors: String { String(decoding: errorData, as: UTF8.self) }
+    }
+
+    static func finished(
+        _ executable: URL, _ arguments: [String], input: String? = nil, in directory: URL? = nil,
+        timeout: Duration = commandTimeout
+    ) throws -> Finished {
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments
@@ -675,15 +704,10 @@ extension IntegrationEnvironment {
         let data = output.fileHandleForReading.readDataToEndOfFile()
         let errorData = errors.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        if process.terminationReason == .uncaughtSignal, ContinuousClock.now - started >= timeout {
-            throw CommandFailure(command: command, output: "did not end in \(timeout)")
-        }
-        guard process.terminationStatus == 0 else {
-            throw CommandFailure(
-                command: command, output: String(bytes: errorData + data, encoding: .utf8) ?? "",
-                status: process.terminationStatus)
-        }
-        return String(bytes: data, encoding: .utf8) ?? ""
+        let took = ContinuousClock.now - started
+        return Finished(
+            status: process.terminationStatus, outputData: data, errorData: errorData, took: took,
+            timedOut: process.terminationReason == .uncaughtSignal && took >= timeout)
     }
 }
 

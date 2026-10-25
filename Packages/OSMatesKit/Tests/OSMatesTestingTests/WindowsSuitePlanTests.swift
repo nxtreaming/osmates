@@ -123,13 +123,13 @@ struct WindowsSuitePlanTests {
         #expect(
             steps.map(\.id) == [
                 "install", "secure-boot-store", "first-desktop", "agent", "network", "ssh", "smbios", "clock",
-                "device-ids", "file-copy", "agent-update", "stops", "restarts", "power-supply", "secure-boot",
-                "display", "pause", "desktop-programs", "desktop-run", "paste", "clipboard", "elements", "shares",
-                "shares-reads", "click", "keyboard-wake", "typing", "throughput", "disk", "disk-fragment",
-                "disk-snapshot", "disk-clone", "disk-clone-boot", "disk-clone-delete", "disk-desktop-run",
-                "disk-snapshot-delete", "disk-compact", "restart-loop", "bitlocker", "keyboard-layouts",
-                "lock-and-sign-out", "power-button", "snapshot-revert", "memory-snapshot", "clone", "keyboard-bugcheck",
-                "moved-bundle", "servicing-stop",
+                "device-ids", "file-copy", "agent-update", "agent-silence", "agent-down", "stops", "restarts",
+                "power-supply", "secure-boot", "display", "pause", "desktop-programs", "desktop-run", "paste",
+                "clipboard", "elements", "shares", "shares-reads", "click", "keyboard-wake", "typing", "throughput",
+                "disk", "disk-fragment", "disk-snapshot", "disk-clone", "disk-clone-boot", "disk-clone-delete",
+                "disk-desktop-run", "disk-snapshot-delete", "disk-compact", "restart-loop", "bitlocker",
+                "keyboard-layouts", "lock-and-sign-out", "power-button", "snapshot-revert", "memory-snapshot", "clone",
+                "keyboard-bugcheck", "moved-bundle", "servicing-stop",
             ])
         #expect(steps.filter { $0.kind == .install }.map(\.id) == ["install"])
         func step(_ id: String) throws -> Plan.Step { try #require(steps.first { $0.id == id }) }
@@ -137,6 +137,9 @@ struct WindowsSuitePlanTests {
         #expect(try step("first-desktop").needs == [.firstStart])
         #expect(try step("stops").needs == [.desktop])
         #expect(try step("keyboard-wake").needs == [.desktop])
+        // FX-36: the agent held and stopped, after its update (ADR-0071).
+        #expect(try step("agent-silence") == Plan.Step("agent-silence", needs: [.agent]))
+        #expect(try step("agent-down") == Plan.Step("agent-down", needs: [.agent]))
         // FX-35: Notepad's typing after the keyboard's wake (ADR-0066).
         #expect(try step("typing") == Plan.Step("typing", needs: [.desktop]))
         // DV-06: after the agent and the network, before any step changes the machine (ADR-0056).
