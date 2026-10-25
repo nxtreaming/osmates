@@ -11,12 +11,12 @@ use crate::process::PROCESSES;
 use crate::protocol::{self, Request, RpcError};
 use crate::update::{HangUp, Updates};
 use crate::{
-    accessibility, clipboard, clock, disks, display, dragdrop, files, info, power, session,
+    accessibility, clipboard, clock, disks, display, dragdrop, files, info, network, power, session,
 };
 
 pub const MAX_IN_FLIGHT: usize = 64;
 
-const METHODS: [&str; 26] = [
+const METHODS: [&str; 27] = [
     "process/start",
     "process/input",
     "process/output",
@@ -31,6 +31,7 @@ const METHODS: [&str; 26] = [
     "clock/set",
     "power/off",
     "guest/info",
+    "network/check",
     "session/state",
     "clipboard/watch",
     "clipboard/read",
@@ -252,6 +253,7 @@ fn dispatch(method: &str, params: Value, data: &[u8], connection: u64) -> Answer
         "clock/set" => done(clock::set(serde_json::from_value(params)?)),
         "power/off" => no_params(params).and_then(|()| done(power::off())),
         "guest/info" => no_params(params).and_then(|()| answer(info::read())),
+        "network/check" => answer(network::check(serde_json::from_value(params)?)),
         "session/state" => no_params(params).and_then(|()| answer(session::read())),
         "clipboard/watch" => answer(clipboard::watch(serde_json::from_value(params)?)),
         "clipboard/read" => answer_with(clipboard::read(serde_json::from_value(params)?)),
@@ -434,6 +436,7 @@ mod tests {
             ("clock/set", json!({ "seconds": "now" })),
             ("power/off", json!({})),
             ("guest/info", json!({})),
+            ("network/check", json!({ "targets": "all" })),
             ("session/state", json!({})),
             ("clipboard/watch", json!({ "after": "now" })),
             ("clipboard/read", json!({ "part": 1 })),

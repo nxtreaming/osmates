@@ -19,9 +19,12 @@ public enum StopPolicy {
         case later
     }
 
-    // `isTerminating`: osmatesd asked the worker to end, or the person quit it.
-    public static func keepsWindow(isTerminating: Bool, windowIsVisible: Bool, traits: MachineTraits) -> Bool {
-        !isTerminating && windowIsVisible && traits.canStartAgain
+    // `isTerminating`: osmatesd asked the worker to end, or the person quit it. A machine that still runs after its run
+    // ended, as one still starting, ends with the worker's process, window and all (ADR-0078).
+    public static func keepsWindow(
+        isTerminating: Bool, windowIsVisible: Bool, traits: MachineTraits, machineIsRunning: Bool
+    ) -> Bool {
+        !machineIsRunning && !isTerminating && windowIsVisible && traits.canStartAgain
     }
 
     public static func forceStopWarning(_ report: MachineReport) -> ForceStopWarning {

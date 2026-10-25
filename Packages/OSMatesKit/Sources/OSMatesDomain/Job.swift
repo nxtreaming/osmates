@@ -39,8 +39,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
     case cloneMachine(CloneRequest)
     // Waits for a stop under way first (ADR-0060).
     case deleteMachine(String)
-    // Without a window, the machine's window waits for the Dock icon or Show Window (ADR-0071).
-    case startMachine(name: String, readiness: MachineReadiness, opensWindow: Bool = true)
+    case startMachine(name: String, readiness: MachineReadiness, options: StartOptions = StartOptions())
     case snapshot(machine: String, name: String?, includingMemory: Bool)
     case revert(machine: String, snapshot: String)
     // The whole output stays readable while the job is kept.
@@ -75,8 +74,8 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .resumeCreation(let name): "Resume creating \(name)"
         case .cloneMachine(let request): "Clone \(request.source) as \(request.name)"
         case .deleteMachine(let name): "Delete \(name)"
-        case .startMachine(let name, let readiness, let opensWindow):
-            "Start \(name)\(opensWindow ? "" : " without its window") and wait until \(readiness.rawValue)"
+        case .startMachine(let name, let readiness, let options):
+            "Start \(name)\(options.leftOut) and wait until \(readiness.rawValue)"
         case .snapshot(let machine, let name, let memory):
             "Snapshot \(machine)\(name.map { " as \($0)" } ?? "")\(memory ? " with memory" : "")"
         case .revert(let machine, let snapshot): "Revert \(machine) to \(snapshot)"
@@ -139,7 +138,7 @@ public enum JobKind: String, Codable, Hashable, Sendable {
 public enum MachineReadiness: String, Codable, Hashable, Sendable, CaseIterable {
     // The worker runs the machine.
     case running
-    // Its guest agent answers, with an address.
+    // Its guest agent answers, and the worker has checked the guest's network and clock (ADR-0078).
     case agent
 }
 
@@ -173,7 +172,7 @@ public struct JobProgress: Codable, Hashable, Sendable {
 public enum JobResult: Codable, Hashable, Sendable {
     case machine(MachineConfiguration)
     case deleted(creation: Bool)
-    case started(VirtualMachineStatus, guest: GuestInfo?)
+    case started(VirtualMachineStatus, guest: GuestInfo?, readiness: GuestReadiness?)
     case snapshot(SnapshotRecord)
     case reverted(VirtualMachineStatus)
     case process(GuestProcessState)
@@ -220,9 +219,12 @@ public struct JobStatus: Codable, Hashable, Sendable, Identifiable {
 // A failed job's error, as text: the error itself belongs to the application layer.
 public struct ServiceFailure: Error, Codable, Hashable, Sendable, CustomStringConvertible {
     public var description: String
+    // Set when the host could not give the machine its network, which a start without one avoids (ADR-0078).
+    public var networkProblem: HostNetworkProblem?
 
-    public init(_ description: String) {
+    public init(_ description: String, networkProblem: HostNetworkProblem? = nil) {
         self.description = description
+        self.networkProblem = networkProblem
     }
 }
 
@@ -262,11 +264,16 @@ public struct RunResult: Codable, Hashable, Sendable {
     public var clone: String
     public var exit: GuestProcessState
     public var copiedOut: [TransferResult]
+    // The clone's network and clock when the command started; the run goes on whatever they are (ADR-0078).
+    public var readiness: GuestReadiness?
 
-    public init(clone: String, exit: GuestProcessState, copiedOut: [TransferResult]) {
+    public init(
+        clone: String, exit: GuestProcessState, copiedOut: [TransferResult], readiness: GuestReadiness? = nil
+    ) {
         self.clone = clone
         self.exit = exit
         self.copiedOut = copiedOut
+        self.readiness = readiness
     }
 }
 
@@ -345,5 +352,12 @@ public struct Verification: Codable, Hashable, Sendable, CustomStringConvertible
 
     public var description: String {
         "\(status.rawValue.capitalized): \(evidence)"
+    }
+}
+
+extension StartOptions {
+    fileprivate var leftOut: String {
+        let parts = [opensWindow ? nil : "its window", withoutNetwork ? "its network" : nil].compactMap(\.self)
+        return parts.isEmpty ? "" : " without " + parts.joined(separator: " and ")
     }
 }

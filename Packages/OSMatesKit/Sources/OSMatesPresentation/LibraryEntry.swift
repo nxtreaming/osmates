@@ -51,6 +51,9 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     public var ssh: SSHNames? = nil
     // What a stop waits for while Windows works on its shutdown (ADR-0060).
     public var shutdownWait: ShutdownWait? = nil
+    // Why the host gave a failed machine no network, and the worker's check of a running guest's (ADR-0078).
+    public var networkProblem: HostNetworkProblem? = nil
+    public var network: GuestNetwork? = nil
 
     public var isCreation: Bool { creation != nil }
     public var isTemporary: Bool { configuration?.isEphemeral == true }
@@ -84,6 +87,18 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
 
     // A disk is compacted only while its machine is stopped (ADR-0053).
     public var canCompact: Bool { canStart }
+
+    // Once, after its network did not start; a library start never restores saved memory (ADR-0078).
+    public var canStartWithoutNetwork: Bool {
+        guard case .failed = state else { return false }
+        return networkProblem != nil && isInLibrary && !isCreation && compaction == nil
+    }
+
+    // What the library says of a running guest's network: a warning with its reason, or No Network.
+    public var shownNetwork: GuestNetwork? {
+        guard state == .running || isPaused, let network, network.warns || network == .off else { return nil }
+        return network
+    }
 
     public var canShutDown: Bool { hasRunningWorker }
     // A machine that shuts down keeps its window, and its stop can be forced (ADR-0060).
@@ -179,7 +194,7 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
             worker: status.state.isFinal ? nil : status.workerProcessIdentifier, configuration: configuration,
             creation: nil, isInLibrary: configuration != nil,
             compaction: machine.compaction.map { LibraryEntry.Compaction(job: $0) }, ssh: machine.ssh,
-            shutdownWait: status.shutdownWait)
+            shutdownWait: status.shutdownWait, networkProblem: status.state == .failed ? status.networkProblem : nil)
     }
 
     static func item(for creation: CreationStatus, templates: [MachineTemplate]) -> LibraryEntry {

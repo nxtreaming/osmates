@@ -51,6 +51,14 @@ public actor VirtualMachineRunner {
         public var displayWake: Duration
         // How long an installation goes on without a daemon that takes it back (ADR-0063).
         public var installRejoinLimit: Duration
+        // The guest's readiness (ADR-0078): how long from the agent's first answer an IPv4 address may take, how often
+        // guest/info is asked for one until then and after, how often a guest that is not connected is checked again,
+        // and how long each connection of the check gets.
+        public var addressWithin: Duration
+        public var addressPoll: Duration
+        public var addressRecheck: Duration
+        public var readinessRecheck: Duration
+        public var probeTimeout: Duration
 
         public init(
             guestAgentWait: Duration = .seconds(60), heartbeatInterval: Duration = .seconds(2),
@@ -68,7 +76,10 @@ public actor VirtualMachineRunner {
             lateAgentEvery: Duration = .seconds(60), screenReadWait: Duration = .seconds(180),
             restartReadWait: Duration = .seconds(30), stopReadPause: Duration = .seconds(2),
             restartQuickBoot: Duration = GuestRestarts.quickBoot, displayWake: Duration = .seconds(2),
-            installRejoinLimit: Duration = VirtualMachineSupervisor.rejoinGrace
+            installRejoinLimit: Duration = VirtualMachineSupervisor.rejoinGrace,
+            addressWithin: Duration = .seconds(20), addressPoll: Duration = .seconds(1),
+            addressRecheck: Duration = .seconds(5), readinessRecheck: Duration = .seconds(30),
+            probeTimeout: Duration = .seconds(3)
         ) {
             self.guestAgentWait = guestAgentWait
             self.heartbeatInterval = heartbeatInterval
@@ -97,6 +108,11 @@ public actor VirtualMachineRunner {
             self.restartQuickBoot = restartQuickBoot
             self.displayWake = displayWake
             self.installRejoinLimit = installRejoinLimit
+            self.addressWithin = addressWithin
+            self.addressPoll = addressPoll
+            self.addressRecheck = addressRecheck
+            self.readinessRecheck = readinessRecheck
+            self.probeTimeout = probeTimeout
         }
     }
 
@@ -104,6 +120,8 @@ public actor VirtualMachineRunner {
     private let worker: Int32
     let coordinator: any WorkerCoordinator
     private let engine: any VirtualMachineEngine
+    // The Mac's routes, name servers and firewall, which the guest's readiness and a network problem name (ADR-0078).
+    let hostNetwork: any HostNetwork
     private let bundleLock: (any BundleLock)?
     private let retryDelays: [Duration]
     let timing: Timing
@@ -154,8 +172,9 @@ public actor VirtualMachineRunner {
     // it is the build that served before.
     private var announcedAgent: GuestAgentBuild?
     // Every run sets the guest's clock at the agent's first answer, and again after a restore, a pause, a snapshot's
-    // hold or a restart of the guest (ADR-0065).
+    // hold or a restart of the guest (ADR-0065), and reads it back (ADR-0078).
     private var needsClock = true
+    var readiness = RunnerReadiness()
     // Times the clock fell behind. A clock set that an agent answers only after another leaves the clock behind.
     private var clockLapses = 0
     private var clockStep: Task<Void, Never>?
@@ -249,6 +268,7 @@ public actor VirtualMachineRunner {
         worker: Int32,
         coordinator: any WorkerCoordinator,
         engine: any VirtualMachineEngine,
+        hostNetwork: any HostNetwork,
         bundleLock: (any BundleLock)? = nil,
         retryDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(5), .seconds(10)],
         timing: Timing = Timing(),
@@ -263,6 +283,7 @@ public actor VirtualMachineRunner {
         self.worker = worker
         self.coordinator = coordinator
         self.engine = engine
+        self.hostNetwork = hostNetwork
         self.bundleLock = bundleLock
         self.retryDelays = retryDelays
         self.timing = timing
@@ -339,6 +360,7 @@ public actor VirtualMachineRunner {
             }
             if let savedState = assignment.spec.savedState {
                 takesRestoredDisplay = true
+                linkChanges()
                 try await machine.restore(from: SavedStateFiles(url: savedState))
                 startConnectStep()
             } else {
@@ -352,6 +374,9 @@ public actor VirtualMachineRunner {
             await report(.running)
             if !isShuttingDown {
                 monitor = Task { await monitorGuest() }
+            }
+            if assignment.spec.network == nil {
+                await showNetwork(.off)
             }
             for await event in machine.events {
                 switch event {
@@ -375,6 +400,8 @@ public actor VirtualMachineRunner {
                     } else {
                         await report(.running, detail: lost)
                     }
+                    await setNetwork(.lost(reason: reason))
+                    startReadinessCheck()
                 case .displayChanged(let display):
                     publish { $0.display = display }
                     if takesRestoredDisplay {
@@ -392,6 +419,7 @@ public actor VirtualMachineRunner {
                 case .restarted(let lastScreen):
                     // The guest read the real-time clock's whole seconds as it started again.
                     clockFellBehind()
+                    forgetReadiness()
                     restartedAt = .now
                     quiet.started(at: .now)
                     await noteRestart(lastScreen)
@@ -402,20 +430,43 @@ public actor VirtualMachineRunner {
             startedProcesses = [:]
             connectStep?.cancel()
             clockStep?.cancel()
+            readiness.task?.cancel()
             shutDownRequest?.cancel()
             unansweredNotice?.cancel()
             await finishRestartReads()
         } catch {
-            await report(.failed, detail: String(describing: error))
+            await reportFailedRun(error)
         }
     }
 
+    // A network the host could not give names the Mac's firewall and route. A Virtualization.framework machine still
+    // starting cannot be stopped, so its worker ends with it (ADR-0078).
+    private func reportFailedRun(_ error: any Error) async {
+        var problem: HostNetworkProblem?
+        if let setup = error as? NetworkSetupError {
+            problem = await hostNetwork.explain(setup.problem)
+        }
+        let isStillRunning = await machine?.isRunning ?? false
+        if isStillRunning {
+            stopEndsWorker = true
+            log("The machine is still starting, which cannot be stopped; the worker ends with it.")
+        }
+        await report(
+            .failed, detail: problem?.description ?? String(describing: error), networkProblem: problem,
+            endsWorker: isStillRunning)
+    }
+
     // A stopped machine's memory and objects go, once its window shows none of them, so that a window kept after the
-    // stop holds neither, nor counts against the system's limit of macOS machines (ADR-0048).
+    // stop holds neither, nor counts against the system's limit of macOS machines (ADR-0048). One that still runs, as
+    // one still starting does, stays (ADR-0078).
     public func releaseMachine() async {
         guard let machine, await !machine.isRunning else { return }
         resizing = nil
         self.machine = nil
+    }
+
+    public var machineIsRunning: Bool {
+        get async { await machine?.isRunning ?? false }
     }
 
     // The clipboard and the display hear of it before osmatesd, so that a request meanwhile finds them in step. A
@@ -425,6 +476,7 @@ public actor VirtualMachineRunner {
         let wasRunning = pauseReason == nil
         pauseReason = reason
         quiet.hold(reason.description, at: .now)
+        holdReadinessCheck()
         await clipboard.sync?.observePause(reason.description)
         if wasRunning {
             letGoOfCallersInputAfterTheTurn()
@@ -443,6 +495,7 @@ public actor VirtualMachineRunner {
         clockFellBehind()
         await report(.running, detail: shutDownRequest == nil ? nil : Self.shutDownRequested)
         startClockStep()
+        resumeReadinessCheck()
         await takeUpHeldDisplay()
     }
 
@@ -465,10 +518,20 @@ public actor VirtualMachineRunner {
                 var renewed = try await coordinator.rejoin(current, state: sent, worker: worker, control: self)
                 renewed.installation = installation
                 await setControl(renewed.control.map { ControlState($0, canUndo: renewed.canUndo) })
+                // osmatesd could not make the shared network again; it tries at the next rejoin (ADR-0078).
+                if let problem = renewed.networkProblem, renewed.sharedNetwork == nil {
+                    assignment = renewed
+                    let explained = await hostNetwork.explain(problem)
+                    await report(state, detail: "Network connection lost: \(explained)")
+                    await setNetwork(.lost(reason: explained.description))
+                    throw NetworkSetupError(explained)
+                }
                 // A machine not made yet takes the new network from run().
                 if renewed.sharedNetwork != current.sharedNetwork, let machine {
                     try await machine.reconnectNetwork(to: renewed.sharedNetwork)
                     await report(state, detail: "Joined a new shared network after osmatesd restarted.")
+                    linkChanges()
+                    startReadinessCheck()
                 }
                 assignment = renewed
                 if let pauseReason {
@@ -819,7 +882,10 @@ public actor VirtualMachineRunner {
         try? await coordinator.reportProgress(Double(percent) / 100, for: id)
     }
 
-    func report(_ state: VirtualMachineState, detail: String? = nil) async {
+    func report(
+        _ state: VirtualMachineState, detail: String? = nil, networkProblem: HostNetworkProblem? = nil,
+        endsWorker: Bool = false
+    ) async {
         // A lost network's, a rejoin's or a pause's report would show a machine that is stopping as running or paused
         // again.
         if !state.isFinal, self.state.isFinal || (isShuttingDown && state != .stopping) { return }
@@ -835,10 +901,15 @@ public actor VirtualMachineRunner {
             report.isShutDownRequested = isShutDownRequested
             report.shutdownWait = shownWait
             report.isShutDownUnanswered = state == .running && unansweredNotice != nil
+            report.networkProblem = networkProblem
         }
         guard !isDetached else { return }
         // The machine keeps running when the supervisor is unreachable; rejoin() reports the state later.
-        try? await coordinator.report(state, detail: detail, pauseReason: pauseReason, shutdownWait: wait, for: id)
+        try? await coordinator.report(
+            WorkerReport(
+                state, detail: detail, pauseReason: pauseReason, shutdownWait: wait, networkProblem: networkProblem,
+                worker: worker, endsWorker: endsWorker),
+            for: id)
     }
 
     // MARK: - The machine's window (ADR-0048)
@@ -1016,20 +1087,23 @@ public actor VirtualMachineRunner {
         guard case .ready(let agent, _) = agent, agent.isConnected else { return startConnectStep() }
         clockStep = Task {
             let answered = await setClock(with: agent)
+            await readBackClock(with: agent)
             clockStep = nil
             if answered { startClockStep() }
         }
     }
 
-    // True when the agent answered.
+    // True when the agent answered. Each set is read back once the agent is announced (ADR-0078).
     private func setClock(with agent: any GuestAgent) async -> Bool {
         let lapses = clockLapses
         do {
             try await agent.setClock(to: .now)
         } catch {
+            readiness.clockSet = .failed(String(describing: error))
             return false
         }
         if lapses == clockLapses { needsClock = false }
+        readiness.clockSet = .succeeded
         return true
     }
 
@@ -1076,7 +1150,7 @@ public actor VirtualMachineRunner {
     }
 
     // Paused, or held for a snapshot: neither its display driver nor its agent answers (ADR-0053).
-    private var isGuestHeld: Bool { pauseReason != nil || isTakingSnapshot }
+    var isGuestHeld: Bool { pauseReason != nil || isTakingSnapshot }
 
     // What the display did while the guest was held is taken up now that it runs again.
     private func takeUpHeldDisplay() async {
@@ -1393,8 +1467,11 @@ public actor VirtualMachineRunner {
             announcedAgent = identity.build
             await record(.agentConnected(agent: identity.description))
         }
+        forgetReadiness()
         setAgent(.ready(agent, identity))
         takesRestoredDisplay = false
+        agentAnswered()
+        startReadinessCheck()
         await resizing?.agentConnected()
         await keepClock(with: agent, timeout: timing.heartbeatTimeout)
         return true
@@ -1651,7 +1728,7 @@ public actor VirtualMachineRunner {
         }
     }
 
-    private var isAgentAnswering: Bool {
+    var isAgentAnswering: Bool {
         quiet.isAnswering(heartbeatSentAt: heartbeatSentAt, window: timing.heartbeatTimeout, at: .now)
     }
 
@@ -2030,6 +2107,8 @@ extension VirtualMachineRunner: MachineControl {
             }
             let wasRunning = pauseReason == nil
             isTakingSnapshot = true
+            // A request in flight would time out in the hold and read as the guest's own failure.
+            let heldCheck = wasRunning && holdReadinessCheck()
             if wasRunning {
                 quiet.hold(Self.takingSnapshot, at: .now)
                 showSnapshotLater()
@@ -2053,6 +2132,9 @@ extension VirtualMachineRunner: MachineControl {
                 if pauseReason == nil, !isShuttingDown {
                     await resizing?.guestResumed()
                     await takeUpHeldDisplay()
+                    if heldCheck {
+                        resumeReadinessCheck()
+                    }
                 }
             }
             try outcome.get()
@@ -2467,20 +2549,23 @@ extension VirtualMachineRunner: MachineControl {
         if let pauseReason {
             var identity: GuestAgentIdentity?
             if case .ready(_, let ready) = agent { identity = ready }
-            return GuestAgentStatus(identity: identity, problem: "The machine is paused: \(pauseReason.description).")
+            return GuestAgentStatus(
+                identity: identity, problem: "The machine is paused: \(pauseReason.description).",
+                readiness: currentReadiness)
         }
         switch agent {
         case .ready(let agent, let identity) where agent.isConnected:
             let timeout = timing.heartbeatTimeout
             let guestDisplay = await resizing?.guestDisplay
+            let readiness = currentReadiness
             do {
                 return try await Self.withTimeout(timeout) {
                     GuestAgentStatus(
                         identity: identity, guest: try await agent.info(), session: try await agent.sessionState(),
-                        display: guestDisplay)
+                        display: guestDisplay, readiness: readiness)
                 }
             } catch {
-                return GuestAgentStatus(identity: identity, problem: String(describing: error))
+                return GuestAgentStatus(identity: identity, problem: String(describing: error), readiness: readiness)
             }
         case .updating(let from, let to, _):
             return GuestAgentStatus(

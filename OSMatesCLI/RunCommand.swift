@@ -56,6 +56,10 @@ struct RunCommand: AsyncParsableCommand {
             for copied in run.copiedOut {
                 printError("Copied \(copied.bytes) bytes to \(copied.destination). \(copied.verification)")
             }
+            // Once, after the command's own output (ADR-0078).
+            if let warning = run.readiness?.warning {
+                printError(warning)
+            }
             let code = processExitCode(run.exit)
             if code != 0 { throw ExitCode(code) }
         }

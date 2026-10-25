@@ -133,6 +133,33 @@ public struct BaseImage: Hashable, Sendable {
     }
 }
 
-public protocol HostResolvers: Sendable {
+// What the Mac's own network looks like, for a guest's seed and its readiness, and why a network did not start
+// (ADR-0078).
+public protocol HostNetwork: Sendable {
     func nameservers() -> [IPv4Address]
+    // A routing-table lookup; nothing is sent.
+    func route(toward destination: IPv4Address) -> HostRoute?
+    // What socketfilterfw printed of the firewall's state, as printed, or nothing when it did not answer in time.
+    func firewallState() async -> [String]
+}
+
+extension HostNetwork {
+    // RFC 5737's documentation range, looked up only, never sent to: it follows the Mac's default or 0/1 route.
+    public static var internetProbe: IPv4Address { IPv4Address(0xC633_6401) }
+
+    public func internetRoute() -> HostRoute? {
+        route(toward: Self.internetProbe)
+    }
+
+    // The firewall's lines and the Mac's internet route, which a network problem names.
+    public func explain(_ problem: HostNetworkProblem) async -> HostNetworkProblem {
+        var problem = problem
+        if problem.firewall.isEmpty {
+            problem.firewall = await firewallState()
+        }
+        if problem.internet == nil {
+            problem.internet = internetRoute().map { .through($0) } ?? .noRoute
+        }
+        return problem
+    }
 }

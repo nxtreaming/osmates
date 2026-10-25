@@ -49,6 +49,18 @@ public final class MachineWindowModel {
         MachineCommands(report, traits: traits)
     }
 
+    // What the window's subtitle says of the guest's network while the machine runs (ADR-0078).
+    public enum NetworkNotice: Hashable, Sendable {
+        case noInternet
+        case off
+    }
+
+    public var networkNotice: NetworkNotice? {
+        guard report.state == .running, let network = report.network else { return nil }
+        if network == .off { return .off }
+        return network.warns ? .noInternet : nil
+    }
+
     // The spec's until the runner's first report says (ADR-0054).
     public var shortcuts: ShortcutProfile? {
         report.shortcuts ?? ShortcutProfile.effective(spec.shortcuts, for: spec.system)
@@ -97,6 +109,11 @@ public final class MachineWindowModel {
     // Once the window shows none of the stopped machine's views.
     public func releaseMachine() async {
         await runner.releaseMachine()
+    }
+
+    // After its run ended, as one still starting that cannot be stopped (ADR-0078).
+    public var machineIsRunning: Bool {
+        get async { await runner.machineIsRunning }
     }
 
     public func resume() async throws {
@@ -154,19 +171,24 @@ public final class MachineWindowModel {
         report.state == .paused && report.pauseReason == .person
     }
 
-    // Starts the stopped machine in a new worker and returns that worker once the machine runs in it.
-    public func start() async throws -> Int32 {
+    // Starts the stopped machine in a new worker and returns that worker once the machine runs in it; without its
+    // network for that run only (ADR-0078).
+    public func start(withoutNetwork: Bool = false) async throws -> Int32 {
         isStarting = true
         defer { isStarting = false }
         let since = try await latestEvent()
         switch try await learnTraits() {
         case .library(isEphemeral: false):
-            _ = try await service.startMachine(named: spec.id.description)
+            _ = try await service.startMachine(
+                named: spec.id.description, options: StartOptions(withoutNetwork: withoutNetwork))
         case .library(isEphemeral: true):
             throw ServiceError.noSuchMachine(spec.name)
         case .specFile:
             var spec = spec
             spec.savedState = nil
+            if withoutNetwork {
+                spec.network = nil
+            }
             _ = try await service.start(spec)
         case .installation:
             throw ServiceError.creationExists(spec.name, interrupted: false)
@@ -206,6 +228,9 @@ public final class MachineWindowModel {
                 case .running, .paused: return pid
                 case .failed:
                     failedStarts.insert(pid)
+                    if let problem = status.networkProblem {
+                        throw ServiceError.networkUnavailable(problem)
+                    }
                     throw ServiceError.launchFailed(status.detail ?? "The machine failed to start.")
                 case .starting, .stopping, .stopped: break
                 }

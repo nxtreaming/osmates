@@ -49,8 +49,7 @@ public protocol VirtualMachineService: Sendable {
     func storageEstimate(template: String, diskSize: UInt64, file: InstallationFileInfo?) async throws
         -> StorageEstimate
     func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration
-    // Without a window, its window waits for the Dock icon or Show Window (ADR-0071).
-    func startMachine(named name: String, opensWindow: Bool) async throws -> VirtualMachineStatus
+    func startMachine(named name: String, options: StartOptions) async throws -> VirtualMachineStatus
     // Deletes a machine, or a creation, which stops first.
     func deleteMachine(named name: String) async throws
 
@@ -96,7 +95,7 @@ extension VirtualMachineService {
     }
 
     public func startMachine(named name: String) async throws -> VirtualMachineStatus {
-        try await startMachine(named: name, opensWindow: true)
+        try await startMachine(named: name, options: StartOptions())
     }
 }
 

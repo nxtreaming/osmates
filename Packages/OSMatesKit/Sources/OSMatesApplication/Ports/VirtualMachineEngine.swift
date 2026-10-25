@@ -54,6 +54,18 @@ public protocol RunningMachine: Sendable {
     func setRealTimeClock(_ offset: RealTimeClockOffset) async throws
 }
 
+// The host could not give the machine its network; the runner adds the firewall's state and the Mac's route before it
+// reports the machine failed (ADR-0078).
+public struct NetworkSetupError: Error, Sendable, CustomStringConvertible {
+    public var problem: HostNetworkProblem
+
+    public init(_ problem: HostNetworkProblem) {
+        self.problem = problem
+    }
+
+    public var description: String { problem.description }
+}
+
 public enum MachineEvent: Sendable, Equatable {
     case stopped
     case failed(String)

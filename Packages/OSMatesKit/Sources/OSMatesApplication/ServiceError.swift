@@ -12,7 +12,9 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     // Resume lifts only the person's pause; the host holds the guest for the reason given (ADR-0048).
     case notPausedByPerson(VirtualMachineID, String)
     case notPaused(VirtualMachineID)
-    case networkUnavailable(String)
+    case networkUnavailable(HostNetworkProblem)
+    // The worker of a machine's last run said it ends, and has not yet (ADR-0078).
+    case previousWorkerRunning(String, worker: Int32)
     case launchFailed(String)
     case installationFailed(String)
     case displayUnavailable(VirtualMachineID)
@@ -181,8 +183,10 @@ extension ServiceError: CustomStringConvertible {
             "Virtual machine \(id) cannot resume while \(reason)."
         case .notPaused(let id):
             "Virtual machine \(id) is not paused."
-        case .networkUnavailable(let reason):
-            "The network is unavailable: \(reason)"
+        case .networkUnavailable(let problem):
+            problem.description
+        case .previousWorkerRunning(let name, let worker):
+            "The worker of \(name)'s last run (process \(worker)) has not ended yet; try again in a moment."
         case .launchFailed(let reason):
             "The worker could not be launched: \(reason)"
         case .installationFailed(let reason):

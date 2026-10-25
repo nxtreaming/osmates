@@ -34,13 +34,8 @@ public final class XPCWorkerCoordinator: WorkerCoordinator {
             for: .rejoin(assignment, state: state, worker: worker), operation: "rejoin")
     }
 
-    public func report(
-        _ state: VirtualMachineState, detail: String?, pauseReason: PauseReason?, shutdownWait: ShutdownWait?,
-        for id: VirtualMachineID
-    ) async throws {
-        let request = DaemonRequest.report(
-            state, detail: detail, pauseReason: pauseReason, shutdownWait: shutdownWait, machine: id)
-        guard case .done = try await connection.send(request).reply else {
+    public func report(_ report: WorkerReport, for id: VirtualMachineID) async throws {
+        guard case .done = try await connection.send(.report(report, machine: id)).reply else {
             throw XPCTransportError.unexpectedReply("report")
         }
     }

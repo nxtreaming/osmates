@@ -17,16 +17,39 @@ public protocol WorkerCoordinator: Sendable {
         worker: Int32,
         control: any MachineControl
     ) async throws -> MachineAssignment
-    // `pauseReason` says why a paused machine holds its guest, and `shutdownWait` what a stopping one waits for
-    // (ADR-0060).
-    func report(
-        _ state: VirtualMachineState, detail: String?, pauseReason: PauseReason?, shutdownWait: ShutdownWait?,
-        for id: VirtualMachineID
-    ) async throws
+    // Taken only from the machine's current worker (ADR-0078).
+    func report(_ report: WorkerReport, for id: VirtualMachineID) async throws
     // How far a macOS installation is, from 0 to 1.
     func reportProgress(_ fraction: Double, for id: VirtualMachineID) async throws
     // What the worker saw of the guest: its agent coming and going, the login screen, prompts.
     func record(_ event: VirtualMachineEvent.Kind, for id: VirtualMachineID) async throws
+}
+
+public struct WorkerReport: Codable, Hashable, Sendable {
+    public var state: VirtualMachineState
+    public var detail: String?
+    // Why a paused machine holds its guest, and what a stopping one waits for (ADR-0060).
+    public var pauseReason: PauseReason?
+    public var shutdownWait: ShutdownWait?
+    // Why a failed machine got no network.
+    public var networkProblem: HostNetworkProblem?
+    public var worker: Int32
+    // The worker ends with this report, as with a machine it could not stop that is still starting (ADR-0078).
+    public var endsWorker: Bool
+
+    public init(
+        _ state: VirtualMachineState, detail: String? = nil, pauseReason: PauseReason? = nil,
+        shutdownWait: ShutdownWait? = nil, networkProblem: HostNetworkProblem? = nil, worker: Int32,
+        endsWorker: Bool = false
+    ) {
+        self.state = state
+        self.detail = detail
+        self.pauseReason = pauseReason
+        self.shutdownWait = shutdownWait
+        self.networkProblem = networkProblem
+        self.worker = worker
+        self.endsWorker = endsWorker
+    }
 }
 
 public struct MachineAssignment: Codable, Hashable, Sendable {
@@ -51,11 +74,13 @@ public struct MachineAssignment: Codable, Hashable, Sendable {
     // The agent's lease the window shows, which a worker hands a restarted osmatesd (ADR-0077 point 9).
     public var control: MachineLease?
     public var canUndo: Bool
+    // Why a rejoin has no lease on the machine's shared network; the next rejoin makes the network again (ADR-0078).
+    public var networkProblem: HostNetworkProblem?
 
     public init(
         spec: VirtualMachineSpec, sharedNetwork: NetworkLease? = nil, protectedFolders: [URL] = [],
         installation: Installation? = nil, opensWindow: Bool = true, control: MachineLease? = nil,
-        canUndo: Bool = false
+        canUndo: Bool = false, networkProblem: HostNetworkProblem? = nil
     ) {
         self.spec = spec
         self.sharedNetwork = sharedNetwork
@@ -64,6 +89,7 @@ public struct MachineAssignment: Codable, Hashable, Sendable {
         self.opensWindow = opensWindow
         self.control = control
         self.canUndo = canUndo
+        self.networkProblem = networkProblem
     }
 
     public var isInstallation: Bool { installation != nil }

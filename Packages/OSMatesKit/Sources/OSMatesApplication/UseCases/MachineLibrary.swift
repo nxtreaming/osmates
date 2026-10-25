@@ -9,7 +9,7 @@ public actor MachineLibrary {
     private let images: any ImageProvider
     private let restoreImages: any RestoreImageCatalog
     private let secrets: any SecretStore
-    private let resolvers: any HostResolvers
+    private let hostNetwork: any HostNetwork
     private let bundleLock: any BundleLock
     private let defaultUser: String
     private let hostBuild: String?
@@ -30,7 +30,7 @@ public actor MachineLibrary {
         images: any ImageProvider,
         restoreImages: any RestoreImageCatalog,
         secrets: any SecretStore,
-        resolvers: any HostResolvers,
+        hostNetwork: any HostNetwork,
         bundleLock: any BundleLock,
         catalog: [GuestImage] = GuestImage.catalog,
         host: HostCapacity,
@@ -48,7 +48,7 @@ public actor MachineLibrary {
         self.images = images
         self.restoreImages = restoreImages
         self.secrets = secrets
-        self.resolvers = resolvers
+        self.hostNetwork = hostNetwork
         self.bundleLock = bundleLock
         self.catalog = catalog
         templates = MachineTemplate.catalog(images: catalog)
@@ -557,7 +557,7 @@ public actor MachineLibrary {
             user: machine.account.user,
             authorizedKeys: machine.account.authorizedKeys,
             macAddress: macAddress,
-            nameservers: resolvers.nameservers()
+            nameservers: hostNetwork.nameservers()
         )
     }
 

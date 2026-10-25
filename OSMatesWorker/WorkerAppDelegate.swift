@@ -42,8 +42,11 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .appending(path: "Resources", directoryHint: .isDirectory)
         // Both engines copy running disks in their holds and separate shared ones before the guest runs (ADR-0053).
         let diskImages = APFSDiskImageCopier()
+        let networks = NetworkBinder(coordinator: coordinator)
         let virtualization = VirtualizationEngine(
-            bindNetwork: NetworkBinder(coordinator: coordinator).bind,
+            bindNetwork: { attachment, lease, system in
+                try await networks.bind(attachment, lease: lease, system: system)
+            },
             presentDisplay: { [weak self] view, _, input in self?.present(view, input: input) },
             guestAgent: VirtualizationEngine.GuestAgentEndpoint(port: GuestAgentChannel.port) {
                 connection, frozenTime in
@@ -71,7 +74,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 presentDisplay: { [weak self] view, _, keys in
                     self?.present(view, input: EngineDisplayInput(view: view, keys: keys))
                 },
-                bindNetwork: NetworkBinder(coordinator: coordinator).link,
+                bindNetwork: networks.link,
                 connectGuestAgent: { connection, frozenTime in
                     try await GuestAgentClient.connect(over: connection, frozenTime: frozenTime)
                 },
@@ -97,7 +100,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             pasteboard: pasteboard, files: files, folder: (try? files.resolve(folder).path) ?? folder)
         // An installation holds its staging bundle's lock for as long as the worker runs (ADR-0063).
         let runner = VirtualMachineRunner(
-            id: id, worker: getpid(), coordinator: coordinator, engine: engine, bundleLock: FileBundleLock(),
+            id: id, worker: getpid(), coordinator: coordinator, engine: engine, hostNetwork: SystemHostNetwork(),
+            bundleLock: FileBundleLock(),
             guestAgents: guestAgents, workerLog: { try ProcessLog.entries() },
             log: { logger.notice("\($0, privacy: .public)") }, clipboardHost: clipboard,
             screenReader: VisionTextRecognizer(), capacity: FileMachineStore.volume(holding:))
@@ -144,16 +148,18 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     // A window on screen stays after a stop from itself or the guest, with Start; otherwise the worker ends with the
-    // machine, as after a forced stop through osmatesd.
+    // machine, as after a forced stop through osmatesd, and so does a machine still starting, which only the end of its
+    // process stops (ADR-0078).
     private func machineStopped() async {
         let endsWorker = await runner?.stopEndsWorker ?? false
         if !isTerminating, !endsWorker {
             _ = try? await model?.learnTraits()
         }
+        let isRunning = await model?.machineIsRunning ?? false
         guard let model, let windowController, let window = windowController.window,
             StopPolicy.keepsWindow(
                 isTerminating: isTerminating || endsWorker, windowIsVisible: window.isVisible && !window.isMiniaturized,
-                traits: model.traits)
+                traits: model.traits, machineIsRunning: isRunning)
         else {
             runner = nil
             NSApp.terminate(nil)

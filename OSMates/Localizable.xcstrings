@@ -572,6 +572,9 @@
     "Name" : {
 
     },
+    "Network" : {
+
+    },
     "Never" : {
 
     },
@@ -588,6 +591,9 @@
 
     },
     "No Machines" : {
+
+    },
+    "No Network" : {
 
     },
     "No agent has used OSMates yet. The first time one uses a machine, OSMates asks you." : {
@@ -771,6 +777,9 @@
 
     },
     "Start" : {
+
+    },
+    "Start Without Network" : {
 
     },
     "Start the machine" : {

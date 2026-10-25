@@ -22,12 +22,16 @@ public struct MachineReport: Hashable, Sendable {
     public var isShutDownUnanswered: Bool
     // The agent that drives the machine, while one does (ADR-0077 point 12).
     public var control: ControlState?
+    // The worker's last check of the guest's network while it runs, and why the host gave it none (ADR-0078).
+    public var network: GuestNetwork?
+    public var networkProblem: HostNetworkProblem?
 
     public init(
         state: VirtualMachineState, detail: String? = nil, pauseReason: PauseReason? = nil,
         isShutDownRequested: Bool = false, display: DisplaySpec? = nil, clipboard: ClipboardStatus? = nil,
         shortcuts: ShortcutProfile? = nil, isTakingSnapshot: Bool = false, shutdownWait: ShutdownWait? = nil,
-        isShutDownUnanswered: Bool = false, control: ControlState? = nil
+        isShutDownUnanswered: Bool = false, control: ControlState? = nil, network: GuestNetwork? = nil,
+        networkProblem: HostNetworkProblem? = nil
     ) {
         self.state = state
         self.detail = detail
@@ -40,5 +44,7 @@ public struct MachineReport: Hashable, Sendable {
         self.shutdownWait = shutdownWait
         self.isShutDownUnanswered = isShutDownUnanswered
         self.control = control
+        self.network = network
+        self.networkProblem = networkProblem
     }
 }

@@ -13,6 +13,7 @@ mod identity;
 mod info;
 #[cfg(any(windows, test))]
 mod install;
+mod network;
 mod power;
 #[cfg(windows)]
 mod privilege;

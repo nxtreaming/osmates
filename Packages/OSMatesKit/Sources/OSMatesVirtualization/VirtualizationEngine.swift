@@ -9,15 +9,27 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     public struct NetworkBinding {
         public var attachment: VZNetworkDeviceAttachment
         public var retainedObject: AnyObject?
+        // Another attachment to the same vmnet network, which a restore cycles the link to (ADR-0078).
+        public var reattach: (@MainActor () -> VZNetworkDeviceAttachment)?
+        // For the framework's NAT: why the network sharing service did not start the machine, if it says (ADR-0078).
+        public var diagnose: (@Sendable () async -> HostNetworkProblem?)?
 
-        public init(attachment: VZNetworkDeviceAttachment, retainedObject: AnyObject? = nil) {
+        public init(
+            attachment: VZNetworkDeviceAttachment, retainedObject: AnyObject? = nil,
+            reattach: (@MainActor () -> VZNetworkDeviceAttachment)? = nil,
+            diagnose: (@Sendable () async -> HostNetworkProblem?)? = nil
+        ) {
             self.attachment = attachment
             self.retainedObject = retainedObject
+            self.reattach = reattach
+            self.diagnose = diagnose
         }
     }
 
-    // Supplied by the composition root: the network can come from vmnet or from the daemon.
-    public typealias NetworkBinder = @MainActor (NetworkAttachment, NetworkLease?) async throws -> NetworkBinding
+    // Supplied by the composition root: the network can come from vmnet or from the daemon, and a machine on NAT
+    // takes the framework's or its own by its guest (ADR-0078). A network that does not start throws NetworkSetupError.
+    public typealias NetworkBinder =
+        @MainActor (NetworkAttachment, NetworkLease?, GuestOperatingSystem?) async throws -> NetworkBinding
 
     // Supplied by the composition root, because windows belong to the app; with the person's way to the guest.
     public typealias DisplayPresenter = @MainActor (NSView, VirtualMachineSpec, PersonInput) -> Void
@@ -65,10 +77,10 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         await diskImages.separateDisks(of: spec)
         var networkBinding: (binding: NetworkBinding, rebind: VirtualizationMachine.Rebind)?
         if let network = spec.network {
-            let bindNetwork = bindNetwork
+            let (bindNetwork, system) = (bindNetwork, spec.system)
             networkBinding = (
-                try await bindNetwork(network, sharedNetwork),
-                rebind: { lease in try await bindNetwork(network, lease) }
+                try await bindNetwork(network, sharedNetwork, system),
+                rebind: { lease in try await bindNetwork(network, lease, system) }
             )
         }
         let configuration = try VirtualMachineConfigurationBuilder(macGuestTools: macGuestTools)
