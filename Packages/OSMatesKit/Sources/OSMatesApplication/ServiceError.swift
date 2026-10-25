@@ -1,3 +1,4 @@
+import Foundation
 import OSMatesDomain
 
 // Codable because it crosses process boundaries.
@@ -94,6 +95,35 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case workerNotAnswering(machine: String, call: String, after: Duration, worker: Int32?, isInput: Bool)
     // osmatesd did not send input to a worker that has owed an earlier input an answer this long.
     case inputNotSent(machine: String, earlierUnansweredFor: Duration, worker: Int32?)
+    // An agent's session may not do it, and why; each text says what to do next (ADR-0077).
+    case notPermitted(PermissionDenial)
+    // The person is asked on the Mac; the same call again finds the same question.
+    case approvalPending(ApprovalTicket)
+    case approvalRefused(String, until: Date)
+    case approvalExpired(String)
+    case controlHeld(by: String, until: Date)
+    case controlPausedByPerson(since: Date)
+    case notThisSessionsProcess(String)
+    case notThisSessionsJob(String)
+}
+
+public struct PermissionDenial: Codable, Hashable, Sendable {
+    public enum Reason: Codable, Hashable, Sendable {
+        // The profile `osmates mcp` was registered with leaves it out, whatever the person grants.
+        case profile(AgentProfile)
+        // Starting a spec file, passwords, settings, shares, answering questions and the like.
+        case personOnly
+        // The lease needs a grant that changes the machine first.
+        case nothingToControl
+    }
+
+    public var operation: String
+    public var reason: Reason
+
+    public init(operation: String, reason: Reason) {
+        self.operation = operation
+        self.reason = reason
+    }
 }
 
 public enum SpacePurpose: String, Codable, Hashable, Sendable {
@@ -262,6 +292,35 @@ extension ServiceError: CustomStringConvertible {
         case .inputNotSent(let machine, let unanswered, let worker):
             "The worker of \(machine) has not answered an earlier input for \(unanswered.spoken), so this input was not "
                 + "sent" + Self.workerLog(worker) + "."
+        case .notPermitted(let denial):
+            switch denial.reason {
+            case .profile(let profile):
+                "The \(profile.rawValue) profile this server runs with does not allow \(denial.operation). The person "
+                    + "chooses the profile when they register OSMates with the client."
+            case .personOnly:
+                "\(denial.operation) is for the person only; ask them to do it in OSMates or with the osmates command."
+            case .nothingToControl:
+                "Taking \(denial.operation)'s lease needs permission to change it first; ask for what you need by "
+                    + "calling the tool that does it."
+            }
+        case .approvalPending(let ticket):
+            "OSMates is asking the person on the Mac whether to \(ticket.summary) (question \(ticket.id), open until "
+                + "\(ticket.expiresAt.formatted(.iso8601))). Call again with the same arguments once they answered."
+        case .approvalRefused(let summary, let until):
+            "The person did not allow you to \(summary). OSMates does not ask again before "
+                + "\(until.formatted(.iso8601)); ask the person in your conversation instead."
+        case .approvalExpired(let summary):
+            "Nobody answered whether to \(summary) within 10 minutes. Call again to ask once more."
+        case .controlHeld(let holder, let until):
+            "\(holder) drives this machine until \(until.formatted(.iso8601)). Wait with control_acquire and "
+                + "wait_seconds, or ask the person."
+        case .controlPausedByPerson(let since):
+            "The person took over this machine at \(since.formatted(.iso8601)) and your changes wait until they resume "
+                + "you. Reading the screen and files goes on."
+        case .notThisSessionsProcess(let process):
+            "Process \(process) was not started by this session."
+        case .notThisSessionsJob(let job):
+            "Job \(job) was not started by this session."
         case .sshHostKeyChanged(let name):
             "The host key of \(name) is not the one pinned at its first connection, so ssh refuses it. If the guest's "
                 + "keys were made again, as by a revert to a snapshot from before they were, renew the pin with "

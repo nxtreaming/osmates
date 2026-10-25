@@ -7,8 +7,14 @@ public protocol MachineControl: Sendable {
     func screenshot(maxPixelSize: Int?) async throws -> Screenshot
     func displayState() async throws -> DisplayState
     func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait
-    // Points are guest pixels of what the display shows when the actions run.
-    func perform(_ actions: [InputAction]) async throws
+    // Points are guest pixels of what the display shows when the actions run. An agent's input stops at the person's
+    // (ADR-0077 point 9).
+    func perform(_ actions: [InputAction], origin: InputOrigin) async throws
+    // An agent's lease begins; true when the person used the window within `MachineLease.recentInput`, so that it
+    // starts paused.
+    func beginControl(_ state: ControlState) async throws -> Bool
+    // What the window shows of the lease; nil once nobody drives the machine.
+    func showControl(_ state: ControlState?) async throws
     func resizeDisplay(_ display: DisplaySpec) async throws -> DisplayResizeResult
     // False when the snapshot has no memory and the guest's cached data was not written to its disks first.
     func snapshot(into directory: URL, includingMemory: Bool) async throws -> Bool
@@ -32,4 +38,16 @@ public protocol MachineControl: Sendable {
     // Turns the machine off at once without asking the guest, also while a stop waits for Windows, and ends a macOS
     // installation; the worker then ends (ADR-0060, ADR-0063).
     func powerOff() async throws
+}
+
+// Who sent input: the window's own input is the person's and never comes this way.
+public enum InputOrigin: String, Codable, Hashable, Sendable {
+    case person
+    case agent
+}
+
+extension MachineControl {
+    public func perform(_ actions: [InputAction]) async throws {
+        try await perform(actions, origin: .person)
+    }
 }

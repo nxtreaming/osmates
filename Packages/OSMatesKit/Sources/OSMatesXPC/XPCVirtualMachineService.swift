@@ -3,7 +3,7 @@ import OSMatesApplication
 import OSMatesContracts
 import OSMatesDomain
 
-public struct XPCVirtualMachineService: VirtualMachineService, JobService {
+public struct XPCVirtualMachineService: VirtualMachineService, JobService, AgentAccessService {
     private let connection: DaemonConnection
 
     public init(connection: DaemonConnection) {
@@ -207,6 +207,62 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService {
         try await send(.events(after: sequence, machine: machine, wait: wait), "events") {
             if case .events(let events) = $0 { events } else { nil }
         }
+    }
+
+    public func acquireControl(of machine: String, minutes: Int?, waiting wait: Duration) async throws -> MachineLease {
+        try await send(.acquireControl(machine: machine, minutes: minutes, wait: wait), "acquireControl") {
+            if case .lease(let lease?) = $0 { lease } else { nil }
+        }
+    }
+
+    public func releaseControl(of machine: String) async throws {
+        try await perform(.releaseControl(machine: machine), "releaseControl")
+    }
+
+    public func control(_ change: PersonControl, of machine: String) async throws -> MachineLease? {
+        try await send(.personControl(change, machine: machine), "personControl") { reply -> MachineLease?? in
+            if case .lease(let lease) = reply { .some(lease) } else { nil }
+        }
+    }
+
+    public func undoAgentSession(of machine: String) async throws -> VirtualMachineStatus {
+        try await send(.undoAgentSession(machine: machine), "undoAgentSession") {
+            if case .virtualMachine(let status) = $0 { status } else { nil }
+        }
+    }
+
+    public func permissions() async throws -> AgentPermissions {
+        try await send(.permissions, "permissions") {
+            if case .permissions(let permissions) = $0 { permissions } else { nil }
+        }
+    }
+
+    public func grant(_ request: GrantRequest) async throws -> PermissionGrant {
+        try await send(.grant(request), "grant") { if case .grant(let grant) = $0 { grant } else { nil } }
+    }
+
+    public func revoke(_ request: RevokeRequest) async throws -> Int {
+        try await send(.revoke(request), "revoke") { if case .count(let count) = $0 { count } else { nil } }
+    }
+
+    public func approvals(after sequence: UInt64?, waiting wait: Duration) async throws -> [ApprovalRequest] {
+        try await send(.approvals(after: sequence, wait: wait), "approvals") {
+            if case .approvals(let approvals) = $0 { approvals } else { nil }
+        }
+    }
+
+    public func answer(_ id: ApprovalID, with answer: ApprovalAnswer) async throws {
+        try await perform(.answerApproval(id, answer), "answerApproval")
+    }
+
+    public func waitForApproval(_ id: ApprovalID, waiting wait: Duration) async throws -> ApprovalOutcome {
+        try await send(.waitForApproval(id, wait: wait), "waitForApproval") {
+            if case .approvalOutcome(let outcome) = $0 { outcome } else { nil }
+        }
+    }
+
+    public func machineAccess() async throws -> [MachineAccess] {
+        try await send(.machineAccess, "machineAccess") { if case .access(let access) = $0 { access } else { nil } }
     }
 
     public func startJob(_ request: JobRequest, media: HandedFile?) async throws -> JobStatus {

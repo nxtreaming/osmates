@@ -1,18 +1,32 @@
 import AppKit
+import OSMatesDomain
 import OSMatesPresentation
 
 // An alert that asks before something is lost for good, or takes long. A destructive button is not the default, so
 // Return does nothing; Cancel answers Esc and Command-Period (HIG Alerts, HIG Buttons).
 enum Confirmation {
-    static func ask(_ message: String, detail: String, action: String, isDestructive: Bool = true) async -> Bool {
+    enum Style {
+        case destructive
+        // The default button: Return takes it.
+        case ordinary
+        // What the person chose loses work, so Return does not take it by habit, without a destructive style either.
+        case withoutDefault
+    }
+
+    static func ask(_ message: String, detail: String, action: String, style: Style = .destructive) async -> Bool {
         let alert = NSAlert()
-        alert.alertStyle = isDestructive ? .warning : .informational
+        alert.alertStyle = style == .destructive ? .warning : .informational
         alert.messageText = message
         alert.informativeText = detail
         let button = alert.addButton(withTitle: action)
-        if isDestructive {
+        switch style {
+        case .destructive:
             button.hasDestructiveAction = true
             button.keyEquivalent = ""
+        case .withoutDefault:
+            button.keyEquivalent = ""
+        case .ordinary:
+            break
         }
         let cancel = alert.addButton(withTitle: String(localized: "Cancel"))
         cancel.keyEquivalent = "\u{1b}"
@@ -93,7 +107,7 @@ enum Confirmation {
         guard
             await ask(
                 String(localized: "Compact the disk of “\(item.name)”?"), detail: detail,
-                action: String(localized: "Compact"), isDestructive: false)
+                action: String(localized: "Compact"), style: .ordinary)
         else { return }
         await model.compact(item)
     }
@@ -124,6 +138,22 @@ enum Confirmation {
                 action: String(localized: "Force Stop"))
         else { return }
         await model.forceStop(item)
+    }
+
+    // The machine's disks go back to the session's snapshot, the person's changes since then too (ADR-0077 point 10).
+    static func undoAgentSession(_ item: LibraryEntry, to snapshot: SnapshotRecord, in model: LibraryModel) async {
+        let agent = snapshot.session?.clientName ?? String(localized: "the agent")
+        let time = snapshot.createdAt.formatted(date: .omitted, time: .shortened)
+        guard
+            await ask(
+                String(localized: "Undo \(agent)’s session on \(item.name)?"),
+                detail: String(
+                    localized:
+                        "\(item.name)’s disks return to \(time). Changes since then are lost, yours included. Shared folders and copies on this Mac stay as they are."
+                ),
+                action: String(localized: "Undo Session"), style: .withoutDefault)
+        else { return }
+        await model.undoAgentSession(of: item)
     }
 
     // Stopping a download loses nothing kept; stopping an installation loses the machine.

@@ -163,6 +163,9 @@ public actor VirtualMachineRunner {
     private var reportedZoneOffset: Int?
     // Why the machine is paused, while it is; reported again to a restarted supervisor.
     private(set) var pauseReason: PauseReason?
+    // The agent's lease the window shows, and when the person last used the window (ADR-0077 point 9).
+    var control: ControlState?
+    var lastPersonInput: ContinuousClock.Instant?
     // The window's last request for a display, and the last display shown, while paused: both wait for the guest.
     private var heldWindowRequest: DisplaySpec?
     private var heldShownDisplay: DisplaySpec?
@@ -277,6 +280,7 @@ public actor VirtualMachineRunner {
         let assignment = try await coordinator.checkIn(id, worker: worker, control: self)
         self.assignment = assignment
         installation = assignment.installation
+        await setControl(assignment.control.map { ControlState($0, canUndo: assignment.canUndo) })
         return assignment
     }
 
@@ -455,10 +459,12 @@ public actor VirtualMachineRunner {
         while rejoinRequested, !isDetached, var current = assignment, isAlive {
             rejoinRequested = false
             current.installation = installation
+            current.control = control?.lease
             do {
                 let sent = state
                 var renewed = try await coordinator.rejoin(current, state: sent, worker: worker, control: self)
                 renewed.installation = installation
+                await setControl(renewed.control.map { ControlState($0, canUndo: renewed.canUndo) })
                 // A machine not made yet takes the new network from run().
                 if renewed.sharedNetwork != current.sharedNetwork, let machine {
                     try await machine.reconnectNetwork(to: renewed.sharedNetwork)
@@ -851,7 +857,7 @@ public actor VirtualMachineRunner {
         reportListeners[listener] = nil
     }
 
-    private func publish(_ change: (inout MachineReport) -> Void) {
+    func publish(_ change: (inout MachineReport) -> Void) {
         var report = currentReport
         change(&report)
         guard report != currentReport else { return }
@@ -1777,12 +1783,16 @@ extension VirtualMachineRunner: MachineControl {
         }
     }
 
-    // Pasting goes through the guest agent; everything else to the machine's keyboard and pointer.
-    public func perform(_ actions: [InputAction]) async throws {
-        try await withInputTurnWhileRunning { try await perform(inTurn: actions) }
+    // Pasting goes through the guest agent; everything else to the machine's keyboard and pointer. An agent's actions
+    // go one at a time, and the person's input in the window stops the rest (ADR-0077 point 9).
+    public func perform(_ actions: [InputAction], origin: InputOrigin) async throws {
+        if origin == .agent {
+            try refuseAgentInput()
+        }
+        try await withInputTurnWhileRunning { try await perform(inTurn: actions, origin: origin) }
     }
 
-    private func perform(inTurn actions: [InputAction]) async throws {
+    private func perform(inTurn actions: [InputAction], origin: InputOrigin) async throws {
         if actions.contains(where: { !$0.points.isEmpty }) {
             let shown = try await withRunningMachine { try await $0.displayState() }
             do {
@@ -1792,6 +1802,20 @@ extension VirtualMachineRunner: MachineControl {
             } catch {
                 throw ServiceError.invalidInput(String(describing: error))
             }
+        }
+        // An agent's action is noted as it goes, so that what the person's input stopped is not taken as pressed.
+        if origin == .agent {
+            for action in actions {
+                try refuseAgentInput()
+                heldByCallers.note(action)
+                if case .paste(let text) = action {
+                    try await pasteText(text)
+                    try await pressPasteShortcut()
+                } else {
+                    try await send([action])
+                }
+            }
+            return
         }
         // Before they go: of a list that fails part way, any may have.
         for action in actions {
@@ -1842,7 +1866,7 @@ extension VirtualMachineRunner: MachineControl {
     }
 
     // Once the input in its turn, if any, is done, so that what it presses goes up too.
-    private func letGoOfCallersInputAfterTheTurn() {
+    func letGoOfCallersInputAfterTheTurn() {
         Task { await withInputTurn { await letGoOfCallersInput() } }
     }
 

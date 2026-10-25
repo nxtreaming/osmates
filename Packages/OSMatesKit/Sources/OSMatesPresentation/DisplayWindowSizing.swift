@@ -87,6 +87,12 @@ public struct DisplayWindowSizing: Sendable {
         isOpen = true
     }
 
+    // The window sets its frame so that its content keeps this size, as a title bar accessory comes or goes: no
+    // request follows (ADR-0077 point 12).
+    public mutating func keepsContent(_ content: Size) {
+        ownChange = content
+    }
+
     public mutating func liveResizeStarted() {
         isLiveResizing = true
         settling = nil

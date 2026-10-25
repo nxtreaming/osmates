@@ -48,16 +48,22 @@ public struct MachineAssignment: Codable, Hashable, Sendable {
     public var installation: Installation?
     // False: the worker builds the machine's window without showing it (ADR-0071).
     public var opensWindow: Bool
+    // The agent's lease the window shows, which a worker hands a restarted osmatesd (ADR-0077 point 9).
+    public var control: MachineLease?
+    public var canUndo: Bool
 
     public init(
         spec: VirtualMachineSpec, sharedNetwork: NetworkLease? = nil, protectedFolders: [URL] = [],
-        installation: Installation? = nil, opensWindow: Bool = true
+        installation: Installation? = nil, opensWindow: Bool = true, control: MachineLease? = nil,
+        canUndo: Bool = false
     ) {
         self.spec = spec
         self.sharedNetwork = sharedNetwork
         self.protectedFolders = protectedFolders
         self.installation = installation
         self.opensWindow = opensWindow
+        self.control = control
+        self.canUndo = canUndo
     }
 
     public var isInstallation: Bool { installation != nil }

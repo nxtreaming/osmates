@@ -1,6 +1,9 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ asks for permission" : {
+
+    },
     "%@ could not be created" : {
 
     },
@@ -97,7 +100,23 @@
     "%@, paused" : {
 
     },
+    "%@’s disks return to %@. Changes since then are lost, yours included. Shared folders and copies on this Mac stay as they are." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@’s disks return to %2$@. Changes since then are lost, yours included. Shared folders and copies on this Mac stay as they are."
+          }
+        }
+      }
+    },
     "%@’s screen in the machine is locked." : {
+
+    },
+    "%lld more waiting" : {
+
+    },
+    ", asks again first" : {
 
     },
     "<name>" : {
@@ -133,7 +152,78 @@
     "Addresses" : {
 
     },
+    "Agent" : {
+
+    },
+    "Agents" : {
+
+    },
+    "Allow" : {
+
+    },
+    "Allow %@ to copy a file from this Mac to “%@”?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Allow %1$@ to copy a file from this Mac to “%2$@”?"
+          }
+        }
+      }
+    },
+    "Allow %@ to copy a file from “%@” to this Mac?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Allow %1$@ to copy a file from “%2$@” to this Mac?"
+          }
+        }
+      }
+    },
+    "Allow %@ to create machines?" : {
+
+    },
+    "Allow %@ to delete “%@”?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Allow %1$@ to delete “%2$@”?"
+          }
+        }
+      }
+    },
+    "Allow %@ to read a file on this Mac?" : {
+
+    },
+    "Allow %@ to use “%@” again?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Allow %1$@ to use “%2$@” again?"
+          }
+        }
+      }
+    },
+    "Allow %@ to use “%@”?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Allow %1$@ to use “%2$@”?"
+          }
+        }
+      }
+    },
     "Allow OSMates in Login Items, so that it can run your machines in the background." : {
+
+    },
+    "Always" : {
+
+    },
+    "An agent made it." : {
 
     },
     "Apple did not answer: %@" : {
@@ -155,6 +245,9 @@
 
     },
     "Cancel" : {
+
+    },
+    "Change its network" : {
 
     },
     "Checking the file…" : {
@@ -196,7 +289,33 @@
     "Continue" : {
 
     },
+    "Copies in “%@”" : {
+
+    },
     "Copy" : {
+
+    },
+    "Copy %@ from this Mac to “%@”" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Copy %1$@ from this Mac to “%2$@”"
+          }
+        }
+      }
+    },
+    "Copy %@ from “%@” to %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Copy %1$@ from “%2$@” to %3$@"
+          }
+        }
+      }
+    },
+    "Copy files between it and this Mac" : {
 
     },
     "Copy the command, to paste it into a terminal" : {
@@ -214,6 +333,9 @@
     "Create a machine with Linux, macOS or Windows." : {
 
     },
+    "Create machines" : {
+
+    },
     "Created" : {
 
     },
@@ -221,6 +343,9 @@
 
     },
     "Delete" : {
+
+    },
+    "Delete “%@”" : {
 
     },
     "Delete “%@”?" : {
@@ -235,10 +360,22 @@
     "Display" : {
 
     },
+    "Don’t Allow" : {
+
+    },
     "Downloading" : {
 
     },
     "Downloading, %@" : {
+
+    },
+    "Driven By" : {
+
+    },
+    "Duration" : {
+
+    },
+    "End Session" : {
 
     },
     "Failed" : {
@@ -248,6 +385,12 @@
 
     },
     "Finishing" : {
+
+    },
+    "For 24 Hours" : {
+
+    },
+    "For This Session" : {
 
     },
     "Force %@ to stop?" : {
@@ -263,6 +406,12 @@
 
     },
     "Free %@ to create this machine." : {
+
+    },
+    "From this Mac" : {
+
+    },
+    "From “%@”" : {
 
     },
     "General" : {
@@ -301,6 +450,9 @@
     "Interrupted" : {
 
     },
+    "It asks to install a machine from %@. The machine gets what the file holds." : {
+
+    },
     "It is this Mac's name, or localhost." : {
 
     },
@@ -326,6 +478,19 @@
 
     },
     "Its disk, its snapshot and its saved password are deleted. You can’t undo this." : {
+
+    },
+    "Its session on “%@” was ended. It can use “%@” as before once you allow it." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Its session on “%1$@” was ended. It can use “%2$@” as before once you allow it."
+          }
+        }
+      }
+    },
+    "Its signature does not name who made it, so it can be allowed for 24 hours at most." : {
 
     },
     "Its snapshots and clones keep the old blocks, so the Mac may use up to %@ more until they are deleted." : {
@@ -379,10 +544,16 @@
     "New Machine…" : {
 
     },
+    "New machines" : {
+
+    },
     "No Machine Selected" : {
 
     },
     "No Machines" : {
+
+    },
+    "No agent has used OSMates yet. The first time one uses a machine, OSMates asks you." : {
 
     },
     "Nobody is signed in at the machine’s screen." : {
@@ -406,6 +577,9 @@
     "Not registered" : {
 
     },
+    "Nothing allowed" : {
+
+    },
     "OK" : {
 
     },
@@ -416,6 +590,9 @@
 
     },
     "OSMates could not measure the space it needs: %@" : {
+
+    },
+    "OSMates could not tell which program it is, so it can be allowed for this session only." : {
 
     },
     "OSMates has no image named “%@”." : {
@@ -451,6 +628,9 @@
     "Password" : {
 
     },
+    "Pause" : {
+
+    },
     "Paused" : {
 
     },
@@ -469,6 +649,12 @@
     "Reached with .osmates" : {
 
     },
+    "Read %@ on this Mac" : {
+
+    },
+    "Read and write its files" : {
+
+    },
     "Register" : {
 
     },
@@ -476,6 +662,9 @@
 
     },
     "Remote Login (SSH)" : {
+
+    },
+    "Reports itself as %@." : {
 
     },
     "Resources" : {
@@ -488,6 +677,18 @@
 
     },
     "Resume the machine to reach it with ssh." : {
+
+    },
+    "Revoke" : {
+
+    },
+    "Run programs as an account that is not an administrator" : {
+
+    },
+    "Run programs as an administrator or the system" : {
+
+    },
+    "Run programs as an administrator, “%@” or the system" : {
 
     },
     "Running" : {
@@ -503,6 +704,9 @@
 
     },
     "Search" : {
+
+    },
+    "See its screen, state and logs" : {
 
     },
     "Set Up…" : {
@@ -542,6 +746,9 @@
 
     },
     "Start with a lowercase letter, then use lowercase letters, digits, - and _." : {
+
+    },
+    "Start, stop, clone and delete it" : {
 
     },
     "Started %@ ago" : {
@@ -586,6 +793,9 @@
     "System" : {
 
     },
+    "Take and revert snapshots" : {
+
+    },
     "Temporary" : {
 
     },
@@ -602,6 +812,12 @@
 
     },
     "The account signs in with these SSH keys; it has no password. OSMates also gives the machine a key of its own, for `osmates ssh %@` and the library's Open in Terminal." : {
+
+    },
+    "The agent on %@ could not be changed" : {
+
+    },
+    "The agent's session on %@ could not be undone" : {
 
     },
     "The background service does not answer yet." : {
@@ -650,6 +866,9 @@
     "The passwords differ." : {
 
     },
+    "This Copy Only" : {
+
+    },
     "This Mac gives a machine at most %@ of memory." : {
 
     },
@@ -674,10 +893,38 @@
     "This system needs at least %lld CPUs." : {
 
     },
+    "To this Mac" : {
+
+    },
+    "To “%@”" : {
+
+    },
     "Try Again" : {
 
     },
     "Turn off ssh by Name in Settings to remove exactly those lines." : {
+
+    },
+    "Type and click" : {
+
+    },
+    "Type and click as “%@”, an administrator" : {
+
+    },
+    "Undo %@’s session on %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Undo %1$@’s session on %2$@?"
+          }
+        }
+      }
+    },
+    "Undo Agent Session…" : {
+
+    },
+    "Undo Session" : {
 
     },
     "Unknown system" : {
@@ -707,6 +954,12 @@
     "Use the New Key" : {
 
     },
+    "Use “%@”" : {
+
+    },
+    "Use “%@” again" : {
+
+    },
     "User" : {
 
     },
@@ -717,6 +970,9 @@
 
     },
     "Version" : {
+
+    },
+    "Waiting for You" : {
 
     },
     "Waiting for approval in Login Items" : {
@@ -755,6 +1011,12 @@
     "Your ssh configuration or this Mac already uses these machines' names." : {
 
     },
+    "always" : {
+
+    },
+    "an unidentified program" : {
+
+    },
     "macOS" : {
 
     },
@@ -779,11 +1041,69 @@
     "ssh, scp, rsync and VS Code read ~/.ssh/config. OSMates makes it with these two lines:" : {
 
     },
+    "the agent" : {
+
+    },
+    "this session" : {
+
+    },
+    "until %@" : {
+
+    },
+    "“%@”" : {
+
+    },
+    "“%@” (unverified)" : {
+
+    },
+    "“%@” and its disk are deleted. This cannot be undone." : {
+
+    },
+    "“%@” by %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” by %2$@"
+          }
+        }
+      }
+    },
     "“%@” is being created. Select it in the library to follow or stop it." : {
 
     },
+    "“%@” shares “%@” (%@, read and write) with this Mac. Undo Agent Session does not restore it." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” shares “%2$@” (%3$@, read and write) with this Mac. Undo Agent Session does not restore it."
+          }
+        }
+      }
+    },
+    "“%@” shares “%@” (%@, read-only) with this Mac. Undo Agent Session does not restore it." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” shares “%2$@” (%3$@, read-only) with this Mac. Undo Agent Session does not restore it."
+          }
+        }
+      }
+    },
     "“%@” stopped while it was being created. Select it in the library to resume or delete it." : {
 
+    },
+    "“%@”, its disk and its %lld snapshots are deleted. This cannot be undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@”, its disk and its %2$lld snapshots are deleted. This cannot be undone."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

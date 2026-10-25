@@ -5,8 +5,49 @@ import OSMatesDomain
 // A worker from an earlier version can outlive an update, so every message carries a version.
 public enum DaemonContract {
     public static let version = 1
+    // osmatesd's own signing identifier, which its clients require.
+    public static let daemonIdentifier = "com.osmates.OSMates.Daemon"
+}
+
+// One Mach service for each of OSMates' programs, which takes only that program's signature, so that osmatesd knows
+// who sends each request (ADR-0077 point 1).
+public enum PeerRole: String, Codable, Hashable, Sendable, CaseIterable {
+    case app
+    case commandLine
+    case worker
+
     // Must match MachServices in OSMatesDaemon/com.osmates.OSMates.Daemon.plist.
-    public static let machServiceName = "com.osmates.OSMates.Daemon"
+    public var machServiceName: String {
+        switch self {
+        case .app: "com.osmates.OSMates.Daemon.app"
+        case .commandLine: "com.osmates.OSMates.Daemon.cli"
+        case .worker: "com.osmates.OSMates.Daemon.worker"
+        }
+    }
+
+    public var signingIdentifier: String {
+        switch self {
+        case .app: "com.osmates.OSMates"
+        case .commandLine: "com.osmates.OSMates.CLI"
+        case .worker: "com.osmates.OSMates.Worker"
+        }
+    }
+}
+
+// Who a request comes from: a program by its service, and an agent's session, a command-line session that opened one.
+public enum DaemonCaller: String, Hashable, Sendable, CaseIterable {
+    case app
+    case person
+    case worker
+    case agent
+
+    public init(_ role: PeerRole) {
+        switch role {
+        case .app: self = .app
+        case .commandLine: self = .person
+        case .worker: self = .worker
+        }
+    }
 }
 
 // The first group serves VirtualMachineService, the second JobService, the third WorkerCoordinator.
@@ -60,6 +101,45 @@ public enum DaemonRequest: Codable, Sendable {
         machine: VirtualMachineID)
     case reportProgress(Double, machine: VirtualMachineID)
     case record(VirtualMachineEvent.Kind, machine: VirtualMachineID)
+
+    // The first message of `osmates mcp`'s every session (ADR-0077 point 1).
+    case openAgentSession(AgentSessionHello)
+    case machineAccess
+    case acquireControl(machine: String, minutes: Int?, wait: Duration)
+    case releaseControl(machine: String)
+    case personControl(PersonControl, machine: String)
+    case undoAgentSession(machine: String)
+    case approvals(after: UInt64?, wait: Duration)
+    case answerApproval(ApprovalID, ApprovalAnswer)
+    case waitForApproval(ApprovalID, wait: Duration)
+    case permissions
+    case grant(GrantRequest)
+    case revoke(RevokeRequest)
+
+    // Checked for every request before anything else.
+    public var allowedCallers: Set<DaemonCaller> {
+        switch self {
+        case .checkIn, .rejoin, .report, .reportProgress, .record:
+            [.worker]
+        case .approvals, .answerApproval:
+            [.app]
+        case .permissions, .grant, .revoke, .sshEndpoint:
+            [.app, .person]
+        case .openAgentSession:
+            [.person]
+        case .start, .pause, .resume, .changeSetting, .setPassword, .personControl, .undoAgentSession:
+            [.app, .person, .worker]
+        case .machineAccess, .acquireControl, .releaseControl, .waitForApproval:
+            [.agent]
+        case .status, .stop, .listVirtualMachines, .info, .screenshot, .displayState, .waitForDisplay, .perform,
+            .resizeDisplay, .guest, .waitForGuestAgent, .signIn, .listTemplates, .latestRestoreImage, .library,
+            .thumbnail,
+            .inspectInstallationFile, .storageEstimate, .cloneMachine, .startMachine, .deleteMachine, .createSnapshot,
+            .listSnapshots, .revertSnapshot, .deleteSnapshot, .log, .events, .startJob, .job, .jobOutput, .cancelJob,
+            .listJobs:
+            Set(DaemonCaller.allCases)
+        }
+    }
 }
 
 public enum DaemonReply: Codable, Sendable {
@@ -91,6 +171,13 @@ public enum DaemonReply: Codable, Sendable {
     case output(GuestOutputChunk)
     // Carries the shared network's system object as an attachment when sharedNetwork is set.
     case assignment(MachineAssignment)
+    case lease(MachineLease?)
+    case access([MachineAccess])
+    case approvals([ApprovalRequest])
+    case approvalOutcome(ApprovalOutcome)
+    case permissions(AgentPermissions)
+    case grant(PermissionGrant)
+    case count(Int)
     case done
     case failure(ServiceError)
     case rejected(String)
@@ -101,7 +188,10 @@ public enum WorkerRequest: Codable, Sendable {
     case screenshot(maxPixelSize: Int?)
     case displayState
     case waitForDisplay(DisplayCondition, timeout: Duration)
-    case perform([InputAction])
+    case perform([InputAction], origin: InputOrigin)
+    // An agent's lease, which the window shows (ADR-0077 point 12).
+    case beginControl(ControlState)
+    case showControl(ControlState?)
     case resizeDisplay(DisplaySpec)
     case snapshot(into: URL, includingMemory: Bool)
     case guest(GuestRequest)
@@ -129,6 +219,7 @@ public enum WorkerReply: Codable, Sendable {
     case shares([ShareStatus])
     case log(String)
     case snapshot(isWhole: Bool)
+    case controlBegan(pausedByPerson: Bool)
     case done
     case failure(ServiceError)
     case rejected(String)

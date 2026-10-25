@@ -71,8 +71,13 @@ public final class XPCWorkerCoordinator: WorkerCoordinator {
                     return .displayState(try await control.displayState())
                 case .waitForDisplay(let condition, let timeout):
                     return .displayWait(try await control.waitForDisplay(condition, timeout: timeout))
-                case .perform(let actions):
-                    try await control.perform(actions)
+                case .perform(let actions, let origin):
+                    try await control.perform(actions, origin: origin)
+                    return .done
+                case .beginControl(let state):
+                    return .controlBegan(pausedByPerson: try await control.beginControl(state))
+                case .showControl(let state):
+                    try await control.showControl(state)
                     return .done
                 case .resizeDisplay(let display):
                     return .displayResize(try await control.resizeDisplay(display))

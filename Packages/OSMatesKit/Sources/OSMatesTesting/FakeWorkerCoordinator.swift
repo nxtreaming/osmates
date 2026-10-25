@@ -28,6 +28,8 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
         // The display of the worker's assignment.
         public var display: DisplaySpec?
         public var installation: MachineAssignment.Installation?
+        // The agent's lease the worker showed (ADR-0077).
+        public var control: MachineLease?
     }
 
     // The error thrown by rejoins that `failNextRejoins(_:)` makes fail.
@@ -140,7 +142,8 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
             recorded.rejoins.append(
                 Rejoin(
                     state: state, worker: worker, sharedNetwork: assignment.sharedNetwork,
-                    display: assignment.spec.display, installation: assignment.installation))
+                    display: assignment.spec.display, installation: assignment.installation,
+                    control: assignment.control))
         }
         while holdsRejoins {
             try await Task.sleep(for: .milliseconds(10))

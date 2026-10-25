@@ -19,6 +19,8 @@ public struct MachineRequest: Codable, Hashable, Sendable {
     public var enablesRemoteLogin: Bool
     // Nil gives the machine ClipboardSharing.standard of its system.
     public var clipboard: ClipboardSharing?
+    // Set by osmatesd for an agent's session, never by a client (ADR-0077 point 4).
+    public var creator: String?
 
     public init(
         name: String,
@@ -32,7 +34,8 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         installationFileName: String? = nil,
         password: String? = nil,
         enablesRemoteLogin: Bool = false,
-        clipboard: ClipboardSharing? = nil
+        clipboard: ClipboardSharing? = nil,
+        creator: String? = nil
     ) {
         self.name = name
         self.image = image
@@ -46,6 +49,7 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         self.password = password
         self.enablesRemoteLogin = enablesRemoteLogin
         self.clipboard = clipboard
+        self.creator = creator
     }
 }
 
@@ -61,12 +65,14 @@ public struct CloneRequest: Codable, Hashable, Sendable {
     public var ownerProcess: Int32?
     // Nil keeps the source's.
     public var clipboard: ClipboardSharing?
-    // Nil keeps the source's; a throwaway run has none (ADR-0043).
+    // Nil keeps the source's; a throwaway run has none (ADR-0043), and neither has an agent's clone (ADR-0077).
     public var shares: [SharedFolder]?
+    // Set by osmatesd for an agent's session, never by a client.
+    public var creator: String?
 
     public init(
         source: String, snapshot: String? = nil, name: String, isEphemeral: Bool = false, ownerProcess: Int32? = nil,
-        clipboard: ClipboardSharing? = nil, shares: [SharedFolder]? = nil
+        clipboard: ClipboardSharing? = nil, shares: [SharedFolder]? = nil, creator: String? = nil
     ) {
         self.source = source
         self.snapshot = snapshot
@@ -75,6 +81,7 @@ public struct CloneRequest: Codable, Hashable, Sendable {
         self.ownerProcess = ownerProcess
         self.clipboard = clipboard
         self.shares = shares
+        self.creator = creator
     }
 }
 

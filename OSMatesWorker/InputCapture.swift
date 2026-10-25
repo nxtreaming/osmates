@@ -23,6 +23,9 @@ final class InputCapture {
     private var tracking: [any NSObjectProtocol] = []
 
     var changed: ((CaptureState.Change) -> Void)?
+    // The person's click, scroll or key in the display, which agents' input never is: it pauses an agent that drives
+    // the machine (ADR-0077 point 9).
+    var personUsed: (() -> Void)?
 
     static let watchInterval: TimeInterval = 0.25
 
@@ -142,6 +145,9 @@ final class InputCapture {
             }
             let key = MacKeyEvent(event)
             let outcome = router.route(Self.routed(key), event, macModifiers: key.modifierKeys)
+            if event.type == .keyDown, outcome.reachesGuest {
+                personUsed?()
+            }
             _ = input.deliver(outcome.steps, pointer: nil)
             if outcome.releasesKeyboard {
                 release()
@@ -149,6 +155,7 @@ final class InputCapture {
             return nil
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
             guard event.window === window, container.showsDisplay(at: event.locationInWindow) else { return event }
+            personUsed?()
             guard window.isKeyWindow else {
                 swallowsClick = true
                 window.makeKeyAndOrderFront(nil)
@@ -160,6 +167,7 @@ final class InputCapture {
             return pointer(event, .pointer(ButtonRelease.button(of: event)))
         case .scrollWheel:
             guard event.window === window, container.showsDisplay(at: event.locationInWindow) else { return event }
+            personUsed?()
             return pointer(event, .pointer(nil))
         default:
             guard event.window === window else { return event }

@@ -1,0 +1,469 @@
+import Foundation
+import OSMatesDomain
+
+// Holds the session to its grants and lease whatever `osmates mcp` filters (ADR-0077).
+public struct AgentGate: Sendable {
+    public let session: AgentSession
+    let supervisor: VirtualMachineSupervisor
+    let queue: JobQueue
+    let access: AgentAccess
+    let files: any HostFileSystem
+    private let work = SessionWork()
+
+    public init(
+        session: AgentSession, supervisor: VirtualMachineSupervisor, queue: JobQueue, access: AgentAccess,
+        files: any HostFileSystem
+    ) {
+        self.session = session
+        self.supervisor = supervisor
+        self.queue = queue
+        self.access = access
+        self.files = files
+    }
+
+    private var holder: LeaseHolder { LeaseHolder(session) }
+
+    private func lookUp(_ name: String) async throws -> MachineFacts {
+        try await supervisor.facts(of: name)
+    }
+
+    // The holder's every call renews its lease; a change takes it when it is free.
+    private func authorize(_ operation: AgentOperation, _ facts: MachineFacts?) async throws {
+        try await access.authorize(operation, for: session, on: facts)
+        guard let id = operation.machine else { return }
+        if operation.needsControl {
+            _ = try await supervisor.takeControl(of: id, for: holder, takingSnapshot: operation.kind != .delete)
+        } else {
+            await supervisor.renewControl(of: id, by: session.process)
+        }
+    }
+
+    private func authorize(_ operations: [AgentOperation], _ facts: [String: MachineFacts]) async throws {
+        for operation in operations {
+            let machine = operation.machine.flatMap { id in facts.values.first { $0.id == id } }
+            try await authorize(operation, machine)
+        }
+    }
+
+    private static func personOnly(_ what: String) -> ServiceError {
+        .notPermitted(PermissionDenial(operation: what, reason: .personOnly))
+    }
+}
+
+// What the session started, which only it follows, feeds, signals and cancels.
+private actor SessionWork {
+    private var processes: Set<String> = []
+    private var jobs: Set<JobID> = []
+
+    func started(_ process: String, on machine: VirtualMachineID) {
+        processes.insert("\(machine)/\(process)")
+    }
+
+    func owns(_ process: String, on machine: VirtualMachineID) -> Bool {
+        processes.contains("\(machine)/\(process)")
+    }
+
+    func started(_ job: JobID) {
+        jobs.insert(job)
+    }
+
+    func owns(_ job: JobID) -> Bool {
+        jobs.contains(job)
+    }
+}
+
+extension AgentGate: VirtualMachineService {
+    public func status() async throws -> ServiceStatus {
+        try await supervisor.status()
+    }
+
+    public func start(_ spec: VirtualMachineSpec) async throws -> VirtualMachineStatus {
+        throw Self.personOnly("Starting a machine from a spec file")
+    }
+
+    public func stop(_ id: VirtualMachineID, force: Bool) async throws {
+        let facts = try await lookUp(id.description)
+        try await authorize(.stop(facts), facts)
+        try await supervisor.stop(id, force: force)
+    }
+
+    public func pause(_ id: VirtualMachineID) async throws {
+        throw Self.personOnly("Pausing a machine")
+    }
+
+    public func resume(_ id: VirtualMachineID) async throws {
+        throw Self.personOnly("Resuming a paused machine")
+    }
+
+    // Every machine, so that the person can name one and the agent ask for it (ADR-0077 point 13).
+    public func virtualMachines() async throws -> [VirtualMachineStatus] {
+        try await supervisor.virtualMachines()
+    }
+
+    public func info(of machine: String) async throws -> MachineInfo {
+        let facts = try await lookUp(machine)
+        try await authorize(.observe(facts), facts)
+        var info = try await supervisor.info(of: machine)
+        info.access = try await access.machineAccess(for: session, on: [facts]).first
+        return info
+    }
+
+    public func change(_ change: MachineSettingChange, of machine: String) async throws -> MachineInfo {
+        throw Self.personOnly("Changing a machine's settings or shares")
+    }
+
+    public func screenshot(of id: VirtualMachineID) async throws -> Screenshot {
+        try await observe(id)
+        return try await supervisor.screenshot(of: id)
+    }
+
+    public func displayState(of id: VirtualMachineID) async throws -> DisplayState {
+        try await observe(id)
+        return try await supervisor.displayState(of: id)
+    }
+
+    public func waitForDisplay(of id: VirtualMachineID, until condition: DisplayCondition, timeout: Duration)
+        async throws -> DisplayWait
+    {
+        try await observe(id)
+        return try await supervisor.waitForDisplay(of: id, until: condition, timeout: timeout)
+    }
+
+    private func observe(_ id: VirtualMachineID) async throws {
+        let facts = try await lookUp(id.description)
+        try await authorize(.observe(facts), facts)
+    }
+
+    public func perform(_ actions: [InputAction], on id: VirtualMachineID) async throws {
+        let facts = try await lookUp(id.description)
+        try await authorize(.input(facts), facts)
+        try await supervisor.perform(actions, on: id, origin: .agent)
+    }
+
+    public func resizeDisplay(of machine: String, width: Int, height: Int, scale: Int?) async throws
+        -> DisplayResizeResult
+    {
+        let facts = try await lookUp(machine)
+        try await authorize(.input(facts), facts)
+        return try await supervisor.resizeDisplay(of: machine, width: width, height: height, scale: scale)
+    }
+
+    public func guest(_ request: GuestRequest, in id: VirtualMachineID) async throws -> GuestReply {
+        let facts = try await lookUp(id.description)
+        switch request {
+        case .startProcess(_, let process, true), .writeInput(let process, _, _, _, _),
+            .readOutput(let process, _, _, _, _), .waitForProcess(let process, _), .signalProcess(let process, _),
+            .releaseProcess(let process):
+            guard await work.owns(process, on: id) else { throw ServiceError.notThisSessionsProcess(process) }
+        default:
+            break
+        }
+        try await authorize(AgentOperation.classify(request, on: facts), facts)
+        // The session picks the id, and may send the start again before any answer came (ADR-0071).
+        if case .startProcess(_, let process, false) = request {
+            await work.started(process, on: id)
+        }
+        return try await supervisor.guest(request, in: id)
+    }
+
+    public func waitForGuestAgent(of id: VirtualMachineID, upTo wait: Duration) async throws -> GuestAgentWait {
+        try await observe(id)
+        return try await supervisor.waitForGuestAgent(of: id, upTo: wait)
+    }
+
+    public func signIn(_ machine: String, assumingLocked: Bool) async throws -> Verification {
+        let facts = try await lookUp(machine)
+        try await authorize(.input(facts), facts)
+        return try await supervisor.signIn(machine, assumingLocked: assumingLocked, origin: .agent)
+    }
+
+    public func setPassword(_ password: String, of machine: String) async throws {
+        throw Self.personOnly("Setting a machine's password")
+    }
+
+    public func sshEndpoint(of machine: String, user: String?, renewHostKey: Bool) async throws -> SSHEndpoint {
+        throw Self.personOnly("Reaching a machine with ssh")
+    }
+
+    public func templates() async throws -> [MachineTemplate] {
+        try await supervisor.templates()
+    }
+
+    public func latestRestoreImage() async throws -> RestoreImage {
+        try await supervisor.latestRestoreImage()
+    }
+
+    public func library() async throws -> LibraryListing {
+        try await supervisor.library()
+    }
+
+    public func thumbnail(of machine: VirtualMachineID) async throws -> MachineThumbnail? {
+        try await observe(machine)
+        return try await supervisor.thumbnail(of: machine)
+    }
+
+    public func inspectInstallationFile(_ file: HandedFile, for template: String) async throws
+        -> InstallationFileInfo
+    {
+        try await authorize(.makeMachine(.create), nil)
+        return try await supervisor.inspectInstallationFile(file, for: template)
+    }
+
+    public func storageEstimate(template: String, diskSize: UInt64, file: InstallationFileInfo?) async throws
+        -> StorageEstimate
+    {
+        try await supervisor.storageEstimate(template: template, diskSize: diskSize, file: file)
+    }
+
+    // An agent's clone is its own, with no shares and the clipboard off (ADR-0077 point 4).
+    public func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {
+        let source = try await lookUp(request.source)
+        try await authorize([.cloneSource(source), .makeMachine(.clone)], [request.source: source])
+        return try await supervisor.cloneMachine(agents(request))
+    }
+
+    private func agents(_ request: CloneRequest) -> CloneRequest {
+        var request = request
+        request.creator = session.client.key
+        request.shares = []
+        request.clipboard = .off
+        return request
+    }
+
+    public func startMachine(named name: String, opensWindow: Bool) async throws -> VirtualMachineStatus {
+        let facts = try await lookUp(name)
+        try await authorize(.start(facts), facts)
+        return try await supervisor.startMachine(named: name, opensWindow: opensWindow)
+    }
+
+    public func deleteMachine(named name: String) async throws {
+        let facts = try await lookUp(name)
+        try await authorize(.delete(facts, by: session.client.key), facts)
+        try await supervisor.deleteMachine(named: name)
+    }
+
+    public func createSnapshot(of machine: String, named name: String?, includingMemory: Bool) async throws
+        -> SnapshotRecord
+    {
+        let facts = try await lookUp(machine)
+        try await authorize(.snapshot(facts), facts)
+        return try await supervisor.createSnapshot(of: machine, named: name, includingMemory: includingMemory)
+    }
+
+    public func snapshots(of machine: String) async throws -> [SnapshotRecord] {
+        let facts = try await lookUp(machine)
+        try await authorize(.observe(facts), facts)
+        return try await supervisor.snapshots(of: machine)
+    }
+
+    public func revert(_ machine: String, to snapshot: String) async throws -> VirtualMachineStatus {
+        let facts = try await lookUp(machine)
+        try await authorize(.revert(facts), facts)
+        return try await supervisor.revert(machine, to: snapshot)
+    }
+
+    // A session's snapshot is the person's way back (ADR-0077 point 11).
+    public func deleteSnapshot(_ snapshot: String, of machine: String) async throws {
+        let facts = try await lookUp(machine)
+        let found = SnapshotRecord.named(snapshot, in: try await supervisor.snapshots(of: machine))
+        if found?.session != nil {
+            throw Self.personOnly("Deleting the snapshot an agent's session began with")
+        }
+        try await authorize(.snapshot(facts), facts)
+        try await supervisor.deleteSnapshot(found?.id.uuidString ?? snapshot, of: machine)
+    }
+
+    public func log(_ source: MachineLogSource, of machine: String, limit: Int) async throws -> String {
+        let facts = try await lookUp(machine)
+        try await authorize(.observe(facts), facts)
+        return try await supervisor.log(source, of: machine, limit: limit)
+    }
+
+    // Of all machines: only those the client observes, waiting as long for one of theirs.
+    public func events(after sequence: UInt64?, of machine: String?, waiting wait: Duration) async throws
+        -> [VirtualMachineEvent]
+    {
+        if let machine {
+            let facts = try await lookUp(machine)
+            try await authorize(.observe(facts), facts)
+            return try await supervisor.events(after: sequence, of: machine, waiting: wait)
+        }
+        let deadline = ContinuousClock.now + wait
+        var after = sequence
+        var observed: [VirtualMachineID: Bool] = [:]
+        while true {
+            let left = max(.zero, deadline - ContinuousClock.now)
+            let events = try await supervisor.events(after: after, of: nil, waiting: left)
+            var shown: [VirtualMachineEvent] = []
+            for event in events {
+                if observed[event.machine] == nil {
+                    observed[event.machine] = await access.holds(.observe, on: .machine(event.machine), for: session)
+                }
+                if observed[event.machine] == true {
+                    shown.append(event)
+                }
+            }
+            after = events.last?.sequence ?? after
+            if !shown.isEmpty || ContinuousClock.now >= deadline || events.isEmpty {
+                return shown
+            }
+        }
+    }
+
+    public func acquireControl(of machine: String, minutes: Int?, waiting wait: Duration) async throws -> MachineLease {
+        let facts = try await lookUp(machine)
+        try await access.authorize(.control(facts), for: session, on: facts)
+        return try await supervisor.takeControl(
+            of: facts.id, for: holder, minutes: minutes, waiting: min(wait, .seconds(30)))
+    }
+
+    public func releaseControl(of machine: String) async throws {
+        try await supervisor.releaseControl(of: try await lookUp(machine).id, by: session.process)
+    }
+
+    public func control(_ change: PersonControl, of machine: String) async throws -> MachineLease? {
+        throw Self.personOnly("Pausing, resuming or ending an agent's session")
+    }
+
+    public func undoAgentSession(of machine: String) async throws -> VirtualMachineStatus {
+        throw Self.personOnly("Undo Agent Session")
+    }
+}
+
+extension AgentGate: JobService {
+    public func startJob(_ request: JobRequest, media: HandedFile?) async throws -> JobStatus {
+        let request = try agents(request)
+        var facts: [String: MachineFacts] = [:]
+        for name in Self.machines(of: request) {
+            facts[name] = try await self.lookUp(name)
+        }
+        let operations: [AgentOperation]
+        do {
+            operations = try AgentOperation.classify(
+                request, by: session.client.key, media: media.flatMap(files.path(of:))
+            ) { name in
+                guard let found = facts[name] else { throw ServiceError.noSuchMachine(name) }
+                return found
+            }
+        } catch AgentOperationError.personOnly(let what) {
+            throw Self.personOnly(what)
+        }
+        try await authorize(operations, facts)
+        let status = try await queue.startJob(request, media: media)
+        await work.started(status.id)
+        return status
+    }
+
+    // The machines a job names, which the rules look at.
+    private static func machines(of request: JobRequest) -> [String] {
+        switch request {
+        case .createMachine, .resumeCreation, .compactDisk: []
+        case .cloneMachine(let clone): [clone.source]
+        case .run(let run): [run.source]
+        default: [request.machine]
+        }
+    }
+
+    // osmatesd fills in who made a machine, and copies name the Mac's paths as the person is shown them.
+    private func agents(_ request: JobRequest) throws -> JobRequest {
+        switch request {
+        case .createMachine(var machine):
+            machine.creator = session.client.key
+            return .createMachine(machine)
+        case .cloneMachine(let clone):
+            return .cloneMachine(agents(clone))
+        case .transfer(var transfer):
+            transfer.paths.host = try resolved(transfer.paths.host)
+            return .transfer(transfer)
+        case .run(var run):
+            run.copiesIn = try run.copiesIn.map { FileCopy(host: try resolved($0.host), guest: $0.guest) }
+            run.copiesOut = try run.copiesOut.map { FileCopy(host: try resolved($0.host), guest: $0.guest) }
+            return .run(run)
+        case .clipboard(var transfer):
+            transfer.paths = try transfer.paths.map(resolved)
+            return .clipboard(transfer)
+        default:
+            return request
+        }
+    }
+
+    private func resolved(_ path: String) throws -> String {
+        do {
+            return try files.resolve(path).path
+        } catch {
+            throw ServiceError.invalidInput("\(path) on this Mac cannot be used: \(error)")
+        }
+    }
+
+    // The session's own jobs, and those of machines its client observes.
+    private func mayRead(_ status: JobStatus) async -> Bool {
+        if await work.owns(status.id) { return true }
+        guard let machine = try? await lookUp(status.machine) else { return false }
+        return await access.holds(.observe, on: .machine(machine.id), for: session)
+    }
+
+    public func job(_ id: JobID, waiting wait: Duration) async throws -> JobStatus {
+        guard await mayRead(try await queue.job(id, waiting: .zero)) else {
+            throw ServiceError.noSuchJob(id.description)
+        }
+        return try await queue.job(id, waiting: wait)
+    }
+
+    public func jobOutput(
+        _ id: JobID, stream: GuestOutputStream, at offset: UInt64, length: Int, waiting wait: Duration
+    ) async throws -> GuestOutputChunk {
+        guard await mayRead(try await queue.job(id, waiting: .zero)) else {
+            throw ServiceError.noSuchJob(id.description)
+        }
+        return try await queue.jobOutput(id, stream: stream, at: offset, length: length, waiting: wait)
+    }
+
+    public func cancelJob(_ id: JobID) async throws {
+        guard await work.owns(id) else { throw ServiceError.notThisSessionsJob(id.description) }
+        try await queue.cancelJob(id)
+    }
+
+    public func jobs() async throws -> [JobStatus] {
+        var shown: [JobStatus] = []
+        for status in try await queue.jobs() where await mayRead(status) {
+            shown.append(status)
+        }
+        return shown
+    }
+}
+
+extension AgentGate: AgentAccessService {
+    public func permissions() async throws -> AgentPermissions {
+        throw Self.personOnly("Reading the person's grants")
+    }
+
+    public func grant(_ request: GrantRequest) async throws -> PermissionGrant {
+        throw Self.personOnly("Granting permissions")
+    }
+
+    public func revoke(_ request: RevokeRequest) async throws -> Int {
+        throw Self.personOnly("Revoking permissions")
+    }
+
+    public func approvals(after sequence: UInt64?, waiting wait: Duration) async throws -> [ApprovalRequest] {
+        throw Self.personOnly("Reading the questions for the person")
+    }
+
+    public func answer(_ id: ApprovalID, with answer: ApprovalAnswer) async throws {
+        throw Self.personOnly("Answering a question for the person")
+    }
+
+    public func waitForApproval(_ id: ApprovalID, waiting wait: Duration) async throws -> ApprovalOutcome {
+        try await access.waitForApproval(id, for: session, waiting: wait)
+    }
+
+    public func machineAccess() async throws -> [MachineAccess] {
+        var machines: [MachineFacts] = []
+        for status in try await supervisor.virtualMachines() {
+            if let machine = try? await lookUp(status.id.description) {
+                machines.append(machine)
+            }
+        }
+        return try await access.machineAccess(for: session, on: machines)
+    }
+}

@@ -1,6 +1,7 @@
 import ArgumentParser
 import Foundation
 import OSMatesClients
+import OSMatesDomain
 import OSMatesMCP
 
 extension MCPCommand {
@@ -17,8 +18,8 @@ extension MCPCommand {
         @Argument(help: "The agent, such as claude-code, codex or vscode; `osmates mcp clients` lists them.")
         var client: String
 
-        @Option(help: "The tools the agent may use.", transform: toolProfile)
-        var profile = ToolProfile.full
+        @Option(help: "The tools the agent may use.", transform: agentProfile)
+        var profile = AgentProfile.full
 
         @Flag(help: "Show the change without making it.")
         var dryRun = false
@@ -39,6 +40,10 @@ extension MCPCommand {
             }
             if try perform(plan, dryRun: dryRun, with: registrar) {
                 print("Registered osmates with \(client.name). \(client.nextStep)")
+                print(
+                    "The first time it uses a machine, OSMates asks you on this Mac. To allow it ahead, run "
+                        + "`osmates agents allow <path of its program> --vm <machine> --scope observe,input --for 24h`."
+                )
             }
         }
     }

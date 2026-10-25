@@ -195,10 +195,21 @@ extension VirtualMachineCommand {
             if copied.verification.status == .failed { throw ExitCode.failure }
         }
 
-        // osmatesd copies, from its own working directory.
+        // osmatesd copies from its own working directory, and only along a path without a link on the way: realpath(3)
+        // of what exists, then the names that do not yet (ADR-0077 point 6).
         static func absolute(_ path: String) -> String {
-            URL(filePath: (path as NSString).expandingTildeInPath, relativeTo: .currentDirectory()).standardizedFileURL
-                .path
+            let standardized = URL(
+                filePath: (path as NSString).expandingTildeInPath, relativeTo: .currentDirectory()
+            ).standardizedFileURL.path
+            var existing = standardized
+            var missing: [String] = []
+            while existing != "/", !FileManager.default.fileExists(atPath: existing) {
+                missing.insert((existing as NSString).lastPathComponent, at: 0)
+                existing = (existing as NSString).deletingLastPathComponent
+            }
+            guard let resolved = realpath(existing, nil) else { return standardized }
+            defer { free(resolved) }
+            return missing.reduce(String(cString: resolved)) { ($0 as NSString).appendingPathComponent($1) }
         }
     }
 }

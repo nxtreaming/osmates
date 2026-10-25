@@ -39,6 +39,13 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         case restarted(inARow: Int?)
         // What Windows' screen showed before it restarted, read once the restart was counted or later (ADR-0060).
         case stopCodeShown(WindowsStopCode)
+        // An agent's lease of the machine, by the client's name from its signature (ADR-0077 point 9).
+        case controlStarted(holder: String)
+        case controlPaused(holder: String)
+        case controlResumed(holder: String)
+        case controlEnded(holder: String, reason: LeaseEnd)
+        // The worker saw the person's input in the window while an agent drove it.
+        case personTookControl
     }
 
     public var sequence: UInt64
@@ -88,6 +95,11 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible {
             "the guest restarted (\(inARow) quick restart\(inARow == 1 ? "" : "s") in a row)"
         case .restarted: "the guest restarted"
         case .stopCodeShown(let code): "Windows' screen showed \(code) before it restarted"
+        case .controlStarted(let holder): "\(holder) is driving it"
+        case .controlPaused(let holder): "\(holder) is paused; the person has it"
+        case .controlResumed(let holder): "\(holder) drives it again"
+        case .controlEnded(let holder, let reason): "\(holder) no longer drives it: \(reason.description)"
+        case .personTookControl: "the person used its window"
         }
     }
 }
@@ -108,11 +120,15 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     public var disk: DiskUsage?
     // The job compacting that disk (ADR-0053).
     public var compaction: JobID?
+    // What the asking agent's client may do with it; nil for the person (ADR-0077).
+    public var access: MachineAccess?
+    public var control: MachineLease?
 
     public init(
         status: VirtualMachineStatus, configuration: MachineConfiguration? = nil, display: DisplayState? = nil,
         agent: GuestAgentStatus? = nil, snapshots: [SnapshotRecord] = [], clipboard: ClipboardStatus? = nil,
-        shares: [ShareStatus]? = nil, disk: DiskUsage? = nil, compaction: JobID? = nil
+        shares: [ShareStatus]? = nil, disk: DiskUsage? = nil, compaction: JobID? = nil, access: MachineAccess? = nil,
+        control: MachineLease? = nil
     ) {
         self.status = status
         self.configuration = configuration
@@ -123,6 +139,13 @@ public struct MachineInfo: Codable, Hashable, Sendable {
         self.shares = shares
         self.disk = disk
         self.compaction = compaction
+        self.access = access
+        self.control = control
+    }
+
+    // The latest snapshot of an agent's session, which Undo Agent Session reverts to.
+    public var sessionSnapshot: SnapshotRecord? {
+        snapshots.last { $0.session != nil }
     }
 }
 

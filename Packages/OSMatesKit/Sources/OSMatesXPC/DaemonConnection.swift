@@ -1,13 +1,16 @@
 import OSMatesApplication
 import OSMatesContracts
+import OSMatesDomain
 import XPC
 import os
 
-// A connection to `osmatesd`. It only connects to a daemon signed by the caller's team.
+// A connection to `osmatesd` on the Mach service of the caller's program. It only connects to osmatesd signed by the
+// caller's team.
 //
 // launchd starts the daemon on the first message if it is registered and not running. An XPC session ends for
 // good when the daemon exits, so the connection reports each lost session on `interruptions` and opens a new
-// session for the next message, which starts the daemon again.
+// session for the next message, which starts the daemon again. An opening request, such as `osmates mcp`'s agent
+// session, goes first on every session, and the other messages wait for its answer (ADR-0077 point 1).
 public actor DaemonConnection {
     struct Response: Sendable {
         var reply: DaemonReply
@@ -23,16 +26,30 @@ public actor DaemonConnection {
     public nonisolated let interruptions: AsyncStream<Void>
 
     private let machServiceName: String
+    private let opening: (@Sendable () -> DaemonRequest)?
     private let interruptionContinuation: AsyncStream<Void>.Continuation
     private var current: XPCSession?
+    private var opened: Task<Void, any Error>?
     // Counts sessions, so that a late cancellation of an old session does not discard its successor.
     private var generation = 0
     private var requestHandler: RequestHandler?
 
     // The first message opens the session.
-    public init(machServiceName: String = DaemonContract.machServiceName) {
-        self.machServiceName = machServiceName
+    // `opening` is made again for every session, so that it says what is known by then.
+    public init(role: PeerRole, opening: (@Sendable () -> DaemonRequest)? = nil) {
+        machServiceName = role.machServiceName
+        self.opening = opening
         (interruptions, interruptionContinuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
+    }
+
+    // Each program's connection, for clients that name no contract.
+    public static func app() -> DaemonConnection { DaemonConnection(role: .app) }
+    public static func commandLine() -> DaemonConnection { DaemonConnection(role: .commandLine) }
+    public static func worker() -> DaemonConnection { DaemonConnection(role: .worker) }
+
+    // `osmates mcp`'s: each session opens as its agent session first.
+    public static func agentSession(_ hello: @escaping @Sendable () -> AgentSessionHello) -> DaemonConnection {
+        DaemonConnection(role: .commandLine) { .openAgentSession(hello()) }
     }
 
     deinit {
@@ -49,7 +66,7 @@ public actor DaemonConnection {
         do {
             session = try XPCSession(
                 machService: machServiceName,
-                requirement: .isFromSameTeam(),
+                requirement: .isFromSameTeam(andMatchesSigningIdentifier: DaemonContract.daemonIdentifier),
                 incomingMessageHandler: { [weak self] (message: XPCDictionary) -> XPCDictionary? in
                     let request = Result { try MessageEnvelope.decode(WorkerRequest.self, from: message).body }
                     let pending = PendingReply(message: message)
@@ -65,17 +82,46 @@ public actor DaemonConnection {
             throw XPCTransportError.connectionFailed(String(describing: error))
         }
         current = session
+        opened = opening.map { make in
+            let opening = make()
+            return Task {
+                let (reply, _) = try await session.request(opening, replyType: DaemonReply.self)
+                switch reply {
+                case .failure(let error): throw error
+                case .rejected(let reason): throw XPCTransportError.rejected(reason)
+                default: break
+                }
+            }
+        }
         return session
     }
 
     private func sessionEnded(_ ended: Int) {
         guard ended == generation, current != nil else { return }
         current = nil
+        opened = nil
         interruptionContinuation.yield()
     }
 
+    // A session whose opening request failed is given up, so that the next message tries again.
+    private func openedSession() async throws -> XPCSession {
+        let session = try session()
+        guard let opened else { return session }
+        do {
+            try await opened.value
+        } catch {
+            if current === session {
+                current = nil
+                self.opened = nil
+                session.cancel(reason: "The opening request failed.")
+            }
+            throw error
+        }
+        return session
+    }
+
     func send(_ request: DaemonRequest, attachment: XPCObject? = nil) async throws -> Response {
-        let (reply, attachment) = try await session().request(
+        let (reply, attachment) = try await openedSession().request(
             request, replyType: DaemonReply.self, attachment: attachment)
         switch reply {
         case .failure(let error):

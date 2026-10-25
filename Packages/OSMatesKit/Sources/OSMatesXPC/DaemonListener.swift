@@ -8,29 +8,51 @@ import os
 
 public final class DaemonListener: Sendable {
     public typealias NetworkObjectProvider = @Sendable (NetworkLease) -> xpc_object_t?
+    // Opens an agent's session for `osmates mcp`, whose requests then go to the services it returns (ADR-0077).
+    public typealias AgentSessionOpener = @Sendable (AgentSessionHello) async throws -> Services
 
-    private let listener: XPCListener
+    // What one kind of caller reaches.
+    public struct Services: Sendable {
+        public var service: any VirtualMachineService
+        public var jobs: any JobService
+        public var access: any AgentAccessService
 
+        public init(service: any VirtualMachineService, jobs: any JobService, access: any AgentAccessService) {
+            self.service = service
+            self.jobs = jobs
+            self.access = access
+        }
+    }
+
+    private let listeners: [XPCListener]
+
+    // One listener per program, each of which XPC holds to OSMates' team and that program's signing identifier, so a
+    // session's role is the listener that took it (ADR-0077 point 1).
     public init(
-        machServiceName: String = DaemonContract.machServiceName,
-        service: any VirtualMachineService,
-        jobs: any JobService,
+        person: Services,
         coordinator: any WorkerCoordinator,
+        openAgentSession: @escaping AgentSessionOpener,
         networkObject: @escaping NetworkObjectProvider
     ) throws {
-        let router = Router(service: service, jobs: jobs, coordinator: coordinator, networkObject: networkObject)
+        let router = Router(
+            person: person, coordinator: coordinator, openAgentSession: openAgentSession, networkObject: networkObject)
         do {
-            listener = try XPCListener(service: machServiceName, requirement: .isFromSameTeam()) { request in
-                let peer = Peer()
-                let (decision, session) = request.accept(
-                    incomingMessageHandler: { (message: XPCDictionary) -> XPCDictionary? in
-                        router.handle(PendingReply(message: message), from: peer)
-                        return nil
-                    },
-                    cancellationHandler: nil
-                )
-                peer.session.withLock { $0 = session }
-                return decision
+            listeners = try PeerRole.allCases.map { role in
+                try XPCListener(
+                    service: role.machServiceName,
+                    requirement: .isFromSameTeam(andMatchesSigningIdentifier: role.signingIdentifier)
+                ) { request in
+                    let peer = Peer(role: role)
+                    let (decision, session) = request.accept(
+                        incomingMessageHandler: { (message: XPCDictionary) -> XPCDictionary? in
+                            router.handle(PendingReply(message: message), from: peer)
+                            return nil
+                        },
+                        cancellationHandler: nil
+                    )
+                    peer.session.withLock { $0 = session }
+                    return decision
+                }
             }
         } catch {
             throw XPCTransportError.connectionFailed(String(describing: error))
@@ -38,33 +60,56 @@ public final class DaemonListener: Sendable {
     }
 
     public func cancel() {
-        listener.cancel()
+        for listener in listeners {
+            listener.cancel()
+        }
     }
 }
 
-private final class Peer: Sendable {
+final class Peer: Sendable {
+    let role: PeerRole
     let session = Mutex<XPCSession?>(nil)
+    private let received = Mutex(false)
+    // Set by the session's first message when it opens an agent's session, and kept for the session's life.
+    let agent = Mutex<DaemonListener.Services?>(nil)
+
+    init(role: PeerRole) {
+        self.role = role
+    }
+
+    // True for the session's first message.
+    func receive() -> Bool {
+        received.withLock { received in
+            defer { received = true }
+            return !received
+        }
+    }
+
+    var caller: DaemonCaller {
+        agent.withLock { $0 } == nil ? DaemonCaller(role) : .agent
+    }
 
     var control: (any MachineControl)? {
         session.withLock { $0 }.map(XPCMachineControl.init)
     }
 }
 
-private struct Router: Sendable {
-    let service: any VirtualMachineService
-    let jobs: any JobService
+struct Router: Sendable {
+    let person: DaemonListener.Services
     let coordinator: any WorkerCoordinator
+    let openAgentSession: DaemonListener.AgentSessionOpener
     let networkObject: DaemonListener.NetworkObjectProvider
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "xpc")
 
     func handle(_ pending: PendingReply, from peer: Peer) {
+        let isFirst = peer.receive()
         let request: Result<(DaemonRequest, HandedFile?), any Error> = Result {
             let (body, attachment) = try MessageEnvelope.decode(DaemonRequest.self, from: pending.message)
             return (body, try Self.handedFile(for: body, attachment: attachment))
         }
         Task {
-            let (reply, attachment) = await respond(to: request, from: peer)
+            let (reply, attachment) = await respond(to: request, from: peer, isFirst: isFirst)
             do {
                 pending.message.reply(try MessageEnvelope.encode(reply, attachment: attachment))
             } catch {
@@ -86,12 +131,24 @@ private struct Router: Sendable {
         }
     }
 
-    private func respond(
+    func respond(
         to request: Result<(DaemonRequest, HandedFile?), any Error>,
-        from peer: Peer
+        from peer: Peer, isFirst: Bool
     ) async -> (DaemonReply, xpc_object_t?) {
         do {
             let (request, file) = try request.get()
+            let caller = peer.caller
+            guard request.allowedCallers.contains(caller) else { throw Self.refusal(of: request, by: caller) }
+            if case .openAgentSession(let hello) = request {
+                guard isFirst else {
+                    throw ServiceError.invalidInput("An agent's session opens with the connection's first message.")
+                }
+                let services = try await openAgentSession(hello)
+                peer.agent.withLock { $0 = services }
+                return (.done, nil)
+            }
+            let services = peer.agent.withLock { $0 } ?? person
+            let (service, jobs, access) = (services.service, services.jobs, services.access)
             switch request {
             case .status:
                 return (.status(try await service.status()), nil)
@@ -201,6 +258,32 @@ private struct Router: Sendable {
             case .record(let event, let id):
                 try await coordinator.record(event, for: id)
                 return (.done, nil)
+            case .openAgentSession:
+                return (.done, nil)
+            case .machineAccess:
+                return (.access(try await access.machineAccess()), nil)
+            case .acquireControl(let machine, let minutes, let wait):
+                return (.lease(try await service.acquireControl(of: machine, minutes: minutes, waiting: wait)), nil)
+            case .releaseControl(let machine):
+                try await service.releaseControl(of: machine)
+                return (.done, nil)
+            case .personControl(let change, let machine):
+                return (.lease(try await service.control(change, of: machine)), nil)
+            case .undoAgentSession(let machine):
+                return (.virtualMachine(try await service.undoAgentSession(of: machine)), nil)
+            case .approvals(let sequence, let wait):
+                return (.approvals(try await access.approvals(after: sequence, waiting: wait)), nil)
+            case .answerApproval(let id, let answer):
+                try await access.answer(id, with: answer)
+                return (.done, nil)
+            case .waitForApproval(let id, let wait):
+                return (.approvalOutcome(try await access.waitForApproval(id, waiting: wait)), nil)
+            case .permissions:
+                return (.permissions(try await access.permissions()), nil)
+            case .grant(let request):
+                return (.grant(try await access.grant(request)), nil)
+            case .revoke(let request):
+                return (.count(try await access.revoke(request)), nil)
             }
         } catch let error as ServiceError {
             return (.failure(error), nil)
@@ -212,6 +295,15 @@ private struct Router: Sendable {
 }
 
 extension Router {
+    // An agent's session is told what it may not do; anything else is a program that should not have asked.
+    static func refusal(of request: DaemonRequest, by caller: DaemonCaller) -> ServiceError {
+        let name = Mirror(reflecting: request).children.first?.label ?? String(describing: request)
+        guard caller == .agent else {
+            return .invalidInput("osmatesd does not take \(name) from the \(caller.rawValue).")
+        }
+        return .notPermitted(PermissionDenial(operation: name, reason: .personOnly))
+    }
+
     private func control(of peer: Peer) throws -> any MachineControl {
         guard let control = peer.control else { throw XPCTransportError.malformedMessage("the worker has no session") }
         return control

@@ -329,6 +329,13 @@ public actor FakeMachineStore: MachineStore {
         snapshotRecords[id]?.removeAll { $0.id == snapshot }
     }
 
+    public func updateSnapshot(_ record: SnapshotRecord, of id: VirtualMachineID) async throws {
+        guard let index = snapshotRecords[id]?.firstIndex(where: { $0.id == record.id }) else {
+            throw ServiceError.noSuchSnapshot(record.name)
+        }
+        snapshotRecords[id]?[index] = record
+    }
+
     private var holdsReverts = false
     private var heldReverts: [CheckedContinuation<Void, Never>] = []
 

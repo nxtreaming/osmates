@@ -14,14 +14,14 @@ struct OSMatesCommand: AsyncParsableCommand {
         abstract: "Run and manage OSMates virtual machines.",
         subcommands: [
             StatusCommand.self, VirtualMachineCommand.self, SnapshotCommand.self, JobCommand.self, RunCommand.self,
-            SSHCommand.self, SSHConfigCommand.self, SSHProxyCommand.self, MCPCommand.self,
+            SSHCommand.self, SSHConfigCommand.self, SSHProxyCommand.self, MCPCommand.self, AgentsCommand.self,
         ]
     )
 }
 
-// The composition root of every command: the service, reached over XPC.
+// The composition root of every command: the service, reached over XPC as the person, but for `osmates mcp`.
 func makeService() -> XPCVirtualMachineService {
-    XPCVirtualMachineService(connection: DaemonConnection())
+    XPCVirtualMachineService(connection: .commandLine())
 }
 
 // Runs `action` once on the first Control-C, instead of ending the command at once.

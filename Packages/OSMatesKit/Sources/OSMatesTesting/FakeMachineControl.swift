@@ -232,7 +232,8 @@ public final class FakeMachineControl: MachineControl {
 
     // Pasting goes through the guest's clipboard, as the real control does, so a signed-out guest refuses it. Points
     // are checked against what the display shows, as the worker checks them.
-    public func perform(_ actions: [InputAction]) async throws {
+    public func perform(_ actions: [InputAction], origin: InputOrigin) async throws {
+        control.withLock { $0.origins.append(origin) }
         await pass("perform")
         if refusesInputWhileUndrawn, let undrawn { throw ServiceError.displayNotDrawn(undrawn) }
         let shown = display.withLock { $0 }
@@ -250,6 +251,39 @@ public final class FakeMachineControl: MachineControl {
             state.performed.append(contentsOf: actions)
             state.frame += 1
         }
+    }
+
+    private let control = Mutex<
+        (origins: [InputOrigin], begun: [ControlState], shown: [ControlState?], recentInput: Bool)
+    >(([], [], [], false))
+
+    // Who each perform came from, in order.
+    public var inputOrigins: [InputOrigin] {
+        control.withLock { $0.origins }
+    }
+
+    public var begunControls: [ControlState] {
+        control.withLock { $0.begun }
+    }
+
+    public var shownControls: [ControlState?] {
+        control.withLock { $0.shown }
+    }
+
+    // The window saw the person's input in the last 30 seconds: the next lease starts paused.
+    public func personUsedWindowRecently(_ recent: Bool = true) {
+        control.withLock { $0.recentInput = recent }
+    }
+
+    public func beginControl(_ state: ControlState) async throws -> Bool {
+        control.withLock { control in
+            control.begun.append(state)
+            return control.recentInput
+        }
+    }
+
+    public func showControl(_ state: ControlState?) async throws {
+        control.withLock { $0.shown.append(state) }
     }
 
     public var displayResizes: [DisplaySpec] {

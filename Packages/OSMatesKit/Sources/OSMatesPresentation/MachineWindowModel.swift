@@ -130,6 +130,26 @@ public final class MachineWindowModel {
         try await service.createSnapshot(of: spec.id.description, named: name, includingMemory: includingMemory)
     }
 
+    // The person's click, scroll or key in the display, or their paste, pauses an agent that drives the machine; the
+    // runner stops the agent's input before osmatesd hears of it (ADR-0077 point 9).
+    public func personUsedWindow() async {
+        await runner.personUsedWindow()
+    }
+
+    // Pause, Resume and End Session, as `osmates vm control` does.
+    public func controlAgent(_ change: PersonControl) async throws {
+        _ = try await service.control(change, of: spec.id.description)
+    }
+
+    // The snapshot Undo Agent Session returns to, for its question.
+    public func sessionSnapshot() async throws -> SnapshotRecord? {
+        try await service.info(of: spec.id.description).sessionSnapshot
+    }
+
+    public func undoAgentSession() async throws -> VirtualMachineStatus {
+        try await service.undoAgentSession(of: spec.id.description)
+    }
+
     public var isPausedByPerson: Bool {
         report.state == .paused && report.pauseReason == .person
     }
