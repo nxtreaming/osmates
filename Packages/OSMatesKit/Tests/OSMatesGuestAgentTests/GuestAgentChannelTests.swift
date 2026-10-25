@@ -52,6 +52,24 @@ private func package(_ payload: Data) throws -> GuestAgentPackage {
         #expect(connection.updater.isConnected)
     }
 
+    // A reply to a request given up on still says the agent answers (ADR-0071).
+    @Test func stampsALateReplyAsHeard() async throws {
+        let agent = try ScriptedAgent { id, _, _, _ in
+            .late(ScriptedAgent.result(id, ["kind": "file", "size": 1]), after: .milliseconds(300))
+        }
+        let client = try await agent.connect(replyTimeout: .milliseconds(100))
+        let greeted = try #require(client.lastHeard)
+
+        let sent = SuspendingClock.now
+        await #expect(throws: ServiceError.self) { try await client.status(ofFile: "/x") }
+        #expect(client.lastHeard == greeted)
+        try await Task.sleep(for: .milliseconds(400))
+
+        let heard = try #require(client.lastHeard)
+        #expect(heard > sent)
+        #expect(client.isConnected)
+    }
+
     @Test func anAgentOfAnotherProtocolConnectsForUpdatesOnly() async throws {
         let writes = Log<Int>()
         let agent = try ScriptedAgent(

@@ -1,24 +1,21 @@
 import AppKit
 import ImageIO
 import OSMatesDomain
-import ScreenCaptureKit
+@preconcurrency import ScreenCaptureKit
 import UniformTypeIdentifiers
 
 // Captures the part of a worker's own window that shows a machine's display, with ScreenCaptureKit (spike S1,
 // ADR-0011). A process may capture its own windows without the Screen Recording permission, also while they are
-// hidden, minimised or covered.
+// hidden, minimised or covered; DisplayStream bounds each capture (ADR-0071).
 @MainActor
 enum DisplayCapture {
-    // With `maxPixelSize`, an image at most that many pixels on its long side, for a thumbnail (ADR-0047).
-    static func capture(_ view: NSView, display: DisplaySpec, maxPixelSize: Int? = nil) async throws -> Screenshot {
-        let size: (width: Int, height: Int) =
-            maxPixelSize.map { MachineThumbnail.fitted(width: display.width, height: display.height, maxPixelSize: $0) }
-            ?? (display.width, display.height)
-        guard let window = view.window,
-            let configuration = configuration(of: view, width: size.width, height: size.height)
-        else { throw VirtualizationError.displayUnavailable }
+    // The view's area of the window, as ScreenCaptureKit gives it, whose frames the worker reads whether the window is
+    // on screen or not.
+    nonisolated static func capture(window: CGWindowID, configuration: SCStreamConfiguration) async throws
+        -> Screenshot
+    {
         let content = try await SCShareableContent.currentProcess
-        guard let shareable = content.windows.first(where: { $0.windowID == CGWindowID(window.windowNumber) }) else {
+        guard let shareable = content.windows.first(where: { $0.windowID == window }) else {
             throw VirtualizationError.captureFailed("the machine's window cannot be captured")
         }
         let image = try await SCScreenshotManager.captureImage(
@@ -49,7 +46,7 @@ enum DisplayCapture {
         return configuration
     }
 
-    static func scaled(_ image: CGImage, maxPixelSize: Int) -> CGImage? {
+    nonisolated static func scaled(_ image: CGImage, maxPixelSize: Int) -> CGImage? {
         let size = MachineThumbnail.fitted(width: image.width, height: image.height, maxPixelSize: maxPixelSize)
         guard size.width != image.width || size.height != image.height else { return image }
         guard
@@ -63,7 +60,7 @@ enum DisplayCapture {
         return context.makeImage()
     }
 
-    static func png(_ image: CGImage) throws -> Data {
+    nonisolated static func png(_ image: CGImage) throws -> Data {
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else {
             throw VirtualizationError.captureFailed("cannot encode PNG")

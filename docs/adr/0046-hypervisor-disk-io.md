@@ -19,6 +19,8 @@
   busy. Roadmap FX-02 adds to point 10, in place, that a wait for a display's size ends at a pause only while the guest
   is still held. Part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves each NVMe controller's registers,
   queues and outstanding event requests once it has quiesced.
+  Point 10 is amended by [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md): a request about a program waits
+  for a held guest through its follower, which asks again.
 - Date: 2026-10-11
 - Evidence: `NVMeTests`, `BlockStorageTests`, `MachineHoldsTests` and `PCISlotsTests`, also under Thread Sanitizer,
   `VirtualMachineRunnerTests` (`reportsAPauseWhileTheHostDiskIsFull`, `stopsAPausedMachineAtOnce`,

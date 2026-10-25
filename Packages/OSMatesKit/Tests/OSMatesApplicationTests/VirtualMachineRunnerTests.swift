@@ -12,17 +12,21 @@ import Testing
     // A snapshot says so after `snapshotShownAfter`, and a shutdown waits `snapshotWait` for one (ADR-0053).
     func makeRunner(
         _ coordinator: FakeWorkerCoordinator, guestAgentWait: Duration = .seconds(10),
-        heartbeatTimeout: Duration = .milliseconds(200), agentUpdateWait: Duration = .seconds(10),
-        pasteWait: Duration = .seconds(10), snapshotShownAfter: Duration = .seconds(30),
-        snapshotWait: Duration = .seconds(1),
+        heartbeatTimeout: Duration = .milliseconds(200), heartbeatReplyDeadline: Duration = .seconds(5 * 60),
+        agentUpdateWait: Duration = .seconds(10), pasteWait: Duration = .seconds(10),
+        snapshotShownAfter: Duration = .seconds(30), snapshotWait: Duration = .seconds(1),
+        answerWait: Duration = .seconds(1), startedProcessKept: Duration = GuestProcessLimits.keptUnasked,
         guestAgents: Result<[GuestAgentPackage], ServiceError> = .success(FakeGuestAgent.packages),
-        capacity: (@Sendable (URL) throws -> LibraryVolume)? = nil
+        capacity: (@Sendable (URL) throws -> LibraryVolume)? = nil,
+        programClock: @escaping @Sendable () -> SuspendingClock.Instant = { .now }
     ) -> VirtualMachineRunner {
         VirtualMachineRunner(
             id: spec.id, worker: 77, coordinator: coordinator, engine: engine, retryDelays: [.milliseconds(1)],
             timing: VirtualMachineRunner.Timing(
                 guestAgentWait: guestAgentWait, heartbeatInterval: .milliseconds(20),
-                heartbeatTimeout: heartbeatTimeout, agentLostAfter: .milliseconds(100),
+                heartbeatTimeout: heartbeatTimeout, heartbeatReplyDeadline: heartbeatReplyDeadline,
+                answerWait: answerWait, startedProcessKept: startedProcessKept, programClock: programClock,
+                agentLostAfter: .milliseconds(100),
                 unresponsiveAfter: .milliseconds(200), agentUpdateWait: agentUpdateWait, pasteWait: pasteWait,
                 snapshotShownAfter: snapshotShownAfter, snapshotWait: snapshotWait),
             guestAgents: guestAgents, workerLog: { "worker log" }, capacity: capacity)
@@ -330,19 +334,23 @@ import Testing
 
     func runningMachine(
         _ spec: VirtualMachineSpec? = nil, guestAgentWait: Duration = .seconds(10),
-        heartbeatTimeout: Duration = .milliseconds(200), agentUpdateWait: Duration = .seconds(10),
-        pasteWait: Duration = .seconds(10), snapshotShownAfter: Duration = .seconds(30),
-        snapshotWait: Duration = .seconds(1),
+        heartbeatTimeout: Duration = .milliseconds(200), heartbeatReplyDeadline: Duration = .seconds(5 * 60),
+        agentUpdateWait: Duration = .seconds(10), pasteWait: Duration = .seconds(10),
+        snapshotShownAfter: Duration = .seconds(30), snapshotWait: Duration = .seconds(1),
+        answerWait: Duration = .seconds(1), startedProcessKept: Duration = GuestProcessLimits.keptUnasked,
         guestAgents: Result<[GuestAgentPackage], ServiceError> = .success(FakeGuestAgent.packages),
         before start: @escaping @Sendable (FakeGuestAgent) -> Void = { _ in },
-        capacity: (@Sendable (URL) throws -> LibraryVolume)? = nil
+        capacity: (@Sendable (URL) throws -> LibraryVolume)? = nil,
+        programClock: @escaping @Sendable () -> SuspendingClock.Instant = { .now }
     ) async throws -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator) {
         let spec = spec ?? self.spec
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
         let runner = makeRunner(
             coordinator, guestAgentWait: guestAgentWait, heartbeatTimeout: heartbeatTimeout,
-            agentUpdateWait: agentUpdateWait, pasteWait: pasteWait, snapshotShownAfter: snapshotShownAfter,
-            snapshotWait: snapshotWait, guestAgents: guestAgents, capacity: capacity)
+            heartbeatReplyDeadline: heartbeatReplyDeadline, agentUpdateWait: agentUpdateWait, pasteWait: pasteWait,
+            snapshotShownAfter: snapshotShownAfter, snapshotWait: snapshotWait, answerWait: answerWait,
+            startedProcessKept: startedProcessKept, guestAgents: guestAgents, capacity: capacity,
+            programClock: programClock)
         engine.prepareGuest = start
         let made = engine.machines.count
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }
@@ -355,43 +363,30 @@ import Testing
     @Test func runsGuestRequestsOverOneAgentConnection() async throws {
         let (runner, machine, run, _) = try await runningMachine()
 
-        let result = try await runner.guest(.run(GuestCommand(["uname", "-a"])))
+        let result = try await runner.guest(.info)
         _ = try await runner.guest(
             .writeFile(GuestFileWrite(path: "/tmp/note", offset: 0, data: Data("hi".utf8), truncates: true)))
         let chunk = try await runner.guest(.readFile(path: "/tmp/note", offset: 0, length: 10))
 
-        #expect(result == .commandResult(GuestCommandResult(exitCode: 0)))
-        #expect(machine.guest.commands.map(\.arguments) == [["uname", "-a"]])
+        #expect(result == .info(FakeGuestAgent.info))
         #expect(chunk == .fileChunk(GuestFileChunk(data: Data("hi".utf8), isEnd: true)))
         #expect(machine.guestAgentConnections == 1)
         machine.finish(with: .stopped)
         await run.value
     }
 
-    // A command runs as a process the agent keeps: started, fed, read to its end, waited for and released.
-    @Test func runsACommandAsAProcessAndReleasesIt() async throws {
-        let (runner, machine, run, _) = try await runningMachine()
-
-        let result = try await runner.guest(.run(GuestCommand(["cat"], standardInput: Data("in".utf8), outputLimit: 1)))
-
-        #expect(machine.guest.commands.first?.standardInput == Data("in".utf8))
-        #expect(machine.guest.releasedProcesses.count == 1)
-        guard case .commandResult(let outcome) = result else { throw ServiceError.controlFailed("no result") }
-        #expect(outcome.exitCode == 0)
-        machine.finish(with: .stopped)
-        await run.value
-    }
-
     @Test func passesProcessRequestsToTheAgent() async throws {
         let (runner, machine, run, _) = try await runningMachine()
+        let process = GuestProcessID.makeProcess()
 
-        guard case .process(let process) = try await runner.guest(.startProcess(GuestProcessRequest(["true"]))) else {
-            throw ServiceError.controlFailed("no process")
-        }
+        let started = try await runner.guest(.startProcess(GuestProcessRequest(["true"]), id: process, again: false))
         let state = try await runner.guest(.waitForProcess(process: process, wait: .zero))
         _ = try await runner.guest(.signalProcess(process: process, signal: .terminate))
         _ = try await runner.guest(.releaseProcess(process: process))
+        // Released before, or never held: nothing is left to release.
+        #expect(try await runner.guest(.releaseProcess(process: process)) == .done)
 
+        #expect(started == .process(GuestProcessStart(process: process, pid: 1001)))
         #expect(state == .processState(GuestProcessState(isRunning: false, exitCode: 0)))
         #expect(machine.guest.releasedProcesses == [process])
         machine.finish(with: .stopped)
@@ -402,7 +397,7 @@ import Testing
         let (runner, machine, run, _) = try await runningMachine()
         machine.refuseGuestAgentConnections(2)
 
-        _ = try await runner.guest(.run(GuestCommand(["true"])))
+        _ = try await runner.guest(.info)
 
         #expect(machine.guestAgentConnections >= 1)
         machine.finish(with: .stopped)
@@ -436,7 +431,7 @@ import Testing
         machine.guest.disconnect()
 
         await #expect {
-            try await runner.guest(.run(GuestCommand(["true"])))
+            try await runner.guest(.info)
         } throws: { error in
             if case .guestAgentUnavailable = error as? ServiceError { true } else { false }
         }
@@ -448,13 +443,13 @@ import Testing
 
     @Test func connectsAgainAfterTheConnectionCloses() async throws {
         let (runner, machine, run, _) = try await runningMachine()
-        _ = try await runner.guest(.run(GuestCommand(["true"])))
+        _ = try await runner.guest(.info)
 
         machine.guest.disconnect()
-        _ = try await runner.guest(.run(GuestCommand(["true"])))
+        _ = try await runner.guest(.info)
 
         #expect(machine.guestAgentConnections >= 2)
-        #expect(machine.guest.commands.count == 2)
+        #expect(machine.guest.infoRequests == 2)
         machine.finish(with: .stopped)
         await run.value
     }
@@ -518,6 +513,27 @@ import Testing
         await run.value
     }
 
+    // A display macOS does not draw tells nothing of the guest's screen, so it makes no guest unresponsive (ADR-0071).
+    @Test func anUndrawnDisplayMakesNoGuestUnresponsive() async throws {
+        var spec = spec
+        spec.display = DisplaySpec(width: 800, height: 600)
+        let (_, machine, run, coordinator) = try await runningMachine(spec)
+        try await eventually { machine.guest.answered.contains("session/state") }
+
+        machine.undrawn = "The Mac's displays are asleep."
+        machine.refuseGuestAgentConnections(.max)
+        machine.guest.disconnect()
+        try await eventually { coordinator.events.contains(.agentLost) }
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(!coordinator.events.contains(.guestUnresponsive))
+
+        machine.undrawn = nil
+        try await eventually { coordinator.events.contains(.guestUnresponsive) }
+        machine.refuseGuestAgentConnections(0)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
     @Test func turnsSessionChangesIntoEvents() {
         let signedIn = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
 
@@ -546,7 +562,7 @@ import Testing
         #expect(try #require(machine.guest.clockSettings.first).date >= started)
 
         machine.guest.disconnect()
-        _ = try await runner.guest(.run(GuestCommand(["true"])))
+        _ = try await runner.guest(.info)
         #expect(machine.guestAgentConnections >= 2)
         #expect(machine.guest.clockSettings.count == 1, "once a run")
         machine.finish(with: .stopped)

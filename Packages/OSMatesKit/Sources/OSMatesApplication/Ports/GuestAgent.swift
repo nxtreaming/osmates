@@ -5,12 +5,16 @@ import OSMatesDomain
 public protocol GuestAgent: Sendable {
     // A closed connection fails every request; connect again instead.
     var isConnected: Bool { get }
+    // When the agent last sent anything, a reply to a request given up on included (ADR-0071).
+    var lastHeard: SuspendingClock.Instant? { get }
 
-    // Processes outlive the connection; the strings are the agent's ids for them.
-    func startProcess(_ request: GuestProcessRequest) async throws -> String
-    // Takes what fits in the agent's input buffer, waiting up to `wait` for room, and returns how many bytes it took.
-    // Closing applies once every byte is taken.
-    func writeInput(_ data: Data, closing: Bool, to process: String, waiting wait: Duration) async throws -> Int
+    // Processes outlive the connection. The host picks each one's id, and requests about a program can be sent again:
+    // a start sent `again` answers for the program started under the id and never starts another (ADR-0071).
+    func startProcess(_ request: GuestProcessRequest, id: String, again: Bool) async throws -> GuestProcessStart
+    // Takes what fits of `data`, which starts at `offset` of the program's input, waiting up to `wait` for room, and
+    // returns the bytes the input took in all; what it took before is skipped. Closing applies once the end is taken.
+    func writeInput(_ data: Data, at offset: UInt64, closing: Bool, to process: String, waiting wait: Duration)
+        async throws -> UInt64
     func readOutput(
         _ stream: GuestOutputStream, of process: String, at offset: UInt64, length: Int, waiting wait: Duration
     ) async throws -> GuestOutputChunk
@@ -29,6 +33,8 @@ public protocol GuestAgent: Sendable {
     func powerOff() async throws
     func info() async throws -> GuestInfo
     func sessionState() async throws -> GuestSessionState
+    // The heartbeat, whose reply may come up to `timeout` late (ADR-0071).
+    func sessionState(within timeout: Duration) async throws -> GuestSessionState
     // Answers once the sequence is other than `after`, or `wait` has passed (ADR-0045).
     func watchClipboard(after sequence: UInt64?, waiting wait: Duration) async throws -> GuestClipboardState
     // A whole part, of the sequence `state` names: text, an image as a PNG, or the paths of files.

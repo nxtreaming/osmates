@@ -12,7 +12,10 @@ import Testing
         -> AgentProcessChannel
     {
         AgentProcessChannel(
-            agent: guest, process: try await guest.startProcess(GuestProcessRequest(arguments, takesInput: takesInput)))
+            agent: guest,
+            process: try await guest.startProcess(
+                GuestProcessRequest(arguments, takesInput: takesInput), id: GuestProcessID.makeProcess(), again: false
+            ).process)
     }
 
     @Test func sendsAndReceivesAnArchive() async throws {

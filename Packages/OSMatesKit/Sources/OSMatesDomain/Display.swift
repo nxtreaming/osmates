@@ -145,12 +145,15 @@ public struct DisplayState: Codable, Hashable, Sendable {
     public var height: Int
     // Where input last put the pointer, or where the guest last drew it.
     public var pointer: DisplayPoint?
+    // Why the display's frames cannot be seen now, as while macOS draws no window; nil while they can (ADR-0071).
+    public var undrawn: String?
 
-    public init(frame: UInt64, width: Int, height: Int, pointer: DisplayPoint? = nil) {
+    public init(frame: UInt64, width: Int, height: Int, pointer: DisplayPoint? = nil, undrawn: String? = nil) {
         self.frame = frame
         self.width = width
         self.height = height
         self.pointer = pointer
+        self.undrawn = undrawn
     }
 }
 

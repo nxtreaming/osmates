@@ -250,6 +250,14 @@ once it answers, with the guest's addresses, and `vm info` shows them later. An 
 in any of the three systems, is replaced with the app's before it serves; `vm events` shows the update
 ([ADR-0040](docs/adr/0040-guest-agent-updates-itself.md)).
 
+`vm exec` exits with the program's status, 128 plus the signal that ended it, 124 when it ran out of time, and 125
+when `vm exec` itself failed, with the reason on standard error, as `timeout` does; `osmates run` does the same.
+Control-C interrupts the program, or cancels a start still under way and exits 130. A program keeps running through
+a guest agent that is slow or silent for a while: `vm exec` and jobs say so and wait, for up to 10 minutes without an
+answer or a disk write, then leave the program running and name its PID
+([ADR-0071](docs/adr/0071-guest-programs-outlive-a-silent-agent.md)). `vm start --no-window` starts a machine with
+its window closed; screenshots and input still work, and its Dock icon opens the window.
+
 Agents use the same operations over MCP. Register `osmates mcp` with an agent:
 
 ```sh

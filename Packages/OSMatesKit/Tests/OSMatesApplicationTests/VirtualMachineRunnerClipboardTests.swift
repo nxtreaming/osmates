@@ -88,7 +88,7 @@ extension VirtualMachineRunnerTests {
         try await Task.sleep(for: .milliseconds(100))
         #expect(machine.guest.clipboardSets.count == 1, "the agent's paste waits while the files copy")
 
-        try await machine.guest.signalProcess(String(format: "%016x", 1), with: .kill)
+        try await machine.guest.signalProcess(try #require(machine.guest.startedProcesses.first), with: .kill)
         await paste.value
         try await agent.value
         #expect(machine.guest.clipboardSets.map(\.origin) == [.mac, .host])

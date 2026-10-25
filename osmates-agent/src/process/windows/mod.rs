@@ -38,7 +38,7 @@ pub fn spawn(params: &StartParams) -> Result<Spawned, RpcError> {
     let err = pipe(false).map_err(|error| RpcError::system("cannot make a pipe", &error))?;
     let (stdin_parent, stdin_child) = split(stdin);
 
-    let (process, group) = if params.desktop {
+    let (process, group, pid) = if params.desktop {
         start_on_desktop(params, machine, stdin_child, out.child, err.child)?
     } else {
         start_as_system(params, machine, &stdin_child, &out.child, &err.child)?
@@ -47,6 +47,7 @@ pub fn spawn(params: &StartParams) -> Result<Spawned, RpcError> {
 
     Ok(Spawned {
         process: Process(process),
+        pid,
         group: Group(group),
         stdin: stdin_parent.map(|parent| Box::new(File::from(parent)) as Box<dyn io::Write + Send>),
         stdout: Box::new(File::from(out.parent)),
@@ -67,7 +68,7 @@ fn start_as_system(
     stdin: &Option<OwnedHandle>,
     stdout: &OwnedHandle,
     stderr: &OwnedHandle,
-) -> Result<(OwnedHandle, OwnedHandle), RpcError> {
+) -> Result<(OwnedHandle, OwnedHandle, u32), RpcError> {
     let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".to_string());
     let cwd = params.cwd.clone().unwrap_or(format!("{drive}\\"));
     for handle in stdin.iter().chain([stdout, stderr]) {
@@ -83,8 +84,8 @@ fn start_as_system(
         stdout: stdout.as_raw_handle(),
         stderr: stderr.as_raw_handle(),
     })?;
-    let Created { process, job, .. } = created;
-    Ok((process, job))
+    let Created { process, job, pid } = created;
+    Ok((process, job, pid))
 }
 
 fn start_on_desktop(
@@ -93,10 +94,10 @@ fn start_on_desktop(
     stdin: Option<OwnedHandle>,
     stdout: OwnedHandle,
     stderr: OwnedHandle,
-) -> Result<(OwnedHandle, OwnedHandle), RpcError> {
+) -> Result<(OwnedHandle, OwnedHandle, u32), RpcError> {
     let (token, _screen) = session::screen(params.user.as_deref())?;
     let helper = Helper::start(&token)?;
-    let (process, job, _pid) = helper.start_program(
+    helper.start_program(
         &params.argv,
         &params.env,
         params.cwd.as_deref(),
@@ -104,8 +105,7 @@ fn start_on_desktop(
         stdin,
         stdout,
         stderr,
-    )?;
-    Ok((process, job))
+    )
 }
 
 fn machine_type(architecture: Option<Architecture>) -> Option<u16> {

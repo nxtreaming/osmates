@@ -48,13 +48,13 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    // As files and commands are; a process the guest already runs is asked about as before.
+    // As files and commands are. A process the guest already runs is asked about once the guest runs again: until
+    // then the request says that the machine is paused, and its follower asks again (ADR-0071).
     @Test(.timeLimit(.minutes(1))) func refusesTheGuestsClipboardRequestsWhilePaused() async throws {
-        let (runner, machine, run, coordinator) = try await runningMachine()
+        let (runner, machine, run, coordinator) = try await runningMachine(answerWait: .milliseconds(200))
         machine.guest.endless = ["cat"]
-        guard case .process(let process) = try await runner.guest(.startProcess(GuestProcessRequest(["cat"]))) else {
-            throw ServiceError.controlFailed("no process")
-        }
+        let process = GuestProcessID.makeProcess()
+        _ = try await runner.guest(.startProcess(GuestProcessRequest(["cat"]), id: process, again: false))
         machine.emit(.paused(Self.volumeFull))
         try await eventually { coordinator.reportedStates.last == .paused }
         let paused = ServiceError.machinePaused(spec.id, Self.fullVolume)
@@ -68,6 +68,14 @@ extension VirtualMachineRunnerTests {
         }
         await #expect(throws: paused) { try await runner.guest(.setClipboard(ClipboardSet(stage: 1))) }
         await #expect(throws: paused) { try await runner.guest(.info) }
+        await #expect {
+            try await runner.guest(.waitForProcess(process: process, wait: .zero))
+        } throws: { error in
+            guard case .guestAgentSilent(let silence) = error as? ServiceError else { return false }
+            return silence.held == Self.fullVolume
+        }
+        machine.emit(.resumed)
+        try await eventually { coordinator.reportedStates.last == .running }
         guard case .processState(let state) = try await runner.guest(.waitForProcess(process: process, wait: .zero))
         else { throw ServiceError.controlFailed("no state") }
         #expect(state.isRunning)

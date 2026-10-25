@@ -1,7 +1,8 @@
 import Foundation
 import OSMatesDomain
 
-// Folders (ADR-0032) and the clipboard's files (ADR-0045) move this way.
+// Folders (ADR-0032) and the clipboard's files (ADR-0045) move this way. The guest's helper ends with the transfer;
+// a followed one is released once the agent answers (ADR-0071).
 public enum GuestArchiveStream {
     // `failure` begins the error when the guest's tar does not take the archive. Returns the bytes sent.
     public static func send(
@@ -29,10 +30,10 @@ public enum GuestArchiveStream {
             } else {
                 await archive.cancel()
             }
-            try? await channel.release()
+            await channel.releaseWhenAnswered()
         } catch {
             await archive.cancel()
-            try? await channel.release()
+            await channel.releaseWhenAnswered()
             throw error
         }
         guard exit.exitCode == 0 else {
@@ -64,11 +65,11 @@ public enum GuestArchiveStream {
                 }
                 return (try await complaints, try await channel.waitForExit())
             }
-            try? await channel.release()
+            await channel.releaseWhenAnswered()
             try Task.checkCancellation()
         } catch {
             await sink.cancel()
-            try? await channel.release()
+            await channel.releaseWhenAnswered()
             throw error
         }
         guard exit.exitCode == 0 else {

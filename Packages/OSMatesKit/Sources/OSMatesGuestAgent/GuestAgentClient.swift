@@ -7,8 +7,6 @@ import Synchronization
 // Protocol 2 (ADR-0032) over a channel to an agent of the app's build (ADR-0040).
 public final class GuestAgentClient: GuestAgent {
     public static let protocolVersion = 2
-    // A request that waits in the agent gets this much longer to answer.
-    static let waitMargin = Duration.seconds(10)
 
     private let channel: GuestAgentChannel
     // The agent keeps one stage a connection, so one stage and its set go at a time.
@@ -39,29 +37,40 @@ public final class GuestAgentClient: GuestAgent {
         channel.isConnected
     }
 
-    public func startProcess(_ request: GuestProcessRequest) async throws -> String {
-        let params = StartParams(
-            argv: request.arguments, env: request.environment, cwd: request.workingDirectory, user: request.user,
-            stdin: request.takesInput, timeoutMs: request.timeout.map(Self.milliseconds),
-            desktop: request.runsOnDesktop, architecture: request.architecture?.rawValue)
-        // Windows scans a program it has not seen before it starts it, which took 24 seconds on Windows 11.
-        let started: Started = try await channel.call("process/start", params, timeout: .seconds(90))
-        guard !started.process.isEmpty, started.process.count <= 64, started.process.allSatisfy(\.isHexDigit) else {
-            throw channel.violation("The agent named a process \(started.process).")
-        }
-        return started.process
+    public var lastHeard: SuspendingClock.Instant? {
+        channel.lastHeard
     }
 
-    public func writeInput(_ data: Data, closing: Bool, to process: String, waiting wait: Duration) async throws
-        -> Int
+    // The answer must name the id sent and a PID the guest can have (ADR-0071).
+    public func startProcess(_ request: GuestProcessRequest, id: String, again: Bool) async throws
+        -> GuestProcessStart
     {
-        let params = InputParams(process: process, close: closing, waitMs: Self.milliseconds(wait))
-        let input: Accepted = try await channel.call(
-            "process/input", params, data: data, timeout: wait + Self.waitMargin)
-        guard (0...data.count).contains(input.accepted) else {
-            throw channel.violation("The agent took \(input.accepted) of \(data.count) bytes.")
+        let params = StartParams(
+            id: id, again: again, argv: request.arguments, env: request.environment, cwd: request.workingDirectory,
+            user: request.user, stdin: request.takesInput, timeoutMs: request.timeout.map(Self.milliseconds),
+            desktop: request.runsOnDesktop, architecture: request.architecture?.rawValue)
+        let started: Started = try await channel.call("process/start", params, timeout: GuestRequest.startDeadline)
+        guard started.process == id else {
+            throw channel.violation("The agent answered for process \(GuestText.quoted(started.process)), not \(id).")
         }
-        return input.accepted
+        guard let pid = UInt32(exactly: started.pid) else {
+            throw channel.violation("The agent named a process id \(started.pid).")
+        }
+        return GuestProcessStart(process: id, pid: pid)
+    }
+
+    // What the input took in all lies between the request's first byte and its end; anything else breaks the protocol.
+    public func writeInput(
+        _ data: Data, at offset: UInt64, closing: Bool, to process: String, waiting wait: Duration
+    ) async throws -> UInt64 {
+        let params = InputParams(process: process, offset: offset, close: closing, waitMs: Self.milliseconds(wait))
+        let input: InputTaken = try await channel.call(
+            "process/input", params, data: data, timeout: wait + GuestRequest.waitMargin)
+        let (end, overflow) = offset.addingReportingOverflow(UInt64(data.count))
+        guard !overflow, (offset...end).contains(input.taken) else {
+            throw channel.violation("The agent took \(input.taken) bytes of input sent from \(offset) to \(end).")
+        }
+        return input.taken
     }
 
     public func readOutput(
@@ -70,7 +79,7 @@ public final class GuestAgentClient: GuestAgent {
         let params = OutputParams(
             process: process, stream: stream.rawValue, offset: offset, max: length, waitMs: Self.milliseconds(wait))
         let (output, data): (Output, Data) = try await channel.exchange(
-            "process/output", params, timeout: wait + Self.waitMargin)
+            "process/output", params, timeout: wait + GuestRequest.waitMargin)
         guard output.offset == offset, data.count <= length else {
             throw channel.violation("The agent sent output that does not fit its request.")
         }
@@ -80,7 +89,7 @@ public final class GuestAgentClient: GuestAgent {
     public func waitForProcess(_ process: String, upTo wait: Duration) async throws -> GuestProcessState {
         let state: ProcessState = try await channel.call(
             "process/wait", WaitParams(process: process, waitMs: Self.milliseconds(wait)),
-            timeout: wait + Self.waitMargin)
+            timeout: wait + GuestRequest.waitMargin)
         return GuestProcessState(
             isRunning: state.running, exitCode: state.exitCode, signal: state.signal, timedOut: state.timedOut)
     }
@@ -113,10 +122,9 @@ public final class GuestAgentClient: GuestAgent {
         try await channel.call("file/stat", PathParams(path: path))
     }
 
-    // Reading a large file through takes a while.
     public func digest(ofFile path: String) async throws -> GuestFileDigest {
         let digest: GuestFileDigest = try await channel.call(
-            "file/digest", PathParams(path: path), timeout: .seconds(300))
+            "file/digest", PathParams(path: path), timeout: GuestRequest.digestDeadline)
         guard digest.sha256.count == 64, digest.sha256.allSatisfy(\.isHexDigit) else {
             throw channel.violation("The agent sent a digest that is not SHA-256.")
         }
@@ -148,7 +156,15 @@ public final class GuestAgentClient: GuestAgent {
     }
 
     public func sessionState() async throws -> GuestSessionState {
-        let session: Session = try await channel.call("session/state", Empty())
+        try await sessionState(timeout: nil)
+    }
+
+    public func sessionState(within timeout: Duration) async throws -> GuestSessionState {
+        try await sessionState(timeout: timeout)
+    }
+
+    private func sessionState(timeout: Duration?) async throws -> GuestSessionState {
+        let session: Session = try await channel.call("session/state", Empty(), timeout: timeout)
         return GuestSessionState(
             isGraphical: session.graphical, user: session.user, showsLoginScreen: session.loginScreen,
             isLocked: session.locked, dialogs: session.dialogs.compactMap(GuestDialog.init(rawValue:)),
@@ -161,7 +177,7 @@ public final class GuestAgentClient: GuestAgent {
     public func watchClipboard(after sequence: UInt64?, waiting wait: Duration) async throws -> GuestClipboardState {
         let message: ClipboardStateMessage = try await channel.call(
             "clipboard/watch", WatchClipboardParams(after: sequence, waitMs: Self.milliseconds(wait)),
-            timeout: wait + Self.waitMargin * 2)
+            timeout: wait + GuestRequest.waitMargin * 2)
         guard let origin = ClipboardOrigin(rawValue: message.origin) else {
             throw channel.violation("The agent named an origin \(GuestText.quoted(message.origin)).")
         }
@@ -425,6 +441,8 @@ public final class GuestAgentClient: GuestAgent {
 // MARK: - Messages
 
 private struct StartParams: Encodable {
+    let id: String
+    let again: Bool
     let argv: [String]
     let env: [String: String]
     let cwd: String?
@@ -437,6 +455,7 @@ private struct StartParams: Encodable {
 
 private struct Started: Decodable {
     let process: String
+    let pid: UInt64
 }
 
 private struct ProcessParams: Encodable {
@@ -445,12 +464,13 @@ private struct ProcessParams: Encodable {
 
 private struct InputParams: Encodable {
     let process: String
+    let offset: UInt64
     let close: Bool
     let waitMs: Int64
 }
 
-private struct Accepted: Decodable {
-    let accepted: Int
+private struct InputTaken: Decodable {
+    let taken: UInt64
 }
 
 private struct OutputParams: Encodable {

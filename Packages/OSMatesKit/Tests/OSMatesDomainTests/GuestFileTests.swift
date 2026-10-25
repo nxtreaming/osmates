@@ -52,13 +52,45 @@ import Testing
         }
         #expect(throws: GuestRequestError.chunkTooLarge(GuestProcessLimits.maximumChunk + 1)) {
             try GuestRequest.writeInput(
-                process: "9f86d081884c7d65", data: Data(count: GuestProcessLimits.maximumChunk + 1), closing: false,
-                wait: .zero
+                process: "9f86d081884c7d65", data: Data(count: GuestProcessLimits.maximumChunk + 1), offset: 0,
+                closing: false, wait: .zero
+            ).validate()
+        }
+        #expect(throws: GuestRequestError.invalidOffset(.max)) {
+            try GuestRequest.writeInput(
+                process: "9f86d081884c7d65", data: Data(count: 2), offset: .max, closing: false, wait: .zero
             ).validate()
         }
         #expect(throws: GuestRequestError.noProgram) {
-            try GuestRequest.startProcess(GuestProcessRequest([])).validate()
+            try GuestRequest.startProcess(GuestProcessRequest([]), id: "9f86d081884c7d65", again: false).validate()
         }
+        for id in ["", "9F86D081884C7D65", "9f86d081884c7d6", "../x"] {
+            #expect(throws: GuestRequestError.invalidProcess(id)) {
+                try GuestRequest.startProcess(GuestProcessRequest(["true"]), id: id, again: false).validate()
+            }
+        }
+    }
+
+    // The host's ids are 16 lowercase hexadecimal digits from 64 random bits (ADR-0071).
+    @Test func makesProcessIdsTheAgentTakes() {
+        let ids = (0..<100).map { _ in GuestProcessID.makeProcess() }
+        #expect(ids.allSatisfy(GuestProcessID.isAgentID))
+        #expect(Set(ids).count == ids.count)
+    }
+
+    // What can be sent again, and what waits for a paused guest; signals go once (ADR-0071).
+    @Test func namesTheRequestsThatCanBeSentAgain() {
+        let start = GuestRequest.startProcess(GuestProcessRequest(["true"]), id: "9f86d081884c7d65", again: false)
+        let again = GuestRequest.startProcess(GuestProcessRequest(["true"]), id: "9f86d081884c7d65", again: true)
+        let output = GuestRequest.readOutput(
+            process: "9f86d081884c7d65", stream: .standardOutput, offset: 0, length: 1, wait: .seconds(10))
+        let signal = GuestRequest.signalProcess(process: "9f86d081884c7d65", signal: .kill)
+        #expect(start.isRepeatable && again.isRepeatable && output.isRepeatable)
+        #expect(!signal.isRepeatable && !GuestRequest.info.isRepeatable)
+        #expect(!start.continuesAProcess && again.continuesAProcess && signal.continuesAProcess)
+        #expect(output.answerBound == .seconds(10) + .seconds(20) + .seconds(10))
+        #expect(start.answerBound == .seconds(10) + .seconds(90) + .seconds(10))
+        #expect(GuestRequest.info.answerBound == .seconds(180) + .seconds(30) + .seconds(10))
     }
 
     @Test func checksClipboardReadsAndStages() {

@@ -79,6 +79,9 @@ final class ForwardingService: VirtualMachineService {
     func guest(_ request: GuestRequest, in id: VirtualMachineID) async throws -> GuestReply {
         try await current("guest").guest(request, in: id)
     }
+    func waitForGuestAgent(of id: VirtualMachineID, upTo wait: Duration) async throws -> GuestAgentWait {
+        try await current("waitForGuestAgent").waitForGuestAgent(of: id, upTo: wait)
+    }
     func signIn(_ machine: String, assumingLocked: Bool) async throws -> Verification {
         try await current("signIn").signIn(machine, assumingLocked: assumingLocked)
     }
@@ -114,8 +117,8 @@ final class ForwardingService: VirtualMachineService {
     func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {
         try await current("cloneMachine").cloneMachine(request)
     }
-    func startMachine(named name: String) async throws -> VirtualMachineStatus {
-        try await current("startMachine").startMachine(named: name)
+    func startMachine(named name: String, opensWindow: Bool) async throws -> VirtualMachineStatus {
+        try await current("startMachine").startMachine(named: name, opensWindow: opensWindow)
     }
     func deleteMachine(named name: String) async throws {
         try await current("deleteMachine").deleteMachine(named: name)

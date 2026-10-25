@@ -158,17 +158,22 @@ extension IntegrationTests.Windows {
             #expect(try Data(contentsOf: pulled.appending(path: file)) == Data("\(file.count)".utf8), "\(file)")
         }
 
-        // A program that renders late is no change, and its text reads the same twice.
+        // A program that renders late is no change, and its text reads the same twice. It says when it owns the
+        // clipboard, which a busy host can make take seconds (ADR-0071).
         let owner = try detach(
             name, ["--desktop"],
             [
                 "powershell.exe", "-NoProfile", "-STA", "-Command",
                 "Add-Type -AssemblyName System.Windows.Forms; $o = New-Object Windows.Forms.DataObject; "
                     + "$o.SetData('UnicodeText', 'delayed'); [Windows.Forms.Clipboard]::SetDataObject($o, $false); "
-                    + "$end = (Get-Date).AddSeconds(30); while ((Get-Date) -lt $end) { "
+                    + "[Console]::Out.WriteLine('ready'); [Console]::Out.Flush(); "
+                    + "$end = (Get-Date).AddSeconds(180); while ((Get-Date) -lt $end) { "
                     + "[Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 20 }",
             ], in: environment)
-        try await Task.sleep(for: .seconds(5))
+        #expect(
+            try await environment.eventually(timeout: .seconds(120)) {
+                try environment.run(environment.cli, "job", "output", owner).contains("ready")
+            }, "the owner never set the clipboard")
         #expect(try environment.run(environment.cli, "vm", "clipboard", "read", name) == "delayed")
         #expect(try environment.run(environment.cli, "vm", "clipboard", "read", name) == "delayed")
         try environment.run(environment.cli, "job", "cancel", owner)

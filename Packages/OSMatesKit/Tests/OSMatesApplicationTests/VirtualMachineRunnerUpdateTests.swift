@@ -45,7 +45,7 @@ extension VirtualMachineRunnerTests {
     @Test func usesAnAgentOfTheAppsBuildAsIs() async throws {
         let (runner, machine, run, coordinator) = try await runningMachine()
 
-        _ = try await runner.guest(.run(GuestCommand(["true"])))
+        _ = try await runner.guest(.info)
 
         // The event is there by the time the agent serves, as `vm start --wait agent` relies on.
         #expect(coordinator.events.contains(.agentConnected(agent: "0.2.0 (aaaaaaaa)")))
@@ -59,13 +59,13 @@ extension VirtualMachineRunnerTests {
         let (runner, machine, run, coordinator) = try await runningOldAgent(held: true)
         try await eventually { await runner.agentStatus().update != nil }
 
-        let request = Task { try await runner.guest(.run(GuestCommand(["uname"]))) }
+        let request = Task { try await runner.guest(.info) }
         try await Task.sleep(for: .milliseconds(50))
-        #expect(machine.guest.commands.isEmpty)
+        #expect(machine.guest.infoRequests == 0)
         machine.guest.releaseUpdates()
         _ = try await request.value
 
-        #expect(machine.guest.commands.map(\.arguments) == [["uname"]])
+        #expect(machine.guest.infoRequests == 1)
         #expect(machine.guest.identity == Self.app)
         #expect(machine.guest.appliedPackages == [FakeGuestAgent.package(for: .linux)])
         try await eventually { coordinator.events.contains(.agentConnected(agent: "0.2.0 (aaaaaaaa)")) }
@@ -104,11 +104,11 @@ extension VirtualMachineRunnerTests {
             guest.speaksProtocol = false
         }
 
-        _ = try await runner.guest(.run(GuestCommand(["true"])))
+        _ = try await runner.guest(.info)
 
         #expect(machine.guest.appliedPackages.count == 1)
         #expect(machine.guest.speaksProtocol)
-        #expect(machine.guest.commands.count == 1)
+        #expect(machine.guest.infoRequests == 1)
         machine.finish(with: .stopped)
         await run.value
     }
@@ -119,7 +119,7 @@ extension VirtualMachineRunnerTests {
             outcomes: [.keepsItsBuild(reason: reason)])
 
         await #expect {
-            try await runner.guest(.run(GuestCommand(["true"])))
+            try await runner.guest(.info)
         } throws: { error in
             isUnavailable(error, saying: "could not be updated to the app's 0.2.0 (aaaaaaaa)")
         }
@@ -130,7 +130,7 @@ extension VirtualMachineRunnerTests {
         let status = await runner.agentStatus()
         #expect(status.identity?.build == Self.oldBuild)
         #expect(status.update == .failed(reason: cut))
-        #expect(machine.guest.commands.isEmpty)
+        #expect(machine.guest.infoRequests == 0)
         machine.finish(with: .stopped)
         await run.value
     }
@@ -142,7 +142,7 @@ extension VirtualMachineRunnerTests {
     func sendsAnUpdateARestartCutShortAgain(cut: FakeGuestAgent.UpdateOutcome, applies: Int) async throws {
         let (runner, machine, run, coordinator) = try await runningOldAgent(outcomes: [cut])
 
-        _ = try await runner.guest(.run(GuestCommand(["true"])))
+        _ = try await runner.guest(.info)
 
         #expect(machine.guest.identity == Self.app)
         #expect(machine.guest.sentPackages.count == 2)
@@ -159,7 +159,7 @@ extension VirtualMachineRunnerTests {
 
     @Test func sendsAgainUntilTheWaitHasPassed() async throws {
         let (runner, machine, run, coordinator) = try await runningOldAgent(outcomes: [.restarts, .restarts])
-        _ = try await runner.guest(.run(GuestCommand(["true"])))
+        _ = try await runner.guest(.info)
         #expect(machine.guest.appliedPackages.count == 3)
         #expect(!coordinator.events.contains { if case .agentUpdateFailed = $0 { true } else { false } })
         machine.finish(with: .stopped)
@@ -169,7 +169,7 @@ extension VirtualMachineRunnerTests {
             agentUpdateWait: .milliseconds(300), outcomes: Array(repeating: .restarts, count: 10_000))
         let started = ContinuousClock.now
         await #expect {
-            try await late.guest(.run(GuestCommand(["true"])))
+            try await late.guest(.info)
         } throws: { error in
             isUnavailable(error, saying: "the update did not finish within 300 milliseconds")
         }
@@ -189,7 +189,7 @@ extension VirtualMachineRunnerTests {
 
         let started = ContinuousClock.now
         await #expect {
-            try await runner.guest(.run(GuestCommand(["true"])))
+            try await runner.guest(.info)
         } throws: { error in
             isUnavailable(error, saying: "disk full")
         }
@@ -200,7 +200,7 @@ extension VirtualMachineRunnerTests {
 
         machine.guest.disconnect()
         await #expect {
-            try await runner.guest(.run(GuestCommand(["true"])))
+            try await runner.guest(.info)
         } throws: { error in
             isUnavailable(error, saying: "disk full")
         }
@@ -212,13 +212,13 @@ extension VirtualMachineRunnerTests {
     @Test func triesAPairARestartFailedAgain() async throws {
         let (runner, machine, run, coordinator) = try await runningOldAgent(
             agentUpdateWait: .milliseconds(300), outcomes: Array(repeating: .restarts, count: 10_000))
-        await #expect(throws: ServiceError.self) { try await runner.guest(.run(GuestCommand(["true"]))) }
+        await #expect(throws: ServiceError.self) { try await runner.guest(.info) }
         let applied = machine.guest.appliedPackages.count
 
         machine.guest.updateOutcomes = []
         // As at the guest's next restart.
         machine.guest.disconnect()
-        _ = try await runner.guest(.run(GuestCommand(["true"])))
+        _ = try await runner.guest(.info)
 
         #expect(machine.guest.identity == Self.app)
         #expect(machine.guest.appliedPackages.count == applied + 1)
@@ -237,7 +237,7 @@ extension VirtualMachineRunnerTests {
         let third = FakeGuestAgent.identity(FakeGuestAgent.build(0x02))
         let (runner, machine, run, coordinator) = try await runningOldAgent(outcomes: [.becomes(third)])
 
-        _ = try await runner.guest(.run(GuestCommand(["true"])))
+        _ = try await runner.guest(.info)
 
         #expect(machine.guest.appliedPackages.count == 2)
         #expect(
@@ -253,7 +253,7 @@ extension VirtualMachineRunnerTests {
     @Test func countsTheAppsBuildAsDoneHoweverItCame() async throws {
         let (runner, machine, run, coordinator) = try await runningOldAgent(outcomes: [.dropsTransfer(then: Self.app)])
 
-        _ = try await runner.guest(.run(GuestCommand(["true"])))
+        _ = try await runner.guest(.info)
 
         #expect(machine.guest.sentPackages.count == 1)
         #expect(machine.guest.appliedPackages.isEmpty)
@@ -264,7 +264,7 @@ extension VirtualMachineRunnerTests {
 
     @Test func sendsACutTransferAgain() async throws {
         let (runner, machine, run, _) = try await runningOldAgent(outcomes: [.dropsTransfer()])
-        _ = try await runner.guest(.run(GuestCommand(["true"])))
+        _ = try await runner.guest(.info)
         #expect(machine.guest.sentPackages.count == 2)
         #expect(machine.guest.appliedPackages.count == 1)
         machine.finish(with: .stopped)
@@ -272,7 +272,7 @@ extension VirtualMachineRunnerTests {
 
         let (late, lateMachine, lateRun, coordinator) = try await runningOldAgent(
             agentUpdateWait: .milliseconds(300), outcomes: Array(repeating: .dropsTransfer(), count: 10_000))
-        await #expect(throws: ServiceError.self) { try await late.guest(.run(GuestCommand(["true"]))) }
+        await #expect(throws: ServiceError.self) { try await late.guest(.info) }
         #expect(
             coordinator.events.contains(.agentUpdateFailed(reason: "the update did not finish within 300 milliseconds"))
         )
@@ -285,7 +285,7 @@ extension VirtualMachineRunnerTests {
     @Test func sendsAgainWhileTheAgentIsBusy() async throws {
         let (runner, machine, run, coordinator) = try await runningOldAgent(outcomes: [.busy])
 
-        _ = try await runner.guest(.run(GuestCommand(["true"])))
+        _ = try await runner.guest(.info)
 
         #expect(machine.guest.sentPackages.count == 2)
         #expect(machine.guest.appliedPackages.count == 1)
@@ -301,7 +301,7 @@ extension VirtualMachineRunnerTests {
             Self.oldBuild, failedUpdate: GuestAgentFailedUpdate(build: FakeGuestAgent.appBuild, reason: "disk full"))
         let (runner, machine, run, coordinator) = try await runningOldAgent(outcomes: [.dropsTransfer(then: earlier)])
 
-        _ = try await runner.guest(.run(GuestCommand(["true"])))
+        _ = try await runner.guest(.info)
 
         #expect(machine.guest.sentPackages.count == 2)
         #expect(machine.guest.appliedPackages.count == 1)
@@ -319,7 +319,7 @@ extension VirtualMachineRunnerTests {
             outcomes: [inTheTransfer ? .refusesTransfer(reason) : .refused(reason)])
 
         await #expect {
-            try await runner.guest(.run(GuestCommand(["true"])))
+            try await runner.guest(.info)
         } throws: { error in
             isUnavailable(error, saying: shown)
         }
@@ -328,7 +328,7 @@ extension VirtualMachineRunnerTests {
         #expect(await runner.agentStatus().update == .failed(reason: shown))
         #expect(machine.guest.sentPackages.count == 1)
         #expect(machine.guest.appliedPackages.count == (inTheTransfer ? 0 : 1))
-        #expect(machine.guest.commands.isEmpty)
+        #expect(machine.guest.infoRequests == 0)
         try await holdsTheRefusedConnection(machine)
         machine.finish(with: .stopped)
         await run.value
@@ -337,11 +337,11 @@ extension VirtualMachineRunnerTests {
     // Starting the machine again is what tries again.
     @Test func triesEachPairOnce() async throws {
         let (runner, machine, run, _) = try await runningOldAgent(outcomes: [.keepsItsBuild(reason: "disk full")])
-        await #expect(throws: ServiceError.self) { try await runner.guest(.run(GuestCommand(["true"]))) }
+        await #expect(throws: ServiceError.self) { try await runner.guest(.info) }
 
         machine.guest.disconnect()
         await #expect {
-            try await runner.guest(.run(GuestCommand(["true"])))
+            try await runner.guest(.info)
         } throws: { error in
             isUnavailable(error, saying: "disk full")
         }
@@ -349,7 +349,7 @@ extension VirtualMachineRunnerTests {
 
         machine.guest.identity = FakeGuestAgent.identity(FakeGuestAgent.build(0x03))
         machine.guest.disconnect()
-        _ = try await runner.guest(.run(GuestCommand(["true"])))
+        _ = try await runner.guest(.info)
         #expect(machine.guest.appliedPackages.count == 2)
         machine.finish(with: .stopped)
         await run.value
@@ -377,7 +377,7 @@ extension VirtualMachineRunnerTests {
     @Test func runsOneConnectStepAtATime() async throws {
         let (runner, machine, run, _) = try await runningOldAgent(held: true)
 
-        let requests = (0..<8).map { _ in Task { try await runner.guest(.run(GuestCommand(["true"]))) } }
+        let requests = (0..<8).map { _ in Task { try await runner.guest(.info) } }
         _ = await runner.agentStatus()
         try await Task.sleep(for: .milliseconds(100))
         machine.guest.releaseUpdates()
@@ -387,7 +387,7 @@ extension VirtualMachineRunnerTests {
 
         #expect(machine.mostGuestAgentConnectionsAtOnce == 1)
         #expect(machine.guest.sentPackages.count == 1)
-        #expect(machine.guest.commands.count == 8)
+        #expect(machine.guest.infoRequests == 8)
         machine.finish(with: .stopped)
         await run.value
     }
@@ -474,13 +474,13 @@ extension VirtualMachineRunnerTests {
         let (runner, machine, run, _) = try await runningOldAgent(guestAgentWait: .milliseconds(100), held: true)
         try await eventually { await runner.agentStatus().update != nil }
 
-        let request = Task { try await runner.guest(asksForInfo ? .info : .run(GuestCommand(["true"]))) }
+        let request = Task { try await runner.guest(asksForInfo ? .info : .sessionState) }
         try await Task.sleep(for: .milliseconds(300))
         machine.guest.releaseUpdates()
 
         #expect(
             try await request.value
-                == (asksForInfo ? .info(FakeGuestAgent.info) : .commandResult(GuestCommandResult(exitCode: 0))))
+                == (asksForInfo ? .info(FakeGuestAgent.info) : .session(machine.guest.session)))
         #expect(machine.guest.identity == Self.app)
         machine.finish(with: .stopped)
         await run.value
@@ -504,14 +504,14 @@ extension VirtualMachineRunnerTests {
         spec.savedState = URL(filePath: "/tmp/snapshot", directoryHint: .isDirectory)
         let (runner, machine, run, _) = try await runningOldAgent(spec)
 
-        _ = try await runner.guest(.run(GuestCommand(["true"])))
+        _ = try await runner.guest(.info)
 
         #expect(machine.guest.appliedPackages.count == 1)
         #expect(machine.guest.clockSettings.count == 1)
         let setting = try #require(machine.guest.clockSettings.first)
         #expect(setting.build == FakeGuestAgent.appBuild)
-        #expect(setting.commandsBefore == 0)
-        #expect(machine.guest.commands.count == 1)
+        #expect(setting.requestsBefore == 0)
+        #expect(machine.guest.infoRequests == 1)
         machine.finish(with: .stopped)
         await run.value
     }
@@ -521,7 +521,7 @@ extension VirtualMachineRunnerTests {
         windows.guestSystem = .windows
         let (runner, machine, run, _) = try await runningMachine(windows)
         await #expect {
-            try await runner.guest(.run(GuestCommand(["true"])))
+            try await runner.guest(.info)
         } throws: { error in
             isUnavailable(error, saying: "says it runs in linux, but the machine runs windows")
         }
@@ -533,7 +533,7 @@ extension VirtualMachineRunnerTests {
         let (other, otherMachine, otherRun, _) = try await runningMachine { guest in
             guest.identity = FakeGuestAgent.identity(Self.oldBuild, system: .windows)
         }
-        _ = try await other.guest(.run(GuestCommand(["true"])))
+        _ = try await other.guest(.info)
         #expect(otherMachine.guest.appliedPackages == [FakeGuestAgent.package(for: .windows)])
         otherMachine.finish(with: .stopped)
         await otherRun.value
@@ -545,7 +545,7 @@ extension VirtualMachineRunnerTests {
             version: "0.3.0", build: FakeGuestAgent.build(0xFF), system: .linux, architecture: "aarch64")
         let (runner, machine, run, coordinator) = try await runningMachine { $0.identity = newer }
 
-        _ = try await runner.guest(.run(GuestCommand(["true"])))
+        _ = try await runner.guest(.info)
 
         #expect(machine.guest.identity == Self.app)
         #expect(coordinator.events.first == .agentUpdating(from: "0.3.0 (ffffffff)", to: "0.2.0 (aaaaaaaa)"))
@@ -556,7 +556,7 @@ extension VirtualMachineRunnerTests {
     @Test func refusesWithoutAPackage() async throws {
         let unreadable = ServiceError.guestAgentUnavailable("The app's guest agents cannot be read: no manifest")
         let (runner, machine, run, _) = try await runningMachine(guestAgents: .failure(unreadable))
-        await #expect(throws: unreadable) { try await runner.guest(.run(GuestCommand(["true"]))) }
+        await #expect(throws: unreadable) { try await runner.guest(.info) }
         try await holdsTheRefusedConnection(machine)
         machine.finish(with: .stopped)
         await run.value
@@ -564,7 +564,7 @@ extension VirtualMachineRunnerTests {
         let (other, otherMachine, otherRun, _) = try await runningMachine(
             guestAgents: .success([FakeGuestAgent.package(for: .windows)]))
         await #expect {
-            try await other.guest(.run(GuestCommand(["true"])))
+            try await other.guest(.info)
         } throws: { error in
             isUnavailable(error, saying: "The app has no guest agent for linux.")
         }
@@ -579,7 +579,7 @@ extension VirtualMachineRunnerTests {
         }
 
         await #expect {
-            try await runner.guest(.run(GuestCommand(["true"])))
+            try await runner.guest(.info)
         } throws: { error in
             isUnavailable(error, saying: "The guest agent runs on x86_64, but the app's runs on aarch64.")
         }
@@ -593,12 +593,12 @@ extension VirtualMachineRunnerTests {
         let (runner, machine, run, _) = try await runningMachine { $0.speaksProtocol = false }
 
         await #expect {
-            try await runner.guest(.run(GuestCommand(["true"])))
+            try await runner.guest(.info)
         } throws: { error in
             isUnavailable(error, saying: "is the app's build, but does not speak its protocol")
         }
         #expect(machine.guest.sentPackages.isEmpty)
-        #expect(machine.guest.commands.isEmpty)
+        #expect(machine.guest.infoRequests == 0)
         machine.finish(with: .stopped)
         await run.value
     }
@@ -608,7 +608,7 @@ extension VirtualMachineRunnerTests {
 
         let started = ContinuousClock.now
         await #expect {
-            try await runner.guest(.run(GuestCommand(["true"])))
+            try await runner.guest(.info)
         } throws: { error in
             isUnavailable(error, saying: "agents from before ADR-0040 have to be installed again by hand")
         }

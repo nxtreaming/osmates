@@ -8,6 +8,9 @@
   `accessibility/tree` and `accessibility/act`, `-32010` for a stale ref and `-32008` for a User Account Control prompt.
   [ADR-0062](0062-share-reads-that-viofs-fails.md) adds to point 4: the Windows agent reads again a read that fails
   with `ERROR_SWAPERROR`, three reads in all.
+  Points 3, 7 and 8 are amended by [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md): `process/start` takes
+  the host's id and `again` and answers the PID, `process/input` takes an offset and answers `taken`, an ended program
+  is kept 70 minutes, and the host checks the id and `taken`.
 - Date: 2026-10-08
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`), `GuestAgentClientTests`, `XHCITests`,
   `USBSerialPortTests`, `IntegrationTests.AgentCore`, `IntegrationTests.Windows`, `IntegrationTests.MacOS`

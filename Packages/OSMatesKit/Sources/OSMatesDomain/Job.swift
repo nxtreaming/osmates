@@ -39,7 +39,8 @@ public enum JobRequest: Codable, Hashable, Sendable {
     case cloneMachine(CloneRequest)
     // Waits for a stop under way first (ADR-0060).
     case deleteMachine(String)
-    case startMachine(name: String, readiness: MachineReadiness)
+    // Without a window, the machine's window waits for the Dock icon or Show Window (ADR-0071).
+    case startMachine(name: String, readiness: MachineReadiness, opensWindow: Bool = true)
     case snapshot(machine: String, name: String?, includingMemory: Bool)
     case revert(machine: String, snapshot: String)
     // The whole output stays readable while the job is kept.
@@ -74,7 +75,8 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .resumeCreation(let name): "Resume creating \(name)"
         case .cloneMachine(let request): "Clone \(request.source) as \(request.name)"
         case .deleteMachine(let name): "Delete \(name)"
-        case .startMachine(let name, let readiness): "Start \(name) and wait until \(readiness.rawValue)"
+        case .startMachine(let name, let readiness, let opensWindow):
+            "Start \(name)\(opensWindow ? "" : " without its window") and wait until \(readiness.rawValue)"
         case .snapshot(let machine, let name, let memory):
             "Snapshot \(machine)\(name.map { " as \($0)" } ?? "")\(memory ? " with memory" : "")"
         case .revert(let machine, let snapshot): "Revert \(machine) to \(snapshot)"
@@ -102,7 +104,8 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .createMachine(let request): request.name
         case .resumeCreation(let name), .deleteMachine(let name): name
         case .cloneMachine(let request): request.name
-        case .startMachine(let name, _), .snapshot(let name, _, _), .revert(let name, _), .execute(let name, _, _):
+        case .startMachine(let name, _, _), .snapshot(let name, _, _), .revert(let name, _),
+            .execute(let name, _, _):
             name
         case .run(let request): request.source
         case .transfer(let transfer): transfer.machine

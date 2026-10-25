@@ -189,6 +189,8 @@ public final class FakeMachine: RunningMachine {
         // What a Virtualization.framework display shows after the end of a reconfiguration.
         var reconfigured: (width: Int, height: Int)?
         var endsReconfigurations = true
+        // Why macOS draws nothing of the window, on Virtualization.framework (ADR-0071).
+        var undrawn: String?
     }
 
     // Calls that wait while it is on, until it is released.
@@ -512,9 +514,14 @@ public final class FakeMachine: RunningMachine {
     // What the guest last had Windows show, or the spec's display.
     private func currentDisplay() throws -> DisplayState {
         let shown = try shownSize()
-        let (frame, pointer) = state.withLock { ($0.frame, $0.pointer) }
+        let (frame, pointer, undrawn) = state.withLock { ($0.frame, $0.pointer, $0.undrawn) }
         let placed = pointer.flatMap { $0.width == shown.width && $0.height == shown.height ? $0.point : nil }
-        return DisplayState(frame: frame, width: shown.width, height: shown.height, pointer: placed)
+        return DisplayState(frame: frame, width: shown.width, height: shown.height, pointer: placed, undrawn: undrawn)
+    }
+
+    public var undrawn: String? {
+        get { state.withLock { $0.undrawn } }
+        set { state.withLock { $0.undrawn = newValue } }
     }
 
     private func shownSize() throws -> (width: Int, height: Int) {

@@ -16,6 +16,11 @@
   (`findsAForgottenMachinesEventsByItsNameOrIdentifier`, `findsTheEventsOfACreationByItsName`),
   `VirtualMachineToolboxTests.describesAStoppedMachineAndItsEventsByName`,
   `MessageEnvelopeTests.roundTripsEventsOfAMachineByName`.
+  Points 1, 2, 3 and 6 are amended by
+  [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md): on Virtualization.framework captures count frames while
+  the stream gives none, no wait for a still screen is satisfied and input is unverified while macOS does not draw the
+  display, an undrawn display counts toward no unresponsive guest, and the agent is silent once a heartbeat is 5
+  seconds old with nothing heard since.
 - Date: 2026-10-08
 - Evidence: `FrameChangeTests`, `MachineDisplayTests`, `USBInputTests`, `InputTests`,
   `VirtualMachineRunnerTests`, `VirtualMachineSupervisorTests`, `IntegrationTests.DisplayControl`,

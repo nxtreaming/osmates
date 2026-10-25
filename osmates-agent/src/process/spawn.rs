@@ -13,6 +13,8 @@ pub struct Exit {
 
 pub struct Spawned {
     pub process: Process,
+    // The guest's id for the program, which the host names when it no longer follows it.
+    pub pid: u32,
     pub group: Group,
     pub stdin: Option<Box<dyn Write + Send>>,
     pub stdout: Box<dyn Read + Send>,

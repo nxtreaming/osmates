@@ -1186,6 +1186,8 @@ extension IntegrationTests {
                 "device-ids": { try await checksTheDeviceIDs($0) },
                 "file-copy": { try copiesAFile($0) },
                 "agent-update": { try await replacesAnotherAgent($0) },
+                "agent-silence": { try await outlivesAHeldAgent($0) },
+                "agent-down": { try await answersWhileTheAgentIsStopped($0) },
                 "stops": { try await stopsThroughTheAgent($0) },
                 "restarts": { try await restartsRepeatedly($0) },
                 "power-supply": { try await followsThePowerSupply($0) },
@@ -1612,6 +1614,98 @@ extension IntegrationTests {
             try Data(repeating: 0x5A, count: 1 << 20).write(to: file)
             try environment.run(environment.cli, "vm", "copy", file.path, "\(name):C:\\Users\\Public\\after.bin")
             #expect(try environment.guestOutput(name, "cmd.exe", "/c", "ver").contains("Microsoft Windows"))
+        }
+
+        // FX-36: a debugger holds the agent's service for 45 s, or each of its threads where Windows refuses that.
+        static let holdsTheAgent = """
+            Add-Type -Namespace OSMates -Name Hold -MemberDefinition @'
+            [DllImport("kernel32.dll", SetLastError = true)] public static extern bool DebugActiveProcess(uint pid);
+            [DllImport("kernel32.dll", SetLastError = true)] public static extern bool DebugActiveProcessStop(uint pid);
+            [DllImport("kernel32.dll", SetLastError = true)] public static extern bool DebugSetProcessKillOnExit(bool kill);
+            [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr OpenThread(uint access, bool inherit, uint id);
+            [DllImport("kernel32.dll", SetLastError = true)] public static extern uint SuspendThread(IntPtr thread);
+            [DllImport("kernel32.dll", SetLastError = true)] public static extern uint ResumeThread(IntPtr thread);
+            [DllImport("kernel32.dll", SetLastError = true)] public static extern bool CloseHandle(IntPtr handle);
+            '@
+            Start-Sleep -Seconds 2
+            $agent = [uint32](Get-Process osmates-agent | Where-Object SessionId -eq 0 | Select-Object -First 1).Id
+            if ([OSMates.Hold]::DebugActiveProcess($agent)) {
+              [OSMates.Hold]::DebugSetProcessKillOnExit($false) | Out-Null
+              Write-Output 'debugger'
+              Start-Sleep -Seconds 45
+              [OSMates.Hold]::DebugActiveProcessStop($agent) | Out-Null
+            } else {
+              $held = @()
+              $handles = @()
+              do {
+                $new = @((Get-Process -Id $agent).Threads | Where-Object { $held -notcontains $_.Id })
+                foreach ($t in $new) {
+                  $h = [OSMates.Hold]::OpenThread(0x0002, $false, [uint32]$t.Id)
+                  if ($h -ne [IntPtr]::Zero) { [OSMates.Hold]::SuspendThread($h) | Out-Null; $held += $t.Id; $handles += ,$h }
+                }
+              } while ($new.Count -gt 0)
+              Write-Output 'threads'
+              Start-Sleep -Seconds 45
+              foreach ($h in $handles) { [OSMates.Hold]::ResumeThread($h) | Out-Null; [OSMates.Hold]::CloseHandle($h) | Out-Null }
+            }
+            """
+
+        static let agentProcess =
+            "(Get-Process osmates-agent | Where-Object SessionId -eq 0 | Select-Object -First 1).Id"
+
+        // FX-36: a minute of ping outlives 45 s of a held agent, which never restarts; the job ends with ping's own
+        // status and every reply (ADR-0071).
+        func outlivesAHeldAgent(_ run: WindowsRun) async throws {
+            let (environment, name) = (run.environment, run.name)
+            let before = try environment.guestOutput(
+                name, "powershell.exe", "-NoProfile", "-Command", Self.agentProcess)
+            let mark = try environment.lastEvent(of: name)
+            let ping = try detach(name, [], ["ping.exe", "-n", "61", "127.0.0.1"], in: environment)
+            let hold = try detach(
+                name, [], ["powershell.exe", "-NoProfile", "-Command", Self.holdsTheAgent], in: environment)
+            let ended = try await environment.eventually(timeout: .seconds(300)) {
+                let status = try environment.run(environment.cli, "job", "status", ping)
+                return status.contains(": succeeded") || status.contains(": failed")
+            }
+            let status = try environment.run(environment.cli, "job", "status", ping)
+            #expect(ended && status.contains(": succeeded"), "\(status)")
+            let replies = try environment.run(environment.cli, "job", "output", ping)
+                .split(whereSeparator: \.isNewline).filter { $0.hasPrefix("Reply from 127.0.0.1") }
+            #expect(replies.count == 61, "\(replies.count) replies")
+            print("FX-36: the agent was held by \(try environment.run(environment.cli, "job", "output", hold))")
+            #expect(
+                try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", Self.agentProcess)
+                    == before, "the agent restarted")
+            let lost = try #require(try environment.event("the guest agent stopped answering", of: name, after: mark))
+            #expect(try environment.event("connected", of: name, after: lost) != nil)
+        }
+
+        // FX-36: with the agent's service stopped for two minutes, `vm exec` says so with exit 125 within 75 s, and
+        // works once the service is back (ADR-0071).
+        func answersWhileTheAgentIsStopped(_ run: WindowsRun) async throws {
+            let (environment, name) = (run.environment, run.name)
+            let mark = try environment.lastEvent(of: name)
+            _ = try detach(
+                name, [],
+                [
+                    "powershell.exe", "-NoProfile", "-Command",
+                    "Start-Sleep -Seconds 2; Stop-Service OSMatesAgent; Start-Sleep -Seconds 120; Start-Service OSMatesAgent",
+                ], in: environment)
+            // A busy guest's PowerShell takes its time to stop the service.
+            try #require(
+                try await environment.eventually(timeout: .seconds(90)) {
+                    try environment.event("the guest agent stopped answering", of: name, after: mark) != nil
+                }, "the agent's service did not stop")
+            let answered = try IntegrationEnvironment.finished(
+                environment.cli, ["vm", "exec", name, "--", "cmd.exe", "/c", "ver"], timeout: .seconds(120))
+            #expect(answered.status == 125, "\(answered.errors)")
+            #expect(answered.took < .seconds(75), "\(answered.took)")
+            #expect(answered.errors.contains("The guest agent has not answered for"), "\(answered.errors)")
+            try await Task.sleep(for: .seconds(150) - answered.took)
+            #expect(
+                try await environment.eventually(timeout: .seconds(120)) {
+                    try environment.guestOutput(name, "cmd.exe", "/c", "ver").contains("Microsoft Windows")
+                })
         }
 
         // FX-18: Windows shuts down through its agent, before the worker would stop the machine, also with its

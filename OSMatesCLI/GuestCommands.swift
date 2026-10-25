@@ -12,9 +12,15 @@ extension VirtualMachineCommand {
                 Put the program after --, so that its options stay its own: osmates vm exec dev -- ls -l /etc. \
                 The guest agent runs it with the arguments as given; no shell interprets them. Run a shell for \
                 pipes and variables: osmates vm exec dev -- sh -c 'ls | wc -l'. Its output streams to this \
-                command's as it comes, --stdin streams this command's input to it, and Control-C interrupts it. This \
-                command exits with the program's exit status, 128 plus the signal that ended it, or 124 when it ran \
-                out of time. --detach runs it as a job instead; follow that with `osmates job`.
+                command's as it comes, --stdin streams this command's input to it, and Control-C interrupts it, \
+                or before it started cancels the start and exits 130. \
+                A machine that is starting is waited for; while its guest agent does not answer, this command says \
+                so every 30 seconds and waits up to a minute, and up to 90 seconds from the start for a guest that \
+                writes to its disks before its agent first answers. A program is followed through a silent agent \
+                for up to 10 minutes without an answer or a disk write, and an hour in all; then it is left running \
+                and its PID named. This command exits with the program's exit status, 128 plus the signal that \
+                ended it, 124 when it ran out of time, and 125 when this command or the guest failed, with the \
+                reason; nothing is killed then. --detach runs it as a job instead; follow that with `osmates job`.
                 """
         )
 
@@ -38,65 +44,106 @@ extension VirtualMachineCommand {
         func run() async throws {
             guard !arguments.isEmpty else { throw ValidationError("Name the program to run after --.") }
             let request = try program.request(arguments, takesInput: passesInput)
-            let service = makeService()
-            let target = try await runningMachine(machine, in: service)
-            if detach {
-                let input = passesInput ? try FileHandle.standardInput.readToEnd() ?? Data() : nil
-                let job = try await service.startJob(.execute(machine: target.name, process: request, input: input))
-                if output.json {
-                    try output.printJSON(job)
-                } else {
-                    print("Started job \(job.id): \(job.summary).")
+            try await exitingOnOwnFailure {
+                let service = makeService()
+                let target = try await runningMachine(machine, in: service)
+                if detach {
+                    let input = passesInput ? try FileHandle.standardInput.readToEnd() ?? Data() : nil
+                    let job = try await service.startJob(
+                        .execute(machine: target.name, process: request, input: input))
+                    if output.json {
+                        try output.printJSON(job)
+                    } else {
+                        print("Started job \(job.id): \(job.summary).")
+                    }
+                    return
                 }
-                return
+                try await waitForAgent(of: target, in: service)
+                if output.json {
+                    let command = GuestCommand(
+                        arguments, environment: request.environment, workingDirectory: request.workingDirectory,
+                        user: request.user,
+                        standardInput: passesInput ? try FileHandle.standardInput.readToEnd() ?? Data() : nil,
+                        timeout: request.timeout ?? GuestCommand.maximumTimeout,
+                        outputLimit: GuestCommand.maximumOutputLimit, runsOnDesktop: request.runsOnDesktop,
+                        architecture: request.architecture)
+                    let result = try await following(command.process, in: target, service: service) { channel in
+                        try await channel.complete(input: command.standardInput, outputLimit: command.outputLimit)
+                    }
+                    try output.printJSON(result)
+                    return
+                }
+                let exit = try await following(request, in: target, service: service) { channel in
+                    try await stream(channel)
+                }
+                if exit.timedOut {
+                    printError("osmates: the program was killed after \(program.timeout ?? 0) seconds.")
+                }
+                let code = processExitCode(exit)
+                if code != 0 { throw ExitCode(code) }
             }
-            if output.json {
-                let command = GuestCommand(
-                    arguments, environment: request.environment, workingDirectory: request.workingDirectory,
-                    user: request.user,
-                    standardInput: passesInput ? try FileHandle.standardInput.readToEnd() ?? Data() : nil,
-                    timeout: request.timeout ?? GuestCommand.maximumTimeout,
-                    outputLimit: GuestCommand.maximumOutputLimit, runsOnDesktop: request.runsOnDesktop,
-                    architecture: request.architecture)
-                try output.printJSON(try await service.run(command, in: target.id))
-                return
-            }
-            let exit = try await stream(request, in: target.id, service: service)
-            if exit.timedOut {
-                printError("osmates: the program was killed after \(program.timeout ?? 0) seconds.")
-            }
-            let code = processExitCode(exit)
-            if code != 0 { throw ExitCode(code) }
         }
 
-        // Output streams as the program writes it, and input goes to it no faster than it reads.
-        private func stream(_ request: GuestProcessRequest, in id: VirtualMachineID, service: XPCVirtualMachineService)
-            async throws
-            -> GuestProcessState
-        {
-            let channel = ServiceProcessChannel(
-                service: service, process: try await service.startProcess(request, in: id))
+        // A starting machine, and an agent that does not answer yet, are waited for by `GuestWait.exec`.
+        private func waitForAgent(of target: VirtualMachineStatus, in service: XPCVirtualMachineService) async throws {
+            try await service.waitForGuest(
+                target.id, rule: .exec, firstNote: .seconds(5), noteEvery: .seconds(30)
+            ) { silence in
+                guard let silence else { return }
+                printError("osmates: waiting for \(target.name)'s guest agent: \(silence)")
+            }
+        }
+
+        // The program is followed through a silent agent. Control-C cancels a start, which kills what it may have
+        // started once the agent answers, and then interrupts the program. This command ends with the program, so it
+        // asks for the release once (ADR-0071).
+        private func following<Value: Sendable>(
+            _ request: GuestProcessRequest, in target: VirtualMachineStatus, service: XPCVirtualMachineService,
+            _ body: (FollowedProcess) async throws -> Value
+        ) async throws -> Value {
+            let starting = Task {
+                try await service.startFollowing(request, in: target.id, machine: target.name) { silence in
+                    if let silence {
+                        printError("osmates: \(target.name)'s guest agent does not answer: \(silence)")
+                    } else {
+                        printError("osmates: \(target.name)'s guest agent answers again.")
+                    }
+                }
+            }
+            let cancelling = onInterrupt {
+                printError(
+                    "osmates: cancelling the start; what it may have started is killed once the guest agent answers. "
+                        + "Control-C again leaves now.")
+                starting.cancel()
+            }
+            let started = await starting.result
+            cancelling.cancel()
+            let channel: FollowedProcess
+            do {
+                channel = try started.get()
+            } catch is CancellationError {
+                throw ExitCode(128 + SIGINT)
+            }
             let interrupt = onInterrupt {
                 Task { try? await channel.signal(.interrupt) }
             }
             defer { interrupt.cancel() }
-            do {
-                async let feeding: Void = feedInput(to: channel)
-                async let errors: Void = channel.receiveOutput(.standardError) { FileHandle.standardError.write($0) }
-                try await channel.receiveOutput(.standardOutput) { FileHandle.standardOutput.write($0) }
-                try await errors
-                try await feeding
-                let exit = try await channel.waitForExit()
-                try? await channel.release()
-                return exit
-            } catch {
-                try? await channel.signal(.kill)
-                try? await channel.release()
-                throw error
-            }
+            let value = try await body(channel)
+            try? await channel.release()
+            return value
         }
 
-        private func feedInput(to channel: ServiceProcessChannel) async throws {
+        // Output streams as the program writes it, and input goes to it no faster than it reads.
+        private func stream(_ channel: FollowedProcess) async throws -> GuestProcessState {
+            async let feeding: Void = feedInput(to: channel)
+            async let errors: Void = channel.receiveOutput(.standardError) { FileHandle.standardError.write($0) }
+            try await channel.receiveOutput(.standardOutput) { FileHandle.standardOutput.write($0) }
+            try await errors
+            try await feeding
+            return try await channel.waitForExit()
+        }
+
+        private func feedInput(to channel: FollowedProcess) async throws {
             guard passesInput else { return }
             try await channel.sendInput { try await StandardInput.read() }
         }

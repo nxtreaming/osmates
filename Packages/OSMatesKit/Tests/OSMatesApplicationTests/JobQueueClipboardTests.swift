@@ -83,12 +83,16 @@ extension JobQueueTests {
         control.guest.endless = ["osmates-agent"]
         let job = try await jobs.startJob(
             .clipboard(ClipboardFileTransfer(machine: "dev", direction: .toMac, paths: ["/Users/dat/out"])))
-        #expect(try await jobs.job(job.id, waiting: .milliseconds(100)).state == .running)
+        // A cancel before the tar's start starts nothing.
+        try await eventually { control.guest.startedProcesses.count == 1 }
+        #expect(try await jobs.job(job.id, waiting: .zero).state == .running)
         #expect(try await jobs.jobs().first?.summary == "Copy the files on dev's clipboard to /Users/dat/out")
 
         try await jobs.cancelJob(job.id)
 
         #expect(try await finished(job).state == .cancelled)
+        // The release follows the agent's answer in a task of its own (ADR-0071).
+        try await eventually { !control.guest.releasedProcesses.isEmpty }
         let tar = try #require(control.guest.releasedProcesses.first)
         #expect(control.guest.releasedProcesses == [tar], "releasing a process kills what still runs of it")
         #expect(host.extracted(into: "/Users/dat/out") == nil, "nothing is kept")

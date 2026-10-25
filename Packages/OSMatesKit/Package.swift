@@ -68,7 +68,9 @@ let package = Package(
             name: "OSMatesImagesTests", dependencies: ["OSMatesImages", "OSMatesDomain"],
             resources: [.copy("Fixtures")]),
         .testTarget(name: "OSMatesHypervisorTests", dependencies: ["OSMatesHypervisor", "OSMatesTesting"]),
-        .testTarget(name: "OSMatesVirtualizationTests", dependencies: ["OSMatesVirtualization", "OSMatesDomain"]),
+        .testTarget(
+            name: "OSMatesVirtualizationTests",
+            dependencies: ["OSMatesVirtualization", "OSMatesApplication", "OSMatesDomain"]),
         .testTarget(name: "OSMatesFUSETests", dependencies: ["OSMatesFUSE", "OSMatesDomain"]),
         .testTarget(name: "OSMatesTPMTests", dependencies: ["OSMatesTPM"]),
         .testTarget(name: "OSMatesVisionTests", dependencies: ["OSMatesVision", "OSMatesDomain"]),

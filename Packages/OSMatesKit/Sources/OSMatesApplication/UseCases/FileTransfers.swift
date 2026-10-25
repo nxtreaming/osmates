@@ -60,17 +60,17 @@ public struct FileTransfers: Sendable {
             let archive = try host.archive(source, as: GuestFile.lastComponent(of: destination))
             let parent = GuestFile.parent(of: destination)
             let unpack = Self.tar(["-x", "-f", "-", "-C", parent], windows: GuestFile.isWindowsPath(parent))
-            let process: GuestProcessID
+            let channel: FollowedProcess
             do {
-                process = try await service.startProcess(
-                    GuestProcessRequest(unpack, user: transfer.owner, takesInput: true), in: id)
+                channel = try await service.startFollowing(
+                    GuestProcessRequest(unpack, user: transfer.owner, takesInput: true), in: id,
+                    machine: transfer.machine, note: Self.waiting(for: transfer.machine, progress))
             } catch {
                 await archive.cancel()
                 throw error
             }
             let sent = try await GuestArchiveStream.send(
-                archive, to: ServiceProcessChannel(service: service, process: process),
-                failure: "The guest's tar could not unpack \(name)"
+                archive, to: channel, failure: "The guest's tar could not unpack \(name)"
             ) { sent in
                 await progress(Self.progress(sent, of: item.size, "Copying \(name)"))
             }
@@ -114,16 +114,17 @@ public struct FileTransfers: Sendable {
         case .directory:
             let folder = try host.extract(into: destination)
             let pack = Self.tar(["-c", "-f", "-", "-C", source, "."], windows: GuestFile.isWindowsPath(source))
-            let process: GuestProcessID
+            let channel: FollowedProcess
             do {
-                process = try await service.startProcess(GuestProcessRequest(pack), in: id)
+                channel = try await service.startFollowing(
+                    GuestProcessRequest(pack), in: id, machine: transfer.machine,
+                    note: Self.waiting(for: transfer.machine, progress))
             } catch {
                 await folder.cancel()
                 throw error
             }
             let received = try await GuestArchiveStream.receive(
-                into: folder, from: ServiceProcessChannel(service: service, process: process),
-                failure: "The guest's tar could not pack \(source)"
+                into: folder, from: channel, failure: "The guest's tar could not pack \(source)"
             ) { received in
                 await progress(JobProgress(message: "Copying \(name): \(received) bytes"))
             }
@@ -136,6 +137,14 @@ public struct FileTransfers: Sendable {
     }
 
     // MARK: - Helpers
+
+    // What a job's progress says while the guest's agent does not answer; the transfer's own progress follows.
+    static func waiting(for machine: String, _ progress: @escaping Progress) -> FollowedProcess.Note {
+        { silence in
+            guard let silence else { return }
+            await progress(JobProgress(message: "Waiting for the guest agent of \(machine): \(silence)"))
+        }
+    }
 
     // A guest path that ends with a separator, or names a folder, takes the item into it under its own name.
     private func destination(_ path: String, named name: String, in id: VirtualMachineID) async throws -> String {

@@ -66,6 +66,9 @@ public enum WindowsSuitePlan {
         Step("device-ids", needs: [.agent]),
         Step("file-copy", needs: [.agent]),
         Step("agent-update", needs: [.agent], setting: "OSMATES_AGENT_VARIANT"),
+        // A program outlives 45 s of a held agent, and exec answers while the agent's service is stopped (ADR-0071).
+        Step("agent-silence", needs: [.agent]),
+        Step("agent-down", needs: [.agent]),
         Step("stops", needs: [.desktop]),
         // FX-10: 20 restarts, about 7 minutes.
         Step("restarts", needs: [.agent], modes: [.iso]),

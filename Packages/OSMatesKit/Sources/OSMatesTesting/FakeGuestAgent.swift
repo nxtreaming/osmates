@@ -52,6 +52,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
 
     private struct Process {
         var request: GuestProcessRequest
+        var pid: UInt32
         var input = Data()
         var inputClosed: Bool
         var outputs: [GuestOutputStream: Data] = [:]
@@ -59,11 +60,20 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var signals: [GuestSignal] = []
     }
 
+    // What the agent does with its answers, as a guest that stalls it does (ADR-0071).
+    public enum Answering: Sendable, Equatable {
+        case atOnce
+        // Every answer goes this late.
+        case late(Duration)
+        // No answer goes until `answerAgain()`; then those held go.
+        case silent
+    }
+
     public struct ClockSetting: Sendable {
         public var date: Date
         public var build: GuestAgentBuild?
-        // How many commands the agent had run before.
-        public var commandsBefore: Int
+        // How many requests the agent had answered before, heartbeats left out.
+        public var requestsBefore: Int
     }
 
     private struct State {
@@ -102,6 +112,20 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var holdsSessionState = false
         var endless: Set<String> = []
         var nextProcess = 0
+        var spawns = 0
+        var started: [String] = []
+        // Every signal a program got, kept after its release.
+        var signalLog: [String: [GuestSignal]] = [:]
+        var answered: [String] = []
+        var lastHeard: SuspendingClock.Instant?
+        var answering = Answering.atOnce
+        var heldAnswers: [UUID: CheckedContinuation<Void, Never>] = [:]
+        // Requests that came while the agent was silent, by method.
+        var sentWhileSilent: [String] = []
+        var heartbeatsInFlight = 0
+        var mostHeartbeatsInFlight = 0
+        // The next answers of these methods are lost on the way back, after the agent did the work.
+        var losesAnswers: [String: Int] = [:]
         var sharesRoot: String?
         var addresses = FakeGuestAgent.info.addresses
         var drops: [(paths: [String], point: DisplayPoint)] = []
@@ -297,7 +321,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     }
 
     public func signals(of process: String) -> [GuestSignal] {
-        state.withLock { $0.processes[process]?.signals ?? [] }
+        state.withLock { $0.signalLog[process] ?? [] }
     }
 
     public var diskFlushes: Int {
@@ -435,9 +459,18 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         set { state.withLock { $0.files[path] = newValue } }
     }
 
-    // A program on the desktop needs the account it names, or anyone, signed in at the screen.
-    public func startProcess(_ request: GuestProcessRequest) async throws -> String {
-        try checkConnected()
+    // A program on the desktop needs the account it names, or anyone, signed in at the screen. A start sent again
+    // answers for the program the id names and starts none (ADR-0071).
+    public func startProcess(_ request: GuestProcessRequest, id: String, again: Bool) async throws
+        -> GuestProcessStart
+    {
+        try await answer("process/start")
+        if again {
+            return try state.withLock { state in
+                guard let record = state.processes[id] else { throw ServiceError.noSuchGuestProcess(id) }
+                return GuestProcessStart(process: id, pid: record.pid)
+            }
+        }
         if request.runsOnDesktop {
             let session = session
             guard let user = session.user, !session.showsLoginScreen else {
@@ -447,35 +480,188 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
                 throw ServiceError.guestNotSignedIn(atScreen: user)
             }
         }
-        let id = state.withLock { state in
+        let pid = try state.withLock { state in
+            guard state.processes[id] == nil else {
+                throw ServiceError.guestRequestFailed("process id \(id) is in use")
+            }
             state.nextProcess += 1
-            let id = String(format: "%016x", state.nextProcess)
-            state.processes[id] = Process(request: request, inputClosed: !request.takesInput)
-            return id
+            state.spawns += 1
+            state.started.append(id)
+            let pid = UInt32(1000 + state.nextProcess)
+            state.processes[id] = Process(request: request, pid: pid, inputClosed: !request.takesInput)
+            return pid
         }
         finishIfReady(id)
-        return id
+        try loseAnswer("process/start")
+        return GuestProcessStart(process: id, pid: pid)
     }
 
-    public func writeInput(_ data: Data, closing: Bool, to process: String, waiting wait: Duration) async throws
-        -> Int
-    {
-        try checkConnected()
-        try state.withLock { state in
+    // Takes what it was not given before, from where the program's input ends.
+    public func writeInput(
+        _ data: Data, at offset: UInt64, closing: Bool, to process: String, waiting wait: Duration
+    ) async throws -> UInt64 {
+        try await answer("process/input")
+        let taken = try state.withLock { state in
             guard var record = state.processes[process] else { throw ServiceError.noSuchGuestProcess(process) }
-            guard !record.inputClosed else { throw ServiceError.guestInputClosed }
-            record.input.append(data)
-            record.inputClosed = closing
+            let taken = UInt64(record.input.count)
+            guard offset <= taken else {
+                throw ServiceError.guestRequestFailed("offset \(offset) is beyond the \(taken) bytes taken")
+            }
+            let end = offset + UInt64(data.count)
+            if end > taken {
+                guard !record.inputClosed else { throw ServiceError.guestInputClosed }
+                record.input.append(data.dropFirst(Int(taken - offset)))
+            }
+            if closing {
+                record.inputClosed = true
+            }
             state.processes[process] = record
+            return UInt64(record.input.count)
         }
         finishIfReady(process)
-        return data.count
+        try loseAnswer("process/input")
+        return taken
+    }
+
+    // A command run to its end through the agent's process methods, as a follower runs one.
+    public func run(_ command: GuestCommand) async throws -> GuestCommandResult {
+        let started = try await startProcess(command.process, id: GuestProcessID.makeProcess(), again: false)
+        let channel = AgentProcessChannel(agent: self, process: started.process)
+        let result = try await channel.complete(input: command.standardInput, outputLimit: command.outputLimit)
+        await channel.releaseWhenAnswered()
+        return result
+    }
+
+    // Ends a program that runs until it is told, with what it wrote.
+    public func end(_ process: String, exitCode: Int32, output: Data = Data()) {
+        state.withLock { state in
+            state.processes[process]?.outputs[.standardOutput, default: Data()].append(output)
+            state.processes[process]?.exit = GuestProcessState(isRunning: false, exitCode: exitCode)
+        }
+    }
+
+    // Adds to what a running program wrote.
+    public func write(_ output: Data, from process: String) {
+        state.withLock { $0.processes[process]?.outputs[.standardOutput, default: Data()].append(output) }
+    }
+
+    // The ids of the programs started, in order.
+    public var startedProcesses: [String] {
+        state.withLock { $0.started }
+    }
+
+    // How many programs started; a start sent again starts none.
+    public var spawns: Int {
+        state.withLock { $0.spawns }
+    }
+
+    public var lastHeard: SuspendingClock.Instant? {
+        state.withLock { $0.lastHeard }
+    }
+
+    public var answering: Answering {
+        get { state.withLock { $0.answering } }
+        set {
+            let held = state.withLock { state in
+                state.answering = newValue
+                guard newValue != .silent else { return [CheckedContinuation<Void, Never>]() }
+                defer { state.heldAnswers = [:] }
+                return Array(state.heldAnswers.values)
+            }
+            for answer in held {
+                answer.resume()
+            }
+        }
+    }
+
+    public func answerAgain() {
+        answering = .atOnce
+    }
+
+    // The methods of the requests that came while the agent was silent.
+    public var sentWhileSilent: [String] {
+        state.withLock { $0.sentWhileSilent }
+    }
+
+    public var mostHeartbeatsInFlight: Int {
+        state.withLock { $0.mostHeartbeatsInFlight }
+    }
+
+    // The next `count` answers of `method` are lost after the agent did the work, as when the connection drops.
+    public func loseAnswers(of method: String, count: Int = 1) {
+        state.withLock { $0.losesAnswers[method, default: 0] += count }
+    }
+
+    // A new agent, as after its restart: it holds no program, and the host connects again.
+    public func restartAgent() {
+        state.withLock { state in
+            state.processes = [:]
+            state.connected = false
+        }
+    }
+
+    // Each request waits for the agent's answer, as the scripted agent gives it, and is heard when it answers.
+    private func answer(_ method: String) async throws {
+        try checkConnected()
+        let answering = state.withLock { state in
+            if state.answering == .silent {
+                state.sentWhileSilent.append(method)
+            }
+            return state.answering
+        }
+        switch answering {
+        case .atOnce:
+            break
+        case .late(let delay):
+            try await Task.sleep(for: delay)
+        case .silent:
+            // A request the host gives up on ends, as the channel abandons it.
+            let token = UUID()
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    let waits = state.withLock { state in
+                        let waits = state.answering == .silent && !Task.isCancelled
+                        if waits { state.heldAnswers[token] = continuation }
+                        return waits
+                    }
+                    if !waits { continuation.resume() }
+                }
+            } onCancel: {
+                state.withLock { $0.heldAnswers.removeValue(forKey: token) }?.resume()
+            }
+            try Task.checkCancellation()
+        }
+        try checkConnected()
+        state.withLock { state in
+            state.lastHeard = .now
+            state.answered.append(method)
+        }
+    }
+
+    // The methods the agent answered, in order.
+    public var answered: [String] {
+        state.withLock { $0.answered }
+    }
+
+    public var infoRequests: Int {
+        answered.filter { $0 == "guest/info" }.count
+    }
+
+    private func loseAnswer(_ method: String) throws {
+        let loses = state.withLock { state in
+            guard let count = state.losesAnswers[method], count > 0 else { return false }
+            state.losesAnswers[method] = count - 1
+            return true
+        }
+        if loses {
+            throw ServiceError.guestAgentUnavailable("The agent did not answer \(method) within 1 minute.")
+        }
     }
 
     public func readOutput(
         _ stream: GuestOutputStream, of process: String, at offset: UInt64, length: Int, waiting wait: Duration
     ) async throws -> GuestOutputChunk {
-        try checkConnected()
+        try await answer("process/output")
         func chunk() throws -> GuestOutputChunk {
             try state.withLock { state in
                 guard let record = state.processes[process] else { throw ServiceError.noSuchGuestProcess(process) }
@@ -494,7 +680,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     }
 
     public func waitForProcess(_ process: String, upTo wait: Duration) async throws -> GuestProcessState {
-        try checkConnected()
+        try await answer("process/wait")
         func current() throws -> GuestProcessState {
             try state.withLock { state in
                 guard let record = state.processes[process] else { throw ServiceError.noSuchGuestProcess(process) }
@@ -511,10 +697,11 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     static let pollInterval = Duration.milliseconds(2)
 
     public func signalProcess(_ process: String, with signal: GuestSignal) async throws {
-        try checkConnected()
+        try await answer("process/signal")
         try state.withLock { state in
             guard state.processes[process] != nil else { throw ServiceError.noSuchGuestProcess(process) }
             state.processes[process]?.signals.append(signal)
+            state.signalLog[process, default: []].append(signal)
             if state.processes[process]?.exit == nil {
                 state.processes[process]?.exit = GuestProcessState(isRunning: false, signal: 9)
             }
@@ -522,9 +709,11 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     }
 
     public func releaseProcess(_ process: String) async throws {
-        try checkConnected()
-        state.withLock { state in
-            state.processes[process] = nil
+        try await answer("process/release")
+        try state.withLock { state in
+            guard state.processes.removeValue(forKey: process) != nil else {
+                throw ServiceError.noSuchGuestProcess(process)
+            }
             state.released.append(process)
         }
     }
@@ -555,7 +744,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     }
 
     public func read(_ path: String, offset: UInt64, length: Int) async throws -> GuestFileChunk {
-        try checkConnected()
+        try await answer("file/read")
         guard let contents = self[file: path] else { throw ServiceError.guestRequestFailed("cannot open \(path)") }
         let start = min(Int(offset), contents.count)
         let end = min(start + length, contents.count)
@@ -563,7 +752,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     }
 
     public func write(_ chunk: GuestFileWrite) async throws {
-        try checkConnected()
+        try await answer("file/write")
         try state.withLock { state in
             var contents: Data
             if chunk.truncates {
@@ -587,7 +776,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     }
 
     public func status(ofFile path: String) async throws -> GuestFileStatus {
-        try checkConnected()
+        try await answer("file/stat")
         if let contents = self[file: path] {
             return GuestFileStatus(kind: .file, size: UInt64(contents.count))
         }
@@ -599,7 +788,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     }
 
     public func digest(ofFile path: String) async throws -> GuestFileDigest {
-        try checkConnected()
+        try await answer("file/digest")
         guard let contents = self[file: path] else { throw ServiceError.guestRequestFailed("cannot open \(path)") }
         let hash = SHA256.hash(data: contents).map { String(format: "%02x", $0) }.joined()
         return GuestFileDigest(size: UInt64(contents.count), sha256: hash)
@@ -610,7 +799,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         addresses: [GuestAddress(interface: "enp0s1", address: "192.168.64.2")])
 
     public func info() async throws -> GuestInfo {
-        try checkConnected()
+        try await answer("guest/info")
         var info = Self.info
         (info.sharesRoot, info.addresses) = state.withLock { ($0.sharesRoot, $0.addresses) }
         return info
@@ -690,11 +879,25 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     }
 
     public func sessionState() async throws -> GuestSessionState {
-        try checkConnected()
+        try await answer("session/state")
         while holdsSessionState {
             try await Task.sleep(for: .milliseconds(10))
         }
         return session
+    }
+
+    // The heartbeat: the host counts how many wait for their answer at once (ADR-0071).
+    public func sessionState(within timeout: Duration) async throws -> GuestSessionState {
+        state.withLock { state in
+            state.heartbeatsInFlight += 1
+            state.mostHeartbeatsInFlight = max(state.mostHeartbeatsInFlight, state.heartbeatsInFlight)
+        }
+        defer { state.withLock { $0.heartbeatsInFlight -= 1 } }
+        do {
+            return try await withDeadline(timeout) { try await self.sessionState() }
+        } catch is DeadlineExceeded {
+            throw ServiceError.guestAgentUnavailable("The agent did not answer session/state within \(timeout).")
+        }
     }
 
     public func watchClipboard(after sequence: UInt64?, waiting wait: Duration) async throws -> GuestClipboardState {
@@ -794,7 +997,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     }
 
     public func flushDisks() async throws {
-        try checkConnected()
+        try await answer("disk/flush")
         while holdsDiskFlushes {
             try await Task.sleep(for: .milliseconds(10))
         }
@@ -844,7 +1047,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     }
 
     public func setClock(to date: Date) async throws {
-        try checkConnected()
+        try await answer("clock/set")
         while holdsClockSettings {
             try await Task.sleep(for: .milliseconds(10))
         }
@@ -853,8 +1056,8 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
                 state.refusedClockSettings -= 1
                 throw ServiceError.guestAgentUnavailable("The agent did not answer.")
             }
-            state.clockSettings.append(
-                ClockSetting(date: date, build: state.identity?.build, commandsBefore: state.commands.count))
+            let requests = state.answered.filter { $0 != "session/state" && $0 != "clock/set" }.count
+            state.clockSettings.append(ClockSetting(date: date, build: state.identity?.build, requestsBefore: requests))
         }
     }
 

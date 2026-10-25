@@ -241,7 +241,9 @@ extension VirtualMachineToolbox {
             case "agent": .agent
             default: throw ToolError("wait_for must be running or agent.")
             }
-        return .startMachine(name: try Self.string(arguments, "name"), readiness: readiness)
+        return .startMachine(
+            name: try Self.string(arguments, "name"), readiness: readiness,
+            opensWindow: arguments["open_window"]?.boolValue ?? true)
     }
 
     func cloneMachine(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {

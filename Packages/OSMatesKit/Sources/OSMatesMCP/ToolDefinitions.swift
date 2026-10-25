@@ -166,12 +166,14 @@ extension VirtualMachineToolbox {
             name: "vm_start", title: "Start a virtual machine",
             description: """
                 Starts a machine by name, or from a spec file, as a job. wait_for agent also waits for the guest \
-                agent, which vm_exec uses, and returns the guest's addresses.
+                agent, which vm_exec uses, and returns the guest's addresses. open_window false starts it with its \
+                window closed; its screen and input still work.
                 """,
             inputSchema: object(
                 [
                     "name": string("The name of a machine that vm_list shows."),
                     "wait_for": string("Default running.", MachineReadiness.allCases.map(\.rawValue)),
+                    "open_window": boolean("Default true."),
                     "wait_seconds": waitSeconds,
                 ], required: ["name"]),
             annotations: annotations(readOnly: false), supportsTasks: true),

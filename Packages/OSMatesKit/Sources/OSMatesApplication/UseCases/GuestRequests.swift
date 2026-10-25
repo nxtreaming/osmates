@@ -2,22 +2,107 @@ import Foundation
 import OSMatesDomain
 
 extension VirtualMachineService {
-    public func run(_ command: GuestCommand, in id: VirtualMachineID) async throws -> GuestCommandResult {
-        guard case .commandResult(let result) = try await guest(.run(command), in: id) else { throw unexpected() }
+    // A command is a program the caller starts and follows to its end, then releases once the agent answers
+    // (ADR-0071). `machine` names the machine in messages.
+    public func run(_ command: GuestCommand, in id: VirtualMachineID, machine: String) async throws
+        -> GuestCommandResult
+    {
+        let followed = try await startFollowing(command.process, in: id, machine: machine)
+        let result = try await followed.complete(input: command.standardInput, outputLimit: command.outputLimit)
+        await followed.releaseWhenAnswered()
         return result
     }
 
-    public func startProcess(_ request: GuestProcessRequest, in id: VirtualMachineID) async throws -> GuestProcessID {
-        guard case .process(let process) = try await guest(.startProcess(request), in: id) else { throw unexpected() }
-        return GuestProcessID(machine: id, process: process)
+    // Starts a program under an id the host picks, and sends the start again while the agent does not answer, which
+    // never starts it twice; the program is then followed by `rule`. A cancel waits for the start that went out, then
+    // kills and releases what it may have started once the agent answers (ADR-0071).
+    public func startFollowing(
+        _ request: GuestProcessRequest, in id: VirtualMachineID, machine: String, rule: GuestWait = .following,
+        note: @escaping FollowedProcess.Note = { _ in }
+    ) async throws -> FollowedProcess {
+        let process = GuestProcessID.make(machine: id)
+        let notes = SilenceNotes(note)
+        func followed(pid: UInt32?) -> FollowedProcess {
+            FollowedProcess(
+                channel: ServiceProcessChannel(service: self, process: process), machine: machine,
+                program: request.arguments.first ?? "", pid: pid, rule: rule, notes: notes)
+        }
+        var again = false
+        while true {
+            guard !Task.isCancelled else {
+                if again { await followed(pid: nil).killWhenAnswered() }
+                throw CancellationError()
+            }
+            let start = GuestRequest.startProcess(request, id: process.process, again: again)
+            let attempt = await Task { try await guest(start, in: id) }.result
+            do {
+                guard case .process(let started) = try attempt.get(), started.process == process.process else {
+                    throw unexpected()
+                }
+                await notes.answered()
+                guard !Task.isCancelled else {
+                    await followed(pid: started.pid).killWhenAnswered()
+                    throw CancellationError()
+                }
+                return followed(pid: started.pid)
+            } catch ServiceError.guestAgentSilent(let silence) {
+                let verdict = rule.verdict(silence)
+                guard verdict == .wait else {
+                    throw ServiceError.guestAgentStalled(
+                        machine: machine, program: request.arguments.first ?? "", pid: nil, silence: silence,
+                        capped: verdict == .capped)
+                }
+                await notes.silent(silence)
+                again = true
+                try? await Task.sleep(for: FollowedProcess.pause)
+            }
+        }
     }
 
-    public func writeInput(_ data: Data, closing: Bool, to process: GuestProcessID, waiting wait: Duration)
-        async throws -> Int
-    {
-        let request = GuestRequest.writeInput(process: process.process, data: data, closing: closing, wait: wait)
-        guard case .accepted(let count) = try await guest(request, in: process.machine) else { throw unexpected() }
-        return count
+    // Waits for the guest agent by `rule`, until its bound; `note` hears what the guest does each `noteEvery`, the
+    // first after `firstNote`, while the agent does not answer, and nil once it does (ADR-0071).
+    @discardableResult
+    public func waitForGuest(
+        _ id: VirtualMachineID, rule: GuestWait, firstNote: Duration = .seconds(30),
+        noteEvery: Duration = .seconds(30), note: @escaping FollowedProcess.Note = { _ in }
+    ) async throws -> GuestAgentIdentity {
+        var noteAt = ContinuousClock.now + firstNote
+        var step = firstNote
+        var noted = false
+        while true {
+            let wait = try await waitForGuestAgent(of: id, upTo: step)
+            if let agent = wait.agent {
+                if noted { await note(nil) }
+                return agent
+            }
+            guard rule.verdict(wait.silence) == .wait else {
+                throw ServiceError.guestAgentUnavailable(Self.nothingAnswered(wait.silence))
+            }
+            if ContinuousClock.now >= noteAt {
+                noted = true
+                await note(wait.silence)
+                noteAt = ContinuousClock.now + noteEvery
+            }
+            step = max(.milliseconds(100), min(noteAt - ContinuousClock.now, rule.timeLeft(wait.silence)))
+        }
+    }
+
+    static func nothingAnswered(_ silence: GuestSilence) -> String {
+        let hint =
+            silence.answeredSinceStart
+            ? ""
+            : " Linux and Windows machines from the library run the agent once they have booted; a macOS guest needs "
+                + "OSMates Agent.pkg from /Volumes/My Shared Files installed once."
+        return "Nothing answered in the guest. \(silence)\(hint)"
+    }
+
+    public func writeInput(
+        _ data: Data, at offset: UInt64, closing: Bool, to process: GuestProcessID, waiting wait: Duration
+    ) async throws -> UInt64 {
+        let request = GuestRequest.writeInput(
+            process: process.process, data: data, offset: offset, closing: closing, wait: wait)
+        guard case .taken(let taken) = try await guest(request, in: process.machine) else { throw unexpected() }
+        return taken
     }
 
     public func readOutput(

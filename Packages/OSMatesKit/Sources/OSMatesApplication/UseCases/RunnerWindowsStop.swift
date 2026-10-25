@@ -253,17 +253,17 @@ extension VirtualMachineRunner {
             return "Windows is installing updates (\(progress)). It turns the machine off when it has finished; \(risk)"
         case .shuttingDown:
             return "Windows is still shutting down (\(soFar)). It is turned off if it shows no progress for "
-                + "\(spoken(stall)); \(risk)"
+                + "\(stall.spoken); \(risk)"
         }
     }
 
     static func stallCut(_ stall: Duration) -> String {
-        "Windows showed no progress for \(spoken(stall)) while it shut down, so the machine was turned off as by a "
+        "Windows showed no progress for \(stall.spoken) while it shut down, so the machine was turned off as by a "
             + "power cut."
     }
 
     static func capCut(_ cap: Duration) -> String {
-        "Windows was still shutting down after \(spoken(cap)), so the machine was turned off as by a power cut."
+        "Windows was still shutting down after \(cap.spoken), so the machine was turned off as by a power cut."
     }
 
     // MARK: - Reading the screen
@@ -411,7 +411,7 @@ extension VirtualMachineRunner {
     }
 
     static func loopDetail(_ inARow: Int, quickBoot: Duration, code: WindowsStopCode?, readsLate: Bool) -> String {
-        "Windows restarted \(inARow) times in a row, each within \(spoken(quickBoot)) of starting, so OSMates turned it "
+        "Windows restarted \(inARow) times in a row, each within \(quickBoot.spoken) of starting, so OSMates turned it "
             + "off. "
             + (code.map { "Its screen showed \($0)." }
                 ?? (readsLate

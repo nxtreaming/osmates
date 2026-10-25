@@ -74,6 +74,7 @@ public final class FakeMachineControl: MachineControl {
 
     // A sized screenshot keeps the display's proportions within the size.
     public func screenshot(maxPixelSize: Int?) async throws -> Screenshot {
+        await pass("screenshot")
         await withCheckedContinuation { continuation in
             let waits = held.withLock { held in
                 if held.holds { held.waiting.append(continuation) }
@@ -102,9 +103,105 @@ public final class FakeMachineControl: MachineControl {
 
     // What the display shows: the size of the last resize the display showed.
     public func displayState() async throws -> DisplayState {
+        await pass("displayState")
         pictures.withLock { $0.displayStates += 1 }
         let display = display.withLock { $0 }
-        return DisplayState(frame: state.withLock { $0.frame }, width: display.width, height: display.height)
+        return DisplayState(
+            frame: state.withLock { $0.frame }, width: display.width, height: display.height, undrawn: undrawn)
+    }
+
+    private let drawing = Mutex<(undrawn: String?, refusesInput: Bool)>((nil, false))
+
+    // Why macOS draws nothing of the machine's window, while it does not; input is refused meanwhile when asked to
+    // (ADR-0071).
+    public var undrawn: String? {
+        get { drawing.withLock { $0.undrawn } }
+        set { drawing.withLock { $0.undrawn = newValue } }
+    }
+
+    public var refusesInputWhileUndrawn: Bool {
+        get { drawing.withLock { $0.refusesInput } }
+        set { drawing.withLock { $0.refusesInput = newValue } }
+    }
+
+    private let hanging = Mutex<(calls: Set<String>, waiting: [String: [CheckedContinuation<Void, Never>]])>(([], [:]))
+
+    // Calls by name ("screenshot", "displayState", "perform", "guest", "snapshot", "waitForAgent", "workerLog") that
+    // wait until `answer(_:)`, cancelled or not, as a worker that does not answer leaves them.
+    public func hang(_ call: String) {
+        hanging.withLock { _ = $0.calls.insert(call) }
+    }
+
+    public func answer(_ call: String) {
+        let waiting = hanging.withLock { hanging in
+            hanging.calls.remove(call)
+            return hanging.waiting.removeValue(forKey: call) ?? []
+        }
+        for continuation in waiting {
+            continuation.resume()
+        }
+    }
+
+    // How many calls by that name wait for `answer(_:)` now.
+    public func held(_ call: String) -> Int {
+        hanging.withLock { $0.waiting[call]?.count ?? 0 }
+    }
+
+    private func pass(_ call: String) async {
+        while hanging.withLock({ $0.calls.contains(call) }) {
+            await withCheckedContinuation { continuation in
+                let waits = hanging.withLock { hanging in
+                    if hanging.calls.contains(call) { hanging.waiting[call, default: []].append(continuation) }
+                    return hanging.calls.contains(call)
+                }
+                if !waits { continuation.resume() }
+            }
+        }
+    }
+
+    private let agentWaits = Mutex<
+        (silence: GuestSilence?, lost: String?, sinceWrite: Duration?, silentSince: ContinuousClock.Instant?)
+    >((nil, nil, nil, nil))
+
+    // How long ago the guest last wrote to its disks, as an answering agent's wait reports it.
+    public var sinceWrite: Duration? {
+        get { agentWaits.withLock { $0.sinceWrite } }
+        set { agentWaits.withLock { $0.sinceWrite = newValue } }
+    }
+
+    // What the guest does while its agent does not answer; nil while it answers.
+    public var agentSilence: GuestSilence? {
+        get { agentWaits.withLock { $0.silence } }
+        set { agentWaits.withLock { $0.silence = newValue } }
+    }
+
+    public var lostReason: String? {
+        get { agentWaits.withLock { $0.lost } }
+        set { agentWaits.withLock { $0.lost = newValue } }
+    }
+
+    // From then on the agent answers nothing and the guest writes nothing, and a wait for the agent lasts its time.
+    public var agentSilentSince: ContinuousClock.Instant? {
+        get { agentWaits.withLock { $0.silentSince } }
+        set { agentWaits.withLock { $0.silentSince = newValue } }
+    }
+
+    public func waitForAgent(upTo wait: Duration) async throws -> GuestAgentWait {
+        await pass("waitForAgent")
+        if let since = agentSilentSince {
+            try await Task.sleep(for: wait)
+            let silent = ContinuousClock.now - since
+            return GuestAgentWait(
+                agent: nil, silence: GuestSilence(agentSilentFor: silent, quietFor: silent, answeredSinceStart: true))
+        }
+        if let silence = agentSilence {
+            try await Task.sleep(for: min(wait, .milliseconds(20)))
+            return GuestAgentWait(agent: nil, silence: silence)
+        }
+        return GuestAgentWait(
+            agent: guest.identity,
+            silence: GuestSilence(
+                agentSilentFor: .zero, sinceWrite: sinceWrite, quietFor: .zero, answeredSinceStart: true))
     }
 
     // A wait, and how many actions had been performed when it began.
@@ -122,10 +219,11 @@ public final class FakeMachineControl: MachineControl {
         state.withLock { $0.waits }
     }
 
-    // Every input changes the screen.
+    // Every input changes the screen. Nothing is seen of a display macOS does not draw.
     public func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait {
         state.withLock { $0.waits.append(DisplayWaitRecord(condition: condition, afterActions: $0.performed.count)) }
         let current = try await displayState()
+        guard current.undrawn == nil else { return DisplayWait(state: current, isSatisfied: false) }
         switch condition {
         case .changed(let frame): return DisplayWait(state: current, isSatisfied: current.frame > frame)
         case .stable: return DisplayWait(state: current, isSatisfied: true)
@@ -135,6 +233,8 @@ public final class FakeMachineControl: MachineControl {
     // Pasting goes through the guest's clipboard, as the real control does, so a signed-out guest refuses it. Points
     // are checked against what the display shows, as the worker checks them.
     public func perform(_ actions: [InputAction]) async throws {
+        await pass("perform")
+        if refusesInputWhileUndrawn, let undrawn { throw ServiceError.displayNotDrawn(undrawn) }
         let shown = display.withLock { $0 }
         do {
             for action in actions {
@@ -189,6 +289,7 @@ public final class FakeMachineControl: MachineControl {
     }
 
     public func snapshot(into directory: URL, includingMemory: Bool) async throws -> Bool {
+        await pass("snapshot")
         if let refusal = pauses.withLock({ $0.snapshotRefusal }) { throw refusal }
         state.withLock { $0.snapshots.append(directory) }
         guard !includingMemory else { return true }
@@ -206,12 +307,24 @@ public final class FakeMachineControl: MachineControl {
     // A worker keeps one while its agent stays connected.
     public static let accessibilityEpoch: UInt64 = 0x0123_4567_89ab_cdef
 
+    // While `agentSilence` is set, a request that can be sent again answers it after a moment, as the worker's gate
+    // does; while `lostReason` is set, it answers that the agent no longer holds the program (ADR-0071).
     public func guest(_ request: GuestRequest) async throws -> GuestReply {
+        await pass("guest")
+        if request.isRepeatable {
+            if let silence = agentSilence {
+                try await Task.sleep(for: .milliseconds(10))
+                throw ServiceError.guestAgentSilent(silence)
+            }
+            if let reason = lostReason, !request.isStart {
+                throw ServiceError.guestProcessLost(reason)
+            }
+        }
         switch request {
-        case .run(let command): return .commandResult(try await guest.run(command))
-        case .startProcess(let process): return .process(try await guest.startProcess(process))
-        case .writeInput(let process, let data, let closing, let wait):
-            return .accepted(try await guest.writeInput(data, closing: closing, to: process, waiting: wait))
+        case .startProcess(let process, let id, let again):
+            return .process(try await guest.startProcess(process, id: id, again: again))
+        case .writeInput(let process, let data, let offset, let closing, let wait):
+            return .taken(try await guest.writeInput(data, at: offset, closing: closing, to: process, waiting: wait))
         case .readOutput(let process, let stream, let offset, let length, let wait):
             return .output(try await guest.readOutput(stream, of: process, at: offset, length: length, waiting: wait))
         case .waitForProcess(let process, let wait):
@@ -291,7 +404,8 @@ public final class FakeMachineControl: MachineControl {
     }
 
     public func workerLog() async throws -> String {
-        "worker log"
+        await pass("workerLog")
+        return "worker log"
     }
 
     public var appliedChanges: [MachineSettingChange] {
@@ -409,5 +523,11 @@ public final class FakeMachineControl: MachineControl {
             try await Task.sleep(for: .seconds(3600))
         }
         try action()
+    }
+}
+
+extension GuestRequest {
+    fileprivate var isStart: Bool {
+        if case .startProcess = self { true } else { false }
     }
 }

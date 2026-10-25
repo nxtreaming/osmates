@@ -83,12 +83,14 @@ extension VirtualMachineToolbox {
         }
         let wait = try await service.waitForDisplay(of: machine.id, until: condition, timeout: .seconds(seconds))
         let outcome =
-            switch (condition, wait.isSatisfied) {
-            case (.changed, true): "The screen changed: it is at frame_id \(wait.state.frame)."
-            case (.stable, true): "The screen is still at frame_id \(wait.state.frame)."
-            case (.changed, false):
+            switch (condition, wait.isSatisfied, wait.state.undrawn) {
+            case (.changed, true, _): "The screen changed: it is at frame_id \(wait.state.frame)."
+            case (.stable, true, _): "The screen is still at frame_id \(wait.state.frame)."
+            case (_, false, let undrawn?): "OSMates cannot see the screen: \(undrawn)"
+            case (.changed, false, nil):
                 "The screen did not change within \(seconds) seconds (frame_id \(wait.state.frame))."
-            case (.stable, false): "The screen kept changing for \(seconds) seconds (frame_id \(wait.state.frame))."
+            case (.stable, false, nil):
+                "The screen kept changing for \(seconds) seconds (frame_id \(wait.state.frame))."
             }
         guard arguments["screenshot"]?.boolValue ?? true else {
             return MCPToolResult(
@@ -248,15 +250,18 @@ extension VirtualMachineToolbox {
         return []
     }
 
+    // A display macOS draws nothing of cannot show a change, which says so (ADR-0071).
     func verifyChange(of machine: VirtualMachineStatus, since frame: UInt64) async -> Verification {
-        guard
-            let wait = try? await service.waitForDisplay(
-                of: machine.id, until: .changed(since: frame), timeout: Self.inputSettle),
-            wait.isSatisfied
-        else {
-            return Verification(.unverified, "The input was delivered; the screen did not change within a second.")
+        let wait = try? await service.waitForDisplay(
+            of: machine.id, until: .changed(since: frame), timeout: Self.inputSettle)
+        if let wait, wait.isSatisfied {
+            return Verification(.verified, "The screen changed: frame_id \(frame) to \(wait.state.frame).")
         }
-        return Verification(.verified, "The screen changed: frame_id \(frame) to \(wait.state.frame).")
+        if let undrawn = wait?.state.undrawn {
+            return Verification(
+                .unverified, "The input was sent; OSMates cannot see the screen to check it: \(undrawn)")
+        }
+        return Verification(.unverified, "The input was delivered; the screen did not change within a second.")
     }
 
     func typeText(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {

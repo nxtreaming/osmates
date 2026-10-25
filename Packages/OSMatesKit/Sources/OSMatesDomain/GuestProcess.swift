@@ -80,6 +80,35 @@ public struct GuestProcessID: Hashable, Sendable, Codable, LosslessStringConvert
     public var description: String {
         "\(machine)/\(process)"
     }
+
+    // The host picks each program's id, so that it can ask again about a start whose answer it lost (ADR-0071).
+    public static func make(machine: VirtualMachineID) -> GuestProcessID {
+        GuestProcessID(machine: machine, process: makeProcess())
+    }
+
+    // 64 random bits.
+    public static func makeProcess() -> String {
+        var random = SystemRandomNumberGenerator()
+        let number: UInt64 = random.next()
+        let digits = String(number, radix: 16)
+        return String(repeating: "0", count: 16 - digits.count) + digits
+    }
+
+    // 16 lowercase hexadecimal digits, as the host makes them and the agent takes them.
+    public static func isAgentID(_ process: String) -> Bool {
+        process.utf8.count == 16 && process.utf8.allSatisfy { (0x30...0x39).contains($0) || (0x61...0x66).contains($0) }
+    }
+}
+
+// A program the guest agent started: the host's id for it, and the guest's process id, which messages name.
+public struct GuestProcessStart: Codable, Hashable, Sendable {
+    public var process: String
+    public var pid: UInt32
+
+    public init(process: String, pid: UInt32) {
+        self.process = process
+        self.pid = pid
+    }
 }
 
 public enum GuestOutputStream: String, Codable, CodingKeyRepresentable, Hashable, Sendable, CaseIterable {
@@ -124,6 +153,9 @@ public enum GuestProcessLimits {
     // What one request to the agent carries, and how long one waits for a stream or the program.
     public static let maximumChunk = 512 * 1024
     public static let maximumWait = Duration.seconds(10)
+    // The agent keeps an ended program this long after it was last asked about, longer than a follower follows a
+    // silent agent; the worker forgets a program nobody asked about as long (ADR-0071).
+    public static let keptUnasked = Duration.seconds(70 * 60)
 }
 
 public enum GuestFileKind: String, Codable, Hashable, Sendable {

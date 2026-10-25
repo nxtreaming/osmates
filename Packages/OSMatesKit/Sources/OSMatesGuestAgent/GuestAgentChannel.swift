@@ -31,6 +31,8 @@ public final class GuestAgentChannel: GuestAgentUpdater {
         var abandoned: Set<Int> = []
         var buffer = Data()
         var closure: ServiceError?
+        // When the agent last sent a message, a reply to a request given up on included (ADR-0071).
+        var lastHeard: SuspendingClock.Instant?
     }
 
     private let connection: FileHandle
@@ -72,6 +74,10 @@ public final class GuestAgentChannel: GuestAgentUpdater {
 
     public var isConnected: Bool {
         state.withLock { $0.closure == nil }
+    }
+
+    var lastHeard: SuspendingClock.Instant? {
+        state.withLock { $0.lastHeard }
     }
 
     public func close() {
@@ -321,7 +327,11 @@ public final class GuestAgentChannel: GuestAgentUpdater {
         do {
             messages = try state.withLock { state in
                 state.buffer.append(data)
-                return try Self.takeMessages(from: &state.buffer)
+                let messages = try Self.takeMessages(from: &state.buffer)
+                if !messages.isEmpty {
+                    state.lastHeard = .now
+                }
+                return messages
             }
         } catch {
             return close(because: .guestAgentUnavailable(String(describing: error)))

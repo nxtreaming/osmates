@@ -112,6 +112,20 @@ runs fails the step and ends the run, unless the step table says why the step ne
 `disk-clone-boot` and `disk-desktop-run`, whose check is the machine's writes while its copy boots. A step that returns
 with a second of them still running fails the same way
 ([ADR-0055](docs/adr/0055-windows-suite-on-a-base-install.md) point 11).
+The steps `agent-silence` and `agent-down` hold the guest agent with a debugger for 45 seconds and stop its service for
+two minutes; `IntegrationTests.AgentCore` stops a Debian machine's agent with `SIGSTOP` for 45 seconds and ends its
+worker with `SIGTERM` ([ADR-0071](docs/adr/0071-guest-programs-outlive-a-silent-agent.md)).
+
+`OSMATES_UNATTENDED=1 make integration` adds `IntegrationTests.Unattended`, which starts a library Linux machine, the
+macOS machine `OSMATES_MACOS_MACHINE` names and the Windows machine the Windows suite's settings give, a base's clone
+with `OSMATES_WINDOWS_BASE` and `OSMATES_WINDOWS_ISO`, one at a time and without their windows, then again after it
+sleeps the Mac's displays with `pmset displaysleepnow`, which it does only once the Mac has had no input for 10 minutes;
+with `OSMATES_UNATTENDED_LOCKED=1` it holds the displays on with `caffeinate -u` and runs a third time, for a screen
+that locked, which needs a Mac that asks for its password once the display sleeps (`sysadminctl -screenLock status`
+names a delay, not `off`). A system or a phase it leaves out is a known issue of the run. Run it when nobody uses the
+Mac. `OSMATES_DISPLAY_PROBE=1` adds `IntegrationTests.DisplayProbe`, which logs what OSMates sees of a machine's display
+with its window shown and never shown, and its disk image's modification time around a guest's write
+([ADR-0071](docs/adr/0071-guest-programs-outlive-a-silent-agent.md)).
 
 `make uitest` builds and signs the app, registers its daemon, runs `UITests.xctestplan` and unregisters the daemon.
 UI tests drive the app, which needs Automation Mode: authenticate when Xcode asks at the first run, or run

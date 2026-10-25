@@ -47,6 +47,14 @@ extension InputAction {
         typingDuration(of: actions) * 5 / 4 + .seconds(2)
     }
 
+    // How long osmatesd waits for a worker to perform the actions: their keyboard budget, 45 s for each paste, which
+    // waits for the agent and its clipboard, a second for each other action, and 30 s more (ADR-0071).
+    public static func answerBound(_ actions: [InputAction]) -> Duration {
+        let pastes = actions.filter { if case .paste = $0 { true } else { false } }.count
+        return .seconds(30) + keyboardBudget(of: actions) + .seconds(45) * pastes + .seconds(1)
+            * (actions.count - pastes)
+    }
+
     public static func validateTyping(_ actions: [InputAction]) throws {
         let duration = typingDuration(of: actions)
         guard duration <= maximumTypingDuration else { throw InputError.typingTooLong(duration) }

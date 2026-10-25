@@ -13,10 +13,11 @@ import Testing
     final class Guest: Sendable {
         let agent: FakeGuestAgent
         let control: FakeMachineControl
-        // A request the test answers itself, before the agent.
+        // A request the test answers itself, before the agent, and what it does before a command runs.
         let intercept = Mutex<(@Sendable (GuestRequest, FakeGuestAgent) throws -> GuestReply?)?>(nil)
         // The paths of the files read, in order.
         let reads = Mutex<[String]>([])
+        let interceptRun = Mutex<(@Sendable (GuestCommand, FakeGuestAgent) throws -> Void)?>(nil)
 
         init(stdout: String = "/home/dat", exitCode: Int32 = 0) {
             agent = FakeGuestAgent { _ in GuestCommandResult(exitCode: exitCode, standardOutput: Data(stdout.utf8)) }
@@ -24,15 +25,21 @@ import Testing
         }
 
         func access(_ system: GuestOperatingSystem, timing: SSHAccess.Timing = SSHAccessTests.timing) -> SSHAccess {
-            SSHAccess(machine: "dev", system: system, timing: timing) { request in
-                if case .readFile(let path, _, _) = request {
-                    self.reads.withLock { $0.append(path) }
-                }
-                if let intercept = self.intercept.withLock({ $0 }), let reply = try intercept(request, self.agent) {
-                    return reply
-                }
-                return try await self.control.guest(request)
-            }
+            SSHAccess(
+                machine: "dev", system: system, timing: timing,
+                guest: { request in
+                    if case .readFile(let path, _, _) = request {
+                        self.reads.withLock { $0.append(path) }
+                    }
+                    if let intercept = self.intercept.withLock({ $0 }), let reply = try intercept(request, self.agent) {
+                        return reply
+                    }
+                    return try await self.control.guest(request)
+                },
+                run: { command in
+                    try self.interceptRun.withLock({ $0 })?(command, self.agent)
+                    return try await self.agent.run(command)
+                })
         }
     }
 
@@ -78,12 +85,11 @@ import Testing
 
     @Test func namesAnAccountTheGuestDoesNotHave() async throws {
         let guest = Guest()
-        guest.intercept.withLock {
-            $0 = { request, _ in
-                if case .run(let command) = request, command.user == "nobody" {
+        guest.interceptRun.withLock {
+            $0 = { command, _ in
+                if command.user == "nobody" {
                     throw ServiceError.guestRequestFailed("there is no user \"nobody\"")
                 }
-                return nil
             }
         }
         await #expect(throws: ServiceError.sshUnavailable("No account nobody in dev.")) {
@@ -131,12 +137,11 @@ import Testing
     @Test func makesAMacOSGuestsHostKeysOnce() async throws {
         let guest = Guest()
         let made = try hostKey(3)
-        guest.intercept.withLock {
-            $0 = { request, agent in
-                if case .run(let command) = request, command.arguments == ["/usr/bin/ssh-keygen", "-A"] {
+        guest.interceptRun.withLock {
+            $0 = { command, agent in
+                if command.arguments == ["/usr/bin/ssh-keygen", "-A"] {
                     agent[file: "/etc/ssh/ssh_host_ed25519_key.pub"] = Data(made.line.utf8)
                 }
-                return nil
             }
         }
         #expect(try await guest.access(.macOS).hostKeys(toPin: true) == [made.key])
@@ -177,7 +182,9 @@ import Testing
         defer { try? FileManager.default.removeItem(at: home) }
         let agent = FakeGuestAgent { Self.run($0, home: home) }
         let control = FakeMachineControl(guest: agent)
-        let access = SSHAccess(machine: "dev", system: .linux, timing: Self.timing) { try await control.guest($0) }
+        let access = SSHAccess(
+            machine: "dev", system: .linux, timing: Self.timing, guest: { try await control.guest($0) },
+            run: { try await agent.run($0) })
         let keys = home.appending(path: ".ssh/authorized_keys")
 
         for _ in 1...3 {

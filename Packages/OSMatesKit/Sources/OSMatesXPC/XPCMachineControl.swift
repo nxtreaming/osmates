@@ -42,6 +42,10 @@ struct XPCMachineControl: MachineControl {
         try await send(.guest(request)) { if case .guest(let reply) = $0 { reply } else { nil } }
     }
 
+    func waitForAgent(upTo wait: Duration) async throws -> GuestAgentWait {
+        try await send(.waitForAgent(wait)) { if case .guestAgentWait(let wait) = $0 { wait } else { nil } }
+    }
+
     func agentStatus() async -> GuestAgentStatus {
         do {
             return try await send(.agentStatus) { if case .agentStatus(let status) = $0 { status } else { nil } }

@@ -25,6 +25,9 @@ public protocol VirtualMachineService: Sendable {
     func resizeDisplay(of machine: String, width: Int, height: Int, scale: Int?) async throws -> DisplayResizeResult
     // Waits while the machine starts and its guest boots (ADR-0016).
     func guest(_ request: GuestRequest, in id: VirtualMachineID) async throws -> GuestReply
+    // The agent once it answers, waiting at most `wait` and 30 s, also while the machine starts; otherwise what the
+    // guest did meanwhile (ADR-0071).
+    func waitForGuestAgent(of id: VirtualMachineID, upTo wait: Duration) async throws -> GuestAgentWait
     // Types the account's password from the Keychain at the login screen; it never leaves osmatesd otherwise.
     // `assumingLocked` says the screen shows the lock screen, for a guest that cannot tell.
     func signIn(_ machine: String, assumingLocked: Bool) async throws -> Verification
@@ -46,7 +49,8 @@ public protocol VirtualMachineService: Sendable {
     func storageEstimate(template: String, diskSize: UInt64, file: InstallationFileInfo?) async throws
         -> StorageEstimate
     func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration
-    func startMachine(named name: String) async throws -> VirtualMachineStatus
+    // Without a window, its window waits for the Dock icon or Show Window (ADR-0071).
+    func startMachine(named name: String, opensWindow: Bool) async throws -> VirtualMachineStatus
     // Deletes a machine, or a creation, which stops first.
     func deleteMachine(named name: String) async throws
 
@@ -80,6 +84,10 @@ public protocol JobService: Sendable {
 extension VirtualMachineService {
     public func stop(_ id: VirtualMachineID) async throws {
         try await stop(id, force: false)
+    }
+
+    public func startMachine(named name: String) async throws -> VirtualMachineStatus {
+        try await startMachine(named: name, opensWindow: true)
     }
 }
 

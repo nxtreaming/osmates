@@ -16,7 +16,6 @@ public struct GuestCommand: Codable, Hashable, Sendable {
     public static let maximumTimeout = Duration.seconds(60 * 60)
     public static let defaultOutputLimit = 64 * 1024
     public static let maximumOutputLimit = 256 * 1024
-    public static let maximumInput = 512 * 1024
 
     public init(
         _ arguments: [String],
@@ -45,16 +44,6 @@ public struct GuestCommand: Codable, Hashable, Sendable {
             arguments, environment: environment, workingDirectory: workingDirectory, user: user,
             takesInput: standardInput != nil, timeout: timeout, runsOnDesktop: runsOnDesktop,
             architecture: architecture)
-    }
-
-    public func validate() throws {
-        try process.validate()
-        guard (0...Self.maximumOutputLimit).contains(outputLimit) else {
-            throw GuestRequestError.invalidOutputLimit(outputLimit)
-        }
-        if let standardInput, standardInput.count > Self.maximumInput {
-            throw GuestRequestError.inputTooLarge(standardInput.count)
-        }
     }
 }
 
@@ -189,8 +178,6 @@ public enum GuestRequestError: Error, Equatable, Sendable {
     case nulCharacter(String)
     case invalidVariable(String)
     case invalidTimeout(Duration)
-    case invalidOutputLimit(Int)
-    case inputTooLarge(Int)
     case relativePath(String)
     case chunkTooLarge(Int)
     case invalidReadLength(Int)
@@ -198,6 +185,7 @@ public enum GuestRequestError: Error, Equatable, Sendable {
     case invalidProcess(String)
     case invalidWait(Duration)
     case invalidStage(offset: UInt64, total: UInt64)
+    case invalidOffset(UInt64)
 }
 
 extension GuestRequestError: CustomStringConvertible {
@@ -213,10 +201,6 @@ extension GuestRequestError: CustomStringConvertible {
             "\"\(name)\" is not a valid environment variable name."
         case .invalidTimeout(let timeout):
             "The timeout must be more than zero and at most \(GuestCommand.maximumTimeout), not \(timeout)."
-        case .invalidOutputLimit(let limit):
-            "The output limit must be between 0 and \(GuestCommand.maximumOutputLimit) bytes, not \(limit)."
-        case .inputTooLarge(let size):
-            "Standard input can be at most \(GuestCommand.maximumInput) bytes, not \(size)."
         case .relativePath(let path):
             "\"\(path)\" is not an absolute path."
         case .chunkTooLarge(let size):
@@ -229,6 +213,8 @@ extension GuestRequestError: CustomStringConvertible {
             "\"\(process)\" is not a guest process."
         case .invalidWait(let wait):
             "A wait must be between zero and \(GuestProcessLimits.maximumWait), not \(wait)."
+        case .invalidOffset(let offset):
+            "Input at \(offset) runs past the largest offset a program's input has."
         case .invalidStage(let offset, let total):
             "A chunk at \(offset) does not fit a stage of \(total) bytes, which is at most "
                 + "\(ClipboardLimits.maximumStage)."
