@@ -1,10 +1,12 @@
 import AppKit
+import OSMatesPlatform
 
-// `--register-daemon` and `--unregister-daemon` manage the LaunchAgent for scripts and integration tests, and the
-// process exits before any window opens.
+// `--register-daemon` and `--unregister-daemon` exit before any window opens.
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    let updater = SoftwareUpdater()
+    private let arguments = ProcessInfo.processInfo.arguments
+
     func applicationWillFinishLaunching(_ notification: Notification) {
-        let arguments = ProcessInfo.processInfo.arguments
         let launchAgent = OSMatesApp.launchAgent
         if arguments.contains("--register-daemon") {
             finish { try launchAgent.register() }
@@ -20,6 +22,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if !arguments.contains("--register-daemon"), !arguments.contains("--unregister-daemon") {
+            updater.start()
+        }
+    }
+
     private func finish(_ operation: () throws -> Void) {
         do {
             try operation()
@@ -30,7 +38,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func exit(reporting error: (any Error)?) -> Never {
-        if let error {
+        if let refusal = error as? LaunchAgentRegistration.RegistrationError {
+            FileHandle.standardError.write(Data("osmatesd: \(refusal)\n".utf8))
+        } else if let error {
             FileHandle.standardError.write(Data("osmatesd: \(error.localizedDescription)\n".utf8))
         }
         print("osmatesd: \(OSMatesApp.launchAgent.status)")

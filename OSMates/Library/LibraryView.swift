@@ -273,7 +273,11 @@ struct ServiceUnavailableView: View {
             case .requiresApproval:
                 Text("Allow OSMates in Login Items, so that it can run your machines in the background.")
             case .notRegistered, .notFound:
-                Text("Register OSMates' background service, which runs your machines while this window is closed.")
+                if background.isOnReadOnlyVolume {
+                    Text(BackgroundService.moveToApplications)
+                } else {
+                    Text("Register OSMates' background service, which runs your machines while this window is closed.")
+                }
             case .enabled:
                 Text(
                     model.connectionProblem.map(CreationText.failure)
@@ -288,6 +292,7 @@ struct ServiceUnavailableView: View {
                     background.register()
                     Task { await model.load() }
                 }
+                .disabled(background.isOnReadOnlyVolume)
                 .accessibilityIdentifier("library.register")
             case .enabled:
                 Button("Try Again") { Task { await model.load() } }

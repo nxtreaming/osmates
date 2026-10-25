@@ -30,7 +30,12 @@ struct GeneralSettingsView: View {
                             background.register()
                             Task { await library.load() }
                         }
+                        .disabled(background.isOnReadOnlyVolume)
                     }
+                }
+                if background.isOnReadOnlyVolume, !background.isEnabled {
+                    Text(BackgroundService.moveToApplications)
+                        .foregroundStyle(.secondary)
                 }
                 if let failure = background.failure {
                     Label(failure, systemImage: "exclamationmark.triangle")

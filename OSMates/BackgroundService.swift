@@ -18,6 +18,14 @@ final class BackgroundService {
         registration == .enabled
     }
 
+    var isOnReadOnlyVolume: Bool {
+        launchAgent.isOnReadOnlyVolume
+    }
+
+    static let moveToApplications = String(
+        localized: "Move OSMates to the Applications folder and open it from there, to register its background service."
+    )
+
     func refresh() {
         registration = launchAgent.status
     }

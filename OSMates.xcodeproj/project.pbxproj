@@ -14,6 +14,7 @@
 		1B0000000000000000000005 /* OSMatesPresentation in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000005 /* OSMatesPresentation */; };
 		1B0000000000000000000006 /* OSMatesClients in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000006 /* OSMatesClients */; };
 		1B0000000000000000000007 /* OSMatesSSH in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000007 /* OSMatesSSH */; };
+		1B000000000000000000000A /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 1A000000000000000000000A /* Sparkle */; };
 		1B0000000000000000000011 /* OSMatesApplication in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000011 /* OSMatesApplication */; };
 		1B0000000000000000000012 /* OSMatesDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000012 /* OSMatesDomain */; };
 		1B0000000000000000000013 /* OSMatesPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000013 /* OSMatesPlatform */; };
@@ -49,6 +50,7 @@
 		1C0000000000000000000001 /* osmatesd in Embed Helpers */ = {isa = PBXBuildFile; fileRef = 0E0000000000000000000031 /* osmatesd */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		1C0000000000000000000002 /* osmates in Embed Helpers */ = {isa = PBXBuildFile; fileRef = 0F0000000000000000000031 /* osmates */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		1C0000000000000000000003 /* OSMatesWorker.app in Embed Helpers */ = {isa = PBXBuildFile; fileRef = 0D0000000000000000000031 /* OSMatesWorker.app */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		1C0000000000000000000004 /* LICENSE in Embed Sparkle License */ = {isa = PBXBuildFile; fileRef = 0A0000000000000000000014 /* LICENSE */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -106,10 +108,22 @@
 			name = "Embed LaunchAgents";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		0C0000000000000000000027 /* Embed Sparkle License */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = Licenses/Sparkle;
+			dstSubfolderSpec = 7;
+			files = (
+				1C0000000000000000000004 /* LICENSE in Embed Sparkle License */,
+			);
+			name = "Embed Sparkle License";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		0A0000000000000000000005 /* Shared.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Shared.xcconfig; sourceTree = "<group>"; };
+		0A0000000000000000000014 /* LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE; sourceTree = "<group>"; };
 		0A000000000000000000000B /* OSMatesKit */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = OSMatesKit; sourceTree = "<group>"; };
 		0A000000000000000000000C /* UnitTests.xctestplan */ = {isa = PBXFileReference; lastKnownFileType = text; path = UnitTests.xctestplan; sourceTree = "<group>"; };
 		0A000000000000000000000E /* UITests.xctestplan */ = {isa = PBXFileReference; lastKnownFileType = text; path = UITests.xctestplan; sourceTree = "<group>"; };
@@ -191,6 +205,7 @@
 				1B0000000000000000000005 /* OSMatesPresentation in Frameworks */,
 				1B0000000000000000000006 /* OSMatesClients in Frameworks */,
 				1B0000000000000000000007 /* OSMatesSSH in Frameworks */,
+				1B000000000000000000000A /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -268,6 +283,7 @@
 				0B0000000000000000000006 /* Icon */,
 				0A000000000000000000000D /* Packages */,
 				0A0000000000000000000004 /* Configs */,
+				0A0000000000000000000012 /* ThirdParty */,
 				0A000000000000000000000C /* UnitTests.xctestplan */,
 				0A000000000000000000000E /* UITests.xctestplan */,
 				0A0000000000000000000003 /* Products */,
@@ -302,6 +318,22 @@
 			path = Packages;
 			sourceTree = "<group>";
 		};
+		0A0000000000000000000012 /* ThirdParty */ = {
+			isa = PBXGroup;
+			children = (
+				0A0000000000000000000013 /* sparkle */,
+			);
+			path = ThirdParty;
+			sourceTree = "<group>";
+		};
+		0A0000000000000000000013 /* sparkle */ = {
+			isa = PBXGroup;
+			children = (
+				0A0000000000000000000014 /* LICENSE */,
+			);
+			path = sparkle;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -315,6 +347,7 @@
 				0C0000000000000000000026 /* Build Guest Agent */,
 				0C0000000000000000000024 /* Embed Helpers */,
 				0C0000000000000000000025 /* Embed LaunchAgents */,
+				0C0000000000000000000027 /* Embed Sparkle License */,
 			);
 			buildRules = (
 			);
@@ -336,6 +369,7 @@
 				1A0000000000000000000005 /* OSMatesPresentation */,
 				1A0000000000000000000006 /* OSMatesClients */,
 				1A0000000000000000000007 /* OSMatesSSH */,
+				1A000000000000000000000A /* Sparkle */,
 			);
 			productName = OSMates;
 			productReference = 0C0000000000000000000031 /* OSMates.app */;
@@ -500,6 +534,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				0A000000000000000000000A /* XCRemoteSwiftPackageReference "swift-argument-parser" */,
+				0A0000000000000000000010 /* XCRemoteSwiftPackageReference "Sparkle" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 0A0000000000000000000003 /* Products */;
@@ -965,6 +1000,14 @@
 				minimumVersion = 1.8.2;
 			};
 		};
+		0A0000000000000000000010 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = exactVersion;
+				version = 2.10.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -995,6 +1038,11 @@
 		1A0000000000000000000007 /* OSMatesSSH */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesSSH;
+		};
+		1A000000000000000000000A /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0A0000000000000000000010 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
 		};
 		1A0000000000000000000011 /* OSMatesApplication */ = {
 			isa = XCSwiftPackageProductDependency;

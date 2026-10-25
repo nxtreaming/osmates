@@ -248,6 +248,9 @@
     "Background Service" : {
 
     },
+    "Betas come before a release, to try what it changes." : {
+
+    },
     "Bring the machine's window forward" : {
 
     },
@@ -258,6 +261,15 @@
 
     },
     "Change its network" : {
+
+    },
+    "Check Now" : {
+
+    },
+    "Check for Updates…" : {
+
+    },
+    "Check for updates automatically" : {
 
     },
     "Checking the file…" : {
@@ -373,6 +385,9 @@
     "Don’t Allow" : {
 
     },
+    "Download and install updates automatically" : {
+
+    },
     "Downloading" : {
 
     },
@@ -442,6 +457,9 @@
     "Host Name" : {
 
     },
+    "Include beta versions" : {
+
+    },
     "Installation File" : {
 
     },
@@ -506,6 +524,9 @@
     "Its snapshots and clones keep the old blocks, so the Mac may use up to %@ more until they are deleted." : {
 
     },
+    "Last checked" : {
+
+    },
     "Let ssh Reach Your Machines by Name?" : {
 
     },
@@ -545,7 +566,13 @@
     "Missing from the app" : {
 
     },
+    "Move OSMates to the Applications folder and open it from there, to register its background service." : {
+
+    },
     "Name" : {
+
+    },
+    "Never" : {
 
     },
     "New Machine" : {
@@ -885,6 +912,9 @@
     "This Mac gives a machine at most %lld CPUs." : {
 
     },
+    "This build does not update itself. Updates come to the copy of OSMates downloaded from osmates.com." : {
+
+    },
     "This leaves the Mac %@ while the machine runs; it may become slow." : {
 
     },
@@ -944,6 +974,9 @@
 
     },
     "Unregister" : {
+
+    },
+    "Updates" : {
 
     },
     "Updating to %@" : {

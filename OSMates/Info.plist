@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
     Only what has no INFOPLIST_KEY_ build setting: the osmates URL scheme, which brings a question for the person
-    forward and does nothing else (ADR-0077).
+    forward and does nothing else (ADR-0077), and Sparkle's feed, its key and its checks (ADR-0083).
 -->
 <plist version="1.0">
 <dict>
@@ -19,5 +19,13 @@
             </array>
         </dict>
     </array>
+    <key>SUFeedURL</key>
+    <string>https://downloads.osmates.com/appcast.xml</string>
+    <key>SUPublicEDKey</key>
+    <string>$(SPARKLE_PUBLIC_ED_KEY)</string>
+    <key>SUVerifyUpdateBeforeExtraction</key>
+    <true/>
+    <key>SURequireSignedFeed</key>
+    <true/>
 </dict>
 </plist>

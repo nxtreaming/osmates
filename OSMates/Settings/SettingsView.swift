@@ -10,6 +10,9 @@ struct SettingsView: View {
             Tab("Agents", systemImage: "person.badge.key") {
                 AgentsSettingsView()
             }
+            Tab("Updates", systemImage: "arrow.down.circle") {
+                UpdatesSettingsView()
+            }
         }
         .frame(width: 480)
     }
