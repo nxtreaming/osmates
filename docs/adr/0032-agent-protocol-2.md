@@ -1,16 +1,17 @@
 # ADR-0032: Agent protocol 2: processes that outlive requests, bytes beside the JSON, checked transfers
 
-- Status: accepted. `hello` and the consequence that a guest keeps its agent until it is updated by hand are amended
-  by [ADR-0040](0040-guest-agent-updates-itself.md), points 3 and 7 by
-  [ADR-0041](0041-programs-on-the-users-desktop.md), points 6 and 7 by [ADR-0045](0045-clipboard.md), and point 5 by
-  [ADR-0043](0043-shared-folders.md): Windows' `disk/flush` writes the volumes on a disk. `power/off` is added by
+- Status: accepted. `hello` and the consequence that a guest keeps its agent until it is updated by hand are amended by
+  [ADR-0040](0040-guest-agent-updates-itself.md), points 3 and 7 by [ADR-0041](0041-programs-on-the-users-desktop.md),
+  points 6 and 7 by [ADR-0045](0045-clipboard.md), and point 5 by [ADR-0043](0043-shared-folders.md): Windows'
+  `disk/flush` writes the volumes on a disk. `power/off` is added by
   [ADR-0049](0049-shut-down-through-the-guest-agent.md). [ADR-0058](0058-windows-accessibility-tree.md) adds
   `accessibility/tree` and `accessibility/act`, `-32010` for a stale ref and `-32008` for a User Account Control prompt.
   [ADR-0062](0062-share-reads-that-viofs-fails.md) adds to point 4: the Windows agent reads again a read that fails
   with `ERROR_SWAPERROR`, three reads in all.
   Points 3, 7 and 8 are amended by [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md): `process/start` takes
   the host's id and `again` and answers the PID, `process/input` takes an offset and answers `taken`, an ended program
-  is kept 70 minutes, and the host checks the id and `taken`.
+  is kept 70 minutes, and the host checks the id and `taken`. [ADR-0078](0078-network-start-and-readiness.md) adds
+  `network/check` and the guest's `time` in `guest/info`.
 - Date: 2026-10-08
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`), `GuestAgentClientTests`, `XHCITests`,
   `USBSerialPortTests`, `IntegrationTests.AgentCore`, `IntegrationTests.Windows`, `IntegrationTests.MacOS`

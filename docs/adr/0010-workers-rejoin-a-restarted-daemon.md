@@ -9,7 +9,9 @@
   machine made meanwhile on the new network; evidence: `VirtualMachineRunnerTests` (`rejoinsBeforeTheMachineIsMade`,
   `reportsAStateThatChangedDuringTheRejoinAgain`, `aMachineMadeAfterARejoinIsMadeOnTheNewSharedNetwork`,
   `aMachineMadeDuringARejoinMovesToTheNewSharedNetwork`), and `IntegrationTests.DaemonRestart` on 2026-10-22 at host
-  load 5 to 15 and 40 to 80.
+  load 5 to 15 and 40 to 80. Decision 2 is amended by [ADR-0078](0078-network-start-and-readiness.md): a daemon that
+  cannot make a shared network again keeps the adopted machine without a lease and makes the network at the worker's
+  next rejoin.
 - Date: 2026-10-07
 - Evidence: [spike S3b](../spikes/2026-10-07-s3b-daemon-restart.md), `IntegrationTests.DaemonRestart`
 

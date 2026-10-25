@@ -59,6 +59,21 @@ battery, `OSMATES_PULL_ADAPTER=1 make integration` has `reportsTheMacsBattery` a
 power adapter and plug it back in, and checks that the guests follow within 5 seconds
 ([ADR-0050](docs/adr/0050-hypervisor-battery.md)).
 
+`scripts/network-matrix.sh` runs `IntegrationTests.NetworkStart` with the Mac in each state of the network matrix:
+the firewall's stealth mode on and off, InternetSharing stopped and killed as a start begins, and a WireGuard bed in
+split, split-DNS and full variants, then a full-tunnel VPN you already use, if any; `--probe` runs the day-0 probe of
+`docs/spikes/probes/nw03` instead, `--row` one row, such as `stealth-off-after-restart` right after a restart, and
+`--windows <machine>` adds a Windows clone. It asks for your password once, uses root only for `socketfilterfw`,
+`kill`, `killall` and `wg-quick`, and its trap puts the firewall, InternetSharing and the tunnel back however it ends.
+In the sharing-hung row it asks you to press Start Without Network in the library. macOS's network sharing service,
+once it stops answering, comes back only with a restart of the Mac: the script asks it for a network after each row,
+and stops and says so when it does not answer, so a run can leave the Mac to restart. In the full bed row the Mac may
+have no internet for a few minutes. Run it with no other machine running; it writes its table and the Mac's routes to
+`.build/network-matrix` ([ADR-0078](docs/adr/0078-network-start-and-readiness.md)).
+`OSMATES_NETWORK_TIMING=1 INTEGRATION_FILTER=IntegrationTests/NetworkStart/timesStartsAndRestores make integration`
+needs no password: it times 20 starts on each engine and 3 restores each of a 1 GiB and a 4 GiB memory snapshot from
+the worker's log, and fails where a step took more than a quarter of its limit.
+
 The Windows suite is a table of named steps ([ADR-0055](docs/adr/0055-windows-suite-on-a-base-install.md)).
 `OSMATES_WINDOWS_ISO=<iso> make windows-base` installs a base from the ISO and keeps it stopped as
 `winbase-<fingerprint>`, or names the one that already matches the tree. With the ISO, `OSMATES_WINDOWS_BASE=auto`, or

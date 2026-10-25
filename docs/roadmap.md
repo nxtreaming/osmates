@@ -35,7 +35,7 @@
 
 | Mảng | Đã có | Chưa có |
 |---|---|---|
-| Kiến trúc | App, `osmatesd`, một worker mỗi VM, CLI, MCP stdio hai thế hệ; XPC có xác thực; daemon khởi động lại không mất VM; job trong daemon; agent protocol 2 | API ổn định có tài liệu |
+| Kiến trúc | App, `osmatesd`, một worker mỗi VM, CLI, MCP stdio hai thế hệ; XPC có xác thực; daemon khởi động lại không mất VM; job trong daemon; agent protocol 2; giới hạn quanh vmnet | API ổn định có tài liệu |
 | Linux (VZ) | Debian 13, Ubuntu 26.04, Fedora 44 từ cloud image có kiểm chữ ký; cloud-init; agent vsock; snapshot đĩa và RAM | Image tùy ý, cài từ ISO, desktop image, Rosetta, share, clipboard, port forward, GPU, Secure Boot |
 | macOS (VZ) | Cài từ IPSW, provisioning lần boot đầu, agent qua `.pkg`, snapshot | Danh mục phiên bản, cài agent tự động, clipboard, kéo thả, resize đĩa, USB |
 | Windows (engine riêng) | Bàn phím và tablet USB, NVMe, DVD, mạng virtio-net, cổng serial cho agent, TPM 2.0, Secure Boot 2011 và 2023, ACPI, SMBIOS, nút nguồn, snapshot đĩa và RAM, virtio GPU 2D đổi kích thước theo cửa sổ và `vm resize`, scale 200%, clipboard hai chiều với Mac (text, ảnh, file), share thư mục Mac qua virtio-fs, con trỏ của người dùng trong cửa sổ, kéo file giữa Mac và guest hai chiều, bàn phím trong cửa sổ (chờ chạy UI test và bước tay) | Suspend, âm thanh, USB passthrough, hiệu năng đĩa, 3D |
@@ -386,6 +386,8 @@ Chung:
   - Lỗi nêu điều đó và cách người dùng tự tránh: bật stealth mode trong System Settings rồi khởi động lại Mac. OSMates không tự đổi firewall.
   - Máy, clone và `osmates run` không bao giờ chạy im lặng khi không có mạng hay giờ chưa đồng bộ.
   - Xong khi: ma trận test trên cả hai engine (firewall stealth mode bật và tắt, stealth mode tắt ngay sau khi Mac khởi động lại, Internet Sharing bị giết lúc start, VPN full-tunnel): máy có mạng, hoặc dừng với sự kiện nêu lý do trong 30 giây; `vm_run` báo thiếu mạng hay lệch giờ.
+  - Đã làm ([ADR-0078](adr/0078-network-start-and-readiness.md)): mọi lệnh vmnet qua `VmnetCalls` có giới hạn (tạo mạng 8 giây, start interface 8 giây, stop 5 giây không ai chờ), lệnh lành chạy song song, lệnh sau một lệnh quá hạn báo lỗi ngay, 60 giây sau thử lại từng lệnh một; start của Virtualization.framework 15 giây và restore 15 giây cộng 15 giây mỗi GiB qua completion handler; quá hạn thì máy dừng với `HostNetworkProblem` (bước, nguyên nhân, dòng firewall, interface Mac ra internet) và lời khuyên bật firewall, bật stealth mode trong Options rồi khởi động lại Mac khi một trong hai tắt; worker có máy VZ còn đang start thì báo rồi thoát cùng cửa sổ, osmatesd chỉ nhận báo cáo của worker hiện tại và chờ worker cũ thoát tới 5 giây; check-in và rejoin hỏng mạng chung giữ lý do; `vm start --no-network`, `vm_start` `network: false`, Start Without Network ở thư viện và trong thông báo start lỗi của cửa sổ; worker kiểm mạng, DNS và giờ của guest qua agent (`network/check`, `time` trong `guest/info`) và báo qua sự kiện, `vm info`, `vm start --wait agent`, `osmates run`, `vm_run`, subtitle cửa sổ và thư viện; `scripts/network-matrix.sh` và probe ngày đầu `docs/spikes/probes/nw03`. Máy VZ trên NAT vẫn dùng NAT của framework cho tới khi bảng của probe chọn mạng của worker.
+  - Còn lại: kiểm trên guest ở lượt chạy chung trên main (máy Linux của thư viện trên VZ, engine qua clone Windows và máy EDK2 của test, máy macOS nếu có); chủ dự án chạy `scripts/network-matrix.sh --probe` (bảng quyết định NAT của VZ) rồi `scripts/network-matrix.sh` trên cả hai engine, cả hàng `stealth-off-after-restart` ngay sau khi khởi động lại Mac; 20 lần start mỗi engine và restore 1 GiB, 4 GiB để đặt biên (`OSMATES_NETWORK_TIMING=1`, test `timesStartsAndRestores`).
 
 ### M3. App GUI MVP
 
@@ -660,9 +662,13 @@ Chung:
   - Kiểm lại lỗi subnet tùy chỉnh của spike S3 trên 27.x.
 - [ ] **NW-04** (P1, S) Test cùng Tailscale, WireGuard và VPN công ty; ghi lại route.
   - Xong khi: với VPN full-tunnel trên Mac, guest VZ và guest engine ra internet, MTU đúng, DNS theo VPN; nếu NAT của macOS không NAT sang `utun` thì ghi known issue (RL-12) và mở item cho cách sửa không cần root.
+  - Đã làm ([ADR-0078](adr/0078-network-start-and-readiness.md)): readiness nêu `isolated` hay `tunnelUnchecked` kèm `utun`; `NetworkSpec.externalInterface` (spec file) đặt interface ra ngoài của mạng chung; bed WireGuard (split, split DNS, full) và hàng `vpn` trong `scripts/network-matrix.sh`, ghi route của Mac; README ghi known issue; NW-08 mở cho cách sửa không cần root.
+  - Còn lại: chủ dự án chạy các hàng tunnel và `vpn` (Tailscale hay VPN công ty chỉ khi đã có tài khoản), ghi kết quả có và không có `externalInterface` vào ADR-0078.
 - [ ] **NW-05** (P1, L) Bridged sau NW-01 nếu spike đạt; xử lý đổi interface và Wi-Fi.
   - Xong khi: máy VZ và máy engine ở chế độ bridged nhận IP từ DHCP của LAN và máy khác trên LAN mở được kết nối vào guest; đổi mạng Wi-Fi hay rút Ethernet thì guest có lại mạng trong 30 giây mà không restart.
 - [ ] **NW-06** (P2, S) IPv6 cho NAT.
+- [ ] **NW-08** (P1, M) NAT sang tunnel của Mac không cần root, theo kết quả NW-04: `externalInterface` theo route của Mac và đổi mạng khi route đổi, hoặc divert TCP qua socket của Mac như SF-05; MTU của tunnel cho guest.
+  - Xong khi: với VPN full-tunnel, guest VZ và guest engine ra internet, MTU đúng, DNS theo VPN, không cần root; bật hay tắt VPN lúc máy chạy thì guest có lại mạng trong 30 giây mà không restart.
 - [ ] **NW-07** (P1, M) USB passthrough cho guest VZ qua AccessoryAccess và `VZUSBPassthroughDevice`.
   - Liệt kê lớp thiết bị hỗ trợ; cảnh báo thiết bị isochronous; lỗi gắn thiết bị của framework thành thông báo nêu thiết bị và lý do, không phải mã lỗi trần.
   - Đầu đọc thẻ SD đi qua passthrough nếu là USB, không thì gắn block device của thẻ như ổ tháo rời.
