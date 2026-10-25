@@ -1206,6 +1206,7 @@ extension IntegrationTests {
                 "typing": { try await typesIntoNotepad($0) },
                 "throughput": { try streams($0) },
                 "disk": { try measuresTheDisk($0.name, in: $0.environment) },
+                "trim": { try await returnsFreedSpace($0) },
                 "disk-fragment": { try await fragmentsTheDisk($0) },
                 "disk-snapshot": { try await takesASnapshot($0) },
                 "disk-clone": { try await clonesTheRunningMachine($0) },

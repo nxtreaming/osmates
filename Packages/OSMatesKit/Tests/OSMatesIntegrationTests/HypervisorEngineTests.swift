@@ -865,6 +865,115 @@ extension IntegrationTests {
             #expect(split < guestRan, "\(lines[split]) came after \(lines[guestRan])")
         }
 
+        // The guest sleeps after each marker, so that the host reads the image between steps (ADR-0075).
+        @Test(.timeLimit(.minutes(10)))
+        func returnsTrimmedBlocksToTheMac() async throws {
+            let environment = try #require(environment)
+            let unique = UUID().uuidString.prefix(8).lowercased()
+            let data = environment.workDirectory.appending(path: "trim-\(unique)-data.img")
+            FileManager.default.createFile(atPath: data.path, contents: nil)
+            try #require(truncate(data.path, 2 << 30) == 0)
+            defer { remove([data]) }
+            let volume = try ImageVolume.attach(
+                size: "64m", named: "OSMTRIM", at: environment.workDirectory.appending(path: "trim-\(unique).dmg"),
+                fileSystem: "ExFAT")
+            defer { volume.eject() }
+            let exfat = try volume.fill("disk.img", bytes: 32 << 20)
+            let probe = """
+                systemctl stop fstrim.timer fstrim.service
+                for controller in /sys/class/nvme/nvme*; do
+                  case "$(tr -d ' ' < $controller/serial)" in
+                    OSMATES2) data=/dev/$(basename $controller)n1 ;;
+                    OSMATES3) exfat=/dev/$(basename $controller)n1 ;;
+                  esac
+                done
+                {
+                echo TRIMPROBE-BEGIN
+                for disk in $data $exfat; do
+                  queue=/sys/block/${disk#/dev/}/queue
+                  echo QUEUE ${disk#/dev/} $(cat $queue/discard_granularity $queue/discard_max_hw_bytes \\
+                    $queue/write_zeroes_max_bytes)
+                done
+                head -c 256M /dev/urandom | dd of=$data bs=1M seek=1536 iflag=fullblock oflag=direct conv=fsync \\
+                  status=none
+                echo PATTERN; sleep 20
+                blkdiscard -z -o $((1536 << 20)) -l $((128 << 20)) $data
+                fallocate --punch-hole -o $((1664 << 20)) -l $((128 << 20)) $data
+                cmp -n $((256 << 20)) -i $((1536 << 20)):0 $data /dev/zero && echo ZEROES-READ
+                echo ZEROED; sleep 20
+                mkfs.ext4 -q $data
+                mount -o nodiscard $data /mnt
+                head -c 64M /dev/urandom > /mnt/kept
+                sha256sum /mnt/kept > /root/kept.sha256
+                head -c 1G /dev/urandom > /mnt/deleted
+                sync
+                echo WRITTEN; sleep 20
+                rm /mnt/deleted
+                sync
+                echo DELETED; sleep 20
+                fstrim -v /mnt
+                echo TRIMMED; sleep 20
+                echo 3 > /proc/sys/vm/drop_caches
+                sha256sum -c /root/kept.sha256 > /dev/null && echo CHECKSUM-KEPT
+                blkdiscard $exfat
+                head -c 1M /dev/urandom | dd of=$exfat bs=1M seek=4 iflag=fullblock oflag=direct conv=fsync status=none
+                fallocate --punch-hole -o $((4 << 20)) -l $((1 << 20)) $exfat
+                cmp -n $((1 << 20)) -i $((4 << 20)):0 $exfat /dev/zero && echo EXFAT-ZEROES-READ
+                echo DONE
+                } 2>&1 | while IFS= read -r line; do printf '%s\\n' "$line" > /dev/ttyAMA0; done
+                """
+            let (spec, removable) = try await startLinux(
+                named: "uefi-trim", running: probe, network: nil,
+                dataDisks: [DiskSpec(image: data), DiskSpec(image: exfat)])
+            defer { remove(removable) }
+            defer { environment.stop(spec) }
+            func console() -> String { Self.text(of: environment.console(of: spec)) }
+            // What the data disk takes once the guest shows `marker`.
+            func allocated(at marker: String, timeout: Duration = .seconds(120)) async throws -> UInt64 {
+                let shown = try await environment.eventually(timeout: timeout) { console().contains("\(marker)\n") }
+                try #require(shown, "no \(marker): \(console().suffix(3000))")
+                return try IntegrationEnvironment.allocatedBytes(of: data)
+            }
+            let mebibyte: UInt64 = 1 << 20
+
+            let pattern = try await allocated(at: "PATTERN", timeout: .seconds(300))
+            let zeroed = try await allocated(at: "ZEROED")
+            #expect(try Self.file(data, holds: "\0", at: 1536 << 20, count: 256 << 20), "the image reads zeros")
+            let written = try await allocated(at: "WRITTEN")
+            let deleted = try await allocated(at: "DELETED")
+            let trimmed = try await allocated(at: "TRIMMED")
+            #expect(
+                try await environment.eventually(timeout: .seconds(120)) { console().contains("DONE") },
+                "\(console().suffix(3000))")
+            let report = console().split(separator: "TRIMPROBE-BEGIN").last.map(String.init) ?? ""
+            Attachment.record(report, named: "\(spec.name)-console.txt")
+            print(
+                "The data disk took \(pattern / mebibyte) MiB with the pattern, \(zeroed / mebibyte) zeroed, "
+                    + "\(written / mebibyte) written, \(deleted / mebibyte) deleted, \(trimmed / mebibyte) trimmed.")
+
+            let queues = report.matches(of: /QUEUE (\S+) (\d+) (\d+) (\d+)/).map { ($0.2, $0.3, $0.4) }
+            try #require(queues.count == 2, "\(report)")
+            #expect(queues[0].0 == "512" && queues[0].1 != "0" && queues[0].2 == "131072", "\(queues[0])")
+            #expect(queues[1].1 == "0" && queues[1].2 == "131072", "the ExFAT disk offers no discard: \(queues[1])")
+            try #require(pattern >= 256 * mebibyte)
+            #expect(zeroed >= pattern - 140 * mebibyte && zeroed <= pattern - 116 * mebibyte, "DEAC's half freed")
+            #expect(report.contains("ZEROES-READ\n"), "\(report)")
+            #expect(deleted + 64 * mebibyte >= written && deleted <= written + 64 * mebibyte, "nothing trimmed yet")
+            #expect(
+                trimmed + 900 * mebibyte <= written, "fstrim freed \((written - min(written, trimmed)) / mebibyte) MiB")
+            let fstrim = report.firstMatch(of: /\/mnt: .* \((\d+) bytes\) trimmed/).flatMap { UInt64($0.1) }
+            #expect((fstrim ?? 0) >= 1 << 30, "\(report)")
+            #expect(report.contains("CHECKSUM-KEPT\n"), "\(report)")
+            #expect(report.contains("Operation not supported"), "blkdiscard on ExFAT: \(report)")
+            #expect(report.contains("EXFAT-ZEROES-READ\n"), "\(report)")
+            #expect(try Self.file(exfat, holds: "\0", at: 4 << 20, count: 1 << 20))
+            #expect(try !environment.events(of: spec.id.description).contains { $0.contains("failed") })
+            let log = try environment.run(environment.cli, "vm", "logs", spec.name, "--source", "worker")
+            #expect(
+                log.contains("The file system of \(exfat.path) cannot punch holes; the guest's TRIM frees no space"),
+                "\(log.suffix(2000))")
+        }
+
         // Whether `count` bytes from `offset` repeat `pattern`, from its start.
         private static func file(_ url: URL, holds pattern: String, at offset: Int, count: Int) throws -> Bool {
             let handle = try FileHandle(forReadingFrom: url)

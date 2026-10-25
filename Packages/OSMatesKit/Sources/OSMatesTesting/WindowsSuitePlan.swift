@@ -89,6 +89,8 @@ public enum WindowsSuitePlan {
         Step("typing", needs: [.desktop]),
         Step("throughput", needs: [.agent]),
         Step("disk", needs: [.agent], setting: "OSMATES_FIO_MSI"),
+        // WE-06: 5 GiB written on C: and freed (ADR-0075).
+        Step("trim", needs: [.agent]),
         Step("disk-fragment", needs: [.agent]),
         Step("disk-snapshot", needs: [.fragmentedDisk, .desktop], writes: .held),
         Step("disk-clone", needs: [.fragmentedDisk, .desktop], writes: .held),

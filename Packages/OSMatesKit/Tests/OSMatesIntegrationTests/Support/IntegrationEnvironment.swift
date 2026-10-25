@@ -135,6 +135,37 @@ struct ImageVolume {
 }
 
 extension IntegrationEnvironment {
+    // What a file's blocks take on its volume, as `du` and `vm info` count them.
+    static func allocatedBytes(of url: URL) throws -> UInt64 {
+        var status = stat()
+        guard stat(url.path, &status) == 0 else { throw CocoaError(.fileReadNoSuchFile) }
+        return UInt64(max(status.st_blocks, 0)) * 512
+    }
+
+    // The parts of `ranges` that hold data in the file rather than a hole.
+    static func dataRanges(of url: URL, in ranges: [Range<UInt64>]) throws -> [Range<UInt64>] {
+        let descriptor = open(url.path, O_RDONLY | O_CLOEXEC)
+        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { close(descriptor) }
+        var found: [Range<UInt64>] = []
+        for range in ranges {
+            let end = off_t(range.upperBound)
+            var position = off_t(range.lowerBound)
+            while position < end {
+                let data = lseek(descriptor, position, SEEK_DATA)
+                // ENXIO: only a hole from `position` to the end of the file.
+                if data < 0, errno == ENXIO { break }
+                guard data >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+                guard data < end else { break }
+                let hole = lseek(descriptor, data, SEEK_HOLE)
+                guard hole > data else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+                position = min(hole, end)
+                found.append(UInt64(data)..<UInt64(position))
+            }
+        }
+        return found
+    }
+
     func guestAgent(for system: GuestOperatingSystem) throws -> GuestAgentManifest.Entry {
         let url = app.appending(path: "Contents/Resources/\(GuestAgentManifest.fileName)")
         let manifest = try JSONDecoder().decode(GuestAgentManifest.self, from: Data(contentsOf: url))
