@@ -28,7 +28,7 @@ struct MachineDetailView: View {
                 Section("Resources") {
                     LabeledContent("CPUs", value: machine.cpuCount.formatted())
                     LabeledContent("Memory", value: CreationText.size(machine.memorySize))
-                    LabeledContent("Disk", value: CreationText.size(machine.diskSize))
+                    LabeledContent("Disk", value: disk(machine))
                     if let compaction = item.compaction {
                         LabeledContent("Compacting") {
                             HStack {
@@ -105,6 +105,13 @@ struct MachineDetailView: View {
 
     private var info: MachineInfo? {
         model.selectedInfo.flatMap { $0.status.id == item.id ? $0 : nil }
+    }
+
+    // As Finder's Get Info puts a file's size beside what it takes.
+    private func disk(_ machine: MachineConfiguration) -> String {
+        let size = CreationText.size(machine.diskSize)
+        guard let disk = info?.disk else { return size }
+        return String(localized: "\(size) (\(CreationText.size(disk.allocated)) on this Mac)")
     }
 
     private var system: String {
