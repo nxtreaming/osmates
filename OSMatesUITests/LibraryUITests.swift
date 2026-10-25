@@ -154,6 +154,13 @@ final class LibraryUITests: XCTestCase {
 
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { UITestSupport.frontmostProcess() == worker })
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { !UITestSupport.windowsOnScreen(of: worker).isEmpty })
+        // ADR-0074: osmatesd had the window take the person's keys before the library yielded to it, no click needed.
+        let display = XCUIApplication(url: MachineWindowUITestCase.workerApp).windows[name]
+            .descendants(matching: .any)["machine-display"]
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { (display.value as? String)?.hasPrefix("Keyboard captured") == true },
+            "\(String(describing: display.value))")
+        XCTAssertEqual(UITestSupport.activationsWithoutThePerson(of: name), [])
     }
 
     // A machine without a display says so, shows the address ssh dials and the command, and offers a terminal in

@@ -87,7 +87,8 @@ class MachineWindowUITestCase: XCTestCase {
         UITestSupport.waitUntil(timeout: timeout) { self.console.contains(text) }
     }
 
-    // A click into the display captures the keyboard once the window is key; the first click only makes it key.
+    // A click into the display captures the keyboard once the window is key; the first click only makes it key, and a
+    // window the CLI started takes no keys until then (ADR-0074).
     func capture() {
         display.click()
         if !isCaptured {
@@ -379,6 +380,7 @@ final class EngineWindowUITests: MachineWindowUITestCase {
         XCTAssertEqual(opened.size, frame.size)
         XCTAssertEqual(UITestSupport.frontmostProcess(), new, "the old window handed the person over")
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.isCaptured })
+        XCTAssertEqual(UITestSupport.activationsWithoutThePerson(of: machineName), [], "osmatesd showed it first")
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.console.hasSuffix("Shell> ") })
     }
 

@@ -11,7 +11,7 @@ final class InputCapture {
     private let container: DisplayContainerView
     private let input: any DisplayInput
     private var router: KeyRouter<NSEvent>
-    private(set) var state = CaptureState()
+    private(set) var state: CaptureState
     private var monitor: Any?
     private var voiceOver: NSKeyValueObservation?
     // A mouse-down that made the window key, whose release and drags go nowhere either.
@@ -29,13 +29,15 @@ final class InputCapture {
 
     static let watchInterval: TimeInterval = 0.25
 
+    // Unattended, the window opened without the person's request and waits for them (ADR-0074).
     init(
         window: MachineWindow, container: DisplayContainerView, input: any DisplayInput, style: ShortcutProfile?,
-        system: GuestOperatingSystem?
+        system: GuestOperatingSystem?, attended: Bool
     ) {
         self.window = window
         self.container = container
         self.input = input
+        state = CaptureState(attended: attended)
         router = KeyRouter(
             style: style, system: system, watchesReleaseChord: !NSWorkspace.shared.isVoiceOverEnabled)
         monitor = NSEvent.addLocalMonitorForEvents(matching: Self.events) { [weak self] event in
@@ -100,7 +102,19 @@ final class InputCapture {
     // Machine > Capture Keyboard.
     func capture() {
         guard let window else { return }
+        state.personCame()
         window.makeKeyAndOrderFront(nil)
+        _ = window.makeFirstResponder(container.displayView)
+    }
+
+    // A click on the Dock icon.
+    func personCame() {
+        state.personCame()
+    }
+
+    // osmatesd's showWindow: a window the person had not come to yet gives the display the focus.
+    func shownForThePerson() {
+        guard state.shownForThePerson(), let window else { return }
         _ = window.makeFirstResponder(container.displayView)
     }
 
@@ -133,6 +147,9 @@ final class InputCapture {
         guard let window, !input.isRedelivered(event) else { return event }
         switch event.type {
         case .keyDown, .keyUp, .flagsChanged:
+            if state.drops(event, for: window) {
+                return nil
+            }
             // AppKit hands key events to the key window's first responder whatever window they name.
             guard event.window === window || window.isKeyWindow else { return event }
             guard state.isCaptured else {
@@ -154,6 +171,7 @@ final class InputCapture {
             }
             return nil
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            state.follow(event, in: window)
             guard event.window === window, container.showsDisplay(at: event.locationInWindow) else { return event }
             personUsed?()
             guard window.isKeyWindow else {
@@ -234,5 +252,59 @@ final class InputCapture {
         defer { goneBefore = gone }
         guard !gone.isEmpty, gone.isSubset(of: goneBefore) else { return }
         _ = input.deliver(router.sync(to: mac), pointer: nil)
+    }
+}
+
+// The machine stopped and its window stays: until the person comes to it, keys go nowhere still, so that Return or ⌘R
+// typed for another app does not start the machine (ADR-0074).
+@MainActor
+final class StoppedWindowKeys {
+    private weak var window: NSWindow?
+    private(set) var state: CaptureState
+    private var monitor: Any?
+
+    init(window: NSWindow, state: CaptureState) {
+        self.window = window
+        self.state = state
+        monitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.keyDown, .keyUp, .flagsChanged, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        ) { [weak self] event in
+            self?.handle(event) ?? event
+        }
+    }
+
+    isolated deinit {
+        monitor.map(NSEvent.removeMonitor)
+    }
+
+    // A click on the Dock icon, or osmatesd's showWindow.
+    func personCame() {
+        state.personCame()
+    }
+
+    private func handle(_ event: NSEvent) -> NSEvent? {
+        guard let window else { return event }
+        switch event.type {
+        case .keyDown, .keyUp, .flagsChanged:
+            return state.drops(event, for: window) ? nil : event
+        default:
+            state.follow(event, in: window)
+            return event
+        }
+    }
+}
+
+extension CaptureState {
+    // Before the menus: keys meant for another app reach neither the guest nor ⌘W, ⌘R or ⇧⌘R (ADR-0074). AppKit hands
+    // key events to the key window's first responder whatever window they name.
+    @MainActor func drops(_ event: NSEvent, for window: NSWindow) -> Bool {
+        dropsKeys && (event.window === window || window.isKeyWindow || (event.window == nil && NSApp.isActive))
+    }
+
+    // The paused overlay's Resume is a child window's.
+    @MainActor mutating func follow(_ mouseDown: NSEvent, in window: NSWindow) {
+        if mouseDown.window === window || mouseDown.window?.parent === window {
+            self.mouseDown(inKeyWindow: window.isKeyWindow)
+        }
     }
 }

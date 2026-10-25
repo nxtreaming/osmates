@@ -178,8 +178,9 @@ public final class MachineWindowModel {
     }
 
     // Starts the stopped machine in a new worker and returns that worker once the machine runs in it; without its
-    // network for that run only (ADR-0078).
-    public func start(withoutNetwork: Bool = false) async throws -> Int32 {
+    // network for that run only (ADR-0078). For a window the person came to, osmatesd shows the new worker's window for
+    // them; one it does not reach waits for a click (ADR-0074).
+    public func start(forThePerson: Bool, withoutNetwork: Bool = false) async throws -> Int32 {
         isStarting = true
         defer { isStarting = false }
         let since = try await latestEvent()
@@ -199,7 +200,11 @@ public final class MachineWindowModel {
         case .installation:
             throw ServiceError.creationExists(spec.name, interrupted: false)
         }
-        return try await runsElsewhere(after: since, within: timing.startWait)
+        let worker = try await runsElsewhere(after: since, within: timing.startWait)
+        if forThePerson {
+            try? await service.showWindow(of: spec.id)
+        }
+        return worker
     }
 
     // Returns once the machine is no longer this window's: another worker took it, as after a start from the CLI, and

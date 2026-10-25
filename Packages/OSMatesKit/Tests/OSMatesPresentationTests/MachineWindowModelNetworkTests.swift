@@ -59,7 +59,7 @@ extension MachineWindowModelTests {
         try await stop(model, machine, run)
         let hung = HostNetworkProblem(step: .createNetwork, cause: .noAnswer(afterMilliseconds: 8000))
 
-        let start = Task { try await model.start() }
+        let start = Task { try await model.start(forThePerson: true) }
         try await until { launcher.launched.count == 2 }
         _ = try await supervisor.checkIn(model.spec.id, worker: 42, control: control)
         try await supervisor.report(.failed, detail: hung.description, networkProblem: hung, for: model.spec.id)
@@ -71,7 +71,7 @@ extension MachineWindowModelTests {
         let (model, machine, run) = try await running()
         try await stop(model, machine, run)
 
-        let start = Task { try await model.start(withoutNetwork: true) }
+        let start = Task { try await model.start(forThePerson: true, withoutNetwork: true) }
         try await until { launcher.launched.count == 2 }
         let assignment = try await supervisor.checkIn(model.spec.id, worker: 42, control: control)
         try await supervisor.report(.running, detail: nil, for: model.spec.id)

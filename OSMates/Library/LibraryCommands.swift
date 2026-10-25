@@ -38,7 +38,7 @@ struct LibraryCommands: Commands {
                 .keyboardShortcut("r", modifiers: [.command, .shift])
                 .disabled(selected?.canShutDown != true)
             Button("Show Window") {
-                if let library, let selected { library.model.showWindow(of: selected) }
+                if let library, let selected { Task { await library.model.showWindow(of: selected) } }
             }
             .disabled(selected?.canShowWindow != true)
             Button("Open in Terminal") { act { await $0.openSSH($1, in: .terminal) } }

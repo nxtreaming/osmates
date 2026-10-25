@@ -77,6 +77,9 @@
     "Choose Machine > Release Keyboard to release the keyboard" : {
 
     },
+    "Click in the window to type in “%@”." : {
+
+    },
     "Click the display to send keys to the machine. Press Control-Option to release the keyboard." : {
 
     },

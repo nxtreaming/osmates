@@ -1,6 +1,7 @@
 import Foundation
 
-// Only the person's release takes the focus off the display, so capture returns after a focus loss (ADR-0048).
+// Only the person's release takes the focus off the display, so capture returns after a focus loss (ADR-0048). A window
+// opened in the background opens released and takes no keys until the person comes to it (ADR-0074).
 public struct CaptureState: Hashable, Sendable {
     public enum Change: Hashable, Sendable {
         case none
@@ -16,9 +17,13 @@ public struct CaptureState: Hashable, Sendable {
     public private(set) var displayHasFocus = false
     public private(set) var windowIsKey = false
     public private(set) var machineTakesInput = false
+    // The person came to the window: they asked for it, or pressed a button in it while it was key.
+    public private(set) var isAttended: Bool
     private var noticeIsDue = true
 
-    public init() {}
+    public init(attended: Bool = true) {
+        isAttended = attended
+    }
 
     public var isCaptured: Bool {
         displayHasFocus && windowIsKey && machineTakesInput
@@ -33,8 +38,39 @@ public struct CaptureState: Hashable, Sendable {
         !isCaptured && machineTakesInput
     }
 
+    public var opensWithDisplayFocus: Bool {
+        isAttended
+    }
+
+    // Keys meant for another app reach neither the guest nor the window's menus.
+    public var dropsKeys: Bool {
+        !isAttended
+    }
+
+    // Only the person gives the display the focus: a click into it, Capture Keyboard or osmatesd's showWindow.
     public mutating func focusChanged(displayHasFocus: Bool) -> Change {
-        update { $0.displayHasFocus = displayHasFocus }
+        update {
+            $0.displayHasFocus = displayHasFocus
+            $0.isAttended = $0.isAttended || displayHasFocus
+        }
+    }
+
+    // The mouse down that makes the window key only does that.
+    public mutating func mouseDown(inKeyWindow: Bool) {
+        if inKeyWindow {
+            isAttended = true
+        }
+    }
+
+    // A click on the Dock icon, or Capture Keyboard.
+    public mutating func personCame() {
+        isAttended = true
+    }
+
+    // osmatesd's showWindow; true when the window had no attention, so the display takes the focus too.
+    public mutating func shownForThePerson() -> Bool {
+        defer { isAttended = true }
+        return !isAttended
     }
 
     public mutating func keyChanged(windowIsKey: Bool) -> Change {

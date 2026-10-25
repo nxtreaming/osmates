@@ -28,6 +28,11 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // A Quit answered once the machine has stopped, unless the stop comes to wait for Windows first (ADR-0060).
     private var pendingQuit = false
     private var terminationSignal: TerminationSignal?
+    // osmatesd's showWindow came, for a window made now or later: the person asked for it (ADR-0074).
+    private var attentionAsked = false
+    // The app in use before the worker, which the log names when the worker becomes active without the person.
+    private var appBefore = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+    private var activations: (any NSObjectProtocol)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let id = WorkspaceWorkerLauncher.machine(fromArguments: ProcessInfo.processInfo.arguments) else {
@@ -106,7 +111,16 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             bundleLock: FileBundleLock(),
             guestAgents: guestAgents, workerLog: { try ProcessLog.entries() },
             log: { logger.notice("\($0, privacy: .public)") }, clipboardHost: clipboard,
-            screenReader: VisionTextRecognizer(), capacity: FileMachineStore.volume(holding:))
+            screenReader: VisionTextRecognizer(), capacity: FileMachineStore.volume(holding:),
+            showWindow: { [weak self] in await self?.personAskedForTheWindow() })
+        activations = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] notification in
+            let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            guard let application, application != .current else { return }
+            let identifier = application.bundleIdentifier
+            MainActor.assumeIsolated { self?.appBefore = identifier }
+        }
         self.runner = runner
         watchForTermination(of: runner)
         Task {
@@ -279,17 +293,19 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    // A window the person did not ask for, as one a CLI or agent start opens, waits for them (ADR-0074).
     private func present(_ view: NSView, input: any DisplayInput) {
         guard let model else { return }
         let systemShortcuts = SystemShortcuts(
             host: SymbolicHotKeys(), engine: model.traits.engine, system: model.traits.system)
         let controller = MachineWindowController(
-            model: model, showing: view, input: input, pasteboard: pasteboard, systemShortcuts: systemShortcuts)
+            model: model, showing: view, input: input, pasteboard: pasteboard, systemShortcuts: systemShortcuts,
+            attended: attentionAsked)
         controller.openLink = { link in Self.open(link) }
         windowController = controller
         controller.showsForLease = opensWindow
-        if opensWindow {
-            controller.show(activating: false)
+        if opensWindow || attentionAsked {
+            controller.show(activating: attentionAsked && NSApp.isActive)
         }
     }
 
@@ -307,13 +323,24 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    private func personAskedForTheWindow() {
+        attentionAsked = true
+        windowController?.personAskedForTheWindow()
+    }
+
     // The library's Show Window passes activation to this worker, and a click on its Dock icon reopens it; either
-    // brings back a window that was closed (ADR-0047).
+    // brings back a window that was closed (ADR-0047). Activated otherwise, by a click, ⌘Tab or macOS, a window the
+    // person has yet to come to says how to type in it, and the log names the app in use before (ADR-0074).
     func applicationDidBecomeActive(_ notification: Notification) {
         windowController?.show(activating: true)
+        if windowController?.becameActive() == true {
+            logger.notice(
+                "became active without the person; before it: \(self.appBefore ?? "unknown", privacy: .public)")
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        windowController?.personCame()
         windowController?.show(activating: true)
         return false
     }
