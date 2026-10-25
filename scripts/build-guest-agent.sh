@@ -64,6 +64,10 @@ AGENT="$PACKAGE/root/Library/Application Support/OSMates/osmates-agent"
 # target/macos-signed is kept, also across ad hoc and signed builds. An ad hoc signature has no time.
 UNSIGNED="target/aarch64-apple-darwin/release/osmates-agent"
 SIGNING=(--force --sign "$IDENTITY" --options runtime --identifier com.osmates.agent)
+# Notarization needs a secure timestamp, which needs the network: only a release asks for one (ADR-0083).
+if [[ "${EXPANDED_CODE_SIGN_IDENTITY_NAME:-}" == "Developer ID Application:"* ]]; then
+    SIGNING+=(--timestamp)
+fi
 SIGNED="$CRATE/target/macos-signed/$(printf '%s' "${SIGNING[*]}" | shasum -a 256 | cut -c 1-16)"
 BINARY="$(shasum -a 256 "$UNSIGNED" | cut -d ' ' -f 1)"
 if [[ ! -f "$SIGNED/osmates-agent" || "$(cat "$SIGNED/unsigned" 2>/dev/null)" != "$BINARY" ]]; then
@@ -77,8 +81,14 @@ install -m 0755 "$SIGNED/osmates-agent" "$AGENT"
 install -m 0644 macos/com.osmates.agent.plist "$PACKAGE/root/Library/LaunchDaemons/"
 install -m 0755 macos/postinstall "$PACKAGE/scripts/"
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+# `make release` names its Developer ID Installer identity; other builds leave the package unsigned (ADR-0083).
+INSTALLER=()
+if [[ -n "${OSMATES_INSTALLER_IDENTITY:-}" ]]; then
+    INSTALLER=(--sign "$OSMATES_INSTALLER_IDENTITY" --timestamp)
+fi
 pkgbuild --quiet --root "$PACKAGE/root" --scripts "$PACKAGE/scripts" --identifier com.osmates.agent \
-    --version "$VERSION" --install-location / "$OUTPUT/MacGuestTools/OSMates Agent.pkg"
+    --version "$VERSION" --install-location / ${INSTALLER[@]+"${INSTALLER[@]}"} \
+    "$OUTPUT/MacGuestTools/OSMates Agent.pkg"
 
 # After any signing, the Authenticode of RL-08 included: the hashes are of the files as they ship.
 sha256() {

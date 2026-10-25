@@ -1,0 +1,218 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Usage: release.sh <version> [beta]
+# Signs, notarizes and staples the DMG and writes the appcast in .build/release/<version> (ADR-0083).
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TEAM=D7HJ5TFYCU
+NOTARY_PROFILE=osmates-notary
+SPARKLE_ACCOUNT=osmates
+# The public key of Sparkle's key under the account osmates. Only a release's build carries it, so no other build
+# checks for updates.
+SPARKLE_PUBLIC_ED_KEY=7aqOmDERrZqATEAhDdw0Y4jaxlfOCNY+agqU/E28h1E=
+# What the archive reads, which a release takes from the commit alone; other files at the root are left alone.
+BUILD_INPUTS=(OSMates OSMatesWorker OSMatesDaemon OSMatesCLI Icon OSMates.xcodeproj Packages osmates-agent Configs
+    scripts ThirdParty docs/releases)
+DERIVED="$ROOT/.build/release/xcode"
+export SPARKLE_BIN="$DERIVED/SourcePackages/artifacts/sparkle/Sparkle/bin"
+
+die() {
+    echo "error: $*" >&2
+    exit 1
+}
+
+setting() {
+    sed -n "s/^$1 *= *//p" "$ROOT/Configs/Shared.xcconfig" | head -1
+}
+
+# The full name, which pkgbuild needs, of the one identity of that kind for the team.
+identity() {
+    security find-identity -v -p basic | sed -n "s/.*\"\($1: .* ($TEAM)\)\"$/\1/p" | head -1
+}
+
+notary_credentials() {
+    if [[ -n "${NOTARY_API_KEY_ID:-}" ]]; then
+        NOTARY=(--key "${NOTARY_API_KEY_PATH:-}" --key-id "$NOTARY_API_KEY_ID" --issuer "${NOTARY_API_ISSUER_ID:-}")
+    else
+        NOTARY=(--keychain-profile "$NOTARY_PROFILE")
+    fi
+}
+
+preflight() {
+    [[ "$(setting MARKETING_VERSION)" == "$VERSION" ]] ||
+        die "MARKETING_VERSION in Configs/Shared.xcconfig is $(setting MARKETING_VERSION), not $VERSION"
+    git -C "$ROOT" diff --quiet HEAD -- || die "the tree has changes: a release builds a commit"
+    local untracked
+    untracked="$(git -C "$ROOT" ls-files --others --exclude-standard -- "${BUILD_INPUTS[@]}")"
+    [[ -z "$untracked" ]] || die "the build would take files no commit has: $(tr '\n' ' ' <<<"$untracked")"
+    local missing=()
+    APPLICATION="$(identity "Developer ID Application")"
+    INSTALLER="$(identity "Developer ID Installer")"
+    [[ -n "$APPLICATION" ]] || missing+=("the Developer ID Application identity of team $TEAM in a keychain")
+    [[ -n "$INSTALLER" ]] || missing+=("the Developer ID Installer identity of team $TEAM in a keychain")
+    if [[ -z "$SPARKLE_KEY" ]] &&
+        ! security find-generic-password -s https://sparkle-project.org -a "$SPARKLE_ACCOUNT" >/dev/null 2>&1; then
+        missing+=("Sparkle's private key: SPARKLE_PRIVATE_KEY, or generate_keys --account $SPARKLE_ACCOUNT in the login keychain")
+    fi
+    notary_credentials
+    if ! xcrun notarytool history "${NOTARY[@]}" >/dev/null 2>&1; then
+        if [[ -n "${NOTARY_API_KEY_ID:-}" ]]; then
+            missing+=("notary credentials that work: NOTARY_API_KEY_PATH, NOTARY_API_KEY_ID and NOTARY_API_ISSUER_ID")
+        else
+            missing+=("notarytool's keychain profile $NOTARY_PROFILE: xcrun notarytool store-credentials $NOTARY_PROFILE")
+        fi
+    fi
+    if [[ ${#missing[@]} -gt 0 ]]; then
+        printf 'error: the release needs %s\n' "${missing[@]}" >&2
+        exit 1
+    fi
+    "$ROOT/scripts/appcast.sh" fetch "$OUT/feed" "$VERSION"
+}
+
+archive() {
+    xcodebuild archive -project "$ROOT/OSMates.xcodeproj" -scheme OSMates -configuration Release \
+        -destination "generic/platform=macOS" -derivedDataPath "$DERIVED" -archivePath "$OUT/OSMates.xcarchive" \
+        CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$APPLICATION" DEVELOPMENT_TEAM="$TEAM" \
+        OSMATES_INSTALLER_IDENTITY="$INSTALLER" SPARKLE_PUBLIC_ED_KEY="$SPARKLE_PUBLIC_ED_KEY" -quiet
+    xcodebuild -exportArchive -archivePath "$OUT/OSMates.xcarchive" \
+        -exportOptionsPlist "$ROOT/Configs/ExportOptions.plist" -exportPath "$OUT/export" -quiet
+    ditto -c -k --keepParent "$OUT/OSMates.xcarchive/dSYMs" "$OUT/OSMates-$VERSION-dSYMs.zip"
+}
+
+# What notarization asks of every executable: Developer ID, a secure timestamp, the hardened runtime and no
+# get-task-allow.
+check_code() {
+    local signature
+    signature="$(codesign -dvv "$1" 2>&1)"
+    grep -q "^Authority=Developer ID Application: .* ($TEAM)$" <<<"$signature" ||
+        die "$1 is not signed with the team's Developer ID Application identity"
+    grep -q "^Timestamp=" <<<"$signature" || die "$1's signature has no secure timestamp"
+    grep -Eq "^CodeDirectory .*flags=0x[0-9a-f]+\([^)]*runtime" <<<"$signature" ||
+        die "$1 is not signed with the hardened runtime"
+    if codesign -d --entitlements - --xml "$1" 2>/dev/null | grep -q get-task-allow; then
+        die "$1 has the get-task-allow entitlement"
+    fi
+}
+
+check_package() {
+    local result
+    result="$(pkgutil --check-signature "$1" 2>&1)" || die "$1 is not signed: $result"
+    grep -q "Developer ID Installer: .* ($TEAM)" <<<"$result" ||
+        die "$1 is not signed with the team's Developer ID Installer identity"
+    grep -q "Signed with a trusted timestamp" <<<"$result" || die "$1's signature has no trusted timestamp"
+}
+
+plist_is() {
+    [[ "$(/usr/libexec/PlistBuddy -c "Print :$2" "$1" 2>/dev/null)" == "$3" ]] || die "the app's $2 is not $3"
+}
+
+verify_app() {
+    local app="$1" info="$1/Contents/Info.plist" resources="$1/Contents/Resources" file
+    codesign --verify --deep --strict --verbose=2 "$app"
+    while IFS= read -r -d '' file; do
+        if file -b "$file" | grep -q '^Mach-O'; then
+            check_code "$file"
+        fi
+    done < <(find "$app/Contents" -type f -perm +111 -print0)
+    for key in CFBundleShortVersionString CFBundleVersion; do
+        plist_is "$info" "$key" "$VERSION"
+    done
+    plist_is "$info" SUPublicEDKey "$SPARKLE_PUBLIC_ED_KEY"
+    plist_is "$info" SUFeedURL https://downloads.osmates.com/appcast.xml
+    plist_is "$info" SUVerifyUpdateBeforeExtraction true
+    plist_is "$info" SURequireSignedFeed true
+
+    local package="$resources/MacGuestTools/OSMates Agent.pkg" expanded="$OUT/agent-package"
+    check_package "$package"
+    rm -rf "$expanded"
+    pkgutil --expand-full "$package" "$expanded"
+    local agent="$expanded/Payload/Library/Application Support/OSMates/osmates-agent"
+    check_code "$agent"
+    # The worker hands guests the files GuestAgents.json names, by these digests (ADR-0040).
+    local system path digest inner
+    while IFS=$'\t' read -r system path digest inner; do
+        [[ "$(shasum -a 256 "$resources/$path" | cut -d ' ' -f 1)" == "$digest" ]] ||
+            die "$path is not the file GuestAgents.json names"
+        if [[ "$system" == macOS ]]; then
+            [[ "$(shasum -a 256 "$agent" | cut -d ' ' -f 1)" == "$inner" ]] ||
+                die "the package's agent is not the one GuestAgents.json names"
+        fi
+    done < <(jq -r '.agents[] | [.system, .file, .sha256, .agentSHA256] | @tsv' "$resources/GuestAgents.json")
+    rm -rf "$expanded"
+}
+
+make_dmg() {
+    local staging="$OUT/dmg"
+    rm -rf "$staging" "$DMG"
+    mkdir -p "$staging"
+    ditto "$OUT/export/OSMates.app" "$staging/OSMates.app"
+    ln -s /Applications "$staging/Applications"
+    diskutil image create from --format ULFO --volumeName OSMates "$staging" "$DMG"
+    rm -rf "$staging"
+    codesign --sign "$APPLICATION" --timestamp "$DMG"
+    hdiutil verify "$DMG"
+}
+
+notarize() {
+    local status=0 id
+    xcrun notarytool submit "$DMG" "${NOTARY[@]}" --wait --timeout 2h --output-format json \
+        >"$OUT/notary-submission.json" || status=$?
+    id="$(jq -r '.id // empty' "$OUT/notary-submission.json")"
+    [[ -n "$id" ]] || die "notarytool did not submit $DMG (exit $status): $(cat "$OUT/notary-submission.json")"
+    xcrun notarytool log "$id" "${NOTARY[@]}" "$OUT/notary-log.json"
+    [[ "$(jq -r .status "$OUT/notary-log.json")" == Accepted ]] ||
+        die "notarization of $DMG ended $(jq -r .status "$OUT/notary-log.json"): see $OUT/notary-log.json"
+    jq -e '(.issues // []) | length == 0' "$OUT/notary-log.json" >/dev/null ||
+        die "the notary log lists issues: see $OUT/notary-log.json"
+    xcrun stapler staple "$DMG"
+    xcrun stapler validate "$DMG"
+}
+
+verify_dmg() {
+    local mount="$OUT/mount" assessment
+    assessment="$(spctl --assess --type open --context context:primary-signature -vv "$DMG" 2>&1)" ||
+        die "Gatekeeper refuses $DMG: $assessment"
+    grep -q "source=Notarized Developer ID" <<<"$assessment" || die "$DMG is not notarized: $assessment"
+    mkdir -p "$mount"
+    diskutil image attach --readOnly --nobrowse --mountPoint "$mount" "$DMG" >/dev/null
+    local status=0
+    assessment="$(spctl --assess --type execute -vv "$mount/OSMates.app" 2>&1)" || status=$?
+    codesign --verify --deep --strict "$mount/OSMates.app" || status=$?
+    diskutil eject "$mount" >/dev/null
+    [[ $status -eq 0 ]] || die "Gatekeeper refuses the app in $DMG: $assessment"
+    grep -q "source=Notarized Developer ID" <<<"$assessment" || die "the app in $DMG is not notarized: $assessment"
+}
+
+main() {
+    [[ $# -eq 1 || ($# -eq 2 && "$2" == beta) ]] || {
+        echo "usage: $0 <version> [beta]" >&2
+        exit 64
+    }
+    VERSION="$1"
+    CHANNEL="${2:-}"
+    [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "$VERSION is not three integers, such as 0.2.0"
+    # Only Sparkle's tools get the private key, not the build and the build scripts of the agent's dependencies.
+    SPARKLE_KEY="${SPARKLE_PRIVATE_KEY:-}"
+    unset SPARKLE_PRIVATE_KEY
+    OUT="$ROOT/.build/release/$VERSION"
+    DMG="$OUT/OSMates-$VERSION.dmg"
+    rm -rf "$OUT"
+    mkdir -p "$OUT"
+    preflight
+    archive
+    verify_app "$OUT/export/OSMates.app"
+    make_dmg
+    notarize
+    verify_dmg
+    if [[ -f "$ROOT/docs/releases/$VERSION.md" ]]; then
+        cp "$ROOT/docs/releases/$VERSION.md" "$OUT/feed/OSMates-$VERSION.md"
+    fi
+    SPARKLE_PRIVATE_KEY="$SPARKLE_KEY" "$ROOT/scripts/appcast.sh" write "$DMG" "$OUT/feed" ${CHANNEL:+"$CHANNEL"}
+    echo "OSMates $VERSION is in $OUT; make publish uploads feed/."
+}
+
+# Sourced, it only defines the steps, for trying one of them.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi
