@@ -2544,17 +2544,138 @@ extension IntegrationTests {
         }
 
         // FX-23: a window of the step's own that writes each key it gets and where each move of the pointer over it
-        // lands on the screen, with the screen's size.
+        // lands on its screen, with the screen's size; beside it, on a thread of their own, low-level keyboard and mouse
+        // hooks write each input event Windows takes, where it puts the pointer in physical pixels and its flags. Windows
+        // makes WM_MOUSEMOVE without input too, which the hooks tell apart (ADR-0074). All of them add their lines to one
+        // list, and every 100 ms a timer appends the new ones to the file outside the list's lock, so that a hook returns
+        // at once: Windows removes one that takes longer than LowLevelHooksTimeout. The file only grows, and only while
+        // input comes, so a read between inputs sees it whole.
         static let inputLog = "C:\\Users\\Public\\osmates-fx23-input.txt"
+        static let inputRecorderPath = "C:\\Users\\Public\\osmates-fx23-input.ps1"
         static let inputRecorder = """
-            Add-Type -AssemblyName System.Windows.Forms; $p = 'C:\\Users\\Public\\osmates-fx23-input.txt'; \
-            $f = New-Object System.Windows.Forms.Form; $f.Text = 'FX-23'; $f.TopMost = $true; \
-            $f.WindowState = 'Maximized'; $f.KeyPreview = $true; \
-            $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; \
-            $f.Add_KeyDown({ [IO.File]::AppendAllText($p, "key $($_.KeyCode)`r`n") }); \
-            $f.Add_MouseMove({ $c = $f.PointToScreen($_.Location); \
-            [IO.File]::AppendAllText($p, "move $($c.X) $($c.Y) of $($s.Width) $($s.Height)`r`n") }); \
-            [System.Windows.Forms.Application]::Run($f)
+            param([string]$Log)
+            Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+            using System.Runtime.InteropServices;
+            using System.Threading;
+            using System.Windows.Forms;
+
+            public class InputRecorder : Form
+            {
+                delegate IntPtr HookProc(int code, IntPtr wParam, IntPtr lParam);
+
+                [StructLayout(LayoutKind.Sequential)]
+                struct KeyboardHook
+                {
+                    public uint VirtualKey, ScanCode, Flags, Time;
+                    public IntPtr Extra;
+                }
+
+                [StructLayout(LayoutKind.Sequential)]
+                struct MouseHook
+                {
+                    public int X, Y;
+                    public uint Data, Flags, Time;
+                    public IntPtr Extra;
+                }
+
+                [StructLayout(LayoutKind.Sequential)]
+                struct Message
+                {
+                    public IntPtr Window;
+                    public uint Id;
+                    public IntPtr WParam, LParam;
+                    public uint Time;
+                    public int X, Y;
+                }
+
+                [DllImport("user32.dll")] static extern IntPtr SetWindowsHookEx(int id, HookProc proc, IntPtr module, uint thread);
+                [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr wParam, IntPtr lParam);
+                [DllImport("user32.dll")] static extern int GetMessage(out Message message, IntPtr window, uint first, uint last);
+                [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string name);
+
+                static readonly List<string> lines = new List<string>();
+                static HookProc keyboard, mouse;
+                readonly string log;
+                int written;
+
+                public InputRecorder(string log)
+                {
+                    this.log = log;
+                    File.WriteAllText(log, "");
+                    Text = "FX-23";
+                    TopMost = true;
+                    WindowState = FormWindowState.Maximized;
+                    KeyPreview = true;
+                    var screen = Screen.PrimaryScreen.Bounds;
+                    KeyDown += (s, e) => Add("key " + e.KeyCode);
+                    MouseMove += (s, e) =>
+                    {
+                        var point = PointToScreen(e.Location);
+                        Add(string.Format("move {0} {1} of {2} {3}", point.X, point.Y, screen.Width, screen.Height));
+                    };
+                    var hooks = new Thread(() =>
+                    {
+                        keyboard = Keyboard;
+                        mouse = Mouse;
+                        SetWindowsHookEx(13, keyboard, GetModuleHandle(null), 0);
+                        SetWindowsHookEx(14, mouse, GetModuleHandle(null), 0);
+                        Message message;
+                        while (GetMessage(out message, IntPtr.Zero, 0, 0) > 0) { }
+                    });
+                    hooks.IsBackground = true;
+                    hooks.Start();
+                    var timer = new System.Windows.Forms.Timer { Interval = 100 };
+                    timer.Tick += (s, e) => Append();
+                    timer.Start();
+                }
+
+                void Append()
+                {
+                    string[] fresh;
+                    lock (lines) fresh = lines.GetRange(written, lines.Count - written).ToArray();
+                    if (fresh.Length == 0) return;
+                    try
+                    {
+                        File.AppendAllLines(log, fresh);
+                        written += fresh.Length;
+                    }
+                    catch (IOException) { }
+                }
+
+                static void Add(string line)
+                {
+                    lock (lines) lines.Add(line);
+                }
+
+                static IntPtr Keyboard(int code, IntPtr wParam, IntPtr lParam)
+                {
+                    if (code >= 0)
+                    {
+                        var key = (KeyboardHook)Marshal.PtrToStructure(lParam, typeof(KeyboardHook));
+                        Add(string.Format(
+                            "hook key {0:X2} {1} {2:X2}", key.VirtualKey, (key.Flags & 0x80) != 0 ? "up" : "down", key.Flags));
+                    }
+                    return CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
+                }
+
+                static IntPtr Mouse(int code, IntPtr wParam, IntPtr lParam)
+                {
+                    if (code >= 0)
+                    {
+                        var point = (MouseHook)Marshal.PtrToStructure(lParam, typeof(MouseHook));
+                        var message = wParam.ToInt32();
+                        Add(message == 0x200
+                            ? string.Format("hook move {0} {1} {2:X}", point.X, point.Y, point.Flags)
+                            : string.Format("hook button {0:X4} {1:X}", message, point.Flags));
+                    }
+                    return CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
+                }
+            }
+            '@
+            [System.Windows.Forms.Application]::Run((New-Object InputRecorder -ArgumentList $Log))
             """
 
         // The USB keyboard's and tablet's instance IDs, found by the names the devices give, and what Windows keeps of
@@ -2610,9 +2731,16 @@ extension IntegrationTests {
             .map { $0.trimmingCharacters(in: .whitespaces) }
         }
 
-        // FX-23 (ADR-0059): keys and a move sent after 10 minutes without input reach a window, once each and in
-        // order: on Windows' defaults, and with HID selective suspend on for the keyboard and the tablet, which Windows
-        // then suspends; their ports wake for the input. The worker's link lines and Windows' power data are notes.
+        func recordedInput(in name: String, _ environment: IntegrationEnvironment, after count: Int) throws
+            -> [RecordedInput]
+        {
+            try recordedInput(in: name, environment).dropFirst(count).compactMap(RecordedInput.init)
+        }
+
+        // FX-23 (ADR-0059): keys and a move sent after 10 minutes without input reach a window once each, the keys in
+        // order, and low-level hooks see the move once (ADR-0074): on Windows' defaults, and with HID selective suspend
+        // on for the keyboard and the tablet, which Windows then suspends; their ports wake for the input. The worker's
+        // link lines and Windows' power data are notes.
         func wakesTheKeyboardAndTablet(_ run: WindowsRun) async throws {
             let (environment, name) = (run.environment, run.name)
             _ = try? environment.exec(name, ["cmd.exe", "/c", "del /q \(Self.inputLog)"])
@@ -2624,8 +2752,17 @@ extension IntegrationTests {
                 run.note("it set SelectiveSuspendEnabled 0 first: \(changed.map { "\($0.name) \($0.power)" })")
                 try setSelectiveSuspend(0, of: changed, in: name, environment)
             }
+            let script = environment.workDirectory.appending(path: "\(name)-fx23-input.ps1")
+            try Data(Self.inputRecorder.utf8).write(to: script)
+            defer { try? FileManager.default.removeItem(at: script) }
+            try environment.run(environment.cli, "vm", "copy", script.path, "\(name):\(Self.inputRecorderPath)")
             let recorder = try detach(
-                name, ["--desktop"], ["powershell.exe", "-NoProfile", "-Command", Self.inputRecorder], in: environment)
+                name, ["--desktop"],
+                [
+                    "powershell.exe", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File",
+                    Self.inputRecorderPath,
+                    "-Log", Self.inputLog,
+                ], in: environment)
             defer {
                 _ = try? environment.run(environment.cli, "job", "cancel", recorder)
                 try? setSelectiveSuspend(0, of: devices, in: name, environment)
@@ -2649,8 +2786,7 @@ extension IntegrationTests {
                 try await Task.sleep(for: idle)
             }
 
-            // Types and moves the pointer to `point`: each key once and in order, then one move to the point, within
-            // 5 s. Returns when it sent them.
+            // Returns when it sent the input.
             func typesAndMoves(_ text: String, keys: [String], to point: [Int], phase: String) async throws -> Date {
                 let before = try recordedInput(in: name, environment).count
                 let sent = (Date.now, ContinuousClock.now)
@@ -2661,31 +2797,28 @@ extension IntegrationTests {
                         "actions": [["action": "type", "text": text], ["action": "mouse_move", "coordinate": point]],
                     ])
                 #expect(typed["isError"] as? Bool != true, "\(phase): \(typed)")
-                var lines: [String] = []
-                func moved() -> Bool {
-                    let lastKey = lines.lastIndex { $0.hasPrefix("key") } ?? -1
-                    return lines[(lastKey + 1)...].contains { $0.hasPrefix("move") }
+                var lines: [RecordedInput] = []
+                var windowKeys: [String] {
+                    lines.compactMap { if case .key(let name) = $0 { name } else { nil } }
                 }
                 _ = try await environment.eventually(timeout: .seconds(5)) {
-                    lines = Array(try recordedInput(in: name, environment).dropFirst(before))
-                    return lines.filter { $0.hasPrefix("key") }.count >= keys.count && moved()
+                    lines = try recordedInput(in: name, environment, after: before)
+                    return windowKeys.count >= keys.count && lines.contains(where: \.isWindowMove)
                 }
-                run.note("\(phase): \(lines.count) lines \(ContinuousClock.now - sent.1) after the input")
-                #expect(lines.filter { $0.hasPrefix("key") } == keys.map { "key \($0)" }, "\(phase): \(lines)")
-                let moves = lines.filter { $0.hasPrefix("move") }
-                #expect(moves.count == 1 && moved(), "\(phase): one move after the keys: \(lines)")
-                // The tablet's point on Windows' screen, scaled from the display's size, within the rounding of both.
-                if let move = moves.last?.wholeMatch(of: /move (-?\d+) (-?\d+) of (\d+) (\d+)/)?.output,
-                    let x = Double(move.1), let y = Double(move.2), let width = Double(move.3),
-                    let height = Double(move.4)
-                {
-                    let target = (
-                        (Double(point[0]) + 0.5) / display.width * width,
-                        (Double(point[1]) + 0.5) / display.height * height
-                    )
-                    #expect(abs(x - target.0) <= 2 && abs(y - target.1) <= 2, "\(phase): \(move.0) for \(target)")
-                } else {
-                    Issue.record("\(phase): no move to read in \(lines)")
+                let settledAfter = ContinuousClock.now - sent.1
+                // So that a late repeat fails too.
+                try await Task.sleep(for: .seconds(1))
+                lines = try recordedInput(in: name, environment, after: before)
+                let hooked = lines.compactMap(\.hookLine)
+                let counts = ["key", "move", "button"].map { kind in
+                    "\(hooked.filter { $0.hasPrefix("hook \(kind) ") }.count) \(kind)"
+                }
+                run.note(
+                    "\(phase): \(lines.count) lines \(settledAfter) after the input; the hooks saw "
+                        + (hooked.isEmpty ? "nothing" : "\(counts.joined(separator: ", ")): \(hooked)"))
+                let faults = RecordedInput.faults(in: lines, keys: keys, point: (point[0], point[1]), display: display)
+                for fault in faults {
+                    Issue.record("\(phase): \(fault): \(lines)")
                 }
                 return sent.0
             }
