@@ -1433,6 +1433,419 @@ import Testing
         #expect(entry(1, at: 0) == nil)
     }
 
+    // MARK: - Deallocation and Write Zeroes (ADR-0075)
+
+    // Dataset Management's range list: each range a starting block and a count of blocks.
+    static func rangeList(_ ranges: [(block: UInt64, count: UInt32)]) -> Data {
+        var data = Data()
+        for range in ranges {
+            withUnsafeBytes(of: UInt32(0)) { data.append(contentsOf: $0) }
+            withUnsafeBytes(of: range.count.littleEndian) { data.append(contentsOf: $0) }
+            withUnsafeBytes(of: range.block.littleEndian) { data.append(contentsOf: $0) }
+        }
+        return data
+    }
+
+    // Dataset Management of `count` ranges, a list the caller wrote, at PRP1 and PRP2.
+    func datasetManagement(
+        count: Int, prp1: UInt64 = lists, prp2: UInt64 = 0, deallocates: Bool = true, hints: UInt32 = 0,
+        namespace: UInt32 = 1
+    ) -> [UInt32] {
+        command(
+            0x09, namespace: namespace, prp1: prp1, prp2: prp2, [UInt32(count - 1), (deallocates ? 1 << 2 : 0) | hints])
+    }
+
+    // Dataset Management with Deallocate of the ranges, its list at `lists`.
+    func deallocation(_ ranges: [(block: UInt64, count: UInt32)], namespace: UInt32 = 1) -> [UInt32] {
+        memory.write(Self.rangeList(ranges), at: Self.lists)
+        return datasetManagement(count: ranges.count, namespace: namespace)
+    }
+
+    func writeZeroes(
+        block: UInt64, count: Int, deallocates: Bool = false, forceUnitAccess: Bool = false, namespace: UInt32 = 1
+    ) -> [UInt32] {
+        command(
+            0x08, namespace: namespace,
+            [
+                UInt32(truncatingIfNeeded: block), UInt32(truncatingIfNeeded: block >> 32),
+                UInt32(count - 1) | (deallocates ? 1 << 25 : 0) | (forceUnitAccess ? 1 << 30 : 0),
+            ])
+    }
+
+    struct DeallocationIdentity {
+        // ONCS of the controller.
+        var commands: UInt16
+        // NSFEAT, DLFEAT, NSZE, NCAP and NUSE, and bytes 64 to 73 of the namespace.
+        var features: UInt8
+        var deallocation: UInt8
+        var sizes: [UInt64]
+        var hints: [UInt8]
+    }
+
+    func identifyDeallocation() -> DeallocationIdentity {
+        #expect(admin(command(0x06, prp1: Self.buffer, [1])) == 0)
+        let identity = bytes(at: Self.buffer, count: 4096)
+        #expect(admin(command(0x06, namespace: 1, prp1: Self.buffer, [0])) == 0)
+        let namespace = bytes(at: Self.buffer, count: 4096)
+        return DeallocationIdentity(
+            commands: UInt16(identity[520]) | UInt16(identity[521]) << 8, features: namespace[24],
+            deallocation: namespace[33],
+            sizes: (0..<3).map { index in
+                namespace[index * 8..<index * 8 + 8].reversed().reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+            },
+            hints: Array(namespace[64..<74]))
+    }
+
+    // A controller over `other` in place of the test's.
+    func use(_ other: ScriptedBlockStorage) {
+        controller.close()
+        controller = Self.makeController(memory: memory, storage: other, signals: signals, stalls: stalls)
+    }
+
+    @Test func identifiesDeallocationAndWriteZeroes() {
+        enable()
+        let identity = identifyDeallocation()
+        #expect(identity.commands == 0x000C, "Write Zeroes and Dataset Management")
+        #expect(identity.features == 0, "not thin provisioned, no granularity")
+        #expect(identity.deallocation == 0x09, "deallocated blocks read as zeros, and Write Zeroes takes DEAC")
+        #expect(identity.sizes == [2048, 2048, 2048], "NUSE is NSZE")
+        #expect(identity.hints.allSatisfy { $0 == 0 }, "no write or deallocation granularity")
+    }
+
+    @Test func offersNoDeallocationOnAVolumeWithoutHoles() {
+        let other = ScriptedBlockStorage(deallocationBlock: nil)
+        other.store(pattern(4096), at: 0)
+        use(other)
+        enable()
+        createQueues(1)
+        let identity = identifyDeallocation()
+        #expect(identity.commands == 0x0008, "Write Zeroes alone")
+        #expect(identity.features == 0)
+        #expect(identity.deallocation == 0x01, "unwritten blocks read as zeros, and Write Zeroes always writes")
+        #expect(run(deallocation([(8, 8)]), queue: 1) == 0x01)
+        #expect(run(writeZeroes(block: 0, count: 8, deallocates: true), queue: 1) == 0)
+        #expect(other.operations == [.write(offset: 0, count: 4096)])
+        #expect(other.contents(at: 0, count: 4096) == [UInt8](repeating: 0, count: 4096))
+    }
+
+    @Test func deallocatesWholeBlocksOfTheVolume() {
+        let data = pattern(16384)
+        storage.store(data, at: 0)
+        enable()
+        createQueues(1)
+        #expect(run(deallocation([(1, 15)]), queue: 1) == 0)
+        #expect(storage.operations == [.deallocate(offset: 4096, count: 4096)])
+        #expect(run(deallocation([(8, 8)]), queue: 1) == 0)
+        #expect(storage.operations.last == .deallocate(offset: 4096, count: 4096))
+        #expect(run(deallocation([(1, 6)]), queue: 1) == 0)
+        #expect(storage.operations.count == 2, "no whole block")
+        #expect(storage.contents(at: 512, count: 3584) == Array(data[512..<4096]), "a part of a block keeps its data")
+        #expect(storage.contents(at: 4096, count: 4096) == [UInt8](repeating: 0, count: 4096))
+        #expect(storage.contents(at: 8192, count: 8192) == Array(data[8192...]))
+    }
+
+    @Test func mergesRangesBeforeRounding() {
+        enable()
+        createQueues(1)
+        #expect(run(deallocation([(7, 9), (0, 7)]), queue: 1) == 0)
+        #expect(storage.operations == [.deallocate(offset: 0, count: 8192)])
+    }
+
+    // The list's ranges in a namespace of 2048 blocks on a volume of 4 KiB blocks.
+    func parse(_ ranges: [(block: UInt64, count: UInt32)]) throws -> [Range<UInt64>] {
+        try Self.rangeList(ranges).withUnsafeBytes {
+            NVMeController.deallocation(list: $0, blocks: 2048, block: 4096)
+        }.get()
+    }
+
+    @Test func joinsRangesInsideOthersAndSkipsEmptyOnes() throws {
+        #expect(try parse([(0, 16), (2, 2)]) == [0..<8192], "a range inside another")
+        #expect(try parse([(8, 8), (8, 8)]) == [4096..<8192], "the same range twice")
+        #expect(try parse([(.max, 0), (8, 8)]) == [4096..<8192], "an empty range is not checked")
+        #expect(try parse([(0, 0)]).isEmpty)
+    }
+
+    // A punch past the end of the image keeps its size, so the namespace's last block is freed too.
+    @Test func deallocatesTheTailOfTheNamespace() {
+        let other = ScriptedBlockStorage(size: (1 << 20) + 512)
+        use(other)
+        enable()
+        createQueues(1)
+        #expect(run(deallocation([(2044, 5)]), queue: 1) == 0)
+        #expect(other.operations == [.deallocate(offset: 1 << 20, count: 4096)])
+    }
+
+    // NR is 255 and the list starts half way into a page, so PRP2 holds its second half.
+    @Test func readsUpTo256RangesAcrossPages() {
+        enable()
+        createQueues(1)
+        let ranges = (0..<255).map { (block: UInt64($0) * 8 + 1, count: UInt32(1)) } + [(block: 2040, count: 8)]
+        let list = Self.rangeList(ranges)
+        let first = Self.lists + 2048
+        let second = Self.lists + 0x2000
+        memory.write(list.prefix(2048), at: first)
+        memory.write(list.suffix(2048), at: second)
+        #expect(run(datasetManagement(count: 256, prp1: first, prp2: second), queue: 1) == 0)
+        #expect(storage.operations == [.deallocate(offset: 2040 * 512, count: 4096)])
+    }
+
+    @Test func refusesRangesOutsideTheNamespace() {
+        enable()
+        createQueues(1)
+        #expect(run(deallocation([(.max, 2)]), queue: 1) == 0x80, "a range that overflows")
+        #expect(run(deallocation([(2048, 1)]), queue: 1) == 0x80)
+        #expect(run(deallocation([(0, 8), (2047, 2)]), queue: 1) == 0x80, "one range out stops them all")
+        #expect(storage.operations.isEmpty)
+    }
+
+    // IDR, IDW and the context attributes are hints, which the controller may ignore.
+    @Test func ignoresDatasetManagementWithoutDeallocate() {
+        enable()
+        createQueues(1)
+        let outside = Self.base + UInt64(Self.memorySize)
+        #expect(run(datasetManagement(count: 1, prp1: outside, deallocates: false, hints: 0b11), queue: 1) == 0)
+        #expect(storage.operations.isEmpty)
+    }
+
+    @Test func refusesARangeListOutsideMemory() {
+        enable()
+        createQueues(1)
+        #expect(run(datasetManagement(count: 1, prp1: Self.base + UInt64(Self.memorySize)), queue: 1) == 0x04)
+        #expect(storage.operations.isEmpty)
+    }
+
+    @Test func refusesOtherNamespaces() {
+        enable()
+        createQueues(1)
+        #expect(run(deallocation([(0, 8)], namespace: 2), queue: 1) == 0x0B)
+        #expect(run(writeZeroes(block: 0, count: 8, namespace: 2), queue: 1) == 0x0B)
+        #expect(storage.operations.isEmpty)
+    }
+
+    // Blocks Dataset Management does not deallocate keep their data (NVM Command Set 1.1, 3.3.3).
+    @Test func leavesRangesTheVolumeCannotPunch() {
+        let data = pattern(65536)
+        storage.store(data, at: 0)
+        enable()
+        createQueues(1)
+        for error in [ENOTSUP, EINVAL, ENOSPC] {
+            storage.failNext("deallocate", with: error)
+        }
+        #expect(run(deallocation([(0, 8), (16, 8), (32, 8), (48, 8)]), queue: 1) == 0)
+        #expect(storage.operations.count == 4)
+        #expect(storage.contents(at: 0, count: 24576) == Array(data[..<24576]))
+        #expect(storage.contents(at: 24576, count: 4096) == [UInt8](repeating: 0, count: 4096))
+        #expect(stalls.paths.withLock { $0 }.isEmpty, "the machine goes on")
+        #expect(identifyDeallocation().commands == 0x000C)
+    }
+
+    @Test func reportsAFailedDeallocation() {
+        enable()
+        createQueues(1)
+        storage.failNext("deallocate", with: EIO)
+        #expect(run(deallocation([(0, 8), (16, 8)]), queue: 1) == 0x06)
+        #expect(storage.operations == [.deallocate(offset: 0, count: 4096)], "the second is not punched")
+    }
+
+    @Test func synchronizesDeallocationWithTheCacheOff() {
+        enable()
+        createQueues(1)
+        #expect(admin(command(0x09, [0x06, 0])) == 0)
+        storage.holdSyncs(true)
+        place(deallocation([(0, 8)]), queue: 1)
+        ring(1)
+        #expect(storage.waitForGate { $0 == .sync })
+        #expect(entry(1, at: 0) == nil, "the command waits for the sync")
+        storage.holdSyncs(false)
+        #expect(nextStatus(1) == 0)
+        #expect(storage.operations == [.deallocate(offset: 0, count: 4096), .sync])
+
+        storage.fill(writes: false, syncs: true)
+        place(deallocation([(8, 8)]), queue: 1)
+        ring(1)
+        #expect(eventually { stalls.paths.withLock { $0 } == [storage.path] })
+        #expect(entry(1, at: 1) == nil, "held while the volume is full")
+        storage.fill(writes: false, syncs: false)
+        #expect(nextStatus(1) == 0)
+        #expect(eventually { stalls.recoveries.withLock { $0 } == 1 })
+    }
+
+    @Test func zeroesThroughAHoleWithDeallocate() {
+        let data = pattern(16384)
+        storage.store(data, at: 0)
+        enable()
+        createQueues(1)
+        #expect(run(writeZeroes(block: 1, count: 24, deallocates: true), queue: 1) == 0)
+        #expect(
+            storage.operations == [
+                .deallocate(offset: 4096, count: 8192), .write(offset: 512, count: 3584),
+                .write(offset: 12288, count: 512),
+            ])
+        #expect(storage.contents(at: 512, count: 12288) == [UInt8](repeating: 0, count: 12288))
+        #expect(storage.contents(at: 0, count: 512) == Array(data[..<512]))
+        #expect(storage.contents(at: 12800, count: 3584) == Array(data[12800...]))
+    }
+
+    // The host asked to keep the blocks, as Linux's BLKZEROOUT does.
+    @Test func zeroesByWritingWithoutDeallocate() {
+        storage.store(pattern(16384), at: 0)
+        enable()
+        createQueues(1)
+        #expect(run(writeZeroes(block: 1, count: 24), queue: 1) == 0)
+        #expect(storage.operations == [.write(offset: 512, count: 12288)])
+        #expect(storage.contents(at: 512, count: 12288) == [UInt8](repeating: 0, count: 12288))
+    }
+
+    @Test func zeroesByWritingWhenThePunchFails() {
+        enable()
+        createQueues(1)
+        for error in [EIO, ENOTTY, ENOSPC] {
+            storage.store(pattern(16384), at: 0)
+            let before = storage.operations.count
+            storage.failNext("deallocate", with: error)
+            #expect(run(writeZeroes(block: 1, count: 24, deallocates: true), queue: 1) == 0, "\(error)")
+            #expect(
+                Array(storage.operations.dropFirst(before)) == [
+                    .deallocate(offset: 4096, count: 8192), .write(offset: 512, count: 12288),
+                ], "\(error)")
+            #expect(storage.contents(at: 512, count: 12288) == [UInt8](repeating: 0, count: 12288), "\(error)")
+        }
+    }
+
+    // No data moves, so MDTS, 128 KiB, does not bound it.
+    @Test func zeroesPastTheTransferLimit() {
+        let other = ScriptedBlockStorage(size: 32 << 20)
+        other.store([UInt8](repeating: 0xAB, count: 32 << 20), at: 0)
+        use(other)
+        enable()
+        createQueues(1)
+        #expect(run(writeZeroes(block: 0, count: 0x1_0000), queue: 1) == 0)
+        #expect(
+            other.operations
+                == (0..<32).map { ScriptedBlockStorage.Operation.write(offset: UInt64($0) << 20, count: 1 << 20) })
+        #expect(other.contents(at: 0, count: 32 << 20).allSatisfy { $0 == 0 })
+    }
+
+    @Test func refusesWriteZeroesOutsideTheNamespaceOrOnAReadOnlyDisk() {
+        enable()
+        createQueues(1)
+        #expect(run(writeZeroes(block: 0xFFFF_FFFF_FFFF_FFF0, count: 32), queue: 1) == 0x80)
+        #expect(run(writeZeroes(block: 2047, count: 2), queue: 1) == 0x80)
+        #expect(storage.operations.isEmpty)
+        use(ScriptedBlockStorage(readOnly: true))
+        startOver()
+        createQueues(1)
+        #expect(run(writeZeroes(block: 0, count: 8), queue: 1) == 0x280)
+    }
+
+    // Write Zeroes' writes wait for room as any write does (FX-09).
+    @Test func holdsWriteZeroesWhileTheVolumeIsFull() {
+        storage.store(pattern(16384), at: 0)
+        enable()
+        createQueues(1)
+        storage.fill(writes: true, syncs: false)
+        place(writeZeroes(block: 1, count: 24, deallocates: true), queue: 1)
+        ring(1)
+        #expect(eventually { stalls.paths.withLock { $0 } == [storage.path] })
+        #expect(eventually { storage.operations.count >= 4 }, "tried again")
+        #expect(entry(1, at: 0) == nil)
+        storage.fill(writes: false, syncs: false)
+        #expect(nextStatus(1) == 0)
+        #expect(storage.contents(at: 512, count: 12288) == [UInt8](repeating: 0, count: 12288))
+        #expect(eventually { stalls.recoveries.withLock { $0 } == 1 })
+    }
+
+    @Test func synchronizesWriteZeroesWithFUA() {
+        enable()
+        createQueues(1)
+        #expect(run(writeZeroes(block: 1, count: 24, deallocates: true, forceUnitAccess: true), queue: 1) == 0)
+        #expect(
+            storage.operations == [
+                .deallocate(offset: 4096, count: 8192), .write(offset: 512, count: 3584),
+                .write(offset: 12288, count: 512), .sync,
+            ])
+    }
+
+    // With nothing left to write, the sync comes after the punch.
+    @Test func synchronizesAnAlignedWriteZeroesWithFUA() {
+        enable()
+        createQueues(1)
+        #expect(run(writeZeroes(block: 8, count: 16, deallocates: true, forceUnitAccess: true), queue: 1) == 0)
+        #expect(storage.operations == [.deallocate(offset: 4096, count: 8192), .sync])
+        #expect(admin(command(0x09, [0x06, 0])) == 0)
+        #expect(run(writeZeroes(block: 8, count: 16, deallocates: true), queue: 1) == 0)
+        #expect(storage.operations.suffix(2) == [.deallocate(offset: 4096, count: 8192), .sync], "the cache off")
+    }
+
+    @Test func quiesceWaitsForADeallocation() {
+        enable()
+        createQueues(1)
+        storage.hold(offset: 4096)
+        place(deallocation([(8, 8)]), queue: 1)
+        ring(1)
+        #expect(storage.waitForGate { $0 == .deallocate(offset: 4096, count: 4096) })
+        let result = Mutex<SyncResult?>(nil)
+        let controller = controller
+        Thread {
+            let answer = controller.quiesce()
+            result.withLock { $0 = answer }
+        }.start()
+        settle()
+        #expect(result.withLock { $0 } == nil, "the quiesce waits for the punch")
+        storage.open(offset: 4096)
+        #expect(eventually { result.withLock { $0 } == .done })
+        #expect(nextStatus(1) == 0)
+        controller.resume()
+    }
+
+    // ADR-0052 point 4: a punch a reset left running is a write, which later commands on its blocks wait for.
+    @Test func ordersALaterWriteAfterAnAbandonedDeallocation() {
+        enable()
+        createQueues(1)
+        storage.hold(offset: 4096)
+        place(deallocation([(8, 8)]), queue: 1)
+        ring(1)
+        #expect(storage.waitForGate { $0 == .deallocate(offset: 4096, count: 4096) })
+        resetAndEnable()
+        createQueues(1)
+        memory.write(Data(repeating: 0xBB, count: 512), at: Self.buffer)
+        place(io(0x01, block: 8), queue: 1)
+        ring(1)
+        settle()
+        #expect(storage.operations == [.deallocate(offset: 4096, count: 4096)], "the write waits off the host")
+        storage.open(offset: 4096)
+        #expect(nextStatus(1) == 0, "only the write completes")
+        #expect(storage.contents(at: 4096, count: 512) == [UInt8](repeating: 0xBB, count: 512))
+        settle()
+        #expect(entry(1, at: 1) == nil)
+    }
+
+    // Write Zeroes' pieces after the one a reset left running never start.
+    @Test func dropsTheRestOfWriteZeroesAfterAReset() {
+        enable()
+        createQueues(1)
+        storage.hold(offset: 512)
+        place(writeZeroes(block: 1, count: 24, deallocates: true), queue: 1)
+        ring(1)
+        #expect(storage.waitForGate { $0 == .write(offset: 512, count: 3584) })
+        resetAndEnable()
+        letTheHostReturn()
+        #expect(storage.operations == [.deallocate(offset: 4096, count: 8192), .write(offset: 512, count: 3584)])
+        #expect(entry(1, at: 0) == nil)
+    }
+
+    // A deallocation that waited behind a write a reset left running is dropped with the next reset.
+    @Test func dropsADeallocationAfterAReset() {
+        abandonAWrite()
+        place(deallocation([(0, 8)]), queue: 1)
+        ring(1)
+        settle()
+        resetAndEnable()
+        letTheHostReturn()
+        #expect(storage.operations == [.write(offset: 512, count: 512)], "the deallocation never reaches the image")
+        #expect(entry(0, at: 0) == nil && entry(1, at: 0) == nil)
+    }
+
     // MARK: - Saved state (ADR-0064)
 
     // A controller of a new machine, over the same memory and disk, takes the saved one's place.
@@ -1536,6 +1949,43 @@ import Testing
         saved.blocks += 1
         #expect(throws: HypervisorError.self) { try controller.restore(.nvme(saved)) }
         controller.resume()
+    }
+
+    // A restore onto a volume without holes keeps what Identify told the driver, and the blocks keep their data.
+    @Test func keepsDeallocationOfferedAcrossARestore() throws {
+        enable()
+        createQueues(1)
+        #expect(controller.quiesce() == .done)
+        let saved = controller.capture()
+        #expect(Self.nvmeState(saved)?.offersDeallocation == true)
+        let other = ScriptedBlockStorage(deallocationBlock: nil)
+        other.store(pattern(8192), at: 0)
+        use(other)
+        try controller.restore(saved)
+        controller.resume()
+        let identity = identifyDeallocation()
+        #expect(identity.commands == 0x000C && identity.deallocation == 0x09)
+        #expect(run(deallocation([(0, 16)]), queue: 1) == 0)
+        #expect(other.operations.isEmpty)
+        #expect(other.contents(at: 0, count: 8192) == pattern(8192))
+        #expect(run(writeZeroes(block: 0, count: 16, deallocates: true), queue: 1) == 0)
+        #expect(other.operations == [.write(offset: 0, count: 8192)])
+    }
+
+    @Test func offersNoDeallocationAfterARestoreOfAControllerThatDidNot() throws {
+        use(ScriptedBlockStorage(deallocationBlock: nil))
+        enable()
+        createQueues(1)
+        #expect(controller.quiesce() == .done)
+        let saved = controller.capture()
+        let other = ScriptedBlockStorage()
+        use(other)
+        try controller.restore(saved)
+        controller.resume()
+        let identity = identifyDeallocation()
+        #expect(identity.commands == 0x0008 && identity.deallocation == 0x01)
+        #expect(run(deallocation([(0, 8)]), queue: 1) == 0x01)
+        #expect(other.operations.isEmpty)
     }
 
     static func nvmeState(_ state: DeviceState) -> NVMeController.SavedState? {

@@ -206,6 +206,24 @@ extension VirtualMachineSupervisorTests {
         #expect(disk.volumeAvailable == 1 << 40, "the library volume's room")
     }
 
+    // A library machine's, stopped or running; a machine from a spec file has none (ADR-0075).
+    @Test func showsWhatALibraryDiskTakes() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await createMachine(in: supervisor)
+        await store.setDiskUsage(Self.windevDisk, of: machine.id)
+
+        #expect(try await supervisor.info(of: "dev").disk?.allocated == 49_896 << 20)
+        _ = try await runMachine(machine, in: supervisor)
+        await store.setDiskUsage(DiskUsage(size: 64 << 30, allocated: 12 << 30), of: machine.id)
+        let running = try await supervisor.info(of: "dev")
+        #expect(running.status.state == .running)
+        #expect(running.disk?.size == 64 << 30 && running.disk?.allocated == 12 << 30)
+
+        let spec = Fixtures.spec(name: "uefi-ids")
+        _ = try await supervisor.start(spec)
+        #expect(try await supervisor.info(of: "uefi-ids").disk == nil)
+    }
+
     @Test func countsTheLayoutAfterAStop() async throws {
         let supervisor = makeSupervisor()
         let machine = try await createMachine(in: supervisor)

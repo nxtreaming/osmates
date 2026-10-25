@@ -32,6 +32,24 @@ import Testing
                     + "`osmates vm compact windev` while it is stopped to rewrite it."))
     }
 
+    // In the unit the disk is set in, after the resources (ADR-0075).
+    @Test(.timeLimit(.minutes(1))) func describesWhatTheDiskTakes() async throws {
+        let disk = DiskUsage(size: 64 << 30, allocated: 13_314_398_618)
+        let lines = VirtualMachineToolbox.describe(Self.info(disk)).split(separator: "\n")
+        let resources = try #require(lines.firstIndex { $0.contains("64 GiB disk") })
+
+        #expect(lines.dropFirst(resources + 1).first == "Its disk takes 12.4 of 64 GiB on the Mac.")
+        #expect(!VirtualMachineToolbox.describe(Self.info(nil)).contains("Its disk takes"))
+
+        let store = FakeMachineStore()
+        let harness = Harness(store: store)
+        try await store.update(Self.machine)
+        await store.setDiskUsage(disk, of: Self.machine.id)
+        let info = try await harness.callTool("vm_info", ["vm": "windev"])
+        #expect(info["structuredContent"]?["disk"]?["size"]?.intValue == 64 << 30)
+        #expect(info["structuredContent"]?["disk"]?["allocated"]?.intValue == 13_314_398_618)
+    }
+
     @Test func saysNothingForACompactDisk() {
         for disk in [
             DiskUsage(size: 64 << 30, allocated: 49_896 << 20, layout: Self.layout(69_000)),

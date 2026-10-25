@@ -49,6 +49,51 @@ import Testing
         }
     }
 
+    // What the file's blocks take on its volume.
+    static func allocated(_ url: URL) throws -> UInt64 {
+        var status = stat()
+        try #require(stat(url.path, &status) == 0)
+        return UInt64(status.st_blocks) * 512
+    }
+
+    @Test func punchesWholeBlocksOnAPFS() throws {
+        try withFile(size: 0) { url in
+            let data = Data((0..<(4 << 20)).map { UInt8(truncatingIfNeeded: $0 * 7 + $0 / 251) })
+            try data.write(to: url)
+            let storage = try FileBlockStorage(url: url, readOnly: false)
+            #expect(storage.deallocationBlock == 4096)
+            let before = try Self.allocated(url)
+
+            #expect(storage.deallocate(4096..<8192) == .done)
+
+            #expect(try Self.allocated(url) == before - 4096)
+            let contents = try Data(contentsOf: url)
+            #expect(contents.count == 4 << 20, "the same size")
+            #expect(contents[4096..<8192].allSatisfy { $0 == 0 })
+            #expect(contents[..<4096] == data[..<4096] && contents[8192...] == data[8192...])
+            #expect(storage.deallocate(512..<4096) == .left(EINVAL), "not whole blocks")
+            #expect(try Data(contentsOf: url)[..<4096] == data[..<4096])
+            #expect(storage.deallocate(UInt64(4 << 20) - 4096..<UInt64(4 << 20) + 4096) == .done, "past the end")
+            #expect(try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int == 4 << 20)
+        }
+    }
+
+    @Test func offersNoHolesForReadOnlyDisks() throws {
+        try withFile(size: 8192) { url in
+            let storage = try FileBlockStorage(url: url, readOnly: true)
+            #expect(storage.deallocationBlock == nil)
+            #expect(storage.deallocate(0..<4096) == .left(ENOTSUP))
+        }
+    }
+
+    @Test func leavesRangesOnlyForErrorsOfTheVolume() {
+        for error in [ENOTSUP, ENOTTY, EINVAL, ENOSPC, EDQUOT] {
+            #expect(DeallocationResult(punchError: error) == .left(error))
+        }
+        #expect(DeallocationResult(punchError: EIO) == .failed(EIO))
+        #expect(DeallocationResult(punchError: EBADF) == .failed(EBADF))
+    }
+
     @Test func refusesAnImageThatIsMissing() {
         #expect(throws: HypervisorError.self) {
             try FileBlockStorage(url: URL(filePath: "/nonexistent/osmates.img"), readOnly: false)

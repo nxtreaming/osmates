@@ -252,6 +252,18 @@ extension FileMachineStoreTests {
         let missing = VirtualMachineID()
         #expect(await store.diskUsage(of: missing) == nil)
         await #expect(throws: StorageError.noBundle(missing)) { try await store.layout(of: missing) }
+
+        // What a guest's TRIM gives back shows at once (ADR-0075).
+        let handle = try FileHandle(forWritingTo: bundle.rootDisk)
+        defer { try? handle.close() }
+        try handle.seek(toOffset: 1 << 30)
+        try handle.write(contentsOf: Data(repeating: 0x5A, count: 4 << 20))
+        try handle.synchronize()
+        let written = try #require(await store.diskUsage(of: configuration.id)).allocated
+        #expect(written >= usage.allocated + (4 << 20))
+        var hole = fpunchhole_t(fp_flags: 0, reserved: 0, fp_offset: 1 << 30, fp_length: 1 << 20)
+        #expect(fcntl(handle.fileDescriptor, F_PUNCHHOLE, &hole) == 0)
+        #expect(try #require(await store.diskUsage(of: configuration.id)).allocated == written - (1 << 20))
     }
 }
 
