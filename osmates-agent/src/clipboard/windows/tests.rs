@@ -31,6 +31,7 @@ const PIXELS: [u8; 16] = [
 fn start(script: &str) -> String {
     let script = format!("Add-Type -AssemblyName System.Windows.Forms; {script}");
     let params = serde_json::from_value(json!({
+        "id": crate::process::test_id(),
         "argv": ["powershell.exe", "-NoProfile", "-STA", "-Command", script],
         "timeoutMs": 120_000,
         "desktop": true,

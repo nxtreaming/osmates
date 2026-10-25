@@ -381,7 +381,10 @@ mod tests {
     }
 
     fn sleeping(host: &mut Host) -> String {
-        let response = host.call("process/start", json!({ "argv": ["sleep", "30"] }));
+        let response = host.call(
+            "process/start",
+            json!({ "id": crate::process::test_id(), "argv": ["sleep", "30"] }),
+        );
         response["result"]["process"].as_str().unwrap().to_string()
     }
 
@@ -676,17 +679,25 @@ mod tests {
     fn runs_a_process_through_its_methods() {
         let mut host = Host::connect();
         host.call("hello", json!({ "version": 2 }));
+        let id = crate::process::test_id();
         let response = host.call(
             "process/start",
-            json!({ "argv": ["sh", "-c", "cat; exit 4"], "stdin": true }),
+            json!({ "id": id, "argv": ["sh", "-c", "cat; exit 4"], "stdin": true }),
         );
         let process = response["result"]["process"].clone();
+        assert_eq!(process, json!(id));
+        assert!(response["result"]["pid"].as_u64().unwrap() > 0);
+        let again = host.call(
+            "process/start",
+            json!({ "id": id, "again": true, "argv": ["sh", "-c", "cat; exit 4"], "stdin": true }),
+        );
+        assert_eq!(again["result"], response["result"]);
         let (response, _) = host.call_with(
             "process/input",
-            json!({ "process": process, "close": true, "waitMs": 1000 }),
+            json!({ "process": process, "offset": 0, "close": true, "waitMs": 1000 }),
             b"hi",
         );
-        assert_eq!(response["result"], json!({ "accepted": 2 }));
+        assert_eq!(response["result"], json!({ "taken": 2 }));
         let response = host.call(
             "process/wait",
             json!({ "process": process, "waitMs": 10000 }),

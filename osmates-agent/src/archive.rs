@@ -756,8 +756,10 @@ mod tests {
         fs::write(source.join("😀 ảnh.txt"), "emoji").unwrap();
         let target = public("target").join("unpacked");
         let start = |argv: Vec<&str>, stdin: bool| {
-            let params =
-                json!({ "argv": argv, "stdin": stdin, "desktop": true, "timeoutMs": 60_000 });
+            let params = json!({
+                "id": crate::process::test_id(), "argv": argv, "stdin": stdin, "desktop": true,
+                "timeoutMs": 60_000,
+            });
             PROCESSES
                 .start(serde_json::from_value(params).unwrap())
                 .unwrap()
@@ -804,7 +806,7 @@ mod tests {
             vec![AGENT, "archive", "extract", target.to_str().unwrap()],
             true,
         );
-        let params = json!({ "process": unpacker, "close": true });
+        let params = json!({ "process": unpacker, "offset": 0, "close": true });
         PROCESSES
             .input(serde_json::from_value(params).unwrap(), &packed)
             .unwrap();

@@ -13,7 +13,8 @@ use crate::protocol::RpcError;
 pub const MAX_HELD: usize = 4 << 20;
 pub const MAX_QUEUED: usize = 1 << 20;
 const CHUNK: usize = 64 * 1024;
-const IDLE: Duration = Duration::from_secs(10 * 60);
+// Longer than the host follows a silent agent (ADR-0071).
+pub const IDLE: Duration = Duration::from_secs(70 * 60);
 
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -24,6 +25,7 @@ pub enum Stream {
 
 pub struct Record {
     pub id: String,
+    pub pid: u32,
     group: Group,
     state: Mutex<State>,
     changed: Condvar,
@@ -50,6 +52,8 @@ struct Held {
 #[derive(Default)]
 struct Queue {
     bytes: VecDeque<u8>,
+    // The bytes it ever accepted, which is where the host's next request starts.
+    taken: u64,
     busy: bool,
     closing: bool,
     broken: bool,
@@ -83,6 +87,7 @@ impl Record {
     ) -> Arc<Record> {
         let Spawned {
             process,
+            pid,
             group,
             stdin,
             stdout,
@@ -90,6 +95,7 @@ impl Record {
         } = spawned;
         let record = Arc::new(Record {
             id,
+            pid,
             group,
             state: Mutex::new(State {
                 stdout: Held::default(),
@@ -141,49 +147,105 @@ impl Record {
         self.lock().touched = Instant::now();
     }
 
+    // When the host last asked about it, which decides the ended record a full table lets go first.
+    pub fn touched(&self) -> Instant {
+        self.lock().touched
+    }
+
     pub fn ended(&self) -> bool {
         self.lock().exit.is_some()
     }
 
     pub fn idle(&self) -> bool {
-        let state = self.lock();
-        !state.released && state.exit.is_some() && state.touched.elapsed() >= IDLE
+        self.idle_at(Instant::now())
     }
 
-    pub fn input(&self, data: &[u8], close: bool, wait: Duration) -> Result<usize, RpcError> {
+    fn idle_at(&self, now: Instant) -> bool {
+        let state = self.lock();
+        !state.released
+            && state.exit.is_some()
+            && now.saturating_duration_since(state.touched) >= IDLE
+    }
+
+    // Takes the bytes of `data` past what the program's input already took, from `offset`, its first byte's place,
+    // and returns the bytes taken in all. A request sent again, as after a lost answer, waits for one in progress and
+    // then takes only what that one left.
+    pub fn input(
+        &self,
+        data: &[u8],
+        offset: u64,
+        close: bool,
+        wait: Duration,
+    ) -> Result<u64, RpcError> {
+        let deadline = Instant::now() + wait;
         let mut state = self.lock();
-        match &mut state.input {
-            None => return Err(input_closed("the process has no input pipe")),
-            Some(queue) if queue.busy => {
-                return Err(RpcError::invalid_params(
-                    "another input request for this process is in progress",
-                ));
-            }
-            Some(queue) => queue.busy = true,
+        if state.input.is_none() {
+            return Err(input_closed("the process has no input pipe"));
         }
-        let mut state = self.wait_for(state, wait, |state| {
+        state = self.wait_until(state, deadline, |state| {
+            !state.released && state.queue().busy
+        });
+        if state.released {
+            return Err(no_such_process(&self.id));
+        }
+        let end = offset + data.len() as u64;
+        let queue = state.queue();
+        if offset > queue.taken {
+            return Err(RpcError::invalid_params(format!(
+                "offset {offset} is beyond the {} bytes taken",
+                queue.taken
+            )));
+        }
+        if queue.busy {
+            return Ok(queue.taken);
+        }
+        if end <= queue.taken {
+            if close && !queue.closing && !queue.broken {
+                queue.closing = true;
+                self.changed.notify_all();
+            }
+            return Ok(queue.taken);
+        }
+        if queue.closing || queue.broken {
+            return Err(input_closed("the process's standard input is closed"));
+        }
+        let fresh = &data[(queue.taken - offset) as usize..];
+        queue.busy = true;
+        let mut state = self.wait_until(state, deadline, |state| {
             let released = state.released;
             let queue = state.queue();
-            !data.is_empty()
-                && queue.bytes.len() >= MAX_QUEUED
-                && !(queue.closing || queue.broken || released)
+            queue.bytes.len() >= MAX_QUEUED && !(queue.closing || queue.broken || released)
         });
         let released = state.released;
         let queue = state.queue();
         queue.busy = false;
+        self.changed.notify_all();
         if released {
             return Err(no_such_process(&self.id));
         }
         if queue.closing || queue.broken {
             return Err(input_closed("the process's standard input is closed"));
         }
-        let accepted = data.len().min(MAX_QUEUED - queue.bytes.len());
-        queue.bytes.extend(&data[..accepted]);
-        if close && accepted == data.len() {
+        let accepted = fresh.len().min(MAX_QUEUED - queue.bytes.len());
+        queue.bytes.extend(&fresh[..accepted]);
+        queue.taken += accepted as u64;
+        if close && queue.taken == end {
             queue.closing = true;
         }
-        self.changed.notify_all();
-        Ok(accepted)
+        Ok(queue.taken)
+    }
+
+    fn wait_until<'a>(
+        &self,
+        state: MutexGuard<'a, State>,
+        deadline: Instant,
+        condition: impl FnMut(&mut State) -> bool,
+    ) -> MutexGuard<'a, State> {
+        self.wait_for(
+            state,
+            deadline.saturating_duration_since(Instant::now()),
+            condition,
+        )
     }
 
     pub fn output(
@@ -388,6 +450,11 @@ impl Record {
     #[cfg(all(test, unix))]
     pub fn held_bytes(&self, stream: Stream) -> usize {
         self.lock().held(stream).bytes.len()
+    }
+
+    #[cfg(all(test, unix))]
+    pub fn idle_after(&self, elapsed: Duration) -> bool {
+        self.idle_at(Instant::now() + elapsed)
     }
 }
 

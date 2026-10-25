@@ -42,7 +42,8 @@ pub fn spawn(params: &StartParams) -> Result<Spawned, RpcError> {
     let mut child = command
         .spawn()
         .map_err(|error| RpcError::system(&format!("cannot run {program}"), &error))?;
-    let group = Group(child.id() as libc::pid_t);
+    let pid = child.id();
+    let group = Group(pid as libc::pid_t);
     let stdin = child
         .stdin
         .take()
@@ -51,6 +52,7 @@ pub fn spawn(params: &StartParams) -> Result<Spawned, RpcError> {
     let stderr = Box::new(child.stderr.take().expect("stderr is piped"));
     Ok(Spawned {
         process: Process(child),
+        pid,
         group,
         stdin,
         stdout,
@@ -180,6 +182,8 @@ mod tests {
     #[test]
     fn desktop_and_architecture_are_not_available() {
         let params = |desktop, architecture| StartParams {
+            id: crate::process::test_id(),
+            again: false,
             argv: vec!["true".into()],
             env: BTreeMap::new(),
             cwd: None,

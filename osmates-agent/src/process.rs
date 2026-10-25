@@ -13,8 +13,7 @@ mod command_line;
 mod environment;
 
 use std::collections::BTreeMap;
-use std::hash::{BuildHasher, Hasher, RandomState};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -34,23 +33,32 @@ const MAX_CHUNK: usize = 512 * 1024;
 
 pub static PROCESSES: Table = Table::new();
 
-// The processes the agent started, oldest first, and the slots of those it is starting. They outlive the connection
+// The processes the agent started, oldest first, and the ids of those it is starting. They outlive the connection
 // that started them.
-pub struct Table(Mutex<Slots>);
+pub struct Table {
+    slots: Mutex<Slots>,
+    settled: Condvar,
+}
 
 struct Slots {
     records: Vec<Arc<Record>>,
-    reserved: usize,
+    starting: Vec<String>,
 }
 
 // A slot in the table while a program starts, which it frees unless the program's record takes it.
 struct Reservation<'a> {
     table: &'a Table,
+    id: String,
+    kept: bool,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StartParams {
+    // The host picks the id, so that it can ask about a start whose answer it lost.
+    pub id: String,
+    #[serde(default)]
+    pub again: bool,
     pub argv: Vec<String>,
     #[serde(default)]
     pub env: BTreeMap<String, String>,
@@ -72,15 +80,18 @@ pub enum Architecture {
     X64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, PartialEq)]
 pub struct Started {
     pub process: String,
+    pub pid: u32,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct InputParams {
     pub process: String,
+    // Where the request's first byte sits in the program's input.
+    pub offset: u64,
     #[serde(default)]
     pub close: bool,
     #[serde(default)]
@@ -88,8 +99,8 @@ pub struct InputParams {
 }
 
 #[derive(Debug, Serialize)]
-pub struct Accepted {
-    pub accepted: usize,
+pub struct Taken {
+    pub taken: u64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -149,20 +160,32 @@ pub struct ReleaseParams {
 
 impl Table {
     pub const fn new() -> Table {
-        Table(Mutex::new(Slots {
-            records: Vec::new(),
-            reserved: 0,
-        }))
+        Table {
+            slots: Mutex::new(Slots {
+                records: Vec::new(),
+                starting: Vec::new(),
+            }),
+            settled: Condvar::new(),
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, Slots> {
-        self.0
+        self.slots
             .lock()
             .expect("the process table lock is never poisoned")
     }
 
     // The program starts without the table's lock, so that a slow start holds up no one.
     pub fn start(&'static self, params: StartParams) -> Result<Started, RpcError> {
+        if !is_process_id(&params.id) {
+            return Err(RpcError::invalid_params(
+                "id must be 16 lowercase hexadecimal digits",
+            ));
+        }
+        // A start the host sends again never runs a program (ADR-0071).
+        if params.again {
+            return self.started(&params.id);
+        }
         if params.argv.is_empty() {
             return Err(RpcError::invalid_params("argv is empty"));
         }
@@ -173,28 +196,60 @@ impl Table {
                 MAX_TIMEOUT.as_millis()
             )));
         }
-        let reservation = self.reserve()?;
+        let reservation = self.reserve(&params.id)?;
         let deadline = timeout.map(|timeout| Instant::now() + timeout);
         let spawned = spawn::spawn(&params)?;
+        let pid = spawned.pid;
         let mut slots = self.lock();
-        let id = loop {
-            // RandomState's keys come from the system's random source.
-            let id = format!("{:016x}", RandomState::new().build_hasher().finish());
-            if !slots.records.iter().any(|record| record.id == id) {
-                break id;
-            }
-        };
         slots
             .records
-            .push(Record::spawn(self, id.clone(), spawned, deadline));
+            .push(Record::spawn(self, params.id.clone(), spawned, deadline));
         reservation.taken(&mut slots);
-        Ok(Started { process: id })
+        Ok(Started {
+            process: params.id,
+            pid,
+        })
     }
 
-    fn reserve(&self) -> Result<Reservation<'_>, RpcError> {
+    // What the first start of `id` answered, once it has ended; an id the agent does not hold is no process.
+    fn started(&self, id: &str) -> Result<Started, RpcError> {
+        let slots = self.lock();
+        let slots = self
+            .settled
+            .wait_while(slots, |slots| {
+                slots.starting.iter().any(|other| other == id)
+            })
+            .expect("the process table lock is never poisoned");
+        let record = slots
+            .records
+            .iter()
+            .find(|record| record.id == id)
+            .ok_or_else(|| no_such_process(id))?;
+        record.touch();
+        Ok(Started {
+            process: record.id.clone(),
+            pid: record.pid,
+        })
+    }
+
+    fn reserve(&self, id: &str) -> Result<Reservation<'_>, RpcError> {
         let mut slots = self.lock();
-        if slots.records.len() + slots.reserved >= MAX_RECORDS {
-            let Some(index) = slots.records.iter().position(|record| record.ended()) else {
+        if slots.records.iter().any(|record| record.id == id)
+            || slots.starting.iter().any(|other| other == id)
+        {
+            return Err(RpcError::invalid_params(format!(
+                "process id {id} is in use"
+            )));
+        }
+        if slots.records.len() + slots.starting.len() >= MAX_RECORDS {
+            let Some(index) = slots
+                .records
+                .iter()
+                .enumerate()
+                .filter(|(_, record)| record.ended())
+                .min_by_key(|(_, record)| record.touched())
+                .map(|(index, _)| index)
+            else {
                 return Err(RpcError::new(
                     RpcError::BUSY,
                     format!("{MAX_RECORDS} processes are already running or starting"),
@@ -202,21 +257,30 @@ impl Table {
             };
             slots.records.remove(index).release();
         }
-        slots.reserved += 1;
-        Ok(Reservation { table: self })
+        slots.starting.push(id.to_string());
+        Ok(Reservation {
+            table: self,
+            id: id.to_string(),
+            kept: false,
+        })
     }
 
-    pub fn input(&self, params: InputParams, data: &[u8]) -> Result<Accepted, RpcError> {
+    pub fn input(&self, params: InputParams, data: &[u8]) -> Result<Taken, RpcError> {
         if data.len() > MAX_CHUNK {
             return Err(RpcError::invalid_params(format!(
                 "data must be at most {MAX_CHUNK} bytes"
             )));
         }
+        if params.offset.checked_add(data.len() as u64).is_none() {
+            return Err(RpcError::invalid_params(
+                "offset and data go past the largest offset",
+            ));
+        }
         let wait = wait_limit(params.wait_ms)?;
-        let accepted = self
+        let taken = self
             .find(&params.process)?
-            .input(data, params.close, wait)?;
-        Ok(Accepted { accepted })
+            .input(data, params.offset, params.close, wait)?;
+        Ok(Taken { taken })
     }
 
     // The stream's bytes go with the answer.
@@ -278,16 +342,27 @@ impl Table {
 }
 
 impl Reservation<'_> {
-    fn taken(self, slots: &mut Slots) {
-        slots.reserved -= 1;
-        std::mem::forget(self);
+    fn taken(mut self, slots: &mut Slots) {
+        slots.starting.retain(|other| *other != self.id);
+        self.table.settled.notify_all();
+        self.kept = true;
     }
 }
 
 impl Drop for Reservation<'_> {
     fn drop(&mut self) {
-        self.table.lock().reserved -= 1;
+        if !self.kept {
+            self.table.lock().starting.retain(|other| *other != self.id);
+            self.table.settled.notify_all();
+        }
     }
+}
+
+fn is_process_id(id: &str) -> bool {
+    id.len() == 16
+        && id
+            .bytes()
+            .all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn wait_limit(milliseconds: u64) -> Result<Duration, RpcError> {
@@ -308,9 +383,17 @@ fn no_such_process(id: &str) -> RpcError {
     )
 }
 
+// Ids for the programs the agent's own tests start, unique within the test binary, whose tests share the table.
+#[cfg(test)]
+pub fn test_id() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0xa000_0000_0000_0000);
+    format!("{:016x}", NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 #[cfg(all(test, unix))]
 mod tests {
-    use super::record::{MAX_HELD, MAX_QUEUED};
+    use super::record::{IDLE, MAX_HELD, MAX_QUEUED};
     use super::unix::DEFAULT_PATH;
     use super::*;
     use sha2::{Digest, Sha256};
@@ -320,6 +403,8 @@ mod tests {
 
     fn params(argv: &[&str]) -> StartParams {
         StartParams {
+            id: test_id(),
+            again: false,
             argv: argv.iter().map(|argument| argument.to_string()).collect(),
             env: BTreeMap::new(),
             cwd: None,
@@ -328,6 +413,14 @@ mod tests {
             timeout_ms: None,
             desktop: false,
             architecture: None,
+        }
+    }
+
+    fn again(id: &str) -> StartParams {
+        StartParams {
+            id: id.to_string(),
+            again: true,
+            ..params(&[])
         }
     }
 
@@ -342,24 +435,31 @@ mod tests {
         })
     }
 
-    fn input(id: &str, data: &[u8], close: bool, wait_ms: u64) -> Result<usize, RpcError> {
+    fn input(
+        id: &str,
+        data: &[u8],
+        offset: u64,
+        close: bool,
+        wait_ms: u64,
+    ) -> Result<u64, RpcError> {
         let params = InputParams {
             process: id.into(),
+            offset,
             close,
             wait_ms,
         };
-        PROCESSES
-            .input(params, data)
-            .map(|accepted| accepted.accepted)
+        PROCESSES.input(params, data).map(|taken| taken.taken)
     }
 
-    fn input_all(id: &str, mut data: &[u8], close: bool) {
+    // Sends `data` from `offset` until the program took all of it, and moves `offset` past it.
+    fn input_all(id: &str, offset: &mut u64, data: &[u8], close: bool) {
+        let end = *offset + data.len() as u64;
         loop {
-            let accepted = input(id, data, close, 10_000).unwrap();
-            if accepted == data.len() {
+            let start = (*offset - (end - data.len() as u64)) as usize;
+            *offset = input(id, &data[start..], *offset, close, 10_000).unwrap();
+            if *offset == end {
                 return;
             }
-            data = &data[accepted..];
         }
     }
 
@@ -431,6 +531,35 @@ mod tests {
         path.to_string_lossy().into_owned()
     }
 
+    // Sends `data` until the program's input queue and pipe take no more, and returns the bytes taken.
+    fn fill(id: &str, data: &[u8]) -> u64 {
+        let mut offset = 0;
+        loop {
+            let taken = input(id, data, offset, false, 300).unwrap();
+            if taken == offset {
+                return offset;
+            }
+            offset = taken;
+        }
+    }
+
+    // The programs whose command line holds `marker`, which each test names on its own.
+    // A shell that waits for its input without forking, so that pgrep finds the marker once per start.
+    fn holding(marker: &str) -> StartParams {
+        StartParams {
+            stdin: true,
+            ..params(&["sh", "-c", "read line", marker])
+        }
+    }
+
+    fn running(marker: &str) -> usize {
+        let output = std::process::Command::new("pgrep")
+            .args(["-f", marker])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&output.stdout).lines().count()
+    }
+
     #[test]
     fn runs_a_program_with_its_arguments() {
         let id = start(params(&["sh", "-c", "echo out; echo err >&2; exit 3"]));
@@ -462,7 +591,7 @@ mod tests {
         request.env.insert("GREETING".into(), "hi".into());
         request.cwd = Some("/".into());
         let id = start(request);
-        input_all(&id, b"hello", true);
+        input_all(&id, &mut 0, b"hello", true);
         assert_eq!(text(&id, Stream::Stdout), "hello hi\n/\n");
         release(&id).unwrap();
     }
@@ -499,11 +628,12 @@ mod tests {
             let (id, payload) = (id.clone(), Arc::clone(&payload));
             thread::spawn(move || {
                 let mut sent = Sha256::new();
+                let mut offset = 0;
                 for chunk in payload.chunks(MAX_CHUNK) {
-                    input_all(&id, chunk, false);
+                    input_all(&id, &mut offset, chunk, false);
                     sent.update(chunk);
                 }
-                input_all(&id, &[], true);
+                input_all(&id, &mut offset, &[], true);
                 sent.finalize()
             })
         };
@@ -583,32 +713,99 @@ mod tests {
         let script = format!("while [ ! -e {ready} ]; do sleep 0.05; done; cat > /dev/null");
         let id = with_input(&["sh", "-c", &script]);
         let chunk = vec![7u8; MAX_CHUNK];
-        let mut queued = 0;
+        let mut offset = 0;
         loop {
-            let accepted = input(&id, &chunk, false, 300).unwrap();
-            queued += accepted;
+            let taken = input(&id, &chunk, offset, false, 300).unwrap();
+            let accepted = taken - offset;
+            offset = taken;
             if accepted == 0 {
                 break;
             }
         }
-        assert!(queued >= MAX_QUEUED);
+        assert!(offset >= MAX_QUEUED as u64);
 
         let started = Instant::now();
-        assert_eq!(input(&id, &chunk, false, 300).unwrap(), 0);
+        assert_eq!(input(&id, &chunk, offset, false, 300).unwrap(), offset);
         assert!(started.elapsed() >= Duration::from_millis(300));
 
-        let waiting = {
-            let (id, chunk) = (id.clone(), chunk.clone());
-            thread::spawn(move || input(&id, &chunk, false, 1_000))
-        };
-        thread::sleep(Duration::from_millis(200));
-        let error = input(&id, b"x", false, 0).unwrap_err();
-        assert_eq!(error.code, RpcError::INVALID_PARAMS);
-        assert_eq!(waiting.join().unwrap().unwrap(), 0);
-
         std::fs::write(&ready, b"").unwrap();
-        input_all(&id, &chunk, true);
+        input_all(&id, &mut offset, &chunk, true);
         assert_eq!(finish(&id).exit_code, Some(0));
+        release(&id).unwrap();
+    }
+
+    #[test]
+    fn takes_each_input_byte_once() {
+        let id = with_input(&["cat"]);
+        assert_eq!(input(&id, b"abc", 0, false, 1000).unwrap(), 3);
+        assert_eq!(input(&id, b"abcdef", 0, false, 1000).unwrap(), 6);
+        assert_eq!(input(&id, b"def", 3, false, 1000).unwrap(), 6);
+        assert_eq!(input(&id, b"", 6, true, 1000).unwrap(), 6);
+        assert_eq!(text(&id, Stream::Stdout), "abcdef");
+        release(&id).unwrap();
+    }
+
+    #[test]
+    fn refuses_an_input_offset_past_what_it_took() {
+        let id = with_input(&["cat"]);
+        assert_eq!(input(&id, b"ab", 0, false, 1000).unwrap(), 2);
+        let error = input(&id, b"x", 3, false, 1000).unwrap_err();
+        assert_eq!(error.code, RpcError::INVALID_PARAMS);
+        assert!(error.message.contains("beyond the 2 bytes taken"));
+        let error = input(&id, b"x", u64::MAX, false, 0).unwrap_err();
+        assert_eq!(error.code, RpcError::INVALID_PARAMS);
+        release(&id).unwrap();
+    }
+
+    #[test]
+    fn a_repeated_input_waits_for_the_one_in_progress() {
+        let ready = scratch("repeated-ready");
+        let script = format!("while [ ! -e {ready} ]; do sleep 0.05; done; wc -c");
+        let id = with_input(&["sh", "-c", &script]);
+        let chunk = vec![1u8; MAX_CHUNK];
+        let offset = fill(&id, &chunk);
+        let send = || {
+            let (id, chunk) = (id.clone(), chunk.clone());
+            thread::spawn(move || input(&id, &chunk, offset, false, 5_000))
+        };
+        let first = send();
+        thread::sleep(Duration::from_millis(200));
+        let repeated = send();
+        thread::sleep(Duration::from_millis(200));
+        std::fs::write(&ready, b"").unwrap();
+        let first = first.join().unwrap().unwrap();
+        let repeated = repeated.join().unwrap().unwrap();
+        assert!(offset < first && first <= repeated);
+        let mut taken = repeated;
+        input_all(
+            &id,
+            &mut taken,
+            &chunk[(repeated - offset) as usize..],
+            true,
+        );
+        assert_eq!(taken, offset + MAX_CHUNK as u64);
+        assert_eq!(text(&id, Stream::Stdout).trim(), taken.to_string());
+        release(&id).unwrap();
+    }
+
+    #[test]
+    fn closes_input_only_once_its_end_is_taken() {
+        let ready = scratch("closing-ready");
+        let script = format!("while [ ! -e {ready} ]; do sleep 0.05; done; wc -c");
+        let id = with_input(&["sh", "-c", &script]);
+        let data = vec![2u8; MAX_CHUNK];
+        let mut offset = fill(&id, &data);
+        assert_eq!(input(&id, &data, offset, true, 0).unwrap(), offset);
+        assert_eq!(input(&id, b"x", offset, false, 0).unwrap(), offset);
+        std::fs::write(&ready, b"").unwrap();
+        input_all(&id, &mut offset, &data, true);
+        assert_eq!(
+            input(&id, b"y", offset, false, 0).unwrap_err().code,
+            RpcError::INPUT_CLOSED
+        );
+        let last = offset - data.len() as u64;
+        assert_eq!(input(&id, &data, last, true, 0).unwrap(), offset);
+        assert_eq!(text(&id, Stream::Stdout).trim(), offset.to_string());
         release(&id).unwrap();
     }
 
@@ -616,15 +813,15 @@ mod tests {
     fn refuses_input_to_a_closed_pipe() {
         let id = start(params(&["cat"]));
         assert_eq!(
-            input(&id, b"x", false, 0).unwrap_err().code,
+            input(&id, b"x", 0, false, 0).unwrap_err().code,
             RpcError::INPUT_CLOSED
         );
         release(&id).unwrap();
 
         let id = with_input(&["cat"]);
-        assert_eq!(input(&id, b"x", true, 0).unwrap(), 1);
+        assert_eq!(input(&id, b"x", 0, true, 0).unwrap(), 1);
         assert_eq!(
-            input(&id, b"y", false, 0).unwrap_err().code,
+            input(&id, b"y", 1, false, 0).unwrap_err().code,
             RpcError::INPUT_CLOSED
         );
         assert_eq!(text(&id, Stream::Stdout), "x");
@@ -634,9 +831,13 @@ mod tests {
         let id = with_input(&["true"]);
         finish(&id);
         let deadline = Instant::now() + Duration::from_secs(5);
+        let mut offset = 0;
         let error = loop {
-            match input(&id, b"x", false, 0) {
-                Ok(_) if Instant::now() < deadline => thread::sleep(Duration::from_millis(20)),
+            match input(&id, b"x", offset, false, 0) {
+                Ok(taken) if Instant::now() < deadline => {
+                    offset = taken;
+                    thread::sleep(Duration::from_millis(20))
+                }
                 outcome => break outcome.unwrap_err(),
             }
         };
@@ -706,13 +907,178 @@ mod tests {
     fn an_unknown_process_is_an_error() {
         let id = "0123456789abcdef";
         let codes = [
-            input(id, b"x", false, 0).unwrap_err().code,
+            input(id, b"x", 0, false, 0).unwrap_err().code,
             output(id, Stream::Stdout, 0, 1, 0).unwrap_err().code,
             wait(id, 0).unwrap_err().code,
             signal(id, Signal::Kill).unwrap_err().code,
             release(id).unwrap_err().code,
         ];
         assert_eq!(codes, [RpcError::NO_SUCH_PROCESS; 5]);
+    }
+
+    #[test]
+    fn start_answers_the_pid() {
+        let request = params(&["sleep", "30"]);
+        let id = request.id.clone();
+        let started = PROCESSES.start(request).unwrap();
+        assert_eq!(started.process, id);
+        // SAFETY: signal 0 only checks that the process exists.
+        assert_eq!(unsafe { libc::kill(started.pid as libc::pid_t, 0) }, 0);
+        release(&id).unwrap();
+    }
+
+    #[test]
+    fn a_repeated_start_answers_without_starting() {
+        let marker = format!("osmates-repeat-{}", test_id());
+        let request = holding(&marker);
+        let id = request.id.clone();
+        let first = PROCESSES.start(request).unwrap();
+        let repeated = PROCESSES.start(again(&id)).unwrap();
+        assert_eq!(repeated, first);
+        assert_eq!(running(&marker), 1);
+        release(&id).unwrap();
+    }
+
+    #[test]
+    fn a_first_start_refuses_an_id_in_use() {
+        let request = params(&["sleep", "30"]);
+        let id = request.id.clone();
+        start(request);
+        let error = PROCESSES
+            .start(StartParams {
+                id: id.clone(),
+                ..params(&["true"])
+            })
+            .unwrap_err();
+        assert_eq!(error.code, RpcError::INVALID_PARAMS);
+        assert_eq!(error.message, format!("process id {id} is in use"));
+        release(&id).unwrap();
+    }
+
+    #[test]
+    fn a_repeated_start_never_spawns() {
+        let marker = format!("osmates-never-{}", test_id());
+        let request = StartParams {
+            again: true,
+            ..holding(&marker)
+        };
+        let error = PROCESSES.start(request).unwrap_err();
+        assert_eq!(error.code, RpcError::NO_SUCH_PROCESS);
+        assert_eq!(running(&marker), 0);
+    }
+
+    // As `start` does it, with the program spawned by the test while the start sent again waits.
+    #[test]
+    fn a_repeated_start_waits_for_the_first() {
+        static TABLE: Table = Table::new();
+        let marker = format!("osmates-waits-{}", test_id());
+        let request = holding(&marker);
+        let id = request.id.clone();
+        let reservation = TABLE.reserve(&id).unwrap();
+        let repeated = {
+            let id = id.clone();
+            thread::spawn(move || TABLE.start(again(&id)))
+        };
+        thread::sleep(Duration::from_millis(200));
+        assert!(!repeated.is_finished());
+        let spawned = spawn::spawn(&request).unwrap();
+        let pid = spawned.pid;
+        {
+            let mut slots = TABLE.lock();
+            slots
+                .records
+                .push(Record::spawn(&TABLE, id.clone(), spawned, None));
+            reservation.taken(&mut slots);
+        }
+        let answer = repeated.join().unwrap().unwrap();
+        assert_eq!(
+            answer,
+            Started {
+                process: id.clone(),
+                pid
+            }
+        );
+        assert_eq!(running(&marker), 1);
+        TABLE.release(ReleaseParams { process: id }).unwrap();
+
+        let id = test_id();
+        let reservation = TABLE.reserve(&id).unwrap();
+        let repeated = {
+            let id = id.clone();
+            thread::spawn(move || TABLE.start(again(&id)))
+        };
+        thread::sleep(Duration::from_millis(100));
+        drop(reservation);
+        let error = repeated.join().unwrap().unwrap_err();
+        assert_eq!(error.code, RpcError::NO_SUCH_PROCESS);
+    }
+
+    #[test]
+    fn refuses_an_id_that_is_not_sixteen_hex_digits() {
+        for id in [
+            "",
+            "0123456789abcde",
+            "0123456789abcdef0",
+            "0123456789ABCDEF",
+            "0123456789abcdeg",
+            "../../etc/passwd",
+        ] {
+            for again in [false, true] {
+                let request = StartParams {
+                    id: id.to_string(),
+                    again,
+                    ..params(&["true"])
+                };
+                let error = PROCESSES.start(request).unwrap_err();
+                assert_eq!(error.code, RpcError::INVALID_PARAMS, "{id:?}");
+            }
+        }
+        let error = RpcError::from(
+            serde_json::from_value::<StartParams>(serde_json::json!({ "argv": ["true"] }))
+                .unwrap_err(),
+        );
+        assert_eq!(error.code, RpcError::INVALID_PARAMS);
+    }
+
+    #[test]
+    fn keeps_an_ended_program_longer_than_the_host_follows() {
+        assert!(IDLE > Duration::from_secs(60 * 60));
+        let id = start(params(&["true"]));
+        finish(&id);
+        let record = PROCESSES.find(&id).unwrap();
+        assert!(!record.idle_after(Duration::from_secs(60 * 60)));
+        assert!(record.idle_after(IDLE));
+        release(&id).unwrap();
+    }
+
+    #[test]
+    fn evicts_the_ended_program_asked_about_longest_ago() {
+        static TABLE: Table = Table::new();
+        let start = |argv: &[&str]| TABLE.start(params(argv)).unwrap().process;
+        let status = |id: &String, wait_ms| {
+            TABLE.wait(WaitParams {
+                process: id.clone(),
+                wait_ms,
+            })
+        };
+        let ended = [start(&["true"]), start(&["true"])];
+        for id in &ended {
+            while status(id, 10_000).unwrap().running {}
+        }
+        thread::sleep(Duration::from_millis(10));
+        status(&ended[0], 0).unwrap();
+        let running: Vec<String> = (ended.len()..MAX_RECORDS)
+            .map(|_| start(&["sleep", "30"]))
+            .collect();
+        let newest = start(&["sleep", "30"]);
+        assert!(status(&ended[0], 0).is_ok());
+        assert_eq!(
+            status(&ended[1], 0).unwrap_err().code,
+            RpcError::NO_SUCH_PROCESS
+        );
+        for id in running.into_iter().chain([newest, ended[0].clone()]) {
+            TABLE.release(ReleaseParams { process: id }).unwrap();
+        }
     }
 
     #[test]
@@ -757,17 +1123,19 @@ mod tests {
     #[test]
     fn refuses_malformed_start_fields() {
         for params in [
-            serde_json::json!({ "argv": ["true"], "architecture": "x86" }),
-            serde_json::json!({ "argv": ["true"], "desktop": "yes" }),
+            serde_json::json!({ "id": "0123456789abcdef", "argv": ["true"], "architecture": "x86" }),
+            serde_json::json!({ "id": "0123456789abcdef", "argv": ["true"], "desktop": "yes" }),
+            serde_json::json!({ "id": "0123456789abcdef", "argv": ["true"], "again": "yes" }),
         ] {
             let error = RpcError::from(serde_json::from_value::<StartParams>(params).unwrap_err());
             assert_eq!(error.code, RpcError::INVALID_PARAMS);
         }
-        let params: StartParams = serde_json::from_value(
-            serde_json::json!({ "argv": ["true"], "desktop": true, "architecture": "x64" }),
-        )
+        let params: StartParams = serde_json::from_value(serde_json::json!({
+            "id": "0123456789abcdef", "argv": ["true"], "desktop": true, "architecture": "x64",
+        }))
         .unwrap();
         assert!(params.desktop);
+        assert!(!params.again);
         assert_eq!(params.architecture, Some(Architecture::X64));
     }
 
@@ -775,7 +1143,7 @@ mod tests {
     fn a_start_holds_a_slot_not_the_lock() {
         static TABLE: Table = Table::new();
         let reservations: Vec<_> = (0..MAX_RECORDS / 2)
-            .map(|_| TABLE.reserve().unwrap())
+            .map(|_| TABLE.reserve(&test_id()).unwrap())
             .collect();
         let running: Vec<String> = (reservations.len()..MAX_RECORDS)
             .map(|_| TABLE.start(params(&["sleep", "30"])).unwrap().process)
@@ -784,31 +1152,23 @@ mod tests {
             TABLE.start(params(&["true"])).unwrap_err().code,
             RpcError::BUSY
         );
-        assert_eq!(TABLE.reserve().err().unwrap().code, RpcError::BUSY);
+        assert_eq!(
+            TABLE.reserve(&test_id()).err().unwrap().code,
+            RpcError::BUSY
+        );
         assert!(TABLE.find(&running[0]).is_ok());
 
         drop(reservations);
         let started = TABLE.start(params(&["true"])).unwrap().process;
-        assert_eq!(TABLE.lock().reserved, 0);
+        assert!(TABLE.lock().starting.is_empty());
         let error = TABLE
             .start(params(&["osmates-no-such-program"]))
             .unwrap_err();
         assert_eq!(error.code, RpcError::SYSTEM_ERROR);
-        assert_eq!(TABLE.lock().reserved, 0);
+        assert!(TABLE.lock().starting.is_empty());
         for id in running.into_iter().chain([started]) {
             TABLE.release(ReleaseParams { process: id }).unwrap();
         }
-    }
-
-    #[test]
-    fn ids_are_16_hex_digits() {
-        let id = start(params(&["true"]));
-        assert_eq!(id.len(), 16);
-        assert!(
-            id.chars()
-                .all(|digit| matches!(digit, '0'..='9' | 'a'..='f'))
-        );
-        release(&id).unwrap();
     }
 
     #[test]
@@ -844,11 +1204,11 @@ mod tests {
         let id = with_input(&["cat"]);
         let too_long = vec![0; MAX_CHUNK + 1];
         assert_eq!(
-            input(&id, &too_long, false, 0).unwrap_err().code,
+            input(&id, &too_long, 0, false, 0).unwrap_err().code,
             RpcError::INVALID_PARAMS
         );
         assert_eq!(
-            input(&id, b"x", false, 10_001).unwrap_err().code,
+            input(&id, b"x", 0, false, 10_001).unwrap_err().code,
             RpcError::INVALID_PARAMS
         );
         for max in [0, MAX_CHUNK + 1] {
