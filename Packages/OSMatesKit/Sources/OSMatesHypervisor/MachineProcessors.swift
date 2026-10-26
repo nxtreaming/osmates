@@ -77,7 +77,8 @@ struct MachineProcessors {
         return Saved(
             processor: processor,
             interruptController: InterruptController.SavedState(
-                data: data, distributor: distributor, redistributors: redistributors),
+                data: data, distributor: distributor, redistributors: redistributors,
+                redistributorRegion: interruptController.layout.redistributorRegion),
             cpus: states)
     }
 

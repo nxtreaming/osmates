@@ -159,7 +159,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         let addressSpace = hv_vm_config_create()
         try check(hv_vm_config_set_ipa_size(addressSpace, addressBits), "hv_vm_config_set_ipa_size")
         try check(hv_vm_create(addressSpace), "hv_vm_create")
-        let interruptController = try InterruptController(cpuCount: spec.cpuCount)
+        let interruptController = try InterruptController()
         self.interruptController = interruptController
         try check(
             hv_vm_map(

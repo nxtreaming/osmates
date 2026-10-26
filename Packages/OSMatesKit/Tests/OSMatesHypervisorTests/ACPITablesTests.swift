@@ -76,7 +76,7 @@ import Testing
     @Test func pointsFromTheRootToEveryTableWithValidChecksums() throws {
         let loaded = try Loaded(
             ACPITables(
-                cpuCount: 4, caches: ProcessorCacheTests.thisMac, redistributorSize: 4 * 0x20000,
+                cpuCount: 4, caches: ProcessorCacheTests.thisMac, redistributorRegion: HypervisorLimitsTests.region,
                 messageFrameSize: 0x10000, messageInterrupts: 96..<160, hasTPM: true, batterySerial: Self.serial
             ).files())
         let rootPointer = try #require(loaded.blobs[ACPITables.rootPointerFile]?.data)
@@ -116,8 +116,8 @@ import Testing
 
     static func dsdt(serial: String = serial) throws -> Data {
         let files = ACPITables(
-            cpuCount: 1, caches: [], redistributorSize: 0x20000, messageFrameSize: 0x10000, messageInterrupts: 96..<160,
-            hasTPM: false, batterySerial: serial
+            cpuCount: 1, caches: [], redistributorRegion: HypervisorLimitsTests.region, messageFrameSize: 0x10000,
+            messageInterrupts: 96..<160, hasTPM: false, batterySerial: serial
         ).files()
         return try #require(files.first { $0.name == ACPITables.tablesFile }).data
     }
@@ -217,9 +217,8 @@ import Testing
         #expect(Data(ACPITables.physicalPresence(base: 0x0C00_5000)) == Self.physicalPresence)
         let loaded = try Loaded(
             ACPITables(
-                cpuCount: 1, caches: [], redistributorSize: 0x20000, messageFrameSize: 0x10000,
-                messageInterrupts: 96..<160,
-                hasTPM: true, batterySerial: Self.serial
+                cpuCount: 1, caches: [], redistributorRegion: HypervisorLimitsTests.region, messageFrameSize: 0x10000,
+                messageInterrupts: 96..<160, hasTPM: true, batterySerial: Self.serial
             ).files())
         let tables = try #require(loaded.blobs[ACPITables.tablesFile]?.data)
         let device = try #require(tables.firstRange(of: Data("TPM0".utf8)))
@@ -294,8 +293,8 @@ extension ACPITablesTests {
         let counter = GenerationCounter(
             memory: GuestMemory(base: 0x4000_0000, size: 4096, pointer: pointer), generation: .random(onVolume: nil))
         return ACPITables(
-            cpuCount: 1, caches: [], redistributorSize: 0x20000, messageFrameSize: 0x10000, messageInterrupts: 96..<160,
-            hasTPM: false, batterySerial: serial, hasGenerationCounter: true
+            cpuCount: 1, caches: [], redistributorRegion: HypervisorLimitsTests.region, messageFrameSize: 0x10000,
+            messageInterrupts: 96..<160, hasTPM: false, batterySerial: serial, hasGenerationCounter: true
         ).files() + counter.files
     }
 
@@ -351,8 +350,8 @@ extension ACPITablesTests {
         #expect(tables.firstRange(of: Data("VGEN".utf8)) == nil)
         #expect(tables.firstRange(of: Data("VGIA".utf8)) == nil)
         let files = ACPITables(
-            cpuCount: 1, caches: [], redistributorSize: 0x20000, messageFrameSize: 0x10000, messageInterrupts: 96..<160,
-            hasTPM: false, batterySerial: Self.serial
+            cpuCount: 1, caches: [], redistributorRegion: HypervisorLimitsTests.region, messageFrameSize: 0x10000,
+            messageInterrupts: 96..<160, hasTPM: false, batterySerial: Self.serial
         ).files()
         let commands = try #require(files.first { $0.name == ACPITables.loaderFile }).data
         #expect(commands.firstRange(of: Data(GenerationCounter.blobFile.utf8)) == nil)
@@ -366,7 +365,7 @@ extension ACPITablesTests {
     static func tables(cpuCount: Int, caches: [ProcessorCache] = ProcessorCacheTests.thisMac) throws -> [String: Data] {
         let loaded = try Loaded(
             ACPITables(
-                cpuCount: cpuCount, caches: caches, redistributorSize: UInt64(cpuCount) * 0x20000,
+                cpuCount: cpuCount, caches: caches, redistributorRegion: HypervisorLimitsTests.region,
                 messageFrameSize: 0x10000, messageInterrupts: 96..<160, hasTPM: false, batterySerial: serial
             ).files())
         let rootPointer = try #require(loaded.blobs[ACPITables.rootPointerFile]?.data)
@@ -488,7 +487,8 @@ extension ACPITablesTests {
         #expect(pptt.integer(UInt32.self, at: 132 + 76 * 19 + 12) == 19)
         let cpus = try #require(
             MachineDescription(
-                cpuCount: 20, memorySize: 1 << 30, distributorSize: 0x10000, redistributorSize: 20 * 0x20000,
+                cpuCount: 20, memorySize: 1 << 30, distributorSize: 0x10000,
+                redistributorRegion: HypervisorLimitsTests.region,
                 messageFrameSize: 0x10000, messageInterrupts: 96..<160, hasTPM: false
             ).deviceTree().children.first { $0.name == "cpus" })
         let names = cpus.children.map(\.name)

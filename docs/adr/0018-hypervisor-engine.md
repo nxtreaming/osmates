@@ -7,7 +7,10 @@
   interface back at power-on. Adds `restarts` after `stops` to point 1 of
   [ADR-0055](0055-windows-suite-on-a-base-install.md), 47 steps in all. Part 2 of
   [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves and restores the state of decision 2's flash banks, PL011 and
-  PL031, for snapshots with memory.
+  PL031, for snapshots with memory. Decision 2 is amended for the engine's GIC layout (2026-10-26), with point 7 of
+  [ADR-0079](0079-snapshots-and-machine-settings.md): the redistributors move from `0x080A_0000` to `0x0A00_0000`, where
+  the region Hypervisor.framework documents fits, the device tree and the MADT give the whole region, and a saved state
+  with another region is refused, a check added to point 7 of [ADR-0064](0064-hypervisor-memory-and-suspend.md).
 - Date: 2026-10-07
 - Evidence: `IntegrationTests.HypervisorEngine`, `OSMatesHypervisorTests`, `DebianArchiveTests`, the opt-in
   `DebianFirmwareTests`; spike S6. The opt-in `IntegrationTests.Windows` bugchecks Windows from the keyboard and
@@ -26,6 +29,33 @@
   places the Windows suite's `restarts` step, which restarts Windows 20 times and checks that the firmware starts
   Windows Boot Manager each time. Windows' restarts leave no priority, so it checks the reset path; the probe and
   `keyboard-bugcheck` check the restore.
+  GIC layout: `HypervisorLimitsTests`, `MemoryMapTests`, `MachineStateTests.refusesAnotherRedistributorRegion`,
+  `MachineProcessorsTests.savesTheGICBothWaysAndEveryVCPU`, `ACPITablesTests`;
+  `IntegrationTests.HypervisorEngine.bringsEveryVCPUOnlineThroughTheRedistributors` boots Debian 13 with 4 vCPUs and
+  checks that they are all online, that `/proc/interrupts` has GICv3's, that Linux took as GICR a range from
+  `0x0A00_0000` past the 4 vCPUs' frames and below the TPM, and that the UART claimed its registers and no device's
+  claim failed. A probe on this Mac (M4 Pro, macOS 27.0.1, 2026-10-26) built a VM and its GIC as the engine
+  does and ran one load or store at a time on vCPU 0:
+  - Hypervisor.framework reports a 64 KiB distributor, a redistributor region of 32 MiB with 128 KiB redistributors, a
+    64 KiB base alignment, a 64 KiB MSI frame and 64 vCPUs at most.
+  - `hv_gic_create` refuses a region that overlaps the distributor or the MSI frame, at bases `0x0602_0000`,
+    `0x0700_0000`, `0x07FE_0000` and `0x0801_0000`, and takes one that ends at the distributor, at `0x0600_0000`: the
+    framework holds the whole region.
+  - At `0x0A00_0000`, with 1 and with 64 vCPUs, the GIC answers in the frames of the vCPUs made, the last of which has
+    `GICR_TYPER.Last` (`0x10` with 1 vCPU, `0x30F_0000_3F10` for vCPU 63 of 64), and every access past them, to the
+    region's last word, reaches the engine as a data abort, as do the UART, the TPM and the PCI window. `0x0C01_0000`
+    and `0x0E00_0000` behaved the same.
+  - At the old base, the UART, RTC, fw_cfg, generic event device and power supply pages inside the region still reached
+    the engine with 1, 2 and 64 vCPUs. The old layout ran on that, which the header does not promise.
+  - `hv_gic_set_state` takes data saved in a GIC at the same base and refuses data saved at `0x080A_0000` in a GIC at
+    `0x0A00_0000` (`HV_BAD_ARGUMENT`).
+
+  On the change's tree, the same day, at a host load of 15 to 39: a new clone of `winbase-dd8add0` started in 53
+  seconds with its agent answering, its console had the firmware's banner, it reached the desktop, Windows counted 4
+  logical processors for 4 vCPUs, and a memory snapshot's revert went on from memory, the GIC through its data in 1.58
+  seconds. Debian 13 found the redistributors of its 4 vCPUs at `0x0A00_0000`, `0x0A02_0000`, `0x0A04_0000` and
+  `0x0A06_0000`, brought all 4 up and took `0a000000-0bffffff` as GICR. The state probe's guest device sat at
+  `0x0A00_0000`, inside the region, and `restoresEveryRegisterAndTheGIC` failed until it moved to `0x0E00_0000`.
 
 ## Context
 
@@ -43,9 +73,40 @@ Spike S6 found that EDK2 releases after 2024.08 hang in `wfi` under QEMU's Hyper
    `EngineRouter` gives each spec the engine its boot method needs: the new `firmware` boot method runs on this
    engine, every other on Virtualization. The worker has the `com.apple.security.hypervisor` entitlement.
 2. **Machine model.** QEMU's virt layout: the firmware and its variable store as two 64 MiB CFI flash banks at 0,
-   the GICv3 distributor at `0x0800_0000` and redistributors at `0x080A_0000`, a PL011 UART at `0x0900_0000`, a
-   PL031 clock at `0x0901_0000`, and memory from `0x4000_0000`. The engine writes a device tree at the start of
-   memory, where EDK2's ArmVirtQemu firmware reads it.
+   the GICv3 distributor at `0x0800_0000`, a PL011 UART at `0x0900_0000`, a PL031 clock at `0x0901_0000`, and memory
+   from `0x4000_0000`. The engine writes a device tree at the start of memory, where EDK2's ArmVirtQemu firmware reads
+   it. The GIC's redistributors are not where QEMU's virt machine has them:
+   - Hypervisor.framework takes one redistributor base, and its region "will contain redistributors for all vCPUs
+     supported by the virtual machine" (`hv_gic_config_set_redistributor_base`), two 64 KiB frames each
+     (`hv_gic_get_redistributor_region_size`). On this Mac that is 32 MiB, 256 redistributors for at most 64 vCPUs.
+     QEMU's slot at `0x080A_0000` has 15.375 MiB up to the UART, room for 123.
+   - The region starts at `0x0A00_0000`, where QEMU's virt machine has its virtio-mmio transports, which no device here
+     uses, and has 32 MiB up to the next device, the TPM at `0x0C00_0000`. That is inside the 128 MiB from
+     `0x0800_0000` that ArmVirtQemu maps as device memory (`QemuVirtMemInfoLib.c` lines 26 to 27 and 108 to 112 of
+     edk2 2025.02-8+deb13u1, whose Debian patches touch neither `ArmVirtPkg` nor `ArmGicDxe`). The firmware takes the
+     base from the device tree's `arm,gic-v3` node and ignores the size (`ArmVirtGicArchLib.c` lines 88 to 95).
+   - The device tree's `reg` and the MADT's GICR structure (ACPI 6.5, 5.2.12.17) give the whole region, as QEMU's virt
+     machine gives its slot and not its vCPUs' frames (`hw/arm/virt.c` lines 980 to 985 and `hw/arm/virt-acpi-build.c`
+     lines 1081 to 1083 of QEMU v11.1.2). `GICR_TYPER.Last` marks the last redistributor of a contiguous run (Arm IHI
+     0069, `GICR_TYPER` bit 4). Linux maps the size it is given and walks the frames from the base to it
+     (`drivers/irqchip/irq-gic-v3.c` lines 1009 to 1046, 2300 and 2369 of v6.12), and the firmware walks them the same
+     way (`ArmGicV3Dxe.c` lines 81 to 117), so neither reads past the last vCPU's frame.
+   - `HypervisorLimits.addressBits` and `InterruptController` make one start check: from its base the region ends at or
+     below the next device. A host whose region does not runs no machine, and the error names the region's size and
+     the room. A region of 512 redistributors, 64 MiB, fits no free slot of this map below the PCI window.
+   - A saved state records the region, and a restore into a machine whose region differs is refused, not moved, as
+     Hypervisor.framework refuses its own data at another base.
+
+   Not chosen:
+   - the region above memory, as QEMU's second redistributor region, which widens the guest's address space for a
+     region the low slot holds;
+   - QEMU's slot with only the machine's vCPUs' frames described, which leaves the rest of the region over the UART,
+     the RTC, fw_cfg, the generic event device and the power supply, against the header. QEMU's own Hypervisor.framework
+     accelerator does this: it gives the framework `0x080A_0000` (`target/arm/hvf/hvf.c` lines 1357 to 1360 of
+     v11.1.2) and refuses a second region (`hw/intc/arm_gicv3_hvf.c` lines 702 to 708). It runs because those
+     devices' pages still reach the VMM, as the probe found at the old base;
+   - `0x0C01_0000` after the TPM, 63.9 MiB up to the PCI window, which splits QEMU's platform bus where the TPM sits
+     and holds no 64 MiB region either.
 3. **CPU and interrupts.** One thread per vCPU, all created before any runs. The interrupt controller is the GICv3
    Hypervisor.framework provides in the kernel. The engine handles:
    - data aborts on device registers, decoded from the syndrome;

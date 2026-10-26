@@ -6,7 +6,6 @@ enum MemoryMap {
     static let gicDistributor: UInt64 = 0x0800_0000
     // The GICv2m-style frame that message-signaled interrupts write to, where QEMU's virt machine has its v2m.
     static let gicMessageFrame: UInt64 = 0x0802_0000
-    static let gicRedistributors: UInt64 = 0x080A_0000
     static let uart: UInt64 = 0x0900_0000
     static let rtc: UInt64 = 0x0901_0000
     static let firmwareConfiguration: UInt64 = 0x0902_0000
@@ -14,6 +13,9 @@ enum MemoryMap {
     static let genericEvents: UInt64 = 0x0908_0000
     // The battery's and the AC adapter's registers, on a page QEMU's virt machine leaves free.
     static let powerSupply: UInt64 = 0x090D_0000
+    // QEMU's virtio-mmio slot, unused here: the region outgrows QEMU's redistributor slot (ADR-0018).
+    static let gicRedistributors: UInt64 = 0x0A00_0000
+    static let gicRedistributorRoom = tpm - gicRedistributors
     // Where QEMU's virt machine has its platform bus, on which it puts a TPM.
     static let tpm: UInt64 = 0x0C00_0000
     static let tpmSize: UInt64 = 0x5000

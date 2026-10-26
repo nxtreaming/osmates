@@ -5,7 +5,7 @@ struct MachineDescription {
     let cpuCount: Int
     let memorySize: UInt64
     let distributorSize: UInt64
-    let redistributorSize: UInt64
+    let redistributorRegion: InterruptController.RedistributorRegion
     let messageFrameSize: UInt64
     let messageInterrupts: Range<UInt32>
     let hasTPM: Bool
@@ -13,19 +13,20 @@ struct MachineDescription {
     init(cpuCount: Int, memorySize: UInt64, interruptController: InterruptController, hasTPM: Bool) {
         self.init(
             cpuCount: cpuCount, memorySize: memorySize, distributorSize: interruptController.distributorSize,
-            redistributorSize: interruptController.redistributorSize,
+            redistributorRegion: interruptController.layout.redistributorRegion,
             messageFrameSize: interruptController.messageFrameSize,
             messageInterrupts: interruptController.messageInterrupts, hasTPM: hasTPM)
     }
 
     init(
-        cpuCount: Int, memorySize: UInt64, distributorSize: UInt64, redistributorSize: UInt64,
-        messageFrameSize: UInt64, messageInterrupts: Range<UInt32>, hasTPM: Bool
+        cpuCount: Int, memorySize: UInt64, distributorSize: UInt64,
+        redistributorRegion: InterruptController.RedistributorRegion, messageFrameSize: UInt64,
+        messageInterrupts: Range<UInt32>, hasTPM: Bool
     ) {
         self.cpuCount = cpuCount
         self.memorySize = memorySize
         self.distributorSize = distributorSize
-        self.redistributorSize = redistributorSize
+        self.redistributorRegion = redistributorRegion
         self.messageFrameSize = messageFrameSize
         self.messageInterrupts = messageInterrupts
         self.hasTPM = hasTPM
@@ -76,7 +77,7 @@ struct MachineDescription {
             "reg",
             regions: [
                 (MemoryMap.gicDistributor, distributorSize),
-                (MemoryMap.gicRedistributors, redistributorSize),
+                (redistributorRegion.base, redistributorRegion.size),
             ])
         gic.set("#redistributor-regions", cells: [1])
         gic.set("#address-cells", cells: [2])

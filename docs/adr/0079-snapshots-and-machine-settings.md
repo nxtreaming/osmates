@@ -28,6 +28,9 @@
   [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md) adds the Storage pane after Hardware
   and a snapshot's `partitionGrowth`, and a clone of a snapshot takes the snapshot's disk size. It amends point 6: the
   disk grows through the `grow-disk` job, not `MachineSettingChange`.
+  Point 7 is amended for the engine's GIC layout (2026-10-26), with decision 2 of
+  [ADR-0018](0018-hypervisor-engine.md): the redistributor region's room runs from `0x0A00_0000` to the TPM, 32 MiB,
+  not below the UART, where this Mac's 32 MiB region did not fit and every engine machine was refused.
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,
@@ -54,7 +57,9 @@
   shared network is the view's text while `MachineSettingsModel.network` is shared, which `offersKnownSharedNetworks`
   checks; only `MachineSettingsUITests.testSharedNetworkShowsTheRestartNote` sees the note.
   On this Mac (macOS 27, 12 cores, 24 GiB): Hypervisor.framework reports 64 vCPUs, a 36-bit default and a 40-bit
-  largest guest address size and 128 KiB redistributors, so the host's 12 cores and 24 GiB bind first.
+  largest guest address size and 128 KiB redistributors in a region of 32 MiB, so the host's 12 cores and 24 GiB bind
+  first. The GIC layout's amendment: `HypervisorLimitsTests.runsMachinesOnThisMacsRedistributorRegion` and
+  `refusesARegionPastTheNextDeviceNamingBothSizes`, and ADR-0018's probe.
 
 ## Context
 
@@ -175,8 +180,10 @@ What existed:
    the creator's steppers take their ranges from it. Virtualization's limits come from its configuration class, which
    osmatesd reads. The engine checks its own at start: it refuses more vCPUs than Hypervisor.framework allows, runs no
    machine on a host whose GIC redistributor region, which holds a redistributor for every vCPU the framework
-   supports, does not fit below the UART, and sizes the guest address space for the machine's memory, the default
-   size unless the memory needs more, so osmatesd needs no hypervisor entitlement.
+   supports, does not end at or below the next device from its base, `0x0A00_0000`
+   ([ADR-0018](0018-hypervisor-engine.md) decision 2), and says the region's size and the room, and sizes the guest
+   address space for the machine's memory, the default size unless the memory needs more, so osmatesd needs no
+   hypervisor entitlement.
 8. **Settings window.** One window per machine, a `TabView` with a sidebar, titled with the machine and the pane. It
    opens on the machine's last pane, kept in the user's defaults and forgotten with the machine; a link's pane wins. A
    stepper, toggle or picker applies at once, a text field on Return or when it loses focus. An error shows under its

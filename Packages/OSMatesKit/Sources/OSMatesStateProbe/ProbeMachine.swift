@@ -26,7 +26,7 @@ final class ProbeMachine: MachineContext, @unchecked Sendable {
     init(resets: Int) throws {
         resetCount = Atomic(resets)
         try check(hv_vm_create(nil), "hv_vm_create")
-        interruptController = try InterruptController(cpuCount: Self.cpuCount)
+        interruptController = try InterruptController()
         guard let pointer = mmap(nil, Int(Self.memorySize), PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0),
             pointer != MAP_FAILED
         else { throw HypervisorError.call("mmap", errno) }

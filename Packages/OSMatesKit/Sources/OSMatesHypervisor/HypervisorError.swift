@@ -12,6 +12,8 @@ public enum HypervisorError: Error, Equatable, Sendable {
     case cpuStopped(Int)
     // More than this Mac's engine gives a machine, with the limit (ADR-0079).
     case overLimit(String)
+    // This Mac's GIC redistributor region and the room the memory map has for it, in bytes (ADR-0018).
+    case redistributorRegionTooLarge(size: UInt64, room: UInt64)
 }
 
 extension HypervisorError: CustomStringConvertible {
@@ -38,8 +40,15 @@ extension HypervisorError: CustomStringConvertible {
             "The saved state cannot be restored: \(reason)"
         case .cpuStopped(let index):
             "vCPU \(index) stopped before it could save or restore its state."
+        case .redistributorRegionTooLarge(let size, let room):
+            "This Mac's Hypervisor.framework gives the GIC a redistributor region of \(binarySize(size)), and the "
+                + "engine's memory map has room for \(binarySize(room)), so the engine runs no machine."
         }
     }
+}
+
+func binarySize(_ bytes: UInt64) -> String {
+    bytes % (1 << 20) == 0 ? "\(bytes >> 20) MiB" : "\(bytes >> 10) KiB"
 }
 
 func check(_ result: hv_return_t, _ function: String) throws {

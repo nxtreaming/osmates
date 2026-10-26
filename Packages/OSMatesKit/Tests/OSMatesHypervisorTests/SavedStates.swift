@@ -5,7 +5,8 @@ import Hypervisor
 
 // Saved states of the shapes a machine on this engine has, for the tests of saving and restoring (ADR-0064).
 enum SavedStates {
-    static let layout = InterruptController.Layout(interruptCount: 160)
+    static let layout = InterruptController.Layout(
+        interruptCount: 160, redistributorRegion: HypervisorLimitsTests.region)
     static let vectorLength = 64
 
     static let processor = ProcessorIdentity(
@@ -64,7 +65,7 @@ enum SavedStates {
             guestCounter: 0xFFFF_FFFF_FFFF_FF00, resets: 3,
             interruptController: InterruptController.SavedState(
                 data: Data((0..<4096).map { UInt8(truncatingIfNeeded: $0 * 7) }), distributor: distributor,
-                redistributors: (0..<cpuCount).map(redistributor)),
+                redistributors: (0..<cpuCount).map(redistributor), redistributorRegion: layout.redistributorRegion),
             cpus: (0..<cpuCount).map { cpu($0, streaming: $0 == 0) })
     }
 }
