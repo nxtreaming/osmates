@@ -30,7 +30,9 @@ import Testing
     }
 
     // A library machine that osmatesd runs in worker 7, and this worker's runner of it.
-    func running() async throws -> (model: MachineWindowModel, machine: FakeMachine, run: Task<Void, Never>) {
+    func running(service: (any VirtualMachineService)? = nil) async throws
+        -> (model: MachineWindowModel, machine: FakeMachine, run: Task<Void, Never>)
+    {
         var request = MachineRequest(
             name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30)
         request.display = DisplaySpec(width: 1280, height: 800)
@@ -40,12 +42,15 @@ import Testing
             of: VirtualMachineSpec(
                 id: configuration.id, name: "dev", cpuCount: 2, memorySize: 2 << 30,
                 boot: .uefi(UEFIBoot(variableStore: URL(filePath: "/dev/nvram.bin"))),
-                display: DisplaySpec(width: 1280, height: 800), guestSystem: .linux))
+                display: DisplaySpec(width: 1280, height: 800), guestSystem: .linux),
+            service: service)
     }
 
     // A machine osmatesd started in worker 7, and the window this worker shows of it.
     func window(
-        of spec: VirtualMachineSpec, startWait: Duration = .seconds(5), hostNetwork: FakeHostNetwork = FakeHostNetwork()
+        of spec: VirtualMachineSpec, startWait: Duration = .seconds(5),
+        hostNetwork: FakeHostNetwork = FakeHostNetwork(),
+        service: (any VirtualMachineService)? = nil
     ) async throws -> (model: MachineWindowModel, machine: FakeMachine, run: Task<Void, Never>) {
         _ = try await supervisor.checkIn(spec.id, worker: 7, control: control)
         try await supervisor.report(.running, detail: nil, for: spec.id)
@@ -53,7 +58,7 @@ import Testing
             id: spec.id, worker: 7, coordinator: FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec)),
             engine: engine, hostNetwork: hostNetwork, guestAgents: .success(FakeGuestAgent.packages))
         let model = MachineWindowModel(
-            spec: spec, runner: runner, service: supervisor, worker: 7,
+            spec: spec, runner: runner, service: service ?? supervisor, worker: 7,
             timing: MachineWindowModel.Timing(eventWait: .milliseconds(100), startWait: startWait))
         Task { await model.follow() }
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }
@@ -172,7 +177,9 @@ import Testing
 
         #expect(try await model.learnTraits() == .installation)
         #expect(service.calls("info") == 0)
-        await #expect(throws: ServiceError.creationExists("win", interrupted: false)) { try await model.start() }
+        await #expect(throws: ServiceError.creationExists("win", interrupted: false)) {
+            try await model.start(forThePerson: true)
+        }
         #expect(service.calls("start") == 0 && service.calls("startMachine") == 0)
     }
 
@@ -218,7 +225,7 @@ import Testing
         try await model.learnTraits()
         try await stop(model, machine, run)
 
-        let start = Task { try await model.start() }
+        let start = Task { try await model.start(forThePerson: true) }
         try await until { launcher.launched.count == 2 }
         #expect(model.isStarting)
         _ = try await supervisor.checkIn(model.spec.id, worker: 42, control: control)
@@ -226,6 +233,39 @@ import Testing
 
         #expect(try await start.value == 42)
         #expect(!model.isStarting)
+        #expect(control.windowShows == 1, "the person pressed Start here: the new window has them (ADR-0074)")
+    }
+
+    // ADR-0074: the new worker's window waits for a click when the person never came to the stopped one.
+    @Test func aStartFromAWindowThePersonNeverCameToShowsNoWindow() async throws {
+        let (model, machine, run) = try await running()
+        try await model.learnTraits()
+        try await stop(model, machine, run)
+
+        let start = Task { try await model.start(forThePerson: false) }
+        try await until { launcher.launched.count == 2 }
+        _ = try await supervisor.checkIn(model.spec.id, worker: 42, control: control)
+        try await supervisor.report(.running, detail: nil, for: model.spec.id)
+
+        #expect(try await start.value == 42)
+        #expect(control.windowShows == 0)
+    }
+
+    // A new window osmatesd does not reach waits for a click, and the start still hands over (ADR-0074).
+    @Test func aStartHandsOverWhenTheWindowIsNotShown() async throws {
+        let service = ForwardingService(supervisor)
+        service.refusesWindowShows = true
+        let (model, machine, run) = try await running(service: service)
+        try await model.learnTraits()
+        try await stop(model, machine, run)
+
+        let start = Task { try await model.start(forThePerson: true) }
+        try await until { launcher.launched.count == 2 }
+        _ = try await supervisor.checkIn(model.spec.id, worker: 42, control: control)
+        try await supervisor.report(.running, detail: nil, for: model.spec.id)
+
+        #expect(try await start.value == 42)
+        #expect(service.calls("showWindow") == 1 && control.windowShows == 0)
     }
 
     // A machine from a spec file starts from its spec again, not from the memory it was restored from.
@@ -242,7 +282,7 @@ import Testing
         #expect(!model.hasLibraryWindows)
         try await stop(model, machine, run)
 
-        let start = Task { try await model.start() }
+        let start = Task { try await model.start(forThePerson: true) }
         try await until { launcher.launched.count == 2 }
         let assignment = try await supervisor.checkIn(spec.id, worker: 42, control: control)
         try await supervisor.report(.running, detail: nil, for: spec.id)
@@ -255,7 +295,7 @@ import Testing
         let (model, machine, run) = try await running()
         try await stop(model, machine, run)
 
-        let start = Task { try await model.start() }
+        let start = Task { try await model.start(forThePerson: true) }
         try await until { launcher.launched.count == 2 }
         _ = try await supervisor.checkIn(model.spec.id, worker: 42, control: control)
         try await supervisor.report(.failed, detail: "the disk is missing", for: model.spec.id)
@@ -279,7 +319,7 @@ import Testing
         try await stop(model, machine, run)
 
         await #expect(throws: ServiceError.launchFailed("The machine did not start within 0.3 seconds.")) {
-            try await model.start()
+            try await model.start(forThePerson: true)
         }
         #expect(launcher.launched.count == 2, "osmatesd started it; no worker ran it in time")
     }
@@ -335,7 +375,7 @@ import Testing
         let (model, machine, run) = try await running()
         try await stop(model, machine, run)
 
-        let start = Task { try await model.start() }
+        let start = Task { try await model.start(forThePerson: true) }
         try await until { launcher.launched.count == 2 }
         _ = try await supervisor.checkIn(model.spec.id, worker: 42, control: control)
         try await supervisor.report(.failed, detail: "the disk is missing", for: model.spec.id)

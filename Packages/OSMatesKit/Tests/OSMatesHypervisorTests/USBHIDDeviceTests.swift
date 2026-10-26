@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesDomain
 import Synchronization
 import Testing
 
@@ -107,6 +108,27 @@ import Testing
         _ = configured(armed: true)
         keyboard.send(reports[0])
         #expect(!keyboard.isWaking, "a reset ends the suspension")
+    }
+
+    // HID 1.11 7.2.1: GET_REPORT answers with the current state and leaves the interrupt pipe's reports as they are, so
+    // a guest that asks gets no move twice (ADR-0074).
+    @Test func getReportLeavesTheReportsQueued() {
+        let tablet = USBHIDDevice(.tablet)
+        _ = tablet.control(Self.setConfiguration, data: Data())
+        let moves = [DisplayPoint(x: 100, y: 200), DisplayPoint(x: 300, y: 400)].map {
+            USBInput.tabletReport($0, width: 1280, height: 800, buttons: 0)
+        }
+        for move in moves {
+            tablet.send(move)
+        }
+
+        let current = tablet.control(USBSetup(requestType: 0xA1, request: 0x01, value: 0x0100, length: 7), data: Data())
+
+        #expect(current == moves[1])
+        for move in moves {
+            #expect(tablet.transferIn(endpoint: 1, length: 7) == .completed(move))
+        }
+        #expect(tablet.transferIn(endpoint: 1, length: 7) == .pending)
     }
 
     @Test func saysOnceThatInputWaitsWithoutRemoteWakeup() {

@@ -14,7 +14,7 @@ private func overlayWindow(above parent: NSWindow, ignoresMouse: Bool) -> NSWind
 }
 
 // "Press ⌃⌥ to release the keyboard", with what system shortcuts stay with the Mac below it, near the top of the
-// display for a moment, and read out by VoiceOver.
+// display for a moment, and read out by VoiceOver; for a window opened in the background, how to type in it (ADR-0074).
 @MainActor
 final class CaptureNotice {
     private weak var parent: NSWindow?
@@ -28,11 +28,19 @@ final class CaptureNotice {
     }
 
     func show(over area: NSRect, releasesWithChord: Bool, staysWithMac: String?) {
-        guard let parent else { return }
         let text =
             releasesWithChord
             ? String(localized: "Press ⌃⌥ to release the keyboard")
             : String(localized: "Choose Machine > Release Keyboard to release the keyboard")
+        show(text, detail: staysWithMac, over: area)
+    }
+
+    func showUnattended(over area: NSRect, machine: String) {
+        show(String(localized: "Click in the window to type in “\(machine)”."), detail: nil, over: area)
+    }
+
+    private func show(_ text: String, detail: String?, over area: NSRect) {
+        guard let parent else { return }
         let window = self.window ?? overlayWindow(above: parent, ignoresMouse: true)
         self.window = window
         let label = NSTextField(labelWithString: text)
@@ -41,11 +49,11 @@ final class CaptureNotice {
         let lines = NSStackView(views: [label])
         lines.orientation = .vertical
         lines.spacing = 4
-        if let staysWithMac {
-            let detail = NSTextField(labelWithString: staysWithMac)
-            detail.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-            detail.textColor = .secondaryLabelColor
-            lines.addArrangedSubview(detail)
+        if let detail {
+            let label = NSTextField(labelWithString: detail)
+            label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+            label.textColor = .secondaryLabelColor
+            lines.addArrangedSubview(label)
         }
         let background = NSVisualEffectView()
         background.material = .hudWindow
@@ -75,7 +83,7 @@ final class CaptureNotice {
         NSAccessibility.post(
             element: parent, notification: .announcementRequested,
             userInfo: [
-                .announcement: [text, staysWithMac].compactMap(\.self).joined(separator: ". "),
+                .announcement: [text, detail].compactMap(\.self).joined(separator: ". "),
                 .priority: NSAccessibilityPriorityLevel.high.rawValue,
             ])
         fade?.cancel()

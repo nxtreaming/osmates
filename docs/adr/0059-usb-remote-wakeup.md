@@ -15,7 +15,9 @@
   report waits until the guest took the one before and for its slot, a key interval after the slot before, within the
   request's keyboard budget; a keyboard the guest reads is waited for without the 100 ms memo; and a cancelled task's
   waits end at once. Part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) holds the devices' wakes while a
-  machine is saved, serves every port once a restored one runs, and logs each port restored in U3.
+  machine is saved, serves every port once a restored one runs, and logs each port restored in U3. Point 11 is amended
+  by [ADR-0074](0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md): `keyboard-wake`
+  takes the window's move before, between or after the keys, and low-level hooks must see the move once.
 - Date: 2026-10-17
 - Evidence: `XHCITests` (`wakesASuspendedPortForInput`, `waitsFiveMillisecondsOfGuestTimeBeforeWaking`,
   `holdsInputOfAPortSuspendedWithoutRemoteWakeup`, `servesAWaitingTDWhenItsPortReturnsToU0`,

@@ -234,6 +234,42 @@ import XPC
         }
     }
 
+    // osmatesd names a client's caller to the worker beside the input's origin, and its end; showWindow goes on to the
+    // worker (ADR-0074, ADR-0077 point 9).
+    @Test func carriesTheCallerAndItsEnd() throws {
+        let client = InputCaller.client(UUID())
+        let actions: [InputAction] = [.keyDown(.shift), .buttonDown(.left, at: DisplayPoint(x: 3, y: 4))]
+        let perform = try MessageEnvelope.decode(
+            WorkerRequest.self,
+            from: MessageEnvelope.encode(WorkerRequest.perform(actions, by: client, origin: .agent)))
+        let ended = try MessageEnvelope.decode(
+            WorkerRequest.self, from: MessageEnvelope.encode(WorkerRequest.callerEnded(client)))
+        let shows = try MessageEnvelope.decode(
+            WorkerRequest.self, from: MessageEnvelope.encode(WorkerRequest.showWindow))
+        guard case .perform(let performed, let caller, let origin) = perform.body,
+            case .callerEnded(let endedCaller) = ended.body, case .showWindow = shows.body
+        else {
+            Issue.record("Decoded \(perform.body), \(ended.body) and \(shows.body)")
+            return
+        }
+        #expect(performed == actions && caller == client && origin == .agent && endedCaller == client)
+        for caller in [InputCaller.window, .osmatesd] {
+            let decoded = try MessageEnvelope.decode(
+                WorkerRequest.self, from: MessageEnvelope.encode(WorkerRequest.callerEnded(caller)))
+            guard case .callerEnded(caller) = decoded.body else {
+                Issue.record("Decoded \(decoded.body)")
+                return
+            }
+        }
+        let id = VirtualMachineID()
+        let request = try MessageEnvelope.decode(
+            DaemonRequest.self, from: MessageEnvelope.encode(DaemonRequest.showWindow(machine: id)))
+        guard case .showWindow(id) = request.body else {
+            Issue.record("Decoded \(request.body)")
+            return
+        }
+    }
+
     // A machine's events by its name or identifier, also once osmatesd no longer lists it (ADR-0035).
     @Test func roundTripsEventsOfAMachineByName() throws {
         let request = try MessageEnvelope.decode(

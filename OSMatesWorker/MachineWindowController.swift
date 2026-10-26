@@ -15,6 +15,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     private var container: DisplayContainerView?
     private let input: any DisplayInput
     private var capture: InputCapture?
+    // Once the machine stopped: whether the person came to the window, and its keys until they do.
+    private var stoppedKeys: StoppedWindowKeys?
     private let systemShortcuts: SystemShortcuts
     private var sizing: DisplayWindowSizing
     private var settleTimer: Timer?
@@ -35,9 +37,11 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     // Opens a link in the app the worker belongs to (ADR-0079).
     var openLink: (AppLink) -> Void = { _ in }
 
+    // Unattended, the window opened without the person's request: the display area has the focus, not the display, and
+    // keys go nowhere until the person comes to it (ADR-0074).
     init(
         model: MachineWindowModel, showing view: NSView, input: any DisplayInput, pasteboard: SystemPasteboard,
-        systemShortcuts: SystemShortcuts
+        systemShortcuts: SystemShortcuts, attended: Bool
     ) {
         self.model = model
         self.pasteboard = pasteboard
@@ -73,7 +77,6 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             displaying: view, width: display.width, height: display.height, machineName: spec.name)
         self.container = container
         window.contentView = container
-        window.initialFirstResponder = view
         let frameName = "OSMates machine \(spec.id)"
         if !window.setFrameUsingName(frameName) {
             let screen = (window.screen ?? NSScreen.main).map { window.contentRect(forFrameRect: $0.visibleFrame).size }
@@ -88,7 +91,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
 
         let capture = InputCapture(
             window: window, container: container, input: input, style: model.shortcuts,
-            system: model.traits.system)
+            system: model.traits.system, attended: attended)
+        window.initialFirstResponder = capture.state.opensWithDisplayFocus ? view : container
         capture.changed = { [weak self] change in self?.captureChanged(change) }
         capture.personUsed = { [weak model] in
             guard let model else { return }
@@ -113,6 +117,25 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             machineWindow.orderFront(nil)
         }
         followPause(model.report)
+    }
+
+    // osmatesd's showWindow, for the library's Show Window and Start and a stopped window's Start.
+    func personAskedForTheWindow() {
+        capture?.shownForThePerson()
+        stoppedKeys?.personCame()
+    }
+
+    // A click on the Dock icon.
+    func personCame() {
+        capture?.personCame()
+        stoppedKeys?.personCame()
+    }
+
+    // The worker became active while the window waits for the person: true when it says how to type in it.
+    func becameActive() -> Bool {
+        guard (capture?.state ?? stoppedKeys?.state)?.dropsKeys == true else { return false }
+        notice.showUnattended(over: displayArea, machine: model.spec.name)
+        return true
     }
 
     // MARK: - The machine's reports
@@ -727,7 +750,10 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     // The display and its view go, so that the machine they belong to can go too.
     func showStopped() {
-        capture?.end()
+        if let capture {
+            capture.end()
+            stoppedKeys = StoppedWindowKeys(window: machineWindow, state: capture.state)
+        }
         capture = nil
         notice.hide()
         pausedOverlay.hide()
@@ -755,9 +781,10 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         guard stoppedView != nil, !model.isStarting else { return }
         machineWindow.saveFrame(usingName: "OSMates machine \(model.spec.id)")
         let model = model
+        let forThePerson = stoppedKeys?.state.isAttended == true
         Task {
             do {
-                handOver(try await model.start(withoutNetwork: withoutNetwork))
+                handOver(try await model.start(forThePerson: forThePerson, withoutNetwork: withoutNetwork))
             } catch ServiceError.networkUnavailable(let problem) where !withoutNetwork {
                 offerStartWithoutNetwork(problem)
             } catch {

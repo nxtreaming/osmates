@@ -210,11 +210,11 @@ import Testing
         try await settled(coordinator)
         let corner = InputAction.move(to: DisplayPoint(x: 1500, y: 900))
         _ = try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000))
-        try await runner.perform([corner])
+        try await runner.perform([corner], by: .agent)
 
         _ = try await runner.resizeDisplay(DisplaySpec(width: 1280, height: 800))
 
-        await #expect(throws: ServiceError.self) { try await runner.perform([corner]) }
+        await #expect(throws: ServiceError.self) { try await runner.perform([corner], by: .agent) }
         #expect(try machine.performed == [corner, .move(to: DisplayPoint(x: 1279, y: 799))])
         await stop(run)
     }
@@ -224,14 +224,14 @@ import Testing
         let (runner, coordinator, run) = try await running()
         try await settled(coordinator)
         _ = try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000))
-        try await runner.perform([.move(to: DisplayPoint(x: 1500, y: 900))])
+        try await runner.perform([.move(to: DisplayPoint(x: 1500, y: 900))], by: .agent)
 
         _ = try await runner.resizeDisplay(DisplaySpec(width: 1280, height: 800))
 
         #expect(try machine.performed.last == .move(to: DisplayPoint(x: 1279, y: 799)))
         #expect(try await runner.displayState().pointer == DisplayPoint(x: 1279, y: 799))
         let click = InputAction.click(at: DisplayPoint(x: 10, y: 10), button: .left, count: 1, modifiers: [])
-        try await runner.perform([click])
+        try await runner.perform([click], by: .agent)
         #expect(try machine.performed.suffix(2) == [.move(to: DisplayPoint(x: 1279, y: 799)), click])
         await stop(run)
     }
@@ -245,7 +245,7 @@ import Testing
         try await ask(runner, 1680, 1050)
         try await eventually { machine.resizes.count == 1 }
 
-        try await runner.perform([.move(to: DisplayPoint(x: 1800, y: 1100))])
+        try await runner.perform([.move(to: DisplayPoint(x: 1800, y: 1100))], by: .agent)
         machine.releaseDisplayResizes()
         let result = try await runner.resizeDisplay(DisplaySpec(width: 1280, height: 800))
 
@@ -262,7 +262,7 @@ import Testing
         let machine = try machine
         machine.holdInput()
         let move = InputAction.move(to: DisplayPoint(x: 1800, y: 1100))
-        let input = Task { try await runner.perform([move]) }
+        let input = Task { try await runner.perform([move], by: .agent) }
         try await eventually { machine.performed.last == move }
 
         let result = try await runner.resizeDisplay(DisplaySpec(width: 1280, height: 800))
@@ -272,7 +272,7 @@ import Testing
         #expect(result.outcome == .shown)
         #expect(try await runner.displayState().pointer == DisplayPoint(x: 1279, y: 799))
         let click = InputAction.click(at: DisplayPoint(x: 10, y: 10), button: .left, count: 1, modifiers: [])
-        try await runner.perform([click])
+        try await runner.perform([click], by: .agent)
         #expect(machine.performed.suffix(2) == [.move(to: DisplayPoint(x: 1279, y: 799)), click])
         await stop(run)
     }
@@ -299,7 +299,7 @@ import Testing
         try await settled(coordinator)
         _ = try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000))
         let before = InputAction.move(to: DisplayPoint(x: 1500, y: 900))
-        try await runner.perform([before])
+        try await runner.perform([before], by: .agent)
         let (paste, release) = await pasteHoldingTheInputTurn(of: runner)
 
         let smaller = try await runner.resizeDisplay(DisplaySpec(width: 1280, height: 800))
@@ -318,12 +318,12 @@ import Testing
         let (runner, coordinator, run) = try await running()
         try await settled(coordinator)
         _ = try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000))
-        try await runner.perform([.move(to: DisplayPoint(x: 1500, y: 900))])
+        try await runner.perform([.move(to: DisplayPoint(x: 1500, y: 900))], by: .agent)
         let (paste, release) = await pasteHoldingTheInputTurn(of: runner)
         _ = try await runner.resizeDisplay(DisplaySpec(width: 1280, height: 800))
         let click = InputAction.click(at: DisplayPoint(x: 10, y: 10), button: .left, count: 1, modifiers: [])
 
-        let input = Task { try await runner.perform([click]) }
+        let input = Task { try await runner.perform([click], by: .agent) }
         release.finish()
         await paste.value
         try await input.value

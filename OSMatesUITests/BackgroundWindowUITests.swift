@@ -1,0 +1,134 @@
+import AppKit
+import ApplicationServices
+import XCTest
+
+// FX-39 (ADR-0074): a machine's window that the CLI, a test or an agent opens takes no keys until the person comes to
+// it. The library is the app in use when the test guest starts from the CLI. Clicks, keys and ⌘Tab go in at the HID
+// level, as a mouse and a keyboard send them, which needs the test runner trusted for Accessibility.
+final class BackgroundWindowUITests: TestGuestWindowUITestCase {
+    var library: XCUIApplication!
+
+    static let s: CGKeyCode = 0x01
+    static let w: CGKeyCode = 0x0D
+    static let a: CGKeyCode = 0x00
+    static let b: CGKeyCode = 0x0B
+
+    override func setUp() async throws {
+        try XCTSkipUnless(AXIsProcessTrusted(), "The test runner posts clicks and keys at the HID level.")
+        library = UITestSupport.launch()
+        let search = library.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 30))
+        search.click()
+        try await super.setUp()
+    }
+
+    override func tearDown() async throws {
+        try await super.tearDown()
+        library?.terminate()
+    }
+
+    var libraryIsInUse: Bool {
+        NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.osmates.OSMates"
+    }
+
+    var displayCentre: CGPoint {
+        CGPoint(x: display.frame.midX, y: display.frame.midY)
+    }
+
+    var notice: XCUIElement {
+        worker.staticTexts["Click in the window to type in “\(machineName)”."]
+    }
+
+    func type(_ codes: CGKeyCode...) {
+        for code in codes {
+            KeyboardShortcutsUITests.post(code, down: true, flags: [])
+            KeyboardShortcutsUITests.post(code, down: false, flags: [])
+        }
+    }
+
+    func closeWithCommandW() {
+        KeyboardShortcutsUITests.chord(KeyboardShortcutsUITests.command, .maskCommand, Self.w)
+        Thread.sleep(forTimeInterval: 1)
+    }
+
+    // The library opens centred as the worker's window does, and its key window is in front of every other: it moves
+    // right of the display's centre, so that a click there lands on the worker's window. False, with a failure, when
+    // another window is still on top there.
+    func clearTheDisplaysCentre(for worker: pid_t) throws -> Bool {
+        let app = try XCTUnwrap(
+            NSRunningApplication.runningApplications(withBundleIdentifier: "com.osmates.OSMates").first)
+        let origin = CGPoint(x: displayCentre.x + 40, y: library.windows.firstMatch.frame.minY)
+        XCTAssertEqual(UITestSupport.moveWindows(of: app.processIdentifier, to: origin), .success)
+        let onTop = UITestSupport.waitUntil(timeout: 2) {
+            UITestSupport.process(atTopOf: self.displayCentre) == worker
+        }
+        XCTAssertTrue(
+            onTop,
+            "setup: the window at the display's centre is process \(UITestSupport.process(atTopOf: displayCentre) ?? 0)'s"
+        )
+        return onTop
+    }
+
+    // Passes on main too: the start itself takes nothing from the app in use.
+    func testACLIStartLeavesTheAppInUseItsKeys() {
+        let mark = console.count
+
+        type(Self.a, Self.b)
+
+        XCTAssertTrue(libraryIsInUse)
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 5) { self.library.searchFields.firstMatch.value as? String == "ab" })
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertFalse(events(since: mark).contains { $0.hasPrefix("KEY_") }, "\(events(since: mark))")
+    }
+
+    // Fails on main, where the click that makes the window key leaves its display holding the keyboard.
+    func testAStrayClickDoesNotCapture() throws {
+        let process = try XCTUnwrap(status?.workerProcessIdentifier)
+        guard try clearTheDisplaysCentre(for: process) else { return }
+        XCTAssertTrue(libraryIsInUse)
+        let mark = console.count
+
+        UITestSupport.click(at: displayCentre)
+        type(Self.s, Self.s, Self.s)
+        closeWithCommandW()
+
+        XCTAssertEqual(UITestSupport.frontmostProcess(), process)
+        XCTAssertFalse(isCaptured, "\(displayValue ?? "no value")")
+        let reached = events(since: mark).filter { $0.hasPrefix("KEY_") || $0.hasPrefix("BTN_LEFT") }
+        XCTAssertEqual(reached, [], "neither the keys nor the click reached the guest")
+        XCTAssertFalse(UITestSupport.windowsOnScreen(of: process).isEmpty, "⌘W went nowhere")
+        XCTAssertTrue(
+            UITestSupport.activationsWithoutThePerson(of: machineName).contains { $0.hasSuffix("com.osmates.OSMates") },
+            "\(UITestSupport.activationsWithoutThePerson(of: machineName))")
+
+        let captured = console.count
+        UITestSupport.click(at: displayCentre)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.isCaptured })
+        type(Self.a)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.events(since: captured).contains("KEY_A 0") })
+    }
+
+    // Fails on main, where any activation of the worker hands its display the keyboard.
+    func testCommandTabTakesNoKeys() throws {
+        let process = try XCTUnwrap(status?.workerProcessIdentifier)
+        worker.activate()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { UITestSupport.frontmostProcess() == process })
+        XCTAssertFalse(isCaptured)
+        XCTAssertTrue(notice.waitForExistence(timeout: 2), "the notice says how to type in the window")
+        library.activate()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.libraryIsInUse })
+        let mark = console.count
+
+        KeyboardShortcutsUITests.chord(KeyboardShortcutsUITests.command, .maskCommand, KeyboardShortcutsUITests.tab)
+
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { UITestSupport.frontmostProcess() == process })
+        XCTAssertFalse(isCaptured, "\(displayValue ?? "no value")")
+        XCTAssertTrue(notice.waitForExistence(timeout: 2))
+        type(Self.s, Self.a)
+        closeWithCommandW()
+        XCTAssertFalse(events(since: mark).contains { $0.hasPrefix("KEY_") }, "\(events(since: mark))")
+        XCTAssertFalse(UITestSupport.windowsOnScreen(of: process).isEmpty, "⌘W went nowhere")
+        XCTAssertGreaterThanOrEqual(UITestSupport.activationsWithoutThePerson(of: machineName).count, 2)
+    }
+}

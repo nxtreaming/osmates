@@ -10,7 +10,10 @@
   capture's end lets go of buttons too, Send Keys has more keys, the engine's view takes no keys itself, the Mac's
   system shortcuts while the window holds the keyboard are this ADR's, captured full screen turns the app switcher
   off, and the display's accessibility value says where the system shortcuts go. Closes the path that, as the code
-  and the probes suggest, left WE-11's Windows key held.
+  and the probes suggest, left WE-11's Windows key held. Point 6 and its consequence on `hold_key` are amended by
+  [ADR-0074](0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md): the runner books each
+  key and button by its caller, and what only a caller holds goes up when its session with osmatesd ends; a pause and
+  osmatesd's end leave what only the window holds to capture's end.
 - Date: 2026-10-14
 - Evidence: `KeyRouterTests` (`aMenuOrWindowDragLetsGoOfKeysAndButtons`), `SystemShortcutPolicyTests`,
   `SystemShortcutsTests` (`popsAtReleaseResignKeyPauseStopAndClose`, `pushesOncePerCapture`,

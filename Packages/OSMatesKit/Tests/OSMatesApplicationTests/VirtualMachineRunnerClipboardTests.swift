@@ -36,7 +36,7 @@ extension VirtualMachineRunnerTests {
         spec.display = DisplaySpec(width: 800, height: 600)
         let (runner, machine, run, _) = try await runningMachine(spec)
 
-        try await runner.perform([.paste("a\nb")])
+        try await runner.perform([.paste("a\nb")], by: .agent)
 
         #expect(machine.guest.clipboardSets.map(\.origin) == [.host])
         #expect(machine.guest.clipboardSets.first?.content == ClipboardContent(text: "a\nb"))
@@ -85,7 +85,7 @@ extension VirtualMachineRunnerTests {
                     content: ClipboardContent(files: ["/Users/dat/a.txt"]), isConcealed: false, changeCount: 3))
         }
         try await eventually { machine.guest.clipboardSets.count == 1 }
-        let agent = Task { try await runner.perform([.paste("typed")]) }
+        let agent = Task { try await runner.perform([.paste("typed")], by: .agent) }
         try await Task.sleep(for: .milliseconds(100))
         #expect(machine.guest.clipboardSets.count == 1, "the agent's paste waits while the files copy")
 

@@ -16,11 +16,17 @@ public final class DaemonListener: Sendable {
         public var service: any VirtualMachineService
         public var jobs: any JobService
         public var access: any AgentAccessService
+        // Input names the session's caller, so that what it holds goes up when the session ends (ADR-0074).
+        public var sessions: any ClientSessions
 
-        public init(service: any VirtualMachineService, jobs: any JobService, access: any AgentAccessService) {
+        public init(
+            service: any VirtualMachineService, jobs: any JobService, access: any AgentAccessService,
+            sessions: any ClientSessions
+        ) {
             self.service = service
             self.jobs = jobs
             self.access = access
+            self.sessions = sessions
         }
     }
 
@@ -42,13 +48,15 @@ public final class DaemonListener: Sendable {
                     service: role.machServiceName,
                     requirement: .isFromSameTeam(andMatchesSigningIdentifier: role.signingIdentifier)
                 ) { request in
-                    let peer = Peer(role: role)
+                    let peer = Peer(role: role, sessions: person.sessions)
                     let (decision, session) = request.accept(
                         incomingMessageHandler: { (message: XPCDictionary) -> XPCDictionary? in
                             router.handle(PendingReply(message: message), from: peer)
                             return nil
                         },
-                        cancellationHandler: nil
+                        cancellationHandler: { _ in
+                            Task { await peer.input.ended() }
+                        }
                     )
                     peer.session.withLock { $0 = session }
                     return decision
@@ -72,9 +80,12 @@ final class Peer: Sendable {
     private let received = Mutex(false)
     // Set by the session's first message when it opens an agent's session, and kept for the session's life.
     let agent = Mutex<DaemonListener.Services?>(nil)
+    // The session's caller, whatever its role, and its input requests in flight (ADR-0074).
+    let input: SessionInput
 
-    init(role: PeerRole) {
+    init(role: PeerRole, sessions: any ClientSessions) {
         self.role = role
+        input = SessionInput(sessions: sessions)
     }
 
     // True for the session's first message.
@@ -108,12 +119,20 @@ struct Router: Sendable {
             let (body, attachment) = try MessageEnvelope.decode(DaemonRequest.self, from: pending.message)
             return (body, try Self.handedFile(for: body, attachment: attachment))
         }
+        // Counted here, before the task: nothing orders the task against the session's end.
+        let isInput = if case .success((.perform, _)) = request { true } else { false }
+        if isInput {
+            peer.input.began()
+        }
         Task {
             let (reply, attachment) = await respond(to: request, from: peer, isFirst: isFirst)
             do {
                 pending.message.reply(try MessageEnvelope.encode(reply, attachment: attachment))
             } catch {
                 Self.logger.error("Cannot encode a reply: \(String(describing: error), privacy: .public)")
+            }
+            if isInput {
+                await peer.input.replied()
             }
         }
     }
@@ -176,7 +195,10 @@ struct Router: Sendable {
             case .waitForDisplay(let id, let condition, let timeout):
                 return (.displayWait(try await service.waitForDisplay(of: id, until: condition, timeout: timeout)), nil)
             case .perform(let actions, let id):
-                try await service.perform(actions, on: id)
+                try await services.sessions.perform(actions, on: id, by: peer.input.caller)
+                return (.done, nil)
+            case .showWindow(let id):
+                try await service.showWindow(of: id)
                 return (.done, nil)
             case .resizeDisplay(let machine, let width, let height, let scale):
                 let result = try await service.resizeDisplay(of: machine, width: width, height: height, scale: scale)

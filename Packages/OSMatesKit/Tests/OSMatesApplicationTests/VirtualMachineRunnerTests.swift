@@ -289,7 +289,7 @@ import Testing
         try await eventually { coordinator.reportedStates == [.running] }
 
         let screenshot = try await runner.screenshot(maxPixelSize: nil)
-        try await runner.perform([.press(Keystroke(.return))])
+        try await runner.perform([.press(Keystroke(.return))], by: .agent)
 
         #expect(screenshot.width == 800)
         #expect(engine.machines.first?.performed == [.press(Keystroke(.return))])
@@ -310,8 +310,8 @@ import Testing
         ]
         let typing: [InputAction] = [.press(Keystroke(.a)), .press(Keystroke(.b)), .press(Keystroke(.c))]
 
-        async let first: Void = runner.perform(shiftClick)
-        async let second: Void = runner.perform(typing)
+        async let first: Void = runner.perform(shiftClick, by: .agent)
+        async let second: Void = runner.perform(typing, by: .agent)
         _ = try await (first, second)
 
         let performed = try #require(engine.machines.first).performed
@@ -476,7 +476,7 @@ import Testing
         }
         let (runner, machine, run, _) = try await runningMachine(spec)
 
-        try await runner.perform([.type("a"), .paste("ä ü"), .press(Keystroke(.return))])
+        try await runner.perform([.type("a"), .paste("ä ü"), .press(Keystroke(.return))], by: .agent)
 
         #expect(machine.guest.clipboard == ["ä ü"])
         #expect(
@@ -492,7 +492,7 @@ import Testing
         machine.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
 
         await #expect(throws: ServiceError.guestNotSignedIn(atScreen: nil)) {
-            try await runner.perform([.paste("ä")])
+            try await runner.perform([.paste("ä")], by: .agent)
         }
         #expect(machine.guest.clipboard.isEmpty && machine.performed.isEmpty)
         machine.finish(with: .stopped)
@@ -655,7 +655,7 @@ import Testing
         await #expect(throws: paused) {
             try await runner.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: false)
         }
-        await #expect(throws: paused) { try await runner.perform([.type("a")]) }
+        await #expect(throws: paused) { try await runner.perform([.type("a")], by: .agent) }
         await #expect(throws: paused) {
             try await runner.waitForDisplay(.stable(quiet: .milliseconds(10)), timeout: .seconds(5))
         }
@@ -709,7 +709,7 @@ import Testing
         machine.emit(.paused(Self.volumeFull))
         try await eventually { coordinator.reportedStates == [.running, .paused, .running, .paused] }
         await #expect(throws: ServiceError.machinePaused(spec.id, Self.fullVolume)) {
-            try await runner.perform([.type("a")])
+            try await runner.perform([.type("a")], by: .agent)
         }
         machine.emit(.resumed)
         try await eventually { coordinator.reportedStates.count == 5 }

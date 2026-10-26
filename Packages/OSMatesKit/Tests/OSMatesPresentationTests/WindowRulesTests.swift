@@ -15,6 +15,84 @@ import Testing
         return state
     }
 
+    // ADR-0074: a window that opens without the person's request, as a CLI or agent start, takes no keys when it becomes
+    // key, from a click, Command-Tab or macOS.
+    @Test func anUnattendedWindowOpensReleasedAndDropsKeys() {
+        var state = CaptureState(attended: false)
+        _ = state.machineChanged(takesInput: true)
+
+        #expect(state.keyChanged(windowIsKey: true) == .none)
+        #expect(!state.isCaptured)
+        #expect(!state.opensWithDisplayFocus && state.dropsKeys)
+        #expect(CaptureState().opensWithDisplayFocus && !CaptureState().dropsKeys)
+    }
+
+    @Test func theActivatingMouseDownLeavesTheWindowUnattended() {
+        var state = CaptureState(attended: false)
+        _ = state.machineChanged(takesInput: true)
+
+        state.mouseDown(inKeyWindow: false)
+        #expect(state.dropsKeys)
+        _ = state.keyChanged(windowIsKey: true)
+        state.mouseDown(inKeyWindow: true)
+
+        #expect(!state.dropsKeys && state.isAttended)
+        #expect(!state.isCaptured, "a press on the title bar or the toolbar captures nothing")
+    }
+
+    // A window opened in the background whose machine stopped before the person came: Return and ⌘R typed for another
+    // app do not press its Start, and a press in it while key gives it the person's attention.
+    @Test func aStoppedWindowThePersonNeverCameToStillDropsKeys() {
+        var state = CaptureState(attended: false)
+        _ = state.machineChanged(takesInput: true)
+        _ = state.keyChanged(windowIsKey: true)
+
+        #expect(state.machineChanged(takesInput: false) == .none)
+
+        #expect(state.dropsKeys && !state.canCapture)
+        state.mouseDown(inKeyWindow: false)
+        #expect(state.dropsKeys)
+        state.mouseDown(inKeyWindow: true)
+        #expect(!state.dropsKeys && state.isAttended)
+    }
+
+    @Test func aClickIntoTheKeyWindowsDisplayCaptures() {
+        var state = CaptureState(attended: false)
+        _ = state.machineChanged(takesInput: true)
+        _ = state.keyChanged(windowIsKey: true)
+
+        state.mouseDown(inKeyWindow: true)
+
+        #expect(state.clickCaptures)
+        #expect(state.focusChanged(displayHasFocus: true) == .captured(showsNotice: true))
+        #expect(!state.dropsKeys)
+    }
+
+    // The display takes the focus only from the person, so a window it reaches some other way has them too.
+    @Test func aDisplayWithTheFocusHasThePersonsAttention() {
+        var state = CaptureState(attended: false)
+        _ = state.machineChanged(takesInput: true)
+        _ = state.keyChanged(windowIsKey: true)
+
+        #expect(state.focusChanged(displayHasFocus: true) == .captured(showsNotice: true))
+        #expect(state.isAttended)
+    }
+
+    @Test func osmatesdsShowGivesTheDisplayTheFocusOnce() {
+        var unattended = CaptureState(attended: false)
+        var attended = CaptureState()
+        var cameByTheDock = CaptureState(attended: false)
+        cameByTheDock.personCame()
+
+        let first = unattended.shownForThePerson()
+        let second = unattended.shownForThePerson()
+        #expect(first && !second)
+        #expect(!unattended.dropsKeys)
+        let alreadyAttended = attended.shownForThePerson()
+        let alreadyCame = cameByTheDock.shownForThePerson()
+        #expect(!alreadyAttended && !alreadyCame && !cameByTheDock.dropsKeys)
+    }
+
     @Test func capturesWhenTheDisplayTakesFocusInTheKeyWindow() {
         var state = running()
         #expect(!state.isCaptured)

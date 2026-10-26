@@ -135,9 +135,12 @@ extension AgentGate: VirtualMachineService {
     }
 
     public func perform(_ actions: [InputAction], on id: VirtualMachineID) async throws {
-        let facts = try await lookUp(id.description)
-        try await authorize(.input(facts), facts)
-        try await supervisor.perform(actions, on: id, origin: .agent)
+        try await perform(actions, on: id, by: .osmatesd)
+    }
+
+    // A window shown for the person takes their keys (ADR-0074 point 8).
+    public func showWindow(of id: VirtualMachineID) async throws {
+        throw Self.personOnly("Showing a machine's window")
     }
 
     public func resizeDisplay(of machine: String, width: Int, height: Int, scale: Int?) async throws
@@ -484,5 +487,18 @@ extension AgentGate: AgentAccessService {
             }
         }
         return try await access.machineAccess(for: session, on: machines)
+    }
+}
+
+// The agent's input passes its grants and lease before it reaches the machine as its session's (ADR-0074, ADR-0077).
+extension AgentGate: ClientSessions {
+    public func perform(_ actions: [InputAction], on id: VirtualMachineID, by caller: InputCaller) async throws {
+        let facts = try await lookUp(id.description)
+        try await authorize(.input(facts), facts)
+        try await supervisor.perform(actions, on: id, by: caller, origin: .agent)
+    }
+
+    public func sessionEnded(_ caller: InputCaller) async {
+        await supervisor.sessionEnded(caller)
     }
 }

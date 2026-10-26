@@ -182,6 +182,56 @@ enum UITestSupport {
         }
     }
 
+    // A click as a mouse sends it, at the HID level, on whatever window is at the point; the runner needs Accessibility
+    // for it.
+    static func click(at point: CGPoint) {
+        let source = CGEventSource(stateID: .hidSystemState)
+        for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+            CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?
+                .post(tap: .cghidEventTap)
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        Thread.sleep(forTimeInterval: 0.3)
+    }
+
+    // The process of the frontmost app window at a point on the screen.
+    static func process(atTopOf point: CGPoint) -> pid_t? {
+        let windows =
+            CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] ?? []
+        let top = windows.first { window in
+            guard (window[kCGWindowLayer as String] as? Int) == 0,
+                let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                let frame = CGRect(dictionaryRepresentation: bounds)
+            else { return false }
+            return frame.contains(point)
+        }
+        return top?[kCGWindowOwnerPID as String] as? pid_t
+    }
+
+    // Each of a process's windows moves its top left corner to `origin`, as a person drags it; the runner needs
+    // Accessibility for it.
+    static func moveWindows(of process: pid_t, to origin: CGPoint) -> AXError {
+        var value: CFTypeRef?
+        let read = AXUIElementCopyAttributeValue(
+            AXUIElementCreateApplication(process), kAXWindowsAttribute as CFString, &value)
+        guard read == .success, let windows = value as? [AXUIElement] else { return read }
+        var point = origin
+        guard let position = AXValueCreate(.cgPoint, &point) else { return .failure }
+        for window in windows {
+            let moved = AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, position)
+            guard moved == .success else { return moved }
+        }
+        return .success
+    }
+
+    // The worker's lines for each time it became active before the person came to its window, which name the app in
+    // use before it (ADR-0074).
+    static func activationsWithoutThePerson(of machine: String) -> [String] {
+        ((try? osmates("vm", "logs", machine, "--source", "worker")) ?? "").split(separator: "\n")
+            .filter { $0.contains("became active without the person") }.map(String.init)
+    }
+
     // The window's close button of each of a process's windows, pressed as a person would; the runner needs
     // Accessibility for it.
     static func closeWindows(of process: pid_t) -> AXError {

@@ -106,8 +106,12 @@ public final class LibraryModel {
     // again when its state changes or an event names it, and while it runs with the thumbnails, since no event says
     // that the guest got an address.
     public private(set) var selectedInfo: MachineInfo?
-    // While the window is active, thumbnails of running machines are asked for.
+    // While the library's scene is active, thumbnails of running machines are asked for. The scene stays active while
+    // another app is in use.
     public var isActive = false
+    // OSMates is the app in use, as NSApplication says: only then do Show Window and a Start show a machine's window
+    // (ADR-0074).
+    public var isAppActive = false
     public private(set) var sshIncludeStatus = SSHSetup.IncludeStatus.notInstalled
     public private(set) var hasVSCode = false
     // Why the include could not be added or removed, for Settings.
@@ -258,9 +262,10 @@ public final class LibraryModel {
             {
                 thumbnailsShown[item.id] = nil
             }
-            if windowsToShow.contains(item.id), item.canShowWindow, let worker = item.worker {
+            if windowsToShow.contains(item.id), item.canShowWindow, item.worker != nil {
                 windowsToShow.remove(item.id)
-                windowRequest = WindowRequest(machine: item.id, worker: worker)
+                // Apart from the listing, which a worker slow to answer would hold up.
+                Task { await showWindow(of: item) }
             } else if windowsToShow.contains(item.id), item.state.isOver {
                 windowsToShow.remove(item.id)
             }
@@ -411,8 +416,12 @@ public final class LibraryModel {
         }
     }
 
-    public func showWindow(of item: LibraryEntry) {
-        guard item.canShowWindow, let worker = item.worker else { return }
+    // Only while OSMates is the app in use: a window never takes the focus from another app. osmatesd tells the worker
+    // first, so that its window takes the keys when it becomes active; one it does not reach waits for a click
+    // (ADR-0074).
+    public func showWindow(of item: LibraryEntry) async {
+        guard isAppActive, item.canShowWindow, let worker = item.worker else { return }
+        try? await service.showWindow(of: item.id)
         windowRequest = WindowRequest(machine: item.id, worker: worker)
     }
 
@@ -422,7 +431,7 @@ public final class LibraryModel {
 
     public func performPrimaryAction(on item: LibraryEntry) async {
         switch item.primaryAction {
-        case .showWindow: showWindow(of: item)
+        case .showWindow: await showWindow(of: item)
         case .start: await start(item)
         case .openTerminal: await openSSH(item, in: .terminal)
         case nil: break

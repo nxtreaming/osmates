@@ -127,6 +127,54 @@ extension VirtualMachineSupervisorTests {
         #expect(control.performed.count == 2)
     }
 
+    // A session's end goes as input (ADR-0074 point 3): it waits past its own 0.5 s for the text typing ahead of it,
+    // and is not sent while an earlier input is past its bound.
+    @Test func aCallersEndGoesAsInput() async throws {
+        let supervisor = answeringSupervisor(answerScale: 0.05)
+        let machine = try await displayMachine(supervisor)
+        let agent = InputCaller.client(UUID())
+        try await supervisor.perform([.keyDown(.shift)], on: machine.id, by: agent)
+        control.hang("perform")
+        control.hang("callerEnded")
+        let text = String(repeating: "abcdefghij", count: 100)
+        let typing = Task { try await supervisor.perform([.type(text)], on: machine.id) }
+        try await Task.sleep(for: .milliseconds(50))
+        let ending = Task {
+            await supervisor.sessionEnded(agent)
+            return ContinuousClock.now
+        }
+        try await Task.sleep(for: .seconds(1))
+        let answered = ContinuousClock.now
+        control.answer("perform")
+        control.answer("callerEnded")
+
+        try await typing.value
+        #expect(await ending.value >= answered)
+        #expect(control.endedCallers == [agent])
+
+        control.hang("perform")
+        defer { control.answer("perform") }
+        await #expect { try await supervisor.perform([.keyDown(.shift)], on: machine.id, by: agent) } throws: {
+            isNotAnswering($0, call: "the input", isInput: true)
+        }
+        await supervisor.sessionEnded(agent)
+        #expect(control.endedCallers == [agent])
+    }
+
+    @Test func aWorkerThatDoesNotShowItsWindowAnswersAtTheQuickBound() async throws {
+        let supervisor = answeringSupervisor()
+        let machine = try await displayMachine(supervisor)
+        control.hang("showWindow")
+        defer { control.answer("showWindow") }
+
+        let started = ContinuousClock.now
+        await #expect { try await supervisor.showWindow(of: machine.id) } throws: {
+            isNotAnswering($0, call: "the request to show its window")
+        }
+        let took = ContinuousClock.now - started
+        #expect(took >= .milliseconds(100) && took < .seconds(5), "\(took)")
+    }
+
     @Test func deadlinesStandStillWhilePaused() async throws {
         let supervisor = answeringSupervisor()
         let machine = try await libraryMachine(supervisor)

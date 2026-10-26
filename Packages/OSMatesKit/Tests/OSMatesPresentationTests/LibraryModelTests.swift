@@ -285,18 +285,78 @@ import Testing
         let model = makeModel()
         let running = try await run(model)
 
+        model.isAppActive = true
         await model.performPrimaryAction(on: try #require(item(model, "desk")))
         #expect(launcher.launched == [desk.id])
         _ = try await supervisor.checkIn(desk.id, worker: 7, control: control)
         try await supervisor.report(.running, detail: nil, for: desk.id)
 
-        // The window of a machine started here comes forward once it runs.
+        // The window of a machine started here comes forward once it runs, shown for the person (ADR-0074).
         try await until { model.windowRequest == LibraryModel.WindowRequest(machine: desk.id, worker: 7) }
+        #expect(control.windowShows == 1)
         model.windowShown()
         #expect(model.windowRequest == nil)
 
         await model.performPrimaryAction(on: try #require(item(model, "desk")))
         #expect(model.windowRequest == LibraryModel.WindowRequest(machine: desk.id, worker: 7))
+        #expect(control.windowShows == 2)
+        running.cancel()
+    }
+
+    // ADR-0074: osmatesd has the worker's window take the person's keys before OSMates yields activation to it.
+    @Test func showWindowAsksOsmatesdFirst() async throws {
+        let desk = try await machine("desk", display: DisplaySpec(width: 1280, height: 800))
+        try await runMachine(desk)
+        let model = makeModel()
+        let running = try await run(model)
+        model.isAppActive = true
+        service.holdWindowShows()
+
+        let show = Task { await model.showWindow(of: try #require(item(model, "desk"))) }
+        try await until { service.heldWindowShows == 1 }
+        #expect(model.windowRequest == nil)
+        service.releaseWindowShows()
+        try await show.value
+
+        #expect(control.windowShows == 1)
+        #expect(model.windowRequest == LibraryModel.WindowRequest(machine: desk.id, worker: 7))
+        running.cancel()
+    }
+
+    // A window osmatesd does not reach still comes forward, and waits for a click (ADR-0074).
+    @Test func showWindowThatOsmatesdRefusesStillShows() async throws {
+        let desk = try await machine("desk", display: DisplaySpec(width: 1280, height: 800))
+        try await runMachine(desk)
+        let model = makeModel()
+        let running = try await run(model)
+        model.isAppActive = true
+        service.refusesWindowShows = true
+
+        await model.showWindow(of: try #require(item(model, "desk")))
+
+        #expect(service.calls("showWindow") == 1 && control.windowShows == 0)
+        #expect(model.windowRequest == LibraryModel.WindowRequest(machine: desk.id, worker: 7))
+        running.cancel()
+    }
+
+    // Owner's rule for the library: a window never takes the focus from another app (ADR-0047). The library's scene
+    // stays active while another app is in use.
+    @Test func startShowsTheWindowOnlyWhileActive() async throws {
+        let desk = try await machine("desk", display: DisplaySpec(width: 1280, height: 800))
+        let model = makeModel()
+        let running = try await run(model)
+        model.isActive = true
+
+        await model.start(try #require(item(model, "desk")))
+        _ = try await supervisor.checkIn(desk.id, worker: 7, control: control)
+        try await supervisor.report(.running, detail: nil, for: desk.id)
+        try await until { item(model, "desk")?.state == .running }
+        try await Task.sleep(for: .milliseconds(100))
+
+        #expect(model.windowRequest == nil)
+        #expect(control.windowShows == 0 && service.calls("showWindow") == 0)
+        await model.showWindow(of: try #require(item(model, "desk")))
+        #expect(model.windowRequest == nil, "Show Window too, while another app is in use")
         running.cancel()
     }
 
@@ -308,7 +368,8 @@ import Testing
         let item = try #require(item(model, "dev"))
 
         #expect(item.state == .running && !item.canShowWindow && item.primaryAction == .openTerminal)
-        model.showWindow(of: item)
+        model.isAppActive = true
+        await model.showWindow(of: item)
         #expect(model.windowRequest == nil)
         running.cancel()
     }

@@ -43,6 +43,35 @@ final class ForwardingService: VirtualMachineService {
         inspections.withLock { $0.waiting.popLast() }?.resume()
     }
 
+    private let windowShows = Mutex<(holds: Bool, waiting: [CheckedContinuation<Void, Never>])>((false, []))
+    private let refusesShows = Mutex(false)
+
+    // Requests to show a window fail, as for a worker that is not ready.
+    var refusesWindowShows: Bool {
+        get { refusesShows.withLock { $0 } }
+        set { refusesShows.withLock { $0 = newValue } }
+    }
+
+    // Requests to show a window wait until they are released, as a worker that has yet to answer leaves them.
+    func holdWindowShows() {
+        windowShows.withLock { $0.holds = true }
+    }
+
+    var heldWindowShows: Int {
+        windowShows.withLock { $0.waiting.count }
+    }
+
+    func releaseWindowShows() {
+        let waiting = windowShows.withLock { state in
+            state.holds = false
+            defer { state.waiting = [] }
+            return state.waiting
+        }
+        for continuation in waiting {
+            continuation.resume()
+        }
+    }
+
     private func current(_ name: String) throws -> any VirtualMachineService {
         try state.withLock { state in
             state.calls[name, default: 0] += 1
@@ -80,6 +109,20 @@ final class ForwardingService: VirtualMachineService {
     }
     func perform(_ actions: [InputAction], on id: VirtualMachineID) async throws {
         try await current("perform").perform(actions, on: id)
+    }
+    func showWindow(of id: VirtualMachineID) async throws {
+        let service = try current("showWindow")
+        await withCheckedContinuation { continuation in
+            let held = windowShows.withLock { state in
+                if state.holds { state.waiting.append(continuation) }
+                return state.holds
+            }
+            if !held { continuation.resume() }
+        }
+        if refusesWindowShows {
+            throw ServiceError.workerNotReady(id)
+        }
+        try await service.showWindow(of: id)
     }
     func resizeDisplay(of machine: String, width: Int, height: Int, scale: Int?) async throws
         -> DisplayResizeResult

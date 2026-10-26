@@ -154,21 +154,24 @@ with its window shown and never shown, and its disk image's modification time ar
 
 `make uitest` builds and signs the app, registers its daemon, runs `UITests.xctestplan` and unregisters the daemon. UI
 tests drive the app, which needs Automation Mode without authentication: `make uitest` stops first while
-`automationmodetool` says it asks for authentication, which hangs the test runner, until you run
-`sudo automationmodetool enable-automationmode-without-authentication` once and allow Xcode Helper under Privacy &
-Security > Accessibility. Keep the screen unlocked while they run. They use your library, with machines of their own
-that they delete, and close a worker's window through Accessibility, which the test runner needs. `OSMATES_WINDOWS_ISO`
-and `OSMATES_MACOS_IPSW`, naming files in `~/Downloads`, add `InstallUITests`, which install through the app once per
-item and check the privacy log as `IntegrationTests.Library` does. `VirtualizationWindowUITests` and
-`EngineWindowUITests` run the Linux test guest, which `make uitest` builds, and the engine's firmware in a machine's
-window; they skip while another machine's worker runs, so stop every other running machine first.
+`automationmodetool` says it asks for authentication, which hangs the test runner, until you run `sudo
+automationmodetool enable-automationmode-without-authentication` once and allow Xcode Helper under Privacy & Security >
+Accessibility. Keep the screen unlocked while they run. They use your library, with machines of their own that they
+delete, and close a worker's window through Accessibility, which the test runner needs. `OSMATES_WINDOWS_ISO` and
+`OSMATES_MACOS_IPSW`, naming files in `~/Downloads`, add `InstallUITests`, which install through the app once per item
+and check the privacy log as `IntegrationTests.Library` does. `VirtualizationWindowUITests` and `EngineWindowUITests`
+run the Linux test guest, which `make uitest` builds, and the engine's firmware in a machine's window; they skip while
+another machine's worker runs, so stop every other running machine first. A window the tests start with the CLI opens
+released and takes no keys until it is clicked while key, so a test clicks its display twice to type in it
+([ADR-0074](docs/adr/0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md)).
 `SnapshotBrowserUITests`, `MachineSettingsUITests` and `AppLinkUITests` make Debian machines of their own, and one
 allows the test runner on its machine and runs an agent session through `osmates mcp`
 ([ADR-0079](docs/adr/0079-snapshots-and-machine-settings.md)). `KeyboardShortcutsUITests` posts ⌘Tab and ⌘Space as a
 keyboard does, which needs the test runner trusted for Accessibility too, and checks what the worker's trust gives: run
 it once before allowing OSMates in Privacy & Security > Accessibility, through Machine > Keyboard Shortcuts > Allow
-System Shortcuts…, and once after. The plan ends a UI test after 20 minutes and an install after 2 hours. CI compiles
-the UI tests with `make build-tests` and does not run them.
+System Shortcuts…, and once after. `BackgroundWindowUITests` posts clicks, keys and ⌘Tab the same way, moves the
+library's window off the machine's display through Accessibility, and needs the same trust. The plan ends a UI test
+after 20 minutes and an install after 2 hours. CI compiles the UI tests with `make build-tests` and does not run them.
 
 The agent's Windows tests need a Windows guest with a user signed in, and LocalSystem outside the agent's job: a
 process in that job cannot start one in the user's session. Build them with

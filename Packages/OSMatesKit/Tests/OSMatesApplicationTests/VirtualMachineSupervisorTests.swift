@@ -287,6 +287,96 @@ import Testing
         try await supervisor.perform(actions, on: spec.id)
 
         #expect(control.performed == actions)
+        #expect(control.performers == [.osmatesd], "an in-process caller is osmatesd")
+    }
+
+    func runningMachine(
+        _ supervisor: VirtualMachineSupervisor, control: FakeMachineControl, worker: Int32
+    ) async throws -> VirtualMachineSpec {
+        var spec = Fixtures.spec(name: "m\(worker)")
+        spec.display = DisplaySpec(width: 1024, height: 768)
+        _ = try await supervisor.start(spec)
+        _ = try await supervisor.checkIn(spec.id, worker: worker, control: control)
+        try await supervisor.report(.running, detail: nil, for: spec.id)
+        return spec
+    }
+
+    // ADR-0074: a client's session names its caller, and its end goes only to the workers it left a key or button down
+    // on, once.
+    @Test func tellsOnlyTheWorkersACallerLeftInputDownOn() async throws {
+        let supervisor = makeSupervisor()
+        let (first, second) = (FakeMachineControl(), FakeMachineControl())
+        let one = try await runningMachine(supervisor, control: first, worker: 4242)
+        let two = try await runningMachine(supervisor, control: second, worker: 4243)
+        let agent = InputCaller.client(UUID())
+
+        try await supervisor.perform([.press(Keystroke(.a))], on: one.id, by: agent)
+        try await supervisor.perform([.keyDown(.shift)], on: two.id, by: agent)
+        await supervisor.sessionEnded(agent)
+
+        #expect(first.performers == [agent] && second.performers == [agent])
+        #expect(first.endedCallers.isEmpty)
+        #expect(second.endedCallers == [agent])
+        await supervisor.sessionEnded(agent)
+        #expect(second.endedCallers == [agent], "told once")
+    }
+
+    @Test func aSessionThatHeldNothingTellsNoWorker() async throws {
+        let supervisor = makeSupervisor()
+        let spec = try await runningMachineWithDisplay(supervisor)
+        let agent = InputCaller.client(UUID())
+        try await supervisor.perform([.keyDown(.a), .keyUp(.a)], on: spec.id, by: InputCaller.client(UUID()))
+
+        try await supervisor.perform([.type("ab"), .move(to: DisplayPoint(x: 1, y: 2))], on: spec.id, by: agent)
+        await supervisor.sessionEnded(agent)
+        await supervisor.sessionEnded(InputCaller.client(UUID()))
+
+        #expect(control.endedCallers.isEmpty)
+    }
+
+    // A refused request leaves nothing down to hear of.
+    @Test func aRefusedRequestLeavesNoWorkerToTell() async throws {
+        let supervisor = makeSupervisor()
+        let spec = try await runningMachineWithDisplay(supervisor)
+        let agent = InputCaller.client(UUID())
+        await #expect(throws: ServiceError.self) {
+            try await supervisor.perform(
+                [.keyDown(.a), .click(at: DisplayPoint(x: 1, y: 1), button: .left, count: 4, modifiers: [])],
+                on: spec.id, by: agent)
+        }
+
+        await supervisor.sessionEnded(agent)
+
+        #expect(control.performed.isEmpty && control.endedCallers.isEmpty)
+    }
+
+    // The library offers Show Window for a paused machine too (ADR-0074).
+    @Test func showWindowGoesToTheWorker() async throws {
+        let supervisor = makeSupervisor()
+        let spec = try await runningMachineWithDisplay(supervisor)
+
+        try await supervisor.showWindow(of: spec.id)
+        #expect(control.windowShows == 1)
+        try await supervisor.report(.paused, detail: PauseReason.person.description, for: spec.id)
+        try await supervisor.showWindow(of: spec.id)
+
+        #expect(control.windowShows == 2)
+    }
+
+    // And for a stopping one, whether or not its stop waits for Windows.
+    @Test func showWindowGoesToAStoppingWorker() async throws {
+        let supervisor = makeSupervisor()
+        let spec = try await runningMachineWithDisplay(supervisor)
+
+        try await supervisor.stop(spec.id)
+        try await supervisor.showWindow(of: spec.id)
+        #expect(control.windowShows == 1)
+        try await supervisor.report(
+            .stopping, detail: "Windows is installing updates",
+            shutdownWait: ShutdownWait(work: .installingUpdates, since: .now), for: spec.id)
+        try await supervisor.showWindow(of: spec.id)
+
+        #expect(control.windowShows == 2)
     }
 
     // ADR-0066: a request types for at most 30 seconds, refused before anything is typed.
@@ -1132,6 +1222,7 @@ extension VirtualMachineSupervisorTests {
         #expect(
             Array(control.performed.dropFirst(before))
                 == [.press(Keystroke(.control)), .type("secret"), .press(Keystroke(.return))])
+        #expect(Set(control.performers) == [.osmatesd])
         #expect(!verification.evidence.contains("secret"))
         // The screen stands still before Control, and changes and stands still again before the password.
         let still = DisplayCondition.stable(quiet: .milliseconds(1))

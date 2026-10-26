@@ -130,6 +130,8 @@ public actor VirtualMachineRunner {
     let timing: Timing
     private let readWorkerLog: @Sendable () async throws -> String
     let log: @Sendable (String) -> Void
+    // The window's side of osmatesd's showWindow, which returns once the window has the person's attention.
+    private let showWindowForThePerson: @Sendable () async -> Void
     // The agents of the app's build, read when the worker starts, or why there are none.
     private let guestAgents: Result<[GuestAgentPackage], ServiceError>
     // The Mac's pasteboard and files, which only a worker with a window has (ADR-0045).
@@ -147,8 +149,9 @@ public actor VirtualMachineRunner {
     var pointer: DisplayPoint?
     // A mode Windows changed to, which the pointer has yet to go back into.
     private var pointerReturnsInto: DisplaySpec?
-    // What callers' actions left down, which a pause and the end of osmatesd's session let go (ADR-0054).
-    private var heldByCallers = HeldInput()
+    // What callers' actions left down and who holds each: a caller's end lets go of what only it holds, a pause and
+    // the end of osmatesd's session what any caller but the window holds (ADR-0054, ADR-0074).
+    private var heldByCallers = CallersHeldInput()
     // The person's input on the machine's window that waits for the input turn, oldest first (ADR-0043).
     private(set) var windowInputs: [InputAction] = []
     private var isSendingWindowInput = false
@@ -282,7 +285,8 @@ public actor VirtualMachineRunner {
         log: @escaping @Sendable (String) -> Void = { _ in },
         clipboardHost: ClipboardHost? = nil,
         screenReader: (any TextRecognizer)? = nil,
-        capacity: (@Sendable (URL) throws -> LibraryVolume)? = nil
+        capacity: (@Sendable (URL) throws -> LibraryVolume)? = nil,
+        showWindow: @escaping @Sendable () async -> Void = {}
     ) {
         self.id = id
         self.worker = worker
@@ -298,6 +302,7 @@ public actor VirtualMachineRunner {
         self.clipboardHost = clipboardHost
         self.screenReader = screenReader
         self.capacity = capacity
+        showWindowForThePerson = showWindow
         restarts = GuestRestarts(quickBoot: timing.restartQuickBoot)
     }
 
@@ -1886,14 +1891,23 @@ extension VirtualMachineRunner: MachineControl {
 
     // Pasting goes through the guest agent; everything else to the machine's keyboard and pointer. An agent's actions
     // go one at a time, and the person's input in the window stops the rest (ADR-0077 point 9).
-    public func perform(_ actions: [InputAction], origin: InputOrigin) async throws {
+    public func perform(_ actions: [InputAction], by caller: InputCaller, origin: InputOrigin) async throws {
         if origin == .agent {
             try refuseAgentInput()
         }
-        try await withInputTurnWhileRunning { try await perform(inTurn: actions, origin: origin) }
+        try await withInputTurnWhileRunning { try await perform(inTurn: actions, by: caller, origin: origin) }
     }
 
-    private func perform(inTurn actions: [InputAction], origin: InputOrigin) async throws {
+    // In the next input turn, so that the input the caller queued before its end has gone (ADR-0074).
+    public func callerEnded(_ caller: InputCaller) async {
+        await withInputTurn { await letGo(of: heldByCallers.end(caller)) }
+    }
+
+    public func showWindow() async {
+        await showWindowForThePerson()
+    }
+
+    private func perform(inTurn actions: [InputAction], by caller: InputCaller, origin: InputOrigin) async throws {
         if actions.contains(where: { !$0.points.isEmpty }) {
             let shown = try await withRunningMachine { try await $0.displayState() }
             do {
@@ -1908,7 +1922,7 @@ extension VirtualMachineRunner: MachineControl {
         if origin == .agent {
             for action in actions {
                 try refuseAgentInput()
-                heldByCallers.note(action)
+                heldByCallers.note(action, by: caller)
                 if case .paste(let text) = action {
                     try await pasteText(text)
                     try await pressPasteShortcut()
@@ -1920,7 +1934,7 @@ extension VirtualMachineRunner: MachineControl {
         }
         // Before they go: of a list that fails part way, any may have.
         for action in actions {
-            heldByCallers.note(action)
+            heldByCallers.note(action, by: caller)
         }
         var pending: [InputAction] = []
         for action in actions {
@@ -1955,13 +1969,15 @@ extension VirtualMachineRunner: MachineControl {
         }
     }
 
-    // In the input turn. Each goes on its own, as a key the machine lacks went nowhere.
+    // In the input turn. The window's own keys are the person's, which capture's end lets go.
     private func letGoOfCallersInput() async {
-        guard !heldByCallers.isEmpty else { return }
+        await letGo(of: heldByCallers.endAll())
+    }
+
+    // In the input turn. Each goes on its own, as a key the machine lacks went nowhere.
+    private func letGo(of held: HeldInput) async {
         // A button goes down at a point, so the pointer is known once one is down.
-        let releases = heldByCallers.releases(at: pointer ?? DisplayPoint(x: 0, y: 0))
-        heldByCallers = HeldInput()
-        for release in releases {
+        for release in held.releases(at: pointer ?? DisplayPoint(x: 0, y: 0)) {
             try? await send([await fitted(release)])
         }
     }
@@ -2020,6 +2036,7 @@ extension VirtualMachineRunner: MachineControl {
                 windowInputs = []
                 for action in actions {
                     let action = await fitted(action)
+                    heldByCallers.note(action, by: .window)
                     try? await send([action])
                 }
             }

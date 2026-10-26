@@ -84,6 +84,13 @@ struct LibraryView: View {
         .onAppear {
             model.selection = VirtualMachineID(storedSelection)
             model.isActive = scenePhase == .active
+            model.isAppActive = NSApp.isActive
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.isAppActive = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            model.isAppActive = false
         }
         .onChange(of: model.selection) { _, selection in
             storedSelection = selection?.description ?? ""
@@ -170,7 +177,7 @@ struct LibraryView: View {
                 .accessibilityIdentifier("toolbar.openTerminal")
             } else {
                 Button {
-                    if let item { model.showWindow(of: item) }
+                    if let item { Task { await model.showWindow(of: item) } }
                 } label: {
                     Label("Show Window", systemImage: "macwindow")
                 }
@@ -269,7 +276,7 @@ struct ItemActions: View {
             Button("Shut Down") { Task { await model.shutDown(item) } }
         }
         if item.state == .running || item.isPaused || item.canForceStop {
-            Button("Show Window") { model.showWindow(of: item) }
+            Button("Show Window") { Task { await model.showWindow(of: item) } }
                 .disabled(!item.canShowWindow)
         }
         if item.isInLibrary, !item.isCreation, item.state == .running || item.isPaused {
