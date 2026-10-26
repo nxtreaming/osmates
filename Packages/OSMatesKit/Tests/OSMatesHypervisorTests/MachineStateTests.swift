@@ -137,6 +137,20 @@ import Testing
             SavedStates.state().problems(on: SavedStates.host(cpuCount: 4)) == ["it has 2 vCPUs and the machine 4"])
     }
 
+    // ADR-0018: the guest's device tree and MADT gave it the redistributors' place, which a restore does not move.
+    @Test func refusesAnotherRedistributorRegion() {
+        var state = SavedStates.state()
+        state.interruptController.redistributorRegion.base = 0x080A_0000
+        #expect(
+            state.problems(on: SavedStates.host())
+                == ["its GIC's redistributor region is 32 MiB at 0x80a0000, and the machine's 32 MiB at 0xa000000"])
+        state = SavedStates.state()
+        state.interruptController.redistributorRegion.size = 64 << 20
+        #expect(
+            state.problems(on: SavedStates.host())
+                == ["its GIC's redistributor region is 64 MiB at 0xa000000, and the machine's 32 MiB at 0xa000000"])
+    }
+
     @Test func refusesValuesOutOfRange() {
         var state = SavedStates.state()
         state.cpus[1].vectors.removeLast()

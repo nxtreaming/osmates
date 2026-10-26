@@ -1355,6 +1355,54 @@ extension IntegrationTests {
             #expect(busy.filter { $0.priority == 37 }.count >= 4, "\(threads)")
         }
 
+        // ADR-0018: Debian 13 with 4 vCPUs takes the redistributor region the MADT gives, which is more than its vCPUs'
+        // frames, brings every vCPU online through its redistributor, and every device still claims its registers.
+        @Test(.timeLimit(.minutes(10)))
+        func bringsEveryVCPUOnlineThroughTheRedistributors() async throws {
+            let environment = try #require(environment)
+            let probe = """
+                systemctl mask --runtime --now serial-getty@ttyAMA0.service
+                {
+                echo GICPROBE-BEGIN
+                echo nproc $(nproc)
+                echo online $(cat /sys/devices/system/cpu/online)
+                echo columns $(head -1 /proc/interrupts)
+                echo gicv3 $(grep -c GICv3 /proc/interrupts)
+                grep GICR /proc/iomem | sed 's/^ */iomem /'
+                grep '^ *09000000-09000fff : ' /proc/iomem | sed 's/^ */uart /'
+                dmesg | grep -e 'overlapping address' -e 'failed to claim resource' -e "can't request region" \\
+                  -e 'amba_device_add() failed' | sed 's/^/conflict /'
+                echo GICPROBE-END
+                } 2>&1 | while IFS= read -r line; do printf '%s\\n' "$line" > /dev/ttyAMA0; done
+                """
+            let (spec, files) = try await environment.startEngineLinux(
+                named: "uefi-gic", image: "debian-13", running: probe, network: nil, cpuCount: 4)
+            defer { remove(files) }
+            defer { environment.stop(spec) }
+            #expect(
+                try await environment.eventually(timeout: .seconds(300)) {
+                    environment.console(of: spec).contains("GICPROBE-END")
+                }, "\(Self.text(of: environment.console(of: spec)).suffix(2000))")
+            let console = Self.text(of: environment.console(of: spec))
+            Attachment.record(console, named: "\(spec.name)-console.txt")
+            let report = (console.split(separator: "GICPROBE-BEGIN").last ?? "").split(separator: "\n").map {
+                $0.trimmingCharacters(in: .whitespaces)
+            }
+            #expect(report.contains("nproc 4") && report.contains("online 0-3"), "\(report)")
+            #expect(report.contains("columns CPU0 CPU1 CPU2 CPU3"), "\(report)")
+            #expect(report.contains { $0.hasPrefix("gicv3 ") && $0 != "gicv3 0" }, "\(report)")
+            let region = try #require(
+                report.first(where: { $0.hasPrefix("iomem ") && $0.hasSuffix(" : GICR") }), "\(report)")
+            let bounds = region.dropFirst("iomem ".count).prefix { $0 != " " }.split(separator: "-").compactMap {
+                UInt64($0, radix: 16)
+            }
+            try #require(bounds.count == 2, "\(region)")
+            // MemoryMap.gicRedistributors, past the 4 vCPUs' 128 KiB frames, and below the TPM at 0x0C00_0000.
+            #expect(bounds[0] == 0x0A00_0000 && bounds[1] > 0x0A07_FFFF && bounds[1] < 0x0C00_0000, "\(region)")
+            #expect(report.contains { $0.hasPrefix("uart 09000000-09000fff : ") }, "\(report)")
+            #expect(!report.contains { $0.hasPrefix("conflict ") }, "\(report)")
+        }
+
         // Ubuntu with 4 vCPUs finds, from the PPTT, one package and one cluster of 4 cores, each with its level 1 data and
         // instruction caches, and one level 2 they share, of the sizes Hypervisor.framework's vCPU configuration gives;
         // and the DBG2, but no IORT (ADR-0076).
