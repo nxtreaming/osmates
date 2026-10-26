@@ -201,8 +201,10 @@ format:
 	xcrun swift-format format --in-place --recursive --parallel $(SWIFT_SOURCES)
 	cd $(AGENT) && cargo fmt
 
+## The Windows agent's build script compiles its version resource with llvm-mingw's windres (ADR-0089).
 lint:
 	xcrun swift-format lint --strict --recursive --parallel $(SWIFT_SOURCES)
+	scripts/fetch-llvm-mingw.sh .build/llvm-mingw
 	cd $(AGENT) && cargo fmt --check
 	cd $(AGENT) && cargo clippy --locked --all-targets -- -D warnings
 	cd $(AGENT) && cargo clippy --locked --release --target aarch64-unknown-linux-musl -- -D warnings
