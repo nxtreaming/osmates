@@ -15,7 +15,9 @@
   [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md) has it. Adds `vm_workspace_push` and
   `vm_workspace_diff` to the guest group of [ADR-0036](0036-mcp-surface.md) point 1, 37 tools, and to the
   `host_transfer` row of [ADR-0077](0077-agent-permissions-approvals-and-leases.md) point 3. SF-09 completes the agent
-  sandbox preset this ADR starts.
+  sandbox preset this ADR starts. Point 12 is amended by
+  [ADR-0085](0085-the-agents-pointer-and-taking-control.md): a run's clone the person took from the agent stops only
+  once they let it go, and that stop takes the diff its run did not take.
 - Date: 2026-10-26
 - Evidence: `ReturnPathTests`, `WorkspaceCollisionsTests`, `GitPatchTests`, `Base85Tests` (lines of git 2.54.0's `git
   diff --binary`), `LineDiffTests`, `WorkspaceStreamTests` (`refusesAStreamPastWhatTheAgentSends`), `WorkspaceTests`,

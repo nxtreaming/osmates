@@ -18,8 +18,11 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
   make asks too.
 - One session drives a machine at a time: your first change takes its lease, each call renews it, and
   `control_release` gives it back. When another session holds it, wait with `control_acquire` and `wait_seconds`.
-- When the user clicks, scrolls or types in the machine's window, you are paused: changes are refused until they
-  resume you. Do not work around it; read the screen and wait, or ask them.
+- The machine's window shows the user your pointer and the target of each click; your screenshots never show it.
+- When the user clicks, scrolls or types in the machine's window, or chooses Take Control, you are paused: the action
+  that was running stops part way, the keys and buttons you held are let go, and changes are refused until they
+  choose Resume Agent. When a call says the person took control, stop: wait for `controlResumed` with `vm_events`,
+  then take a screenshot before acting again. Do not work around it, or ask them in the conversation.
 - Your session's first change takes a snapshot of the machine's disks, which the user can go back to with Undo Agent
   Session.
 - Use these tools, not the `osmates` command line, which is the user's.

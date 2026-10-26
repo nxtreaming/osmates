@@ -13,6 +13,9 @@
   Amends the first consequence of [ADR-0031](0031-jobs.md): on the engine a typing call can hold its client up to its
   keyboard budget, 39.5 s at most. Part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) keeps the reports that
   wait in the keyboard's and the tablet's queues in a snapshot's memory.
+  Points 7 and 8 are amended by [ADR-0085](0085-the-agents-pointer-and-taking-control.md): a cancelled drag on
+  Virtualization.framework leaves its button down for the canceller, and a request or a call that moves the pointer
+  counts 3 seconds more within its 30.
 - Date: 2026-10-20
 - Evidence: `TypingTests` (`typingHoldsShiftAcrossARun`, `typingDurationCountsEveryKeyChange`,
   `aRequestTypesForAtMostThirtySeconds`, `theKeyboardBudgetIsFiveQuartersAndTwoSeconds`,

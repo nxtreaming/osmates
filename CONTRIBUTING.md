@@ -213,8 +213,15 @@ allows the test runner on its machine and runs an agent session through `osmates
 keyboard does, which needs the test runner trusted for Accessibility too, and checks what the worker's trust gives: run
 it once before allowing OSMates in Privacy & Security > Accessibility, through Machine > Keyboard Shortcuts > Allow
 System Shortcuts…, and once after. `BackgroundWindowUITests` posts clicks, keys and ⌘Tab the same way, moves the
-library's window off the machine's display through Accessibility, and needs the same trust. The plan ends a UI test
-after 20 minutes and an install after 2 hours. CI compiles the UI tests with `make build-tests` and does not run them.
+library's window off the machine's display through Accessibility, and needs the same trust.
+`VirtualizationAgentControlUITests` and `EngineAgentControlUITests` drive the same two machines through a real
+`osmates mcp` session, which allows the test runner on its machine with `osmates agents allow`, bring Finder to the front
+and click the display as a person does, and read the worker's debug lines of the agent's pointer and its input with
+`log stream --level debug`. They never touch the display before the agent's first call, since a lease that starts
+within 30 seconds of the person's input starts paused. `LibraryAgentControlUITests` runs only with
+`OSMATES_UITEST_AGENT_MACHINE` naming a running Windows machine, signed in with Notepad in front, which it leaves running
+([ADR-0085](docs/adr/0085-the-agents-pointer-and-taking-control.md)). The plan ends a UI test after 20 minutes and an
+install after 2 hours. CI compiles the UI tests with `make build-tests` and does not run them.
 
 The agent's Windows tests need a Windows guest with a user signed in, and LocalSystem outside the agent's job: a
 process in that job cannot start one in the user's session. Build them with

@@ -20,6 +20,9 @@
   diff out.
   Points 1, 2 and 7 are amended by [ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md): osmatesd refuses a
   clone, also a throwaway run's, and the run's start while the library's volume has less than 6 GiB free.
+  Point 7 is amended by [ADR-0085](0085-the-agents-pointer-and-taking-control.md): a run's clone the person has taken
+  from the agent stays until they give control back, close its window or stop it, or the agent's session ends while
+  the window does not show.
 - Date: 2026-10-08
 - Evidence: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`,
   `IntegrationTests.AgentCore` (`clonesRunningMachines`, `runsInAThrowawayClone`)

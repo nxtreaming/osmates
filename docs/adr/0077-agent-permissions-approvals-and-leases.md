@@ -36,6 +36,12 @@
   stream to a guest's port, ssh's, is the person's.
   [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md) adds the operation `grow_disk`, in
   scope `lifecycle` and the operator profile, which takes the machine's lease.
+  Points 1, 9 and 12 are amended by [ADR-0085](0085-the-agents-pointer-and-taking-control.md): the window's Take
+  Control is the worker's report of the person's touch, and Resume Agent, End Agent Session and Undo stay requests;
+  the person's touch is a press, a scroll or a gesture on the display, also in a window that is not key, a key the
+  guest would get, Paste, Send Keys or a drop; it reaches no guest, the agent's input in flight stops at it and lets
+  its keys go, a key repeat counts for nothing, and the commands are Take Control, Resume Agent and End Agent Session,
+  in the library's detail too.
 - Date: 2026-10-24
 - Evidence: `AgentOperationTests`, `AgentProfileTests`, `PermissionGrantTests`, `LeaseBookTests`, `ApprovalTests`,
   `AgentClientTests`, `SnapshotRecordTests`, `MachineConfigurationTests.keepsTheCreatorAndTheAdministrator`,
