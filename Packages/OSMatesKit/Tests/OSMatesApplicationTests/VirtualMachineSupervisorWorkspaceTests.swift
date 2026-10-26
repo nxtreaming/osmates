@@ -60,11 +60,13 @@ import Testing
 
     // A running sandbox with a workspace of one file.
     func sandbox(
-        worker: Int32 = 7, ephemeral: Bool = true, on supervisor: VirtualMachineSupervisor? = nil
+        worker: Int32 = 7, ephemeral: Bool = true, display: DisplaySpec? = nil,
+        on supervisor: VirtualMachineSupervisor? = nil
     ) async throws -> MachineConfiguration {
         let supervisor = supervisor ?? self.supervisor
         var machine = try await supervisor.createMachine(
-            MachineRequest(name: "sbx", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+            MachineRequest(
+                name: "sbx", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, display: display))
         machine.isEphemeral = ephemeral
         try await store.update(machine)
         try await run(machine, worker: worker, on: supervisor)

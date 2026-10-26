@@ -250,7 +250,7 @@ struct GatedHarness {
             ServiceError.approvalRefused("use dev (input)", until: .now).description,
             ServiceError.approvalExpired("use dev (input)").description,
             ServiceError.controlHeld(by: "“codex”", until: .now).description,
-            ServiceError.controlPausedByPerson(since: .now).description,
+            ServiceError.controlPausedByPerson(machine: "dev", since: .now, interruptedInput: false).description,
             ServiceError.notPermitted(PermissionDenial(operation: "typing into dev", reason: .profile(.readOnly)))
                 .description,
             ServiceError.notPermitted(PermissionDenial(operation: "Setting a password", reason: .personOnly))
@@ -260,7 +260,7 @@ struct GatedHarness {
         #expect(texts[1].contains("ask the person"))
         #expect(texts[2].contains("Call again"))
         #expect(texts[3].contains("control_acquire"))
-        #expect(texts[4].contains("until they resume you"))
+        #expect(texts[4].contains("until they choose Resume Agent"))
         #expect(texts[5].contains("register OSMates"))
         #expect(texts[6].contains("for the person only"))
     }

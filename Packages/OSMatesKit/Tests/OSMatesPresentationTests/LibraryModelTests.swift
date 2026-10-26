@@ -19,6 +19,7 @@ import Testing
     let reconnect: AsyncStream<Void>.Continuation
     let ssh = SSHRecorder()
     let person = FakePersonSSHConfiguration()
+    let processes = FakeProcessMonitor()
 
     // A cancelled or deleted creation's fake worker, which runs until told, is force-quit soon (ADR-0063).
     static let timing = VirtualMachineSupervisor.Timing(
@@ -28,7 +29,7 @@ import Testing
         library = .fake(store: store, images: images, personSSH: person)
         supervisor = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),
-            processes: FakeProcessMonitor(),
+            processes: processes,
             processIdentifier: 1, version: "1", startedAt: Date(timeIntervalSince1970: 1000), timing: Self.timing)
         jobs = JobQueue(
             service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem(),
@@ -776,4 +777,67 @@ struct TestFailure: Error, CustomStringConvertible {
 @MainActor
 final class DiffNotices {
     var list: [LibraryModel.DiffNotice] = []
+}
+
+// The library shows which agent uses a machine, takes it from the agent and gives it back (ADR-0085).
+extension LibraryModelTests {
+    func lease(on machine: MachineConfiguration) async throws -> MachineLease {
+        processes.run(500)
+        let holder = LeaseHolder(
+            session: MachineOwner(processIdentifier: 500, startedAt: FakeProcessMonitor.defaultStart),
+            clientKey: "claude", name: "claude-code", displayName: "“claude-code” by Anthropic PBC")
+        return try await supervisor.takeControl(of: machine.id, for: holder, takingSnapshot: false)
+    }
+
+    @Test func theRowNamesTheAgentAndItsPause() async throws {
+        let desk = try await machine("desk", display: DisplaySpec(width: 1280, height: 800))
+        try await runMachine(desk)
+        _ = try await lease(on: desk)
+        let model = makeModel()
+        let running = try await run(model)
+
+        try await until { item(model, "desk")?.control?.name == "claude-code" }
+        #expect(item(model, "desk")?.control?.isPaused == false)
+        _ = try await supervisor.control(.pause, of: "desk")
+        try await until { item(model, "desk")?.control?.isPaused == true }
+        running.cancel()
+    }
+
+    @Test func takeControlPausesAndShowsTheWindow() async throws {
+        let desk = try await machine("desk", display: DisplaySpec(width: 1280, height: 800))
+        try await runMachine(desk)
+        _ = try await lease(on: desk)
+        let model = makeModel()
+        let running = try await run(model)
+        model.isAppActive = true
+        try await until { item(model, "desk")?.canTakeControl == true }
+
+        await model.takeControl(of: try #require(item(model, "desk")))
+
+        #expect(service.calls("control") == 1)
+        #expect(try await supervisor.info(of: "desk").control?.isPaused == true)
+        #expect(control.windowShows == 1)
+        #expect(model.windowRequest?.machine == desk.id)
+        running.cancel()
+    }
+
+    @Test func commandsFollowTheLease() async throws {
+        let desk = try await machine("desk", display: DisplaySpec(width: 1280, height: 800))
+        try await runMachine(desk)
+        let model = makeModel()
+        let running = try await run(model)
+        let none = try #require(item(model, "desk"))
+        #expect(!none.canTakeControl && !none.canResumeAgent && !none.canEndAgentSession)
+
+        _ = try await lease(on: desk)
+        try await model.reloadListing()
+        let driving = try #require(item(model, "desk"))
+        #expect(driving.canTakeControl && !driving.canResumeAgent && driving.canEndAgentSession)
+        await model.takeControl(of: driving)
+        let paused = try #require(item(model, "desk"))
+        #expect(!paused.canTakeControl && paused.canResumeAgent && paused.canEndAgentSession)
+        await model.resumeAgent(of: paused)
+        #expect(item(model, "desk")?.canTakeControl == true)
+        running.cancel()
+    }
 }

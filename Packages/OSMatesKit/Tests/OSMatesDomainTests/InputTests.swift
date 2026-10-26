@@ -277,6 +277,34 @@ import Testing
         #expect(InputAction.typedOrPasted("hello", then: [enter]) == .type("hello"))
     }
 
+    // A call that moves the pointer keeps 3 of its 30 seconds for the agent's pointer (ADR-0085).
+    @Test func aCallWithAPointerActionCountsTheApproachBudget() throws {
+        let click = InputAction.click(at: Self.point, button: .left, count: 1, modifiers: [])
+        // A lowercase letter is two key changes, 20 ms.
+        func typing(_ milliseconds: Int) -> InputAction { .type(String(repeating: "a", count: milliseconds / 20)) }
+
+        try InputAction.validateTyping([.type(Self.worst)])
+        try InputAction.validateTyping([typing(27_000), click])
+        try InputAction.validateTyping([typing(26_000), click])
+        let error = InputError.callTooLong(typing: .seconds(28), approach: .seconds(3))
+        #expect(throws: error) { try InputAction.validateTyping([typing(28_000), click]) }
+        #expect(
+            error.description
+                == "Typing this takes 28 s at the keyboard's pace, and the agent's pointer may take 3 s more to reach "
+                + "its targets: more than the 30 s a call may take. Send the pointer actions in a call of their own, "
+                + "or paste the text.")
+
+        let text = String(repeating: "a", count: 1375)
+        #expect(InputAction.typedOrPasted(text) == .type(text))
+        #expect(InputAction.typedOrPasted(text, then: [click]) == .paste(text))
+
+        #expect(InputAction.approach(of: [.press(Keystroke(.return)), .type("a")]) == .zero)
+        #expect(InputAction.approach(of: [.type("a"), .move(to: Self.point)]) == InputAction.approachBudget)
+        // 30 s, a keyboard budget of 2 s, a second for the action and the approach.
+        #expect(InputAction.answerBound([click]) == .seconds(36))
+        #expect(InputAction.answerBound([.keyDown(.a)]) == .seconds(33) + .microseconds(12_500))
+    }
+
     // The counted part of typing 20 characters in under 0.7 s, which pins it against a later change of the pace.
     @Test func aTwentyCharacterTextTypesInUnderSevenTenthsOfASecond() {
         for text in ["Hello, World 2026-10", "IeuS3Tk02ZY6BWzhlsoE"] {

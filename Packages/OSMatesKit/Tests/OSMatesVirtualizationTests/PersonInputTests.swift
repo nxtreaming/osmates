@@ -79,7 +79,17 @@ final class RecordingView: NSView {
         record.add("click \(event.modifierFlags.rawValue & Self.shown)")
     }
 
-    override func mouseUp(with event: NSEvent) {}
+    override func mouseUp(with event: NSEvent) {
+        record.add("release \(event.buttonNumber)")
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        record.add("click \(event.modifierFlags.rawValue & Self.shown)")
+    }
+
+    override func rightMouseUp(with event: NSEvent) {
+        record.add("release \(event.buttonNumber)")
+    }
 
     override func mouseMoved(with event: NSEvent) {
         record.add("move")
