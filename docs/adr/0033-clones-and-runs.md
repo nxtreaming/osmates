@@ -15,7 +15,9 @@
   throwaway run take no automatic snapshot, another clone keeps its source's snapshot policy, and a clone is checked
   against the host's limits. Points 3 and 7 are amended by
   [ADR-0084](0084-port-forwards-through-the-guest-agent.md): a clone and a throwaway run get no forwards, and `vm clone`
-  says so.
+  says so. Points 5 and 7 are amended by [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): an ephemeral
+  machine whose workspace's diff was not taken is kept until it is, and a throwaway run can take a workspace in and its
+  diff out.
 - Date: 2026-10-08
 - Evidence: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`,
   `IntegrationTests.AgentCore` (`clonesRunningMachines`, `runsInAThrowawayClone`)

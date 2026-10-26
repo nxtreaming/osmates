@@ -13,8 +13,9 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
 - A machine needs the user's permission, which OSMates asks for in a sheet on the Mac. A call that needs it returns a
   link to the question, or a text saying it is open; once the user answered, call again with the same arguments. If
   they did not allow it, OSMates does not ask again for 10 minutes: ask them in the conversation instead.
-- Copies between the Mac and a machine (`vm_push`, `vm_pull`, `vm_run`'s copies) ask each time unless the user allowed
-  copies in that folder. Deleting a machine you did not make asks too.
+- Copies between the Mac and a machine (`vm_push`, `vm_pull`, `vm_run`'s copies, `vm_workspace_push` and
+  `vm_workspace_diff`) ask each time unless the user allowed copies in that folder. Deleting a machine you did not
+  make asks too.
 - One session drives a machine at a time: your first change takes its lease, each call renews it, and
   `control_release` gives it back. When another session holds it, wait with `control_acquire` and `wait_seconds`.
 - When the user clicks, scrolls or types in the machine's window, you are paused: changes are refused until they
@@ -49,6 +50,12 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
 - For anything risky, work on a copy: `vm_clone` with `ephemeral` and `bind_to_session`, which is deleted when it
   stops or this session ends.
 - For one command, `vm_run` clones, copies files in, runs, copies files out and deletes the clone.
+- To work on a project of the Mac: `vm_clone` with `preset` `agent-sandbox` (ephemeral, no shares, clipboard off),
+  `vm_start`, then `vm_workspace_push` the repository. Work in the guest's copy, then `vm_stop` it: the stop takes the
+  copy's changes as a patch first and names where it goes, or `vm_workspace_diff` takes them while it runs. Read the
+  report before anything is applied on the Mac: its return paths (git hooks, `.mcp.json`, `CLAUDE.md`, CI, build
+  scripts), links and executables can run on the Mac. You never apply the patch; the user does, with `git apply`.
+- `vm_run` with `workspace` does the same around one command.
 - Before changing a machine in place, `vm_snapshot`; go back with `vm_revert`. A reverted machine restarts, and
   the next call waits for it. With `include_memory`, on any machine, the revert resumes it where it was instead; its
   processes from before run on, but the job and process ids of before are gone, and the screen may differ, so take a
