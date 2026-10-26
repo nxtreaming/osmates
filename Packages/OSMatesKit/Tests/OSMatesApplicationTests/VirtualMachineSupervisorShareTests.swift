@@ -102,16 +102,17 @@ extension VirtualMachineSupervisorTests {
         #expect(try await self.library.machine(named: windows.name).shares == [Self.work])
     }
 
-    // Machines on Virtualization.framework, the library's Linux and macOS ones, have no shares until DV-02.
-    @Test func refusesSharesOnVirtualizationMachines() async throws {
+    // Machines on Virtualization.framework, the library's Linux and macOS ones, take shares as the engine's do
+    // (ADR-0082).
+    @Test func sharesMachinesOnVirtualization() async throws {
         let supervisor = makeSupervisor()
         let linux = try await libraryMachine(supervisor)
-        await #expect(throws: ServiceError.invalidShare(SharedFolderError.notOnThisEngine.description)) {
-            _ = try await supervisor.change(.share(Self.work), of: linux.name)
-        }
+        _ = try await supervisor.change(.share(Self.work), of: linux.name)
+        #expect(try await library.machine(named: linux.name).shares == [Self.work])
         var spec = Fixtures.spec(name: "from-a-file")
         spec.shares = [Self.work]
-        await #expect(throws: ServiceError.self) { _ = try await supervisor.start(spec) }
+        _ = try await supervisor.start(spec)
+        #expect(launcher.launched == [spec.id])
     }
 
     @Test func clonesKeepTheirSourcesSharesAndRunsHaveNone() async throws {

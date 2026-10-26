@@ -189,6 +189,7 @@ extension IntegrationTests {
                     return abs(guestTime - Date.now.timeIntervalSince1970) < 2
                 }, "the guest's clock after the resume")
 
+            try await checksTheShares(of: name, user: user, in: environment)
             try await checksReadinessAndARevert(of: name, in: environment)
 
             try environment.run(environment.cli, "vm", "stop", name)
@@ -205,6 +206,100 @@ extension IntegrationTests {
                     FileManager.default.fileExists(atPath: SnapshotFiles(url: $0).auxiliaryStorage.path)
                 })
             try await cloneIsAllowed(of: name)
+        }
+
+        // DV-02, ADR-0082: a share added while the machine runs is at /Volumes/osmates, read and written as the account.
+        // When a Mac write's time shows at once, the agent's kqueue test, built for macOS and given in
+        // OSMATES_AGENT_TESTS_MACOS, hears a Mac edit there within a second; when the guest keeps times stale, `vm info`
+        // says the replay is off once its batches read stale. A save by rename shows in the guest; a workspace goes in
+        // and its diff applies on the Mac.
+        private func checksTheShares(of name: String, user: String, in environment: IntegrationEnvironment)
+            async throws
+        {
+            let folder = environment.workDirectory.appending(path: "\(name)-share", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let file = folder.appending(path: "a.txt")
+            try Data("one\n".utf8).write(to: file)
+            try environment.run(
+                environment.cli, "vm", "set", name, "--share", "work=\(folder.path(percentEncoded: false))")
+            defer { _ = try? environment.run(environment.cli, "vm", "set", name, "--unshare", "work") }
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    (try? environment.guestOutput(name, "ls", "/Volumes/osmates/work"))?.contains("a.txt") == true
+                }, "the agent mounted the shares at /Volumes/osmates")
+            _ = try environment.guestOutput(
+                name, options: ["--user", user], "sh", "-c", "echo guest > /Volumes/osmates/work/guest.txt")
+            #expect(try String(contentsOf: folder.appending(path: "guest.txt"), encoding: .utf8) == "guest\n")
+
+            try Data("two, longer\n".utf8).write(to: file)
+            let seconds = try WorkspaceFixture.modified(file).tv_sec
+            let fresh = try await environment.eventually(timeout: .seconds(1)) {
+                (try? environment.guestOutput(name, "stat", "-f", "%m", "/Volumes/osmates/work/a.txt"))
+                    == String(seconds)
+            }
+            print("macOS: the guest read the Mac's new time \(fresh ? "at once" : "late, after more than a second").")
+
+            if !fresh {
+                for index in 0..<2 {
+                    try await Task.sleep(for: .seconds(1))
+                    try Data("stale \(index)\n".utf8).write(to: file)
+                }
+                #expect(
+                    try await environment.eventually(timeout: .seconds(10)) {
+                        (try? environment.run(environment.cli, "vm", "info", name))?
+                            .contains("no longer reach the guest's watchers") == true
+                    }, "vm info says the replay is off on a guest that keeps times stale")
+                print("macOS: \(try environment.run(environment.cli, "vm", "info", name))")
+            } else if let tests = IntegrationEnvironment.setting("OSMATES_AGENT_TESTS_MACOS") {
+                try environment.run(environment.cli, "vm", "copy", tests, "\(name):/private/tmp/agent-tests")
+                let ready = "/private/tmp/ready-\(UUID().uuidString.prefix(6))"
+                let watcher = Task.detached {
+                    try environment.guestOutput(
+                        name, "/usr/bin/env", "OSMATES_SHARE_TEST_FILE=/Volumes/osmates/work/a.txt",
+                        "OSMATES_SHARE_TEST_READY=\(ready)", "/private/tmp/agent-tests",
+                        "share::tests::a_replay_reaches_a_kqueue_watch", "--exact", "--nocapture")
+                }
+                #expect(
+                    try await environment.eventually(timeout: .seconds(20)) {
+                        (try? environment.exec(name, ["test", "-e", ready]).exitCode) == 0
+                    }, "the kqueue test watches the file")
+                let changed = Date.now
+                try Data("three\n".utf8).write(to: file)
+                let heard = try await watcher.value
+                print("macOS kqueue: \(heard)")
+                #expect(heard.contains("test result: ok"))
+                let at = try #require(
+                    heard.firstMatch(of: /at (\d+) ms since 1970/).flatMap { Double($0.1) }, "the watch heard nothing")
+                let latency = at / 1000 - changed.timeIntervalSince1970
+                print("macOS kqueue: the guest heard the Mac's edit \(Int(latency * 1000)) ms after it.")
+                #expect(latency < 1, "a Mac edit reaches a kqueue watch in the guest within a second")
+            } else {
+                print("macOS: OSMATES_AGENT_TESTS_MACOS is not set; the kqueue check is left out.")
+            }
+
+            // NSDocument apps and editors that write safely save by rename: the name gets a new file.
+            try Data("saved by rename\n".utf8).write(to: file, options: .atomic)
+            let saved = ContinuousClock.now
+            let read = try await environment.eventually(timeout: .seconds(30)) {
+                (try? environment.guestOutput(name, "cat", "/Volumes/osmates/work/a.txt")) == "saved by rename"
+            }
+            print(
+                "macOS: a save by rename \(read ? "read in the guest after \(ContinuousClock.now - saved)" : "unread")."
+            )
+            #expect(read, "the guest reads a file the Mac saved by rename")
+
+            let fixture = try WorkspaceFixture(in: environment.workDirectory, small: true)
+            defer { try? FileManager.default.removeItem(at: fixture.root) }
+            try environment.run(
+                environment.cli, "workspace", "push", name, fixture.repository.path(percentEncoded: false))
+            _ = try environment.guestOutput(
+                name, options: ["--user", user], "sh", "-c", "echo guest >> /Users/\(user)/app/README.md")
+            let output = fixture.root.appending(path: "macos.patch").path(percentEncoded: false)
+            try environment.run(environment.cli, "workspace", "diff", name, "--output", output)
+            let applied = try fixture.applied(output)
+            #expect(
+                try String(contentsOf: applied.appending(path: "README.md"), encoding: .utf8).hasSuffix("guest\n"))
         }
 
         // ADR-0078: the start reports the guest's network and clock, and a revert to memory is connected again within

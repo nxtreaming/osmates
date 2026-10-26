@@ -124,13 +124,15 @@ import Testing
         #expect(throws: VirtualMachineSpecError.invalidShortcuts(.notOnMacOS)) { try spec.validate() }
     }
 
-    // Until DV-02 brings shares to Virtualization.framework.
+    // Virtualization.framework's machines take shares as the engine's do (ADR-0082).
     @Test(arguments: [GuestOperatingSystem.linux, .macOS])
-    func refusesSharesOnVirtualizationMachines(system: GuestOperatingSystem) {
+    func takesSharesOnVirtualizationMachines(system: GuestOperatingSystem) throws {
         let share = MachineSettingChange.share(SharedFolder(name: "work", folder: URL(filePath: "/Users/dat/work")))
-        #expect(throws: SharedFolderError.notOnThisEngine) {
-            try share.validate(for: Self.spec(of: Self.machine(system)))
-        }
+        try share.validate(for: Self.spec(of: Self.machine(system)))
+        let overlapping = MachineSettingChange.share(SharedFolder(name: "all", folder: URL(filePath: "/Users")))
+        var spec = Self.spec(of: Self.machine(system))
+        spec.shares = [SharedFolder(name: "work", folder: URL(filePath: "/Users/dat/work"))]
+        #expect(throws: SharedFolderError.overlapping("work", "all")) { try overlapping.validate(for: spec) }
     }
 
     // Forwards change while the machine runs, and a replaced one keeps its place (ADR-0084).

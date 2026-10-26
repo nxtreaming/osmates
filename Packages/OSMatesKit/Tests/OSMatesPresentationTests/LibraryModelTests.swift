@@ -720,8 +720,44 @@ import Testing
         creating.cancel()
         _ = try? await creating.value
     }
+
+    // ADR-0082 point 11: the app tells the person of a diff OSMates took at a stop, not of one they asked for.
+    @Test func announcesOnlyTheDiffsTakenAtAStop() async throws {
+        let notices = DiffNotices()
+        let model = LibraryModel(
+            service: service, jobs: jobs, reconnections: reconnections, ssh: ssh.setup(),
+            timing: LibraryModel.Timing(
+                eventWait: .milliseconds(200), creationPoll: .milliseconds(20), thumbnailPoll: .milliseconds(20),
+                retry: .milliseconds(20)),
+            announceDiff: { notices.list.append($0) })
+        let sandbox = try await machine("sbx")
+        let running = try await run(model)
+
+        service.inject(
+            [
+                (path: "/d/sbx-1.patch", changes: 2, returnPaths: 1, atStop: false),
+                (path: "/d/sbx-2.patch", changes: 3, returnPaths: 0, atStop: true),
+            ].enumerated().map { index, diff in
+                VirtualMachineEvent(
+                    sequence: 1_000_000 + UInt64(index), machine: sandbox.id, name: "sbx",
+                    kind: .workspaceDiffTaken(
+                        path: diff.path, changes: diff.changes, returnPaths: diff.returnPaths, atStop: diff.atStop))
+            })
+
+        try await until { !notices.list.isEmpty }
+        #expect(
+            notices.list == [
+                LibraryModel.DiffNotice(machine: "sbx", patchPath: "/d/sbx-2.patch", changes: 3, returnPaths: 0)
+            ])
+        running.cancel()
+    }
 }
 
 struct TestFailure: Error, CustomStringConvertible {
     var description = "simulated failure"
+}
+
+@MainActor
+final class DiffNotices {
+    var list: [LibraryModel.DiffNotice] = []
 }

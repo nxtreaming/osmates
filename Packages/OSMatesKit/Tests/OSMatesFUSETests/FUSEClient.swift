@@ -162,13 +162,14 @@ final class FUSEClient {
 
     // fuse_setattr_in with what `valid` names.
     func setattr(
-        _ node: UInt64, valid: UInt32, handle: UInt64 = 0, size: UInt64 = 0, mtime: UInt64 = 0, mode: UInt32 = 0,
-        uid: UInt32 = 0, gid: UInt32 = 0
+        _ node: UInt64, valid: UInt32, handle: UInt64 = 0, size: UInt64 = 0, mtime: UInt64 = 0,
+        mtimeNanoseconds: UInt32 = 0, mode: UInt32 = 0, uid: UInt32 = 0, gid: UInt32 = 0
     ) -> Reply? {
         send(
             4, node: node,
             Self.u32(valid) + Self.u32(0) + Self.u64(handle) + Self.u64(size) + Self.u64(0) + Self.u64(0)
-                + Self.u64(mtime) + Self.u64(0) + Self.u32(0) + Self.u32(0) + Self.u32(0) + Self.u32(mode)
+                + Self.u64(mtime) + Self.u64(0) + Self.u32(0) + Self.u32(mtimeNanoseconds) + Self.u32(0)
+                + Self.u32(mode)
                 + Self.u32(0) + Self.u32(uid) + Self.u32(gid) + Self.u32(0))
     }
 

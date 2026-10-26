@@ -6,6 +6,7 @@ import Testing
     let dev = MachineFacts(
         id: VirtualMachineID(), name: "dev", account: "Dat", accountIsAdministrator: true, snapshotCount: 2)
     let spec = MachineFacts(id: VirtualMachineID(), name: "lab", isInLibrary: false)
+    let diffs = "/Users/dat/Library/Application Support/OSMates/Workspaces"
 
     func process(_ user: String? = nil, desktop: Bool = false) -> GuestProcessRequest {
         GuestProcessRequest(["whoami"], user: user, runsOnDesktop: desktop)
@@ -77,12 +78,13 @@ import Testing
         let create = try AgentOperation.classify(
             .createMachine(
                 MachineRequest(name: "win", image: "windows-11", cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30)),
-            by: "me", media: "/Users/dat/Downloads/win.iso", machine: lookUp)
+            by: "me", media: "/Users/dat/Downloads/win.iso", diffs: diffs, machine: lookUp)
         #expect(create.map(\.kind) == [.create, .create])
         #expect(create[1].question == .hostFile(path: "/Users/dat/Downloads/win.iso", purpose: "installs win"))
 
         let clone = try AgentOperation.classify(
-            .cloneMachine(CloneRequest(source: "dev", name: "copy")), by: "me", media: nil, machine: lookUp)
+            .cloneMachine(CloneRequest(source: "dev", name: "copy")), by: "me", media: nil, diffs: diffs,
+            machine: lookUp)
         #expect(clone.map(\.target) == [.machine(dev.id), .newMachines])
         #expect(clone.allSatisfy { $0.scopes == [.lifecycle] && !$0.needsControl })
 
@@ -91,18 +93,18 @@ import Testing
                 RunRequest(
                     source: "dev", process: process(), copiesIn: [FileCopy(host: "/tmp/in", guest: "/in")],
                     copiesOut: [FileCopy(host: "/tmp/out", guest: "/out")])),
-            by: "me", media: nil, machine: lookUp)
+            by: "me", media: nil, diffs: diffs, machine: lookUp)
         #expect(run.map(\.kind) == [.run, .run, .copy, .copy])
         #expect(run[0].scopes == [.execAdmin] && run[1].target == .newMachines)
         #expect(run.dropFirst(2).allSatisfy { $0.question != nil && !$0.needsControl })
 
         let push = try AgentOperation.classify(
             .transfer(FileTransfer(machine: "dev", direction: .push, paths: FileCopy(host: "/tmp/a", guest: "/a"))),
-            by: "me", media: nil, machine: lookUp)
+            by: "me", media: nil, diffs: diffs, machine: lookUp)
         #expect(push.first?.needsControl == true && push.first?.scopes == [.hostTransfer])
         let pull = try AgentOperation.classify(
             .transfer(FileTransfer(machine: "dev", direction: .pull, paths: FileCopy(host: "/tmp/a", guest: "/a"))),
-            by: "me", media: nil, machine: lookUp)
+            by: "me", media: nil, diffs: diffs, machine: lookUp)
         #expect(pull.first?.needsControl == false)
         guard case .copy(let question)? = pull.first?.question else {
             Issue.record("A pull asks.")
@@ -114,7 +116,7 @@ import Testing
             .snapshot(machine: "dev", name: nil, includingMemory: false), .revert(machine: "dev", snapshot: "s"),
             .startMachine(name: "dev", readiness: .running),
         ] {
-            let operations = try AgentOperation.classify(job, by: "me", media: nil, machine: lookUp)
+            let operations = try AgentOperation.classify(job, by: "me", media: nil, diffs: diffs, machine: lookUp)
             #expect(operations.count == 1 && operations[0].needsControl, "\(job)")
         }
     }
@@ -145,7 +147,7 @@ import Testing
 
     @Test func specFilesPasswordsSettingsAndSharesAreNeverAllowed() {
         #expect(throws: AgentOperationError.personOnly("Compacting a disk")) {
-            try AgentOperation.classify(.compactDisk(machine: "dev"), by: "me", media: nil) { _ in dev }
+            try AgentOperation.classify(.compactDisk(machine: "dev"), by: "me", media: nil, diffs: diffs) { _ in dev }
         }
     }
 

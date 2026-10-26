@@ -89,14 +89,6 @@ import Testing
         #expect(replaced == [SharedFolder(name: "src", folder: folder, readOnly: true)])
     }
 
-    @Test func sharesAreRefusedOnVirtualizationMachines() {
-        let machine = MachineSettingChangeTests.machine(.linux)
-        #expect(throws: SharedFolderError.notOnThisEngine) {
-            try MachineSettingChange.share(SharedFolder(name: "src", folder: URL(filePath: "/Users/dat/src")))
-                .validate(for: MachineSettingChangeTests.spec(of: machine))
-        }
-    }
-
     @Test func hardwareReadsAndWritesFourFields() {
         var machine = MachineSettingChangeTests.machine(.windows)
         let hardware = MachineHardware(

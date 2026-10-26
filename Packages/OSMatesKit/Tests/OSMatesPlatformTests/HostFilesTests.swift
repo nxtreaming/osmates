@@ -93,6 +93,25 @@ import Testing
         #expect(try files.contents(of: root.appending(path: "two").path) == [name])
     }
 
+    // A workspace's baseline is archived under the guest folder's name; a link whose target starts with "baseline"
+    // keeps it.
+    @Test func renamesEntriesButNotLinkTargets() async throws {
+        let root = try Self.temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let baseline = root.appending(path: "baseline")
+        try FileManager.default.createDirectory(at: baseline, withIntermediateDirectories: true)
+        try Data("b".utf8).write(to: baseline.appending(path: "baseline.txt"))
+        try FileManager.default.createSymbolicLink(
+            atPath: baseline.appending(path: "link").path, withDestinationPath: "baseline.txt")
+        let files = HostFiles()
+
+        try await unpack(try files.archive(baseline.path, as: "proj"), into: root.appending(path: "out").path)
+
+        let link = root.appending(path: "out/proj/link").path
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: link) == "baseline.txt")
+        #expect(FileManager.default.fileExists(atPath: root.appending(path: "out/proj/baseline.txt").path))
+    }
+
     @Test func checksThatItemsAreOnlyFilesAndFolders() throws {
         let root = try Self.temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -155,5 +174,112 @@ import Testing
         #expect(files.plainPath(share + "/folder/a.txt/x", inside: share) == nil, "a file on the way")
         #expect(files.plainPath(root.appending(path: "outside/b.txt").path, inside: share) == nil)
         #expect(files.plainPath(share + "/folder/../../outside/b.txt", inside: share) == nil)
+    }
+
+    // MARK: - A workspace's baseline (ADR-0082 point 7)
+
+    @Test func clonesFilesAndLinksAndLeavesOutSpecialFiles() throws {
+        let root = try Self.temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let workspace = root.appending(path: "app")
+        try FileManager.default.createDirectory(at: workspace.appending(path: "src"), withIntermediateDirectories: true)
+        try Data("int a;\n".utf8).write(to: workspace.appending(path: "src/a.c"))
+        try Data("#!/bin/sh\n".utf8).write(to: workspace.appending(path: "run.sh"))
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755], ofItemAtPath: workspace.appending(path: "run.sh").path)
+        try FileManager.default.createSymbolicLink(
+            atPath: workspace.appending(path: "link").path, withDestinationPath: "src/a.c")
+        #expect(mkfifo(workspace.appending(path: "fifo").path, 0o644) == 0)
+        try FileManager.default.createDirectory(
+            at: workspace.appending(path: ".git"), withIntermediateDirectories: true)
+        let files = HostFiles()
+        let baseline = root.appending(path: "baseline").path(percentEncoded: false)
+
+        let tree = try files.cloneTree(nil, from: workspace.path(percentEncoded: false), into: baseline)
+        #expect(tree.entries.map(\.path) == ["link", "run.sh", "src/a.c"])
+        #expect(tree.entries.first { $0.path == "run.sh" }?.executable == true)
+        #expect(
+            tree.entries.first { $0.path == "link" }.map { ($0.kind, $0.target) } ?? (.file, nil) == (.link, "src/a.c"))
+        #expect(Set(tree.leftOut.map(\.path)) == ["fifo", ".git"])
+        #expect(try Data(contentsOf: URL(filePath: baseline + "/src/a.c")) == Data("int a;\n".utf8))
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: baseline + "/link") == "src/a.c")
+        let listed = try files.cloneTree(
+            ["src/a.c", "missing.txt", "docs/gone/a.md"], from: workspace.path(percentEncoded: false),
+            into: baseline + "-listed")
+        #expect(
+            listed.entries.map(\.path) == ["src/a.c"],
+            "a tracked file the person deleted is not copied, nor one in a folder they deleted")
+    }
+
+    // A folder put in place of another by a link, on the way to a listed file, takes nothing from outside.
+    @Test func refusesAFolderSwappedForALink() throws {
+        let root = try Self.temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let outside = root.appending(path: "outside")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try Data("secret".utf8).write(to: outside.appending(path: "a.c"))
+        let workspace = root.appending(path: "app")
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(
+            atPath: workspace.appending(path: "src").path, withDestinationPath: outside.path)
+        let baseline = root.appending(path: "baseline").path(percentEncoded: false)
+
+        #expect(throws: (any Error).self) {
+            _ = try HostFiles().cloneTree(["src/a.c"], from: workspace.path(percentEncoded: false), into: baseline)
+        }
+        #expect(!FileManager.default.fileExists(atPath: baseline + "/src/a.c"))
+    }
+
+    @Test func buildsAGitFolderFromItsPlanOnly() throws {
+        let root = try Self.temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let git = root.appending(path: "app/.git")
+        for name in ["HEAD", "objects/ab/cd", "logs/HEAD", "FETCH_HEAD"] {
+            try FileManager.default.createDirectory(
+                at: git.appending(path: name).deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(name.utf8).write(to: git.appending(path: name))
+        }
+        let baseline = root.appending(path: "baseline").path(percentEncoded: false)
+        let gitDir = git.path(percentEncoded: false)
+        try HostFiles().cloneGitFolder(
+            GitFolderPlan(
+                items: [
+                    GitFolderPlan.Item(gitDir: gitDir, name: "HEAD", destination: ".git/HEAD"),
+                    GitFolderPlan.Item(gitDir: gitDir, name: "objects", destination: ".git/objects"),
+                    GitFolderPlan.Item(gitDir: gitDir, name: "objects/ab", destination: ".git/modules/m/objects/ab"),
+                ],
+                folders: [".git/refs/heads"], files: [".git/config": Data("[core]\n".utf8)]),
+            into: baseline)
+        #expect(FileManager.default.fileExists(atPath: baseline + "/.git/objects/ab/cd"))
+        #expect(FileManager.default.fileExists(atPath: baseline + "/.git/modules/m/objects/ab/cd"))
+        #expect(FileManager.default.fileExists(atPath: baseline + "/.git/refs/heads"))
+        #expect(try Data(contentsOf: URL(filePath: baseline + "/.git/config")) == Data("[core]\n".utf8))
+        #expect(!FileManager.default.fileExists(atPath: baseline + "/.git/logs"))
+        #expect(!FileManager.default.fileExists(atPath: baseline + "/.git/FETCH_HEAD"))
+    }
+
+    // A folder of the git folder swapped for a link takes nothing from where it points.
+    @Test func refusesALinkOnTheWayIntoTheGitFolder() throws {
+        let root = try Self.temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let outside = root.appending(path: "outside")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try Data("secret".utf8).write(to: outside.appending(path: "exclude"))
+        let git = root.appending(path: "app/.git")
+        try FileManager.default.createDirectory(at: git, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(
+            atPath: git.appending(path: "info").path, withDestinationPath: outside.path)
+        let baseline = root.appending(path: "baseline").path(percentEncoded: false)
+
+        #expect(throws: HostFileError.self) {
+            try HostFiles().cloneGitFolder(
+                GitFolderPlan(
+                    items: [
+                        GitFolderPlan.Item(
+                            gitDir: git.path(percentEncoded: false), name: "info/exclude",
+                            destination: ".git/info/exclude")
+                    ]), into: baseline)
+        }
+        #expect(!FileManager.default.fileExists(atPath: baseline + "/.git/info/exclude"))
     }
 }

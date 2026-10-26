@@ -41,6 +41,14 @@ import Testing
         #expect(seed.userData.hasPrefix(expected))
     }
 
+    // cloud-init takes the ID as an integer; a string is deprecated (ADR-0082).
+    @Test func givesTheAccountTheMacUsersID() {
+        var seed = seed
+        seed.uid = 501
+        #expect(seed.userData.contains("    lock_passwd: true\n    uid: 501\n"))
+        #expect(!self.seed.userData.contains("uid:"))
+    }
+
     @Test func userDataInstallsTheAgent() {
         let files = seed.userData.components(separatedBy: "write_files:\n")[1]
         let expected = """
