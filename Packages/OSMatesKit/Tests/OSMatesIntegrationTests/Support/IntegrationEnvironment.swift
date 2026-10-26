@@ -94,6 +94,8 @@ struct ImageVolume {
         -> ImageVolume
     {
         let diskutil = URL(filePath: "/usr/sbin/diskutil")
+        try FileManager.default.createDirectory(
+            at: image.deletingLastPathComponent(), withIntermediateDirectories: true)
         try IntegrationEnvironment.run(
             diskutil,
             ["image", "create", "blank", "--fs", fileSystem, "--size", size, "--volumeName", name, image.path])
@@ -702,11 +704,13 @@ extension IntegrationEnvironment {
         try run(appExecutable, "--unregister-daemon")
     }
 
-    func eventually(timeout: Duration = .seconds(30), _ condition: () throws -> Bool) async throws -> Bool {
+    func eventually(
+        timeout: Duration = .seconds(30), every interval: Duration = .seconds(1), _ condition: () throws -> Bool
+    ) async throws -> Bool {
         let deadline = ContinuousClock.now + timeout
         while ContinuousClock.now < deadline {
             if (try? condition()) == true { return true }
-            try await Task.sleep(for: .seconds(1))
+            try await Task.sleep(for: interval)
         }
         return try condition()
     }

@@ -72,6 +72,21 @@ a guest's crash dump, such as a Windows bugcheck's, can be read; delete them wit
 battery, `OSMATES_PULL_ADAPTER=1 make integration` has `reportsTheMacsBattery` and the Windows suite ask you to pull the
 power adapter and plug it back in, and checks that the guests follow within 5 seconds
 ([ADR-0050](docs/adr/0050-hypervisor-battery.md)).
+Each test of `IntegrationTests.VolumeRoom` makes a 16 GB disk image volume of its own and removes it at its end: the
+one without a machine writes about 12 GiB to it, and the two others boot the Linux test guest six times in all and fill
+it until the guest pauses, so the Mac needs about 16 GB free beside it. `IntegrationTests.CloudImages`
+pauses its Debian machine for room through a Debug worker's `TestVolumeReserve` default and panics each guest's kernel;
+`IntegrationTests.HypervisorEngine.bootsLinuxWhileTheHostDiskIsBusy` keeps the Mac's disk busy with four writers while
+Debian and Ubuntu boot, and is timing-sensitive
+([ADR-0073](docs/adr/0073-machines-keep-room-consoles-and-kernel-faults.md)).
+FX-20's probe runs only on request, overnight: `OSMATES_MEMORY_PROBE=1 INTEGRATION_FILTER=IntegrationTests/GuestMemory
+make integration`. It makes an 8 GiB machine of each Linux image, and a control one of Ubuntu whose disks are attached
+as the framework does by default, one at a time, runs each 8 times (`OSMATES_MEMORY_PROBE_RUNS`), and pushes about 3 GiB
+of the machine's memory out of the Mac's RAM in each run, within a budget from `vm_stat`, only after 10 minutes in which
+nobody used the Mac's keyboard, mouse or trackpad (`OSMATES_MEMORY_PROBE_IDLE` in seconds). A row starts no run
+that could end past 3 hours; `OSMATES_MEMORY_PROBE_ROW` picks rows, comma-separated (`debian-13`, `ubuntu-26.04`,
+`fedora-44`, `ubuntu-26.04-automatic`), so that each image runs on its own. Its results go to
+`.cache/integration-attachments/guest-memory`.
 
 `scripts/network-matrix.sh` runs `IntegrationTests.NetworkStart` with the Mac in each state of the network matrix:
 the firewall's stealth mode on and off, InternetSharing stopped and killed as a start begins, and a WireGuard bed in
