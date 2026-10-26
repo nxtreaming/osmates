@@ -295,6 +295,7 @@ Part 2 saves the devices too, and has the product take snapshots with memory. Wh
    - a vCPU on from an earlier reset than the machine's last, or no vCPU on or about to start, as in a save during a
      reset;
    - a GIC of other interrupts;
+   - a GIC redistributor region at another base or of another size ([ADR-0018](0018-hypervisor-engine.md) decision 2);
    - a file that does not decode.
 
    Nothing is written into the machine before these pass, but the ID registers, which only their writes check. Every
