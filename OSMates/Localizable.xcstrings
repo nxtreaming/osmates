@@ -117,6 +117,9 @@
         }
       }
     },
+    "%@'s current build" : {
+
+    },
     "%@, %@ available" : {
       "localizations" : {
         "en" : {
@@ -265,6 +268,9 @@
 
     },
     "Account" : {
+
+    },
+    "Acknowledgments" : {
 
     },
     "Activity" : {
@@ -427,6 +433,18 @@
     "Bring the machine's window forward" : {
 
     },
+    "Built into OSMates" : {
+
+    },
+    "Built into the guest agent for Linux" : {
+
+    },
+    "Built into the guest agent for Windows" : {
+
+    },
+    "Built into the guest agent for macOS" : {
+
+    },
     "CPU time this machine takes on the Mac, as Activity Monitor counts it: a whole core is 100 percent." : {
 
     },
@@ -525,6 +543,9 @@
     "Copying the installation file, %@" : {
 
     },
+    "Copyright" : {
+
+    },
     "Create" : {
 
     },
@@ -583,6 +604,12 @@
 
     },
     "Download and install updates automatically" : {
+
+    },
+    "Downloaded on First Use" : {
+
+    },
+    "Downloaded when a machine first needs it" : {
 
     },
     "Downloading" : {
@@ -666,6 +693,9 @@
     "Guest Agent" : {
 
     },
+    "Guest Agents" : {
+
+    },
     "Guest CPU" : {
 
     },
@@ -690,6 +720,9 @@
     "If macOS denied the folder, allow OSMatesWorker in System Settings > Privacy & Security > Files and Folders." : {
 
     },
+    "In the notice" : {
+
+    },
     "Include beta versions" : {
 
     },
@@ -697,6 +730,9 @@
 
     },
     "Include memory, so the machine resumes where it was (%@)" : {
+
+    },
+    "Included in OSMates" : {
 
     },
     "Installation File" : {
@@ -790,6 +826,9 @@
     "Lets ssh, scp and editors reach the machine as %@." : {
 
     },
+    "License" : {
+
+    },
     "Linux" : {
 
     },
@@ -797,6 +836,9 @@
 
     },
     "Listening, ^[%lld connection](inflect: true)" : {
+
+    },
+    "Loaded by OSMates as a framework" : {
 
     },
     "Lowercase letters, digits and hyphens" : {
@@ -877,6 +919,12 @@
     "New snapshot" : {
 
     },
+    "No Acknowledgments" : {
+
+    },
+    "No Component Selected" : {
+
+    },
     "No Machine Selected" : {
 
     },
@@ -884,6 +932,9 @@
 
     },
     "No Network" : {
+
+    },
+    "No Notice" : {
 
     },
     "No Snapshots" : {
@@ -925,10 +976,16 @@
     "Nothing is saved first." : {
 
     },
+    "Notice" : {
+
+    },
     "OK" : {
 
     },
     "OSMates" : {
+
+    },
+    "OSMates Help" : {
 
     },
     "OSMates Is Not Running" : {
@@ -977,6 +1034,9 @@
 
     },
     "Off" : {
+
+    },
+    "On the answer disc of new Windows machines" : {
 
     },
     "Once running" : {
@@ -1148,6 +1208,9 @@
     "See its screen, state and logs" : {
 
     },
+    "Select a component to see its license and notices." : {
+
+    },
     "Set Up…" : {
 
     },
@@ -1203,6 +1266,9 @@
 
     },
     "Snapshots" : {
+
+    },
+    "Source" : {
 
     },
     "Space Needed" : {
@@ -1526,6 +1592,9 @@
     "Use “%@” again" : {
 
     },
+    "Used in" : {
+
+    },
     "User" : {
 
     },
@@ -1542,6 +1611,9 @@
 
     },
     "Waiting for approval in Login Items" : {
+
+    },
+    "Website" : {
 
     },
     "What %@ wrote since %@ is lost." : {
@@ -1564,6 +1636,9 @@
 
     },
     "Windows" : {
+
+    },
+    "Windows Answer Disc" : {
 
     },
     "Windows has not finished shutting down. If the machine stops now, Windows may not start normally, and unsaved work in it is lost." : {
