@@ -122,8 +122,9 @@ struct WindowsSuitePlanTests {
         let steps = Plan.steps
         #expect(
             steps.map(\.id) == [
-                "install", "secure-boot-store", "first-desktop", "agent", "network", "ssh", "smbios", "processors",
-                "clock", "device-ids", "file-copy", "agent-update", "agent-silence", "agent-down", "stops", "restarts",
+                "install", "secure-boot-store", "first-desktop", "agent", "network", "ssh", "forwards", "smbios",
+                "processors", "clock", "device-ids", "file-copy", "agent-update", "agent-silence", "agent-down",
+                "stops", "restarts",
                 "power-supply", "secure-boot", "display", "pause", "activity", "desktop-programs", "desktop-run",
                 "paste", "clipboard", "elements", "shares", "shares-reads", "click", "keyboard-wake", "typing",
                 "throughput", "disk", "trim", "disk-fragment", "disk-snapshot", "disk-clone", "disk-clone-boot",
@@ -145,6 +146,9 @@ struct WindowsSuitePlanTests {
         #expect(try step("typing") == Plan.Step("typing", needs: [.desktop]))
         // DV-06: after the agent and the network, before any step changes the machine (ADR-0056).
         #expect(try step("ssh") == Plan.Step("ssh", needs: [.agent]))
+        // DV-01: forwards through the agent, after ssh (ADR-0084).
+        #expect(try step("forwards") == Plan.Step("forwards", needs: [.agent]))
+        #expect(steps.firstIndex { $0.id == "forwards" } == steps.firstIndex { $0.id == "ssh" }.map { $0 + 1 })
         #expect(try step("keyboard-layouts") == Plan.Step("keyboard-layouts", needs: [.desktop]))
         #expect(try step("elements") == Plan.Step("elements", needs: [.desktop]))
         // FX-25: the agent's copy beside two readers needs no desktop (ADR-0062).

@@ -52,7 +52,7 @@ extension IntegrationTests {
                     #expect(try environment.ssh(address, user: "osmates", key: key, "id -un") == "osmates")
                     try checkSSH(to: machine, as: "osmates", from: image, in: environment)
                 } else if boot == 2 {
-                    #expect(try environment.osmatesSSH(name, "id -un") == "osmates")
+                    #expect(try environment.osmatesSSHDirectly(name, "id -un") == "osmates")
                 }
                 // WG-08: until LX-05 (ADR-0058).
                 if boot == 1 {
@@ -107,7 +107,7 @@ extension IntegrationTests {
             let name = machine.name
             let bundle = MachineBundle(library: Self.library, id: machine.id)
             let alias = machine.id.description.lowercased()
-            #expect(try environment.osmatesSSH(name, "id -un") == user)
+            #expect(try environment.osmatesSSHDirectly(name, "id -un") == user)
             let hostKey = try environment.guestOutput(name, "cat", "/etc/ssh/ssh_host_ed25519_key.pub")
             let pinned = try String(contentsOf: bundle.sshKnownHosts, encoding: .utf8)
             #expect(pinned.contains("\(alias) \(hostKey.split(separator: " ").prefix(2).joined(separator: " "))\n"))
@@ -152,12 +152,12 @@ extension IntegrationTests {
             defer { environment.remove(clone) }
             try environment.run(environment.cli, "vm", "start", clone, "--wait", "agent")
 
-            #expect(try environment.osmatesSSH(clone, "id -un") == "osmates")
+            #expect(try environment.osmatesSSHDirectly(clone, "id -un") == "osmates")
             let hostKey = try environment.guestOutput(clone, "cat", "/etc/ssh/ssh_host_ed25519_key.pub")
             let pinned = try String(
                 contentsOf: MachineBundle(library: Self.library, id: copy.id).sshKnownHosts, encoding: .utf8)
             #expect(pinned.contains(hostKey.split(separator: " ").prefix(2).joined(separator: " ")))
-            #expect(try environment.osmatesSSH(clone, "id -un") == "osmates", "the pin holds")
+            #expect(try environment.osmatesSSHDirectly(clone, "id -un") == "osmates", "the pin holds")
         }
 
         // A machine made without the person's key is reached with its own; renewal, another account and a clone
@@ -187,13 +187,13 @@ extension IntegrationTests {
                 name, "/bin/sh", "-c", "cat /home/osmates/.ssh/authorized_keys 2>/dev/null | grep -c . || true")
             #expect(before == "0", "cloud-init authorized no key")
 
-            #expect(try environment.osmatesSSH(name, "true") == "")
+            #expect(try environment.osmatesSSHDirectly(name, "true") == "")
             #expect(try environment.sshThroughInclude("\(name).osmates", "true") == "")
             let authorized = try environment.guestOutput(name, "cat", "/home/osmates/.ssh/authorized_keys")
             #expect(authorized.split(separator: "\n").count == 1 && authorized.hasSuffix(" osmates \(name)"))
 
             _ = try environment.guestOutput(name, "useradd", "-m", "other")
-            #expect(try environment.osmatesSSH(name, user: "other", "id -un") == "other")
+            #expect(try environment.osmatesSSHDirectly(name, user: "other", "id -un") == "other")
             #expect(try environment.sshThroughInclude("other@\(name).osmates", "id -un") == "other")
 
             let pinned = try String(contentsOf: bundle.sshKnownHosts, encoding: .utf8)
@@ -205,7 +205,7 @@ extension IntegrationTests {
                 (error as? CommandFailure)?.output.contains("--renew-host-key") == true
             }
             #expect(try String(contentsOf: bundle.sshKnownHosts, encoding: .utf8) == pinned)
-            #expect(try environment.osmatesSSH(name, renewingHostKey: true, "true") == "")
+            #expect(try environment.osmatesSSHDirectly(name, renewingHostKey: true, "true") == "")
             let renewed = try environment.guestOutput(name, "cat", "/etc/ssh/ssh_host_ed25519_key.pub")
             #expect(
                 try String(contentsOf: bundle.sshKnownHosts, encoding: .utf8)
@@ -215,7 +215,7 @@ extension IntegrationTests {
                 MachineConfiguration.self,
                 from: Data(environment.run(environment.cli, "vm", "clone", name, clone, "--json").utf8))
             try environment.run(environment.cli, "vm", "start", clone, "--wait", "agent")
-            #expect(try environment.osmatesSSH(clone, "true") == "")
+            #expect(try environment.osmatesSSHDirectly(clone, "true") == "")
             let cloned = MachineBundle(library: Self.library, id: copy.id)
             #expect(try Data(contentsOf: cloned.sshIdentity) != Data(contentsOf: bundle.sshIdentity))
             #expect(try Data(contentsOf: cloned.sshKnownHosts) != Data(contentsOf: bundle.sshKnownHosts))
