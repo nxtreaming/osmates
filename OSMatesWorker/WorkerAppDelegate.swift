@@ -25,10 +25,14 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let pasteboard = SystemPasteboard()
     private let connection = DaemonConnection.worker()
     private var copiesOut = 0
-    // osmatesd asked the worker to end, or the person quit it: the window goes with the machine (ADR-0048).
+    // A quit ends the machine: the window goes with it (ADR-0048).
     private var isTerminating = false
-    // A Quit answered once the machine has stopped, unless the stop comes to wait for Windows first (ADR-0060).
-    private var pendingQuit = false
+    // Where the worker is with a quit, the question it shows, and whether it decided to end (ADR-0091).
+    private var quitProgress = QuitProgress.idle
+    private var question: QuitQuestionAlert?
+    // The note that a chosen suspend failed, which goes when the worker ends.
+    private var failure: QuitQuestionAlert?
+    private var endsNow = false
     private var terminationSignal: TerminationSignal?
     // osmatesd's showWindow came, for a window made now or later: the person asked for it (ADR-0074).
     private var attentionAsked = false
@@ -150,7 +154,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         self.runner = runner
         watchForTermination(of: runner)
         Task {
-            for await report in await runner.reports() where StopPolicy.quitReply(report) == .cancel {
+            for await report in await runner.reports() where QuitPolicy.refusesPendingQuit(report) {
                 refusePendingQuit()
             }
         }
@@ -191,8 +195,12 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // A window on screen stays after a stop from itself or the guest, with Start; otherwise the worker ends with the
     // machine, as after a forced stop through osmatesd, and so does a machine still starting, which only the end of its
-    // process stops (ADR-0078).
+    // process stops (ADR-0078). A machine that ends while a Quit asks ends the question and the worker (ADR-0091).
     private func machineStopped() async {
+        if quitProgress == .asking {
+            closeQuestion()
+            isTerminating = true
+        }
         let endsWorker = await runner?.stopEndsWorker ?? false
         if !isTerminating, !endsWorker {
             _ = try? await model?.learnTraits()
@@ -204,7 +212,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 traits: model.traits, machineIsRunning: isRunning)
         else {
             runner = nil
-            NSApp.terminate(nil)
+            endWorker()
             return
         }
         await runner?.show(agentPointer: nil)
@@ -219,7 +227,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 // osmatesd may have restarted; the next one is asked.
                 try? await Task.sleep(for: .seconds(2))
             }
-            NSApp.terminate(nil)
+            endWorker()
         }
     }
 
@@ -229,7 +237,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSApp.yieldActivation(to: application)
             application.activate(from: .current)
         }
-        NSApp.terminate(nil)
+        endWorker()
     }
 
     // The shares' file server keeps a descriptor for each folder it serves and each file the guest has open (ADR-0043).
@@ -344,10 +352,12 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    // In the OSMates.app the worker sits in, never another copy that registered the same scheme (ADR-0079).
+    // The OSMates.app the worker sits in: links open there, never in another copy that registered the same scheme
+    // (ADR-0079), and its defaults hold what a Quit does (ADR-0091).
+    private static let app = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent()
+
     private static func open(_ link: AppLink) {
-        let app = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent()
         NSWorkspace.shared.open([link.url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) {
             _, error in
             if let error {
@@ -389,31 +399,211 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         windowController?.menuNeedsUpdate(menu)
     }
 
-    // A Quit from the Dock or the menu, and the Mac's logout, restart or shutdown, suspend a machine that can and shut
-    // any other down, until UI-11 asks first; osmatesd stops a machine through the worker's session instead
-    // (ADR-0064). While a stop waits for Windows the Quit is refused, so that a logout of the Mac does not wait for it,
-    // and the worker quits once the guest has powered off (ADR-0060).
+    // The person's Quit, from the menu, ⌘Q, the Dock or another process, is answered at once: the question or the
+    // setting's action follows, and the worker ends itself once its machine ended. macOS's quit at a logout, restart or
+    // shutdown never asks and is answered once the machine ended, or refused while its stop waits for Windows, which
+    // cancels that logout (ADR-0060). osmatesd stops a machine through the worker's session instead (ADR-0064, ADR-0091).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        isTerminating = true
-        guard let runner else { return .terminateNow }
-        if let model, StopPolicy.quitReply(model.report) == .cancel {
-            Task { await runner.shutDown() }
+        guard runner != nil, !endsNow else { return .terminateNow }
+        let event = QuitEvent.current()
+        let origin: QuitOrigin = event?.isMacOS == true ? .macOS : .person
+        logger.notice(
+            "Asked to quit from \(Self.source(of: event), privacy: .public): \(event?.description ?? "no event", privacy: .public)"
+        )
+        switch QuitPolicy.arrival(origin, during: quitProgress) {
+        case .planForPerson:
+            quitProgress = .asking
+            Task { await planPersonsQuit(event) }
+            return .terminateCancel
+        case .planForMacOS(let closesQuestion):
+            if closesQuestion {
+                closeQuestion()
+            }
+            return macOSsQuit()
+        case .bringQuestionForward:
+            let activating = event?.activates ?? true
+            let window = windowController?.prepareForQuestion(activating: activating)
+            attract(activating: activating, hasWindow: window != nil)
+            question?.bringForward()
+            return .terminateCancel
+        case .cancel:
             return .terminateCancel
         }
-        pendingQuit = true
+    }
+
+    // macOS's plan reads no refusal, so its reply is known at once.
+    private func macOSsQuit() -> NSApplication.TerminateReply {
+        isTerminating = true
+        let way: QuitWay
+        switch QuitPolicy.plan(model?.report, refusal: nil, choice: quitChoice, origin: .macOS) {
+        case .now:
+            endsNow = true
+            return .terminateNow
+        case .refuse:
+            logger.notice(
+                "macOS's quit is refused: the stop waits for Windows, and the worker quits once the guest is off")
+            quitProgress = .idle
+            if let model {
+                Task { try? await model.quit(.shutDown) }
+            }
+            return .terminateCancel
+        case .run(let planned): way = planned
+        // macOS's quit never asks.
+        case .ask: way = .suspendElseShutDown
+        }
+        logger.notice("macOS's quit runs \(String(describing: way), privacy: .public)")
+        quitProgress = .macOSQuit
         Task {
-            await runner.quit()
-            guard pendingQuit else { return }
-            pendingQuit = false
-            sender.reply(toApplicationShouldTerminate: true)
+            try? await model?.quit(way)
+            endWorker()
         }
         return .terminateLater
     }
 
     private func refusePendingQuit() {
-        guard pendingQuit else { return }
-        pendingQuit = false
+        guard quitProgress == .macOSQuit else { return }
+        quitProgress = .idle
+        logger.notice("macOS's quit is refused: the stop came to wait for Windows")
         NSApp.reply(toApplicationShouldTerminate: false)
+    }
+
+    // Every path that ends the worker: a reply while macOS's quit waits for one, its own terminate otherwise.
+    private func endWorker() {
+        endsNow = true
+        failure?.close()
+        failure = nil
+        if quitProgress == .macOSQuit {
+            quitProgress = .idle
+            NSApp.reply(toApplicationShouldTerminate: true)
+        } else if NSApp.modalWindow != nil {
+            // Once the modal loop ends, as a closed alert's does.
+            RunLoop.main.perform(inModes: [.default]) { MainActor.assumeIsolated { NSApp.terminate(nil) } }
+        } else {
+            NSApp.terminate(nil)
+        }
+    }
+
+    private var quitPreference: QuitPreference? {
+        Bundle(url: Self.app)?.bundleIdentifier.map(QuitPreference.init(suite:))
+    }
+
+    private var quitChoice: QuitChoice {
+        quitPreference?.choice ?? .ask
+    }
+
+    private func planPersonsQuit(_ event: QuitEvent?) async {
+        guard let model else { return endWorker() }
+        let plan = await model.quitPlan(choice: quitChoice)
+        guard quitProgress == .asking else { return }
+        switch plan {
+        case .now:
+            endWorker()
+        case .refuse:
+            quitProgress = .idle
+        case .ask(let question):
+            ask(question, of: model, for: event)
+        case .run(let way):
+            logger.notice("The quit runs \(String(describing: way), privacy: .public) without asking, as Settings say")
+            act(way, for: event)
+        }
+    }
+
+    // A quit from the menu or the Dock activates the worker; another process's never takes the focus. A sheet in an
+    // inactive worker bounces the Dock icon once. AppKit itself bounces it for an inactive app's modal alert until the
+    // worker is activated, and leaves that alert behind the active app.
+    private func attract(activating: Bool, hasWindow: Bool) {
+        if activating {
+            NSApp.activate()
+        }
+        if hasWindow, !NSApp.isActive {
+            NSApp.requestUserAttention(.informationalRequest)
+        }
+    }
+
+    private func ask(_ question: QuitQuestion, of model: MachineWindowModel, for event: QuitEvent?) {
+        let activating = event?.activates ?? true
+        let window = windowController?.prepareForQuestion(activating: activating)
+        attract(activating: activating, hasWindow: window != nil)
+        let alert = QuitQuestionAlert(
+            question, machine: model.spec.name, memory: model.spec.memorySize, traits: model.traits,
+            hasWindow: window != nil)
+        self.question = alert
+        let asks =
+            switch question {
+            case .suspendOrShutDown: "Asks whether to suspend or shut down"
+            case .shutDown(let refusal, let cutsPower):
+                "Asks whether to shut down\(cutsPower ? ", which cuts its power" : ""): \(refusal)"
+            }
+        logger.notice(
+            "\(asks, privacy: .public), in \(window == nil ? "an alert" : "a sheet", privacy: .public), for a quit from \(Self.source(of: event), privacy: .public)"
+        )
+        alert.begin(on: window) { [weak self] way, remembers in
+            self?.answered(way, remembers: remembers, for: event)
+        }
+    }
+
+    private func answered(_ way: QuitWay?, remembers: Bool, for event: QuitEvent?) {
+        question = nil
+        guard quitProgress == .asking else { return }
+        guard let way else {
+            quitProgress = .idle
+            logger.notice("The quit was cancelled")
+            return
+        }
+        if remembers {
+            let choice: QuitChoice =
+                switch way {
+                case .shutDown: .shutDown
+                case .suspend, .suspendElseShutDown: .suspend
+                }
+            quitPreference?.remember(choice)
+        }
+        act(way, for: event)
+    }
+
+    // The worker ends once the machine ended. A suspend the person chose that fails keeps the machine, running or
+    // paused as it was, and says why; while macOS's quit waits, that quit shuts the machine down instead.
+    private func act(_ way: QuitWay, for event: QuitEvent?) {
+        guard let model else { return }
+        quitProgress = .acting
+        isTerminating = true
+        Task {
+            do {
+                try await model.quit(way)
+                endWorker()
+            } catch {
+                guard quitProgress == .acting else { return }
+                quitProgress = .idle
+                isTerminating = false
+                logger.notice(
+                    "The quit's suspend failed, so the machine stays: \(String(describing: error), privacy: .public)")
+                tell(error, of: model, for: event)
+            }
+        }
+    }
+
+    private func tell(_ error: any Error, of model: MachineWindowModel, for event: QuitEvent?) {
+        let activating = event?.activates ?? true
+        let window = windowController?.prepareForQuestion(activating: activating)
+        attract(activating: activating, hasWindow: window != nil)
+        let alert = QuitQuestionAlert(
+            failure: MachineText.suspendFailed(machine: model.spec.name), MachineWindowController.words(error))
+        failure = alert
+        alert.begin(on: window) { [weak self] _, _ in self?.failure = nil }
+    }
+
+    private func closeQuestion() {
+        question?.close()
+        question = nil
+        if quitProgress == .asking {
+            quitProgress = .idle
+        }
+    }
+
+    private static func source(of event: QuitEvent?) -> String {
+        guard let event else { return "the menu or ⌘Q" }
+        if event.isMacOS { return "macOS" }
+        return event.sender == .dock ? "the Dock" : "another process"
     }
 
     // Force Quit sends SIGTERM, which would end the vCPUs with the process: the machine stops as by a forced stop, its

@@ -39,7 +39,8 @@
   [ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md), point 1 of
   [ADR-0011](0011-display-capture-and-input.md), point 14 of [ADR-0064](0064-hypervisor-memory-and-suspend.md), whose
   guest agent now flushes first on both engines, point 15 of ADR-0064, whose suspend such a machine refuses, and point
-  5 of [ADR-0032](0032-agent-protocol-2.md), to which it adds `usb/controllers`.
+  5 of [ADR-0032](0032-agent-protocol-2.md), to which it adds `usb/controllers`. A person's quit never suspends such a
+  machine, and its question offers only Shut Down, with the reason ([ADR-0091](0091-quitting-a-machine-asks-first.md)).
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,
@@ -282,10 +283,12 @@ What existed:
       names the reason, and so does the revert's `RevertResult`.
     - A suspend ([ADR-0064](0064-hypervisor-memory-and-suspend.md) point 15, roadmap WE-03) saves memory through
       `saveMachineStateTo` as a snapshot does, and is refused on the same check, in the same order: the runner's
-      `suspendRefusal()` asks `savedMemoryRefusal()` first and returns its reason when nothing else refuses, before
-      anything is flushed or staged (`ServiceError.cannotSuspend`). A quit then shuts such a machine down, and the
-      window offers Suspend only once the guest's agent named every controller driven. A resume (ADR-0064 point 16)
-      loads only memory saved after that check passed.
+      `suspendRefusal()` asks `savedMemoryRefusal()` first and returns it, as `SuspendRefusal.memoryRefused`, when
+      nothing else refuses, before anything is flushed or staged (`ServiceError.cannotSuspend`). A quit can then only
+      shut such a machine down, and a person's question offers only Shut Down, with the reason, also before the agent
+      answered ([ADR-0091](0091-quitting-a-machine-asks-first.md) points 5 and 9). The window offers Suspend only once
+      the guest's agent named every controller driven. A resume (ADR-0064 point 16) loads only memory saved after that
+      check passed.
     - A memory snapshot of a running machine flushes through the agent first, as a disk-only one does, on both engines
       and every guest: Windows' agent flushes each fixed volume (ADR-0064 point 14). Linux's `disk/flush` then freezes
       and thaws each writable file system on a device (`FIFREEZE`, `FITHAW`), which writes its journal out to where the

@@ -743,8 +743,13 @@ public actor VirtualMachineRunner {
     public static let longestShutDown = snapshotWait + shutDownGrace + runLoopWait
 
     // The worker exits once this returns, so it waits for the run loop to report the final state, up to
-    // `runLoopWait` after the machine was let go.
+    // `runLoopWait` after the machine was let go. A machine not made yet never starts, and a macOS installation ends,
+    // as at osmatesd's stop (ADR-0091).
     public func shutDown(timeout: Duration = shutDownGrace) async {
+        guard machine != nil else {
+            await turnOff(because: Self.shutDownBeforeStart)
+            return await waitForRunEnd()
+        }
         if shutdown == nil {
             shutdown = Task { await stopMachine(timeout: timeout) }
         }
@@ -1191,6 +1196,7 @@ public actor VirtualMachineRunner {
 
     static let poweredOff = "osmatesd turned the machine off."
     static let stoppedBeforeStart = "osmatesd stopped the machine before it started."
+    static let shutDownBeforeStart = "The machine was shut down before it started."
 
     // osmatesd's stop: the guest is asked to shut down and the worker ends with the machine; returns once the stop
     // began. A suspend under way ends the machine suspended (ADR-0064).

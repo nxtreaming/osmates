@@ -438,6 +438,9 @@
     "Applying…" : {
 
     },
+    "Ask" : {
+
+    },
     "Ask the guest to shut down; it is stopped after 30 seconds, unless Windows is still working on its shutdown" : {
 
     },
@@ -1173,7 +1176,7 @@
     "Quick Look" : {
 
     },
-    "Quitting OSMates stops no machine: the background service keeps them running." : {
+    "Quitting OSMates from its library stops no machine. Quitting a machine, with ⌘Q in its window or from its Dock icon, does what you choose here. Logging out or restarting the Mac never asks: it suspends machines that can be suspended, unless you choose Shut Down." : {
 
     },
     "Reached with .osmates" : {
@@ -1427,6 +1430,9 @@
 
     },
     "Storage" : {
+
+    },
+    "Suspend" : {
 
     },
     "Suspended" : {
@@ -1749,6 +1755,9 @@
       }
     },
     "What it made so far is deleted. You can’t undo this." : {
+
+    },
+    "When you quit a machine" : {
 
     },
     "While running" : {

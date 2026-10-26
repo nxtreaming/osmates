@@ -139,7 +139,7 @@ import Testing
         engine.memorySaving = .unsupported(Self.unsupported)
         let (runner, machine, run, coordinator) = try await running(before: { $0.isReachable = false })
 
-        await runner.quit()
+        try await runner.quit(.suspendElseShutDown)
         await run.value
 
         #expect(machine.suspends.isEmpty && machine.stopRequests == 1)
@@ -191,7 +191,7 @@ import Testing
     @Test func quitSuspendsAMachineThatCan() async throws {
         let (runner, machine, run, coordinator) = try await running()
 
-        await runner.quit()
+        try await runner.quit(.suspendElseShutDown)
         await run.value
 
         #expect(machine.suspends.count == 1 && machine.stopRequests == 0)
@@ -211,7 +211,7 @@ import Testing
         await runner.personTookControl()
         try await eventually { coordinator.events.contains(.personTookControl) }
 
-        await runner.quit()
+        try await runner.quit(.suspendElseShutDown)
         await run.value
 
         #expect(machine.suspends.count == (keptClone ? 0 : 1) && machine.stopRequests == (keptClone ? 1 : 0))
@@ -223,7 +223,7 @@ import Testing
         spec.suspension = nil
         let (runner, machine, run, coordinator) = try await running(spec, before: { $0.isReachable = false })
 
-        await runner.quit()
+        try await runner.quit(.suspendElseShutDown)
         await run.value
 
         #expect(machine.suspends.isEmpty && machine.stopRequests == 1)
@@ -234,7 +234,7 @@ import Testing
         let (runner, machine, run, coordinator) = try await running(before: { $0.isReachable = false })
         machine.suspendFailure = TestFailure()
 
-        await runner.quit()
+        try await runner.quit(.suspendElseShutDown)
         await run.value
 
         #expect(machine.suspends.count == 1 && machine.stopRequests == 1)
@@ -247,7 +247,7 @@ import Testing
         machine.emit(.paused(full))
         try await eventually { coordinator.reportedStates.last == .paused }
 
-        await runner.quit()
+        try await runner.quit(.suspendElseShutDown)
         await run.value
 
         #expect(machine.suspends.isEmpty && machine.stops == 1)
@@ -469,7 +469,7 @@ import Testing
         let (runner, machine, run, coordinator) = try await running(before: { $0.usbControllersAnswer = Self.undriven })
         try await eventually { await runner.usbControllers == Self.undriven }
 
-        await runner.quit()
+        try await runner.quit(.suspendElseShutDown)
         await run.value
 
         #expect(machine.suspends.isEmpty && suspensions.suspensions.isEmpty)
@@ -512,5 +512,145 @@ import Testing
         #expect(await current.next()?.canSuspend == driven)
         machine.finish(with: .stopped)
         await run.value
+    }
+
+    // ADR-0091: a suspend the person chose, in the quit's question or through the setting, that fails keeps the machine
+    // and the worker.
+    @Test func aChosenSuspendThatFailsRunsOn() async throws {
+        let (runner, machine, run, coordinator) = try await running()
+        machine.suspendFailure = TestFailure()
+
+        await #expect(throws: ServiceError.self) { try await runner.quit(.suspend) }
+
+        #expect(coordinator.reportedStates.last == .running && machine.stopRequests == 0)
+        #expect(await machine.isRunning)
+        #expect(await !runner.stopEndsWorker)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    @Test func aChosenSuspendWhileUnableThrowsTheRefusal() async throws {
+        var spec = spec
+        spec.suspension = nil
+        let (runner, machine, run, coordinator) = try await running(spec)
+
+        do {
+            try await runner.quit(.suspend)
+            Issue.record("a machine without a place suspended")
+        } catch ServiceError.cannotSuspend(_, let reason) {
+            #expect(reason == SuspendRefusal.noPlace.description)
+        }
+
+        #expect(machine.suspends.isEmpty && machine.stopRequests == 0)
+        #expect(coordinator.reportedStates == [.running])
+        #expect(await !runner.stopEndsWorker)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    @Test func aChosenSuspendJoinsOneUnderWay() async throws {
+        let (runner, machine, run, coordinator) = try await running()
+        machine.holdSuspends()
+
+        let windows = Task { try await runner.suspend(keepingWindow: true) }
+        try await eventually { machine.suspends.count == 1 }
+        let quit = Task { try await runner.quit(.suspend) }
+        machine.releaseSuspends()
+        _ = try await windows.value
+        try await quit.value
+        await run.value
+
+        #expect(machine.suspends.count == 1, "one save")
+        #expect(await runner.stopEndsWorker)
+        #expect(coordinator.reportedStates.last == .suspended)
+    }
+
+    @Test func aChosenShutDownEndsTheWorker() async throws {
+        let (runner, machine, run, coordinator) = try await running(before: { $0.isReachable = false })
+
+        try await runner.quit(.shutDown)
+        await run.value
+
+        #expect(machine.suspends.isEmpty && machine.stopRequests == 1)
+        #expect(suspensions.staged.isEmpty && suspensions.suspensions.isEmpty)
+        #expect(coordinator.reportedStates.last == .stopped)
+        #expect(await runner.stopEndsWorker)
+    }
+
+    // The quit's question words each refusal; part 3's words stay the log's and `vm suspend`'s.
+    @Test func refusalsAreTyped() async throws {
+        let full = PauseReason.volumeFull(path: "/Volumes/Full/disk.img")
+        #expect(
+            SuspendRefusal.noPlace.description
+                == "it has no place for its memory, as a temporary machine, an installation or a spec without one")
+        #expect(SuspendRefusal.starting.description == "it is still starting")
+        #expect(SuspendRefusal.notRunning.description == "it is not running")
+        #expect(
+            SuspendRefusal.held(full).description == "it is paused: the volume holding /Volumes/Full/disk.img is full")
+        #expect(SuspendRefusal.unsupported(Self.unsupported).description == Self.unsupported)
+        #expect(SuspendRefusal.shuttingDown.description == "it is shutting down")
+        #expect(
+            SuspendRefusal.memoryRefused(.notToldByAgent).description == "\(SavedMemoryRefusal.notToldByAgent)")
+
+        var placeless = spec
+        placeless.suspension = nil
+        let (unplaced, unplacedMachine, unplacedRun, _) = try await running(placeless)
+        #expect(await unplaced.suspendRefusal() == .noPlace)
+        unplacedMachine.finish(with: .stopped)
+        await unplacedRun.value
+
+        engine.holdsStarts = true
+        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+        let starting = makeRunner(coordinator, spec: spec)
+        let startingRun = Task { await starting.run(MachineAssignment(spec: spec)) }
+        try await eventually { await starting.machine != nil }
+        #expect(await starting.suspendRefusal() == .starting)
+        engine.holdsStarts = false
+        let started = try #require(engine.machines.last)
+        started.releaseStart()
+        try await eventually { coordinator.reportedStates == [.running] }
+        #expect(await starting.suspendRefusal() == nil)
+        started.emit(.paused(full))
+        try await eventually { coordinator.reportedStates.last == .paused }
+        #expect(await starting.suspendRefusal() == .held(full))
+        started.finish(with: .stopped)
+        await startingRun.value
+
+        engine.memorySaving = .unsupported(Self.unsupported)
+        let (unsupported, unsupportedMachine, unsupportedRun, _) = try await running()
+        #expect(await unsupported.suspendRefusal() == .unsupported(Self.unsupported))
+        unsupportedMachine.finish(with: .stopped)
+        await unsupportedRun.value
+
+        // Until its agent names every USB controller driven, a guest that needs the driver cannot suspend (ADR-0079).
+        engine.memorySaving = .whileGuestDrivesUSB
+        let (untold, untoldMachine, untoldRun, _) = try await running(before: {
+            $0.usbControllersAnswer = Self.undriven
+            $0.isReachable = false
+        })
+        #expect(await untold.suspendRefusal() == .memoryRefused(.notToldByAgent))
+        untoldMachine.guest.isReachable = true
+        try await eventually { await untold.usbControllers == Self.undriven }
+        #expect(await untold.suspendRefusal() == .memoryRefused(.controllersWithoutDriver(["0000:00:0b.0"])))
+        untoldMachine.guest.usbControllersAnswer = [GuestUSBController(address: "0000:00:0b.0", driver: "xhci_hcd")]
+        #expect(await untold.suspendRefusal() == nil)
+        untoldMachine.finish(with: .stopped)
+        await untoldRun.value
+
+        // A shutdown that waits for a snapshot leaves the machine running meanwhile (ADR-0053).
+        engine.memorySaving = .supported
+        let (stopping, stoppingMachine, stoppingRun, _) = try await running(before: { $0.isReachable = false })
+        stoppingMachine.runWhileHeld()
+        stoppingMachine.holdSnapshots()
+        let snapshot = Task {
+            try await stopping.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: false)
+        }
+        try await eventually { stoppingMachine.snapshots.count == 1 }
+        let shutdown = Task { await stopping.shutDown(timeout: .milliseconds(300)) }
+        try await eventually { await stopping.suspendRefusal() == .shuttingDown }
+        stoppingMachine.releaseSnapshots()
+        _ = try await snapshot.value
+        await shutdown.value
+        await stoppingRun.value
     }
 }

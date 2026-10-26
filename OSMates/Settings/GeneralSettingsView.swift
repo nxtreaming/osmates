@@ -43,10 +43,7 @@ struct GeneralSettingsView: View {
                         .foregroundStyle(.red)
                 }
             }
-            Section {
-                Text("Quitting OSMates stops no machine: the background service keeps them running.")
-                    .foregroundStyle(.secondary)
-            }
+            QuitSettingsSection()
             SSHSettingsSection()
         }
         .formStyle(.grouped)
@@ -59,6 +56,35 @@ struct GeneralSettingsView: View {
         case .requiresApproval: String(localized: "Waiting for approval in Login Items")
         case .notRegistered: String(localized: "Not registered")
         case .notFound: String(localized: "Missing from the app")
+        }
+    }
+}
+
+// What a machine's Quit does; each worker reads it from the app's defaults at the quit (ADR-0091).
+private struct QuitSettingsSection: View {
+    @AppStorage(QuitPreference.key) private var quitChoice = QuitChoice.ask
+
+    var body: some View {
+        Section("Machines") {
+            Picker("When you quit a machine", selection: $quitChoice) {
+                ForEach(QuitChoice.allCases, id: \.self) { choice in
+                    Text(title(of: choice)).tag(choice)
+                }
+            }
+            .accessibilityIdentifier("settings.quitChoice")
+            Text(
+                "Quitting OSMates from its library stops no machine. Quitting a machine, with ⌘Q in its window or from its Dock icon, does what you choose here. Logging out or restarting the Mac never asks: it suspends machines that can be suspended, unless you choose Shut Down."
+            )
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    private func title(of choice: QuitChoice) -> String {
+        switch choice {
+        case .ask: String(localized: "Ask")
+        case .suspend: String(localized: "Suspend")
+        case .shutDown: String(localized: "Shut Down")
         }
     }
 }

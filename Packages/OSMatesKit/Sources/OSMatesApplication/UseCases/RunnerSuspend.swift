@@ -1,32 +1,38 @@
 import Foundation
 import OSMatesDomain
 
+// How a worker's quit ends its machine: the person's Suspend or Shut Down, or macOS's suspend that falls back to a
+// shutdown (ADR-0091).
+public enum QuitWay: Hashable, Sendable {
+    case suspend
+    case shutDown
+    case suspendElseShutDown
+}
+
 // A suspend saves the machine's memory and devices to its bundle's `suspended/` and turns it off; `vm start` resumes
 // from there, and the folder goes once the memory is read (ADR-0064).
 extension VirtualMachineRunner {
     static let savingToSuspend = "Saving the machine's memory to suspend it."
 
-    // Why the machine cannot suspend now, nil when it can. A machine the person paused can; one the host holds cannot,
-    // nor one whose memory would not load (ADR-0079 point 13).
-    func suspendRefusal() async -> String? {
-        guard let spec = assignment?.spec, spec.suspension != nil, suspensions != nil else {
-            return "it has no place for its memory, as a temporary machine, an installation or a spec without one"
-        }
+    // Nil when the machine can suspend now. A machine the person paused can; one the host holds cannot, nor one whose
+    // memory would not load (ADR-0079 point 13).
+    public func suspendRefusal() async -> SuspendRefusal? {
+        guard let spec = assignment?.spec, spec.suspension != nil, suspensions != nil else { return .noPlace }
         // Asked first, so that a stop or a hold that comes while the guest answers meets the checks below.
         let unsaved = await savedMemoryRefusal()
         guard let machine, await machine.isRunning, state == .running || state == .paused else {
-            return state == .starting ? "it is still starting" : "it is not running"
+            return state == .starting ? .starting : .notRunning
         }
         if case .unsupported(let reason) = memorySaving {
-            return reason
+            return .unsupported(reason)
         }
         if let pauseReason, pauseReason != .person {
-            return "it is paused: \(pauseReason.cause)"
+            return .held(pauseReason)
         }
         if isShuttingDown {
-            return "it is shutting down"
+            return .shuttingDown
         }
-        return unsaved.map { "\($0)" }
+        return unsaved.map(SuspendRefusal.memoryRefused)
     }
 
     func learnMemorySaving(of machine: any RunningMachine) async {
@@ -76,20 +82,29 @@ extension VirtualMachineRunner {
         }
     }
 
-    // A quit suspends a machine that can and shuts down any other, until UI-11 asks first; returns once the machine
-    // ended, so that osmatesd hears of it before the worker exits.
-    public func quit() async {
-        endsWorker = true
-        if let refusal = await suspendRefusal(), suspending == nil {
-            log("The quit shuts the machine down: it cannot be suspended, because \(refusal).")
-            return await shutDown()
-        }
-        do {
+    // Returns once the machine ended, so that osmatesd hears of it before the worker exits. A suspend the person chose
+    // that fails throws and keeps the machine; macOS's quit shuts it down instead (ADR-0091).
+    public func quit(_ way: QuitWay) async throws {
+        switch way {
+        case .suspend:
             _ = try await suspend(keepingWindow: false)
             await waitForRunEnd()
-        } catch {
-            log("The quit shuts the machine down: \(error)")
+        case .shutDown:
+            endsWorker = true
             await shutDown()
+        case .suspendElseShutDown:
+            endsWorker = true
+            if let refusal = await suspendRefusal(), suspending == nil {
+                log("The quit shuts the machine down: it cannot be suspended, because \(refusal).")
+                return await shutDown()
+            }
+            do {
+                _ = try await suspend(keepingWindow: false)
+                await waitForRunEnd()
+            } catch {
+                log("The quit shuts the machine down: \(error)")
+                await shutDown()
+            }
         }
     }
 
@@ -113,7 +128,7 @@ extension VirtualMachineRunner {
         try await withLifecycleTurn {
             let name = assignment?.spec.name ?? id.description
             if let refusal = await suspendRefusal() {
-                throw ServiceError.cannotSuspend(name, reason: refusal)
+                throw ServiceError.cannotSuspend(name, reason: refusal.description)
             }
             guard let machine, let suspensions, let spec = assignment?.spec, let folder = spec.suspension else {
                 throw ServiceError.cannotSuspend(name, reason: "it has no place to save its memory")

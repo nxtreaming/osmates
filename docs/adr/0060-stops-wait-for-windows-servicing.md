@@ -39,7 +39,9 @@
   last time. Point 4 is amended by [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): the stop of an ephemeral
   machine with a workspace takes its diff first, and the bound starts once the diff ends. Point 5 is amended by part 3
   of [ADR-0064](0064-hypervisor-memory-and-suspend.md): a Quit suspends a machine that can, and osmatesd stops a
-  machine through the worker's session.
+  machine through the worker's session. Point 5 is amended by [ADR-0091](0091-quitting-a-machine-asks-first.md): a
+  person's Quit is answered at once and the worker quits once its machine ended; only macOS's quit at a logout, restart
+  or shutdown is refused while a stop waits for Windows.
 - Date: 2026-10-18
 - Evidence: `WindowsScreenTests`, `GuestRestartsTests`, `ShutdownWaitTests`, `DeadlineTests`,
   `TextRecognitionDeadlineTests`, `TerminationSignalTests`, `NVMeTests.countsTheBytesOfWritesThatWentThrough`,

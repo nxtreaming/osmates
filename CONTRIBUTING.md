@@ -161,8 +161,10 @@ more, and deletes the snapshot whether it passes or fails
 ([ADR-0064](docs/adr/0064-hypervisor-memory-and-suspend.md)). The `suspend` step types into Notepad, suspends the
 machine with `vm suspend`, restarts `osmatesd` with `launchctl kickstart -k`, resumes it with `vm start` and checks the
 text, the uptime, the VM generation and the clock, then quits its worker as the Dock does and resumes it again; it needs
-the same room. `IntegrationTests.Suspend` does the same on a Debian machine on Virtualization.framework and ends with
-`vm stop --discard`; both restart `osmatesd` once. The `trim` step writes 5 GiB on C: and frees it, 4 GiB
+the same room. `IntegrationTests.Suspend` does the same on a Debian machine on Virtualization.framework, then quits its
+worker under each Quit setting, and ends with `vm stop`; both restart `osmatesd` once. They, the macOS suite and the quit
+UI tests set OSMates' `QuitChoice` default for their quits and put yours back
+([ADR-0091](docs/adr/0091-quitting-a-machine-asks-first.md)). The `trim` step writes 5 GiB on C: and frees it, 4 GiB
 with Windows' delete notifications off and then a retrim, 1 GiB with them on and then another retrim; it needs that
 room in the guest and on the Mac while it runs, and turns the notifications back on whether it passes or fails
 ([ADR-0075](docs/adr/0075-disks-give-freed-blocks-back.md)). The `processors` step compares Windows' processors,
@@ -234,6 +236,9 @@ run the Linux test guest, which `make uitest` builds, and the engine's firmware 
 another machine's worker runs, so stop every other running machine first. A window the tests start with the CLI opens
 released and takes no keys until it is clicked while key, so a test clicks its display twice to type in it
 ([ADR-0074](docs/adr/0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md)).
+`EngineQuitUITests`, `TestGuestQuitUITests` and `HeadlessQuitUITests` skip the same way; the two that quit as a logout
+does send the worker a quit Apple event, and skip, naming the consent, unless the test runner may already send Apple
+events to the worker, which they never ask for ([ADR-0091](docs/adr/0091-quitting-a-machine-asks-first.md)).
 `SnapshotBrowserUITests`, `MachineSettingsUITests` and `AppLinkUITests` make Debian machines of their own, and one
 allows the test runner on its machine and runs an agent session through `osmates mcp`
 ([ADR-0079](docs/adr/0079-snapshots-and-machine-settings.md)). `KeyboardShortcutsUITests` posts ⌘Tab and ⌘Space as a

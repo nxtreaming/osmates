@@ -20,7 +20,8 @@
   for the macOS password unless an IPSW is chosen. Point 8 is amended by
   [ADR-0074](0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md): Show Window and a
   Start from the library ask osmatesd to show the window before they yield activation, and only while OSMates is the
-  active app.
+  active app. [ADR-0091](0091-quitting-a-machine-asks-first.md) adds to point 3: Settings > General has what a
+  machine's Quit does; point 1 stays, the library's Quit stops nothing and asks nothing.
 - Date: 2026-10-12
 - Evidence: `MachineTemplateTests`, `MachineRequestValidationTests`, `StorageEstimateTests`, `MachineCreationTests`,
   `DisplayPresetTests`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueCreationTests`,
