@@ -201,17 +201,35 @@ extension VirtualMachineSupervisorTests {
         }
     }
 
-    @Test func refusesAGuestWithoutAnIPv4Address() async throws {
+    // ssh goes through the guest agent instead (ADR-0084).
+    @Test func answersAGuestWithoutAnIPv4AddressWithNone() async throws {
         let supervisor = makeSupervisor()
         _ = try await sshMachine(supervisor)
         control.guest.addresses = [GuestAddress(interface: "enp0s1", address: "fe80::1")]
 
-        await #expect {
-            _ = try await supervisor.sshEndpoint(of: "dev", user: nil, renewHostKey: false)
-        } throws: { error in
-            guard case ServiceError.sshUnavailable(let reason) = error else { return false }
-            return reason.contains("no IPv4 address")
-        }
+        let endpoint = try await supervisor.sshEndpoint(of: "dev", user: nil, renewHostKey: false)
+
+        #expect(endpoint.addresses.isEmpty)
+        #expect(!control.guest.commands.isEmpty, "the key was authorized through the agent")
+    }
+
+    // A machine started without its network device has no address to wait for: ssh goes through the guest agent
+    // at once (ADR-0084).
+    @Test func answersAtOnceForAMachineWithoutANetworkDevice() async throws {
+        let supervisor = makeSupervisor(sshAddressWait: .seconds(20))
+        let machine = try await createMachine(in: supervisor)
+        _ = try await supervisor.startMachine(named: machine.name, options: StartOptions(withoutNetwork: true))
+        _ = try await supervisor.checkIn(machine.id, worker: 7, control: control)
+        try await supervisor.report(.running, detail: nil, for: machine.id)
+        control.guest[file: Self.hostKeyFile] = Data((FakeSSHKeys.line(1) + "\n").utf8)
+        control.guest.addresses = []
+        control.readiness = GuestReadiness(network: .off, clock: .synced(offsetMilliseconds: 0))
+        let started = ContinuousClock.now
+
+        let endpoint = try await supervisor.sshEndpoint(of: "dev", user: nil, renewHostKey: false)
+
+        #expect(endpoint.addresses.isEmpty)
+        #expect(ContinuousClock.now - started < .seconds(10))
     }
 
     // A guest's agent can start before DHCP answers, so the worker's verdict can come before the address (ADR-0078).

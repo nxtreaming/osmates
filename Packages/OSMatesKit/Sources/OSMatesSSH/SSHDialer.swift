@@ -27,17 +27,15 @@ public struct SSHDialer: Sendable {
             self.attempts = attempts
         }
 
+        public var isRefusal: Bool {
+            attempts.allSatisfy { $0.outcome == .refused }
+        }
+
         // What ssh's ProxyCommand prints. Windows' own firewall drops what its OpenSSH Server rule does not cover.
         public func reason(reaching endpoint: SSHEndpoint, port: UInt16) -> String {
             let name = endpoint.name
-            if attempts.allSatisfy({ $0.outcome == .refused }) {
-                return switch endpoint.system {
-                case .linux: "\(name) refused ssh on port \(port): sshd does not run in the guest."
-                case .macOS:
-                    "\(name) refused ssh on port \(port): turn Remote Login on in the guest's System Settings > "
-                        + "General > Sharing."
-                case .windows: "\(name) refused ssh on port \(port): OpenSSH Server does not run in the guest."
-                }
+            if isRefusal {
+                return SSHDialer.refusal(by: endpoint, port: port)
             }
             let tried = attempts.map { attempt in
                 switch attempt.outcome {
@@ -58,21 +56,22 @@ public struct SSHDialer: Sendable {
         }
     }
 
-    public enum DialFailure: Error, Hashable, Sendable {
-        case unreachable(Failure)
-        // macOS still denied the local network when the wait ended.
-        case localNetworkDenied
+    // Nothing listens on the guest's ssh port, as the dial or the guest agent found.
+    public static func refusal(by endpoint: SSHEndpoint, port: UInt16) -> String {
+        let name = endpoint.name
+        return switch endpoint.system {
+        case .linux: "\(name) refused ssh on port \(port): sshd does not run in the guest."
+        case .macOS:
+            "\(name) refused ssh on port \(port): turn Remote Login on in the guest's System Settings > General > "
+                + "Sharing."
+        case .windows: "\(name) refused ssh on port \(port): OpenSSH Server does not run in the guest."
+        }
     }
 
-    // How long the dialer keeps trying while macOS denies the local network, and how often.
-    public struct LocalNetworkWait: Hashable, Sendable {
-        public var duration: Duration
-        public var interval: Duration
-
-        public init(duration: Duration = .seconds(30), interval: Duration = .seconds(1)) {
-            self.duration = duration
-            self.interval = interval
-        }
+    public enum DialFailure: Error, Hashable, Sendable {
+        case unreachable(Failure)
+        // macOS denies the local network to the app that runs ssh; ssh then goes through the guest agent (ADR-0084).
+        case localNetworkDenied
     }
 
     public typealias Connect =
@@ -92,31 +91,19 @@ public struct SSHDialer: Sendable {
         self.localNetworkDenied = localNetworkDenied
     }
 
-    // The first candidate that answers. While macOS denies the local network, `denied` runs once and the dialer
-    // tries again until the wait ends: macOS may show its alert only to a process that is still running (TN3179).
-    public func dial(
-        _ candidates: [IPv4Address], port: UInt16, waiting wait: LocalNetworkWait = LocalNetworkWait(),
-        denied: () -> Void
-    ) async throws(DialFailure) -> Int32 {
-        let deadline = ContinuousClock.now + wait.duration
-        var told = false
-        while true {
-            let failure: Failure
-            do throws(Failure) {
-                return try connect(to: candidates, port: port)
-            } catch {
-                failure = error
-            }
-            guard let first = candidates.first, await localNetworkDenied(first, port) else {
-                throw .unreachable(failure)
-            }
-            if !told {
-                denied()
-                told = true
-            }
-            guard ContinuousClock.now < deadline, !Task.isCancelled else { throw .localNetworkDenied }
-            try? await Task.sleep(for: wait.interval)
+    // The first candidate that answers. A connect macOS refuses because it denies the local network fails at once:
+    // ssh goes through the guest agent instead of waiting for the person (ADR-0084).
+    public func dial(_ candidates: [IPv4Address], port: UInt16) async throws(DialFailure) -> Int32 {
+        let failure: Failure
+        do throws(Failure) {
+            return try connect(to: candidates, port: port)
+        } catch {
+            failure = error
         }
+        guard let first = candidates.first, await localNetworkDenied(first, port) else {
+            throw .unreachable(failure)
+        }
+        throw .localNetworkDenied
     }
 
     // The first address that answers, trying at most `attempts` in all within `budget`. Each gets an even share of what
