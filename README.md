@@ -204,9 +204,11 @@ screen, and `vm resize mac 1600x1000` keeps the display's density ([ADR-0048](do
 Microsoft, with a local account of your name and that password, in about 20 minutes
 ([ADR-0024](docs/adr/0024-windows-machines.md)). Setup boots from a disc of the image's boot files without a key
 press, and the ISO stays as it is ([ADR-0051](docs/adr/0051-firmware-trust-setup-and-tpm-state.md)). Its first start
-logs the account in. The machine has Secure Boot with the keys and revocations of a PC sold in 2026, which Windows
-keeps current itself, a TPM 2.0 whose state is checked at
-each start and never left half written ([ADR-0051](docs/adr/0051-firmware-trust-setup-and-tpm-state.md)), a NAT network
+logs the account in. Setup installs OSMates' guest agent, which is unsigned: with Smart App Control on, Windows blocks
+it unless Microsoft's cloud predicts it safe, and [`docs/windows-guest-agent.md`](docs/windows-guest-agent.md) says what
+to do, in a domain or with Intune too. The machine has Secure Boot with the keys and revocations of a PC sold in 2026,
+which Windows keeps current itself, a TPM 2.0 whose state is checked at each start and never left half written
+([ADR-0051](docs/adr/0051-firmware-trust-setup-and-tpm-state.md)), a NAT network
 ([ADR-0042](docs/adr/0042-virtio-net.md)) and a power button
 ([ADR-0027](docs/adr/0027-power-button.md)). `vm stop` has the guest agent shut Windows down, and presses the power
 button when the agent cannot ([ADR-0049](docs/adr/0049-shut-down-through-the-guest-agent.md)). A Windows whose agent
@@ -431,7 +433,7 @@ a keyboard and a pointer. Coordinates are guest pixels from the top-left corner,
 | `ThirdParty/` | one folder per component from another project: its license and notices, and `component.json` with its facts |
 | `Configs/` | build settings shared by every target, and a release's export options |
 | `scripts/` | building the test guest, the guest agent and a release |
-| `docs/` | roadmap, architecture, decisions, spike reports; `releases/` for a release's notes, once one has them |
+| `docs/` | roadmap, architecture, decisions, spike reports, the Windows guest agent's guide; `releases/` for a release's notes, once one has them |
 | `.github/workflows/` | CI: lint, unit tests, unsigned build, test build for Xcode; nightly client contract tests; the release on a `v*` tag |
 
 ## Contributing

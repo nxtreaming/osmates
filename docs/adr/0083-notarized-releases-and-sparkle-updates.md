@@ -6,7 +6,9 @@
   ADR-0087: every release has notes, `docs/releases`' text if there is any, then links to its SBOM and WinFsp's source
   (6); the bucket holds both beside the disk image, and `make publish` uploads them (7); `make release` writes the SPDX
   document and puts it and the source beside the disk image, and the workflow keeps the SBOM with its artifacts and
-  attests it once the repository is public (8). Amends:
+  attests it once the repository is public (8). Point 6 is amended by
+  [ADR-0089](0089-the-windows-agent-carries-a-version-resource-and-ships-unsigned.md): after `docs/releases`' text, the
+  notes say that the Windows agent is unsigned and link to what that means. Amends:
   - the build settings and CI of [ADR-0006](0006-project-structure-and-tooling.md): `CFBundleVersion` is the release
     version, the app's Info.plist file also holds Sparkle's keys, and a tag runs the release workflow;
   - the consequence of [ADR-0019](0019-macos-guest-agent.md) on releases, and point 11 of
