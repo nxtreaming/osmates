@@ -2,7 +2,8 @@
 set -euo pipefail
 
 # Usage: release.sh <version> [beta]
-# Signs, notarizes and staples the DMG and writes the appcast in .build/release/<version> (ADR-0083).
+# Signs, notarizes and staples the DMG and writes the appcast in .build/release/<version> (ADR-0083), and puts the
+# release's SPDX document and the source archives beside the DMG in feed/ (ADR-0087).
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TEAM=D7HJ5TFYCU
@@ -11,9 +12,10 @@ SPARKLE_ACCOUNT=osmates
 # The public key of Sparkle's key under the account osmates. Only a release's build carries it, so no other build
 # checks for updates.
 SPARKLE_PUBLIC_ED_KEY=7aqOmDERrZqATEAhDdw0Y4jaxlfOCNY+agqU/E28h1E=
+DOWNLOADS="${OSMATES_DOWNLOADS:-https://downloads.osmates.com/}"
 # What the archive reads, which a release takes from the commit alone; other files at the root are left alone.
-BUILD_INPUTS=(OSMates OSMatesWorker OSMatesDaemon OSMatesCLI Icon OSMates.xcodeproj Packages osmates-agent Configs
-    scripts ThirdParty docs/releases)
+BUILD_INPUTS=(OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesSBOMTool Icon OSMates.xcodeproj Packages
+    osmates-agent Configs scripts ThirdParty docs/releases)
 DERIVED="$ROOT/.build/release/xcode"
 export SPARKLE_BIN="$DERIVED/SourcePackages/artifacts/sparkle/Sparkle/bin"
 
@@ -68,6 +70,8 @@ preflight() {
         exit 1
     fi
     "$ROOT/scripts/appcast.sh" fetch "$OUT/feed" "$VERSION"
+    # The SBOM's tool, the source archives and the validator, before anything is notarized.
+    "$ROOT/scripts/sbom.sh" prepare
 }
 
 archive() {
@@ -186,6 +190,24 @@ verify_dmg() {
     grep -q "source=Notarized Developer ID" <<<"$assessment" || die "the app in $DMG is not notarized: $assessment"
 }
 
+# Sparkle shows these notes: docs/releases' for the version, if any, then links to the SBOM and the source archives.
+notes() {
+    local notes="$OUT/feed/OSMates-$VERSION.md" archive
+    if [[ -f "$ROOT/docs/releases/$VERSION.md" ]]; then
+        cat "$ROOT/docs/releases/$VERSION.md" >"$notes"
+        printf '\n' >>"$notes"
+    fi
+    {
+        printf '## Open-source software\n\n'
+        printf -- '- [Software bill of materials](%sOSMates-%s.spdx.json), SPDX 2.3\n' "$DOWNLOADS" "$VERSION"
+        for archive in "$OUT/beside"/*-source.tar.gz; do
+            [[ -f "$archive" ]] || continue
+            printf -- '- [%s](%s%s), the source of what OSMates carries under the GPL\n' "$(basename "$archive")" \
+                "$DOWNLOADS" "$(basename "$archive")"
+        done
+    } >>"$notes"
+}
+
 main() {
     [[ $# -eq 1 || ($# -eq 2 && "$2" == beta) ]] || {
         echo "usage: $0 <version> [beta]" >&2
@@ -207,10 +229,11 @@ main() {
     make_dmg
     notarize
     verify_dmg
-    if [[ -f "$ROOT/docs/releases/$VERSION.md" ]]; then
-        cp "$ROOT/docs/releases/$VERSION.md" "$OUT/feed/OSMates-$VERSION.md"
-    fi
+    "$ROOT/scripts/sbom.sh" write "$DMG" "$OUT/beside"
+    notes
     SPARKLE_PRIVATE_KEY="$SPARKLE_KEY" "$ROOT/scripts/appcast.sh" write "$DMG" "$OUT/feed" ${CHANNEL:+"$CHANNEL"}
+    # Only now: generate_appcast takes any .tar.gz in its folder for an update.
+    cp "$OUT/beside"/* "$OUT/feed/"
     echo "OSMates $VERSION is in $OUT; make publish uploads feed/."
 }
 

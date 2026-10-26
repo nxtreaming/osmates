@@ -2,7 +2,8 @@
 set -euo pipefail
 
 # Usage: publish.sh <folder>
-# Uploads the new DMGs and deltas to R2, then appcast.xml (ADR-0083).
+# Uploads the new DMGs and deltas to R2, with the SPDX documents and source archives beside them (ADR-0087), then
+# appcast.xml (ADR-0083).
 
 DOWNLOADS=https://downloads.osmates.com/
 
@@ -60,7 +61,7 @@ published_digest() {
 }
 
 shopt -s nullglob
-for file in "$FOLDER"/*.dmg "$FOLDER"/*.delta; do
+for file in "$FOLDER"/*.dmg "$FOLDER"/*.delta "$FOLDER"/*.spdx.json "$FOLDER"/*-source.tar.gz; do
     name="$(basename "$file")"
     published="$(published_digest "$name")"
     if [[ "$published" == "$(digest "$name")" ]]; then
@@ -72,6 +73,8 @@ for file in "$FOLDER"/*.dmg "$FOLDER"/*.delta; do
     case "$name" in
     *.dmg) put "$name" application/x-apple-diskimage "public, max-age=31536000, immutable" ;;
     *.delta) put "$name" application/octet-stream "public, max-age=31536000, immutable" ;;
+    *.spdx.json) put "$name" application/spdx+json "public, max-age=31536000, immutable" ;;
+    *.tar.gz) put "$name" application/gzip "public, max-age=31536000, immutable" ;;
     esac
 done
 put appcast.xml application/xml "public, max-age=300"

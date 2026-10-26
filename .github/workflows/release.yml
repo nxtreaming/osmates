@@ -18,6 +18,12 @@ jobs:
     name: Sign, notarize and publish
     # The runner of ci.yml: macOS 27, which the deployment target requires.
     runs-on: xcode-27
+    # actions/attest signs with the workflow's OIDC token and stores the attestation with the repository (ADR-0087).
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
     timeout-minutes: 120
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
@@ -43,6 +49,11 @@ jobs:
           echo "version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
           echo "channel=${BASH_REMATCH[2]:+beta}" >> "$GITHUB_OUTPUT"
 
+      # pyspdxtools, which validates the release's SBOM, needs 3.10 to 3.14, which its lock has wheels for (ADR-0087).
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
       # The toolchain, components and target that osmates-agent/rust-toolchain.toml pins, for the guest agent.
       - name: Install Rust
         working-directory: osmates-agent
@@ -53,7 +64,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: Packages/OSMatesKit/Frameworks/CLibTPMS.xcframework
-          key: libtpms-${{ hashFiles('scripts/build-libtpms.sh') }}
+          key: libtpms-${{ hashFiles('scripts/build-libtpms.sh', 'ThirdParty/openssl/component.json', 'ThirdParty/libtpms/component.json') }}
 
       # A restored framework is older than the checked-out script, which make would rebuild it for.
       - name: Build libtpms
@@ -108,6 +119,16 @@ jobs:
           CHANNEL: ${{ steps.tag.outputs.channel }}
         run: make release VERSION="$VERSION" CHANNEL="$CHANNEL"
 
+      # GitHub keeps attestations of a private repository only on Enterprise Cloud: this runs once RL-14 makes it public.
+      - name: Attest the SBOM to the disk image and the deltas
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            .build/release/${{ steps.tag.outputs.version }}/feed/OSMates-${{ steps.tag.outputs.version }}.dmg
+            .build/release/${{ steps.tag.outputs.version }}/feed/*.delta
+          sbom-path: .build/release/${{ steps.tag.outputs.version }}/feed/OSMates-${{ steps.tag.outputs.version }}.spdx.json
+
       - name: Publish
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
@@ -119,8 +140,9 @@ jobs:
           command -v aws >/dev/null || brew install awscli
           make publish VERSION="$VERSION"
 
-      # The dSYMs symbolicate crash reports of this build; the notary log and the appcast show what was published.
-      - name: Keep the dSYMs, the notary log and the appcast
+      # The dSYMs symbolicate crash reports of this build; the notary log, the appcast and the SBOM show what was
+      # published.
+      - name: Keep the dSYMs, the notary log, the appcast and the SBOM
         if: always()
         uses: actions/upload-artifact@v7
         with:
@@ -129,6 +151,7 @@ jobs:
             .build/release/*/OSMates-*-dSYMs.zip
             .build/release/*/notary-log.json
             .build/release/*/feed/appcast.xml
+            .build/release/*/feed/*.spdx.json
           if-no-files-found: ignore
 
       - name: Delete the keychain and the notary key
