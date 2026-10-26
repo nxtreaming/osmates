@@ -399,8 +399,10 @@ that a module never shadows an Apple framework of the same name.
   user's `osmatesd` and library, so one runs at a time per user, under a lock that a test process started without
   make takes too; a test ends its machines with a forced stop and fails when one does not end stopped
   ([ADR-0055](adr/0055-windows-suite-on-a-base-install.md) point 10). The Windows suite installs from the ISO or runs on an APFS clone of a
-  base that `make windows-base` keeps, one guest at a time
-  ([ADR-0055](adr/0055-windows-suite-on-a-base-install.md)). A platform
+  base that `make windows-base` keeps ([ADR-0055](adr/0055-windows-suite-on-a-base-install.md)). Every suite runs one
+  guest at a time; a second starts only in the Windows suite's two disk steps that point 11 names and in the tests whose
+  check needs two guests running at once, which run only with `OSMATES_TWO_GUESTS=1`
+  ([ADR-0055](adr/0055-windows-suite-on-a-base-install.md) point 11). A platform
   limitation is kept as a `withKnownIssue` canary, which fails once Apple fixes it. The app's UI tests use XCTest
   and XCUIAutomation, as Apple advises for UI tests, in `UITests.xctestplan`; `make uitest` runs them against the
   signed build and needs Automation Mode
