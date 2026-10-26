@@ -41,7 +41,8 @@
   `aGrantFromTheCommandLineAnswersWhatItCovers`, `aFolderAllowedFromTheCommandLineAnswersTheCopiesInIt`,
   `aReadOnlyFolderAnswersOnlyTheCopiesOutOfIt`, `twoGrantsThatEachCoverPartOfAQuestionAnswerIt`,
   `aSharesQuestionIsAnsweredOnlyWithItsFolder`, `aGrantAnswersTheQuestionsOnTheMachinesTheClientMadeFromIt`,
-  `aGrantElsewhereLeavesAMachineThatWaitsForThePerson`, `aGrantLeavesAForwardQuestionOpen`), `AgentGateTests`,
+  `aGrantElsewhereLeavesAMachineThatWaitsForThePerson`, `aGrantLeavesAForwardQuestionOpen`,
+  `aQuestionThatGrowsWhileAGrantChecksItStaysOpen`), `AgentGateTests`,
   `ClientLocatorTests`, `VirtualMachineSupervisorLeaseTests`, `VirtualMachineRunnerTests`
   (`refusesAnAgentsInputWhileThePersonHasTheMachine`, `stopsABatchAtThePersonsInput`,
   `letsGoOfWhatTheAgentHeldWhenThePersonTakesOver`, `reportsThePersonsInputOncePerPause`,

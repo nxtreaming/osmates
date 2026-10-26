@@ -490,6 +490,29 @@ import Testing
         #expect(try await access.waitForApproval(asked.id, for: session, waiting: .zero) == .pending(asked))
     }
 
+    // A scope that joins a question while the grant's check of it waits leaves it open for the person.
+    @Test func aQuestionThatGrowsWhileAGrantChecksItStaysOpen() async throws {
+        let session = try await world.session()
+        let dev = try await world.facts(world.machine())
+        let asked = try await world.ticket { try await access.authorize(.observe(dev), for: session, on: dev) }
+        await world.store.holdListings()
+        let granting = Task {
+            try await access.grant(
+                GrantRequest(client: session.client.key, target: .machine("dev"), scopes: [.observe], duration: .day),
+                on: .machine(dev.id))
+        }
+        while await world.store.waitingListings == 0 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+
+        let joined = try await world.ticket { try await access.authorize(.input(dev), for: session, on: dev) }
+        await world.store.releaseListings()
+        _ = try await granting.value
+
+        #expect(joined.id == asked.id)
+        #expect(try await access.waitForApproval(asked.id, for: session, waiting: .zero) == .pending(joined))
+    }
+
     // Allow grants only what is ticked: with nothing ticked it is refused, and the question waits for an answer.
     @Test func allowingNothingIsRefused() async throws {
         let session = try await world.session()
