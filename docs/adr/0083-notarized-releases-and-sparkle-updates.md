@@ -9,7 +9,8 @@
     when it builds it, and the package is notarized inside the disk image, not on its own.
 - Date: 2026-10-25
 - Evidence: `LaunchAgentRegistrationTests`, `scripts/test-appcast.sh` (in `make test`), `UpdatesUITests` (compiled; it
-  runs with `make uitest`); on the development Mac, a Release archive made by `scripts/release.sh`'s steps with the
+  runs with `make uitest`), `FinderListTests` (the disk image's rows `ReleaseInstall` drags between, as group run 1
+  read them on macOS 27); on the development Mac, a Release archive made by `scripts/release.sh`'s steps with the
   team's Developer ID Application and Installer identities, which its checks accepted, and its disk image, which passed
   `hdiutil verify`, was notarized in 82 seconds with no issue, stapled, and passed `stapler validate` and `spctl` as
   `Notarized Developer ID` with the app inside it; the same steps up to the disk image again with the key passed by

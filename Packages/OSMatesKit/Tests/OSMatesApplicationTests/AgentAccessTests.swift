@@ -364,6 +364,132 @@ import Testing
         #expect(try await access.waitForApproval(wider.id, for: session, waiting: .zero) == .pending(wider))
     }
 
+    // An MCP client waits for the answer before it calls again, so a copy the folder now covers has to be answered.
+    @Test func aFolderAllowedFromTheCommandLineAnswersTheCopiesInIt() async throws {
+        let session = try await world.session()
+        let dev = try await world.facts(world.machine())
+        let pull = { (host: String) in AgentOperation.copy(.toMac, on: dev, host: host, guest: "/tmp/a") }
+        let inside = try await world.ticket {
+            try await access.authorize(pull("/Users/dat/Downloads/new.txt"), for: session, on: dev)
+        }
+        let outside = try await world.ticket {
+            try await access.authorize(pull("/Users/dat/Documents/x.txt"), for: session, on: dev)
+        }
+
+        try await world.grant(
+            [.hostTransfer], on: .machine("dev"),
+            folders: [FolderAllowance(path: "/Users/dat/Downloads", readOnly: false)])
+
+        #expect(try await access.waitForApproval(inside.id, for: session, waiting: .zero) == .allowed)
+        #expect(try await access.waitForApproval(outside.id, for: session, waiting: .zero) == .pending(outside))
+        try await access.authorize(pull("/Users/dat/Downloads/new.txt"), for: session, on: dev)
+    }
+
+    @Test func aReadOnlyFolderAnswersOnlyTheCopiesOutOfIt() async throws {
+        let session = try await world.session()
+        let dev = try await world.facts(world.machine())
+        world.files[file: "/Users/dat/Documents/notes.txt"] = Data("notes".utf8)
+        let pull = AgentOperation.copy(.toMac, on: dev, host: "/Users/dat/Documents/y.txt", guest: "/tmp/y.txt")
+        let push = AgentOperation.copy(
+            .toGuest, on: dev, host: "/Users/dat/Documents/notes.txt", guest: "/tmp/notes.txt")
+        let into = try await world.ticket { try await access.authorize(pull, for: session, on: dev) }
+        let outOf = try await world.ticket { try await access.authorize(push, for: session, on: dev) }
+
+        try await world.grant(
+            [.hostTransfer], on: .machine("dev"),
+            folders: [FolderAllowance(path: "/Users/dat/Documents", readOnly: true)])
+
+        #expect(try await access.waitForApproval(into.id, for: session, waiting: .zero) == .pending(into))
+        #expect(try await access.waitForApproval(outOf.id, for: session, waiting: .zero) == .allowed)
+    }
+
+    // What answers a question is what the client holds after the grant, not the grant alone.
+    @Test func twoGrantsThatEachCoverPartOfAQuestionAnswerIt() async throws {
+        let session = try await world.session()
+        let dev = try await world.facts(world.machine())
+        _ = try await world.ticket { try await access.authorize(.observe(dev), for: session, on: dev) }
+        let asked = try await world.ticket { try await access.authorize(.input(dev), for: session, on: dev) }
+
+        try await world.grant([.observe], on: .machine("dev"))
+        #expect(try await access.waitForApproval(asked.id, for: session, waiting: .zero) == .pending(asked))
+        try await world.grant([.input], on: .machine("dev"))
+
+        #expect(try await access.waitForApproval(asked.id, for: session, waiting: .zero) == .allowed)
+    }
+
+    @Test func aSharesQuestionIsAnsweredOnlyWithItsFolder() async throws {
+        let session = try await world.session()
+        var dev = try await world.facts(world.machine())
+        dev.shares = [SharedFolder(name: "Projects", folder: URL(filePath: "/Users/dat/Projects"))]
+        try await world.grant([.input], on: .machine("dev"))
+        let ticket = try await world.ticket { try await access.authorize(.input(dev), for: session, on: dev) }
+
+        try await world.grant([.hostTransfer], on: .machine("dev"))
+        #expect(try await access.waitForApproval(ticket.id, for: session, waiting: .zero) == .pending(ticket))
+        try await world.grant(
+            [.hostTransfer], on: .machine("dev"),
+            folders: [FolderAllowance(path: "/Users/dat/Projects", readOnly: false)])
+
+        #expect(try await access.waitForApproval(ticket.id, for: session, waiting: .zero) == .allowed)
+        try await access.authorize(.input(dev), for: session, on: dev)
+    }
+
+    @Test func aGrantAnswersTheQuestionsOnTheMachinesTheClientMadeFromIt() async throws {
+        let session = try await world.session()
+        _ = try await world.machine()
+        let made = try await world.facts(
+            world.supervisor.createMachine(
+                MachineRequest(
+                    name: "made", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30,
+                    creator: session.client.key)))
+        let clone = try await world.facts(
+            world.supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy", creator: session.client.key)))
+        let onMade = try await world.ticket { try await access.authorize(.input(made), for: session, on: made) }
+        let onClone = try await world.ticket { try await access.authorize(.input(clone), for: session, on: clone) }
+
+        try await world.grant([.lifecycle], on: .newMachines)
+        #expect(try await access.waitForApproval(onMade.id, for: session, waiting: .zero) == .allowed)
+        #expect(try await access.waitForApproval(onClone.id, for: session, waiting: .zero) == .pending(onClone))
+        try await world.grant([.input], on: .machine("dev"))
+
+        #expect(try await access.waitForApproval(onClone.id, for: session, waiting: .zero) == .allowed)
+        try await access.authorize(.input(clone), for: session, on: clone)
+    }
+
+    // After End Session only the person's answer on that machine, or a grant on it, lets the client use it again.
+    @Test func aGrantElsewhereLeavesAMachineThatWaitsForThePerson() async throws {
+        let session = try await world.session()
+        _ = try await world.machine()
+        let clone = try await world.facts(
+            world.supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy", creator: session.client.key)))
+        let asked = try await world.ticket { try await access.authorize(.input(clone), for: session, on: clone) }
+        try await access.sessionEnded(on: clone.id, holder: session.process, creator: session.client.key)
+
+        try await world.grant([.input], on: .machine("dev"))
+
+        #expect(try await access.waitForApproval(asked.id, for: session, waiting: .zero) == .pending(asked))
+        let again = try await world.ticket { try await access.authorize(.input(clone), for: session, on: clone) }
+        #expect(try await world.question(again).subject == .useAgain(machine: clone.id, name: "copy"))
+    }
+
+    // A forward asks the person each time, whatever the client holds (ADR-0084).
+    @Test func aGrantLeavesAForwardQuestionOpen() async throws {
+        let session = try await world.session()
+        let dev = try await world.facts(world.machine())
+        let web = PortForward(hostPort: 8080, guestPort: 80)
+        try await world.grant([.network], on: .machine("dev"))
+        let asked = try await world.ticket {
+            try await access.authorize(.forward(dev, adding: [web]), for: session, on: dev)
+        }
+        #expect(
+            try await world.question(asked).subject
+                == .forward(ForwardQuestion(machine: dev.id, machineName: "dev", forwards: [web])))
+
+        try await world.grant([.network], on: .machine("dev"), for: .always)
+
+        #expect(try await access.waitForApproval(asked.id, for: session, waiting: .zero) == .pending(asked))
+    }
+
     // Allow grants only what is ticked: with nothing ticked it is refused, and the question waits for an answer.
     @Test func allowingNothingIsRefused() async throws {
         let session = try await world.session()

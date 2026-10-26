@@ -528,10 +528,10 @@ extension IntegrationTests {
                     }, "the disk image did not mount: \(screen.textOrError())")
                 try asUser("open \(ReleaseInstall.volume)")
                 try await screen.key("cmd+2", to: "Finder")
-                var rows: (app: ScreenText, applications: ScreenText)?
+                var rows: (row: ScreenText, beside: ScreenText)?
                 #expect(
                     try await screen.shows(timeout: .seconds(30)) { lines in
-                        rows = Self.rows(in: lines)
+                        rows = FinderList.rows(named: "OSMates", beside: "Applications", in: lines)
                         return rows != nil
                     }, "the disk image's window: \(screen.textOrError())")
                 let (app, applications) = try #require(rows)
@@ -549,16 +549,6 @@ extension IntegrationTests {
                             "codesign --verify --deep --strict \(ReleaseInstall.installed) 2>/dev/null && echo valid"
                                 + " || true") == "valid"
                     }, "Finder's copy in Applications: \(screen.textOrError())")
-            }
-
-            // The image's rows sit right of the sidebar, which has its own Applications and OSMates.
-            static func rows(in lines: [ScreenText]) -> (app: ScreenText, applications: ScreenText)? {
-                lines.filter { $0.text == "OSMates" }.flatMap { app in
-                    lines.filter {
-                        $0.text == "Applications" && abs($0.x - app.x) <= app.height
-                            && abs($0.y - app.y) <= 3 * app.height
-                    }.map { (app: app, applications: $0) }
-                }.max { $0.app.x < $1.app.x }
             }
 
             func info(of name: String, cli: String) throws -> MachineInfo {
