@@ -8,7 +8,9 @@
   Point 2 is amended by part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md): a restored serial port has no
   connection and tells the guest that DCD and DSR dropped.
   [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md) adds `disk/grow`, which makes WinRE's
-  partition again at the disk's end as KB5028997 does and extends C:.
+  partition again at the disk's end as KB5028997 does and extends C:. Point 3 is amended by
+  [ADR-0089](0089-the-windows-agent-carries-a-version-resource-and-ships-unsigned.md): the agent carries a version
+  resource that llvm-mingw's `windres` compiles.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.Windows` (opt-in), `USBSerialPortTests`, `GuestFileTests`, `FileMachineStoreTests`,
   `WindowsAnswerFileTests`, the agent's own tests; Windows 11 running commands, copying 50 MB each way and updating

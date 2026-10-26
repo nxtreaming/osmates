@@ -1,0 +1,33 @@
+#include <winver.h>
+
+#define OSMATES_TEXT(value) #value
+#define OSMATES_STRING(value) OSMATES_TEXT(value)
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION OSMATES_FILE_NUMBERS
+PRODUCTVERSION OSMATES_PRODUCT_NUMBERS
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+FILEFLAGS 0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "Ngo Quoc Dat"
+            VALUE "FileDescription", "OSMates guest agent"
+            VALUE "FileVersion", OSMATES_STRING(OSMATES_FILE_VERSION)
+            VALUE "InternalName", "osmates-agent"
+            VALUE "LegalCopyright", "Copyright (c) 2026 Ngo Quoc Dat"
+            VALUE "OriginalFilename", "osmates-agent.exe"
+            VALUE "ProductName", "OSMates"
+            VALUE "ProductVersion", OSMATES_STRING(OSMATES_PRODUCT_VERSION)
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

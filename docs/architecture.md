@@ -166,7 +166,8 @@ OSMates.app/Contents/
   Frameworks/Sparkle.framework           Sparkle 2, which updates a release (ADR-0083)
   Library/LaunchAgents/com.osmates.OSMates.Daemon.plist
   Resources/osmates-agent-linux-arm64    the guest agent, which new Linux machines get on their seed volume
-  Resources/osmates-agent-windows-arm64.exe   the agent new Windows machines get on their answer disc
+  Resources/osmates-agent-windows-arm64.exe   the agent new Windows machines get on their answer disc, with a version
+                                         resource and no signature (ADR-0089)
   Resources/MacGuestTools/               OSMates Agent.pkg, which installs OSMates Agent.app and macOS machines see
                                          in /Volumes/My Shared Files, and the agent signed on its own beside it,
                                          which a new machine's set-up runs (ADR-0080, ADR-0081)

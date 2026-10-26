@@ -46,6 +46,8 @@
   [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md) adds `disk-grow` after `bitlocker` to
   point 1, 58 steps in all. Part 3 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) adds `suspend` after
   `memory-snapshot` to point 1, 59 steps in all.
+  [ADR-0089](0089-the-windows-agent-carries-a-version-resource-and-ships-unsigned.md) adds `agent-file` after `agent`
+  to point 1, 60 steps in all.
   After group run 2, roadmap FX-40 has the suites outside Windows follow point 11: a test stops a machine before its
   clone or throwaway run starts, and ends when the machine does not stop; a test whose check needs two guests running
   at once, such as two machines on one network `osmatesd` owns, runs only with `OSMATES_TWO_GUESTS=1` and is skipped
@@ -224,7 +226,7 @@ at once is the running machine's writes while a copy of it boots, which FX-21 me
 
 ## Decision
 
-1. **Named steps.** `checksWindows` runs the 59 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
+1. **Named steps.** `checksWindows` runs the 60 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
    what it needs and the setting it needs, if any; the integration tests give each its body.
    - `install` is the only step a clone cannot run: `vm create` from the ISO, the bundle's files, Setup's discs gone,
      the firmware's first boot from the answer disc, the ISO unchanged, the CLI's clipboard default.
@@ -264,6 +266,9 @@ at once is the running machine's writes while a copy of it boots, which FX-21 me
      `workspace`, after `file-copy`, pushes a small repository with a link, checks that the account owns every item
      and that `git status` as the account at its desktop is clean, and applies the guest's changes on the Mac
      ([ADR-0082](0082-workspaces-and-shares-on-virtualization.md)).
+   - `agent-file`, after `agent`, reads the installed agent's version resource and signature status, scans it with
+     Defender and looks for Code Integrity's blocks of it, and notes Smart App Control's state
+     ([ADR-0089](0089-the-windows-agent-carries-a-version-resource-and-ships-unsigned.md)).
    - `ssh`, after `network`, adds OpenSSH Server with Microsoft's line from `osmates ssh`'s error and checks the
      machine's key and the firewall rule ([ADR-0056](0056-ssh.md)). On a machine that has the server from an earlier
      run it stops it and sets it to Manual first, and checks the stopped server's line.

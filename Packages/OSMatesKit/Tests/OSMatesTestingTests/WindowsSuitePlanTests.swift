@@ -122,16 +122,15 @@ struct WindowsSuitePlanTests {
         let steps = Plan.steps
         #expect(
             steps.map(\.id) == [
-                "install", "secure-boot-store", "first-desktop", "agent", "network", "ssh", "forwards", "smbios",
-                "processors", "clock", "device-ids", "file-copy", "workspace", "agent-update", "agent-silence",
-                "agent-down", "stops", "restarts", "power-supply", "secure-boot", "display", "pause", "activity",
-                "desktop-programs", "desktop-run", "paste", "clipboard", "elements", "shares", "shares-reads",
-                "share-events", "click", "keyboard-wake", "typing",
-                "throughput", "disk", "trim", "disk-fragment", "disk-snapshot", "disk-clone", "disk-clone-boot",
-                "disk-clone-delete", "disk-desktop-run", "disk-snapshot-delete", "disk-compact", "restart-loop",
-                "bitlocker", "disk-grow", "keyboard-layouts", "lock-and-sign-out", "power-button", "snapshot-revert",
-                "memory-snapshot", "suspend", "settings-and-session", "clone", "keyboard-bugcheck", "moved-bundle",
-                "servicing-stop",
+                "install", "secure-boot-store", "first-desktop", "agent", "agent-file", "network", "ssh", "forwards",
+                "smbios", "processors", "clock", "device-ids", "file-copy", "workspace", "agent-update",
+                "agent-silence", "agent-down", "stops", "restarts", "power-supply", "secure-boot", "display", "pause",
+                "activity", "desktop-programs", "desktop-run", "paste", "clipboard", "elements", "shares",
+                "shares-reads", "share-events", "click", "keyboard-wake", "typing", "throughput", "disk", "trim",
+                "disk-fragment", "disk-snapshot", "disk-clone", "disk-clone-boot", "disk-clone-delete",
+                "disk-desktop-run", "disk-snapshot-delete", "disk-compact", "restart-loop", "bitlocker", "disk-grow",
+                "keyboard-layouts", "lock-and-sign-out", "power-button", "snapshot-revert", "memory-snapshot",
+                "suspend", "settings-and-session", "clone", "keyboard-bugcheck", "moved-bundle", "servicing-stop",
             ])
         #expect(steps.filter { $0.kind == .install }.map(\.id) == ["install"])
         func step(_ id: String) throws -> Plan.Step { try #require(steps.first { $0.id == id }) }
@@ -144,6 +143,8 @@ struct WindowsSuitePlanTests {
         #expect(try step("agent-down") == Plan.Step("agent-down", needs: [.agent]))
         // FX-35: Notepad's typing after the keyboard's wake (ADR-0066).
         #expect(try step("typing") == Plan.Step("typing", needs: [.desktop]))
+        // RL-08: the agent's file as Windows sees it, right after the agent answers (ADR-0089).
+        #expect(try step("agent-file") == Plan.Step("agent-file", needs: [.agent]))
         // DV-06: after the agent and the network, before any step changes the machine (ADR-0056).
         #expect(try step("ssh") == Plan.Step("ssh", needs: [.agent]))
         // DV-01: forwards through the agent, after ssh (ADR-0084).

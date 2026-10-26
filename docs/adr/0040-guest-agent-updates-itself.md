@@ -15,7 +15,11 @@
   Points 3 and 7 are amended by [ADR-0081](0081-macos-accessibility-tree.md): macOS's agent is
   `/Library/Application Support/OSMates/OSMates Agent.app/Contents/MacOS/osmates-agent`, the staging file stays
   `/Library/Application Support/OSMates/osmates-agent-update.pkg`, beside the bundle, and the postinstall also
-  restarts the session helper of the user at the screen.
+  restarts the session helper of the user at the screen. Point 11 and the consequence on Defender and Smart App Control
+  are amended by [ADR-0089](0089-the-windows-agent-carries-a-version-resource-and-ships-unsigned.md): the Windows agent
+  carries a version resource and ships unsigned, a signed one ships only as the build with one signature added, and
+  with Smart App Control on Windows does not run the unsigned agent unless the cloud predicts it safe, so OSMates has
+  no agent there.
 - Date: 2026-10-09
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`: `keeps_the_bootstrap`, the `update`, `install` and
   `server` tests), `GuestAgentChannelTests`, `GuestAgentClientTests`, `VirtualMachineRunnerTests`,

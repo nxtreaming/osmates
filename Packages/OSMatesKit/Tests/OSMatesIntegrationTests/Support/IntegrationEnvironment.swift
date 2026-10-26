@@ -43,6 +43,9 @@ struct IntegrationEnvironment: Sendable {
     // The state probe, which `make integration` builds and signs (ADR-0064).
     static let stateProbe = setting("OSMATES_STATE_PROBE").map { URL(filePath: $0) }
 
+    // The publisher a signed Windows agent has; unset, the Windows suite expects an unsigned one (ADR-0089).
+    static let windowsAgentPublisher = setting("OSMATES_WINDOWS_AGENT_PUBLISHER")
+
     // The test runner starts `osmates mcp`, so it is the agent's client. It is signed ad hoc, by a code that changes with
     // Xcode, so every run allows it again, for 24 hours (ADR-0077).
     static var runner: String {

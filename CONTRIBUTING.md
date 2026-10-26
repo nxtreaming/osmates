@@ -5,10 +5,14 @@ behind the rules are in [`docs/architecture.md`](docs/architecture.md) and [`doc
 
 ## Setup
 
-You need macOS 27 on an Apple silicon Mac, Xcode 27.1 or later, and [rustup](https://rustup.rs) for the guest
-agent. The first build downloads llvm-mingw, about 130 MB, into `.build/` to link the agent for Windows. Formatting uses `swift format` from the Xcode toolchain and `cargo fmt`. Package dependencies are resolved
-by Xcode and SwiftPM, and the agent's by Cargo from `osmates-agent/Cargo.lock`; rustup installs the Rust toolchain
-that `osmates-agent/rust-toolchain.toml` pins on first use.
+You need macOS 27 on an Apple silicon Mac, Xcode 27.1 or later, and [rustup](https://rustup.rs) for the guest agent. The
+first build downloads llvm-mingw, about 130 MB, into `.build/` to link the agent for Windows; `make lint` fetches it
+too, since the agent's build script compiles its version resource with llvm-mingw's `windres` and takes the product
+version from `MARKETING_VERSION` in `Configs/Shared.xcconfig`
+([ADR-0089](docs/adr/0089-the-windows-agent-carries-a-version-resource-and-ships-unsigned.md)). Formatting uses
+`swift format` from the Xcode toolchain and `cargo fmt`. Package dependencies are resolved by Xcode and SwiftPM, and
+the agent's by Cargo from `osmates-agent/Cargo.lock`; rustup installs the Rust toolchain that
+`osmates-agent/rust-toolchain.toml` pins on first use.
 
 ```sh
 make build          # build and sign OSMates.app
@@ -168,7 +172,11 @@ every item, with `git status` as the user signed in at the screen when Git for W
 `OSMATES_WINDOWS_GIT=1` its absence fails the step), edits the copy with PowerShell and
 applies its diff on the Mac with Xcode's git; `share-events` waits in a FileSystemWatcher for the Mac's edit of a share
 and checks that the Mac's file keeps its time to the nanosecond
-([ADR-0082](docs/adr/0082-workspaces-and-shares-on-virtualization.md)).
+([ADR-0082](docs/adr/0082-workspaces-and-shares-on-virtualization.md)). The `agent-file` step checks the installed
+agent's version resource against the app's version and `GuestAgents.json`, expects it unsigned, or signed by
+`OSMATES_WINDOWS_AGENT_PUBLISHER` when that is set, and has Defender scan it. The agent is unsigned, so Windows test
+machines keep Smart App Control in evaluation or off; OSMates never changes the setting
+([ADR-0089](docs/adr/0089-the-windows-agent-carries-a-version-resource-and-ships-unsigned.md)).
 `restart-loop` boots a clone of the machine without its disk driver, and `servicing-stop` stages a pinned cumulative
 update with DISM on the machine and stops it over the update, then on a clone and forces the clone's stop in it; on a
 clone of the base DISM took 7 minutes and the stop 1 to 6. The step runs from the ISO, and from a base or on a kept
@@ -332,8 +340,12 @@ Rules:
 A release's version is `MARKETING_VERSION` in `Configs/Shared.xcconfig`: each beta is `0.N.0`, counting up from 0.1.0,
 a fix `0.N.P`, and 1.0.0 comes at M8. `CFBundleVersion` is the same number, which Sparkle compares, and a version is
 published once ([ADR-0083](docs/adr/0083-notarized-releases-and-sparkle-updates.md)). Set it in the release's pull
-request, with the update's notes in `docs/releases/<version>.md`, which Sparkle shows; the release adds links to its
-SBOM and to WinFsp's source, which it puts beside the DMG ([ADR-0087](docs/adr/0087-open-source-notices-and-sbom.md)).
+request, with the update's notes in `docs/releases/<version>.md`, which Sparkle shows; the release adds a section that
+says the Windows agent is unsigned and links `https://osmates.com/docs/windows-guest-agent`, the site's copy of
+[`docs/windows-guest-agent.md`](docs/windows-guest-agent.md)
+([ADR-0089](docs/adr/0089-the-windows-agent-carries-a-version-resource-and-ships-unsigned.md) point 4), then links to
+its SBOM and to WinFsp's source, which it puts beside the DMG
+([ADR-0087](docs/adr/0087-open-source-notices-and-sbom.md)).
 After the merge, tag the merge commit `v<version>`, or `v<version>-beta.<n>` for Sparkle's beta channel, and push the
 tag: `.github/workflows/release.yml` runs the two targets below on it. The same targets make a release on a
 Mac:

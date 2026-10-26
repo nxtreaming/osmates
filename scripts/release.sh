@@ -13,6 +13,8 @@ SPARKLE_ACCOUNT=osmates
 # checks for updates.
 SPARKLE_PUBLIC_ED_KEY=7aqOmDERrZqATEAhDdw0Y4jaxlfOCNY+agqU/E28h1E=
 DOWNLOADS="${OSMATES_DOWNLOADS:-https://downloads.osmates.com/}"
+# What Windows does with the unsigned Windows agent and how to allow it, which every release's notes link (ADR-0089).
+WINDOWS_AGENT_GUIDE=https://osmates.com/docs/windows-guest-agent
 # What the archive reads, which a release takes from the commit alone; other files at the root are left alone.
 BUILD_INPUTS=(OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesSBOMTool Icon OSMates.xcodeproj Packages
     osmates-agent Configs scripts ThirdParty docs/releases)
@@ -42,6 +44,9 @@ notary_credentials() {
 }
 
 preflight() {
+    # The notes say the Windows agent is the build's own, unsigned.
+    [[ -z "${OSMATES_WINDOWS_AGENT:-}" ]] ||
+        die "a release ships the Windows agent it builds; unset OSMATES_WINDOWS_AGENT"
     [[ "$(setting MARKETING_VERSION)" == "$VERSION" ]] ||
         die "MARKETING_VERSION in Configs/Shared.xcconfig is $(setting MARKETING_VERSION), not $VERSION"
     git -C "$ROOT" diff --quiet HEAD -- || die "the tree has changes: a release builds a commit"
@@ -190,7 +195,8 @@ verify_dmg() {
     grep -q "source=Notarized Developer ID" <<<"$assessment" || die "the app in $DMG is not notarized: $assessment"
 }
 
-# Sparkle shows these notes: docs/releases' for the version, if any, then links to the SBOM and the source archives.
+# Sparkle shows these notes: docs/releases' for the version, if any, what the unsigned Windows agent means, then links
+# to the SBOM and the source archives.
 notes() {
     local notes="$OUT/feed/OSMates-$VERSION.md" archive
     if [[ -f "$ROOT/docs/releases/$VERSION.md" ]]; then
@@ -198,7 +204,13 @@ notes() {
         printf '\n' >>"$notes"
     fi
     {
-        printf '## Open-source software\n\n'
+        printf '## Windows guest agent\n\n'
+        printf '%s\n' \
+            "\`osmates-agent.exe\`, the guest agent OSMates installs in Windows machines, is not signed. With Smart App" \
+            "Control on, Windows blocks it unless Microsoft's cloud service predicts it safe." \
+            "[The Windows guest agent]($WINDOWS_AGENT_GUIDE) says what Smart App Control and Microsoft Defender do with" \
+            "it and how to allow it, on machines in a domain or managed with Intune too."
+        printf '\n## Open-source software\n\n'
         printf -- '- [Software bill of materials](%sOSMates-%s.spdx.json), SPDX 2.3\n' "$DOWNLOADS" "$VERSION"
         for archive in "$OUT/beside"/*-source.tar.gz; do
             [[ -f "$archive" ]] || continue
