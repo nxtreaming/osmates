@@ -110,16 +110,19 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
 }
 
 public struct ControlSummary: Codable, Hashable, Sendable {
+    // “claude-code” by Anthropic PBC, and claude-code where a line is short (ADR-0085).
     public var holder: String
+    public var name: String
     public var isPaused: Bool
 
-    public init(holder: String, isPaused: Bool) {
+    public init(holder: String, name: String, isPaused: Bool) {
         self.holder = holder
+        self.name = name
         self.isPaused = isPaused
     }
 
     public init(_ lease: MachineLease) {
-        self.init(holder: lease.holder.displayName, isPaused: lease.isPaused)
+        self.init(holder: lease.holder.displayName, name: lease.holder.name, isPaused: lease.isPaused)
     }
 
     public var summary: String {

@@ -2,32 +2,26 @@ import Foundation
 import OSMatesDomain
 
 // One command in a throwaway clone (ADR-0033): clone, start, sign in for the desktop (ADR-0041), push a workspace,
-// copy in, run, copy out, take the workspace's diff (ADR-0082), and delete the clone whatever happens. The clone is
-// ephemeral, so even a daemon that dies halfway deletes it once its worker stops, but for a workspace whose diff was
-// not taken, which keeps it.
+// copy in, run, copy out, take the workspace's diff (ADR-0082), and delete the clone whatever happens, once the person
+// no longer has it (ADR-0085). The clone is ephemeral, so even a daemon that dies halfway deletes it once its worker
+// stops, but for a workspace whose diff was not taken, which keeps it.
 public struct DisposableRun: Sendable {
     public typealias Output = @Sendable (GuestOutputStream, Data) async throws -> Void
 
-    private let service: any VirtualMachineService
+    private let service: VirtualMachineSupervisor
     private let transfers: FileTransfers
-    // osmatesd's, which runs one push or diff of a machine at a time.
-    private let workspaces: VirtualMachineSupervisor?
     private let startTimeout: Duration
 
-    public init(
-        service: any VirtualMachineService, host: any HostFileSystem, workspaces: VirtualMachineSupervisor? = nil,
-        startTimeout: Duration = .seconds(180)
-    ) {
+    public init(service: VirtualMachineSupervisor, host: any HostFileSystem, startTimeout: Duration = .seconds(180)) {
         self.service = service
         transfers = FileTransfers(service: service, host: host)
-        self.workspaces = workspaces
         self.startTimeout = startTimeout
     }
 
     public func perform(_ request: RunRequest, progress: @escaping FileTransfers.Progress, output: @escaping Output)
         async throws -> RunResult
     {
-        if request.workspace != nil, workspaces == nil {
+        if request.workspace != nil, service.workspaces() == nil {
             throw ServiceError.workspaceRefused("osmatesd has no workspaces.")
         }
         let name = "\(request.source.prefix(40))-run-\(UUID().uuidString.prefix(8).lowercased())"
@@ -85,8 +79,8 @@ public struct DisposableRun: Sendable {
             await progress(JobProgress(message: silence.map { "\(waiting): \($0)" } ?? waiting))
         }.readiness
         let owner = try await account(for: request, in: clone, progress: progress)
-        if let workspace = request.workspace, let workspaces {
-            _ = try await workspaces.pushWorkspace(workspace, to: clone.name, replace: false, progress: progress)
+        if let workspace = request.workspace {
+            _ = try await service.pushWorkspace(workspace, to: clone.name, replace: false, progress: progress)
         }
         for copy in request.copiesIn {
             _ = try await transfers.perform(
@@ -117,9 +111,9 @@ public struct DisposableRun: Sendable {
                     progress: progress))
         }
         var diff: WorkspaceDiffResult?
-        if request.workspace != nil, let workspaces {
+        if request.workspace != nil {
             do {
-                diff = try await workspaces.diffWorkspace(
+                diff = try await service.diffWorkspace(
                     of: clone.name, output: request.diffOutput, progress: progress)
             } catch is CancellationError {
                 throw CancellationError()
@@ -230,20 +224,12 @@ public struct DisposableRun: Sendable {
     static let writeWindow = Duration.seconds(3)
     static let settlePoll = Duration.milliseconds(500)
 
-    // A running clone is deleted once it stops, a stopped one at once, but for one that holds a workspace whose diff
-    // the stop was to take. A failure is the job's last progress.
+    // A failure is the job's last progress.
     private func discard(
         _ clone: MachineConfiguration, workspace: WorkspaceAtStop, progress: @escaping FileTransfers.Progress
     ) async {
         do {
-            if try await service.virtualMachines().first(where: { $0.id == clone.id })?.state.isFinal == false {
-                _ = try await service.stop(clone.id, force: false, workspace: workspace)
-                return
-            }
-            if workspace == .take, try await service.info(of: clone.id.description).configuration?.workspace != nil {
-                return
-            }
-            try await service.deleteMachine(named: clone.name)
+            try await service.discardRunClone(clone.id, workspace: workspace)
         } catch {
             await progress(JobProgress(message: "\(clone.name) could not be stopped and deleted: \(error)"))
         }

@@ -9,7 +9,7 @@ final class ControlAccessory: NSTitlebarAccessoryViewController {
     private let symbol = NSImageView()
     private let headline = NSTextField(labelWithString: "")
     private let detail = NSTextField(labelWithString: "")
-    private let pause = NSButton()
+    private let take = NSButton()
     private let resume = NSButton()
     private let end = NSButton()
     private let undo = NSButton()
@@ -25,10 +25,16 @@ final class ControlAccessory: NSTitlebarAccessoryViewController {
         detail.lineBreakMode = .byTruncatingTail
         detail.stringValue = MachineText.controlSleep
         let buttons: [(NSButton, String, Selector, String)] = [
-            (pause, String(localized: "Pause"), #selector(MachineWindowController.pauseAgent(_:)), "control.pause"),
-            (resume, String(localized: "Resume"), #selector(MachineWindowController.resumeAgent(_:)), "control.resume"),
             (
-                end, String(localized: "End Session"), #selector(MachineWindowController.endAgentSession(_:)),
+                take, String(localized: "Take Control"), #selector(MachineWindowController.takeControl(_:)),
+                "control.take"
+            ),
+            (
+                resume, String(localized: "Resume Agent"), #selector(MachineWindowController.resumeAgent(_:)),
+                "control.resume"
+            ),
+            (
+                end, String(localized: "End Agent Session"), #selector(MachineWindowController.endAgentSession(_:)),
                 "control.end"
             ),
             (
@@ -50,7 +56,7 @@ final class ControlAccessory: NSTitlebarAccessoryViewController {
         texts.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         headline.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         detail.setContentCompressionResistancePriority(.fittingSizeCompression, for: .horizontal)
-        let row = NSStackView(views: [symbol, texts, NSView(), pause, resume, end, undo])
+        let row = NSStackView(views: [symbol, texts, NSView(), take, resume, end, undo])
         row.orientation = .horizontal
         row.spacing = 8
         row.edgeInsets = NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
@@ -74,7 +80,8 @@ final class ControlAccessory: NSTitlebarAccessoryViewController {
             accessibilityDescription: nil)
         headline.stringValue = MachineText.control(state)
         view.setAccessibilityLabel(headline.stringValue)
-        pause.isHidden = paused
+        view.setAccessibilityHelp(MachineText.controlSleep)
+        take.isHidden = paused
         resume.isHidden = !paused
         end.isHidden = !paused
         undo.isHidden = !paused || !state.canUndo

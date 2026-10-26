@@ -592,6 +592,13 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         ).perform(actions)
     }
 
+    func releaseHeldInput() async {
+        guard let displayView, let display else { return }
+        await InputSynthesizer(
+            view: displayView, display: display, state: input, keyboard: keyboard, pointer: pointer
+        ).releaseHeld()
+    }
+
     // A Mac display without a density is made for its window's screen, so that macOS can draw it sharp (ADR-0048).
     func resizeDisplay(to requested: DisplaySpec) async throws -> DisplayDeviceResult {
         guard let graphicsDisplay else { throw VirtualizationError.displayUnavailable }

@@ -84,13 +84,15 @@ public struct MachineAssignment: Codable, Hashable, Sendable {
     // The agent's lease the window shows, which a worker hands a restarted osmatesd (ADR-0077 point 9).
     public var control: MachineLease?
     public var canUndo: Bool
+    // A run's throwaway clone osmatesd kept for the person after its run, also once its lease ended (ADR-0085).
+    public var keptForThePerson: Bool
     // Why a rejoin has no lease on the machine's shared network; the next rejoin makes the network again (ADR-0078).
     public var networkProblem: HostNetworkProblem?
 
     public init(
         spec: VirtualMachineSpec, sharedNetwork: NetworkLease? = nil, protectedFolders: [URL] = [],
         installation: Installation? = nil, opensWindow: Bool = true, control: MachineLease? = nil,
-        canUndo: Bool = false, networkProblem: HostNetworkProblem? = nil
+        canUndo: Bool = false, keptForThePerson: Bool = false, networkProblem: HostNetworkProblem? = nil
     ) {
         self.spec = spec
         self.sharedNetwork = sharedNetwork
@@ -99,6 +101,7 @@ public struct MachineAssignment: Codable, Hashable, Sendable {
         self.opensWindow = opensWindow
         self.control = control
         self.canUndo = canUndo
+        self.keptForThePerson = keptForThePerson
         self.networkProblem = networkProblem
     }
 

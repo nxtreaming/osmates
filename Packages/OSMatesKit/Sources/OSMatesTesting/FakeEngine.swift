@@ -220,6 +220,12 @@ public final class FakeMachine: RunningMachine {
         // Why macOS draws nothing of the window, on Virtualization.framework (ADR-0071).
         var undrawn: String?
         var startFailure: (error: any Error, staysRunning: Bool)?
+        // Typed characters take this each, and a cancelled task stops at the next; how many went; the releases of
+        // what is held; where the order goes (ADR-0085).
+        var typingInterval: Duration?
+        var typed = 0
+        var releases = 0
+        var order: EventOrder?
     }
 
     // Calls that wait while it is on, until it is released.
@@ -727,16 +733,54 @@ public final class FakeMachine: RunningMachine {
         guard spec.display != nil else { throw FakeMachineError.noDisplay }
         for action in actions {
             let shown = try shownSize()
-            state.withLock { state in
+            let (interval, order) = state.withLock { state in
                 state.performed.append(action)
                 if let point = action.points.last {
                     state.pointer = (point, shown.width, shown.height)
+                }
+                return (state.typingInterval, state.order)
+            }
+            order?.append("perform \(Mirror(reflecting: action).children.first?.label ?? "\(action)")")
+            if case .type(let text) = action, let interval {
+                do {
+                    for _ in text {
+                        try await Task.sleep(for: interval)
+                        state.withLock { $0.typed += 1 }
+                    }
+                } catch {
+                    order?.append("input ended")
+                    throw error
                 }
             }
             await Task.yield()
         }
         await pass(\.inputHold)
         state.withLock { $0.frame += 1 }
+    }
+
+    public func releaseHeldInput() async {
+        let order = state.withLock { state in
+            state.releases += 1
+            return state.order
+        }
+        order?.append("release")
+    }
+
+    // Text is typed a character every `interval`, which a cancelled task stops.
+    public func typeSlowly(every interval: Duration) {
+        state.withLock { $0.typingInterval = interval }
+    }
+
+    public var typed: Int {
+        state.withLock { $0.typed }
+    }
+
+    public var releases: Int {
+        state.withLock { $0.releases }
+    }
+
+    public func record(into order: EventOrder) {
+        state.withLock { $0.order = order }
     }
 }
 

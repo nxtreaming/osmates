@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesDomain
 import Synchronization
+import os
 
 // The machine's USB keyboard and tablet, and the reports that input actions become. Keys and buttons stay down until
 // an action lets them up, as on real hardware.
@@ -54,6 +55,8 @@ final class USBInput: Sendable {
 
     // How long input waits for a guest that takes none of a device's reports, as one without a driver for it.
     static let idleTimeout = Duration.milliseconds(100)
+    // The order of a takeover's lines: the window's pointer arriving, then the press (ADR-0085).
+    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "input")
     private static let paceTolerance = Duration.microseconds(500)
 
     // One request, whose keys keep the pace within its budget. `width` and `height` are the display's current size,
@@ -145,12 +148,24 @@ final class USBInput: Sendable {
         if keyboard.currentReport.contains(where: { $0 != 0 }) {
             keyboard.send(Self.keyboardReport(modifiers: 0))
         }
-        var pointer = tablet.currentReport
-        if pointer.count >= 7, pointer[pointer.startIndex] != 0 {
-            pointer[pointer.startIndex] = 0
-            pointer[pointer.startIndex + 5] = 0
-            pointer[pointer.startIndex + 6] = 0
-            tablet.send(pointer)
+        let pointer = tablet.currentReport
+        if pointer.first != 0, let released = Self.withNothingDown(pointer) {
+            tablet.send(released)
+        }
+    }
+
+    // Every key and button goes up at once, in place of the reports the guest has yet to read, so that a takeover's
+    // release never waits behind the input it stops; the tablet stays where it was. A cancelled request leaves what it
+    // pressed for this (ADR-0085).
+    func releaseAll() {
+        held.withLock { held in
+            held.modifiers = 0
+            held.keys = []
+            held.buttons = 0
+        }
+        keyboard.replaceUnread(with: Self.keyboardReport(modifiers: 0))
+        if let released = Self.withNothingDown(tablet.currentReport) {
+            tablet.replaceUnread(with: released)
         }
     }
 
@@ -251,6 +266,9 @@ final class USBInput: Sendable {
             held.pointer = point
             return Self.tabletReport(point, width: width, height: height, buttons: held.buttons)
         }
+        if isDown {
+            Self.logger.debug("button down \(point.x, privacy: .public),\(point.y, privacy: .public)")
+        }
         tablet.send(report)
     }
 
@@ -331,6 +349,16 @@ final class USBInput: Sendable {
         let y = UInt16(((Double(point.y) + 0.5) / Double(height) * 32767).rounded())
         return Data([buttons, UInt8(x & 0xFF), UInt8(x >> 8), UInt8(y & 0xFF), UInt8(y >> 8)])
             + Data([UInt8(bitPattern: wheel), UInt8(bitPattern: pan)])
+    }
+
+    // A tablet report where it was, with no button down and the wheel and pan still.
+    static func withNothingDown(_ report: Data) -> Data? {
+        guard report.count >= 7 else { return nil }
+        var report = report
+        report[report.startIndex] = 0
+        report[report.startIndex + 5] = 0
+        report[report.startIndex + 6] = 0
+        return report
     }
 
     private static func bit(_ button: MouseButton) -> UInt8 {

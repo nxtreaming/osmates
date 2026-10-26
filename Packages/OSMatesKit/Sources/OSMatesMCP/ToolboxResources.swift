@@ -136,8 +136,14 @@ extension VirtualMachineToolbox {
         - One session drives a machine at a time. A change takes the machine's lease when it is free and each of your \
         calls renews it; `control_acquire` waits for one held by another session, and `control_release` gives it \
         back. The machine's window shows who drives it.
-        - When the person clicks, scrolls or types in the machine's window, you are paused: changes are refused until \
-        they resume you, while reading the screen and files goes on. Do not work around it.
+        - While you drive a machine, its window shows the person your pointer, with your client's name, and the \
+        target of each pointer action; each pointer action waits up to about half a second for it, and your \
+        screenshots never show it.
+        - When the person clicks, scrolls or types in the machine's window, or chooses Take Control, you are paused: \
+        the action that was running stops part way and its keys and buttons are let go, and changes are refused until \
+        they choose Resume Agent, while reading the screen, files and events goes on. Programs you started keep \
+        running. Do not work around it: wait for `controlResumed` with `vm_events`, then take a screenshot before \
+        acting again, since the person may have changed the screen.
         - Your session's first change of a machine takes a snapshot of its disks. The person can go back to it with \
         Undo Agent Session, which ends your session; copies on the Mac and shared folders stay as they are.
         - The `osmates` command line is the person's tool, not yours: use these tools.

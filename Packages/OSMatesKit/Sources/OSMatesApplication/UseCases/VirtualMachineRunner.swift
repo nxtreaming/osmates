@@ -60,6 +60,11 @@ public actor VirtualMachineRunner {
         public var readinessRecheck: Duration
         public var probeTimeout: Duration
         public var macOSSetUp: MacOSSetUp.Timing
+        // How long an agent's pointer action waits for the window's pointer, and how much of that a machine's agent gets
+        // within a window of time (ADR-0085).
+        public var agentPointerLimit: Duration
+        public var approachBudget: Duration
+        public var approachWindow: Duration
 
         public init(
             guestAgentWait: Duration = .seconds(60), heartbeatInterval: Duration = .seconds(2),
@@ -81,7 +86,10 @@ public actor VirtualMachineRunner {
             addressWithin: Duration = .seconds(20), addressPoll: Duration = .seconds(1),
             addressRecheck: Duration = .seconds(5), readinessRecheck: Duration = .seconds(30),
             probeTimeout: Duration = .seconds(3),
-            macOSSetUp: MacOSSetUp.Timing = MacOSSetUp.Timing()
+            macOSSetUp: MacOSSetUp.Timing = MacOSSetUp.Timing(),
+            agentPointerLimit: Duration = InputAction.approachLimit,
+            approachBudget: Duration = InputAction.approachBudget,
+            approachWindow: Duration = InputAction.maximumTypingDuration
         ) {
             self.guestAgentWait = guestAgentWait
             self.heartbeatInterval = heartbeatInterval
@@ -116,6 +124,9 @@ public actor VirtualMachineRunner {
             self.readinessRecheck = readinessRecheck
             self.probeTimeout = probeTimeout
             self.macOSSetUp = macOSSetUp
+            self.agentPointerLimit = agentPointerLimit
+            self.approachBudget = approachBudget
+            self.approachWindow = approachWindow
         }
     }
 
@@ -161,7 +172,7 @@ public actor VirtualMachineRunner {
     private var pointerReturnsInto: DisplaySpec?
     // What callers' actions left down and who holds each: a caller's end lets go of what only it holds, a pause and
     // the end of osmatesd's session what any caller but the window holds (ADR-0054, ADR-0074).
-    private var heldByCallers = CallersHeldInput()
+    var heldByCallers = CallersHeldInput()
     // The person's input on the machine's window that waits for the input turn, oldest first (ADR-0043).
     private(set) var windowInputs: [InputAction] = []
     private var isSendingWindowInput = false
@@ -201,6 +212,19 @@ public actor VirtualMachineRunner {
     // The agent's lease the window shows, and when the person last used the window (ADR-0077 point 9).
     var control: ControlState?
     var lastPersonInput: ContinuousClock.Instant?
+    // The window's drawing of the agent's pointer, the agent's input in its turn, the last stop of the agent's driving,
+    // and the approaches of the last `approachWindow` (ADR-0085).
+    var pointerPresenter: (any AgentPointerPresenter)?
+    var agentInput: (id: Int, task: Task<Void, any Error>)?
+    var agentInputs = 0
+    var agentStop: AgentStop?
+    var approaches: [(at: ContinuousClock.Instant, took: Duration)] = []
+    // A run's throwaway clone osmatesd kept for the person, and whether its window shows or the person closed it.
+    var keptForThePerson = false
+    var windowShows = false
+    var windowClosedByThePerson = false
+    // The boxes of the elements the guest last listed, by ref, for the agent's pointer.
+    private var elementBoxes: (width: Int, height: Int, boxes: [String: ElementBox])?
     // The window's last request for a display, and the last display shown, while paused: both wait for the guest.
     private var heldWindowRequest: DisplaySpec?
     private var heldShownDisplay: DisplaySpec?
@@ -338,7 +362,7 @@ public actor VirtualMachineRunner {
         let assignment = try await coordinator.checkIn(id, worker: worker, control: self)
         self.assignment = assignment
         installation = assignment.installation
-        await setControl(assignment.control.map { ControlState($0, canUndo: assignment.canUndo) })
+        await setControl(assignment.controlState)
         return assignment
     }
 
@@ -573,11 +597,12 @@ public actor VirtualMachineRunner {
             rejoinRequested = false
             current.installation = installation
             current.control = control?.lease
+            current.keptForThePerson = keptForThePerson
             do {
                 let sent = state
                 var renewed = try await coordinator.rejoin(current, state: sent, worker: worker, control: self)
                 renewed.installation = installation
-                await setControl(renewed.control.map { ControlState($0, canUndo: renewed.canUndo) })
+                await setControl(renewed.controlState)
                 // osmatesd could not make the shared network again; it tries at the next rejoin (ADR-0078).
                 if let problem = renewed.networkProblem, renewed.sharedNetwork == nil {
                     assignment = renewed
@@ -2000,12 +2025,15 @@ extension VirtualMachineRunner: MachineControl {
     }
 
     // Pasting goes through the guest agent; everything else to the machine's keyboard and pointer. An agent's actions
-    // go one at a time, and the person's input in the window stops the rest (ADR-0077 point 9).
+    // go one at a time, each after the window showed its pointer at the target, and the person's touch stops the one in
+    // flight and the rest (ADR-0077 point 9, ADR-0085).
     public func perform(_ actions: [InputAction], by caller: InputCaller, origin: InputOrigin) async throws {
-        if origin == .agent {
-            try refuseAgentInput()
+        guard origin == .agent else {
+            try await withInputTurnWhileRunning { try await perform(inTurn: actions, by: caller, origin: origin) }
+            return
         }
-        try await withInputTurnWhileRunning { try await perform(inTurn: actions, by: caller, origin: origin) }
+        try refuseAgentInput()
+        try await runAgentInput { try await self.performAgent(actions, by: caller) }
     }
 
     // In the next input turn, so that the input the caller queued before its end has gone (ADR-0074).
@@ -2017,31 +2045,44 @@ extension VirtualMachineRunner: MachineControl {
         await showWindowForThePerson()
     }
 
-    private func perform(inTurn actions: [InputAction], by caller: InputCaller, origin: InputOrigin) async throws {
-        if actions.contains(where: { !$0.points.isEmpty }) {
-            let shown = try await withRunningMachine { try await $0.displayState() }
-            do {
-                for action in actions {
-                    try action.validate(width: shown.width, height: shown.height)
-                }
-            } catch {
-                throw ServiceError.invalidInput(String(describing: error))
-            }
-        }
-        // An agent's action is noted as it goes, so that what the person's input stopped is not taken as pressed.
-        if origin == .agent {
+    // The display's size the points are checked against, nil for actions without points.
+    private func checkPoints(of actions: [InputAction]) async throws -> DisplayState? {
+        guard actions.contains(where: { !$0.points.isEmpty }) else { return nil }
+        let shown = try await withRunningMachine { try await $0.displayState() }
+        do {
             for action in actions {
-                try refuseAgentInput()
-                heldByCallers.note(action, by: caller)
-                if case .paste(let text) = action {
-                    try await pasteText(text)
-                    try await pressPasteShortcut()
-                } else {
-                    try await send([action])
-                }
+                try action.validate(width: shown.width, height: shown.height)
             }
-            return
+        } catch {
+            throw ServiceError.invalidInput(String(describing: error))
         }
+        return shown
+    }
+
+    // In the agent's input task. Each action is noted as it goes, so that what a stop cut short is not taken as
+    // pressed; a paste stopped between its text and its shortcut presses none.
+    private func performAgent(_ actions: [InputAction], by caller: InputCaller) async throws {
+        let shown = try await checkPoints(of: actions)
+        for action in actions {
+            try Task.checkCancellation()
+            try refuseAgentInput()
+            heldByCallers.note(action, by: caller)
+            let cue = shown.flatMap { AgentPointerCue(action: action, width: $0.width, height: $0.height) }
+            await approach(cue)
+            try Task.checkCancellation()
+            await performed(cue)
+            if case .paste(let text) = action {
+                try await pasteText(text)
+                try Task.checkCancellation()
+                try await pressPasteShortcut()
+            } else {
+                try await send([action])
+            }
+        }
+    }
+
+    private func perform(inTurn actions: [InputAction], by caller: InputCaller, origin: InputOrigin) async throws {
+        _ = try await checkPoints(of: actions)
         // Before they go: of a list that fails part way, any may have.
         for action in actions {
             heldByCallers.note(action, by: caller)
@@ -2417,9 +2458,10 @@ extension VirtualMachineRunner: MachineControl {
         }
         // After the input already queued, but outside the input turn: UI Automation sends no input, and a guest that
         // stalls must not hold the person's mouse and keys.
-        if case .elementAction = request {
+        if case .elementAction(let action) = request {
             await withInputTurn {}
             try refuseWhilePaused()
+            try await approachElement(action.ref)
         }
         if request.isRepeatable {
             return try await followUp(request)
@@ -2677,6 +2719,25 @@ extension VirtualMachineRunner: MachineControl {
     // A connection to the agent, and a restore of the machine's memory, which replays the guest's session helper.
     func renewAccessibilityEpoch() {
         accessibilityEpoch = UInt64.random(in: .min ... .max)
+        elementBoxes = nil
+    }
+
+    // While an agent drives, its pointer goes to the element the guest listed, as an action of the agent's that a stop
+    // ends before the request; once the request is with the guest agent it completes there (ADR-0085).
+    private func approachElement(_ ref: String) async throws {
+        guard control.map({ !$0.isPaused }) == true, pointerPresenter != nil, let listed = elementBoxes,
+            let box = listed.boxes[ref],
+            let cue = AgentPointerCue(element: box, width: listed.width, height: listed.height)
+        else { return }
+        try await runAgentInput {
+            await self.approach(cue)
+            try Task.checkCancellation()
+            await self.performed(cue)
+        }
+        // A stop that came as the approach ended keeps the request from the guest too.
+        if let agentStop, control.map({ !$0.isPaused }) != true {
+            throw agentStop.error
+        }
     }
 
     static let displayChangedSize = "The display changed size while its elements were read; read them again."
@@ -2697,6 +2758,11 @@ extension VirtualMachineRunner: MachineControl {
                     + "truncated \(tree.truncation?.rawValue ?? "no"), in \(tree.elapsed) in the guest and \(took) in "
                     + "all.")
             if tree.displayWidth == shown.width, tree.displayHeight == shown.height {
+                var boxes: [String: ElementBox] = [:]
+                for element in tree.elements {
+                    boxes[element.ref] = element.box
+                }
+                elementBoxes = (tree.displayWidth, tree.displayHeight, boxes)
                 return tree
             }
             let left = request.timeout - took

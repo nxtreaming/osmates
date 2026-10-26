@@ -648,6 +648,10 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         try await input.perform(actions, width: size.width, height: size.height)
     }
 
+    public func releaseHeldInput() async {
+        input.releaseAll()
+    }
+
     // MARK: - Display size (ADR-0044)
 
     // How long the GPU's driver gets to read a new size: viogpudo asks for it on its configuration interrupt.

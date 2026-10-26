@@ -39,6 +39,11 @@ final class CaptureNotice {
         show(String(localized: "Click in the window to type in “\(machine)”."), detail: nil, over: area)
     }
 
+    // One line of the window's own, such as how to take control of a machine an agent drives (ADR-0085).
+    func show(_ text: String, over area: NSRect) {
+        show(text, detail: nil, over: area)
+    }
+
     private func show(_ text: String, detail: String?, over area: NSRect) {
         guard let parent else { return }
         let window = self.window ?? overlayWindow(above: parent, ignoresMouse: true)

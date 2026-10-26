@@ -502,13 +502,33 @@ public final class LibraryModel {
         }
     }
 
-    // The agent that drives the machine, as `osmates vm control` does.
-    public func controlAgent(_ change: PersonControl, of item: LibraryEntry) async {
+    // The agent that drives the machine, as `osmates vm control` does. Take Control then shows the machine's window,
+    // as Show Window does (ADR-0085).
+    public func takeControl(of item: LibraryEntry) async {
+        guard item.canTakeControl, await controlAgent(.pause, of: item) else { return }
+        await showWindow(of: item)
+    }
+
+    public func resumeAgent(of item: LibraryEntry) async {
+        guard item.canResumeAgent else { return }
+        await controlAgent(.resume, of: item)
+    }
+
+    public func endAgentSession(of item: LibraryEntry) async {
+        guard item.canEndAgentSession else { return }
+        await controlAgent(.end, of: item)
+    }
+
+    @discardableResult
+    private func controlAgent(_ change: PersonControl, of item: LibraryEntry) async -> Bool {
         do {
             _ = try await service.control(change, of: item.id.description)
+            try await reloadListing()
             refreshSelectedInfo()
+            return true
         } catch {
             fail(.controlAgent, item, error)
+            return false
         }
     }
 

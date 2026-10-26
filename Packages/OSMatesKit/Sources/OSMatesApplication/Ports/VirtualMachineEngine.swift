@@ -45,8 +45,12 @@ public protocol RunningMachine: Sendable {
     func screenshot(maxPixelSize: Int?) async throws -> Screenshot
     func displayState() async throws -> DisplayState
     func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait
-    // Actions arrive already validated against the display; pasting is the runner's.
+    // Actions arrive already validated against the display; pasting is the runner's. A cancelled task stops at the next
+    // key change or pointer step and leaves what is down for `releaseHeldInput` (ADR-0066, ADR-0085).
     func perform(_ actions: [InputAction]) async throws
+    // Every key, modifier and button the machine's keyboard and pointer hold goes up in the guest, without waiting
+    // behind input that has yet to reach it.
+    func releaseHeldInput() async
     // A new size and scale for the display of the running machine, of the display rule (ADR-0044).
     func resizeDisplay(to display: DisplaySpec) async throws -> DisplayDeviceResult
     // Pauses, saves memory if asked, flushes and clones the disks, then resumes (ADR-0013); a machine the person paused

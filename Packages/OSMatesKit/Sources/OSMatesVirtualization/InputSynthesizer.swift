@@ -2,6 +2,7 @@ import AppKit
 import IOKit.hidsystem
 import OSMatesDomain
 import Virtualization
+import os
 
 // Turns input actions into the AppKit events that `VZVirtualMachineView` turns into the reports of the guest's
 // keyboard and pointing device (spike S1, ADR-0011).
@@ -19,6 +20,8 @@ struct InputSynthesizer {
     static let dragStepInterval = Duration.milliseconds(10)
     // The pause when input moves between the keyboard and the pointing device; see `handOver(to:)`.
     static let handoverInterval = Duration.milliseconds(50)
+    // The order of a takeover's lines: the window's pointer arriving, then the press (ADR-0085).
+    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "input")
 
     let view: NSView
     let display: DisplaySpec
@@ -45,24 +48,24 @@ struct InputSynthesizer {
         guard let window = view.window else { throw VirtualizationError.displayUnavailable }
         switch action {
         case .press(let keystroke):
-            await handOver(to: .keyboard)
+            try await handOver(to: .keyboard)
             try await press([keystroke.key], holding: keystroke.modifiers, in: window)
         case .keyDown(let key):
-            await handOver(to: .keyboard)
+            try await handOver(to: .keyboard)
             try await down(key, in: window)
         case .keyUp(let key):
-            await handOver(to: .keyboard)
+            try await handOver(to: .keyboard)
             try await up(key, in: window)
         case .type(let text):
             let runs = try USKeyboardLayout.runs(typing: text)
-            await handOver(to: .keyboard)
+            try await handOver(to: .keyboard)
             for run in runs {
                 try await press(run.keys, holding: run.modifiers, in: window)
             }
         case .paste:
             throw VirtualizationError.inputFailed("pasting goes through the guest agent")
         case .move(let point):
-            await handOver(to: .pointer)
+            try await handOver(to: .pointer)
             move(to: point, in: window)
         case .click(let point, let button, let count, let modifiers):
             try await holding(modifiers, in: window) {
@@ -73,12 +76,12 @@ struct InputSynthesizer {
                 }
             }
         case .buttonDown(let button, let point):
-            await handOver(to: .pointer)
+            try await handOver(to: .pointer)
             move(to: point, in: window)
             state.buttons.append(button)
             send(mouse: Self.downType(button), button: button, at: point, in: window)
         case .buttonUp(let button, let point):
-            await handOver(to: .pointer)
+            try await handOver(to: .pointer)
             move(to: point, in: window)
             state.buttons.removeAll { $0 == button }
             send(mouse: Self.upType(button), button: button, at: point, in: window)
@@ -87,22 +90,28 @@ struct InputSynthesizer {
                 move(to: path[0], in: window)
                 state.buttons.append(button)
                 send(mouse: Self.downType(button), button: button, at: path[0], in: window)
-                // A drag that is cancelled part way lets the button up where the pointer is.
-                defer {
-                    state.buttons.removeAll { $0 == button }
-                    send(mouse: Self.upType(button), button: button, at: state.pointer ?? path[0], in: window)
-                }
-                for (start, end) in zip(path, path.dropFirst()) {
-                    for step in 1...Self.dragSteps {
-                        try await Task.sleep(for: Self.dragStepInterval)
-                        let fraction = Double(step) / Double(Self.dragSteps)
-                        move(
-                            to: DisplayPoint(
-                                x: start.x + Int((Double(end.x - start.x) * fraction).rounded()),
-                                y: start.y + Int((Double(end.y - start.y) * fraction).rounded())),
-                            in: window)
+                do {
+                    for (start, end) in zip(path, path.dropFirst()) {
+                        for step in 1...Self.dragSteps {
+                            try await Task.sleep(for: Self.dragStepInterval)
+                            let fraction = Double(step) / Double(Self.dragSteps)
+                            move(
+                                to: DisplayPoint(
+                                    x: start.x + Int((Double(end.x - start.x) * fraction).rounded()),
+                                    y: start.y + Int((Double(end.y - start.y) * fraction).rounded())),
+                                in: window)
+                        }
                     }
+                } catch {
+                    // A cancelled drag leaves its button down for the canceller's release (ADR-0085).
+                    if !(error is CancellationError) {
+                        state.buttons.removeAll { $0 == button }
+                        send(mouse: Self.upType(button), button: button, at: state.pointer ?? path[0], in: window)
+                    }
+                    throw error
                 }
+                state.buttons.removeAll { $0 == button }
+                send(mouse: Self.upType(button), button: button, at: state.pointer ?? path[0], in: window)
             }
         case .scroll(let point, let deltaX, let deltaY, let modifiers):
             let wheels = pointer.wheels(deltaX: deltaX, deltaY: deltaY)
@@ -155,17 +164,17 @@ struct InputSynthesizer {
             !state.flags.contains(Self.flags(modifier))
         }
         if !added.isEmpty {
-            await handOver(to: .keyboard)
+            try await handOver(to: .keyboard)
             for modifier in added {
                 try await down(modifier, in: window)
             }
         }
-        await handOver(to: .pointer)
+        try await handOver(to: .pointer)
         do {
             try await body()
         } catch {
             if !added.isEmpty, !(error is CancellationError) {
-                await handOver(to: .keyboard)
+                try? await handOver(to: .keyboard)
                 for modifier in added.reversed() {
                     try? await up(modifier, in: window)
                 }
@@ -173,7 +182,7 @@ struct InputSynthesizer {
             throw error
         }
         if !added.isEmpty {
-            await handOver(to: .keyboard)
+            try await handOver(to: .keyboard)
             for modifier in added.reversed() {
                 try await up(modifier, in: window)
             }
@@ -182,11 +191,44 @@ struct InputSynthesizer {
 
     // The view passes keyboard and pointer events to two devices that reach the guest each on its own path, so an
     // event on one can overtake an earlier one on the other: with a 1 ms pause, a shift-click arrived as shift, shift
-    // up, click. Unlike the engine's devices, the framework's tell nothing of what the guest has taken.
-    private func handOver(to device: InputState.Device) async {
-        defer { state.device = device }
-        guard let last = state.device, last != device else { return }
-        try? await Task.sleep(for: Self.handoverInterval)
+    // up, click. Unlike the engine's devices, the framework's tell nothing of what the guest has taken. A cancelled task
+    // stops here, with the device it had.
+    private func handOver(to device: InputState.Device) async throws {
+        guard let last = state.device, last != device else {
+            state.device = device
+            return
+        }
+        try await Task.sleep(for: Self.handoverInterval)
+        state.device = device
+    }
+
+    // Every key, modifier and button callers' actions hold goes up, as a takeover needs: keys first, then the
+    // modifiers with their device flags, then after the handover the buttons where the pointer is. Caps Lock is a
+    // toggle and stays as it is; the person's modifiers are theirs (ADR-0085).
+    func releaseHeld() async {
+        let keys = state.keys.sorted { $0.rawValue < $1.rawValue }
+        let modifiers = Key.allCases.filter { key in
+            key.modifier != nil && state.flags.contains(Self.flags(key))
+        }
+        let buttons = state.buttons
+        guard let window = view.window else {
+            state.keys = []
+            state.flags.subtract(modifiers.reduce(into: NSEvent.ModifierFlags()) { $0.formUnion(Self.flags($1)) })
+            state.buttons = []
+            return
+        }
+        if !keys.isEmpty || !modifiers.isEmpty {
+            try? await handOver(to: .keyboard)
+        }
+        for key in keys + modifiers {
+            try? await up(key, in: window)
+        }
+        guard !buttons.isEmpty else { return }
+        try? await handOver(to: .pointer)
+        state.buttons = []
+        for button in buttons {
+            send(mouse: Self.upType(button), button: button, at: state.pointer ?? DisplayPoint(x: 0, y: 0), in: window)
+        }
     }
 
     private func down(_ key: Key, in window: NSWindow) async throws {
@@ -200,6 +242,7 @@ struct InputSynthesizer {
                 state.flags.formUnion(Self.flags(key))
                 send(key: .flagsChanged, code: code, flags: state.combinedFlags, in: window)
             } else {
+                state.keys.insert(key)
                 send(
                     key: .keyDown, code: code, characters: Self.characters(key), flags: state.combinedFlags, in: window)
             }
@@ -214,6 +257,7 @@ struct InputSynthesizer {
                 state.flags.subtract(Self.flags(key))
                 send(key: .flagsChanged, code: code, flags: state.combinedFlags, in: window)
             } else {
+                state.keys.remove(key)
                 send(key: .keyUp, code: code, characters: Self.characters(key), flags: state.combinedFlags, in: window)
             }
         }
@@ -270,6 +314,9 @@ struct InputSynthesizer {
         // NSEvent.mouseEvent leaves the button number at 0; the view reads it to tell the buttons apart.
         copy.setIntegerValueField(.mouseEventButtonNumber, value: Int64(Self.buttonNumber(button) ?? 0))
         guard let event = NSEvent(cgEvent: copy) else { return }
+        if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(type) {
+            Self.logger.debug("button down \(point.x, privacy: .public),\(point.y, privacy: .public)")
+        }
         switch type {
         case .mouseMoved: view.mouseMoved(with: event)
         case .leftMouseDown: view.mouseDown(with: event)
@@ -482,6 +529,8 @@ final class InputState {
 
     var flags = NSEvent.ModifierFlags(rawValue: UInt(NX_NONCOALSESCEDMASK))
     var personModifiers: Set<Key> = []
+    // Keys other than modifiers that callers' actions hold down.
+    var keys: Set<Key> = []
     var buttons: [MouseButton] = []
     var pointer: DisplayPoint?
     var device: Device?

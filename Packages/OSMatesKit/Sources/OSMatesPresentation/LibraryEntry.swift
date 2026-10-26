@@ -54,6 +54,8 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     // Why the host gave a failed machine no network, and the worker's check of a running guest's (ADR-0078).
     public var networkProblem: HostNetworkProblem? = nil
     public var network: GuestNetwork? = nil
+    // The agent whose lease the machine has, and whether the person took the machine from it (ADR-0085).
+    public var control: ControlSummary? = nil
 
     public var isCreation: Bool { creation != nil }
     public var isTemporary: Bool { configuration?.isEphemeral == true }
@@ -102,6 +104,10 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     }
 
     public var canShutDown: Bool { hasRunningWorker }
+    // Take Control pauses the agent and shows the machine's window; Resume Agent gives it back (ADR-0085).
+    public var canTakeControl: Bool { control.map { !$0.isPaused } ?? false }
+    public var canResumeAgent: Bool { control?.isPaused ?? false }
+    public var canEndAgentSession: Bool { control != nil }
     // A machine that shuts down keeps its window, and its stop can be forced (ADR-0060).
     public var canShowWindow: Bool { (hasRunningWorker || canForceStop) && hasDisplay }
     // A library machine's Snapshots and Settings windows (ADR-0079).
@@ -199,7 +205,8 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
             worker: status.state.isFinal ? nil : status.workerProcessIdentifier, configuration: configuration,
             creation: nil, isInLibrary: configuration != nil,
             compaction: machine.compaction.map { LibraryEntry.Compaction(job: $0) }, ssh: machine.ssh,
-            shutdownWait: status.shutdownWait, networkProblem: status.state == .failed ? status.networkProblem : nil)
+            shutdownWait: status.shutdownWait, networkProblem: status.state == .failed ? status.networkProblem : nil,
+            control: status.control)
     }
 
     static func item(for creation: CreationStatus, templates: [MachineTemplate]) -> LibraryEntry {

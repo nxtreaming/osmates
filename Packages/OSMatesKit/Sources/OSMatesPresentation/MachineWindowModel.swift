@@ -170,15 +170,33 @@ public final class MachineWindowModel {
         if case .library = traits.origin { true } else { false }
     }
 
-    // The person's click, scroll or key in the display, or their paste, pauses an agent that drives the machine; the
-    // runner stops the agent's input before osmatesd hears of it (ADR-0077 point 9).
+    // The person's click, scroll or key in the display counts for the lease that starts next, and takes the machine
+    // from an agent that drives it (ADR-0077 point 9).
     public func personUsedWindow() async {
         await runner.personUsedWindow()
     }
 
-    // Pause, Resume and End Session, as `osmates vm control` does.
-    public func controlAgent(_ change: PersonControl) async throws {
-        _ = try await service.control(change, of: spec.id.description)
+    // Take Control: the runner stops the agent's input before osmatesd hears of it (ADR-0085).
+    public func takeControl() async {
+        await runner.personTookControl()
+    }
+
+    // Resume Agent and End Agent Session, as `osmates vm control` does.
+    public func resumeAgent() async throws {
+        _ = try await service.control(.resume, of: spec.id.description)
+    }
+
+    public func endAgentSession() async throws {
+        _ = try await service.control(.end, of: spec.id.description)
+    }
+
+    // Closing only hides the window; a run's throwaway clone osmatesd kept for the person goes then (ADR-0085).
+    public func windowShown() async {
+        await runner.windowShown()
+    }
+
+    public func windowClosed() async {
+        await runner.personClosedWindow()
     }
 
     // The snapshot Undo Agent Session returns to, and what the revert saves first, for its question (ADR-0079).

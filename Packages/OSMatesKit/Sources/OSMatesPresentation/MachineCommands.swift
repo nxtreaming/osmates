@@ -75,6 +75,13 @@ public struct MachineCommands: Hashable, Sendable {
     public var canSendKeys: Bool
     // The keyboard can be held for the guest.
     public var takesInput: Bool
+    // An agent's lease: Take Control while it drives, Resume Agent while the person has the machine, End Agent Session
+    // either way (ADR-0085).
+    public var canTakeControl: Bool
+    public var canResumeAgent: Bool
+    public var canEndAgentSession: Bool
+    // An agent drives the running machine: the window shows its pointer, and the person's input reaches nothing.
+    public var agentDrives: Bool
 
     public init(_ report: MachineReport, traits: MachineTraits) {
         let personPaused = report.state == .paused && report.pauseReason == .person
@@ -96,5 +103,9 @@ public struct MachineCommands: Hashable, Sendable {
         canTakeSnapshot = traits.isLibraryMachine && (report.state == .running || personPaused)
         canSendKeys = report.state == .running
         takesInput = report.state == .running
+        canTakeControl = report.control.map { !$0.isPaused } ?? false
+        canResumeAgent = report.control?.isPaused ?? false
+        canEndAgentSession = report.control != nil
+        agentDrives = canTakeControl && report.state == .running
     }
 }

@@ -28,8 +28,11 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     private var dropStatus: String?
     private var shownDisplay: DisplaySpec?
     private var snapshotSheet: SnapshotSheet?
-    // While an agent drives the machine (ADR-0077 point 12).
+    // While an agent drives the machine (ADR-0077 point 12), and its pointer over the display (ADR-0085).
     private var controlAccessory: ControlAccessory?
+    var agentPointer: AgentPointerOverlay? {
+        didSet { followAgentPointer() }
+    }
     // False for a machine started without its window, which a lease leaves closed (ADR-0071 point 13).
     var showsForLease = true
     // Once its Start has the machine running in a new worker, the window goes and hands the person over to it.
@@ -117,6 +120,9 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             machineWindow.orderFront(nil)
         }
         followPause(model.report)
+        followAgentPointer()
+        let model = model
+        Task { await model.windowShown() }
     }
 
     // osmatesd's showWindow, for the library's Show Window and Start and a stopped window's Start.
@@ -190,6 +196,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
                 keepingContentSize { machineWindow.removeTitlebarAccessoryViewController(at: index) }
             }
             controlAccessory = nil
+            followAgent(nil)
             return
         }
         if controlAccessory == nil {
@@ -201,6 +208,45 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             }
         }
         controlAccessory?.show(control)
+        followAgent(control)
+    }
+
+    // While an agent drives the running machine nothing of the person's reaches the guest and their touch takes the
+    // machine; the runner reports the pause only once the agent's keys and buttons are up, so the person's input never
+    // meets the agent's (ADR-0085).
+    private func followAgent(_ control: ControlState?) {
+        let drives = control != nil && container != nil && model.commands.agentDrives
+        if let capture, drives != capture.isWatching {
+            if drives {
+                capture.watchAgent()
+            } else {
+                capture.stopWatchingAgent()
+            }
+            if let control, machineWindow.isVisible, !machineWindow.isMiniaturized {
+                if drives {
+                    notice.show(MachineText.watching(control, machine: model.spec.name), over: displayArea)
+                } else if control.isPaused {
+                    notice.show(MachineText.control(control), over: displayArea)
+                }
+            }
+            applySystemShortcuts()
+            applyPresentation()
+        }
+        followAgentPointer()
+    }
+
+    // Only over a window on screen, as the paused overlay.
+    private func followAgentPointer() {
+        guard let agentPointer else { return }
+        guard let control = model.report.control, let container, model.commands.agentDrives,
+            machineWindow.isVisible, !machineWindow.isMiniaturized
+        else {
+            agentPointer.hide()
+            return
+        }
+        agentPointer.show(
+            holder: control.lease.holder.name, over: displayArea,
+            display: (container.displaySize.width, container.displaySize.height))
     }
 
     // Full screen keeps its frame: the display letterboxes there.
@@ -220,16 +266,18 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         machineWindow.setFrame(kept, display: true)
     }
 
-    @objc func pauseAgent(_ sender: Any?) {
-        run(failure: String(localized: "The agent was not paused")) { try await $0.controlAgent(.pause) }
+    // The agent stops here at once, before osmatesd hears of it.
+    @objc func takeControl(_ sender: Any?) {
+        let model = model
+        Task { await model.takeControl() }
     }
 
     @objc func resumeAgent(_ sender: Any?) {
-        run(failure: String(localized: "The agent was not resumed")) { try await $0.controlAgent(.resume) }
+        run(failure: String(localized: "The agent was not resumed")) { try await $0.resumeAgent() }
     }
 
     @objc func endAgentSession(_ sender: Any?) {
-        run(failure: String(localized: "The agent's session did not end")) { try await $0.controlAgent(.end) }
+        run(failure: String(localized: "The agent's session did not end")) { try await $0.endAgentSession() }
     }
 
     // The person chose it, so the alert has no destructive style; it has no default button either, so that Return
@@ -303,10 +351,12 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     // MARK: - System shortcuts (ADR-0054)
 
+    // While an agent drives, the Mac's shortcuts stay the Mac's: the person's keys reach no guest (ADR-0085).
     @discardableResult
     private func applySystemShortcuts() -> SystemShortcutPolicy {
         let policy = systemShortcuts.windowChanged(
-            isCaptured: capture?.state.isCaptured ?? false, isFullScreen: machineWindow.styleMask.contains(.fullScreen))
+            isCaptured: (capture?.state.isCaptured ?? false) && capture?.isWatching != true,
+            isFullScreen: machineWindow.styleMask.contains(.fullScreen))
         input.capturesSystemKeys(policy.capturesSystemKeys)
         container?.systemShortcutsGoToGuest = policy.systemShortcutsGoToGuest
         return policy
@@ -436,6 +486,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     func windowDidResize(_ notification: Notification) {
         pausedOverlay.place(over: displayArea)
+        followAgentPointer()
         guard container != nil, let deadline = sizing.contentChanged(to: contentSize, at: .now) else { return }
         settleTimer?.invalidate()
         settleTimer = Timer.scheduledTimer(withTimeInterval: Self.seconds(deadline - .now), repeats: false) {
@@ -449,14 +500,17 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     func windowDidMove(_ notification: Notification) {
         pausedOverlay.place(over: displayArea)
+        followAgentPointer()
     }
 
     func windowDidMiniaturize(_ notification: Notification) {
         followPause(model.report)
+        followAgentPointer()
     }
 
     func windowDidDeminiaturize(_ notification: Notification) {
         followPause(model.report)
+        followAgentPointer()
     }
 
     func windowDidChangeBackingProperties(_ notification: Notification) {
@@ -476,6 +530,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     func windowDidEnterFullScreen(_ notification: Notification) {
         applySystemShortcuts()
         applyPresentation()
+        followAgentPointer()
     }
 
     func windowDidExitFullScreen(_ notification: Notification) {
@@ -488,6 +543,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
         toolbarShownBeforeFullScreen = nil
         applySystemShortcuts()
+        followAgentPointer()
     }
 
     func window(
@@ -517,6 +573,9 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         sender.orderOut(nil)
         notice.hide()
         followPause(model.report)
+        followAgentPointer()
+        let model = model
+        Task { await model.windowClosed() }
         return false
     }
 
@@ -591,9 +650,13 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         openLink(AppLink(machine: model.spec.id, destination: .settings(pane: nil)))
     }
 
+    // Takes the machine from an agent that drives it first, as the person's keys do (ADR-0085).
     @objc func sendKeys(_ sender: NSMenuItem) {
         guard let keys = sender.representedObject as? SendKeys else { return }
-        run(failure: String(localized: "The keys did not reach \(model.spec.name)")) { try await $0.send(keys) }
+        run(failure: String(localized: "The keys did not reach \(model.spec.name)")) { model in
+            await model.personUsedWindow()
+            try await model.send(keys)
+        }
     }
 
     // Machine > Keyboard Shortcuts and the Keys toolbar menu, as `osmates vm set --shortcuts` (ADR-0054).
@@ -705,12 +768,12 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             return container != nil && (state.isCaptured || state.canCapture)
         case #selector(paste(_:)):
             return model.report.clipboard.map { $0.sharing.carriesToGuest && $0.channel.isReady } ?? false
-        case #selector(pauseAgent(_:)):
-            return model.report.control.map { !$0.isPaused } ?? false
+        case #selector(takeControl(_:)):
+            return commands.canTakeControl
         case #selector(resumeAgent(_:)):
-            return model.report.control?.isPaused ?? false
+            return commands.canResumeAgent
         case #selector(endAgentSession(_:)):
-            return model.report.control != nil
+            return commands.canEndAgentSession
         case #selector(undoAgentSession(_:)):
             return model.report.control?.canUndo ?? false
         default:
@@ -757,6 +820,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         capture = nil
         notice.hide()
         pausedOverlay.hide()
+        agentPointer?.hide()
         if machineWindow.styleMask.contains(.fullScreen) {
             machineWindow.toggleFullScreen(nil)
         }

@@ -59,6 +59,9 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         case controlEnded(holder: String, reason: LeaseEnd)
         // The worker saw the person's input in the window while an agent drove it.
         case personTookControl
+        // Nobody sees a run's throwaway clone kept for the person any more: they closed its window, or its lease ended
+        // while the window did not show (ADR-0085).
+        case keptCloneUnseen
         // The worker's check of the guest's network, and its clock read back, each time it changes (ADR-0078).
         case networkChanged(GuestNetwork)
         case clockChanged(GuestClock)
@@ -157,6 +160,7 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible {
         case .controlResumed(let holder): "\(holder) drives it again"
         case .controlEnded(let holder, let reason): "\(holder) no longer drives it: \(reason.description)"
         case .personTookControl: "the person used its window"
+        case .keptCloneUnseen: "nobody sees this clone kept for the person"
         case .networkChanged(let network): "the guest's network: \(network)"
         case .clockChanged(let clock): "the guest's clock was \(clock)"
         case .forwardUnavailable(let forward, let reason):

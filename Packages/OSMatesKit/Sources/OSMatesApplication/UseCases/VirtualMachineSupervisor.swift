@@ -223,6 +223,9 @@ public actor VirtualMachineSupervisor {
     private var keepReasons: [VirtualMachineID: String] = [:]
     // A push or a diff under way, one at a time per machine, as they share its bundle's workspace folder.
     private var workspaceWork: [VirtualMachineID: String] = [:]
+    // Runs' throwaway clones whose run ended while the person had them, kept until they give control back, close the
+    // window or the lease ends without it shown, or the clone stops; their workers hand them a restart (ADR-0085).
+    private var keptForThePerson: Set<VirtualMachineID> = []
 
     static let retainedEvents = 2000
     // Also how long an installation's worker waits for a daemon that takes it back (ADR-0063).
@@ -331,6 +334,7 @@ public actor VirtualMachineSupervisor {
         record.status.updatedAt = .now
         if record.status.state.isFinal, !before.state.isFinal {
             record.stoppedAt = .now
+            keptForThePerson.remove(id)
         }
         record.noteHold(at: .now)
         records[id] = record
@@ -1269,12 +1273,21 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         try await perform(actions, on: id, with: control, by: caller, origin: origin)
     }
 
+    // The worker's pause error pauses the lease as its report of the person's touch does, whichever comes first, so
+    // that the session's next change is refused (ADR-0085).
     private func perform(
         _ actions: [InputAction], on id: VirtualMachineID, with control: any MachineControl, by caller: InputCaller,
         origin: InputOrigin
     ) async throws {
-        try await answeredInput(by: id, call: "the input", own: InputAction.answerBound(actions) * timing.answerScale) {
-            try await control.perform(actions, by: caller, origin: origin)
+        do {
+            try await answeredInput(
+                by: id, call: "the input", own: InputAction.answerBound(actions) * timing.answerScale
+            ) {
+                try await control.perform(actions, by: caller, origin: origin)
+            }
+        } catch ServiceError.controlPausedByPerson(let machine, let since, let interrupted) where origin == .agent {
+            await pauseControl(of: id, at: since)
+            throw ServiceError.controlPausedByPerson(machine: machine, since: since, interruptedInput: interrupted)
         }
     }
 
@@ -1391,12 +1404,17 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         async throws -> GuestReply
     {
         var bound = request.answerBound * timing.answerScale
-        // An element action runs after the input queued ahead of it.
+        // An element action runs after the input queued ahead of it, and after the agent's pointer went to the element.
         if case .elementAction = request {
-            bound += inputAhead[id]?.values.reduce(Duration.zero, +) ?? .zero
+            bound += (inputAhead[id]?.values.reduce(Duration.zero, +) ?? .zero) + InputAction.approachLimit
         }
-        return try await answered(by: id, call: "the guest request", within: bound) {
-            try await control.guest(request)
+        do {
+            return try await answered(by: id, call: "the guest request", within: bound) {
+                try await control.guest(request)
+            }
+        } catch ServiceError.controlPausedByPerson(let machine, let since, let interrupted) {
+            await pauseControl(of: id, at: since)
+            throw ServiceError.controlPausedByPerson(machine: machine, since: since, interruptedInput: interrupted)
         }
     }
 
@@ -2987,7 +3005,7 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
                 status.workerProcessIdentifier = worker
             }
             records[spec.id]?.control = control
-            await adoptControl(assignment.control)
+            await adoptControl(of: assignment)
             // A rejoin that found no network to make has none; this one makes it (ADR-0078).
             if record.sharedNetwork == nil, case .vmnet(_, .daemon, _) = record.spec.network {
                 return try await withControl(leaseNetworkKeepingTheMachine(of: record.spec))
@@ -3014,7 +3032,7 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
                 spec: spec, status: status, control: control, stoppedAt: state.isFinal ? .now : nil)
             append(.state(state, detail: nil), for: spec.id, name: spec.name)
         }
-        await adoptControl(assignment.control)
+        await adoptControl(of: assignment)
         // A network ends with the process that created it (ADR-0008), so a restarted supervisor makes a new one; the
         // machine stays when it cannot, and the next rejoin tries again (ADR-0078).
         return try await withControl(leaseNetworkKeepingTheMachine(of: spec))
@@ -3195,6 +3213,9 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         if case .personTookControl = event {
             await pauseControl(of: id)
         }
+        if case .keptCloneUnseen = event, keptForThePerson.remove(id) != nil {
+            try? await discardClone(id, workspace: .take)
+        }
         if case .displayChanged(let display) = event {
             await displayShows(display, on: id)
         }
@@ -3246,7 +3267,8 @@ extension VirtualMachineSupervisor {
                     try await Task.sleep(for: .milliseconds(200))
                     continue
                 case .paused(let lease):
-                    throw ServiceError.controlPausedByPerson(since: lease.pausedSince ?? .now)
+                    throw ServiceError.controlPausedByPerson(
+                        machine: name(of: id), since: lease.pausedSince ?? .now, interruptedInput: false)
                 case .notHeld:
                     throw ServiceError.unknownMachine(id)
                 }
@@ -3285,7 +3307,8 @@ extension VirtualMachineSupervisor {
         if recent, let paused = leases.pause(id, at: .now) {
             append(.controlPaused(holder: paused.holder.displayName), for: id, name: name(of: id))
             await showControl(paused, on: id)
-            throw ServiceError.controlPausedByPerson(since: paused.pausedSince ?? .now)
+            throw ServiceError.controlPausedByPerson(
+                machine: name(of: id), since: paused.pausedSince ?? .now, interruptedInput: false)
         }
         return leases.lease(of: id) ?? lease
     }
@@ -3324,9 +3347,9 @@ extension VirtualMachineSupervisor {
     }
 
     // The person used the window, or paused the agent from the app or the CLI.
-    private func pauseControl(of id: VirtualMachineID) async {
+    private func pauseControl(of id: VirtualMachineID, at time: Date = .now) async {
         expireLeases()
-        guard let lease = leases.pause(id, at: .now) else { return }
+        guard let lease = leases.pause(id, at: time) else { return }
         append(.controlPaused(holder: lease.holder.displayName), for: id, name: name(of: id))
         await showControl(lease, on: id)
     }
@@ -3348,7 +3371,8 @@ extension VirtualMachineSupervisor {
         guard let control = records[id]?.control, records[id]?.status.state.isFinal == false else { return }
         var state: ControlState?
         if let lease {
-            state = ControlState(lease, canUndo: await canUndo(id))
+            state = ControlState(
+                lease, canUndo: await canUndo(id), discardsOnReturn: keptForThePerson.contains(id))
         }
         try? await control.showControl(state)
     }
@@ -3443,9 +3467,13 @@ extension VirtualMachineSupervisor {
         }
     }
 
-    // The lease a worker showed outlives a restart while its session's process runs.
-    private func adoptControl(_ lease: MachineLease?) async {
-        guard let lease else { return }
+    // The lease a worker showed outlives a restart while its session's process runs, and a clone kept for the person
+    // stays so.
+    private func adoptControl(of assignment: MachineAssignment) async {
+        if assignment.keptForThePerson {
+            keptForThePerson.insert(assignment.spec.id)
+        }
+        guard let lease = assignment.control else { return }
         let alive = processes.owner(lease.holder.session.processIdentifier) == lease.holder.session
         guard leases.adopt(lease, holderAlive: alive) else { return }
         watchSession(lease.holder.session)
@@ -3457,6 +3485,7 @@ extension VirtualMachineSupervisor {
         expireLeases()
         assignment.control = leases.lease(of: assignment.spec.id)
         assignment.canUndo = await canUndo(assignment.spec.id)
+        assignment.keptForThePerson = keptForThePerson.contains(assignment.spec.id)
         return assignment
     }
 
@@ -3474,7 +3503,12 @@ extension VirtualMachineSupervisor {
         case .resume:
             guard let resumed = leases.resume(id, at: .now) else { return lease }
             append(.controlResumed(holder: resumed.holder.displayName), for: id, name: self.name(of: id))
+            // A kept clone's stop may take its diff first, and the agent drives meanwhile.
+            let kept = keptForThePerson.remove(id) != nil
             await showControl(resumed, on: id)
+            if kept {
+                try? await discardClone(id, workspace: .take)
+            }
         case .end:
             await endSession(on: id, because: .endedByPerson)
         }
@@ -3492,6 +3526,47 @@ extension VirtualMachineSupervisor {
             throw ServiceError.invalidInput("\(machine.name) has no snapshot of an agent's session to go back to.")
         }
         return try await revert(machine, to: snapshot, undoing: session)
+    }
+
+    // A run's throwaway clone goes when its run ends, unless the person has taken it from the agent: then it stays
+    // until they give control back, or its worker says nobody sees it any more (ADR-0085). A kept clone's workspace
+    // goes at once when the run took its diff or was cancelled, and otherwise waits for the stop's diff (ADR-0082).
+    public func discardRunClone(_ id: VirtualMachineID, workspace: WorkspaceAtStop) async throws {
+        reapExitedWorkers()
+        expireLeases()
+        if personsHold(on: id) != nil {
+            if workspace != .take, let clone = try? await library.machines().first(where: { $0.id == id }),
+                clone.workspace != nil
+            {
+                try? await forgetWorkspace(of: clone)
+            }
+            // The person may have resumed or ended the agent's session meanwhile.
+            if let lease = personsHold(on: id) {
+                keptForThePerson.insert(id)
+                await showControl(lease, on: id)
+                return
+            }
+        }
+        try await discardClone(id, workspace: workspace)
+    }
+
+    private func personsHold(on id: VirtualMachineID) -> MachineLease? {
+        guard let lease = leases.lease(of: id), lease.isPaused, records[id]?.status.state.isFinal == false else {
+            return nil
+        }
+        return lease
+    }
+
+    // A running clone is deleted once it stops, a stopped one at once, but for one that keeps a workspace whose diff
+    // the stop was to take.
+    private func discardClone(_ id: VirtualMachineID, workspace: WorkspaceAtStop) async throws {
+        reapExitedWorkers()
+        if records[id]?.status.state.isFinal == false {
+            _ = try await stop(id, force: false, workspace: workspace)
+        } else if let clone = try await library.machines().first(where: { $0.id == id }) {
+            if workspace == .take, clone.workspace != nil { return }
+            try await deleteMachine(named: clone.name)
+        }
     }
 
     public func acquireControl(of machine: String, minutes: Int?, waiting wait: Duration) async throws -> MachineLease {

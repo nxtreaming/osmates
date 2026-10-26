@@ -5,11 +5,25 @@ import OSMatesPresentation
 
 // How the machine's window words its states and commands.
 enum MachineText {
-    // The agent's lease, by the client's name from its signature (ADR-0077 point 12).
+    // The agent's lease, by the client's name from its signature (ADR-0077 point 12, ADR-0085).
     static func control(_ state: ControlState) -> String {
-        state.isPaused
-            ? String(localized: "\(state.holder) is paused.")
+        let name = state.lease.holder.name
+        if state.discardsOnReturn {
+            return String(
+                localized:
+                    "You have control. “\(name)” is done; this clone is deleted when you resume the agent or close the window."
+            )
+        }
+        return state.isPaused
+            ? String(localized: "You have control. “\(name)” is paused.")
             : String(localized: "\(state.holder) is using this machine.")
+    }
+
+    // For a moment over the display, and read out by VoiceOver, as the lease starts or resumes; `control(_:)` as the
+    // person takes control.
+    static func watching(_ state: ControlState, machine: String) -> String {
+        String(
+            localized: "“\(state.lease.holder.name)” is using \(machine). Click, scroll or type in it to take control.")
     }
 
     static let controlSleep = String(localized: "Closing the lid or a low battery still puts the Mac to sleep.")

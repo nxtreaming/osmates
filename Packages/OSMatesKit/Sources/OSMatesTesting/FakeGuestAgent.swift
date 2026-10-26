@@ -361,6 +361,21 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         state.withLock { $0.clipboard.sets }
     }
 
+    public func holdClipboardSets() {
+        state.withLock { $0.clipboard.holdsSets = true }
+    }
+
+    public func releaseClipboardSets() {
+        let held = state.withLock { state in
+            state.clipboard.holdsSets = false
+            defer { state.clipboard.heldSets = [] }
+            return state.clipboard.heldSets
+        }
+        for continuation in held {
+            continuation.resume()
+        }
+    }
+
     public var clipboardReads: [ClipboardPart] {
         state.withLock { $0.clipboard.reads }
     }
@@ -1123,7 +1138,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         -> UInt64
     {
         try checkConnected()
-        return try state.withLock { state in
+        let sequence = try state.withLock { state in
             if let refusal = state.clipboard.refusal { throw refusal }
             _ = try Self.clipboardUser(of: state.session)
             state.clipboard.sequence += 1
@@ -1138,6 +1153,15 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
                     content: content, origin: origin, concealed: concealed, sequence: state.clipboard.sequence))
             return state.clipboard.sequence
         }
+        await withCheckedContinuation { continuation in
+            let free = state.withLock { state -> CheckedContinuation<Void, Never>? in
+                guard state.clipboard.holdsSets else { return continuation }
+                state.clipboard.heldSets.append(continuation)
+                return nil
+            }
+            free?.resume()
+        }
+        return sequence
     }
 
     public static let clipboardFolder = "C:\\Users\\dat\\AppData\\Local\\Temp\\OSMates Clipboard"
@@ -1466,4 +1490,7 @@ public struct FakeClipboard: Sendable {
     var watches = 0
     var refusal: ServiceError?
     var readRefusal: ServiceError?
+    // A set that answers only once released, as a guest busy with it (ADR-0085).
+    var holdsSets = false
+    var heldSets: [CheckedContinuation<Void, Never>] = []
 }

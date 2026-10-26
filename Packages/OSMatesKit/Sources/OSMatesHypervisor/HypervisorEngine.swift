@@ -8,7 +8,9 @@ public struct HypervisorEngine: VirtualMachineEngine {
     // Shows a machine's display in a window, which belongs to the app and sizes the display (ADR-0044, ADR-0048).
     // With where the person's keys go: the window's router hands them over, and the view takes none itself.
     public typealias DisplayPresenter =
-        @MainActor (NSView, VirtualMachineSpec, _ personKeys: @escaping @Sendable (KeyTransition) -> Void) -> Void
+        @MainActor (
+            any HypervisorDisplayView, VirtualMachineSpec, _ personKeys: @escaping @Sendable (KeyTransition) -> Void
+        ) -> Void
     // Files the person dropped on a Windows machine's display, at a pixel of it (ADR-0043).
     public typealias DropHandler = @MainActor ([URL], DisplayPoint) -> Void
 

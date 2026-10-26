@@ -263,7 +263,8 @@ public struct ServiceFailure: Error, Codable, Hashable, Sendable, CustomStringCo
 }
 
 // Clones a machine for one command: copies files in, runs it, copies files out, and deletes the clone whatever
-// happens. A workspace goes in before the copies and its diff comes out after them (ADR-0082).
+// happens, once the person no longer has it (ADR-0085). A workspace goes in before the copies and its diff comes out
+// after them (ADR-0082).
 public struct RunRequest: Codable, Hashable, Sendable {
     public var source: String
     public var snapshot: String?

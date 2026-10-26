@@ -2,6 +2,7 @@ import AppKit
 import OSMatesDomain
 import OSMatesPlatform
 import OSMatesPresentation
+import os
 
 // A local monitor, so that captured keys reach the display view's input past the menus (ADR-0048), and only through
 // the router, which lets go of everything the guest holds of the person's when capture ends (ADR-0054).
@@ -11,11 +12,10 @@ final class InputCapture {
     private let container: DisplayContainerView
     private let input: any DisplayInput
     private var router: KeyRouter<NSEvent>
+    private var shared = SharedControl()
     private(set) var state: CaptureState
     private var monitor: Any?
     private var voiceOver: NSKeyValueObservation?
-    // A mouse-down that made the window key, whose release and drags go nowhere either.
-    private var swallowsClick = false
     // While captured: a modifier's release that went to another event loop shows in the Mac's state only.
     private var watch: Timer?
     private var goneBefore: Set<Key> = []
@@ -23,11 +23,11 @@ final class InputCapture {
     private var tracking: [any NSObjectProtocol] = []
 
     var changed: ((CaptureState.Change) -> Void)?
-    // The person's click, scroll or key in the display, which agents' input never is: it pauses an agent that drives
-    // the machine (ADR-0077 point 9).
+    // Agents' input never comes through here (ADR-0077 point 9).
     var personUsed: (() -> Void)?
 
     static let watchInterval: TimeInterval = 0.25
+    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "agent-pointer")
 
     // Unattended, the window opened without the person's request and waits for them (ADR-0074).
     init(
@@ -72,7 +72,33 @@ final class InputCapture {
     private static let events: NSEvent.EventTypeMask = [
         .keyDown, .keyUp, .flagsChanged, .leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown,
         .rightMouseUp, .rightMouseDragged, .otherMouseDown, .otherMouseUp, .otherMouseDragged, .scrollWheel,
+        .mouseMoved, .magnify, .rotate, .swipe, .smartMagnify, .gesture, .pressure, .tabletPoint, .tabletProximity,
     ]
+
+    // MARK: - An agent drives (ADR-0085)
+
+    var isWatching: Bool { shared.isWatching }
+
+    func watchAgent() {
+        guard !shared.isWatching else { return }
+        var lifted = router.watch()
+        lifted.buttons += shared.watchingBegan().filter { !lifted.buttons.contains($0) }
+        input.release(lifted)
+        state.isWatching = true
+        input.watch(true, in: container)
+    }
+
+    // The modifiers the person holds go down in the guest, so their next key has them.
+    func stopWatchingAgent() {
+        guard shared.isWatching else { return }
+        let held = router.takeOver(stillDown: MacKeyEvent.modifierKeys(of: NSEvent.modifierFlags))
+        shared.watchingEnded()
+        state.isWatching = false
+        input.watch(false, in: container)
+        if state.isCaptured, !held.isEmpty {
+            _ = input.deliver(held.map { .key(.down($0), nil) }, pointer: nil)
+        }
+    }
 
     // MARK: - What capture follows
 
@@ -129,9 +155,9 @@ final class InputCapture {
         container.isCaptured = state.isCaptured
         switch change {
         case .captured:
-            startWatching()
+            startWatchingModifiers()
         case .released:
-            stopWatching()
+            stopWatchingModifiers()
             input.release(router.captureEnded())
         case .none:
             break
@@ -144,9 +170,10 @@ final class InputCapture {
     // MARK: - Events
 
     private func handle(_ event: NSEvent) -> NSEvent? {
-        guard let window, !input.isRedelivered(event) else { return event }
+        guard let window else { return event }
         switch event.type {
         case .keyDown, .keyUp, .flagsChanged:
+            guard !input.isRedelivered(event) else { return event }
             if state.drops(event, for: window) {
                 return nil
             }
@@ -162,45 +189,106 @@ final class InputCapture {
             }
             let key = MacKeyEvent(event)
             let outcome = router.route(Self.routed(key), event, macModifiers: key.modifierKeys)
-            if event.type == .keyDown, outcome.reachesGuest {
-                personUsed?()
+            if outcome.isTouch {
+                touched()
             }
             _ = input.deliver(outcome.steps, pointer: nil)
             if outcome.releasesKeyboard {
                 release()
             }
             return nil
-        case .leftMouseDown, .rightMouseDown, .otherMouseDown:
-            state.follow(event, in: window)
-            guard event.window === window, container.showsDisplay(at: event.locationInWindow) else { return event }
-            personUsed?()
-            guard window.isKeyWindow else {
-                swallowsClick = true
+        default:
+            if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) {
+                state.follow(event, in: window)
+            }
+            guard event.window === window else { return event }
+            let redelivered = input.isRedelivered(event)
+            guard let routed = pointerEvent(event, in: window) else { return event }
+            switch shared.route(routed, redelivered: redelivered) {
+            case .drop:
+                return nil
+            case .activate:
+                personUsed?()
                 window.makeKeyAndOrderFront(nil)
                 return nil
-            }
-            if state.clickCaptures {
-                _ = window.makeFirstResponder(container.displayView)
-            }
-            return pointer(event, .pointer(ButtonRelease.button(of: event)))
-        case .scrollWheel:
-            guard event.window === window, container.showsDisplay(at: event.locationInWindow) else { return event }
-            personUsed?()
-            return pointer(event, .pointer(nil))
-        default:
-            guard event.window === window else { return event }
-            let isButtonUp = [.leftMouseUp, .rightMouseUp, .otherMouseUp].contains(event.type)
-            if swallowsClick {
-                if isButtonUp {
-                    swallowsClick = false
+            case .takeControl(let activates):
+                touched()
+                if activates {
+                    window.makeKeyAndOrderFront(nil)
+                } else if case .press = routed, state.clickCaptures {
+                    _ = window.makeFirstResponder(container.displayView)
                 }
                 return nil
+            case .pass(let counts):
+                if counts {
+                    personUsed?()
+                }
+                return redelivered ? event : passed(event, routed)
             }
-            if isButtonUp, let button = ButtonRelease.button(of: event) {
+        }
+    }
+
+    private func touched() {
+        if shared.isWatching {
+            Self.logger.debug("took control")
+        }
+        personUsed?()
+    }
+
+    // The routing from before agents drove (ADR-0048).
+    private func passed(_ event: NSEvent, _ routed: SharedControl.Event) -> NSEvent? {
+        switch routed {
+        case .press(_, overDisplay: false, _), .scroll(overDisplay: false, _, _, _, _):
+            return event
+        case .press:
+            if state.clickCaptures {
+                _ = window?.makeFirstResponder(container.displayView)
+            }
+            return pointer(event, .pointer(ButtonRelease.button(of: event)))
+        case .scroll:
+            return pointer(event, .pointer(nil))
+        case .release(let button):
+            if let button {
                 router.buttonUp(button)
             }
             return input.passes(event)
+        case .drag:
+            return input.passes(event)
+        case .move, .gesture, .other:
+            return event
         }
+    }
+
+    private func pointerEvent(_ event: NSEvent, in window: NSWindow) -> SharedControl.Event? {
+        let overDisplay = container.showsDisplay(at: event.locationInWindow)
+        switch event.type {
+        case .mouseMoved:
+            return .move(overDisplay: overDisplay)
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            return .press(ButtonRelease.button(of: event), overDisplay: overDisplay, windowIsKey: window.isKeyWindow)
+        case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
+            return .drag(ButtonRelease.button(of: event))
+        case .leftMouseUp, .rightMouseUp, .otherMouseUp:
+            return .release(ButtonRelease.button(of: event))
+        case .scrollWheel:
+            return .scroll(
+                overDisplay: overDisplay, phase: Self.phase(event.phase), momentum: Self.phase(event.momentumPhase),
+                moves: event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0, at: event.timestamp)
+        case .magnify, .rotate, .swipe, .smartMagnify:
+            return .gesture(overDisplay: overDisplay, phase: Self.phase(event.phase), at: event.timestamp)
+        // `.gesture` is a trackpad's touches, which a finger moving the pointer sends too.
+        case .gesture, .pressure, .tabletPoint, .tabletProximity:
+            return .other(overDisplay: overDisplay)
+        default:
+            return nil
+        }
+    }
+
+    private static func phase(_ phase: NSEvent.Phase) -> SharedControl.Phase {
+        if phase.contains(.began) || phase.contains(.mayBegin) { return .began }
+        if phase.contains(.ended) || phase.contains(.cancelled) { return .ended }
+        if phase.contains(.changed) || phase.contains(.stationary) { return .changed }
+        return .none
     }
 
     private func pointer(_ event: NSEvent, _ routed: KeyRouter<NSEvent>.Event) -> NSEvent? {
@@ -228,7 +316,7 @@ final class InputCapture {
     // The Dock's app switcher, a menu or a window drag may take a modifier's release while the window stays key; the
     // Mac's modifier state, read twice a quarter second apart so that a release still queued is not taken for one,
     // lets go of it in the guest.
-    private func startWatching() {
+    private func startWatchingModifiers() {
         watch?.invalidate()
         goneBefore = []
         watch = Timer.scheduledTimer(withTimeInterval: Self.watchInterval, repeats: true) { [weak self] _ in
@@ -236,7 +324,7 @@ final class InputCapture {
         }
     }
 
-    private func stopWatching() {
+    private func stopWatchingModifiers() {
         watch?.invalidate()
         watch = nil
         goneBefore = []

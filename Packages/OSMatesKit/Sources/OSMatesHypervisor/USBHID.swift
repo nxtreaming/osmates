@@ -82,6 +82,21 @@ final class USBHIDDevice: USBDevice, @unchecked Sendable {
         wake?()
     }
 
+    // The guest reads `report` next, in place of every report it has yet to read: a report holds the device's whole
+    // state, so the last stands for those before it. Sent only when one waits or the state changes (ADR-0085).
+    func replaceUnread(with report: Data) {
+        let wake: (@Sendable () -> Void)? = lock.withLock {
+            guard state.standard.configuration != 0, !state.reports.isEmpty || state.current != report else {
+                state.current = report
+                return nil
+            }
+            state.current = report
+            state.reports = [report]
+            return self.wake
+        }
+        wake?()
+    }
+
     var isRemoteWakeupEnabled: Bool {
         lock.withLock { state.standard.isRemoteWakeupEnabled }
     }
