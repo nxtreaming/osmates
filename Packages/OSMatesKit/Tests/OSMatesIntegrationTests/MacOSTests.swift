@@ -357,12 +357,15 @@ extension IntegrationTests {
                     return abs(guestTime - Date.now.timeIntervalSince1970) < 2
                 }, "the guest's clock after the resume")
 
-            let worker = try #require(try environment.info(of: name).status.workerProcessIdentifier)
-            #expect(NSRunningApplication(processIdentifier: worker)?.terminate() == true)
-            #expect(
-                try await environment.eventually(timeout: .seconds(180)) {
-                    try environment.info(of: name).status.state == .suspended
-                }, "the worker's quit suspends")
+            // Under the Suspend choice, without a question (ADR-0091).
+            try await QuitChoiceDefault.with(QuitChoiceDefault.suspend, in: environment) {
+                let worker = try #require(try environment.info(of: name).status.workerProcessIdentifier)
+                #expect(NSRunningApplication(processIdentifier: worker)?.terminate() == true)
+                #expect(
+                    try await environment.eventually(timeout: .seconds(180)) {
+                        try environment.info(of: name).status.state == .suspended
+                    }, "the worker's quit suspends")
+            }
             try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
             #expect(
                 try environment.guestOutput(name, "sysctl", "-n", "kern.bootsessionuuid") == boot,

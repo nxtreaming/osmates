@@ -27,9 +27,14 @@ class MachineWindowUITestCase: XCTestCase {
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
     }
 
+    // A suspended machine's stop discards its memory (ADR-0064 point 18).
     override func tearDown() async throws {
         if let spec {
-            _ = try? UITestSupport.osmates("vm", "stop", spec.id.description)
+            if status?.state == .suspended {
+                _ = try? UITestSupport.osmates("vm", "stop", spec.id.description, "--discard")
+            } else {
+                _ = try? UITestSupport.osmates("vm", "stop", spec.id.description)
+            }
             _ = UITestSupport.waitUntil(timeout: 60) {
                 NSRunningApplication.runningApplications(withBundleIdentifier: Self.workerBundle).isEmpty
             }
@@ -39,8 +44,9 @@ class MachineWindowUITestCase: XCTestCase {
         }
     }
 
-    // Starts the machine from a spec file and waits for its window, which the test then clicks to make it key.
-    func start(_ spec: VirtualMachineSpec) throws {
+    // Starts the machine from a spec file and waits for its window, which the test then clicks to make it key; a
+    // machine without a display has none.
+    func start(_ spec: VirtualMachineSpec, waitsForWindow: Bool = true) throws {
         self.spec = spec
         machineName = spec.name
         let url = work.appending(path: "spec.json")
@@ -48,7 +54,9 @@ class MachineWindowUITestCase: XCTestCase {
         try UITestSupport.osmates("vm", "start", url.path)
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.status?.state == .running })
         worker = XCUIApplication(url: Self.workerApp)
-        XCTAssertTrue(window.waitForExistence(timeout: 30))
+        if waitsForWindow {
+            XCTAssertTrue(window.waitForExistence(timeout: 30))
+        }
     }
 
     var status: VirtualMachineStatus? {
@@ -112,8 +120,9 @@ class MachineWindowUITestCase: XCTestCase {
         window.toolbars.buttons[label]
     }
 
-    // The engine's firmware shell, at 1280 x 800, which echoes what it is typed on its console.
-    func startFirmware() async throws {
+    // The engine's firmware shell, at 1280 x 800, which echoes what it is typed on its console; with a suspension place,
+    // it suspends there (ADR-0064).
+    func startFirmware(suspension: URL? = nil) async throws {
         let firmware = try await ImageCache().firmware(.edk2)
         let variables = work.appending(path: "variables.fd")
         try FileManager.default.copyItem(at: firmware.variables, to: variables)
@@ -122,13 +131,17 @@ class MachineWindowUITestCase: XCTestCase {
             VirtualMachineSpec(
                 name: UITestSupport.uniqueName("uiengine"), cpuCount: 2, memorySize: 1 << 30,
                 boot: .firmware(FirmwareBoot(code: firmware.code, variables: variables)),
-                display: DisplaySpec(width: 1280, height: 800), serialConsoleLog: work.appending(path: "console.log")))
+                display: DisplaySpec(width: 1280, height: 800), serialConsoleLog: work.appending(path: "console.log"),
+                suspension: suspension))
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.console.hasSuffix("Shell> ") })
     }
 }
 
 // The Linux test guest on Virtualization.framework, whose evtest reports what reaches its input devices.
 class TestGuestWindowUITestCase: MachineWindowUITestCase {
+    // Where the machine saves its memory to suspend, in the test's folder; none by default.
+    var suspensionPlace: URL? { nil }
+
     override func setUp() async throws {
         try await super.setUp()
         let guest = try XCTUnwrap(
@@ -142,7 +155,8 @@ class TestGuestWindowUITestCase: MachineWindowUITestCase {
                         kernel: guest.appending(path: "Image"),
                         initialRamdisk: guest.appending(path: "initramfs.cpio.gz"),
                         commandLine: "console=hvc0")),
-                display: DisplaySpec(width: 1024, height: 768), serialConsoleLog: work.appending(path: "console.log")))
+                display: DisplaySpec(width: 1024, height: 768), serialConsoleLog: work.appending(path: "console.log"),
+                suspension: suspensionPlace))
         XCTAssertTrue(consoleShows("OSMATES-TEST-GUEST input-device event1", within: 60))
         // evtest prints a device's capabilities before it reports events.
         try await Task.sleep(for: .seconds(2))
@@ -170,7 +184,7 @@ final class VirtualizationWindowUITests: TestGuestWindowUITestCase {
     }
 
     // ⌘Q is the guest's while the window holds the keyboard: in Mac Style, the default, Control reaches it before Q,
-    // and the worker runs on (ADR-0054).
+    // the worker asks nothing and runs on (ADR-0054, ADR-0091).
     func testSendsCommandShortcutsToTheGuest() {
         capture()
         let mark = console.count
@@ -183,7 +197,9 @@ final class VirtualizationWindowUITests: TestGuestWindowUITestCase {
         XCTAssertNotNil(control, "\(keys)")
         XCTAssertLessThan(control ?? .max, keys.firstIndex(of: "KEY_Q 1") ?? -1, "\(keys)")
         XCTAssertFalse(keys.contains("KEY_LEFTMETA 1"), "\(keys)")
+        XCTAssertFalse(window.sheets.firstMatch.waitForExistence(timeout: 3), "no question")
         XCTAssertEqual(status?.state, .running)
+        XCTAssertNotNil(status?.workerProcessIdentifier.flatMap { NSRunningApplication(processIdentifier: $0) })
     }
 
     // The guest sees Control and Option go down and up, and nothing else.
@@ -344,12 +360,17 @@ final class VirtualizationRoomWindowUITests: MachineWindowUITestCase {
 }
 
 // The engine's firmware shell, which has no agent, ignores the power button and echoes what it is typed.
-final class EngineWindowUITests: MachineWindowUITestCase {
+class EngineWindowUITestCase: MachineWindowUITestCase {
+    // Where the machine saves its memory to suspend, in the test's folder; none by default.
+    var suspensionPlace: URL? { nil }
+
     override func setUp() async throws {
         try await super.setUp()
-        try await startFirmware()
+        try await startFirmware(suspension: suspensionPlace)
     }
+}
 
+final class EngineWindowUITests: EngineWindowUITestCase {
     func testTypesIntoTheShellAfterAClick() {
         capture()
 

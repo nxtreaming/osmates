@@ -67,13 +67,16 @@ extension IntegrationTests.Windows {
                 return abs((Int64(utc) ?? 0) - Int64(Date.now.timeIntervalSince1970 * 1000)) < 2000
             }, "the guest's clock set after the resume")
 
-        // The Dock's Quit and a logout send the worker this quit.
-        let worker = try #require(try environment.info(of: name).status.workerProcessIdentifier)
-        #expect(NSRunningApplication(processIdentifier: worker)?.terminate() == true)
-        #expect(
-            try await environment.eventually(timeout: .seconds(300)) {
-                try environment.info(of: name).status.state == .suspended
-            }, "the worker's quit suspends")
+        // The Dock's Quit sends the worker this quit, which suspends without a question under the Suspend choice
+        // (ADR-0091).
+        try await QuitChoiceDefault.with(QuitChoiceDefault.suspend, in: environment) {
+            let worker = try #require(try environment.info(of: name).status.workerProcessIdentifier)
+            #expect(NSRunningApplication(processIdentifier: worker)?.terminate() == true)
+            #expect(
+                try await environment.eventually(timeout: .seconds(300)) {
+                    try environment.info(of: name).status.state == .suspended
+                }, "the worker's quit suspends")
+        }
         try await run.keepsOneGuest(starting: name)
         try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
         let again = try await settledText(
@@ -84,13 +87,14 @@ extension IntegrationTests.Windows {
 
 extension IntegrationTests {
     // WE-03 part 3 on Virtualization.framework: a Debian machine suspends through `vm suspend` and its worker's quit and
-    // resumes where it was, also after osmatesd restarted; `vm stop --discard` throws the memory away (ADR-0064).
+    // resumes where it was, also after osmatesd restarted; `vm stop --discard` throws the memory away (ADR-0064). The
+    // worker's quit does what the Quit setting says, and asks under Ask (ADR-0091).
     @Suite struct Suspend {
         let environment = IntegrationEnvironment.current
 
         // A machine from a spec file suspends where its spec names a place: not without the room for its memory on
-        // that place's volume, never booted over its suspension, which leaves it suspended, resumed by a spec that
-        // names it, and discarded by `vm stop --discard` (point 18).
+        // that place's volume, by `vm suspend` or a quit, never booted over its suspension, which leaves it suspended,
+        // resumed by a spec that names it, and discarded by `vm stop --discard` (point 18).
         @Test(.timeLimit(.minutes(15)))
         func suspendsAMachineFromASpecFile() async throws {
             let environment = try #require(environment)
@@ -113,8 +117,27 @@ extension IntegrationTests {
             let refusal = environment.failure(["vm", "suspend", name])
             #expect(refusal?.contains("saving the machine's memory needs") == true, "\(refusal ?? "")")
             #expect(try state() == .running, "a refused suspend leaves the machine running")
+            // A quit's chosen suspend that fails keeps the machine, and a stop ends the worker with its alert (ADR-0091).
+            let worker = try await QuitChoiceDefault.with(QuitChoiceDefault.suspend, in: environment) {
+                let worker = try #require(try environment.status(of: machine.spec)?.workerProcessIdentifier)
+                let quitting = Date.now
+                #expect(NSRunningApplication(processIdentifier: worker)?.terminate() == true)
+                #expect(
+                    try await environment.eventually(timeout: .seconds(30)) {
+                        try environment.workerLog(of: name, since: quitting).contains {
+                            $0.contains("The quit's suspend failed, so the machine stays")
+                        }
+                    }, "the quit's suspend fails")
+                return worker
+            }
+            #expect(try state() == .running, "a failed quit leaves the machine running")
+            #expect(NSRunningApplication(processIdentifier: worker)?.isTerminated == false)
             try environment.run(environment.cli, "vm", "stop", name, "--force")
             #expect(try await environment.eventually(timeout: .seconds(60)) { try state() == .stopped })
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    NSRunningApplication(processIdentifier: worker) == nil
+                }, "the stop ends the worker and its alert")
 
             let place = environment.workDirectory.appending(path: "\(name)-suspended", directoryHint: .isDirectory)
             machine.spec.suspension = place
@@ -196,14 +219,21 @@ extension IntegrationTests {
                     return abs(guestTime - Date.now.timeIntervalSince1970) < 2
                 }, "the guest's clock set after the resume")
 
-            let worker = try #require(try environment.info(of: name).status.workerProcessIdentifier)
-            #expect(NSRunningApplication(processIdentifier: worker)?.terminate() == true)
-            #expect(
-                try await environment.eventually(timeout: .seconds(120)) {
-                    try environment.info(of: name).status.state == .suspended
-                }, "the worker's quit suspends")
+            let beforeQuit = try #require(Int(try guest("cat /root/count")))
+            try await QuitChoiceDefault.with(QuitChoiceDefault.suspend, in: environment) {
+                let worker = try #require(try environment.info(of: name).status.workerProcessIdentifier)
+                #expect(NSRunningApplication(processIdentifier: worker)?.terminate() == true)
+                #expect(
+                    try await environment.eventually(timeout: .seconds(120)) {
+                        try environment.info(of: name).status.state == .suspended
+                    }, "the worker's quit suspends")
+            }
             try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
             #expect(try guest("cat /proc/sys/kernel/random/boot_id") == boot, "resumed after the quit")
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    (Int(try guest("cat /root/count")) ?? 0) > beforeQuit
+                }, "the count goes on after the quit")
 
             // A revert of a suspended machine to a snapshot with memory discards the suspension and resumes the snapshot.
             try environment.run(environment.cli, "snapshot", "create", name, "--name", "warm", "--memory")
@@ -222,7 +252,47 @@ extension IntegrationTests {
             #expect(discarded.contains("Discarded \(name)'s saved memory"), "\(discarded)")
             #expect(try environment.info(of: name).status.state == .stopped)
             try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
-            #expect(try guest("cat /proc/sys/kernel/random/boot_id") != boot, "booted after the discard")
+            let booted = try guest("cat /proc/sys/kernel/random/boot_id")
+            #expect(booted != boot, "booted after the discard")
+
+            try await QuitChoiceDefault.with(QuitChoiceDefault.shutDown, in: environment) {
+                let worker = try #require(try environment.info(of: name).status.workerProcessIdentifier)
+                #expect(NSRunningApplication(processIdentifier: worker)?.terminate() == true)
+                #expect(
+                    try await environment.eventually(timeout: .seconds(60)) {
+                        try environment.info(of: name).status.state == .stopped
+                    }, "the worker's quit shuts the machine down")
+                let detail = try environment.info(of: name).status.detail
+                #expect(detail?.contains("power cut") != true, "the guest shut down: \(detail ?? "")")
+            }
+            try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
+            #expect(try guest("cat /proc/sys/kernel/random/boot_id") != booted, "booted after the quit's shutdown")
+
+            // The library's Linux machines have no window, so the worker asks in an alert, and takes no focus for a
+            // quit from another process.
+            try await QuitChoiceDefault.with(nil, in: environment) {
+                let worker = try #require(try environment.info(of: name).status.workerProcessIdentifier)
+                let quitting = Date.now
+                #expect(NSRunningApplication(processIdentifier: worker)?.terminate() == true)
+                #expect(
+                    try await environment.eventually(timeout: .seconds(10)) {
+                        try environment.workerLog(of: name, since: quitting).contains {
+                            $0.contains("Asks whether to suspend or shut down") && $0.contains("alert")
+                                && $0.contains("process")
+                        }
+                    }, "the worker asks in its alert")
+                #expect(
+                    NSRunningApplication(processIdentifier: worker)?.isActive == false, "the question takes no focus")
+                try await Task.sleep(for: .seconds(10))
+                #expect(try environment.info(of: name).status.state == .running, "the question keeps the machine")
+                #expect(try guest("echo asked") == "asked")
+                #expect(NSRunningApplication(processIdentifier: worker)?.isTerminated == false)
+                try environment.run(environment.cli, "vm", "stop", name)
+                #expect(
+                    try await environment.eventually(timeout: .seconds(60)) {
+                        NSRunningApplication(processIdentifier: worker) == nil
+                    }, "the stop ends the question and the worker")
+            }
         }
     }
 }
