@@ -18,6 +18,9 @@
   stays until they give control back, close its window or stop it, or the agent's session ends while the window does not
   show. Amends point 12 of [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): such a clone keeps its
   workspace only while the run's diff is still to take, and the stop that ends the clone takes it.
+  Amended by part 3 of [ADR-0064](0064-hypervisor-memory-and-suspend.md): a suspended machine has no agent to take
+  control from or resume, so Take Control and Resume Agent are refused with how it resumes and are off in the library
+  and the window, End Agent Session still ends the lease, and a quit suspends a machine the person holds as any other.
 - Date: 2026-10-26
 - Evidence: `SharedControlTests`, `KeyRouterTests` (`watchingDeliversNothing`, `theFirstKeyForTheGuestTakesControl`,
   `aCommandTapTakesControlOnWindowsAndLinux`, `modifiersAloneAndTheReleaseChordDoNotTakeControl`,

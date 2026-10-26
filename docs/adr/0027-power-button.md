@@ -7,6 +7,8 @@
   [ADR-0060](0060-stops-wait-for-windows-servicing.md): a Windows at work on its shutdown is not turned off at the
   grace, and the pointer turns a Windows display on before each press. Point 1 is amended by part 2 of
   [ADR-0064](0064-hypervisor-memory-and-suspend.md): bit 11 of the event selector notifies the VM generation counter.
+  Part 3 of ADR-0064 amends the context: `vm stop` asks the worker's session to stop the machine, and a worker asked to
+  quit suspends it.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.HypervisorEngine` (Debian powers off), `IntegrationTests.Windows` (opt-in),
   `ACPITablesTests`; the DSDT disassembles with ACPICA's `iasl` 20260930 without errors; Windows 11 binds its ACPI

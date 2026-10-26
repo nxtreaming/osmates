@@ -4,7 +4,9 @@
   a running machine's file gets its own data inside the pause, and a revert swaps the files in. Points 1 and 3 are
   amended by part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md): a snapshot with memory first needs the
   machine's memory and 1 GiB more of the volume's space for important use, on either engine. Point 4 holds on the engine
-  too since then: a snapshot with memory resumes in a new worker from its folder. Point 4 is amended by
+  too since then: a snapshot with memory resumes in a new worker from its folder. Part 3 of ADR-0064 suspends a
+  machine with the same `saveMachineStateTo`, once `validateSaveRestoreSupport` takes its configuration, and a
+  suspended machine's snapshot with memory clones its suspension. Point 4 is amended by
   [ADR-0078](0078-network-start-and-readiness.md): a revert to memory on a network of the worker's own detaches the
   device for 2 seconds so that the guest renews its address, and memory saved from a run without its network is restored
   without it.

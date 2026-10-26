@@ -42,6 +42,8 @@
   guest would get, Paste, Send Keys or a drop; it reaches no guest, the agent's input in flight stops at it and lets
   its keys go, a key repeat counts for nothing, and the commands are Take Control, Resume Agent and End Agent Session,
   in the library's detail too.
+  Point 9 is amended by part 3 of [ADR-0064](0064-hypervisor-memory-and-suspend.md): what reaches a suspended
+  machine's guest is refused, naming how it resumes, before the session takes its lease.
 - Date: 2026-10-24
 - Evidence: `AgentOperationTests`, `AgentProfileTests`, `PermissionGrantTests`, `LeaseBookTests`, `ApprovalTests`,
   `AgentClientTests`, `SnapshotRecordTests`, `MachineConfigurationTests.keepsTheCreatorAndTheAdministrator`,

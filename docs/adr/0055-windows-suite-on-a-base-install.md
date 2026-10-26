@@ -44,7 +44,8 @@
   [ADR-0082](0082-workspaces-and-shares-on-virtualization.md) adds `workspace` after `file-copy` and `share-events`
   after `shares-reads` to point 1, 57 steps in all.
   [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md) adds `disk-grow` after `bitlocker` to
-  point 1, 58 steps in all.
+  point 1, 58 steps in all. Part 3 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) adds `suspend` after
+  `memory-snapshot` to point 1, 59 steps in all.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `keepsOneBase`, `comparesDevicesWithoutSerials`,
@@ -211,7 +212,7 @@ at once is the running machine's writes while a copy of it boots, which FX-21 me
 
 ## Decision
 
-1. **Named steps.** `checksWindows` runs the 57 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
+1. **Named steps.** `checksWindows` runs the 59 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
    what it needs and the setting it needs, if any; the integration tests give each its body.
    - `install` is the only step a clone cannot run: `vm create` from the ISO, the bundle's files, Setup's discs gone,
      the firmware's first boot from the answer disc, the ISO unchanged, the CLI's clipboard default.
@@ -276,6 +277,10 @@ at once is the running machine's writes while a copy of it boots, which FX-21 me
      clone, then stops it ([ADR-0057](0057-device-ids.md)).
    - `activity`, after `pause`, spins every vCPU for 40 s and reads `vm info` every 5 s, then takes and deletes a
      snapshot with memory, so it needs `memory-snapshot`'s room ([ADR-0076](0076-processors-caches-and-activity.md)).
+   - `suspend`, after `memory-snapshot`, suspends the machine while Notepad holds typed text, checks that `vm stop`
+     refuses it, restarts osmatesd and finds it suspended, resumes it with `vm start` and checks the text, its uptime,
+     its generation and its clock, then suspends it again through the worker's Quit
+     ([ADR-0064](0064-hypervisor-memory-and-suspend.md)).
    - `settings-and-session`, after `memory-snapshot`, takes a snapshot and checks its screen, has an MCP session
      write a file, undoes the session with `vm undo-session` and checks the file is gone, reverts to the snapshot the
      undo saved and checks the file is back. It then stops the machine, changes its CPUs and memory with `vm set`,

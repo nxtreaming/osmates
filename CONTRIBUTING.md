@@ -139,7 +139,11 @@ of the running machine and reverts to it, printing how long each took. It types 
 control, and again after the revert; keys that miss Notepad attach a screenshot, `vm info`, the events and the worker's
 lines since the revert, and say where Windows' keyboard focus was. It needs room for the machine's memory and 1 GiB
 more, and deletes the snapshot whether it passes or fails
-([ADR-0064](docs/adr/0064-hypervisor-memory-and-suspend.md)). The `trim` step writes 5 GiB on C: and frees it, 4 GiB
+([ADR-0064](docs/adr/0064-hypervisor-memory-and-suspend.md)). The `suspend` step types into Notepad, suspends the
+machine with `vm suspend`, restarts `osmatesd` with `launchctl kickstart -k`, resumes it with `vm start` and checks the
+text, the uptime, the VM generation and the clock, then quits its worker as the Dock does and resumes it again; it needs
+the same room. `IntegrationTests.Suspend` does the same on a Debian machine on Virtualization.framework and ends with
+`vm stop --discard`; both restart `osmatesd` once. The `trim` step writes 5 GiB on C: and frees it, 4 GiB
 with Windows' delete notifications off and then a retrim, 1 GiB with them on and then another retrim; it needs that
 room in the guest and on the Mac while it runs, and turns the notifications back on whether it passes or fails
 ([ADR-0075](docs/adr/0075-disks-give-freed-blocks-back.md)). The `processors` step compares Windows' processors,
