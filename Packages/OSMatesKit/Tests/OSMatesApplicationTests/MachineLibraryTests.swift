@@ -228,7 +228,7 @@ import Testing
         await images.setSize(400 << 20, of: image.url)
         let linux = try await library.estimate(template: "debian-13", diskSize: 32 << 30, file: nil)
         #expect(linux.download == 400 << 20 && linux.mediaCopy == 0)
-        #expect(linux.system == (1 << 30) + (1 << 30))
+        #expect(linux.system == (1120 << 20) + (1 << 30))
         #expect(linux.volumeName == "Macintosh HD" && linux.available == 1 << 40 && linux.isEnough)
 
         await images.cache("debian-13")

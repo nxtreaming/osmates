@@ -14,6 +14,9 @@
   point 14 in `osmatesd` as well. Roadmap FX-37 and FX-20.
   [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md) adds the purpose `diskGrowth`, which
   needs the growth and what the host writes, through `checkRoom`'s `needing`.
+  Point 7 is amended by [ADR-0079](0079-snapshots-and-machine-settings.md) point 13: the script then freezes and thaws
+  the file system holding `/boot`, so that GRUB, which reads the disk without its journal, finds the new menu after a
+  power cut or on a snapshot's disk alone.
 - Date: 2026-10-24
 - Evidence: `HostRoomTests`, `VolumeWatchTests`, `GuestKernelFaultTests`, `CloudInitSeedTests`
   (`logsTheKernelConsoleFromTheSecondBoot`, `grubTakesOutTheImagesConsoles`), `VirtualMachineStateTests`,

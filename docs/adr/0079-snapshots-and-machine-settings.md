@@ -31,6 +31,15 @@
   Point 7 is amended for the engine's GIC layout (2026-10-26), with decision 2 of
   [ADR-0018](0018-hypervisor-engine.md): the redistributor region's room runs from `0x0A00_0000` to the TPM, 32 MiB,
   not below the UART, where this Mac's 32 MiB region did not fit and every engine machine was refused.
+  Point 13 is added on 2026-10-27, for Linux machines with a display on Virtualization.framework: their saved memory
+  loads only while the guest drives the USB controller of its keyboard and pointer, so Debian 13 comes from Debian's
+  `generic` image, memory is refused before it is saved when the guest has no such driver, and a memory snapshot's
+  disks are flushed first so that they boot on their own. It amends points 1 and 3 of
+  [ADR-0015](0015-linux-machines-from-cloud-images.md), point 1 of [ADR-0013](0013-live-snapshots.md), point 7 of
+  [ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md), point 1 of
+  [ADR-0011](0011-display-capture-and-input.md), point 14 of [ADR-0064](0064-hypervisor-memory-and-suspend.md), whose
+  guest agent now flushes first on both engines, point 15 of ADR-0064, whose suspend such a machine refuses, and point
+  5 of [ADR-0032](0032-agent-protocol-2.md), to which it adds `usb/controllers`.
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,
@@ -60,6 +69,27 @@
   largest guest address size and 128 KiB redistributors in a region of 32 MiB, so the host's 12 cores and 24 GiB bind
   first. The GIC layout's amendment: `HypervisorLimitsTests.runsMachinesOnThisMacsRedistributorRegion` and
   `refusesARegionPastTheNextDeviceNamingBothSizes`, and ADR-0018's probe.
+  Point 13: probe [vz-restore](../spikes/probes/vz-restore); `SavedMemoryRefusalTests`, `CloudInitSeedTests`
+  (`logsTheKernelConsoleFromTheSecondBoot`), `ImageCacheTests.usesTheCachedDiskOfTheSameFileOffline`,
+  `MachineLibraryTests.estimatesTheDownloadTheCopyAndTheSystem`, `GuestAgentClientTests` (in
+  `GuestAgentClientUSBTests.swift`),
+  `VirtualMachineConfigurationBuilderTests.aLinuxDisplaysUSBDevicesNeedTheGuestsDriverForSavedMemory`,
+  `VirtualMachineRunnerTests` (in `VirtualMachineRunnerSavedMemoryTests.swift`, and
+  `flushesTheGuestsDisksBeforeASnapshot`), `VirtualMachineRunnerSuspendTests`
+  (`refusesToSuspendAGuestWithoutItsUSBDriverBeforeSaving`, `quitShutsDownAGuestWithoutItsUSBDriver`,
+  `suspendsAGuestThatDrivesItsUSBController`, `reportsWhetherAGuestThatNeedsItsUSBDriverCanSuspend`),
+  `VirtualMachineSupervisorTests.savesTheDisksBeforeRevertingWhenTheMachineRefusesItsMemory`,
+  `AutomaticSnapshotsTests.saysWhyAScheduledSnapshotHoldsTheDisksOnly`, the agent's tests
+  (`checkpoints_each_writable_file_system_on_a_device_once`, `reads_the_escapes_of_a_mount_point`,
+  `keeps_a_mount_point_that_is_not_utf_8`, `lists_usb_controllers_with_their_drivers`, `answers_only_in_linux_guests`);
+  `IntegrationTests.Snapshots` (`revertsAMachineWithADisplayToItsMemory`,
+  `refusesTheMemoryOfAGuestThatLeftItsUSBControllerWithoutADriver`,
+  `bootsAMemorySnapshotsDisksWhenItsMemoryDoesNotLoad`, `bootsTheSeedsMenuFromADiskSnapshotTakenWithoutAFlush`),
+  `IntegrationTests.CloudImages` and the Windows suite's `memory-snapshot` step, compiled, run in the group run on main.
+  On the item's tree on 2026-10-27, by CLI: a library Debian 13 machine with a display reverted to its memory with the
+  window closed, open and after a resize (snapshot 1 s, revert to the agent 4 s), was refused with the reason once its
+  xHCI driver was unbound, and 3 of 3 first-boot memory snapshots whose memory was spoilt booted their disks to the
+  agent in 5 s.
 
 ## Context
 
@@ -214,6 +244,58 @@ What existed:
     `hardware` and `isKept`; existing bundles are edited by hand, and one osmatesd cannot read is left out of the
     library with a log line.
 
+13. **Saved memory of Linux machines on Virtualization.framework.** A Debian 13 machine made with a display never
+    loaded its saved memory: `restoreMachineStateFrom` failed with "invalid argument", the revert booted the disk
+    instead, and that boot could sit at GRUB's prompt. A probe on this Mac (M4 Pro, macOS 27.0.1) saved and restored a
+    Debian 13 guest with each set of devices, in the same process and in a new one:
+    - `validateSaveRestoreSupport()` and the save pass for every set. The restore fails whenever the machine has a USB
+      controller no driver in the guest took: a USB keyboard, a USB pointer, both, a USB disk, or an xHCI controller
+      alone, under Debian's `genericcloud` kernel, which has no USB support, and under its `generic` kernel booted
+      with `module_blacklist=xhci_pci,xhci_hcd`. virtio-gpu alone restores.
+    - Under the `generic` kernel every set restores, and 2 keystrokes and 3 pointer moves reach the guest's evdev
+      before the save and after the restore, also after a resize. Ubuntu 26.04 (7.0.0-38-generic) and Fedora 44
+      (6.19.10) restore with the display, keyboard and pointer.
+    - The scanout's size is not the cause: memory saved at 1920x1080 or 1024x768 restores into a configuration of that
+      size or of 1280x800, and the guest takes the configuration's. A revert builds the snapshot's display anyway
+      (point 2).
+    - `VZCustomVirtioDevice` saves and restores, but cannot be virtio-input: the guest reads the same bytes for every
+      `select`, as ADR-0011 says. The Mac keyboard and trackpad do not reach Linux. No other input device for Linux is
+      documented.
+    - A revert whose memory did not load booted 4 first-boot snapshots; one sat at GRUB's prompt. GRUB reads ext4
+      without replaying its journal, and the seed's first boot had just rewritten GRUB's menu: read that way, the
+      snapshot's disk named the old menu's inode, whose blocks held other data. With the guest's root file system
+      frozen across the snapshot, 3 of 3 booted.
+
+    So:
+    - The catalog's Debian 13 is Debian's `generic` image, whose kernel drives virtio-gpu, the xHCI controller and HID
+      (ADR-0015 point 1). The `genericcloud` kernel had no DRM either: its display never left the EFI stub's text.
+    - `RunningMachine.memorySaving` is `whileGuestDrivesUSB` when the guest must drive its USB controller: on
+      Virtualization.framework for a Linux guest with any USB device, never on the engine, whose xHCI controller saves
+      its own state. For such a machine every save of memory asks the guest's agent first (`usb/controllers`: each
+      USB controller's PCI address and the driver bound to it, from sysfs), and is refused before anything is saved
+      when a controller has no driver, the guest sees none, or the agent has not answered in this run
+      (`SavedMemoryRefusal`, `ServiceError.memoryNotSaved`). The check comes first in the snapshot's turn, so that a
+      stop or a host hold that comes while the guest answers is still refused. A guest the person holds paused stands
+      on its agent's last answer, which the worker asks at each connection.
+    - An automatic snapshot whose memory is refused holds the disks only: a scheduled one (point 3), and the one before
+      a revert or an Undo Agent Session (point 2), which then goes ahead. An `automaticSnapshotWithoutMemory` event
+      names the reason, and so does the revert's `RevertResult`.
+    - A suspend ([ADR-0064](0064-hypervisor-memory-and-suspend.md) point 15, roadmap WE-03) saves memory through
+      `saveMachineStateTo` as a snapshot does, and is refused on the same check, in the same order: the runner's
+      `suspendRefusal()` asks `savedMemoryRefusal()` first and returns its reason when nothing else refuses, before
+      anything is flushed or staged (`ServiceError.cannotSuspend`). A quit then shuts such a machine down, and the
+      window offers Suspend only once the guest's agent named every controller driven. A resume (ADR-0064 point 16)
+      loads only memory saved after that check passed.
+    - A memory snapshot of a running machine flushes through the agent first, as a disk-only one does, on both engines
+      and every guest: Windows' agent flushes each fixed volume (ADR-0064 point 14). Linux's `disk/flush` then freezes
+      and thaws each writable file system on a device (`FIFREEZE`, `FITHAW`), which writes its journal out to where the
+      files live. Once `sync` has written, that is best effort: a file system that cannot be opened or frozen keeps what
+      `sync` wrote, with a line in the agent's log, and only a failed thaw fails the flush. The seed's first-boot script
+      freezes and thaws the file system holding `/boot` once it rewrote GRUB's menu (ADR-0073 point 7). A memory
+      snapshot's disks then boot on their own when the memory does not load (point 2). The probe held the freeze across
+      the snapshot; a freeze and thaw before the hold writes the same journal out and leaves nothing frozen in the saved
+      memory.
+
 Not chosen:
 
 - Snapshots as a tab of the library window: little room, and the machine window could not show it.
@@ -231,6 +313,12 @@ Not chosen:
 - A URL scheme of the app's own beside `osmates`: ADR-0077 already registered it for the app, and a second one would
   be a second router.
 - Shares on macOS machines now: they move the guest tools' installer and belong to DV-02.
+- Point 13: a configuration without the USB keyboard and pointer for a guest without their driver. The guest's kernel
+  is known only once it runs, and a restore needs the configuration the memory was saved with.
+- Point 13: holding the guest's file systems frozen across the save. The saved memory would hold them frozen until a
+  thaw after each restore, and a restore that never reached the agent would leave the guest unable to write.
+- Point 13: keeping `genericcloud` with a refusal alone. Its display never shows more than the EFI stub, and takes no
+  input.
 
 ## Consequences
 
@@ -243,3 +331,10 @@ Not chosen:
 - The app's link scheme is open to any app. Machine links only open windows.
 - Disk size and USB stay out of the window until their items land.
 - Bundles and manifests from before this change are not read until edited.
+- The first Debian 13 machine downloads 286 MiB instead of 207 MiB, which unpack to 1115 MiB (the catalog's
+  figure keeps 1120 MiB); a cached `genericcloud` image is not used, also offline. Machines made from it before keep
+  its kernel: with a display, their memory is refused with the reason, and disk snapshots work.
+- A memory snapshot waits for the guest's flush, as a disk-only one did, Windows' on the engine too. What that adds to
+  WE-03's 10 s gate is measured in the group run.
+- A machine whose policy saves memory and whose memory is refused gets automatic snapshots of its disks only; a revert
+  to one boots its disks.

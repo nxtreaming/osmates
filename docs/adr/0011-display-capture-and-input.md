@@ -13,6 +13,9 @@
   Point 3 is amended by [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md): a capture waits at most 10
   seconds, a window the stream gives nothing of is read by captures, and a display counts as seen only while macOS
   draws it.
+  Point 1 is amended by [ADR-0079](0079-snapshots-and-machine-settings.md) point 13: Virtualization.framework loads the
+  saved memory of a Linux guest only while the guest drives the USB controller its keyboard and pointer use, so such
+  memory is refused before it is saved when the guest has no driver for it.
 - Date: 2026-10-07
 - Evidence: [spike S1](../spikes/2026-10-07-s1-display-and-input.md), `IntegrationTests.DisplayControl`
 

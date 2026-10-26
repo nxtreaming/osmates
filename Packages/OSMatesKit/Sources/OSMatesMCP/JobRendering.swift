@@ -121,6 +121,7 @@ extension VirtualMachineToolbox {
             let saved =
                 result.savedBefore.map {
                     " The machine as it was before is snapshot \"\($0.name)\" (\($0.id))."
+                        + (result.notSavedBecause.map { " \($0)" } ?? "")
                 } ?? result.notSavedBecause.map { " Nothing was saved first: \($0)" } ?? ""
             return MCPToolResult(
                 content: [.text("Reverted \(result.status.name); it is \(result.status.state.rawValue).\(saved)")],

@@ -175,6 +175,9 @@ public actor VirtualMachineRunner {
     // The guest's step of a disk growth: the call in flight, and whether this run is done with it (ADR-0088).
     var partitionGrowing: Task<Void, Never>?
     var partitionGrowthSettled = false
+    // What the guest's agent last named of its USB controllers, for a machine whose saved memory needs their driver
+    // (ADR-0079).
+    var usbControllers: [GuestUSBController]?
     let shareEvents: ShareEventReplay.Host?
 
     var isPerformingInput = false
@@ -1681,6 +1684,7 @@ public actor VirtualMachineRunner {
         startReadinessCheck()
         startShareMount()
         startPartitionGrowth()
+        startUSBControllersCheck()
         await resizing?.agentConnected()
         await keepClock(with: agent, timeout: timing.heartbeatTimeout)
         return true
@@ -2338,6 +2342,8 @@ extension VirtualMachineRunner: MachineControl {
     // hold can last seconds, which a running machine says, and the guest's clock is set after it (ADR-0053).
     public func snapshot(into directory: URL, includingMemory: Bool) async throws -> Bool {
         try await withLifecycleTurn {
+            // Asked first, so that a stop or a hold that comes while the guest answers meets the checks below.
+            let refusal = includingMemory ? await savedMemoryRefusal() : nil
             // The guest's grace has started, and a hold would take from it.
             guard !isShuttingDown else { throw ServiceError.workerNotReady(id) }
             if let pauseReason, pauseReason != .person {
@@ -2345,6 +2351,9 @@ extension VirtualMachineRunner: MachineControl {
             }
             if includingMemory {
                 try checkRoomForMemory(in: directory)
+                if let refusal {
+                    throw ServiceError.memoryNotSaved(machineName, reason: "\(refusal)")
+                }
             }
             let wasRunning = pauseReason == nil
             isTakingSnapshot = true
@@ -2354,7 +2363,9 @@ extension VirtualMachineRunner: MachineControl {
                 quiet.hold(Self.takingSnapshot, at: .now)
                 showSnapshotLater()
             }
-            let isWhole = includingMemory ? true : wasRunning ? await flushGuestDisks() : false
+            // With memory too: its disks then boot on their own should the memory not load (ADR-0079).
+            let flushed = wasRunning ? await flushGuestDisks() : false
+            let isWhole = includingMemory || flushed
             if wasRunning {
                 await resizing?.guestPaused()
             }

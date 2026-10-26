@@ -416,8 +416,9 @@ import Testing
         await run.value
     }
 
-    // A snapshot without memory has what the guest wrote only once the guest has written it to its disks.
-    @Test func flushesTheGuestsDisksBeforeASnapshotWithoutMemory() async throws {
+    // A snapshot without memory has what the guest wrote only once the guest has written it to its disks; one with
+    // memory too, so that its disks boot on their own should the memory not load (ADR-0079).
+    @Test func flushesTheGuestsDisksBeforeASnapshot() async throws {
         let (runner, machine, run, _) = try await runningMachine(guestAgentWait: .milliseconds(100))
         let directory = URL(filePath: "/tmp/snapshot")
         try await eventually { await runner.agentStatus().guest != nil }
@@ -425,7 +426,8 @@ import Testing
         #expect(try await runner.snapshot(into: directory, includingMemory: false))
         #expect(machine.guest.diskFlushes == 1)
         #expect(try await runner.snapshot(into: directory, includingMemory: true))
-        #expect(machine.guest.diskFlushes == 1, "the memory holds what is not on the disks")
+        #expect(machine.guest.diskFlushes == 2)
+        #expect(!machine.guest.answered.contains("usb/controllers"), "the engine saves its own USB controller")
 
         machine.refuseGuestAgentConnections(.max)
         machine.guest.disconnect()

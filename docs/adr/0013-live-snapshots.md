@@ -18,6 +18,9 @@
   refuses a snapshot, also the one a revert takes first, while the library's volume has less than 6 GiB free and checks
   the room for memory before it asks the worker, and a revert that leaves the machine running starts it only with 6 GiB
   free once the files are swapped, else leaves it reverted and stopped.
+  Point 1 is amended by [ADR-0079](0079-snapshots-and-machine-settings.md) point 13: a running machine's guest agent
+  flushes before a snapshot with memory too, so that its disks boot on their own, and on Virtualization.framework a
+  Linux guest's memory is saved only while the guest drives its USB controller.
 - Date: 2026-10-07
 - Evidence: [spike S4](../spikes/2026-10-07-s4-live-snapshots.md), `IntegrationTests.Snapshots`
 

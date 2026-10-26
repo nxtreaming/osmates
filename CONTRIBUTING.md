@@ -94,6 +94,9 @@ pauses its Debian machine for room through a Debug worker's `TestVolumeReserve` 
 `IntegrationTests.HypervisorEngine.bootsLinuxWhileTheHostDiskIsBusy` keeps the Mac's disk busy with four writers while
 Debian and Ubuntu boot, and is timing-sensitive
 ([ADR-0073](docs/adr/0073-machines-keep-room-consoles-and-kernel-faults.md)).
+`IntegrationTests.Snapshots.revertsAMachineWithADisplayToItsMemory` opens a Debian machine's window, and
+`bootsAMemorySnapshotsDisksWhenItsMemoryDoesNotLoad` writes zeros over a snapshot's saved memory on purpose, so that
+its revert boots the disk ([ADR-0079](docs/adr/0079-snapshots-and-machine-settings.md) point 13).
 FX-20's probe runs only on request, overnight: `OSMATES_MEMORY_PROBE=1 INTEGRATION_FILTER=IntegrationTests/GuestMemory
 make integration`. It makes an 8 GiB machine of each Linux image, and a control one of Ubuntu whose disks are attached
 as the framework does by default, one at a time, runs each 8 times (`OSMATES_MEMORY_PROBE_RUNS`), and pushes about 3 GiB

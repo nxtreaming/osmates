@@ -107,7 +107,9 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         virtualMachine = VZVirtualMachine(configuration: configuration)
         do {
             try configuration.validateSaveRestoreSupport()
-            memorySaving = .supported
+            memorySaving =
+                VirtualMachineConfigurationBuilder.savedMemoryNeedsUSBDriver(configuration)
+                ? .whileGuestDrivesUSB : .supported
         } catch {
             memorySaving = .unsupported(
                 "Virtualization.framework cannot save this machine's configuration: \(error.localizedDescription)")

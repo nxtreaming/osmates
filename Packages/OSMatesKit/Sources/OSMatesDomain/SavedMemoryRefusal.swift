@@ -1,0 +1,50 @@
+import Foundation
+
+// A USB host controller on a Linux guest's PCI bus, as its agent finds it: the PCI address and the driver bound to it.
+public struct GuestUSBController: Codable, Hashable, Sendable {
+    public var address: String
+    public var driver: String?
+
+    public init(address: String, driver: String? = nil) {
+        self.address = address
+        self.driver = driver
+    }
+}
+
+// Virtualization.framework fails to restore, with "invalid argument", the saved memory of a Linux guest that left a
+// USB controller without a driver, and the keyboard and pointer of a display sit on one; so such memory is never saved
+// (ADR-0079). Each reason reads after "cannot be saved:", "cannot be suspended:" and "because".
+public enum SavedMemoryRefusal: Hashable, Sendable, CustomStringConvertible {
+    case controllersWithoutDriver([String])
+    case noControllerSeen
+    // Only the guest's agent can tell, and it has not.
+    case notToldByAgent
+
+    // Nil when the guest drives every controller it has.
+    public init?(controllers: [GuestUSBController]) {
+        let undriven = controllers.filter { $0.driver == nil }.map(\.address)
+        if controllers.isEmpty {
+            self = .noControllerSeen
+        } else if !undriven.isEmpty {
+            self = .controllersWithoutDriver(undriven)
+        } else {
+            return nil
+        }
+    }
+
+    private static let framework =
+        "Virtualization.framework does not load the saved memory of a Linux guest whose USB controller has no driver"
+
+    public var description: String {
+        switch self {
+        case .controllersWithoutDriver(let addresses):
+            "its guest has no driver for the USB controller its keyboard and pointer use "
+                + "(\(addresses.joined(separator: ", "))), and \(Self.framework)"
+        case .noControllerSeen:
+            "its guest sees no USB controller for its keyboard and pointer, and \(Self.framework)"
+        case .notToldByAgent:
+            "its guest agent has not told whether the guest drives the USB controller its keyboard and pointer use, "
+                + "and \(Self.framework)"
+        }
+    }
+}

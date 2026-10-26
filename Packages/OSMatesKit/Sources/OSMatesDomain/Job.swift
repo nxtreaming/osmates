@@ -210,7 +210,8 @@ public enum JobResult: Codable, Hashable, Sendable {
     case workspaceDiff(WorkspaceDiffResult)
 }
 
-// A revert, with the snapshot taken of the machine before it, or why there is none (ADR-0079).
+// A revert, with the snapshot taken of the machine before it, or why there is none or why it holds the disks only
+// (ADR-0079).
 public struct RevertResult: Codable, Hashable, Sendable {
     public var status: VirtualMachineStatus
     public var savedBefore: SnapshotRecord?

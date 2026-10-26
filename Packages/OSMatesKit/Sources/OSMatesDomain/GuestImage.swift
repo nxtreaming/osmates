@@ -63,12 +63,14 @@ public enum ImageFormat: Codable, Hashable, Sendable {
 }
 
 extension GuestImage {
-    /// The images OSMates creates machines from (ADR-0015).
+    // The images OSMates creates machines from (ADR-0015).
     public static let catalog: [GuestImage] = [
+        // `generic`, not `genericcloud`: its kernel drives the display, the USB keyboard and pointer, and without a
+        // driver for their USB controller Virtualization.framework does not load the machine's saved memory (ADR-0079).
         GuestImage(
             id: "debian-13",
             title: "Debian 13 (trixie)",
-            url: webURL("https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-arm64.tar.xz"),
+            url: webURL("https://cloud.debian.org/images/cloud/trixie/latest/debian-13-generic-arm64.tar.xz"),
             checksums: webURL("https://cloud.debian.org/images/cloud/trixie/latest/SHA512SUMS"),
             digestAlgorithm: .sha512,
             format: .tarXZ(member: "disk.raw")

@@ -97,6 +97,9 @@ struct SnapshotCommand: AsyncParsableCommand {
             print("Reverted \(result.status.name) to \"\(snapshot)\"; it is \(result.status.state.rawValue).")
             if let saved = result.savedBefore {
                 print("The machine as it was is snapshot \"\(saved.name)\" (\(saved.id)).")
+                if let reason = result.notSavedBecause {
+                    print(reason)
+                }
             } else if let reason = result.notSavedBecause {
                 print("Nothing was saved first: \(reason)")
             }

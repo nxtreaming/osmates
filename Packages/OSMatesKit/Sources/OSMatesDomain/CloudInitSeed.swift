@@ -128,7 +128,8 @@ public struct CloudInitSeed: Hashable, Sendable {
 
     // cloud-init runs per-instance scripts once, at the first boot: the kernel's messages reach serial.log from the
     // second. Both ways take the image's console= arguments out, as Ubuntu's console=tty1 would take the VT from tty0,
-    // which stays /dev/console.
+    // which stays /dev/console. GRUB reads the disk without replaying its journal, so the new menu is frozen into
+    // place: a snapshot's disk taken minutes later, or a power cut, otherwise leaves GRUB at its prompt (ADR-0079).
     static let consoleScriptPath = "/var/lib/cloud/scripts/per-instance/osmates-console"
 
     static let consoleScript = """
@@ -141,6 +142,10 @@ public struct CloudInitSeed: Hashable, Sendable {
             cat > /etc/default/grub.d/90-osmates-console.cfg << 'EOF'
         \(consoleGrubSettings)EOF
             update-grub
+        fi
+        boot=$(findmnt -n -o TARGET -T /boot)
+        if fsfreeze --freeze "$boot"; then
+            fsfreeze --unfreeze "$boot"
         fi
 
         """

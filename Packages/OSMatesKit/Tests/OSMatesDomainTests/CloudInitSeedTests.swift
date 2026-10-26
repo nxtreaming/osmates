@@ -77,6 +77,11 @@ import Testing
             script.contains(
                 "    cat > /etc/default/grub.d/90-osmates-console.cfg << 'EOF'\n"
                     + "\(CloudInitSeed.consoleGrubSettings)EOF\n    update-grub\n"))
+        // ADR-0079: GRUB, which reads the disk without the journal, finds the new menu after a power cut.
+        #expect(
+            script.hasSuffix(
+                "fi\nboot=$(findmnt -n -o TARGET -T /boot)\nif fsfreeze --freeze \"$boot\"; then\n"
+                    + "    fsfreeze --unfreeze \"$boot\"\nfi\n"))
         let entry = seed.userData.components(separatedBy: "- path: \"\(CloudInitSeed.consoleScriptPath)\"\n")
         #expect(entry.count == 2)
         #expect(entry.last?.hasPrefix("    permissions: \"0755\"\n    content: \"#!/bin/sh\\n") == true)

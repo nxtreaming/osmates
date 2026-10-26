@@ -234,8 +234,9 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 `vm start` resumes it where it was, also after the Mac restarts, and `vm stop --discard` throws the \
                 memory away. The guest agent writes the guest's cached data to its disks first when it answers. It \
                 needs the machine's memory and 1 GiB more free on the Mac. Quitting the machine's window from the \
-                Dock, or logging out of the Mac, suspends it too. A temporary machine, one still starting, and one \
-                paused because its volume is full cannot be suspended.
+                Dock, or logging out of the Mac, suspends it too. A temporary machine, one still starting, one \
+                paused because its volume is full, and a Linux machine whose guest has no driver for its USB \
+                controller cannot be suspended.
                 """)
 
         @Argument(help: "The machine's identifier or name.")
@@ -412,6 +413,9 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             )
             if let saved = result.savedBefore {
                 print("The machine as it was is snapshot \"\(saved.name)\" (\(saved.id)).")
+                if let reason = result.notSavedBecause {
+                    print(reason)
+                }
             } else if let reason = result.notSavedBecause {
                 print("Nothing was saved first: \(reason)")
             }

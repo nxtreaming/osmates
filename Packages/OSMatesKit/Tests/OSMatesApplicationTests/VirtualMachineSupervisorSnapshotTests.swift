@@ -224,6 +224,29 @@ extension VirtualMachineSupervisorTests {
         #expect(events.contains { if case .automaticSnapshotFailed = $0 { true } else { false } })
     }
 
+    // Undo Agent Session saves the machine through the same path.
+    @Test func savesTheDisksBeforeRevertingWhenTheMachineRefusesItsMemory() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await createMachine(in: supervisor)
+        _ = try await runMachine(machine, in: supervisor)
+        let target = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
+        var policy = SnapshotPolicy.standard
+        policy.includesMemory = true
+        _ = try await supervisor.change(.snapshotPolicy(policy), of: "dev")
+        let reason = "\(SavedMemoryRefusal.controllersWithoutDriver(["0000:00:0c.0"]))"
+        control.memorySnapshotRefusal = .memoryNotSaved("dev", reason: reason)
+
+        let result = try await reverting(supervisor, "dev", to: "clean")
+
+        let saved = try #require(result.savedBefore)
+        #expect(!saved.includesMemory && saved.origin == .beforeRevert(target: "clean", undoing: nil))
+        #expect(result.notSavedBecause == "dev's memory was not saved first, because \(reason).")
+        #expect(await store.reverts.map(\.snapshot) == [target.id])
+        #expect(try await supervisor.snapshots(of: "dev").map(\.id) == [target.id, saved.id])
+        let events = try await supervisor.events(after: nil, of: "dev", waiting: .zero).map(\.kind)
+        #expect(events.contains(.automaticSnapshotWithoutMemory(reason: reason)))
+    }
+
     @Test func noSnapshotBeforeRevertingWhenThePolicySaysNo() async throws {
         let supervisor = makeSupervisor()
         _ = try await createMachine(in: supervisor)
