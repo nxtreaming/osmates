@@ -1,0 +1,20 @@
+{
+  "name": "LLVM compiler-rt",
+  "supplier": "Organization: LLVM Project",
+  "homepage": "https://compiler-rt.llvm.org",
+  "source": {
+    "url": "https://github.com/llvm/llvm-project"
+  },
+  "files": {
+    "LICENSE.TXT": "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d"
+  },
+  "purl": "pkg:generic/llvm-compiler-rt",
+  "license": "Apache-2.0 WITH LLVM-exception AND (NCSA OR MIT)",
+  "copyright": "Copyright (c) 2009-2019 by the contributors listed in CREDITS.TXT",
+  "notices": ["LICENSE.TXT"],
+  "usage": [
+    {"linkedIntoAgent": ["linux", "windows", "macOS"], "version": {"toolchain": "rust-llvm"}},
+    {"linkedIntoAgent": ["windows"], "version": {"toolchain": "llvm-mingw-llvm"}}
+  ],
+  "checkedWith": {"rust": "1.98.1", "llvm-mingw": "20260922"}
+}

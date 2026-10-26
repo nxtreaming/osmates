@@ -1,0 +1,18 @@
+{
+  "name": "mingw-w64 runtime",
+  "supplier": "Organization: mingw-w64 project",
+  "version": "57b595039040eaa15bece85b7cc71d952281b269",
+  "homepage": "https://www.mingw-w64.org",
+  "source": {
+    "url": "https://github.com/mingw-w64/mingw-w64/tree/57b595039040eaa15bece85b7cc71d952281b269"
+  },
+  "files": {
+    "COPYING.MinGW-w64-runtime.txt": "1db8da07b436c68833c0673ffee3d9fcb2526047f3820b81661865dfedc79a1f"
+  },
+  "purl": "pkg:github/mingw-w64/mingw-w64",
+  "license": "LicenseRef-mingw-w64-runtime",
+  "copyright": "Copyright (c) 2009, 2010, 2011, 2012, 2013 by the mingw-w64 project, and the holders its runtime notice names",
+  "notices": ["COPYING.MinGW-w64-runtime.txt"],
+  "usage": [{"linkedIntoAgent": ["windows"]}],
+  "checkedWith": {"llvm-mingw": "20260922"}
+}

@@ -3,16 +3,22 @@
 # Needs autoconf, automake and libtool. Usage: scripts/build-libtpms.sh <path of the .xcframework>
 set -eu
 
-OPENSSL_VERSION=3.5.9
-# Its OpenPGP signature by OpenSSL, C46E D3F2 CBEF DA1F DAAD A442 64ED 7B1D CCE7 1CB2, was checked.
-OPENSSL_SHA256=603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
-LIBTPMS_VERSION=0.10.2
-# Its OpenPGP signature by Stefan Berger, B818 B9CA DF90 89C2 D5CE C66B 75AD 6580 2A0B 4211, was checked.
-LIBTPMS_SHA256=edac03680f8a4a1c5c1d609a10e3f41e1a129e38ff5158f0c8deaedc719fb127
 DEPLOYMENT_TARGET=27.0
 
 output=$1
 root=$(cd "$(dirname "$0")/.." && pwd)
+
+# Each version, URL and SHA-256 is in the component's manifest, ThirdParty/<id>/component.json (ADR-0087).
+manifest() {
+    plutil -extract "$2" raw -o - "$root/ThirdParty/$1/component.json"
+}
+OPENSSL_VERSION=$(manifest openssl version)
+OPENSSL_URL=$(manifest openssl source.url)
+OPENSSL_SHA256=$(manifest openssl source.sha256)
+LIBTPMS_VERSION=$(manifest libtpms version)
+LIBTPMS_URL=$(manifest libtpms source.url)
+LIBTPMS_SHA256=$(manifest libtpms source.sha256)
+
 work="$root/.build/libtpms"
 jobs=$(sysctl -n hw.ncpu)
 export MACOSX_DEPLOYMENT_TARGET="$DEPLOYMENT_TARGET"
@@ -25,10 +31,8 @@ fetch() {
     fi
 }
 
-fetch "https://github.com/openssl/openssl/releases/download/openssl-$OPENSSL_VERSION/openssl-$OPENSSL_VERSION.tar.gz" \
-    "openssl-$OPENSSL_VERSION.tar.gz" "$OPENSSL_SHA256"
-fetch "https://github.com/stefanberger/libtpms/archive/refs/tags/v$LIBTPMS_VERSION.tar.gz" \
-    "libtpms-$LIBTPMS_VERSION.tar.gz" "$LIBTPMS_SHA256"
+fetch "$OPENSSL_URL" "openssl-$OPENSSL_VERSION.tar.gz" "$OPENSSL_SHA256"
+fetch "$LIBTPMS_URL" "libtpms-$LIBTPMS_VERSION.tar.gz" "$LIBTPMS_SHA256"
 
 rm -rf "$work/source" "$work/prefix" "$work/headers"
 mkdir -p "$work/source/openssl" "$work/source/libtpms" "$work/prefix" "$work/headers/libtpms"

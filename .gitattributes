@@ -1,8 +1,17 @@
-# Signed third-party files, kept byte for byte.
+# Third-party files, kept byte for byte: their digests are in each folder's component.json.
 ThirdParty/virtio-win/viogpudo/* binary
 ThirdParty/virtio-win/netkvm/* binary
 ThirdParty/virtio-win/viofs/* binary
+ThirdParty/virtio-win/LICENSE -text
 ThirdParty/winfsp/*.msi binary
 ThirdParty/winfsp/License.txt -text
 ThirdParty/secureboot_objects/License.txt -text
 ThirdParty/sparkle/LICENSE -text
+ThirdParty/openssl/LICENSE.txt -text
+ThirdParty/libtpms/LICENSE -text
+ThirdParty/edk2/copyright -text
+ThirdParty/swift-argument-parser/LICENSE.txt -text
+ThirdParty/musl/COPYRIGHT -text
+ThirdParty/llvm-libunwind/LICENSE.TXT -text
+ThirdParty/llvm-compiler-rt/LICENSE.TXT -text
+ThirdParty/mingw-w64-runtime/COPYING.MinGW-w64-runtime.txt -text

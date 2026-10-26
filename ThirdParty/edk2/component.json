@@ -1,0 +1,16 @@
+{
+  "name": "EDK2 (Debian trixie's qemu-efi-aarch64)",
+  "supplier": "Organization: Debian",
+  "homepage": "https://github.com/tianocore/edk2",
+  "source": {
+    "url": "https://packages.debian.org/trixie/qemu-efi-aarch64"
+  },
+  "files": {
+    "copyright": "a7540ec9d19d4160e863b0582161572853d5732610b8b16166f4913e9fda7d33"
+  },
+  "purl": "pkg:deb/debian/qemu-efi-aarch64?arch=all&distro=debian-13",
+  "license": "LicenseRef-edk2-debian",
+  "copyright": "Copyright 2019 TianoCore and contributors, and the holders Debian's copyright file names",
+  "notices": ["copyright"],
+  "usage": ["downloadedOnFirstUse"]
+}

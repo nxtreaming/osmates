@@ -1,0 +1,18 @@
+{
+  "name": "musl",
+  "supplier": "Person: Rich Felker",
+  "version": "1.2.5",
+  "homepage": "https://musl.libc.org",
+  "source": {
+    "url": "https://musl.libc.org/releases/musl-1.2.5.tar.gz"
+  },
+  "files": {
+    "COPYRIGHT": "f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af"
+  },
+  "purl": "pkg:generic/musl",
+  "license": "MIT",
+  "copyright": "Copyright © 2005-2020 Rich Felker, et al.",
+  "notices": ["COPYRIGHT"],
+  "usage": [{"linkedIntoAgent": ["linux"]}],
+  "checkedWith": {"rust": "1.98.1"}
+}

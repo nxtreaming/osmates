@@ -7,11 +7,8 @@ embeds in `Contents/Frameworks`.
 
 - License: MIT, with the licenses of the code Sparkle carries: bsdiff's and `SUSignatureVerifier.m`'s BSD licenses,
   which ask a binary to reproduce their notice, sais-lite's MIT and the zlib license of orlp's Ed25519. All are in
-  `LICENSE`, Sparkle 2.10.0's own, unchanged, which the app carries as `Contents/Resources/Licenses/Sparkle/LICENSE`.
+  `LICENSE`, Sparkle 2.10.0's own, unchanged, which Help > Acknowledgments shows
+  ([ADR-0087](../../docs/adr/0087-open-source-notices-and-sbom.md)).
 
-| File | SHA-256 |
-| --- | --- |
-| `LICENSE` | `389a4e4e9a32f059775b13a06e25a591445ba229d2838d26dd3e7c0c45127cfe` |
-
-To take a newer Sparkle, change the package's version in the project, and replace `LICENSE` and its digest here with
-the release's.
+To take a newer Sparkle, change the package's version in the project, and replace `LICENSE` and its digest in
+`component.json` with the release's. The build reads the version from `Package.resolved`.

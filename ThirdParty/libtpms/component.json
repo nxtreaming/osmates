@@ -1,0 +1,19 @@
+{
+  "name": "libtpms",
+  "supplier": "Person: Stefan Berger",
+  "version": "0.10.2",
+  "homepage": "https://github.com/stefanberger/libtpms",
+  "source": {
+    "url": "https://github.com/stefanberger/libtpms/archive/refs/tags/v0.10.2.tar.gz",
+    "sha256": "edac03680f8a4a1c5c1d609a10e3f41e1a129e38ff5158f0c8deaedc719fb127"
+  },
+  "files": {
+    "LICENSE": "82f1e6bae374bb6a9d4f4596767fd33e499718d560de140fd9f3d402cc5e41fb"
+  },
+  "purl": "pkg:generic/libtpms",
+  "license": "BSD-3-Clause AND LicenseRef-libtpms-TCG",
+  "copyright": "(c) Copyright IBM Corporation 2006 - 2011, (c) Copyright IBM Corp. and others, 2012-2016",
+  "notices": ["LICENSE"],
+  "usage": ["linkedIntoOSMates"],
+  "binaryTarget": "CLibTPMS"
+}
