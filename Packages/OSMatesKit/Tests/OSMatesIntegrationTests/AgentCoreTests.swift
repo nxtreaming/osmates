@@ -104,25 +104,27 @@ extension IntegrationTests {
             #expect(ContinuousClock.now - started < .seconds(60))
         }
 
-        // AG-04: a clone of a running machine starts beside it with its own name, address and SMBIOS UUID; an
-        // ephemeral one goes when it stops, and one owned by a process stops when the process exits.
+        // AG-04: a clone of a running machine starts, once its source has stopped, with its own name, address and SMBIOS
+        // UUID; an ephemeral one goes when it stops, and one owned by a process stops when the process exits.
         @Test(.timeLimit(.minutes(10))) func clonesRunningMachines() async throws {
             let environment = try #require(environment)
             let source = try machine("m1-source", in: environment)
             defer { environment.remove(source) }
             let clone = "\(source)-clone"
             defer { environment.remove(clone) }
+            let sourceAddress = try environment.guestOutput(source, "hostname", "-I")
+            let product = "/sys/class/dmi/id/product_uuid"
+            let sourceProduct = try environment.guestOutput(source, "cat", product)
 
             try environment.run(environment.cli, "vm", "clone", source, clone)
+            try await environment.stopsAndWaits(source)
             try environment.run(environment.cli, "vm", "start", clone, "--wait", "agent")
             #expect(try environment.guestOutput(clone, "hostname") == clone)
-            let sourceAddress = try environment.guestOutput(source, "hostname", "-I")
             let cloneAddress = try environment.guestOutput(clone, "hostname", "-I")
             #expect(sourceAddress != cloneAddress && !cloneAddress.isEmpty)
             // Virtualization gives the new machine identifier a UUID of its own.
-            let product = "/sys/class/dmi/id/product_uuid"
-            #expect(
-                try environment.guestOutput(clone, "cat", product) != environment.guestOutput(source, "cat", product))
+            #expect(try environment.guestOutput(clone, "cat", product) != sourceProduct)
+            try await environment.stopsAndWaits(clone)
 
             let owner = Process()
             owner.executableURL = URL(filePath: "/bin/sleep")
@@ -141,7 +143,8 @@ extension IntegrationTests {
                 }, "the ephemeral clone stopped with its owner and was deleted")
         }
 
-        // AG-05: one command in a throwaway clone, with files in and out, its exit status, and no clone left.
+        // AG-05: one command in a throwaway clone of a stopped source, with files in and out, its exit status, and no
+        // clone left.
         @Test(.timeLimit(.minutes(10))) func runsInAThrowawayClone() async throws {
             let environment = try #require(environment)
             let source = try machine("m1-run", in: environment)
@@ -150,22 +153,23 @@ extension IntegrationTests {
             let output = try scratch("m1-output.txt", in: environment)
             defer { for url in [input, output] { try? FileManager.default.removeItem(at: url) } }
             try Data("from the Mac".utf8).write(to: input)
+            try await environment.stopsAndWaits(source)
 
-            let run = Process()
-            run.executableURL = environment.cli
-            run.arguments = [
-                "run", source, "--copy-in", "\(input.path):/root/in.txt", "--copy-out", "/root/out.txt:\(output.path)",
-                "--", "sh", "-c", "tr a-z A-Z < /root/in.txt > /root/out.txt; exit 7",
-            ]
-            try run.run()
-            run.waitUntilExit()
+            let run = try IntegrationEnvironment.finished(
+                environment.cli,
+                [
+                    "run", source, "--copy-in", "\(input.path):/root/in.txt", "--copy-out",
+                    "/root/out.txt:\(output.path)", "--", "sh", "-c",
+                    "tr a-z A-Z < /root/in.txt > /root/out.txt; exit 7",
+                ])
 
-            #expect(run.terminationStatus == 7)
+            #expect(run.status == 7, "\(run.errors)")
             #expect(try String(contentsOf: output, encoding: .utf8) == "FROM THE MAC")
             #expect(
                 try await environment.eventually(timeout: .seconds(90)) {
                     try !environment.run(environment.cli, "vm", "list").contains("\(source)-run-")
                 })
+            try environment.run(environment.cli, "vm", "start", source, "--wait", "agent")
             #expect(
                 try environment.exec(source, ["test", "-e", "/root/out.txt"]).exitCode == 1, "the source is unchanged")
         }

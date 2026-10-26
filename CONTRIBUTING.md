@@ -67,11 +67,22 @@ your library, so one runs at a time per user, its build included: a second says 
 lock and waits ([ADR-0055](docs/adr/0055-windows-suite-on-a-base-install.md)). A test process you start without make,
 such as `swift test --filter IntegrationTests/DisplayControl` with the variables `make integration` sets, takes the same
 lock. A test ends its machines with `vm stop --force` and fails when one does not end stopped.
-`OSMATES_KEEP_FAILED_MACHINES=1 make integration` keeps the library machines of a test that failed as they are, so that
-a guest's crash dump, such as a Windows bugcheck's, can be read; delete them with `osmates vm delete`. On a Mac with a
-battery, `OSMATES_PULL_ADAPTER=1 make integration` has `reportsTheMacsBattery` and the Windows suite ask you to pull the
-power adapter and plug it back in, and checks that the guests follow within 5 seconds
-([ADR-0050](docs/adr/0050-hypervisor-battery.md)).
+Tests run one guest at a time ([ADR-0055](docs/adr/0055-windows-suite-on-a-base-install.md) point 11): a test stops a
+machine before it starts another, such as its clone or a throwaway run of it; the Windows suite's own rule is below. A
+test whose check needs two guests running at once has the trait `.requiresTwoGuests` with its reason and runs only with
+`OSMATES_TWO_GUESTS=1`, on a Mac with room for both; otherwise it is skipped with that reason. These are
+`NetworkHandoff.workersShareANetworkOwnedByTheDaemon`,
+`DaemonRestart.machinesOnASharedNetworkReconnectAfterTheDaemonRestarts`,
+`MultiInstanceWorker.eachMachineRunsInAWorkerOfItsOwn` and `.killingOneWorkerLeavesTheOtherMachineRunning`, and
+`NetworkStart.aVirtualizationMachineOnNATHasANetworkOfItsOwn`. What one guest shows of them runs without the setting:
+`DaemonRestart.aMachineOnASharedNetworkReconnectsAfterTheDaemonRestarts`,
+`MultiInstanceWorker.aMachinesNameIsOnItsServiceAndOSMatesOnItsWorker` and `.killingAWorkerFailsItsMachine`. With the
+setting, `CloudImages.holdsADebianMachineOnAFragmentedDisk` also boots each clone beside its machine while it writes.
+`OSMATES_KEEP_FAILED_MACHINES=1 make integration` keeps the library machines of a test that failed, so that a guest's
+crash dump, such as a Windows bugcheck's, can be read; it stops them with a forced stop, so the next test's guest runs
+alone. Delete them with `osmates vm delete`. On a Mac with a battery, `OSMATES_PULL_ADAPTER=1 make integration` has
+`reportsTheMacsBattery` and the Windows suite ask you to pull the power adapter and plug it back in, and checks that the
+guests follow within 5 seconds ([ADR-0050](docs/adr/0050-hypervisor-battery.md)).
 Each test of `IntegrationTests.VolumeRoom` makes a 16 GB disk image volume of its own and removes it at its end: the
 one without a machine writes about 12 GiB to it, and the two others boot the Linux test guest six times in all and fill
 it until the guest pauses, so the Mac needs about 16 GB free beside it. `IntegrationTests.CloudImages`
@@ -101,7 +112,8 @@ have no internet for a few minutes. Run it with no other machine running; it wri
 `.build/network-matrix` ([ADR-0078](docs/adr/0078-network-start-and-readiness.md)).
 `OSMATES_NETWORK_TIMING=1 INTEGRATION_FILTER=IntegrationTests/NetworkStart/timesStartsAndRestores make integration`
 needs no password: it times 20 starts on each engine and 3 restores each of a 1 GiB and a 4 GiB memory snapshot from
-the worker's log, and fails where a step took more than a quarter of its limit.
+the worker's log, and fails where a step took more than a quarter of its limit. A start that is refused or does not run
+fails it with the machine's state and detail, and the others are still timed.
 
 The Windows suite is a table of named steps ([ADR-0055](docs/adr/0055-windows-suite-on-a-base-install.md)).
 `OSMATES_WINDOWS_ISO=<iso> make windows-base` installs a base from the ISO and keeps it stopped as

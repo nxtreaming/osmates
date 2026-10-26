@@ -62,7 +62,7 @@ extension IntegrationTests {
             #expect(after.map(\.session) == before.map(\.session))
         }
 
-        @Test func aRestartedDaemonLearnsTheRunningMachinesAgain() async throws {
+        @Test(.timeLimit(.minutes(10))) func aRestartedDaemonLearnsTheRunningMachinesAgain() async throws {
             let environment = try #require(environment)
             let machine = try environment.makeMachine(
                 named: "s3b-relearn",
@@ -98,7 +98,28 @@ extension IntegrationTests {
             #expect(stopped, "The worker did not quit after `osmates vm stop`")
         }
 
-        @Test func machinesOnASharedNetworkReconnectAfterTheDaemonRestarts() async throws {
+        @Test(.timeLimit(.minutes(10)))
+        func aMachineOnASharedNetworkReconnectsAfterTheDaemonRestarts() async throws {
+            let environment = try #require(environment)
+            let machine = try sharedNetworkMachine(named: "s3b-rejoin", on: "integration-rejoin", in: environment)
+            defer { environment.stop(machine.spec) }
+            try environment.start(machine)
+            _ = try #require(try await environment.guestAddress(of: machine.spec))
+
+            try environment.killDaemon()
+
+            let renewed = try await environment.renewedAddress(of: machine.spec)
+            let address = try #require(renewed, "\(machine.spec.name) did not renew its address")
+            #expect(await environment.httpReply(from: address) == "osmates-test-guest \(address)")
+            #expect(
+                try environment.status(of: machine.spec)?.detail
+                    == "Joined a new shared network after osmatesd restarted.")
+        }
+
+        @Test(
+            .timeLimit(.minutes(10)),
+            .requiresTwoGuests("Its check is that both machines come back on one network"))
+        func machinesOnASharedNetworkReconnectAfterTheDaemonRestarts() async throws {
             let environment = try #require(environment)
             let machines = try ["s3b-shared-one", "s3b-shared-two"].map { name in
                 try sharedNetworkMachine(named: name, on: "integration-restart", in: environment)
@@ -130,7 +151,7 @@ extension IntegrationTests {
         // Canary: a vmnet network ends with the process that created it, so machines on a shared network lose it
         // while `osmatesd` is gone (ADR-0008, point 2). The daemon is unregistered to keep it gone, then registered
         // again, after which the machine reconnects.
-        @Test func aSharedNetworkEndsWithTheDaemon() async throws {
+        @Test(.timeLimit(.minutes(10))) func aSharedNetworkEndsWithTheDaemon() async throws {
             let environment = try #require(environment)
             let machine = try sharedNetworkMachine(named: "s3b-outage", on: "integration-outage", in: environment)
             defer { environment.stop(machine.spec) }

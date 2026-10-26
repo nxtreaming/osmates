@@ -46,6 +46,18 @@
   [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md) adds `disk-grow` after `bitlocker` to
   point 1, 58 steps in all. Part 3 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) adds `suspend` after
   `memory-snapshot` to point 1, 59 steps in all.
+  After group run 2, roadmap FX-40 has the suites outside Windows follow point 11: a test stops a machine before its
+  clone or throwaway run starts, and ends when the machine does not stop; a test whose check needs two guests running
+  at once, such as two machines on one network `osmatesd` owns, runs only with `OSMATES_TWO_GUESTS=1` and is skipped
+  otherwise with its reason; the machines `OSMATES_KEEP_FAILED_MACHINES=1` keeps for a failed test are stopped. The
+  step of `IntegrationTests.CloudImages.holdsADebianMachineOnAFragmentedDisk` that boots a clone beside the writing
+  machine also runs only with `OSMATES_TWO_GUESTS=1`; it is the Debian counterpart of `disk-clone-boot`, which stays
+  this point's exception in the Windows suite ([ADR-0053](0053-disk-image-copies-take-the-clone-work.md) point 10).
+  Checked by `IntegrationTests.AgentCore` (`clonesRunningMachines`, `runsInAThrowawayClone`),
+  `IntegrationTests.CloudImages` (`reachesAMachineMadeWithoutAKey`, `holdsADebianMachineOnAFragmentedDisk`),
+  `IntegrationTests.DaemonRestart.aMachineOnASharedNetworkReconnectsAfterTheDaemonRestarts` and
+  `IntegrationTests.MultiInstanceWorker` (`aMachinesNameIsOnItsServiceAndOSMatesOnItsWorker`,
+  `killingAWorkerFailsItsMachine`).
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `keepsOneBase`, `comparesDevicesWithoutSerials`,

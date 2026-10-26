@@ -17,6 +17,11 @@
   `vm info`'s text and the library.
   [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md) grows a macOS disk in a copy that is
   swapped in, as a compaction is, and its `grow-disk` job refuses and is refused as a compaction is.
+  After group run 2, roadmap FX-40 has `IntegrationTests.CloudImages` boot a copy beside its writing Debian machine
+  only with `OSMATES_TWO_GUESTS=1`, so a default run no longer holds that boot to point 10's 10 seconds on
+  Virtualization.framework. `disk-clone-boot` and `disk-desktop-run` still do on the engine in every Windows run: they
+  are the exception [ADR-0055](0055-windows-suite-on-a-base-install.md) point 11 names for the Windows suite, while
+  outside it a check that needs two guests at once runs only on request.
 - Date: 2026-10-14
 - Evidence: `DiskImageFileTests`, `FileMachineStoreTests`; `LibraryTrashTests`, `MachineHoldsTests`, `PausedTimeTests`
   and `DiskImageCopierTests`, also under Thread Sanitizer with `NVMeTests` and `BlockStorageTests`;

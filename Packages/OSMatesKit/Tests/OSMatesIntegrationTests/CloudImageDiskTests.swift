@@ -3,9 +3,11 @@ import OSMatesDomain
 import OSMatesTesting
 import Testing
 
-// FX-21 on Virtualization.framework: a Debian machine whose root disk is in many pieces takes snapshots, a running
-// clone and the deletions while it writes, each step with the Windows suite's windows and bounds, and its disk is
-// compacted (ADR-0053). Whether a pause stands the guest's counter still is measured first and picks the criterion.
+// FX-21 on Virtualization.framework: a Debian machine whose root disk is in many pieces takes snapshots, clones and
+// their deletions while it writes, each step with the Windows suite's windows and bounds, and its disk is compacted
+// (ADR-0053). Whether a pause stands the guest's counter still is measured first and picks the criterion. Each clone
+// boots beside the machine only with OSMATES_TWO_GUESTS=1, since that step's check is the machine's writes while the
+// clone boots (ADR-0055 point 11).
 extension IntegrationTests.CloudImages {
     // Random 4 KiB writes with fsync, timed on CLOCK_MONOTONIC: the longest of each second, and any error.
     static let writeLoad = """
@@ -31,7 +33,7 @@ extension IntegrationTests.CloudImages {
                 second, worst = int(time.time()), 0.0
         """
 
-    // Each of the 15 steps may wait up to 5 minutes for a quiet host.
+    // Each step may wait up to 5 minutes for a quiet host.
     @Test(.timeLimit(.minutes(120)))
     func holdsADebianMachineOnAFragmentedDisk() async throws {
         let environment = try #require(environment)
@@ -87,6 +89,9 @@ extension IntegrationTests.CloudImages {
                     return GuestWrite(took: longest, at: second)
                 }
         }
+        if !IntegrationEnvironment.allowsTwoGuests {
+            print("FX-21: no clone boots beside the machine; OSMATES_TWO_GUESTS=1 adds that step.")
+        }
         for cycle in 1...3 {
             let snapshot = "fx21-\(cycle)"
             let clone = "\(name)-\(cycle)"
@@ -98,17 +103,18 @@ extension IntegrationTests.CloudImages {
                 DiskStep(name: "clone \(cycle)'s copy", bounds: .held) {
                     try environment.run(environment.cli, "vm", "clone", name, clone)
                 },
-                DiskStep(name: "clone \(cycle)'s start and stop", bounds: .booting) {
-                    try environment.run(environment.cli, "vm", "start", clone, "--wait", "agent")
-                    try await environment.stopsAndWaits(clone)
-                },
+                IntegrationEnvironment.allowsTwoGuests
+                    ? DiskStep(name: "clone \(cycle)'s start and stop", bounds: .booting) {
+                        try environment.run(environment.cli, "vm", "start", clone, "--wait", "agent")
+                        try await environment.stopsAndWaits(clone)
+                    } : nil,
                 DiskStep(name: "clone \(cycle)'s deletion", bounds: DiskStepBounds.held.deleting) {
                     try environment.run(environment.cli, "vm", "delete", clone)
                 },
                 DiskStep(name: "snapshot \(cycle)'s deletion", bounds: DiskStepBounds.held.deleting) {
                     try environment.run(environment.cli, "snapshot", "delete", name, snapshot)
                 },
-            ]
+            ].compactMap(\.self)
             func second() throws -> Double {
                 try #require(Double(try environment.guestOutput(name, "date", "+%s")))
             }

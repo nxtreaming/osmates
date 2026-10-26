@@ -4,7 +4,7 @@
 - Host: macOS 27.0 (26A428), Apple M4 Pro, Xcode 27.1
 - Build: Debug, signed with Apple Development (team D7HJ5TFYCU), hardened runtime
 - Repeatable check: `IntegrationTests.NetworkHandoff` in `Packages/OSMatesKit/Tests/OSMatesIntegrationTests`,
-  run by `make integration`
+  run by `make integration`; `workersShareANetworkOwnedByTheDaemon` runs only with `OSMATES_TWO_GUESTS=1`
 - Decision: [ADR-0008](../adr/0008-vmnet-network-ownership.md)
 
 ## Question

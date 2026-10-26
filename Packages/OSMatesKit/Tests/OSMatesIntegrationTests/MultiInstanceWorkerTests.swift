@@ -2,8 +2,8 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-/// Spike S2: one worker app instance per machine. Report: docs/spikes/2026-10-06-s2-multi-instance-worker.md.
-/// Decision: ADR-0009.
+// Spike S2: one worker app instance per machine. Report: docs/spikes/2026-10-06-s2-multi-instance-worker.md.
+// Decision: ADR-0009.
 extension IntegrationTests {
     @Suite struct MultiInstanceWorker {
         let environment = IntegrationEnvironment.current
@@ -23,7 +23,18 @@ extension IntegrationTests {
             }
         }
 
-        /// The name of the Virtualization service that runs `spec`, as LaunchServices lists it.
+        // `vm start` of a spec returns once the worker is launched; osmatesd knows its process once it checks in.
+        func checkedInWorker(of spec: VirtualMachineSpec, in environment: IntegrationEnvironment) async throws -> Int32?
+        {
+            var worker: Int32?
+            _ = try await environment.eventually {
+                worker = try environment.status(of: spec)?.workerProcessIdentifier
+                return worker != nil
+            }
+            return worker
+        }
+
+        // The name of the Virtualization service that runs `spec`, as LaunchServices lists it.
         func serviceName(of spec: VirtualMachineSpec, in environment: IntegrationEnvironment) throws -> String? {
             let listing = try environment.run(URL(filePath: "/usr/bin/lsappinfo"), "list")
             return listing.split(separator: "\n")
@@ -39,48 +50,94 @@ extension IntegrationTests {
                 ?? ""
         }
 
-        @Test(.timeLimit(.minutes(2))) func eachMachineRunsInItsOwnLabelledWorker() async throws {
+        @Test(.timeLimit(.minutes(2))) func aMachinesNameIsOnItsServiceAndOSMatesOnItsWorker() async throws {
             let environment = try #require(environment)
-            let specs = try startMachines(["s2-alpha", "s2-beta", "s2-gamma"], in: environment)
-            defer { specs.forEach(environment.stop) }
+            let machine = try environment.makeMachine(named: "s2-label")
+            defer { environment.stop(machine.spec) }
+            try environment.start(machine)
 
-            let workers = try specs.compactMap { try environment.status(of: $0)?.workerProcessIdentifier }
-            #expect(Set(workers).count == specs.count)
-            // `vm start` of a spec returns once the worker is launched, before the worker starts the machine's service.
-            for spec in specs {
-                #expect(
-                    try await environment.eventually(timeout: .seconds(30)) {
-                        try serviceName(of: spec, in: environment) != nil
-                    }, "No Virtualization service for \(spec.name)")
-            }
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    try serviceName(of: machine.spec, in: environment) != nil
+                }, "No Virtualization service for \(machine.spec.name)")
 
-            // Canary for ADR-0009: the Dock shows one name for every instance of the worker app.
-            let names = try Set(workers.map { try displayName(ofProcess: $0, in: environment) })
-            withKnownIssue("Every worker instance appears in the Dock under the same name") {
-                #expect(names.count == specs.count, "Dock names: \(names.sorted())")
-            }
+            // ADR-0009: the Dock and the app switcher show the bundle's name for every worker, not the machine's.
+            let worker = try #require(
+                try await checkedInWorker(of: machine.spec, in: environment),
+                "\(machine.spec.name)'s worker did not check in")
+            #expect(try displayName(ofProcess: worker, in: environment) == "OSMates")
         }
 
-        @Test func killingOneWorkerLeavesTheOtherMachinesRunning() async throws {
+        @Test(.timeLimit(.minutes(3))) func killingAWorkerFailsItsMachine() async throws {
             let environment = try #require(environment)
-            let specs = try startMachines(["s2-keep-one", "s2-victim", "s2-keep-two"], in: environment)
-            defer { specs.forEach(environment.stop) }
-            var addresses: [VirtualMachineID: String] = [:]
-            for spec in specs {
-                addresses[spec.id] = try await environment.guestAddress(of: spec)
-            }
+            let machine = try environment.makeMachine(named: "s2-killed")
+            defer { environment.stop(machine.spec) }
+            try environment.start(machine)
+            let worker = try #require(
+                try await checkedInWorker(of: machine.spec, in: environment),
+                "\(machine.spec.name)'s worker did not check in")
+            try #require(
+                try await environment.waitForConsole(machine.spec, containing: "OSMATES-TEST-GUEST ready") != nil,
+                "\(machine.spec.name)'s guest did not boot")
+            try #require(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    try serviceName(of: machine.spec, in: environment) != nil
+                }, "No Virtualization service for \(machine.spec.name)")
 
-            let victim = specs[1]
+            kill(worker, SIGKILL)
+
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    try serviceName(of: machine.spec, in: environment) == nil
+                }, "\(machine.spec.name)'s Virtualization service outlived its worker")
+            var status: VirtualMachineStatus?
+            let failed = try await environment.eventually(timeout: .seconds(30)) {
+                status = try environment.status(of: machine.spec)
+                return status?.state == .failed
+            }
+            #expect(failed, "osmatesd shows \(machine.spec.name) \(status?.state.rawValue ?? "unlisted")")
+            #expect(status?.detail == "The worker exited without reporting a final state.")
+        }
+
+        @Test(
+            .timeLimit(.minutes(2)),
+            .requiresTwoGuests("Its check is that machines run side by side, each in a worker of its own"))
+        func eachMachineRunsInAWorkerOfItsOwn() async throws {
+            let environment = try #require(environment)
+            let specs = try startMachines(["s2-alpha", "s2-beta"], in: environment)
+            defer { specs.forEach(environment.stop) }
+
+            var workers: [Int32] = []
+            for spec in specs {
+                workers.append(
+                    try #require(
+                        try await checkedInWorker(of: spec, in: environment), "\(spec.name)'s worker did not check in"))
+            }
+            #expect(Set(workers).count == specs.count, "Workers: \(workers)")
+        }
+
+        @Test(
+            .timeLimit(.minutes(5)),
+            .requiresTwoGuests("Its check is that the other machine keeps running when one worker is killed"))
+        func killingOneWorkerLeavesTheOtherMachineRunning() async throws {
+            let environment = try #require(environment)
+            let specs = try startMachines(["s2-keep", "s2-victim"], in: environment)
+            defer { specs.forEach(environment.stop) }
+            let (kept, victim) = (specs[0], specs[1])
+            let address = try #require(try await environment.guestAddress(of: kept))
+            // The victim's guest is up before its worker goes.
+            _ = try await environment.guestAddress(of: victim)
+
             let worker = try #require(try environment.status(of: victim)?.workerProcessIdentifier)
             kill(worker, SIGKILL)
-            try await Task.sleep(for: .seconds(3))
+            // What osmatesd makes of the victim is `killingAWorkerFailsItsMachine`'s check.
+            try #require(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    try serviceName(of: victim, in: environment) == nil
+                }, "\(victim.name)'s Virtualization service outlived its worker")
 
-            #expect(try serviceName(of: victim, in: environment) == nil)
-            for spec in [specs[0], specs[2]] {
-                let address = try #require(addresses[spec.id])
-                #expect(await environment.httpReply(from: address) == "osmates-test-guest \(address)")
-            }
-            #expect(try environment.status(of: victim)?.state == .failed)
+            #expect(await environment.httpReply(from: address) == "osmates-test-guest \(address)")
+            #expect(try environment.status(of: kept)?.state == .running)
         }
     }
 }
