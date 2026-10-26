@@ -10,14 +10,15 @@ public protocol LoopbackListening: Sendable {
 
 public protocol StreamListener: Sendable {
     var connections: AsyncStream<any HostStream> { get }
-    // Closes both sockets; the streams already accepted stay.
-    func stop()
+    // Returns once both sockets are closed, so that the port binds again at once; the streams already accepted stay.
+    func stop() async
 }
 
 public protocol DatagramListener: Sendable {
     var datagrams: AsyncStream<HostDatagram> { get }
     func send(_ data: Data, to peer: HostPeer) async throws
-    func stop()
+    // Returns once both sockets are closed.
+    func stop() async
 }
 
 // A connected stream: a socket a forward accepted, or the worker's end of a socket pair.

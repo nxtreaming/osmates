@@ -10,13 +10,11 @@ import Testing
 @Suite(.serialized, .timeLimit(.minutes(1))) struct LoopbackListenersTests {
     let listeners = LoopbackListeners()
 
-    // A port free on both 127.0.0.1 and ::1, for TCP and UDP.
+    // A port free on both 127.0.0.1 and ::1, for TCP and UDP. It is below the ephemeral range, from which other
+    // programs' connections take ports at any time, also one a test has just let go of.
     static func freePort() throws -> UInt16 {
         for _ in 0..<50 {
-            let probe = try TestSocket(.ipv4, SOCK_STREAM)
-            try probe.bind(0)
-            let port = probe.localPort
-            probe.close()
+            let port = UInt16.random(in: 20_000..<40_000)
             let checks = [
                 (LoopbackListeners.Family.ipv4, SOCK_STREAM), (.ipv6, SOCK_STREAM), (.ipv4, SOCK_DGRAM),
                 (.ipv6, SOCK_DGRAM),
@@ -34,7 +32,7 @@ import Testing
     @Test func listensOnBothLoopbackAddresses() async throws {
         let port = try Self.freePort()
         let listener = try await listeners.listenForStreams(on: port, probing: true)
-        defer { listener.stop() }
+        defer { await listener.stop() }
         var accepted = listener.connections.makeAsyncIterator()
         for family in [LoopbackListeners.Family.ipv4, .ipv6] {
             let client = try TestSocket(family, SOCK_STREAM)
@@ -87,10 +85,11 @@ import Testing
         #expect(ContinuousClock.now - started >= .milliseconds(900), "the probe waited for its second")
     }
 
-    // A forward whose guest closes first leaves TIME_WAIT on the Mac; it binds again at once.
+    // A forward whose guest closes first leaves TIME_WAIT on the Mac; it binds again once its listener is closed.
     @Test func rebindsOverTimeWait() async throws {
         let port = try Self.freePort()
         let first = try await listeners.listenForStreams(on: port, probing: true)
+        let open = Self.descriptors(on: port)
         var accepted = first.connections.makeAsyncIterator()
         let client = try TestSocket(.ipv4, SOCK_STREAM)
         try client.connect(port)
@@ -100,14 +99,15 @@ import Testing
         #expect(client.readAll() == Data("bye".utf8))
         stream.close(reset: false)
         client.close()
-        first.stop()
-        try await Task.sleep(for: .milliseconds(100))
+        await first.stop()
+        #expect(!open.contains { Self.isBound($0, to: port) }, "the stop closed both sockets")
+        try await Self.waitUntilNothingListens(on: port)
         let plain = try TestSocket(.ipv4, SOCK_STREAM)
         #expect(throws: POSIXError.self, "only TIME_WAIT holds the port") { try plain.bind(port) }
         plain.close()
 
         let again = try await listeners.listenForStreams(on: port, probing: true)
-        defer { again.stop() }
+        defer { await again.stop() }
         var next = again.connections.makeAsyncIterator()
         let second = try TestSocket(.ipv4, SOCK_STREAM)
         defer { second.close() }
@@ -115,12 +115,61 @@ import Testing
         #expect(await next.next() != nil)
     }
 
+    // So that a removal and an addition of the same port in one request bind again (ADR-0084 point 3).
+    @Test func aStopReturnsOnceItsSocketsAreClosed() async throws {
+        let port = try Self.freePort()
+        let streams = try await listeners.listenForStreams(on: port, probing: true)
+        let datagrams = try await listeners.listenForDatagrams(on: port)
+        let open = Self.descriptors(on: port)
+        #expect(open.count == 4)
+
+        await streams.stop()
+        #expect(open.filter { Self.isBound($0, to: port) }.count == 2, "the datagram sockets alone")
+        await datagrams.stop()
+        #expect(!open.contains { Self.isBound($0, to: port) })
+    }
+
+    // A socket at its end of file reads at once every time, as a flood that never lets a pass run dry. The stop waits
+    // for one pass of `SourceSet.perPass` reads.
+    @Test func aStopReturnsWhileReadsNeverRunDry() async throws {
+        var ends: [Int32] = [-1, -1]
+        try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0)
+        Darwin.close(ends[1])
+        let sockets = DatagramSockets(descriptors: [ends[0]])
+
+        try await withDeadline(.seconds(5)) { await sockets.stop() }
+    }
+
+    // This process's sockets on the port. A bind is no test of them: a process that another test spawns holds every
+    // descriptor until its exec, so a socket closed meanwhile keeps its port for some microseconds.
+    static func descriptors(on port: UInt16) -> [Int32] {
+        (0..<getdtablesize()).filter { isBound($0, to: port) }
+    }
+
+    static func isBound(_ descriptor: Int32, to port: UInt16) -> Bool {
+        var storage = sockaddr_storage()
+        var length = socklen_t(MemoryLayout<sockaddr_storage>.size)
+        let named = withUnsafeMutablePointer(to: &storage) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(descriptor, $0, &length) }
+        }
+        return named == 0 && Sockets.peer(of: storage)?.port == port
+    }
+
+    // A listener a spawned process still holds accepts the probe until that process's exec closes it.
+    static func waitUntilNothingListens(on port: UInt16) async throws {
+        for _ in 0..<1000 {
+            if LoopbackListeners.refusesConnections(.ipv4, port: port) { return }
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        Issue.record("Something still listens on 127.0.0.1:\(port).")
+    }
+
     // The order ADR-0084 states: a Mac program that binds every address later still binds, and loopback clients reach
     // the forward.
     @Test func aLaterWildcardServiceLosesLoopbackClients() async throws {
         let port = try Self.freePort()
         let listener = try await listeners.listenForStreams(on: port, probing: true)
-        defer { listener.stop() }
+        defer { await listener.stop() }
         let service = try TestSocket(.ipv4, SOCK_STREAM, address: .any)
         defer { service.close() }
         service.reuseAddress()
@@ -142,7 +191,7 @@ import Testing
     @Test func streamsHalfClose() async throws {
         let port = try Self.freePort()
         let listener = try await listeners.listenForStreams(on: port, probing: true)
-        defer { listener.stop() }
+        defer { await listener.stop() }
         var accepted = listener.connections.makeAsyncIterator()
         let client = try TestSocket(.ipv6, SOCK_STREAM)
         defer { client.close() }
@@ -161,7 +210,7 @@ import Testing
     @Test func resetSendsRST() async throws {
         let port = try Self.freePort()
         let listener = try await listeners.listenForStreams(on: port, probing: true)
-        defer { listener.stop() }
+        defer { await listener.stop() }
         var accepted = listener.connections.makeAsyncIterator()
         let client = try TestSocket(.ipv4, SOCK_STREAM)
         defer { client.close() }
@@ -174,7 +223,7 @@ import Testing
     @Test func datagramsCarryTheirPeer() async throws {
         let port = try Self.freePort()
         let listener = try await listeners.listenForDatagrams(on: port)
-        defer { listener.stop() }
+        defer { await listener.stop() }
         var received = listener.datagrams.makeAsyncIterator()
         let one = try TestSocket(.ipv4, SOCK_DGRAM)
         let two = try TestSocket(.ipv6, SOCK_DGRAM)
@@ -196,7 +245,7 @@ import Testing
     @Test func udpCarries65507Bytes() async throws {
         let port = try Self.freePort()
         let listener = try await listeners.listenForDatagrams(on: port)
-        defer { listener.stop() }
+        defer { await listener.stop() }
         var received = listener.datagrams.makeAsyncIterator()
         let client = try TestSocket(.ipv4, SOCK_DGRAM)
         defer { client.close() }
@@ -299,15 +348,6 @@ final class TestSocket {
 
     func connect(_ port: UInt16) throws {
         guard withAddress(port, { Darwin.connect(descriptor, $0, $1) }) == 0 else { throw POSIXError.current }
-    }
-
-    var localPort: UInt16 {
-        var storage = sockaddr_storage()
-        var length = socklen_t(MemoryLayout<sockaddr_storage>.size)
-        _ = withUnsafeMutablePointer(to: &storage) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(descriptor, $0, &length) }
-        }
-        return Sockets.peer(of: storage)?.port ?? 0
     }
 
     func write(_ data: Data) throws {

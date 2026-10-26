@@ -218,12 +218,40 @@ extension POSIXError {
     }
 }
 
-// Dispatch sources, which are not Sendable, behind a lock.
+// A listener's read sources, which are not Sendable, behind a lock. Each closes its descriptor in its cancel handler,
+// once Dispatch no longer uses it.
 final class SourceSet: Sendable {
     private let sources: Mutex<[any DispatchSourceProtocol]>
+    private let closed: DispatchGroup
+    // A handler's pass reads at most this many: the source fires again while more wait, and a cancel, which waits for
+    // the pass under way, takes effect between passes however fast they come.
+    static let perPass = 64
 
-    init(_ sources: sending [any DispatchSourceProtocol]) {
+    init(reading descriptors: [Int32], on queue: DispatchQueue, handler: (Int32) -> @Sendable () -> Void) {
+        let closed = DispatchGroup()
+        var sources: [any DispatchSourceProtocol] = []
+        for descriptor in descriptors {
+            let source = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: queue)
+            source.setEventHandler(handler: handler(descriptor))
+            closed.enter()
+            source.setCancelHandler {
+                Darwin.close(descriptor)
+                closed.leave()
+            }
+            source.activate()
+            sources.append(source)
+        }
         self.sources = Mutex(sources)
+        self.closed = closed
+    }
+
+    // Returns once every descriptor is closed (ADR-0084). It blocks no thread, so a caller on the sources' queue cannot
+    // hold up the cancel handlers it waits for.
+    func cancelAndClose() async {
+        cancel()
+        await withCheckedContinuation { continuation in
+            closed.notify(queue: .global(qos: .userInitiated)) { continuation.resume() }
+        }
     }
 
     func cancel() {
