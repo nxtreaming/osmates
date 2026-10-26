@@ -18,6 +18,8 @@
   says so. Points 5 and 7 are amended by [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): an ephemeral
   machine whose workspace's diff was not taken is kept until it is, and a throwaway run can take a workspace in and its
   diff out.
+  Points 1, 2 and 7 are amended by [ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md): osmatesd refuses a
+  clone, also a throwaway run's, and the run's start while the library's volume has less than 6 GiB free.
 - Date: 2026-10-08
 - Evidence: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`,
   `IntegrationTests.AgentCore` (`clonesRunningMachines`, `runsInAThrowawayClone`)

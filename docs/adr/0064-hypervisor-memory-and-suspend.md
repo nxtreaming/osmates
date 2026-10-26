@@ -33,6 +33,8 @@
   [ADR-0022](0022-hypervisor-tpm.md) and [ADR-0039](0039-hypervisor-smbios.md) left for later: the TPM's volatile
   state in a snapshot, and the VM Generation ID. [ADR-0075](0075-disks-give-freed-blocks-back.md) adds to part 2's
   NVMe state, in place, whether Identify offers Dataset Management, which a restore keeps.
+  [ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md) checks point 14's room for memory in osmatesd too,
+  before it asks the worker, waiting for the library's trash, and adds 6 GiB of free space for every snapshot.
 - Date: 2026-10-19; part 2 2026-10-23
 - Evidence: `MachineStateTests`, `GuestCounterTests`, `MemoryImageTests`, `MachineProcessorsTests`, `MachineHoldsTests`,
   `VirtualCPUTests`, `VirtualCPUThreadsTests`; `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC`, which

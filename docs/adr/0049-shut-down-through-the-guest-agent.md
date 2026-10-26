@@ -13,7 +13,11 @@
   the host holds it, but waits while it makes progress, up to 2 hours; input turns its display on before a press; the
   grace does not count a sleep of the Mac; a stop can be forced. Point 1 is amended by
   [ADR-0065](0065-windows-clock-keeps-local-time.md): for Windows on the engine the worker reads `session/state` before
-  `power/off`, within the same 5 seconds.
+  `power/off`, within the same 5 seconds. Point 5 is amended by
+  [ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md): a Virtualization.framework machine paused before
+  its volume filled is resumed for the shutdown on the room it kept, and cut only when that runs out. Point 2 is
+  amended by ADR-0073: the macOS agent takes `power/off` and runs `shutdown -h now`, since macOS did not shut down at
+  `requestStop` within the grace.
 - Date: 2026-10-12
 - Evidence: `VirtualMachineRunnerTests` (`asksTheAgentToPowerTheGuestOff`, `shutDownAsksTheGuestFirst`,
   `pressesThePowerButtonWhenTheAgentRefuses`, `pressesThePowerButtonWhenTheAgentDoesNotAnswer`,
@@ -25,8 +29,9 @@
   `turnsOffAMachineThatDoesNotRunInTime`, `shutsDownOnce`, `pressesThePowerButtonOnce`,
   `reportsNothingButTheShutdownOnceItStarts`, `stopsWatchingTheGuestOnceItShutsDown`, `stopsAPausedMachineAtOnce`,
   `stopsAtOnceWhenTheMachinePausesWhileShuttingDown`, `stopsAtOnceWhenTheMachinePausesWhileTheAgentIsAsked`),
-  `GuestAgentClientTests.powersTheGuestOff`, the agent's tests (`power_off_is_for_windows_only`,
-  `every_method_refuses_unknown_fields`); `IntegrationTests.Windows` (opt-in: a Windows whose power plan has turned its
+  `GuestAgentClientTests.powersTheGuestOff`, the agent's tests (`power_off_takes_no_parameters`,
+  `power_off_is_left_to_the_power_button_in_linux`, `every_method_refuses_unknown_fields`); `IntegrationTests.Windows`
+  (opt-in: a Windows whose power plan has turned its
   display off shuts down through its agent on the desktop, with programs that refuse to close in the user's session and
   in session 0, and at the login screen, with no Kernel-Power 41 at the next boot; with its agent's service stopped and
   its display on, it shuts down at the press), `IntegrationTests.CloudImages` (Linux's agent declines and the press

@@ -12,6 +12,10 @@
   machine as its policy says, a memory snapshot brings back the hardware it was saved with, and saved memory that does
   not load boots the disk. Point 4 is amended by [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): on
   Virtualization.framework the shares are set before a restored machine resumes.
+  Points 1, 3, 4 and 7 are amended by [ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md): osmatesd
+  refuses a snapshot, also the one a revert takes first, while the library's volume has less than 6 GiB free and checks
+  the room for memory before it asks the worker, and a revert that leaves the machine running starts it only with 6 GiB
+  free once the files are swapped, else leaves it reverted and stopped.
 - Date: 2026-10-07
 - Evidence: [spike S4](../spikes/2026-10-07-s4-live-snapshots.md), `IntegrationTests.Snapshots`
 

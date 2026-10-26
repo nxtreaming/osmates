@@ -27,6 +27,9 @@
   Point 10 is amended by [ADR-0079](0079-snapshots-and-machine-settings.md): a session's snapshot the person keeps
   outlives the last 3, and Undo Agent Session saves the machine first as its snapshot policy says and only then ends
   the session, so that a save that fails leaves the session going.
+  Point 10 is amended by [ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md): the session's snapshot is
+  checked for room as any snapshot, so a session's first lease of a library machine is refused while the library's
+  volume has less than 6 GiB free.
 
   [ADR-0084](0084-port-forwards-through-the-guest-agent.md) uses scope `network` for forwards of the Mac's ports and
   shows it, adds the `forward` kind to the operator profile, and asks the person for each request that adds one; a
