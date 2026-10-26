@@ -97,14 +97,25 @@ import Testing
         #expect(decoded.shares == [Self.work])
     }
 
+    // Shares validate the same on both engines (ADR-0082).
     @Test(arguments: [GuestOperatingSystem.linux, .macOS])
-    func refusesSharesOnVirtualizationMachines(system: GuestOperatingSystem) {
+    func takesSharesOnVirtualizationMachines(system: GuestOperatingSystem) throws {
         var machine = MachineConfiguration(
             name: "vm", operatingSystem: system, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30, network: nil,
             display: DisplaySpec(width: 1920, height: 1200), account: GuestAccount(user: "dat"))
         machine.shares = [Self.work]
-        #expect(throws: VirtualMachineSpecError.invalidShares(.notOnThisEngine)) { try machine.validate() }
-        #expect(SharedFolderError.notOnThisEngine.description.contains("DV-02"))
+        try machine.validate()
+        let spec = machine.spec(in: MachineBundle(library: URL(filePath: "/Machines"), id: machine.id))
+        try spec.validate()
+        #expect(spec.shares == [Self.work])
+    }
+
+    @Test func aShareSendsTheMacsChangesUnlessAskedNot() throws {
+        #expect(Self.work.events)
+        let quiet = SharedFolder(name: "quiet", folder: URL(filePath: "/Users/dat/quiet"), events: false)
+        let decoded = try JSONDecoder().decode(SharedFolder.self, from: try JSONEncoder().encode(quiet))
+        #expect(decoded == quiet && !decoded.events)
+        #expect(MachineSettingChange.share(quiet).description.contains("without events"))
     }
 
     @Test func mapsMacPathsInsideASharesToTheGuestsDrive() {

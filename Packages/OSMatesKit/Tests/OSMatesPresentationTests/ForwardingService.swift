@@ -29,6 +29,12 @@ final class ForwardingService: VirtualMachineService {
     }
 
     private let inspections = Mutex<(holds: Bool, waiting: [CheckedContinuation<Void, Never>])>((false, []))
+    private let injected = Mutex<[VirtualMachineEvent]>([])
+
+    // Events the next request for events gives after osmatesd's own.
+    func inject(_ events: [VirtualMachineEvent]) {
+        injected.withLock { $0 += events }
+    }
 
     // Inspections of a chosen file wait until they are released, the newest first.
     func holdInspections() {
@@ -84,8 +90,8 @@ final class ForwardingService: VirtualMachineService {
     func start(_ spec: VirtualMachineSpec) async throws -> VirtualMachineStatus {
         try await current("start").start(spec)
     }
-    func stop(_ id: VirtualMachineID, force: Bool) async throws {
-        try await current(force ? "forceStop" : "stop").stop(id, force: force)
+    func stop(_ id: VirtualMachineID, force: Bool, workspace: WorkspaceAtStop) async throws -> String? {
+        try await current(force ? "forceStop" : "stop").stop(id, force: force, workspace: workspace)
     }
     func pause(_ id: VirtualMachineID) async throws { try await current("pause").pause(id) }
     func resume(_ id: VirtualMachineID) async throws { try await current("resume").resume(id) }
@@ -95,6 +101,9 @@ final class ForwardingService: VirtualMachineService {
     func info(of machine: String) async throws -> MachineInfo { try await current("info").info(of: machine) }
     func change(_ change: MachineSettingChange, of machine: String) async throws -> MachineInfo {
         try await current("change").change(change, of: machine)
+    }
+    func remountShares(of machine: String) async throws -> ShareMount {
+        try await current("remountShares").remountShares(of: machine)
     }
     func screenshot(of id: VirtualMachineID) async throws -> Screenshot {
         try await current("screenshot").screenshot(of: id)
@@ -213,7 +222,12 @@ final class ForwardingService: VirtualMachineService {
     func events(after sequence: UInt64?, of machine: String?, waiting wait: Duration) async throws
         -> [VirtualMachineEvent]
     {
-        try await current("events").events(after: sequence, of: machine, waiting: wait)
+        let events = try await current("events").events(after: sequence, of: machine, waiting: wait)
+        return events
+            + injected.withLock { injected in
+                defer { injected = [] }
+                return injected
+            }
     }
     func acquireControl(of machine: String, minutes: Int?, waiting wait: Duration) async throws -> MachineLease {
         try await current("acquireControl").acquireControl(of: machine, minutes: minutes, waiting: wait)

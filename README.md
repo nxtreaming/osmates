@@ -147,6 +147,10 @@ tar c src | "$OSMATES" vm exec -i dev -- tar x -C /srv   # input and output stre
 "$OSMATES" vm copy notes.txt dev:/tmp/                   # files and folders; back: vm copy dev:/tmp/notes.txt .
 "$OSMATES" vm clone dev scratch --ephemeral              # a copy with its own identity, deleted when it stops
 "$OSMATES" run dev --copy-in src:/srv/src -- make -C /srv/src test   # one command in a throwaway clone
+"$OSMATES" vm clone dev sbx --preset agent-sandbox       # ephemeral, no shares, clipboard off, for an agent
+"$OSMATES" vm start sbx --wait agent
+"$OSMATES" workspace push sbx ~/Projects/app             # a copy of the repository, at /home/<user>/app
+"$OSMATES" workspace diff sbx                            # the guest's changes as a patch, and a report beside it
 "$OSMATES" snapshot create dev --name clean --memory   # the machine keeps running
 "$OSMATES" snapshot list dev                            # ids, why each was taken, what deleting it frees
 "$OSMATES" snapshot revert dev clean                    # saves the machine first, unless its policy says not to
@@ -239,8 +243,23 @@ From the code alone a read could rarely return wrong data without an error, whic
 `vm_run` get none, and no agent tool adds one. Files dragged from Finder onto the machine's window drop where they land
 in Windows: a file in a share as its path there, others copied in first. The window passes the pointer to Windows, and
 files dragged in Windows off the window go on as a drag on the Mac: a file in a share as the Mac's own, others copied
-once dropped. Machines on Virtualization.framework, the library's Linux and macOS ones, have no shares until DV-02
-([ADR-0043](docs/adr/0043-shared-folders.md)).
+once dropped ([ADR-0043](docs/adr/0043-shared-folders.md)). The library's Linux and macOS machines, which run on
+Virtualization.framework, take shares too: the guest agent mounts them at `/mnt/osmates` and `/Volumes/osmates`, and a
+Linux machine made since has its account own the Mac user's files there. The Mac's changes to a writable share reach
+the guest's file watchers, inotify and FileSystemWatcher among them, unless the share was given with `--no-events`, and
+`vm remount-shares` mounts the shares again for content a guest still shows stale
+([ADR-0082](docs/adr/0082-workspaces-and-shares-on-virtualization.md)).
+
+A workspace is a folder of the Mac copied into a machine, whose changes come back as a patch. `workspace push` copies a
+git work tree's tracked files and the untracked ones no rule ignores, its submodules and a `.git` of its objects, refs,
+index and hooks with a configuration OSMates writes, without the Mac's credentials or settings; any other folder goes
+in whole. A folder that a machine can write through a share is refused. `workspace diff` writes a patch that `git
+apply` takes on the folder as it was pushed, and a report that lists the changed files that can run something on the
+Mac once applied, such as git hooks, `.mcp.json`, `CLAUDE.md`, CI workflows and build scripts, with links, executables
+and names that are one file on the Mac. OSMates applies nothing. The stop of an ephemeral machine with a workspace
+takes its diff first; one whose diff cannot be taken stays until `workspace diff` or `vm delete`.
+`osmates run --workspace` does the same around one command, and agents have `vm_workspace_push` and
+`vm_workspace_diff` ([ADR-0082](docs/adr/0082-workspaces-and-shares-on-virtualization.md)).
 
 When the volume that holds a Windows machine's disk fills, the machine pauses: `vm list` and `vm info` show it
 `paused` and why, new requests to the guest are refused until there is room again, and it goes on by itself with
@@ -352,8 +371,8 @@ to it ([ADR-0077](docs/adr/0077-agent-permissions-approvals-and-leases.md)):
 "$OSMATES" vm undo-session dev                      # asks first; --yes does not
 ```
 
-The 35 tools cover machines, snapshots, programs, files and the clipboard in the guest, the screen, forwards of the
-Mac's ports, the lease and jobs ([ADR-0036](docs/adr/0036-mcp-surface.md)). In a Windows or macOS guest,
+The 37 tools cover machines, snapshots, programs, files, workspaces and the clipboard in the guest, the screen,
+forwards of the Mac's ports, the lease and jobs ([ADR-0036](docs/adr/0036-mcp-surface.md)). In a Windows or macOS guest,
 `screen_elements` lists the controls of its windows with refs and boxes, and `element_action` acts on a ref
 ([ADR-0058](docs/adr/0058-windows-accessibility-tree.md), [ADR-0081](docs/adr/0081-macos-accessibility-tree.md)). In
 macOS a person allows OSMates Agent once in the guest's Accessibility settings, at macOS's request; clones of the

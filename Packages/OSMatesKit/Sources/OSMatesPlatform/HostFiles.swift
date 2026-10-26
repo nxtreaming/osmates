@@ -36,8 +36,8 @@ public struct HostFiles: HostFileSystem {
         return FileSource(handle: FileHandle(fileDescriptor: descriptor, closeOnDealloc: true), process: nil)
     }
 
-    // Entries are named after `name`, whatever the folder's own name. tar starts in the folder's parent, opened without
-    // following a link.
+    // Entries are named after `name`, whatever the folder's own name; the targets of symbolic links stay as they are.
+    // tar starts in the folder's parent, opened without following a link.
     public func archive(_ folder: String, as name: String) throws -> any HostByteSource {
         let url = URL(filePath: folder)
         let original = url.lastPathComponent
@@ -45,7 +45,7 @@ public struct HostFiles: HostFileSystem {
         if name != original {
             // bsdtar takes any character as the delimiter of its substitution; file names never hold U+0001.
             let pattern = NSRegularExpression.escapedPattern(for: original)
-            arguments += ["-s", "\u{1}^\(pattern)\u{1}\(Self.replacement(name))\u{1}"]
+            arguments += ["-s", "\u{1}^\(pattern)\u{1}\(Self.replacement(name))\u{1}S"]
         }
         let parent = try Self.openFolder(url.deletingLastPathComponent().path, creating: false)
         let process = TarProcess(arguments: arguments + [original], in: parent, writesOutput: true)

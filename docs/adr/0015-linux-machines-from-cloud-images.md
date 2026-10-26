@@ -1,6 +1,7 @@
 # ADR-0015: Linux machines come from vendor cloud images, verified, cloned and configured by cloud-init
 
-- Status: accepted
+- Status: accepted. Point 7 is amended by [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): a new machine's
+  account gets the Mac user's ID.
 - Date: 2026-10-07
 - Evidence: probe [P1](../spikes/probes/p1), `IntegrationTests.CloudImages`, `OSMatesImagesTests` (with
   `VendorImageTests` on Debian's archive and Ubuntu's qcow2 image, and `OpenPGPTests` on Ubuntu's and Fedora's

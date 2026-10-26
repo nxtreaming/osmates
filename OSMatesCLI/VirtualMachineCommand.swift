@@ -13,8 +13,8 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             programs, copy files and use the clipboard in their guests.
             """,
         subcommands: [
-            Create.self, Clone.self, Start.self, List.self, Info.self, Settings.self, Stop.self, Pause.self,
-            Resume.self, Control.self, UndoSession.self, Delete.self, Compact.self,
+            Create.self, Clone.self, Start.self, List.self, Info.self, Settings.self, RemountShares.self, Stop.self,
+            Pause.self, Resume.self, Control.self, UndoSession.self, Delete.self, Compact.self,
             Images.self, SignIn.self, Password.self, Resize.self, Logs.self, Events.self,
             Screenshot.self, Text.self, Elements.self, Act.self, Wait.self, TypeText.self, Key.self, Move.self,
             Click.self, Drag.self,
@@ -163,7 +163,9 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 then: it gets as long as it writes to its disk or its update progresses, up to 2 hours, and `vm info` \
                 shows how far it is. A machine paused with `vm pause` or its window resumes first; one the host holds (a full \
                 volume, or a TPM state it cannot save) is turned off at once, unless Windows is at such work. --force \
-                turns the machine off at once.
+                turns the machine off at once. An ephemeral machine with a workspace takes its diff while it stops, \
+                and this says where the patch goes; one whose agent does not answer, whose diff fails or that is \
+                forced off is kept, until `osmates workspace diff` takes the diff or `osmates vm delete` drops it.
                 """)
 
         @Argument(help: "The machine's identifier or name.")
@@ -179,16 +181,43 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         func run() async throws {
             let service = makeService()
             let match = try await runningMachine(machine, in: service)
-            try await service.stop(match.id, force: force)
+            let diff = try await service.stop(match.id, force: force, workspace: .take)
             if force {
                 print("Powered \(match.name) off.")
                 return
             }
             print("Asked \(match.name) to shut down.")
+            if let diff {
+                print(
+                    "It takes its workspace's diff first, to \(diff), with the report beside it; `osmates vm events "
+                        + "\(match.name)` names them once taken.")
+            }
             let status = try? await service.virtualMachines().first { $0.id == match.id }
             if status?.shutdownWait != nil, let detail = status?.detail {
                 print(detail)
             }
+        }
+    }
+
+    struct RemountShares: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "remount-shares",
+            abstract: "Have a running Linux or macOS guest mount its shares again.",
+            discussion: """
+                For content a guest still shows stale after the Mac changed it. It fails while something in the \
+                guest uses the mount point. Windows keeps its drive.
+                """)
+
+        @Argument(help: "The machine's name or identifier.")
+        var machine: String
+
+        func run() async throws {
+            let mount = try await makeService().remountShares(of: machine)
+            guard let root = mount.root, mount.mounted else {
+                print("\(machine)'s guest has not mounted its shares.")
+                return
+            }
+            print("\(machine)'s guest mounted its shares \(mount.remounted ? "again " : "")at \(root).")
         }
     }
 

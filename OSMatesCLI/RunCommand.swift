@@ -2,6 +2,7 @@ import ArgumentParser
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesMCP
 
 struct RunCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
@@ -10,7 +11,9 @@ struct RunCommand: AsyncParsableCommand {
         discussion: """
             Clones the machine, or the snapshot that --snapshot names, starts the clone, copies --copy-in files in, \
             runs the program, copies --copy-out files out whether it succeeded or not, and deletes the clone whatever \
-            happens. With --desktop, a clone at its login screen is signed in first with the source's password. The \
+            happens. --workspace copies a folder in as `osmates workspace push` does, before --copy-in, and takes its \
+            diff after --copy-out, to --diff or OSMates' folder of diffs; a diff that fails keeps the clone, named \
+            here. With --desktop, a clone at its login screen is signed in first with the source's password. The \
             source machine does not change. The program's output streams here as it comes. A clone that boots slowly \
             is waited for while it writes to its disks, up to 10 minutes, and a program whose guest agent does not \
             answer is followed as `vm exec` follows one. This command exits with the program's exit status, 128 plus \
@@ -35,6 +38,12 @@ struct RunCommand: AsyncParsableCommand {
         help: ArgumentHelp("Copy a file or folder out of the clone afterwards.", valueName: "guest:local"))
     var copiesOut: [String] = []
 
+    @Option(help: ArgumentHelp("A folder of the Mac to work on in the clone.", valueName: "local[:guest]"))
+    var workspace: String?
+
+    @Option(help: ArgumentHelp("Where the workspace's patch goes.", valueName: "file"))
+    var diff: String?
+
     @OptionGroup var program: ProgramOptions
 
     @Argument(help: "The program and its arguments, after --.")
@@ -42,10 +51,12 @@ struct RunCommand: AsyncParsableCommand {
 
     func run() async throws {
         guard !arguments.isEmpty else { throw ValidationError("Name the program to run after --.") }
+        guard diff == nil || workspace != nil else { throw ValidationError("--diff goes with --workspace.") }
         let request = RunRequest(
             source: machine, snapshot: snapshot, process: try program.request(arguments),
             copiesIn: try copiesIn.map { try Self.copy($0, guestFirst: false) },
-            copiesOut: try copiesOut.map { try Self.copy($0, guestFirst: true) })
+            copiesOut: try copiesOut.map { try Self.copy($0, guestFirst: true) },
+            workspace: try workspace.map(Self.workspace), diffOutput: diff.map(VirtualMachineCommand.Copy.absolute))
         try await exitingOnOwnFailure {
             let service = makeService()
             let job = try await service.startJob(.run(request))
@@ -56,6 +67,9 @@ struct RunCommand: AsyncParsableCommand {
             for copied in run.copiedOut {
                 printError("Copied \(copied.bytes) bytes to \(copied.destination). \(copied.verification)")
             }
+            if let diff = run.workspace {
+                printError(VirtualMachineToolbox.describe(diff))
+            }
             // Once, after the command's own output (ADR-0078).
             if let warning = run.readiness?.warning {
                 printError(warning)
@@ -63,6 +77,17 @@ struct RunCommand: AsyncParsableCommand {
             let code = processExitCode(run.exit)
             if code != 0 { throw ExitCode(code) }
         }
+    }
+
+    // local or local:guest, split at the first colon after the folder, so a Windows guest path keeps its drive.
+    static func workspace(_ text: String) throws -> WorkspaceRequest {
+        guard let separator = text.firstIndex(of: ":") else {
+            return WorkspaceRequest(folder: VirtualMachineCommand.Copy.absolute(text))
+        }
+        let folder = String(text[..<separator])
+        let guest = String(text[text.index(after: separator)...])
+        guard !folder.isEmpty, !guest.isEmpty else { throw ValidationError("\"\(text)\" is not local[:guest].") }
+        return WorkspaceRequest(folder: VirtualMachineCommand.Copy.absolute(folder), guestPath: guest)
     }
 
     // local:guest or guest:local; the guest side is the part a Windows drive letter cannot split.

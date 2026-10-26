@@ -400,8 +400,8 @@ private struct ForwardState: View {
     }
 }
 
-// The clipboard on Windows machines, and shares on the engine's (ADR-0043, ADR-0045). The worker opens a share's
-// folder, so macOS may ask the person about OSMatesWorker.
+// The clipboard on Windows machines, and shares on every machine (ADR-0043, ADR-0045, ADR-0082). The worker opens a
+// share's folder, so macOS may ask the person about OSMatesWorker.
 struct SharingPane: View {
     let model: MachineSettingsModel
     @State private var showsImporter = false
@@ -466,7 +466,7 @@ struct SharingPane: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
-                    Text("Shared folders are available for Windows machines.")
+                    Text("Shared folders are available for machines in the library.")
                         .foregroundStyle(.secondary)
                 }
             }
@@ -510,6 +510,10 @@ struct ShareRowView: View {
                 Text(problem)
                     .font(.caption)
                     .foregroundStyle(.red)
+            } else if let unmounted = row.unmounted {
+                Text("The guest has not mounted it: \(unmounted)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             ErrorText(error: model.error(of: .share(row.id)))
         }

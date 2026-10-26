@@ -148,7 +148,9 @@ public actor JobQueue {
         case .execute(let machine, let process, let input):
             return .process(try await execute(process, input: input, in: running(machine), job: id, output: write))
         case .run(let run):
-            let disposable = DisposableRun(service: service, host: host, startTimeout: startTimeout)
+            let disposable = DisposableRun(
+                service: service, host: host, workspaces: service.workspaces() == nil ? nil : service,
+                startTimeout: startTimeout)
             return .run(try await disposable.perform(run, progress: progress, output: write))
         case .transfer(let transfer):
             return .transfer(
@@ -171,6 +173,11 @@ public actor JobQueue {
             reporter.finish()
             await reporting.value
             return .compaction(compaction)
+        case .workspacePush(let machine, let request, let replace):
+            return .workspace(
+                try await service.pushWorkspace(request, to: machine, replace: replace, progress: progress))
+        case .workspaceDiff(let machine, let output):
+            return .workspaceDiff(try await service.diffWorkspace(of: machine, output: output, progress: progress))
         }
     }
 

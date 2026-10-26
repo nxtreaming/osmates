@@ -170,11 +170,24 @@ import Testing
         #expect(try await model(try await windows("win")).offersClipboard)
     }
 
-    @Test func sharesOnlyOnEngineMachines() async throws {
+    // Linux and macOS machines on Virtualization.framework take shares too (ADR-0082).
+    @Test func sharesOnEveryLibraryMachine() async throws {
         let model = try await model(try await machine())
-        #expect(!model.offersShares && model.shares.isEmpty)
+        #expect(model.offersShares && model.shares.isEmpty)
         #expect(model.shareName(for: URL(filePath: "/Users/dat/src")) == "src")
         #expect(try await self.model(try await windows("win")).offersShares)
+    }
+
+    @Test func showsWhyTheGuestHasNotMountedAShare() async throws {
+        let machine = try await machine()
+        try await run(machine)
+        control.sharesUnmounted = "its agent has not answered yet"
+        let model = try await model(machine)
+
+        await model.addShare(folder: URL(filePath: "/Users/dat/src"))
+        try await until { model.shares.first?.unmounted != nil }
+        #expect(model.shares.map(\.unmounted) == ["its agent has not answered yet"])
+        #expect(model.shares.first?.problem == nil)
     }
 
     // A macOS machine's window sets its scale, and osmatesd refuses one from elsewhere (ADR-0048).

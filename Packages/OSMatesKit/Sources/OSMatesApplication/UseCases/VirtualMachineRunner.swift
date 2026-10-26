@@ -142,6 +142,13 @@ public actor VirtualMachineRunner {
     var clipboard = RunnerClipboard()
     // What the guest sees of the machine's shares (ADR-0043).
     var shareStatuses: [ShareStatus] = []
+    // Where the agent mounted the shares, and which; the Mac's changes replayed there (ADR-0082).
+    var shareMount: (root: String, generation: String, shares: [SharedFolder])?
+    // Why the agent did not mount the shares served now.
+    var shareMountFailure: String?
+    var shareMounting: Task<Void, Never>?
+    var shareReplay: ShareEventReplay?
+    let shareEvents: ShareEventReplay.Host?
 
     var isPerformingInput = false
     private var inputWaiters: [CheckedContinuation<Void, Never>] = []
@@ -295,8 +302,10 @@ public actor VirtualMachineRunner {
         listening: (any LoopbackListening)? = nil,
         socketPairs: (@Sendable () throws -> (local: any HostStream, remote: FileHandle))? = nil,
         forwardTiming: PortForwarding.Timing = PortForwarding.Timing(),
-        showWindow: @escaping @Sendable () async -> Void = {}
+        showWindow: @escaping @Sendable () async -> Void = {},
+        shareEvents: ShareEventReplay.Host? = nil
     ) {
+        self.shareEvents = shareEvents
         self.id = id
         self.worker = worker
         self.coordinator = coordinator
@@ -468,6 +477,7 @@ public actor VirtualMachineRunner {
             readiness.task?.cancel()
             shutDownRequest?.cancel()
             unansweredNotice?.cancel()
+            await stopShareEvents()
             await finishRestartReads()
         } catch {
             await reportFailedRun(error)
@@ -1515,6 +1525,7 @@ public actor VirtualMachineRunner {
         takesRestoredDisplay = false
         agentAnswered()
         startReadinessCheck()
+        startShareMount()
         await resizing?.agentConnected()
         await keepClock(with: agent, timeout: timing.heartbeatTimeout)
         return true

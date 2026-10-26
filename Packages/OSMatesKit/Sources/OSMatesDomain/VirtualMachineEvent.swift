@@ -59,6 +59,20 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         // dropped, at most once a forward in 30 seconds. `forward` is its key, such as 8080 or 15353/udp (ADR-0084).
         case forwardUnavailable(forward: String, reason: String)
         case forwardRefused(forward: String, reason: String)
+        // The agent mounted the share device where the guest sees the shares, again when they changed (ADR-0082).
+        case sharesMounted(root: String, remounted: Bool)
+        // The agent could not mount the shares the worker serves now, for this reason.
+        case sharesNotMounted(reason: String)
+        // More Mac changes came in a moment than the guest gets one by one: their folders were replayed instead.
+        case shareReplayCollapsed(paths: Int)
+        // The Mac's changes no longer reach the guest's watchers, for this reason.
+        case shareReplayOff(reason: String)
+        case workspacePushed(folder: String, guestPath: String)
+        // A diff of the workspace, at a stop of the machine or asked for (ADR-0082 point 11).
+        case workspaceDiffTaken(path: String, changes: Int, returnPaths: Int, atStop: Bool)
+        // The machine stopped without its diff and stays until `workspace diff` or a delete.
+        case workspaceKept(reason: String)
+        case workspaceForgotten(reason: String)
     }
 
     public var sequence: UInt64
@@ -129,6 +143,18 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible {
             "Mac port \(Self.spoken(forward)) is not forwarded: \(reason)"
         case .forwardRefused(let forward, let reason):
             "a connection to Mac port \(Self.spoken(forward)) was refused: \(reason)"
+        case .sharesMounted(let root, let remounted):
+            "the guest \(remounted ? "mounted its shares again" : "mounted its shares") at \(root)"
+        case .sharesNotMounted(let reason): "the guest could not mount its shares: \(reason)"
+        case .shareReplayCollapsed(let paths): "\(paths) changes on the Mac reached the guest as their folders"
+        case .shareReplayOff(let reason): "the Mac's changes no longer reach the guest's watchers: \(reason)"
+        case .workspacePushed(let folder, let guestPath): "\(folder) was copied in as the workspace at \(guestPath)"
+        case .workspaceDiffTaken(let path, let changes, let returnPaths, let atStop):
+            "the workspace's diff\(atStop ? ", taken at the stop," : "") is at \(path): \(changes) "
+                + "change\(changes == 1 ? "" : "s"), \(returnPaths) return path\(returnPaths == 1 ? "" : "s")"
+        case .workspaceKept(let reason):
+            "kept with its workspace's diff not taken, until `osmates workspace diff` or a delete: \(reason)"
+        case .workspaceForgotten(let reason): "its workspace was forgotten: \(reason)"
         }
     }
 }

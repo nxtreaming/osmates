@@ -73,6 +73,21 @@ public final class LibraryModel {
         public var app: SSHApp?
     }
 
+    // A workspace's diff OSMates took at a machine's stop, which the app tells the person of (ADR-0082).
+    public struct DiffNotice: Hashable, Sendable {
+        public var machine: String
+        public var patchPath: String
+        public var changes: Int
+        public var returnPaths: Int
+
+        public init(machine: String, patchPath: String, changes: Int, returnPaths: Int) {
+            self.machine = machine
+            self.patchPath = patchPath
+            self.changes = changes
+            self.returnPaths = returnPaths
+        }
+    }
+
     // A worker whose window to bring forward.
     public struct WindowRequest: Hashable, Sendable {
         public var machine: VirtualMachineID
@@ -143,11 +158,14 @@ public final class LibraryModel {
     private var followedCompactions: Set<JobID> = []
     private var compactionsStartedHere: Set<JobID> = []
 
+    private let announceDiff: @MainActor (DiffNotice) -> Void
+
     // `reconnections` yields when the connection to osmatesd ended, as `DaemonConnection.interruptions` does.
     public init(
         service: any VirtualMachineService, jobs: any JobService, reconnections: AsyncStream<Void>, ssh: SSHSetup,
-        timing: Timing = Timing()
+        timing: Timing = Timing(), announceDiff: @escaping @MainActor (DiffNotice) -> Void = { _ in }
     ) {
+        self.announceDiff = announceDiff
         self.service = service
         self.jobs = jobs
         self.reconnections = reconnections
@@ -294,6 +312,7 @@ public final class LibraryModel {
                 // A daemon that restarted numbers its events from 1 again.
                 guard try await service.status().startedAt == status?.startedAt else { return }
                 noteNetworks(in: events)
+                announceDiffs(in: events)
                 if !events.isEmpty {
                     try await reloadListing()
                 }
@@ -317,6 +336,15 @@ public final class LibraryModel {
                 guestNetworks[event.machine] = nil
             default:
                 break
+            }
+        }
+    }
+
+    private func announceDiffs(in events: [VirtualMachineEvent]) {
+        for event in events {
+            if case .workspaceDiffTaken(let path, let changes, let returnPaths, true) = event.kind {
+                announceDiff(
+                    DiffNotice(machine: event.name, patchPath: path, changes: changes, returnPaths: returnPaths))
             }
         }
     }

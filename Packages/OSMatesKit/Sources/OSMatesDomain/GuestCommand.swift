@@ -39,6 +39,12 @@ public struct GuestCommand: Codable, Hashable, Sendable {
         self.architecture = architecture
     }
 
+    // A script as PowerShell's -EncodedCommand takes it, base64 of UTF-16LE, which no quoting in the guest can change.
+    public static func powerShell(_ script: String) -> [String] {
+        let encoded = Data(script.utf16.flatMap { [UInt8($0 & 0xFF), UInt8($0 >> 8)] }).base64EncodedString()
+        return ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded]
+    }
+
     public var process: GuestProcessRequest {
         GuestProcessRequest(
             arguments, environment: environment, workingDirectory: workingDirectory, user: user,

@@ -21,6 +21,8 @@
   gives the engine snapshots with memory, so the window's Include memory and the policy's memory hold on both engines.
   Point 6 is amended by [ADR-0084](0084-port-forwards-through-the-guest-agent.md): forwards apply live too, the worker
   first, then the record, and the Network pane lists them.
+  Point 8 is amended by [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): the Sharing pane's shares are on
+  every library machine, and a share the guest has not mounted says why.
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,

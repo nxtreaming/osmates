@@ -21,6 +21,7 @@ public final class FakeMachineControl: MachineControl {
             statusFailure: ServiceError?, delay: Duration, requested: [MachineSettingChange]
         )
     >(([], nil, nil, nil, .zero, []))
+    private let unmounted = Mutex<String?>(nil)
     public let guest: FakeGuestAgent
 
     public init(
@@ -541,9 +542,18 @@ public final class FakeMachineControl: MachineControl {
         return ClipboardStatus(sharing: sharing, channel: sharing == .off ? .off : .ready(user: "dat"))
     }
 
+    // Why the guest has not mounted the shares; each served share says it.
+    public var sharesUnmounted: String? {
+        get { unmounted.withLock { $0 } }
+        set { unmounted.withLock { $0 = newValue } }
+    }
+
     // The shares the changes applied so far leave the machine.
     public func shares() async throws -> [ShareStatus] {
-        appliedChanges.reduce([SharedFolder]()) { $1.applied(to: $0) }.map { ShareStatus(share: $0) }
+        let unmounted = sharesUnmounted
+        return appliedChanges.reduce([SharedFolder]()) { $1.applied(to: $0) }.map {
+            ShareStatus(share: $0, unmounted: unmounted)
+        }
     }
 
     private let activities = Mutex<(result: MachineActivity?, calls: Int)>((nil, 0))
@@ -564,6 +574,13 @@ public final class FakeMachineControl: MachineControl {
             $0.calls += 1
             return $0.result
         }
+    }
+
+    // Through the guest's agent, forced, as the runner asks it (ADR-0082).
+    public func remountShares() async throws -> ShareMount {
+        let shares = try await shares().map(\.share)
+        return try await guest.mountShares(
+            generation: ShareGeneration.of(shares), names: shares.map(\.name), force: true)
     }
 
     private let pauses = Mutex<(calls: [String], refusal: ServiceError?, snapshotRefusal: ServiceError?)>(

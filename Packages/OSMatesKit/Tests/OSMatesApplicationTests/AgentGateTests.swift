@@ -126,6 +126,18 @@ import Testing
                         paths: FileCopy(host: "/Users/dat/Downloads/a.txt", guest: "/tmp/a.txt"))),
                 media: nil)
         },
+        Call(name: "workspace push", asked: .copy(.toGuest), leases: true) { gate, machine in
+            _ = try await gate.startJob(
+                .workspacePush(
+                    machine: machine.name, request: WorkspaceRequest(folder: "/Users/dat/Documents/app"),
+                    replace: false),
+                media: nil)
+        },
+        // The machine is stopped, so the diff starts and stops it.
+        Call(name: "workspace diff", asked: .copy(.toMac), leases: true) { gate, machine in
+            _ = try await gate.startJob(
+                .workspaceDiff(machine: machine.name, output: "/Users/dat/Downloads/app.patch"), media: nil)
+        },
         Call(name: "pull", asked: .copy(.toMac), leases: false) { gate, machine in
             _ = try await gate.startJob(
                 .transfer(
@@ -178,6 +190,70 @@ import Testing
             let holder = try await world.supervisor.info(of: machine.name).control?.holder.session
             #expect((holder == session.process) == leases, "\(name)")
         }
+    }
+
+    // A workspace's copies are host transfers that an allowed folder covers, and are asked about otherwise (ADR-0082).
+    @Test func anAllowedFolderCoversAWorkspace() async throws {
+        let machine = try await world.machine()
+        try await world.grant(
+            [.hostTransfer, .lifecycle], on: .machine("dev"), folders: [FolderAllowance(path: "/Users/dat/Documents")])
+        let gate = world.gate(try await world.session())
+        do {
+            _ = try await gate.startJob(
+                .workspacePush(
+                    machine: machine.name, request: WorkspaceRequest(folder: "/Users/dat/Documents/app"),
+                    replace: false),
+                media: nil)
+        } catch ServiceError.approvalPending {
+            Issue.record("The allowed folder covers the push.")
+        } catch {}
+        let ticket = try await world.ticket {
+            _ = try await gate.startJob(
+                .workspacePush(
+                    machine: machine.name, request: WorkspaceRequest(folder: "/Users/dat/Downloads/app"),
+                    replace: false),
+                media: nil)
+        }
+        guard case .copy(let copy) = try await world.question(ticket).subject else {
+            Issue.record("A folder outside is asked about.")
+            return
+        }
+        #expect(copy.direction == .toGuest && copy.hostPath == "/Users/dat/Downloads/app")
+    }
+
+    // ADR-0082 point 11: a workspace's diff comes out at an agent's stop, whatever its request says.
+    @Test func anAgentsStopTakesTheDiff() async throws {
+        var machine = try await world.machine()
+        machine.isEphemeral = true
+        machine.workspace = WorkspaceRecord(
+            folder: "/Users/dat/app", guestPath: "/home/dat/app", isGitWorkTree: false, files: 1, bytes: 1)
+        try await world.store.update(machine)
+        try await world.run(machine)
+        try await world.grant([.lifecycle], on: .machine("dev"), for: .always)
+        let gate = world.gate(try await world.session())
+
+        _ = try await gate.stop(machine.id, force: false, workspace: .discard)
+
+        #expect(try await world.library.machine(named: "dev").workspace != nil, "not let go as .discard would")
+    }
+
+    // A diff of a stopped machine starts and stops it, which the lifecycle scope covers (ADR-0082 point 13).
+    @Test func anAgentsDiffOfAStoppedMachineNeedsTheLifecycle() async throws {
+        let machine = try await world.machine()
+        try await world.grant(
+            [.hostTransfer], on: .machine("dev"), for: .always, folders: [FolderAllowance(path: "/Users/dat/Downloads")]
+        )
+        let gate = world.gate(try await world.session())
+        let diff = JobRequest.workspaceDiff(machine: machine.name, output: "/Users/dat/Downloads/a.patch")
+
+        let ticket = try await world.ticket { _ = try await gate.startJob(diff, media: nil) }
+        guard case .grant(let grant) = try await world.question(ticket).subject else {
+            Issue.record("Starting the machine is asked about.")
+            return
+        }
+        #expect(grant.needed == [.lifecycle])
+        try await world.run(machine)
+        _ = try await gate.startJob(diff, media: nil)
     }
 
     // Taking the lease on purpose needs a scope that changes the machine.
@@ -279,6 +355,7 @@ import Testing
                     GrantRequest(client: "x", target: .newMachines, scopes: [.lifecycle], duration: .day))
             },
             { try await gate.answer(ApprovalID(), with: .allow(duration: .always)) },
+            { _ = try await gate.remountShares(of: machine.name) },
         ]
         for refusal in refusals {
             do {

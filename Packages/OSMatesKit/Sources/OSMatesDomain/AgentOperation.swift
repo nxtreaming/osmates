@@ -232,9 +232,11 @@ public struct AgentOperation: Hashable, Sendable {
         }
     }
 
-    // A job's operations, with `machine` naming the machines it names and `media` the path of a file it was handed.
+    // A job's operations, with `machine` naming the machines it names, `media` the path of a file it was handed and
+    // `diffs` the folder a workspace's diff goes to when the job names none (ADR-0082 point 13).
     public static func classify(
-        _ job: JobRequest, by client: String, media: String?, machine: (String) throws -> MachineFacts
+        _ job: JobRequest, by client: String, media: String?, diffs: String,
+        machine: (String) throws -> MachineFacts
     ) throws -> [AgentOperation] {
         switch job {
         case .createMachine(let request):
@@ -262,6 +264,16 @@ public struct AgentOperation: Hashable, Sendable {
                 + request.copiesOut.map {
                     .copy(.toMac, on: source, host: $0.host, guest: $0.guest, intoMachine: false)
                 }
+                + (request.workspace.map { workspace in
+                    [
+                        .copy(
+                            .toGuest, on: source, host: workspace.folder, guest: workspace.guestPath ?? "the workspace",
+                            intoMachine: false),
+                        .copy(
+                            .toMac, on: source, host: request.diffOutput ?? diffs, guest: "the workspace",
+                            intoMachine: false),
+                    ]
+                } ?? [])
         case .transfer(let transfer):
             let facts = try machine(transfer.machine)
             return [
@@ -279,6 +291,13 @@ public struct AgentOperation: Hashable, Sendable {
             }
         case .compactDisk:
             throw AgentOperationError.personOnly("Compacting a disk")
+        case .workspacePush(let name, let request, _):
+            return [
+                .copy(
+                    .toGuest, on: try machine(name), host: request.folder, guest: request.guestPath ?? "the workspace")
+            ]
+        case .workspaceDiff(let name, let output):
+            return [.copy(.toMac, on: try machine(name), host: output ?? diffs, guest: "the workspace")]
         }
     }
 }

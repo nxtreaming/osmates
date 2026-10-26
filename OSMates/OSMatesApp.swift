@@ -8,7 +8,6 @@ import OSMatesPresentation
 import OSMatesSSH
 import OSMatesXPC
 import SwiftUI
-import UserNotifications
 
 @main
 struct OSMatesApp: App {
@@ -22,23 +21,24 @@ struct OSMatesApp: App {
     @State private var background = BackgroundService(launchAgent: Self.launchAgent)
     @State private var requests = WindowRequests()
     private let daemon: DaemonServices
-    private let notifier: ApprovalNotifier
+    private let notifications: AppNotifications
 
     // One connection serves every port; its interruptions reload the library (ADR-0047).
     init() {
         let connection = DaemonConnection.app()
         let service = XPCVirtualMachineService(connection: connection)
         daemon = DaemonServices(service: service, jobs: service)
+        let notifications = AppNotifications()
+        self.notifications = notifications
         _library = State(
             initialValue: LibraryModel(
-                service: service, jobs: service, reconnections: connection.interruptions, ssh: Self.ssh()))
-        let notifier = ApprovalNotifier()
+                service: service, jobs: service, reconnections: connection.interruptions, ssh: Self.ssh(),
+                announceDiff: { notifications.diffs.post($0) }))
         let approvals = ApprovalModel(
             access: service,
-            alerts: ApprovalModel.Alerts(announce: notifier.announce, withdraw: notifier.withdraw))
-        notifier.approvals = approvals
-        UNUserNotificationCenter.current().delegate = notifier
-        self.notifier = notifier
+            alerts: ApprovalModel.Alerts(
+                announce: notifications.approvals.announce, withdraw: notifications.approvals.withdraw))
+        notifications.approvals.approvals = approvals
         _approvals = State(initialValue: approvals)
         _agents = State(initialValue: AgentsModel(access: service))
     }

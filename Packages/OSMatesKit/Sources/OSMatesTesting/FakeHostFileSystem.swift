@@ -16,6 +16,11 @@ public final class FakeHostFileSystem: HostFileSystem {
         var links: Set<String> = []
         var aliases: [String: String] = [:]
         var handed: [String: String] = [:]
+        var linkTargets: [String: String] = [:]
+        var specials: Set<String> = []
+        var executables: Set<String> = []
+        var times: [String: (seconds: Int64, nanoseconds: UInt32)] = [:]
+        var gitFolders: [(plan: GitFolderPlan, folder: String)] = []
     }
 
     private let state = Mutex(State())
@@ -94,6 +99,7 @@ public final class FakeHostFileSystem: HostFileSystem {
             state.files = state.files.filter { !inside($0.key) }
             state.folders = state.folders.filter { !inside($0.key) }
             state.extracted = state.extracted.filter { !inside($0.key) }
+            state.linkTargets = state.linkTargets.filter { !inside($0.key) }
         }
     }
 
@@ -162,6 +168,126 @@ public final class FakeHostFileSystem: HostFileSystem {
     public func checkPlainItems(_ names: [String], in folder: String) throws {
         if let link = unpackedLink {
             throw ServiceError.controlFailed("\(folder)/\(link) is a symbolic link")
+        }
+    }
+
+    // A symbolic link that a workspace's copy takes as a link, with its target (ADR-0082).
+    public func addLink(_ path: String, to target: String) {
+        state.withLock { $0.linkTargets[path] = target }
+    }
+
+    // A pipe or a socket, which a workspace's copy leaves out.
+    public func addSpecialFile(_ path: String) {
+        state.withLock { _ = $0.specials.insert(path) }
+    }
+
+    public func makeExecutable(_ path: String) {
+        state.withLock { _ = $0.executables.insert(path) }
+    }
+
+    // The modification time `status(of:)` gives a file.
+    public func setModified(_ path: String, seconds: Int64, nanoseconds: UInt32 = 0) {
+        state.withLock { $0.times[path] = (seconds, nanoseconds) }
+    }
+
+    // The git folders built, with the folder each went into.
+    public var gitFolders: [(plan: GitFolderPlan, folder: String)] {
+        state.withLock { $0.gitFolders }
+    }
+
+    // Files and links below `folder`, as `names` lists them or all of them, copied below `staging`.
+    public func cloneTree(_ names: [String]?, from folder: String, into staging: String) throws -> ClonedTree {
+        try state.withLock { state in
+            let prefix = folder + "/"
+            let below = { (path: String) in path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : nil }
+            let wanted =
+                names
+                ?? (Array(state.files.keys) + Array(state.linkTargets.keys) + Array(state.specials)).compactMap(below)
+            var tree = ClonedTree()
+            state.folders[staging] = HostItem(kind: .folder, size: 0)
+            for name in wanted.sorted(by: { $0.utf8.lexicographicallyPrecedes($1.utf8) }) {
+                let path = prefix + name
+                if state.links.contains(where: { path.hasPrefix($0 + "/") }) {
+                    throw ServiceError.workspaceRefused("\(path) is no longer a folder of the workspace.")
+                }
+                if let data = state.files[path] {
+                    state.files[staging + "/" + name] = data
+                    tree.entries.append(
+                        WorkspaceEntry(
+                            path: name, kind: .file, executable: state.executables.contains(path),
+                            size: UInt64(data.count), sha256: FakeHostFileSystem.sha256(data)))
+                } else if let target = state.linkTargets[path] {
+                    state.linkTargets[staging + "/" + name] = target
+                    tree.entries.append(
+                        WorkspaceEntry(
+                            path: name, kind: .link, size: UInt64(target.utf8.count),
+                            sha256: FakeHostFileSystem.sha256(Data(target.utf8)), target: target))
+                } else if state.specials.contains(path) {
+                    tree.leftOut.append(
+                        WorkspaceLeftOut(path: name, reason: "a special file, such as a pipe or a socket"))
+                }
+            }
+            return tree
+        }
+    }
+
+    // Each item's files copied to its place, then the plan's own files written.
+    public func cloneGitFolder(_ plan: GitFolderPlan, into folder: String) throws {
+        state.withLock { state in
+            state.gitFolders.append((plan, folder))
+            for item in plan.items {
+                let source = item.gitDir + "/" + item.name
+                for (path, data) in state.files where path == source || path.hasPrefix(source + "/") {
+                    state.files[folder + "/" + item.destination + path.dropFirst(source.count)] = data
+                }
+            }
+            for name in plan.folders {
+                state.folders[folder + "/" + name] = HostItem(kind: .folder, size: 0)
+            }
+            for (name, data) in plan.files {
+                state.files[folder + "/" + name] = data
+            }
+        }
+    }
+
+    public func read(_ path: String, limit: UInt64) throws -> [UInt8] {
+        guard let data = self[file: path] else { throw CocoaError(.fileNoSuchFile) }
+        guard UInt64(data.count) <= limit else { throw CocoaError(.fileReadTooLarge) }
+        return Array(data)
+    }
+
+    public func makeFolder(_ path: String) throws {
+        state.withLock { state in
+            if state.folders[path] == nil {
+                state.folders[path] = HostItem(kind: .folder, size: 0)
+            }
+        }
+    }
+
+    public func status(of path: String) -> HostItemStatus? {
+        state.withLock { state in
+            let time = state.times[path] ?? (0, 0)
+            if let data = state.files[path] {
+                return HostItemStatus(
+                    kind: .file, size: UInt64(data.count), modifiedSeconds: time.seconds,
+                    modifiedNanoseconds: time.nanoseconds)
+            }
+            if let target = state.linkTargets[path] {
+                return HostItemStatus(
+                    kind: .link, size: UInt64(target.utf8.count), modifiedSeconds: time.seconds,
+                    modifiedNanoseconds: time.nanoseconds)
+            }
+            if state.links.contains(path) {
+                return HostItemStatus(kind: .link, size: 0, modifiedSeconds: 0, modifiedNanoseconds: 0)
+            }
+            if state.specials.contains(path) {
+                return HostItemStatus(kind: .other, size: 0, modifiedSeconds: 0, modifiedNanoseconds: 0)
+            }
+            let held = state.folders[path] != nil || state.files.keys.contains { $0.hasPrefix(path + "/") }
+            return held
+                ? HostItemStatus(
+                    kind: .folder, size: 0, modifiedSeconds: time.seconds, modifiedNanoseconds: time.nanoseconds)
+                : nil
         }
     }
 

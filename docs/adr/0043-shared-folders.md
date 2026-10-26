@@ -16,7 +16,9 @@
   [ADR-0077](0077-agent-permissions-approvals-and-leases.md): shares are `host_transfer` for an agent, and an agent's
   clone gets none.
   [ADR-0079](0079-snapshots-and-machine-settings.md) puts shares in the Settings window, whose Read Only switch replaces
-  a share with the same name.
+  a share with the same name. Points 5, 7 and 9 are amended by
+  [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): a time equal to the file's at 100 ns is left as it is,
+  machines on Virtualization.framework take shares, and `sharesRoot` is the mount point in Linux and macOS.
 - Date: 2026-10-11
 - Evidence: `FUSEServerTests`, `VirtioFileSystemTests`, `FramebufferDropTests`, `PCISlotsTests`, `SharedFolderTests`,
   `MachineSettingChangeTests`, `WindowsAnswerFileTests`, `WindowsDriverTests`, `FileMachineStoreTests`,

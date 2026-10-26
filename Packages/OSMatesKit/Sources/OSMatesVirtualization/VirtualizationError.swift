@@ -21,6 +21,8 @@ public enum VirtualizationError: Error, Sendable, Equatable {
     case macPlatformUnavailable(String)
     case installationFailed(String)
     case sharesUnavailable
+    // The framework did not save the memory of a machine that serves these shares.
+    case saveRefusedWithShares([String], String)
     case realTimeClockUnavailable
 }
 
@@ -63,8 +65,13 @@ extension VirtualizationError: CustomStringConvertible {
             "The Mac platform cannot be configured: \(reason)"
         case .installationFailed(let reason):
             "macOS could not be installed: \(reason)"
+        case .saveRefusedWithShares(let shares, let reason):
+            "The machine's memory was not saved while it serves its shares \(shares.joined(separator: ", ")): "
+                + "\(reason.hasSuffix(".") ? String(reason.dropLast()) : reason). Take the shares away with "
+                + "`osmates vm set --unshare`, or take a snapshot without memory."
         case .sharesUnavailable:
-            SharedFolderError.notOnThisEngine.description
+            "The machine's configuration has no share device tagged \(SharedFolder.tag), which the builder gives "
+                + "every machine."
         case .realTimeClockUnavailable:
             "Virtualization.framework keeps the machine's real-time clock, which OSMates does not set."
         }

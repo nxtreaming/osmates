@@ -1,9 +1,11 @@
 import Foundation
 import OSMatesDomain
 
-// The machine's shares, which the worker opens and the guest sees under its share drive (ADR-0043).
+// The machine's shares, which the worker serves and the guest sees under its share drive or mount point (ADR-0043,
+// ADR-0082).
 extension VirtualMachineRunner {
-    // Before the machine starts. A share whose folder the worker cannot open is left out, and the events say why.
+    // Before the machine starts, and on Virtualization.framework before a restored machine resumes. A share whose
+    // folder the worker cannot open is left out, and the events say why.
     func startShares(_ shares: [SharedFolder], outside protected: [URL], on machine: any RunningMachine) async {
         guard !shares.isEmpty else { return }
         let statuses: [ShareStatus]
@@ -21,7 +23,8 @@ extension VirtualMachineRunner {
         }
     }
 
-    // A share the worker cannot open fails the change, and the guest keeps the shares it had.
+    // A share the worker cannot open fails the change, and the guest keeps the shares it had. The agent then mounts
+    // the new set.
     func applyShares(_ change: MachineSettingChange, to current: [SharedFolder], outside protected: [URL])
         async throws
     {
@@ -39,18 +42,131 @@ extension VirtualMachineRunner {
             throw ServiceError.shareUnavailable(problem)
         }
         shareStatuses = statuses
+        startShareMount()
     }
 
+    // A share the mount did not have when the agent mounted is not where the guest sees the others.
     public func shares() async -> [ShareStatus] {
-        shareStatuses
+        let eventsOff = await shareReplay?.offReason
+        return shareStatuses.map { status in
+            var status = status
+            guard status.problem == nil else { return status }
+            let share = status.share
+            if let mount = shareMount, mount.shares.contains(where: { $0.isMounted(as: share) }) {
+                status.guestPath =
+                    SharePaths(shares: [share], guestRoot: mount.root)
+                    .guestPath(of: share.folder.path(percentEncoded: false))?.path
+            } else {
+                status.unmounted = shareMountFailure ?? "the guest's agent has not mounted it yet"
+            }
+            if share.events, !share.readOnly {
+                status.eventsOff = eventsOff
+            }
+            return status
+        }
+    }
+
+    var servedShares: [SharedFolder] {
+        shareStatuses.filter { $0.problem == nil }.map(\.share)
     }
 
     // The shares the guest sees now, by the paths the Mac and the guest give them. Nil while the guest has not
     // mounted them, or the machine has none.
     func sharePaths(with agent: any GuestAgent) async -> SharePaths? {
-        let served = shareStatuses.filter { $0.problem == nil }.map(\.share)
-        guard !served.isEmpty, let root = try? await agent.info().sharesRoot else { return nil }
+        let served = servedShares
+        guard !served.isEmpty else { return nil }
+        if let root = shareMount?.root {
+            return SharePaths(shares: served, guestRoot: root)
+        }
+        guard let root = try? await agent.info().sharesRoot else { return nil }
         return SharePaths(shares: served, guestRoot: root)
+    }
+
+    // Once the agent answers, after a restore and after a change: the agent mounts the served shares, again when they
+    // changed, and the Mac's changes are replayed there. Windows answers with its drive once virtiofs.exe has mounted
+    // it, which can take a while after the agent answers. A machine that never had shares mounts nothing.
+    func startShareMount() {
+        guard !servedShares.isEmpty || shareMount != nil else { return }
+        shareMounting?.cancel()
+        shareMounting = Task { [weak self] in
+            for _ in 0..<Self.shareMountAttempts {
+                guard let self, !Task.isCancelled else { return }
+                do {
+                    if try await self.mountShares(force: false).root != nil { return }
+                } catch {
+                    await self.noteMountFailure(error)
+                }
+                try? await Task.sleep(for: Self.shareMountRetry)
+            }
+        }
+    }
+
+    static let shareMountAttempts = 24
+    static let shareMountRetry = Duration.seconds(5)
+
+    @discardableResult
+    func mountShares(force: Bool) async throws -> ShareMount {
+        let served = servedShares
+        let generation = ShareGeneration.of(served)
+        let mount = try await withGuestAgent(waiting: timing.pasteWait) { agent in
+            try await agent.mountShares(generation: generation, names: served.map(\.name), force: force)
+        }
+        guard let root = mount.root, mount.mounted else { return mount }
+        let isNew = shareMount?.root != root || shareMount?.generation != generation || mount.remounted
+        shareMount = (root, generation, served)
+        shareMountFailure = nil
+        if isNew {
+            log("The guest mounted its shares at \(root)\(mount.remounted ? " again" : "").")
+            await record(.sharesMounted(root: root, remounted: mount.remounted))
+        }
+        await shareEventReplay()?.serve(served, root: root)
+        return mount
+    }
+
+    public func remountShares() async throws -> ShareMount {
+        guard let machine, await machine.isRunning else { throw ServiceError.workerNotReady(id) }
+        try refuseWhilePaused()
+        do {
+            return try await mountShares(force: true)
+        } catch {
+            await noteMountFailure(error)
+            throw error
+        }
+    }
+
+    // Once for each new reason; the events say it, and `vm info` until a mount succeeds.
+    private func noteMountFailure(_ error: any Error) async {
+        let reason = String(describing: error)
+        log("The guest did not mount its shares: \(reason)")
+        guard reason != shareMountFailure else { return }
+        shareMountFailure = reason
+        await record(.sharesNotMounted(reason: reason))
+    }
+
+    private func shareEventReplay() -> ShareEventReplay? {
+        if let shareReplay { return shareReplay }
+        guard let shareEvents, let spec = assignment?.spec, let system = spec.system else { return nil }
+        let replay = ShareEventReplay(
+            host: shareEvents, ignoringSelf: spec.boot.engine == .hypervisor, system: system,
+            send: { [weak self] items in
+                guard let self else { throw ServiceError.workerNotReady(VirtualMachineID()) }
+                return try await self.replayShareChanges(items)
+            },
+            record: { [weak self] event in await self?.record(event) }, log: log)
+        shareReplay = replay
+        return replay
+    }
+
+    // Only while the agent answers: a replay that waits would only come late.
+    private func replayShareChanges(_ items: [ShareReplay]) async throws -> ShareReplayResult {
+        guard pauseReason == nil else { return ShareReplayResult(replayed: 0, unchanged: items.count) }
+        return try await withGuestAgent(waiting: .seconds(1)) { try await $0.replayShareChanges(items) }
+    }
+
+    func stopShareEvents() async {
+        shareMounting?.cancel()
+        shareMounting = nil
+        await shareReplay?.stop()
     }
 }
 

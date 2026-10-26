@@ -336,6 +336,29 @@ import Testing
         #expect(xattr?.error == LinuxErrno.notImplemented)
     }
 
+    // Windows gives times in 100 ns: the agent's replay sets the time the file has, which keeps its nanoseconds
+    // (ADR-0082).
+    @Test func leavesATimeEqualAtAHundredNanoseconds() throws {
+        let work = try share()
+        try folder.write("x", to: "a.txt")
+        let path = folder.url.appending(path: "a.txt").path(percentEncoded: false)
+        var times = [
+            timespec(tv_sec: 0, tv_nsec: Int(UTIME_OMIT)), timespec(tv_sec: 1_800_000_000, tv_nsec: 123_456_789),
+        ]
+        #expect(utimensat(AT_FDCWD, path, &times, 0) == 0)
+        let file = try #require(client.lookup(work, "a.txt")).node
+        let modified = { () -> timespec in
+            var status = stat()
+            _ = lstat(path, &status)
+            return status.st_mtimespec
+        }
+
+        #expect(client.setattr(file, valid: 32, mtime: 1_800_000_000, mtimeNanoseconds: 123_456_700)?.error == 0)
+        #expect(modified().tv_sec == 1_800_000_000 && modified().tv_nsec == 123_456_789, "left as it is")
+        #expect(client.setattr(file, valid: 32, mtime: 1_800_000_000, mtimeNanoseconds: 123_456_600)?.error == 0)
+        #expect(modified().tv_nsec == 123_456_600, "another time is set")
+    }
+
     @Test func roundTripsFiles() throws {
         let work = try share()
         let created = try #require(client.create(work, "data.bin", flags: Self.readWrite | Self.exclusive))

@@ -124,6 +124,8 @@ public final class XPCWorkerCoordinator: WorkerCoordinator {
             return .shares(try await control.shares())
         case .activity:
             return .activity(try await control.activity())
+        case .remountShares:
+            return .shareMount(try await control.remountShares())
         case .pause:
             try await control.pause()
             return .done

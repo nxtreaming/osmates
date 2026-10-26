@@ -4,6 +4,8 @@ public struct CloudInitSeed: Hashable, Sendable {
     public var instanceID: String
     public var hostname: String
     public var user: String
+    // The Mac user's ID, so that the account owns the Mac user's files in a share (ADR-0082). Nil leaves the image's.
+    public var uid: UInt32?
     public var authorizedKeys: [String]
     public var macAddress: MACAddress
     // The NAT gateway's DNS proxy fails when another server holds port 53 on the host (ADR-0015).
@@ -13,6 +15,7 @@ public struct CloudInitSeed: Hashable, Sendable {
         instanceID: String,
         hostname: String,
         user: String,
+        uid: UInt32? = nil,
         authorizedKeys: [String] = [],
         macAddress: MACAddress,
         nameservers: [IPv4Address] = []
@@ -20,6 +23,7 @@ public struct CloudInitSeed: Hashable, Sendable {
         self.instanceID = instanceID
         self.hostname = hostname
         self.user = user
+        self.uid = uid
         self.authorizedKeys = authorizedKeys
         self.macAddress = macAddress
         self.nameservers = nameservers
@@ -40,6 +44,10 @@ public struct CloudInitSeed: Hashable, Sendable {
             ("sudo", .string("ALL=(ALL) NOPASSWD:ALL")),
             ("lock_passwd", .bool(true)),
         ]
+        // cloud-init's schema takes the ID as an integer; a string is deprecated.
+        if let uid {
+            account.append(("uid", .integer(Int(uid))))
+        }
         if !authorizedKeys.isEmpty {
             account.append(("ssh_authorized_keys", .list(authorizedKeys.map(YAML.string))))
         }
@@ -67,7 +75,7 @@ public struct CloudInitSeed: Hashable, Sendable {
     // MARK: - Guest agent (ADR-0016)
 
     public static let agentFileName = "osmates-agent"
-    static let agentPath = "/usr/local/bin/osmates-agent"
+    static let agentPath = GuestAgentPackage.program(for: .linux)
     static let agentUnitPath = "/etc/systemd/system/osmates-agent.service"
 
     static let agentUnit = """

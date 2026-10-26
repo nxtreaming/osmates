@@ -12,6 +12,9 @@ public actor MachineLibrary {
     private let hostNetwork: any HostNetwork
     private let bundleLock: any BundleLock
     private let defaultUser: String
+    // The Mac user's ID, which new Linux machines' accounts get, so that they own the Mac user's files in a share
+    // (ADR-0082).
+    private let hostUserID: UInt32?
     private let hostBuild: String?
     // The CLI ssh runs as its ProxyCommand, the person's ssh configuration, and the names the Mac answers to.
     private let sshCommand: URL
@@ -40,9 +43,11 @@ public actor MachineLibrary {
         sshCommand: URL,
         personSSH: any PersonSSHConfiguration,
         macName: String,
-        hostBuild: String? = nil
+        hostBuild: String? = nil,
+        hostUserID: UInt32? = nil
     ) {
         self.hostBuild = hostBuild
+        self.hostUserID = hostUserID
         self.sshCommand = sshCommand
         self.personSSH = personSSH
         reservedHostNames = SSHHostNames.reserved(macName: macName)
@@ -570,6 +575,7 @@ public actor MachineLibrary {
             instanceID: machine.id.description.lowercased(),
             hostname: machine.name,
             user: machine.account.user,
+            uid: hostUserID,
             authorizedKeys: machine.account.authorizedKeys,
             macAddress: macAddress,
             nameservers: hostNetwork.nameservers()
@@ -594,6 +600,34 @@ public actor MachineLibrary {
         } catch let error as SharedFolderError {
             throw ServiceError.invalidShare(error.description)
         }
+    }
+
+    public nonisolated func bundle(of machine: MachineConfiguration) -> MachineBundle {
+        store.bundle(for: machine.id)
+    }
+
+    // Nil when the machine has no workspace (ADR-0082).
+    public func recordWorkspace(_ record: WorkspaceRecord?, of machine: MachineConfiguration) async throws {
+        guard var current = try await machines().first(where: { $0.id == machine.id }) else {
+            throw ServiceError.noSuchMachine(machine.name)
+        }
+        current.workspace = record
+        try await storing { try await store.update(current) }
+    }
+
+    // Only while the machine still has the push `id`'s workspace.
+    public func updateWorkspace(
+        _ id: UUID, of machine: MachineConfiguration, _ change: @Sendable (inout WorkspaceRecord) -> Void
+    ) async throws {
+        guard var current = try await machines().first(where: { $0.id == machine.id }) else {
+            throw ServiceError.noSuchMachine(machine.name)
+        }
+        guard var record = current.workspace, record.id == id else {
+            throw ServiceError.workspaceRefused("\(machine.name)'s workspace was replaced or forgotten meanwhile.")
+        }
+        change(&record)
+        current.workspace = record
+        try await storing { try await store.update(current) }
     }
 
     // A change osmatesd has checked, and the machine's worker has applied if it runs. Returns the machine as recorded.
@@ -638,12 +672,15 @@ public actor MachineLibrary {
     public func clone(
         _ source: MachineConfiguration, files: SnapshotFiles?, snapshot: String?, as name: String, isEphemeral: Bool,
         owner: MachineOwner?, clipboard: ClipboardSharing? = nil, shares: [SharedFolder]? = nil, creator: String? = nil,
-        staging: (@Sendable () async throws -> Void)? = nil
+        preset: MachinePreset? = nil, staging: (@Sendable () async throws -> Void)? = nil
     ) async throws -> MachineConfiguration {
         var clone = source
         clone.creator = creator
         clone.clipboard = clipboard ?? source.clipboard
         clone.shares = shares ?? source.shares
+        clone.preset = preset
+        // A workspace belongs to the machine it was pushed to (ADR-0082).
+        clone.workspace = nil
         clone.id = VirtualMachineID()
         clone.name = name
         clone.createdAt = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded(.down))

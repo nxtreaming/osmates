@@ -72,6 +72,13 @@ public protocol GuestAgent: Sendable {
     ) async throws -> GuestTunnelChunk
     // A tunnel the agent no longer holds is closed already.
     func closeTunnel(_ tunnel: String, reset: Bool) async throws
+
+    // Mounts the share device where the guest sees the shares, again when `generation` differs from the one it
+    // mounted with or `force` says so (ADR-0082). A mount something in the guest uses takes a new generation without
+    // `force` when it lists `names`, the served shares'. Windows answers with its drive and changes nothing.
+    func mountShares(generation: String, names: [String], force: Bool) async throws -> ShareMount
+    // Has the guest's watchers hear of the Mac's changes at these paths, below the shares' root.
+    func replayShareChanges(_ items: [ShareReplay]) async throws -> ShareReplayResult
 }
 
 // A connection to the guest's agent, of whatever build. Only an agent of the app's build serves requests; any other is

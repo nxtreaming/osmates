@@ -109,6 +109,29 @@ public final class FUSEServer: @unchecked Sendable {
         }
     }
 
+    // The check the file server makes of a share's folder, for Virtualization.framework's shares: its path on its
+    // volume, which neither holds nor is inside one of `protected` or `others`, the paths of shares this one goes
+    // with (ADR-0082). It opens the folder, so macOS asks the person here for one it guards.
+    public static func checkFolder(_ share: SharedFolder, outside protected: [URL], others: [URL]) -> Result<
+        URL, ShareCheckFailure
+    > {
+        let opened: OpenedFolder
+        do throws(ShareProblem) {
+            opened = try open(share)
+        } catch {
+            return .failure(ShareCheckFailure(description: error.description))
+        }
+        close(opened.descriptor)
+        let path = share.folder.path(percentEncoded: false)
+        if protected.map(volumePath).contains(where: { SharedFolder.overlap(opened.real, $0) }) {
+            return .failure(ShareCheckFailure(description: ShareProblem.protected(path).description))
+        }
+        if others.contains(where: { SharedFolder.overlap(opened.real, $0) }) {
+            return .failure(ShareCheckFailure(description: ShareProblem.overlapping(path).description))
+        }
+        return .success(opened.real)
+    }
+
     // A share's folder, open, as the person's path leads to it, and its path on its volume.
     struct OpenedFolder {
         var descriptor: Int32
@@ -642,17 +665,26 @@ public final class FUSEServer: @unchecked Sendable {
                 guard ftruncate(descriptor, off_t(clamping: size)) == 0 else { throw .system }
             }
         }
+        // Windows gives times in 100 ns: one that equals the file's at that precision, as the agent's replay of a Mac
+        // change sets it, is left as it is, so that the Mac's file keeps its nanoseconds (ADR-0082).
         let times =
             [
-                (FUSE.SetAttribute.accessTime, FUSE.SetAttribute.accessTimeNow, accessTime, accessNanoseconds),
+                (
+                    FUSE.SetAttribute.accessTime, FUSE.SetAttribute.accessTimeNow, accessTime, accessNanoseconds,
+                    status.st_atimespec
+                ),
                 (
                     FUSE.SetAttribute.modificationTime, FUSE.SetAttribute.modificationTimeNow, modificationTime,
-                    modificationNanoseconds
+                    modificationNanoseconds, status.st_mtimespec
                 ),
-            ].map { set, now, seconds, nanoseconds in
+            ].map { set, now, seconds, nanoseconds, current in
                 if valid & now != 0 { return timespec(tv_sec: 0, tv_nsec: Int(UTIME_NOW)) }
                 if valid & set != 0 {
-                    return timespec(tv_sec: Int(Int64(bitPattern: seconds)), tv_nsec: Int(nanoseconds))
+                    let given = timespec(tv_sec: Int(Int64(bitPattern: seconds)), tv_nsec: Int(nanoseconds))
+                    if given.tv_sec == current.tv_sec, given.tv_nsec == current.tv_nsec / 100 * 100 {
+                        return timespec(tv_sec: 0, tv_nsec: Int(UTIME_OMIT))
+                    }
+                    return given
                 }
                 return timespec(tv_sec: 0, tv_nsec: Int(UTIME_OMIT))
             }
@@ -1161,6 +1193,10 @@ public final class FUSEServer: @unchecked Sendable {
     static func withName<Result>(_ name: [UInt8], _ body: (UnsafePointer<CChar>) -> Result) -> Result {
         body(name.map { CChar(bitPattern: $0) } + [0])
     }
+}
+
+public struct ShareCheckFailure: Error, CustomStringConvertible, Sendable {
+    public var description: String
 }
 
 enum ShareProblem: Error, CustomStringConvertible {

@@ -120,8 +120,6 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         }
         if let shares, !shares.isEmpty {
             do {
-                // Until DV-02 brings them to Virtualization.framework.
-                guard boot.engine == .hypervisor else { throw SharedFolderError.notOnThisEngine }
                 try SharedFolder.validate(shares)
             } catch let error as SharedFolderError {
                 throw VirtualMachineSpecError.invalidShares(error)

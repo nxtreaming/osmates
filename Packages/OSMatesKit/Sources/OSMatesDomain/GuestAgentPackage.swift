@@ -27,6 +27,15 @@ public struct GuestAgentPackage: Hashable, Sendable, CustomStringConvertible {
 
     // Agents of every build refuse a larger update.
     public static let maximumPayload = 64 << 20
+
+    // Where the agent is installed: root's in Linux and macOS; Windows finds the service's by its name.
+    public static func program(for system: GuestOperatingSystem) -> String {
+        switch system {
+        case .linux: "/usr/local/bin/osmates-agent"
+        case .macOS: "/Library/Application Support/OSMates/osmates-agent"
+        case .windows: "osmates-agent"
+        }
+    }
 }
 
 // Contents/Resources/GuestAgents.json, which scripts/build-guest-agent.sh writes next to the agents.

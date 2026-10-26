@@ -128,7 +128,13 @@ room in the guest and on the Mac while it runs, and turns the notifications back
 caches and ACPI tables with the vCPU configuration's caches. The `activity` step keeps a thread busy on each of the
 guest's CPUs for 40 seconds, reads `vm info` every 5 seconds meanwhile and for 40 seconds after, then takes a snapshot
 with memory of the machine, which needs the same room as `memory-snapshot`, and deletes it
-([ADR-0076](docs/adr/0076-processors-caches-and-activity.md)).
+([ADR-0076](docs/adr/0076-processors-caches-and-activity.md)). The `workspace` step pushes a small
+repository with a link into the machine, checks that the link is a file holding its target and that the account owns
+every item, with `git status` as the user signed in at the screen when Git for Windows is in the guest (with
+`OSMATES_WINDOWS_GIT=1` its absence fails the step), edits the copy with PowerShell and
+applies its diff on the Mac with Xcode's git; `share-events` waits in a FileSystemWatcher for the Mac's edit of a share
+and checks that the Mac's file keeps its time to the nanosecond
+([ADR-0082](docs/adr/0082-workspaces-and-shares-on-virtualization.md)).
 `restart-loop` boots a clone of the machine without its disk driver, and `servicing-stop` stages a pinned cumulative
 update with DISM on the machine and stops it over the update, then on a clone and forces the clone's stop in it; on a
 clone of the base DISM took 7 minutes and the stop 1 to 6. The step runs from the ISO, and from a base or on a kept
@@ -151,6 +157,14 @@ with a second of them still running fails the same way
 The steps `agent-silence` and `agent-down` hold the guest agent with a debugger for 45 seconds and stop its service for
 two minutes; `IntegrationTests.AgentCore` stops a Debian machine's agent with `SIGSTOP` for 45 seconds and ends its
 worker with `SIGTERM` ([ADR-0071](docs/adr/0071-guest-programs-outlive-a-silent-agent.md)).
+
+The share tests of `IntegrationTests.CloudImages` and the workspace tests of `IntegrationTests.AgentCore` install git in
+their Debian guests with apt, which needs the guest's network; `sharesAFolderUnderAGitWorkload` makes a repository of
+20,000 files and 300 commits on the Mac first. The macOS suite's share checks run the agent's
+`a_replay_reaches_a_kqueue_watch` in the guest when `OSMATES_AGENT_TESTS_MACOS` names the agent's test executable,
+built with `cargo test --no-run --release --target aarch64-apple-darwin` in `osmates-agent`.
+`docs/spikes/probes/dv02/probe.sh` is the day-0 probe of Virtualization.framework's shares, run on a Linux and a macOS
+machine ([ADR-0082](docs/adr/0082-workspaces-and-shares-on-virtualization.md)).
 
 `OSMATES_UNATTENDED=1 make integration` adds `IntegrationTests.Unattended`, which starts a library Linux machine, the
 macOS machine `OSMATES_MACOS_MACHINE` names and the Windows machine the Windows suite's settings give, a base's clone

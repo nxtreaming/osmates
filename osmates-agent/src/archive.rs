@@ -1,7 +1,8 @@
-// `archive extract <folder>` and `archive create (-C <folder> <name>...)...`, the guest's end of the clipboard's files
-// in Windows (ADR-0045). Windows' tar names entries in the ANSI code page, so it cannot unpack or name a file whose name
-// holds an emoji or a letter of most scripts. This writes and reads ustar with the pax records bsdtar uses for such
-// names, and takes names in Windows' wide form.
+// `archive extract [--links-as-files] [--owner <account>] <folder>` and `archive create (-C <folder> <name>...)...`,
+// the guest's end of the clipboard's files in Windows (ADR-0045) and of a workspace's copy (ADR-0082). Windows' tar
+// names entries in the ANSI code page, so it cannot unpack or name a file whose name holds an emoji or a letter of
+// most scripts. This writes and reads ustar with the pax records bsdtar uses for such names, and takes names in
+// Windows' wide form.
 
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
@@ -15,14 +16,17 @@ const MAX_OCTAL_SIZE: u64 = 0o77_777_777_777;
 #[cfg(windows)]
 pub fn run(arguments: &[&str]) -> io::Result<()> {
     match arguments {
-        ["extract", folder] => extract(&mut io::stdin().lock(), Path::new(folder)),
+        ["extract", rest @ ..] => {
+            let (options, folder) = extraction(rest)?;
+            extract_with(&mut io::stdin().lock(), Path::new(folder), &options)
+        }
         ["create", rest @ ..] => {
             let mut output = io::BufWriter::with_capacity(1 << 20, io::stdout().lock());
             create(&mut output, &groups(rest)?)?;
             output.flush()
         }
         _ => Err(invalid(
-            "usage: osmates-agent archive extract <folder> | create (-C <folder> <name>...)..."
+            "usage: osmates-agent archive extract [--links-as-files] [--owner <account>] <folder> | create (-C <folder> <name>...)..."
                 .to_string(),
         )),
     }
@@ -56,10 +60,48 @@ fn groups(arguments: &[&str]) -> io::Result<Vec<(PathBuf, Vec<String>)>> {
     Ok(groups)
 }
 
-// Files and folders only, and never over what is there.
+// What a workspace's copy asks of an extraction beside the clipboard's: a link as a file holding its target, as Git
+// for Windows checks one out, and every item it makes owned by the account, whose git refuses a repository another
+// owns.
+#[derive(Default)]
+struct Extraction {
+    links_as_files: bool,
+    owner: Option<GiveOwner>,
+}
+
+type GiveOwner = Box<dyn Fn(&Path) -> io::Result<()>>;
+
+#[cfg(windows)]
+fn extraction<'a>(arguments: &[&'a str]) -> io::Result<(Extraction, &'a str)> {
+    let mut options = Extraction::default();
+    let mut arguments = arguments.iter();
+    while let Some(&argument) = arguments.next() {
+        match argument {
+            "--links-as-files" => options.links_as_files = true,
+            "--owner" => {
+                let account = arguments
+                    .next()
+                    .ok_or_else(|| invalid("--owner names no account".to_string()))?;
+                let owner = owner::Owner::of(account)?;
+                options.owner = Some(Box::new(move |path| owner.give(path)));
+            }
+            folder if arguments.len() == 0 => return Ok((options, folder)),
+            other => return Err(invalid(format!("{other} is not an option of extract"))),
+        }
+    }
+    Err(invalid("extract names no folder".to_string()))
+}
+
+#[cfg(test)]
 fn extract(input: &mut impl Read, folder: &Path) -> io::Result<()> {
+    extract_with(input, folder, &Extraction::default())
+}
+
+// Files and folders only, and links as files when asked, never over what is there.
+fn extract_with(input: &mut impl Read, folder: &Path, options: &Extraction) -> io::Result<()> {
     fs::create_dir_all(folder).map_err(|error| about(folder, error))?;
     let mut long_name: Option<String> = None;
+    let mut long_link: Option<String> = None;
     let mut long_size: Option<u64> = None;
     let mut header = [0u8; BLOCK];
     loop {
@@ -78,6 +120,7 @@ fn extract(input: &mut impl Read, folder: &Path) -> io::Result<()> {
                 for (key, value) in pax_records(&data(input, size)?)? {
                     match key.as_str() {
                         "path" => long_name = Some(utf8(&value)?),
+                        "linkpath" => long_link = Some(utf8(&value)?),
                         "size" => {
                             long_size = Some(
                                 utf8(&value)?
@@ -98,18 +141,37 @@ fn extract(input: &mut impl Read, folder: &Path) -> io::Result<()> {
                 long_name = Some(utf8(until_nul(&data(input, size)?))?);
                 continue;
             }
+            b'K' => {
+                long_link = Some(utf8(until_nul(&data(input, size)?))?);
+                continue;
+            }
             _ => {}
         }
         let name = match long_name.take() {
             Some(name) => name,
             None => ustar_name(&header)?,
         };
-        let target = folder.join(relative(&name)?);
+        let inside = relative(&name)?;
+        let target = folder.join(&inside);
+        let link = long_link.take();
         match header[156] {
-            0 | b'0' | b'7' => {
-                if let Some(parent) = target.parent() {
-                    fs::create_dir_all(parent).map_err(|error| about(parent, error))?;
+            b'2' if options.links_as_files => {
+                let destination = match link {
+                    Some(link) => link,
+                    None => utf8(until_nul(&header[157..257]))?,
+                };
+                make_parents(folder, &inside, options)?;
+                let mut file = File::create_new(&target).map_err(|error| about(&target, error))?;
+                if !file.metadata().is_ok_and(|metadata| metadata.is_file()) {
+                    return Err(invalid(format!("{name} names a device in Windows")));
                 }
+                file.write_all(destination.as_bytes())
+                    .map_err(|error| about(&target, error))?;
+                skip(input, size + padding(size))?;
+                give(options, &target)?;
+            }
+            0 | b'0' | b'7' => {
+                make_parents(folder, &inside, options)?;
                 let mut file = File::create_new(&target).map_err(|error| about(&target, error))?;
                 // Windows 11 takes CON or LPT1 in a folder as a name, and NUL still as its device.
                 if !file.metadata().is_ok_and(|metadata| metadata.is_file()) {
@@ -124,9 +186,15 @@ fn extract(input: &mut impl Read, folder: &Path) -> io::Result<()> {
                 let modified = UNIX_EPOCH + Duration::from_secs(octal(&header[136..148])?);
                 file.set_modified(modified)
                     .map_err(|error| about(&target, error))?;
+                drop(file);
+                give(options, &target)?;
             }
             b'5' => {
-                fs::create_dir_all(&target).map_err(|error| about(&target, error))?;
+                make_parents(folder, &inside, options)?;
+                if !target.is_dir() {
+                    fs::create_dir(&target).map_err(|error| about(&target, error))?;
+                    give(options, &target)?;
+                }
                 skip(input, size + padding(size))?;
             }
             _ => {
@@ -135,6 +203,29 @@ fn extract(input: &mut impl Read, folder: &Path) -> io::Result<()> {
                 )));
             }
         }
+    }
+}
+
+// The folders above an entry that are not there yet, each owned as the entry is.
+fn make_parents(folder: &Path, inside: &Path, options: &Extraction) -> io::Result<()> {
+    let mut current = folder.to_path_buf();
+    let Some(parent) = inside.parent() else {
+        return Ok(());
+    };
+    for name in parent.components() {
+        current.push(name);
+        if !current.is_dir() {
+            fs::create_dir(&current).map_err(|error| about(&current, error))?;
+            give(options, &current)?;
+        }
+    }
+    Ok(())
+}
+
+fn give(options: &Extraction, path: &Path) -> io::Result<()> {
+    match &options.owner {
+        Some(owner) => owner(path).map_err(|error| about(path, error)),
+        None => Ok(()),
     }
 }
 
@@ -261,6 +352,88 @@ fn pax_records(bytes: &[u8]) -> io::Result<Vec<(String, Vec<u8>)>> {
         rest = &rest[length..];
     }
     Ok(records)
+}
+
+// The account a workspace's copy belongs to, by its SID.
+#[cfg(windows)]
+mod owner {
+    use std::io;
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::Path;
+
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::Security::Authorization::{SE_FILE_OBJECT, SetNamedSecurityInfoW};
+    use windows_sys::Win32::Security::{
+        LookupAccountNameW, OWNER_SECURITY_INFORMATION, SE_RESTORE_NAME, SID_NAME_USE,
+    };
+
+    use crate::service::wide;
+
+    pub struct Owner {
+        sid: Vec<u8>,
+    }
+
+    impl Owner {
+        // LocalSystem names another account as an owner with SeRestorePrivilege, which its token holds disabled.
+        pub fn of(account: &str) -> io::Result<Owner> {
+            crate::privilege::enable(SE_RESTORE_NAME)?;
+            let name = wide(account);
+            let (mut sid_size, mut domain_size, mut kind): (u32, u32, SID_NAME_USE) = (0, 0, 0);
+            // SAFETY: asks for the sizes only; the name is NUL-terminated.
+            unsafe {
+                LookupAccountNameW(
+                    std::ptr::null(),
+                    name.as_ptr(),
+                    std::ptr::null_mut(),
+                    &mut sid_size,
+                    std::ptr::null_mut(),
+                    &mut domain_size,
+                    &mut kind,
+                )
+            };
+            if sid_size == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let mut sid = vec![0u8; sid_size as usize];
+            let mut domain = vec![0u16; domain_size as usize];
+            // SAFETY: the buffers hold the sizes the first call gave.
+            let found = unsafe {
+                LookupAccountNameW(
+                    std::ptr::null(),
+                    name.as_ptr(),
+                    sid.as_mut_ptr().cast(),
+                    &mut sid_size,
+                    domain.as_mut_ptr(),
+                    &mut domain_size,
+                    &mut kind,
+                )
+            };
+            if found == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(Owner { sid })
+        }
+
+        pub fn give(&self, path: &Path) -> io::Result<()> {
+            let name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+            // SAFETY: the path is NUL-terminated and the SID is the one LookupAccountNameW wrote; nothing else is set.
+            let status = unsafe {
+                SetNamedSecurityInfoW(
+                    name.as_ptr(),
+                    SE_FILE_OBJECT,
+                    OWNER_SECURITY_INFORMATION,
+                    self.sid.as_ptr().cast_mut().cast(),
+                    std::ptr::null_mut(),
+                    std::ptr::null(),
+                    std::ptr::null(),
+                )
+            };
+            if status != ERROR_SUCCESS {
+                return Err(io::Error::from_raw_os_error(status as i32));
+            }
+            Ok(())
+        }
+    }
 }
 
 // A path in the folder and never out of it, with each name as Windows takes it.
@@ -578,6 +751,56 @@ mod tests {
             assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{name}");
             assert!(!target.parent().unwrap().join("out.txt").exists());
         }
+    }
+
+    fn link_entry(name: &str, target: &str) -> Vec<u8> {
+        let mut block = header(name, b'2', 0, 0o777, 1_700_000_000);
+        block[157..157 + target.len()].copy_from_slice(target.as_bytes());
+        block[148..156].copy_from_slice(b"        ");
+        let sum = checksum(&block);
+        put_octal(&mut block[148..155], sum);
+        block[155] = b' ';
+        block.to_vec()
+    }
+
+    #[test]
+    fn extracts_links_as_files_owned_by_the_account() {
+        let mut bytes = archive(&[("repo/", b'5', b""), ("repo/src/a.c", b'0', b"int a;\n")]);
+        bytes.truncate(bytes.len() - 2 * BLOCK);
+        bytes.extend(link_entry("repo/src/link", "../README.md"));
+        bytes.extend_from_slice(&[0u8; 2 * BLOCK]);
+        let target = scratch("links-as-files");
+        let owned = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let recorded = std::rc::Rc::clone(&owned);
+        let options = Extraction {
+            links_as_files: true,
+            owner: Some(Box::new(move |path: &Path| {
+                recorded.borrow_mut().push(path.to_path_buf());
+                Ok(())
+            })),
+        };
+        extract_with(&mut bytes.as_slice(), &target, &options).unwrap();
+        assert_eq!(
+            fs::read(target.join("repo/src/link")).unwrap(),
+            b"../README.md"
+        );
+        assert!(
+            fs::symlink_metadata(target.join("repo/src/link"))
+                .unwrap()
+                .is_file()
+        );
+        let owned = owned.borrow();
+        for path in ["repo", "repo/src", "repo/src/a.c", "repo/src/link"] {
+            assert!(
+                owned.contains(&target.join(path)),
+                "{path} is given to the account: {owned:?}"
+            );
+        }
+
+        // The clipboard still refuses links.
+        let refused = scratch("links-refused");
+        let error = extract(&mut bytes.as_slice(), &refused).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     }
 
     #[test]

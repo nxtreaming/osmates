@@ -36,7 +36,8 @@
   Point 11 and the last consequence are amended by [ADR-0055](0055-windows-suite-on-a-base-install.md) point 11 (roadmap
   FX-40): the suite runs one guest at a time, so `restart-loop` runs its clones with the machine stopped, and
   `servicing-stop` clones the machine stopped and stages the update on that clone once the machine has stopped for the
-  last time.
+  last time. Point 4 is amended by [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): the stop of an ephemeral
+  machine with a workspace takes its diff first, and the bound starts once the diff ends.
 - Date: 2026-10-18
 - Evidence: `WindowsScreenTests`, `GuestRestartsTests`, `ShutdownWaitTests`, `DeadlineTests`,
   `TextRecognitionDeadlineTests`, `TerminationSignalTests`, `NVMeTests.countsTheBytesOfWritesThatWentThrough`,

@@ -15,7 +15,7 @@ pub struct Info {
     pub operating_system: String,
     pub kernel: String,
     pub addresses: Vec<Address>,
-    // Where Windows mounted the host's shares (ADR-0043).
+    // Where Windows mounted the host's shares (ADR-0043), or the agent mounted them in Linux and macOS (ADR-0082).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shares_root: Option<String>,
     // The guest's clock as it answers, which the host reads back after it sets it (ADR-0078).
@@ -75,7 +75,7 @@ fn now() -> Time {
 
 #[cfg(unix)]
 fn shares_root() -> Option<String> {
-    None
+    crate::share::mounted_root()
 }
 
 // The volume virtiofs.exe mounts, a fixed drive of WinFsp's, carries the device's tag as its label. Other drives are
@@ -117,13 +117,9 @@ pub(crate) fn shares_root() -> Option<String> {
                 .iter()
                 .position(|&unit| unit == 0)
                 .unwrap_or(label.len());
-            read != 0 && String::from_utf16_lossy(&label[..length]) == SHARES_TAG
+            read != 0 && String::from_utf16_lossy(&label[..length]) == crate::share::TAG
         })
 }
-
-// The virtio-fs device's tag, which the host gives every engine machine.
-#[cfg(windows)]
-const SHARES_TAG: &str = "osmates";
 
 #[cfg(unix)]
 fn hostname() -> io::Result<String> {

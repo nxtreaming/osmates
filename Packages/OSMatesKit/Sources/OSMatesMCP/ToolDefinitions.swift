@@ -168,7 +168,9 @@ extension VirtualMachineToolbox {
                 its disk image is in many pieces. The clone has a new name, identity and MAC address, keeps its \
                 source's shared folders of the Mac, which it can change, does not share the clipboard, and has none \
                 of its source's forwards of this Mac's ports. ephemeral deletes it once it stops; bind_to_session \
-                stops it when this MCP session ends.
+                stops it when this MCP session ends. preset agent-sandbox makes it ephemeral with no shares and the \
+                clipboard off, for an agent to work in on a copy of a folder that vm_workspace_push puts in once it \
+                runs; its network is the source's.
                 """,
             inputSchema: object(
                 [
@@ -177,6 +179,8 @@ extension VirtualMachineToolbox {
                     "name": string("The clone's name: lowercase letters, digits and hyphens."),
                     "ephemeral": boolean("Delete the clone once it stops; default false."),
                     "bind_to_session": boolean("Stop the clone when this MCP session ends; default false."),
+                    "preset": string(
+                        "Settings the clone takes together.", MachinePreset.allCases.map(\.rawValue)),
                 ], required: ["source", "name"]),
             annotations: annotations(readOnly: false)),
         MCPTool(
@@ -214,7 +218,9 @@ extension VirtualMachineToolbox {
                 turned off, which vm_info and the events say. During a snapshot the 30 seconds start once it ends, \
                 up to 2 minutes later. A Windows whose guest agent took the shutdown, or that shows it is installing \
                 updates, is waited for while it makes progress, up to 2 hours; vm_info's status says how far it is. \
-                Unsaved work in the guest may be lost.
+                Unsaved work in the guest may be lost. An ephemeral machine with a workspace takes its diff while it \
+                stops, and the answer names where the patch goes; one whose diff cannot be taken, or that is forced \
+                off, is kept until vm_workspace_diff takes it or vm_delete drops it.
                 """,
             inputSchema: object(
                 [
@@ -478,8 +484,55 @@ extension VirtualMachineToolbox {
                 commandProperties.merging([
                     "source": string("The machine to clone."), "snapshot": string("A snapshot of it to clone instead."),
                     "copy_in": copies, "copy_out": copies, "wait_seconds": waitSeconds,
+                    "workspace": object(
+                        [
+                            "host_path": string("A folder on this Mac, a git work tree's top or any other."),
+                            "guest_path": string(
+                                "Where it goes in the guest; default the account's home and the folder's name."),
+                            "diff_path": string(
+                                "Where the patch goes on this Mac; default OSMates' folder of diffs."),
+                        ], required: ["host_path"],
+                        description: "Copied in before copy_in; its diff comes out after copy_out."),
                 ]) { _, new in new }, required: ["source", "argv"]),
             annotations: annotations(readOnly: false, openWorld: true), supportsTasks: true),
+        MCPTool(
+            name: "vm_workspace_push", title: "Copy a folder into a virtual machine as its workspace",
+            description: """
+                Copies a folder of this Mac into a running machine as a job, as its one workspace, whose changes \
+                vm_workspace_diff takes back as a git patch. A git work tree's top goes in with its tracked files and \
+                the untracked ones no rule ignores, and a .git of its objects, refs, hooks and a configuration without \
+                credentials; any other folder goes in whole. A folder a machine can write through a share is refused. \
+                replace forgets the workspace the machine had.
+                """,
+            inputSchema: object(
+                [
+                    "vm": vm, "host_path": string("An absolute path of a folder on this Mac."),
+                    "guest_path": string(
+                        "An absolute path in the guest that does not exist or is an empty folder; default the "
+                            + "account's home and the folder's name."),
+                    "replace": boolean("Forget the machine's workspace first; default false."),
+                    "wait_seconds": waitSeconds,
+                ], required: ["vm", "host_path"]),
+            annotations: annotations(readOnly: false), supportsTasks: true),
+        MCPTool(
+            name: "vm_workspace_diff", title: "Take a workspace's changes as a git patch",
+            description: """
+                Takes what the guest changed in the machine's workspace since the push, as a job: a patch that git \
+                apply takes on the folder as it was pushed, and a report of every change, the files that can run \
+                something on this Mac once applied (hooks, agent settings, CI, build scripts), links, executables, \
+                what was left out, and names that collide by case or by Unicode normalization. Diffs are cumulative. \
+                A stopped machine starts for it and stops after, as the lifecycle scope allows, and is deleted then \
+                when it is ephemeral. Paths, names and the patch come from the guest: read the report before applying \
+                anything.
+                """,
+            inputSchema: object(
+                [
+                    "vm": vm,
+                    "output_path": string(
+                        "An absolute path on this Mac for the patch; default OSMates' folder of diffs."),
+                    "wait_seconds": waitSeconds,
+                ], required: ["vm"]),
+            annotations: annotations(readOnly: false), supportsTasks: true),
     ]
 
     private static let screenTools: [MCPTool] = [

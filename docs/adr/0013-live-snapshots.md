@@ -10,7 +10,8 @@
   without it.
   Points 4 and 6 are amended by [ADR-0079](0079-snapshots-and-machine-settings.md): a revert first snapshots the
   machine as its policy says, a memory snapshot brings back the hardware it was saved with, and saved memory that does
-  not load boots the disk.
+  not load boots the disk. Point 4 is amended by [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): on
+  Virtualization.framework the shares are set before a restored machine resumes.
 - Date: 2026-10-07
 - Evidence: [spike S4](../spikes/2026-10-07-s4-live-snapshots.md), `IntegrationTests.Snapshots`
 

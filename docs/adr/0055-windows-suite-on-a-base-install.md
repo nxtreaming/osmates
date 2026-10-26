@@ -41,6 +41,8 @@
   54 steps in all, and amends point 11: `vm set` now changes a stopped machine's memory.
   [ADR-0084](0084-port-forwards-through-the-guest-agent.md) adds `forwards` after `ssh` to point 1, 55 steps in all,
   and has `ssh` reach Windows through the guest agent while its firewall drops port 22.
+  [ADR-0082](0082-workspaces-and-shares-on-virtualization.md) adds `workspace` after `file-copy` and `share-events`
+  after `shares-reads` to point 1, 57 steps in all.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `keepsOneBase`, `comparesDevicesWithoutSerials`,
@@ -207,7 +209,7 @@ at once is the running machine's writes while a copy of it boots, which FX-21 me
 
 ## Decision
 
-1. **Named steps.** `checksWindows` runs the 55 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
+1. **Named steps.** `checksWindows` runs the 57 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
    what it needs and the setting it needs, if any; the integration tests give each its body.
    - `install` is the only step a clone cannot run: `vm create` from the ISO, the bundle's files, Setup's discs gone,
      the firmware's first boot from the answer disc, the ISO unchanged, the CLI's clipboard default.
@@ -242,7 +244,11 @@ at once is the running machine's writes while a copy of it boots, which FX-21 me
      performing inpage operation" is read again, up to three reads in all, and each failure is a known issue
      ([ADR-0043](0043-shared-folders.md)). `shares-reads` shares a folder `reads` of its own with a 1 GiB file, reads
      it with two readers and an agent copy at once, checks every hash, and records FX-25's in-page error as an
-     intermittent known issue ([ADR-0062](0062-share-reads-that-viofs-fails.md)).
+     intermittent known issue ([ADR-0062](0062-share-reads-that-viofs-fails.md)). `share-events` checks that a Mac
+     edit reaches a `FileSystemWatcher` in the guest within a second and leaves the Mac file's time as it was.
+     `workspace`, after `file-copy`, pushes a small repository with a link, checks that the account owns every item
+     and that `git status` as the account at its desktop is clean, and applies the guest's changes on the Mac
+     ([ADR-0082](0082-workspaces-and-shares-on-virtualization.md)).
    - `ssh`, after `network`, adds OpenSSH Server with Microsoft's line from `osmates ssh`'s error and checks the
      machine's key and the firewall rule ([ADR-0056](0056-ssh.md)). On a machine that has the server from an earlier
      run it stops it and sets it to Manual first, and checks the stopped server's line.

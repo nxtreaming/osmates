@@ -15,7 +15,8 @@
   is kept 70 minutes, and the host checks the id and `taken`. [ADR-0078](0078-network-start-and-readiness.md) adds
   `network/check` and the guest's `time` in `guest/info`. [ADR-0081](0081-macos-accessibility-tree.md) adds to point
   7 `-32011`, macOS has not allowed OSMates Agent to use accessibility features, with
-  `data {permission: "accessibility"}`.
+  `data {permission: "accessibility"}`. [ADR-0082](0082-workspaces-and-shares-on-virtualization.md) adds
+  `share/mount`, `share/replay` and the program `osmates-agent workspace changes`.
 - Date: 2026-10-08
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`), `GuestAgentClientTests`, `XHCITests`,
   `USBSerialPortTests`, `IntegrationTests.AgentCore`, `IntegrationTests.Windows`, `IntegrationTests.MacOS`

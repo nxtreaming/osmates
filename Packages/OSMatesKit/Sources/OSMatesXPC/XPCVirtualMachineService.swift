@@ -33,8 +33,10 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
         try await send(.start(spec), "start") { if case .virtualMachine(let status) = $0 { status } else { nil } }
     }
 
-    public func stop(_ id: VirtualMachineID, force: Bool) async throws {
-        try await perform(.stop(id, force: force), "stop")
+    public func stop(_ id: VirtualMachineID, force: Bool, workspace: WorkspaceAtStop) async throws -> String? {
+        try await send(.stop(id, force: force, workspace: workspace), "stop") {
+            if case .stopped(let path) = $0 { .some(path) } else { nil }
+        }
     }
 
     public func pause(_ id: VirtualMachineID) async throws {
@@ -58,6 +60,12 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
     public func change(_ change: MachineSettingChange, of machine: String) async throws -> MachineInfo {
         try await send(.changeSetting(change, machine: machine), "changeSetting") {
             if case .info(let info) = $0 { info } else { nil }
+        }
+    }
+
+    public func remountShares(of machine: String) async throws -> ShareMount {
+        try await send(.remountShares(machine: machine), "remountShares") {
+            if case .shareMount(let mount) = $0 { mount } else { nil }
         }
     }
 

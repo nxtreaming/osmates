@@ -127,6 +127,13 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         // The next answers of these methods are lost on the way back, after the agent did the work.
         var losesAnswers: [String: Int] = [:]
         var sharesRoot: String?
+        var shareMountPoint: String?
+        var mountedGeneration: String?
+        var shareMounts: [(generation: String, names: [String], force: Bool)] = []
+        var shareMountRefusal: ServiceError?
+        var shareMountInUse = false
+        var replays: [[ShareReplay]] = []
+        var replaysFresh = true
         var addresses = FakeGuestAgent.info.addresses
         var clockOffset = Duration.zero
         var probeOutcome = NetworkProbe.Outcome.connected
@@ -871,6 +878,70 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     public var sharesRoot: String? {
         get { state.withLock { $0.sharesRoot } }
         set { state.withLock { $0.sharesRoot = newValue } }
+    }
+
+    // Where a Linux or macOS agent mounts the shares (ADR-0082); nil answers as Windows does, with `sharesRoot`.
+    public var shareMountPoint: String? {
+        get { state.withLock { $0.shareMountPoint } }
+        set { state.withLock { $0.shareMountPoint = newValue } }
+    }
+
+    public var shareMounts: [(generation: String, names: [String], force: Bool)] {
+        state.withLock { $0.shareMounts }
+    }
+
+    // While set, something in the guest uses the mount: a forced mount is refused, and a new set is taken by the
+    // mount the guest has, which lists it, as the agent does (ADR-0082 point 2).
+    public var shareMountInUse: Bool {
+        get { state.withLock { $0.shareMountInUse } }
+        set { state.withLock { $0.shareMountInUse = newValue } }
+    }
+
+    public var shareMountRefusal: ServiceError? {
+        get { state.withLock { $0.shareMountRefusal } }
+        set { state.withLock { $0.shareMountRefusal = newValue } }
+    }
+
+    public var replays: [[ShareReplay]] {
+        state.withLock { $0.replays }
+    }
+
+    // False answers as a guest whose client still reads an older time than the Mac's.
+    public var replaysFresh: Bool {
+        get { state.withLock { $0.replaysFresh } }
+        set { state.withLock { $0.replaysFresh = newValue } }
+    }
+
+    public func mountShares(generation: String, names: [String], force: Bool) async throws -> ShareMount {
+        try checkConnected()
+        return try state.withLock { state in
+            state.shareMounts.append((generation, names, force))
+            if let refusal = state.shareMountRefusal { throw refusal }
+            guard let point = state.shareMountPoint else {
+                return ShareMount(root: state.sharesRoot, mounted: state.sharesRoot != nil, remounted: false)
+            }
+            var remounted = state.mountedGeneration != nil && (force || state.mountedGeneration != generation)
+            if remounted, state.shareMountInUse {
+                guard !force else {
+                    throw ServiceError.guestRequestFailed(
+                        "cannot mount the shares again while something in the guest uses \(point)")
+                }
+                remounted = false
+            }
+            state.mountedGeneration = generation
+            state.sharesRoot = point
+            return ShareMount(root: point, mounted: true, remounted: remounted)
+        }
+    }
+
+    public func replayShareChanges(_ items: [ShareReplay]) async throws -> ShareReplayResult {
+        try checkConnected()
+        return state.withLock { state in
+            state.replays.append(items)
+            let writable = items.filter { !$0.readOnly }.count
+            return ShareReplayResult(
+                replayed: writable, unchanged: items.count - writable, fresh: state.replaysFresh)
+        }
     }
 
     // What the window at a drop's point does with the files.

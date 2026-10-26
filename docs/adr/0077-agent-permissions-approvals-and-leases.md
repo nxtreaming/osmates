@@ -3,7 +3,8 @@
 - Status: accepted. Roadmap SF-01, SF-02, SF-03 and SF-04. Point 1 is amended by
   [ADR-0074](0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md): only the app and a
   machine's worker ask osmatesd to show a window, and an agent's input reaches the worker as its session's caller once
-  its gate passed it. Supersedes point 8 of [ADR-0036](0036-mcp-surface.md) and its last consequence, and the last
+  its gate passed it. Point 3 is amended by [ADR-0082](0082-workspaces-and-shares-on-virtualization.md):
+  `host_transfer` covers `vm_workspace_push` and `vm_workspace_diff`. Supersedes point 8 of [ADR-0036](0036-mcp-surface.md) and its last consequence, and the last
   consequence of [ADR-0012](0012-mcp-server.md). Amends:
   - the build settings of [ADR-0006](0006-project-structure-and-tooling.md): the app has an Info.plist file for its URL
     scheme;

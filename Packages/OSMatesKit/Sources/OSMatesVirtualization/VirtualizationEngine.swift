@@ -53,11 +53,16 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         }
     }
 
+    // FUSEServer.checkFolder, which the worker's composition root hands in (ADR-0082).
+    public typealias ShareFolderCheck =
+        @Sendable (SharedFolder, _ protected: [URL], _ others: [URL]) throws -> URL
+
     private let bindNetwork: NetworkBinder
     private let presentDisplay: DisplayPresenter
     private let guestAgent: GuestAgentEndpoint
     private let macGuestTools: URL?
     private let diskImages: any DiskImageCopier
+    private let checkShareFolder: ShareFolderCheck
 
     // - macGuestTools: a folder that macOS guests see at /Volumes/My Shared Files, with the agent's installer and the
     //   agent binary its set-up runs.
@@ -66,8 +71,10 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         presentDisplay: @escaping DisplayPresenter,
         guestAgent: GuestAgentEndpoint,
         macGuestTools: URL? = nil,
-        diskImages: any DiskImageCopier
+        diskImages: any DiskImageCopier,
+        checkShareFolder: @escaping ShareFolderCheck
     ) {
+        self.checkShareFolder = checkShareFolder
         self.bindNetwork = bindNetwork
         self.presentDisplay = presentDisplay
         self.guestAgent = guestAgent
@@ -99,7 +106,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
             name: spec.name, configuration: configuration, network: networkBinding, display: spec.display,
             persistentFiles: persistentFiles, diskImages: diskImages, guestAgent: guestAgent,
             provisioning: spec.provisioning, keyboard: FrameworkKeyboard(configuration.keyboards),
-            pointer: FrameworkPointer(configuration.pointingDevices))
+            pointer: FrameworkPointer(configuration.pointingDevices), checkShareFolder: checkShareFolder)
         if let view = machine.displayView, let input = machine.personInput {
             presentDisplay(view, spec, input)
         }

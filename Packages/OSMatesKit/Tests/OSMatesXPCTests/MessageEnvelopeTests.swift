@@ -319,7 +319,7 @@ extension MessageEnvelopeTests {
         let wait = ShutdownWait(
             work: .installingUpdates, percent: 19, since: Date(timeIntervalSince1970: 1_792_200_000))
         let stop = try MessageEnvelope.decode(
-            DaemonRequest.self, from: MessageEnvelope.encode(DaemonRequest.stop(id, force: true)))
+            DaemonRequest.self, from: MessageEnvelope.encode(DaemonRequest.stop(id, force: true, workspace: .discard)))
         let report = try MessageEnvelope.decode(
             DaemonRequest.self,
             from: MessageEnvelope.encode(
@@ -328,7 +328,7 @@ extension MessageEnvelopeTests {
                     machine: id)))
         let powerOff = try MessageEnvelope.decode(
             WorkerRequest.self, from: MessageEnvelope.encode(WorkerRequest.powerOff))
-        guard case .stop(let stopped, let force) = stop.body,
+        guard case .stop(let stopped, let force, .discard) = stop.body,
             case .report(let reported, let machine) = report.body,
             reported.state == .stopping, reported.detail == "updates", reported.worker == 42, reported.endsWorker,
             case .powerOff = powerOff.body

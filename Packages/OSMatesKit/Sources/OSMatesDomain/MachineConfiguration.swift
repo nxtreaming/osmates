@@ -20,7 +20,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var owner: MachineOwner?
     public var origin: MachineOrigin?
     public var clipboard: ClipboardSharing
-    // Folders of the Mac the guest sees, on the engine's machines (ADR-0043).
+    // Folders of the Mac the guest sees (ADR-0043, ADR-0082).
     public var shares: [SharedFolder]
     // How Command reaches a Windows or Linux guest from its window; unset is Mac Style (ADR-0054).
     public var shortcuts: ShortcutProfile?
@@ -34,6 +34,10 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var requirements: MachineRequirements?
     // Mac ports forwarded to the guest through its agent; nil is none (ADR-0084).
     public var forwards: [PortForward]?
+    // The settings the clone was made with (ADR-0082).
+    public var preset: MachinePreset?
+    // A folder of the Mac copied into the guest, whose diff comes out (ADR-0082). A clone never takes it.
+    public var workspace: WorkspaceRecord?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -57,7 +61,9 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         snapshotPolicy: SnapshotPolicy = .standard,
         requirements: MachineRequirements? = nil,
         creator: String? = nil,
-        forwards: [PortForward]? = nil
+        forwards: [PortForward]? = nil,
+        preset: MachinePreset? = nil,
+        workspace: WorkspaceRecord? = nil
     ) {
         version = Self.currentVersion
         self.id = id
@@ -83,6 +89,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.requirements = requirements
         self.creator = creator
         self.forwards = forwards
+        self.preset = preset
+        self.workspace = workspace
     }
 
     // What a snapshot records and a memory snapshot's revert puts back (ADR-0079).
@@ -310,6 +318,12 @@ public struct MachineBundle: Hashable, Sendable {
     public var sshFolder: URL { url.appending(path: "ssh", directoryHint: .isDirectory) }
     public var sshIdentity: URL { sshFolder.appending(path: "id_ed25519") }
     public var sshKnownHosts: URL { sshFolder.appending(path: "known_hosts") }
+    // The workspace's manifest, the copy of what went into the guest, and what came back, by SHA-256 (ADR-0082). A
+    // clone gets none of it.
+    public var workspaceFolder: URL { url.appending(path: "workspace", directoryHint: .isDirectory) }
+    public var workspaceManifest: URL { workspaceFolder.appending(path: "manifest.json") }
+    public var workspaceBaseline: URL { workspaceFolder.appending(path: "baseline", directoryHint: .isDirectory) }
+    public var workspaceReturned: URL { workspaceFolder.appending(path: "returned", directoryHint: .isDirectory) }
 }
 
 // Machine names are also guest host names, so they follow the rules for a DNS label (RFC 1123).

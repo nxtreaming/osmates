@@ -203,6 +203,7 @@ public final class FakeMachine: RunningMachine {
         var stopFailure: (reason: String, throwing: Bool)?
         var refusesResumes = false
         var shareChanges: [[SharedFolder]] = []
+        var steps: [String] = []
         var realTimeClockOffsets: [RealTimeClockOffset] = []
         var protectedFolders: [URL] = []
         var unopenableFolders: Set<URL> = []
@@ -313,7 +314,10 @@ public final class FakeMachine: RunningMachine {
     }
 
     public func start() async throws {
-        state.withLock { $0.starting += 1 }
+        state.withLock {
+            $0.starting += 1
+            $0.steps.append("start")
+        }
         await pass(\.startHold)
         try endStart()
     }
@@ -333,7 +337,10 @@ public final class FakeMachine: RunningMachine {
     }
 
     public func restore(from savedState: SavedStateFiles) async throws {
-        state.withLock { $0.starting += 1 }
+        state.withLock {
+            $0.starting += 1
+            $0.steps.append("restore")
+        }
         await pass(\.startHold)
         if let failure = state.withLock({ state -> (any Error)? in
             guard let failure = state.restoreFailure else { return nil }
@@ -707,10 +714,15 @@ extension FakeMachine {
         set { state.withLock { $0.unopenableFolders = newValue } }
     }
 
+    // The shares set, the start and the restore, in order (ADR-0082).
+    public var steps: [String] {
+        state.withLock { $0.steps }
+    }
+
     public func setShares(_ shares: [SharedFolder], outside protected: [URL]) async throws -> [ShareStatus] {
-        guard spec.boot.engine == .hypervisor else { throw FakeMachineError.noShares }
         return state.withLock { state in
             state.shareChanges.append(shares)
+            state.steps.append("shares")
             state.protectedFolders = protected
             return shares.map { share in
                 ShareStatus(
@@ -748,7 +760,6 @@ private final class FakeInstaller: Sendable {
 public enum FakeMachineError: Error {
     case noDisplay
     case connectionRefused
-    case noShares
     case noRealTimeClock
     case cannotRequestStop
     case cannotStop

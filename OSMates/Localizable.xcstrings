@@ -169,6 +169,58 @@
         }
       }
     },
+    "%lld files changed, %lld of them return paths. The diff was taken as the machine stopped." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%#@changes@, %#@returnPaths@. The diff was taken as the machine stopped."
+          },
+          "substitutions" : {
+            "changes" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "new",
+                      "value" : "%arg file changed"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "new",
+                      "value" : "%arg files changed"
+                    }
+                  }
+                }
+              }
+            },
+            "returnPaths" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "new",
+                      "value" : "%arg of them a return path"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "new",
+                      "value" : "%arg of them return paths"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld more waiting" : {
 
     },
@@ -1111,7 +1163,7 @@
     "Shared Networks" : {
 
     },
-    "Shared folders are available for Windows machines." : {
+    "Shared folders are available for machines in the library." : {
 
     },
     "Shared with other machines" : {
@@ -1124,6 +1176,9 @@
 
     },
     "Show Window" : {
+
+    },
+    "Show in Finder" : {
 
     },
     "Shown while the machine runs" : {
@@ -1277,6 +1332,9 @@
 
     },
     "The disk of %@ could not be compacted" : {
+
+    },
+    "The guest has not mounted it: %@" : {
 
     },
     "The host key of %@ changed" : {
