@@ -17,6 +17,9 @@
   7 `-32011`, macOS has not allowed OSMates Agent to use accessibility features, with
   `data {permission: "accessibility"}`. [ADR-0082](0082-workspaces-and-shares-on-virtualization.md) adds
   `share/mount`, `share/replay` and the program `osmates-agent workspace changes`.
+  [ADR-0079](0079-snapshots-and-machine-settings.md) point 13 adds `usb/controllers`, a Linux guest's USB controllers
+  with the driver bound to each, which the other agents answer with `-32007`, and amends point 5: after `sync`, Linux's
+  `disk/flush` freezes and thaws each writable file system on a device, which writes its journal out.
 - Date: 2026-10-08
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`), `GuestAgentClientTests`, `XHCITests`,
   `USBSerialPortTests`, `IntegrationTests.AgentCore`, `IntegrationTests.Windows`, `IntegrationTests.MacOS`

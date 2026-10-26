@@ -6,6 +6,9 @@
   seed too, is attached cached, and the seed sets the kernel's console on `hvc0` beside `tty0` from the second boot.
   Point 5 is amended by [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md): a stopped
   machine's disk also grows by truncation after its creation.
+  Points 1 and 3 are amended by [ADR-0079](0079-snapshots-and-machine-settings.md) point 13: Debian 13 is Debian's
+  `generic` image, 286 MiB as `.tar.xz`, whose kernel drives the display, the USB keyboard and pointer, which
+  `genericcloud`'s does not; offline, the cache takes only an image of the file the catalog names.
 - Date: 2026-10-07
 - Evidence: probe [P1](../spikes/probes/p1), `IntegrationTests.CloudImages`, `OSMatesImagesTests` (with
   `VendorImageTests` on Debian's archive and Ubuntu's qcow2 image, and `OpenPGPTests` on Ubuntu's and Fedora's

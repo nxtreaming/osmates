@@ -69,8 +69,10 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
 - Before changing a machine in place, `vm_snapshot`; go back with `vm_revert`. A reverted machine restarts, and
   the next call waits for it. With `include_memory`, on any machine, the revert resumes it where it was instead; its
   processes from before run on, but the job and process ids of before are gone, and the screen may differ, so take a
-  new screenshot.
-- `vm_revert` first snapshots the machine as it is, unless its policy says not to, and its result names that snapshot.
+  new screenshot. A Linux machine whose guest has no driver for its USB controller refuses `include_memory`, saying
+  why; snapshot it without memory.
+- `vm_revert` first snapshots the machine as it is, unless its policy says not to, and its result names that snapshot
+  and why it holds the disks only, when its memory was refused.
   `vm_snapshots` lists each snapshot's identifier, why it was taken and whether the user keeps it; name one by its
   identifier when names repeat.
 - A snapshot, a clone or `vm_run` of a running machine holds it while its disk is copied: up to tens of seconds when
@@ -81,7 +83,8 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
 - `vm_suspend` saves a running machine's memory and turns it off; `vm_start` resumes it where it was, its processes
   running on, with new job and process ids, so take a new screenshot. A machine in state `suspended` takes no
   commands, input or screenshots. `vm_stop` refuses it; `discard_memory` throws its memory away, and what it had not
-  written to its disks is lost, so ask the user first. The user's Quit of a machine's window suspends it too.
+  written to its disks is lost, so ask the user first. The user's Quit of a machine's window suspends it too. A Linux
+  machine whose guest has no driver for its USB controller refuses `vm_suspend`, saying why.
 
 ## Run commands and move files
 

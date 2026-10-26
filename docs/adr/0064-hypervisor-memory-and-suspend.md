@@ -62,6 +62,13 @@
 
   Suspending a Virtualization.framework machine is the same decision as the engine's, with the framework's own save,
   so it has no ADR of its own.
+
+  Points 14 and 15 are amended by [ADR-0079](0079-snapshots-and-machine-settings.md) point 13 (2026-10-27). Point 14:
+  the guest agent flushes before a snapshot with memory too, on both engines, so that its disks boot on their own
+  should the memory not load. Point 15: a Linux machine on Virtualization.framework with USB devices, such as a
+  display's keyboard and pointer, cannot suspend while its guest leaves their USB controller without a driver, or
+  while its agent has not told; its memory would never load. The suspend is refused before anything is staged, with
+  the reason, and a quit shuts it down.
 - Date: 2026-10-19; part 2 2026-10-23; part 3 2026-10-26
 - Evidence: `MachineStateTests`, `GuestCounterTests`, `MemoryImageTests`, `MachineProcessorsTests`, `MachineHoldsTests`,
   `VirtualCPUTests`, `VirtualCPUThreadsTests`; `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC`, which

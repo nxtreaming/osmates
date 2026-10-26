@@ -82,7 +82,10 @@ closes when the installation ends; Start in the library opens the new machine in
 Each machine has a Snapshots window and a Machine Settings… window, from the Machine menu of the app and of the
 machine's own window. Snapshots lists them newest first, with the screen when each was taken, what it holds, why it was
 taken and what deleting it frees: Take Snapshot…, Revert…, Rename, Keep, Quick Look (Space) and Delete…. A revert saves
-the machine first, and a snapshot with memory brings back the processors, memory and display it was taken with. After an
+the machine first, and a snapshot with memory brings back the processors, memory and display it was taken with. A Linux
+machine with a display has its memory saved only while its guest drives the USB controller of the display's keyboard
+and pointer, as the library's images do; otherwise the snapshot says why and saves nothing, and one OSMates takes
+itself keeps the disks only. After an
 agent's session, Undo Session… there takes back everything since its snapshot in one step, and the machine as it was is
 kept too. OSMates keeps 5 snapshots taken before reverts and the last 3 of agents' sessions; the Snapshots pane of the
 settings changes the 5 and adds hourly or daily ones. The settings change processors, memory and the network while the
@@ -111,7 +114,9 @@ asks first, and warns while Windows works on its shutdown. Pause holds the machi
 Machine > Suspend, and Suspend in the Dock menu, save the machine's memory to its bundle and turn it off; quitting the
 machine's window from the Dock, or logging out of the Mac, does the same. Start, or Resume in the library, brings it
 back where it was, also after the Mac restarts. A temporary machine has nothing to suspend to, and shuts down
-([ADR-0064](docs/adr/0064-hypervisor-memory-and-suspend.md)).
+([ADR-0064](docs/adr/0064-hypervisor-memory-and-suspend.md)); so does a Linux machine with a display whose guest has no
+driver for the USB controller of its keyboard and pointer, and `vm suspend` says why
+([ADR-0079](docs/adr/0079-snapshots-and-machine-settings.md)).
 
 ## Using a build by hand
 
