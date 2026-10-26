@@ -259,7 +259,8 @@ extension VirtualMachineToolbox {
                 resumes it where it was, also after the Mac restarts. The guest agent writes the guest's cached \
                 data to its disks first when it answers. The result says when the memory was saved and how much it \
                 takes. It needs the machine's memory and 1 GiB more free on the Mac. A temporary machine, one that \
-                is still starting or one paused because its volume is full cannot be suspended.
+                is still starting or one paused because its volume is full cannot be suspended, nor a Linux machine \
+                whose guest has no driver for its USB controller; the refusal says why.
                 """,
             inputSchema: object(["vm": vm, "wait_seconds": waitSeconds], required: ["vm"]),
             annotations: annotations(readOnly: false), supportsTasks: true),
@@ -364,7 +365,8 @@ extension VirtualMachineToolbox {
             description: """
                 Snapshots a machine's disk, and its memory with include_memory, so that vm_revert can return to it. \
                 Take one before changes you may want to undo. A running machine keeps running, on either engine; a \
-                suspended one's memory is its suspension's.
+                suspended one's memory is its suspension's. The memory of a Linux machine whose guest has no driver \
+                for its USB controller is refused before anything is saved; the refusal says why.
                 """,
             inputSchema: object(
                 [

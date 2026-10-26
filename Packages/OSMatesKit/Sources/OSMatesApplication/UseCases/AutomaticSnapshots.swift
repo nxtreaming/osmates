@@ -48,9 +48,11 @@ public actor AutomaticSnapshots {
         failedAt = failedAt.filter { ids.contains($0.key) }
     }
 
-    // A memory snapshot that fails is taken again without memory; a failure is an event. False when none was taken.
+    // A memory snapshot that fails is taken again without memory; a failure is an event, and so is memory the machine
+    // refuses (ADR-0079 point 13). False when none was taken.
     private func take(_ machine: MachineConfiguration) async -> Bool {
         let origin = SnapshotOrigin.schedule(machine.snapshotPolicy.schedule)
+        var refusal: String?
         do {
             _ = try await supervisor.takeSnapshot(
                 of: machine, origin: origin, includingMemory: machine.snapshotPolicy.includesMemory)
@@ -60,9 +62,15 @@ public actor AutomaticSnapshots {
                 await supervisor.announce(.automaticSnapshotFailed(reason: Self.reason(error)), for: machine)
                 return false
             }
+            if case .memoryNotSaved(_, let reason) = error as? ServiceError {
+                refusal = reason
+            }
         }
         do {
             _ = try await supervisor.takeSnapshot(of: machine, origin: origin, includingMemory: false)
+            if let refusal {
+                await supervisor.announce(.automaticSnapshotWithoutMemory(reason: refusal), for: machine)
+            }
             return true
         } catch {
             await supervisor.announce(.automaticSnapshotFailed(reason: Self.reason(error)), for: machine)

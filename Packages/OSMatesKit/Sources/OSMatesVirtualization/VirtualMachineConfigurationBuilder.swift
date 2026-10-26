@@ -100,6 +100,16 @@ struct VirtualMachineConfigurationBuilder {
         return configuration
     }
 
+    // The framework puts any USB device on a USB controller of its own, and fails to restore, with "invalid argument",
+    // the saved memory of a Linux guest that left that controller without a driver (ADR-0079).
+    static func savedMemoryNeedsUSBDriver(_ configuration: VZVirtualMachineConfiguration) -> Bool {
+        guard configuration.platform is VZGenericPlatformConfiguration else { return false }
+        return !configuration.usbControllers.isEmpty
+            || configuration.keyboards.contains { $0 is VZUSBKeyboardConfiguration }
+            || configuration.pointingDevices.contains { $0 is VZUSBScreenCoordinatePointingDeviceConfiguration }
+            || configuration.storageDevices.contains { $0 is VZUSBMassStorageDeviceConfiguration }
+    }
+
     // A macOS guest's tools, and the shares' device, whose shares the worker sets on the running machine so that the
     // configuration never depends on them (ADR-0082).
     func directorySharingDevices(for spec: VirtualMachineSpec) -> [VZDirectorySharingDeviceConfiguration] {

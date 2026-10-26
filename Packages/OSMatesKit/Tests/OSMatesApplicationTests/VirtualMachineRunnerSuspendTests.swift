@@ -438,4 +438,79 @@ import Testing
         machine.finish(with: .stopped)
         await run.value
     }
+
+    // ADR-0079 point 13: Virtualization.framework would never load the memory of a Linux guest that left its USB
+    // controller without a driver.
+    static let undriven = [GuestUSBController(address: "0000:00:0b.0")]
+
+    @Test func refusesToSuspendAGuestWithoutItsUSBDriverBeforeSaving() async throws {
+        engine.memorySaving = .whileGuestDrivesUSB
+        let (runner, machine, run, coordinator) = try await running(before: { $0.usbControllersAnswer = Self.undriven })
+        try await eventually { await runner.usbControllers == Self.undriven }
+
+        do {
+            _ = try await runner.suspend(keepingWindow: false)
+            Issue.record("a guest without its USB driver suspended")
+        } catch ServiceError.cannotSuspend(_, let reason) {
+            #expect(reason == "\(SavedMemoryRefusal.controllersWithoutDriver(["0000:00:0b.0"]))")
+        }
+
+        #expect(machine.suspends.isEmpty && suspensions.suspensions.isEmpty && suspensions.staged.isEmpty)
+        #expect(machine.guest.diskFlushes == 0, "nothing was flushed or held")
+        #expect(coordinator.reportedStates == [.running])
+        #expect(await machine.isRunning)
+        #expect(await !runner.stopEndsWorker)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    @Test func quitShutsDownAGuestWithoutItsUSBDriver() async throws {
+        engine.memorySaving = .whileGuestDrivesUSB
+        let (runner, machine, run, coordinator) = try await running(before: { $0.usbControllersAnswer = Self.undriven })
+        try await eventually { await runner.usbControllers == Self.undriven }
+
+        await runner.quit()
+        await run.value
+
+        #expect(machine.suspends.isEmpty && suspensions.suspensions.isEmpty)
+        #expect(machine.guest.powerOffs == 1, "shut down through the guest's agent")
+        #expect(coordinator.reportedStates.last == .stopped)
+    }
+
+    // The guest is asked at the suspend, not only when its agent connected: a driver can come and go.
+    @Test func suspendsAGuestThatDrivesItsUSBController() async throws {
+        engine.memorySaving = .whileGuestDrivesUSB
+        let (runner, machine, run, coordinator) = try await running(before: { $0.usbControllersAnswer = Self.undriven })
+        try await eventually { await runner.usbControllers == Self.undriven }
+        machine.guest.usbControllersAnswer = [GuestUSBController(address: "0000:00:0b.0", driver: "xhci_hcd")]
+
+        _ = try await runner.suspend(keepingWindow: false)
+        await run.value
+
+        #expect(machine.suspends == [place.staged.url])
+        #expect(coordinator.reportedStates == [.running, .stopping, .suspended])
+        let answered = machine.guest.answered
+        let asked = try #require(answered.lastIndex(of: "usb/controllers"))
+        #expect(answered[asked...].contains("disk/flush"), "asked before the flush")
+    }
+
+    // The window offers Suspend once the guest's agent named every USB controller driven.
+    @Test(arguments: [true, false]) func reportsWhetherAGuestThatNeedsItsUSBDriverCanSuspend(driven: Bool) async throws
+    {
+        engine.memorySaving = .whileGuestDrivesUSB
+        let controllers = [GuestUSBController(address: "0000:00:0b.0", driver: driven ? "xhci_hcd" : nil)]
+        let (runner, machine, run, _) = try await running(before: {
+            $0.usbControllersAnswer = controllers
+            $0.isReachable = false
+        })
+        var reports = await runner.reports().makeAsyncIterator()
+        #expect(await reports.next()?.canSuspend == false, "not before its agent tells")
+
+        machine.guest.isReachable = true
+        try await eventually { await runner.usbControllers == controllers }
+        var current = await runner.reports().makeAsyncIterator()
+        #expect(await current.next()?.canSuspend == driven)
+        machine.finish(with: .stopped)
+        await run.value
+    }
 }

@@ -78,6 +78,9 @@ public protocol RunningMachine: Sendable {
 
 public enum MemorySaving: Sendable, Equatable {
     case supported
+    // The saved memory loads only while the guest drives the USB controller under its USB devices, such as a display's
+    // keyboard and pointer: Virtualization.framework's for a Linux guest (ADR-0079 point 13).
+    case whileGuestDrivesUSB
     case unsupported(String)
 }
 

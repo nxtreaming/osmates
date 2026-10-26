@@ -6,11 +6,14 @@ import OSMatesDomain
 extension VirtualMachineRunner {
     static let savingToSuspend = "Saving the machine's memory to suspend it."
 
-    // Why the machine cannot suspend now, nil when it can. A machine the person paused can; one the host holds cannot.
+    // Why the machine cannot suspend now, nil when it can. A machine the person paused can; one the host holds cannot,
+    // nor one whose memory would not load (ADR-0079 point 13).
     func suspendRefusal() async -> String? {
         guard let spec = assignment?.spec, spec.suspension != nil, suspensions != nil else {
             return "it has no place for its memory, as a temporary machine, an installation or a spec without one"
         }
+        // Asked first, so that a stop or a hold that comes while the guest answers meets the checks below.
+        let unsaved = await savedMemoryRefusal()
         guard let machine, await machine.isRunning, state == .running || state == .paused else {
             return state == .starting ? "it is still starting" : "it is not running"
         }
@@ -23,12 +26,23 @@ extension VirtualMachineRunner {
         if isShuttingDown {
             return "it is shutting down"
         }
-        return nil
+        return unsaved.map { "\($0)" }
     }
 
     func learnMemorySaving(of machine: any RunningMachine) async {
         memorySaving = await machine.memorySaving
-        let canSuspend = assignment?.spec.suspension != nil && suspensions != nil && memorySaving == .supported
+        publishCanSuspend()
+    }
+
+    // A machine whose memory needs the guest's USB driver can suspend once its agent named every controller driven.
+    func publishCanSuspend() {
+        let saves =
+            switch memorySaving {
+            case .supported: true
+            case .whileGuestDrivesUSB: usbControllers.map { SavedMemoryRefusal(controllers: $0) == nil } ?? false
+            case .unsupported: false
+            }
+        let canSuspend = assignment?.spec.suspension != nil && suspensions != nil && saves
         publish { $0.canSuspend = canSuspend }
     }
 

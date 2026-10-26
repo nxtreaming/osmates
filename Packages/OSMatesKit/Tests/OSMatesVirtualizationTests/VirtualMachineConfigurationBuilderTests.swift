@@ -53,6 +53,31 @@ import Virtualization
         #expect((tools.first?.share as? VZSingleDirectoryShare)?.directory.isReadOnly == true)
     }
 
+    // ADR-0079: a Linux display's keyboard and pointer are USB devices, whose controller the guest must drive for its
+    // saved memory to load; a headless machine has none, and a macOS guest's keyboard and trackpad are not USB.
+    @Test func aLinuxDisplaysUSBDevicesNeedTheGuestsDriverForSavedMemory() throws {
+        func linux(display: DisplaySpec?) throws -> VZVirtualMachineConfiguration {
+            try VirtualMachineConfigurationBuilder().assemble(
+                for: VirtualMachineSpec(
+                    name: "debian", cpuCount: 2, memorySize: 2 << 30,
+                    boot: .linuxKernel(LinuxKernelBoot(kernel: URL(filePath: "/vm/vmlinuz"), commandLine: "")),
+                    display: display, guestSystem: .linux),
+                networkAttachment: nil)
+        }
+        #expect(
+            VirtualMachineConfigurationBuilder.savedMemoryNeedsUSBDriver(
+                try linux(display: .init(width: 1280, height: 800))))
+        #expect(!VirtualMachineConfigurationBuilder.savedMemoryNeedsUSBDriver(try linux(display: nil)))
+
+        let mac = VZVirtualMachineConfiguration()
+        mac.platform = VZMacPlatformConfiguration()
+        mac.keyboards = [VZMacKeyboardConfiguration()]
+        mac.pointingDevices = [VZMacTrackpadConfiguration()]
+        #expect(!VirtualMachineConfigurationBuilder.savedMemoryNeedsUSBDriver(mac))
+        mac.keyboards = [VZUSBKeyboardConfiguration()]
+        #expect(!VirtualMachineConfigurationBuilder.savedMemoryNeedsUSBDriver(mac), "macOS drives its USB controller")
+    }
+
     // VZMultipleDirectoryShare takes each share's name as its folder's name in the guest.
     @Test func takesShareNamesAsFolderNames() throws {
         for name in ["work", "Tài liệu", "my docs"] {

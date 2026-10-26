@@ -1,9 +1,10 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
-import OSMatesMCP
 import OSMatesTesting
 import Testing
+
+@testable import OSMatesMCP
 
 // vm_snapshots names each snapshot by its identifier first, with why it was taken, what deleting it frees and whether
 // it is kept; a revert's result names the snapshot taken before it (ADR-0079).
@@ -37,5 +38,24 @@ import Testing
         let result = try await harness.callTool("vm_revert", ["vm": "dev", "snapshot": "clean", "wait_seconds": 10])
 
         #expect(text(result).contains("The machine as it was before is snapshot \"Before reverting to clean\""))
+    }
+
+    // ADR-0079 point 13: the snapshot before holds the disks only, and the result says why.
+    @Test func aRevertNamesTheSnapshotBeforeAndWhyItHoldsNoMemory() throws {
+        let before = SnapshotRecord(
+            name: "Before reverting to clean", includesMemory: false,
+            hardware: MachineHardware(cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, display: nil))
+        let reason = "dev's memory was not saved first, because its guest has no driver."
+        let result = RevertResult(
+            status: VirtualMachineStatus(id: VirtualMachineID(), name: "dev", state: .running), savedBefore: before,
+            notSavedBecause: reason)
+
+        let rendered = VirtualMachineToolbox.render(.reverted(result), of: "dev")
+
+        let line = rendered.content.compactMap { if case .text(let text) = $0 { text } else { nil } }.joined()
+        #expect(
+            line
+                == "Reverted dev; it is running. The machine as it was before is snapshot "
+                + "\"Before reverting to clean\" (\(before.id)). \(reason)")
     }
 }

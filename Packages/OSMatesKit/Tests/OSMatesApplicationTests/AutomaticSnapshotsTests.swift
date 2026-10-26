@@ -89,6 +89,24 @@ import Testing
         #expect(taken.count == 1 && taken.first?.includesMemory == false)
     }
 
+    // ADR-0079 point 13: the refusal's reason is an event, and the disks are saved.
+    @Test func saysWhyAScheduledSnapshotHoldsTheDisksOnly() async throws {
+        let machine = try await machine(schedule: .daily, memory: true)
+        try await run(machine)
+        let start = Date.now
+        await automatic.check(now: start)
+        let reason = "\(SavedMemoryRefusal.notToldByAgent)"
+        control.memorySnapshotRefusal = .memoryNotSaved("dev", reason: reason)
+
+        await automatic.check(now: start + 86_400)
+
+        let taken = try await scheduled()
+        #expect(taken.count == 1 && taken.first?.includesMemory == false)
+        let events = try await supervisor.events(after: nil, of: "dev", waiting: .zero).map(\.kind)
+        #expect(events.contains(.automaticSnapshotWithoutMemory(reason: reason)))
+        #expect(!events.contains { if case .automaticSnapshotFailed = $0 { true } else { false } })
+    }
+
     @Test func reportsAFailureAsAnEvent() async throws {
         let machine = try await machine(schedule: .hourly)
         try await run(machine)

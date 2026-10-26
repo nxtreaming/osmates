@@ -82,6 +82,9 @@ public protocol GuestAgent: Sendable {
 
     // Grows the guest's system volume to fill a disk of `size`, one growth at a time, and says how far it is (ADR-0088).
     func growDisk(to size: UInt64) async throws -> GuestDiskGrowth
+
+    // The USB controllers on a Linux guest's PCI bus, each with the driver bound to it, by address (ADR-0079).
+    func usbControllers() async throws -> [GuestUSBController]
 }
 
 // A connection to the guest's agent, of whatever build. Only an agent of the app's build serves requests; any other is

@@ -2652,7 +2652,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     // A machine that is starting is waited for, one that shuts down is stopped first, and one the host holds is
-    // reverted unsaved, with an event (ADR-0046).
+    // reverted unsaved, with an event (ADR-0046). Memory the machine refuses leaves its disks to be saved, with an event
+    // too, as a scheduled snapshot does (ADR-0079 point 13).
     private func saveBeforeRevert(_ machine: MachineConfiguration, to target: SnapshotRecord, undoing: String?)
         async throws -> (before: SnapshotRecord?, notBecause: String?)
     {
@@ -2684,10 +2685,16 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 }
                 let savesMemory = saved == .wholeMachine && state != .suspended
                 try await library.checkRoom(savesMemory ? .memory : .snapshot, for: machine)
-                let before = try await snapshot(
-                    of: machine, origin: .beforeRevert(target: target.name, undoing: undoing), named: nil,
-                    includingMemory: saved == .wholeMachine)
-                return (before, nil)
+                let origin = SnapshotOrigin.beforeRevert(target: target.name, undoing: undoing)
+                do {
+                    let before = try await snapshot(
+                        of: machine, origin: origin, named: nil, includingMemory: saved == .wholeMachine)
+                    return (before, nil)
+                } catch ServiceError.memoryNotSaved(_, let reason) {
+                    let before = try await snapshot(of: machine, origin: origin, named: nil, includingMemory: false)
+                    append(.automaticSnapshotWithoutMemory(reason: reason), for: machine.id, name: machine.name)
+                    return (before, "\(machine.name)'s memory was not saved first, because \(reason).")
+                }
             } catch {
                 throw ServiceError.snapshotFailed(
                     "\(machine.name) was not reverted, because its current state could not be saved first: "

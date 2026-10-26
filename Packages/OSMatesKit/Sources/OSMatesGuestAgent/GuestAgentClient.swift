@@ -273,6 +273,31 @@ public final class GuestAgentClient: GuestAgent {
 
     static let growDeadline = Duration.seconds(10 * 60)
 
+    // MARK: - Saved memory (ADR-0079)
+
+    static let mostUSBControllers = 32
+    static let longestDriverName = 64
+
+    // Addresses as sysfs names PCI devices, drivers as the kernel names them; the host prints both.
+    public func usbControllers() async throws -> [GuestUSBController] {
+        let reply: USBControllersReply = try await channel.call("usb/controllers", Empty())
+        guard reply.controllers.count <= Self.mostUSBControllers else {
+            throw channel.violation("The agent named \(reply.controllers.count) USB controllers.")
+        }
+        for controller in reply.controllers {
+            guard controller.address.wholeMatch(of: /[0-9a-f]{4,8}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]/) != nil else {
+                throw channel.violation("The agent named a PCI address \(GuestText.quoted(controller.address)).")
+            }
+            if let driver = controller.driver,
+                !(1...Self.longestDriverName).contains(driver.count)
+                    || driver.wholeMatch(of: /[A-Za-z0-9_.-]+/) == nil
+            {
+                throw channel.violation("The agent named a driver \(GuestText.quoted(driver)).")
+            }
+        }
+        return reply.controllers
+    }
+
     public func sessionState() async throws -> GuestSessionState {
         try await sessionState(timeout: nil)
     }
@@ -726,6 +751,10 @@ private struct Mount: Decodable {
     let root: String?
     let mounted: Bool
     let remounted: Bool
+}
+
+private struct USBControllersReply: Decodable {
+    var controllers: [GuestUSBController]
 }
 
 private struct GrowParams: Encodable {

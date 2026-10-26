@@ -34,6 +34,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case storageFailed(String)
     case noSuchSnapshot(String)
     case snapshotFailed(String)
+    // The machine's memory is not saved, for the reason given, before anything is (ADR-0079).
+    case memoryNotSaved(String, reason: String)
     case invalidGuestRequest(String)
     case guestAgentUnavailable(String)
     case guestRequestFailed(String)
@@ -285,6 +287,8 @@ extension ServiceError: CustomStringConvertible {
             "There is no snapshot named \"\(name)\"."
         case .snapshotFailed(let reason):
             "The snapshot could not be taken: \(reason)"
+        case .memoryNotSaved(let name, let reason):
+            "\(name)'s memory cannot be saved: \(reason). A snapshot without memory can be taken."
         case .invalidGuestRequest(let reason):
             "The request to the guest is invalid: \(reason)"
         case .guestAgentUnavailable(let reason):

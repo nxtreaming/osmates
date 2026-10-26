@@ -55,6 +55,8 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         case snapshotsChanged
         case settingsChanged
         case automaticSnapshotFailed(reason: String)
+        // The machine's memory was refused, so an automatic snapshot holds its disks only (ADR-0079 point 13).
+        case automaticSnapshotWithoutMemory(reason: String)
         case retentionFailed(reason: String)
         // An agent's lease of the machine, by the client's name from its signature (ADR-0077 point 9).
         case controlStarted(holder: String)
@@ -160,6 +162,8 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible {
         case .snapshotsChanged: "its snapshots changed"
         case .settingsChanged: "its settings changed"
         case .automaticSnapshotFailed(let reason): "an automatic snapshot could not be taken: \(reason)"
+        case .automaticSnapshotWithoutMemory(let reason):
+            "an automatic snapshot holds the disks only, because \(reason)"
         case .retentionFailed(let reason): "older automatic snapshots could not be deleted: \(reason)"
         case .controlStarted(let holder): "\(holder) is driving it"
         case .controlPaused(let holder): "\(holder) is paused; the person has it"

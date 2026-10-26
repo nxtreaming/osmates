@@ -96,6 +96,10 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var refusedClockSettings = 0
         var diskFlushes = 0
         var holdsDiskFlushes = false
+        // A Linux guest that drives Virtualization.framework's USB controller, or what `usbControllersFailure` throws.
+        var usbControllersAnswer = [GuestUSBController(address: "0000:00:0b.0", driver: "xhci_hcd")]
+        var usbControllersFailure: ServiceError?
+        var holdsUSBControllers = false
         var diskGrowthAnswers: [GuestDiskGrowth] = []
         var diskGrowthRefusal: ServiceError?
         var diskGrowths: [UInt64] = []
@@ -1208,6 +1212,33 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     public var holdsDiskFlushes: Bool {
         get { state.withLock { $0.holdsDiskFlushes } }
         set { state.withLock { $0.holdsDiskFlushes = newValue } }
+    }
+
+    public var usbControllersAnswer: [GuestUSBController] {
+        get { state.withLock { $0.usbControllersAnswer } }
+        set { state.withLock { $0.usbControllersAnswer = newValue } }
+    }
+
+    public var usbControllersFailure: ServiceError? {
+        get { state.withLock { $0.usbControllersFailure } }
+        set { state.withLock { $0.usbControllersFailure = newValue } }
+    }
+
+    // While set, the answer waits, as from a slow guest.
+    public var holdsUSBControllers: Bool {
+        get { state.withLock { $0.holdsUSBControllers } }
+        set { state.withLock { $0.holdsUSBControllers = newValue } }
+    }
+
+    public func usbControllers() async throws -> [GuestUSBController] {
+        try await answer("usb/controllers")
+        while holdsUSBControllers {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        return try state.withLock { state in
+            if let failure = state.usbControllersFailure { throw failure }
+            return state.usbControllersAnswer
+        }
     }
 
     public func flushDisks() async throws {
