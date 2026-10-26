@@ -68,7 +68,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case invalidShare(String)
     // The worker could not open a share's folder.
     case shareUnavailable(String)
-    // Before a creation downloads or copies anything (ADR-0047), or a compaction copies a disk's data (ADR-0053).
+    // Before a creation downloads or copies anything (ADR-0047), a compaction copies a disk's data (ADR-0053), or a
+    // library machine starts, is cloned or has a snapshot taken (ADR-0073).
     case insufficientSpace(needed: UInt64, available: UInt64, volume: String, purpose: SpacePurpose)
     // A creation holds the name: in progress, or interrupted and waiting for Resume or Delete.
     case creationExists(String, interrupted: Bool)
@@ -155,6 +156,19 @@ public enum SpacePurpose: String, Codable, Hashable, Sendable {
     case compaction
     // A save of the machine's memory, which writes up to all of it (ADR-0064).
     case memory
+    // The room a Virtualization.framework machine keeps, without purgeable space, so that it does not pause at once,
+    // and which every write of a machine takes anew after a clone or a snapshot (ADR-0073).
+    case start
+    case clone
+    case snapshot
+
+    // Of the space free now, which leaves out what macOS may purge.
+    var isFree: Bool {
+        switch self {
+        case .start, .clone, .snapshot: true
+        case .creation, .compaction, .memory: false
+        }
+    }
 }
 
 extension ServiceError {
@@ -173,6 +187,9 @@ extension ServiceError: CustomStringConvertible {
         case .creation: "creating the machine takes about \(gigabytes(bytes))"
         case .compaction: "compacting the disk needs about \(gigabytes(bytes)) while it works"
         case .memory: "saving the machine's memory needs up to \(gigabytes(bytes))"
+        case .start: "starting the machine needs \(gigabytes(bytes)) so that it does not pause for room"
+        case .clone: "cloning the machine needs \(gigabytes(bytes)), since both machines' writes take new room after it"
+        case .snapshot: "a snapshot needs \(gigabytes(bytes)), since the machine's writes take new room after it"
         }
     }
 
@@ -290,7 +307,8 @@ extension ServiceError: CustomStringConvertible {
         case .shareUnavailable(let reason):
             "The share is unavailable: \(reason)"
         case .insufficientSpace(let needed, let available, let volume, let purpose):
-            "\(volume) has \(Self.gigabytes(available)) free, and \(Self.use(of: needed, for: purpose)). "
+            "\(volume) has \(Self.gigabytes(available)) free\(purpose.isFree ? ", not counting purgeable space," : ",") "
+                + "and \(Self.use(of: needed, for: purpose)). "
                 + "Free \(Self.gigabytes(needed - min(needed, available))) and try again."
         case .creationExists(let name, interrupted: true):
             "\(name) was being created when it stopped. Resume it with `osmates vm create \(name) --resume`, or "

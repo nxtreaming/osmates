@@ -213,6 +213,9 @@
     "Installing Updates, %lld%%" : {
 
     },
+    "It continues by itself once the Mac’s disk has %@ free. Finder’s figure also counts purgeable space." : {
+
+    },
     "It continues by itself once the Mac’s disk has room. Force Stop is in the Machine menu." : {
 
     },
@@ -327,6 +330,9 @@
     "OSMates can’t save the current state first, because the disk is full." : {
 
     },
+    "OSMates can’t save the current state first, because the disk is nearly full." : {
+
+    },
     "OSMates saves the disk first." : {
 
     },
@@ -358,6 +364,9 @@
 
     },
     "Paused: the Mac’s disk is full" : {
+
+    },
+    "Paused: the Mac’s disk is nearly full" : {
 
     },
     "Paused: the TPM cannot save its state" : {

@@ -17,11 +17,16 @@ public enum VirtualMachineState: String, Codable, Sendable {
     }
 }
 
-// What the host waits for outranks the person's pause, which resuming cannot lift (ADR-0048).
+// What the host waits for outranks the person's pause, which resuming cannot lift (ADR-0048): the volume's, then the
+// person's (ADR-0073).
 public enum PauseReason: Codable, Hashable, Sendable, CustomStringConvertible {
     // From the machine's window, its Dock menu or `osmates vm pause`.
     case person
+    // The engine's write failed for room, and the machine waits at it (ADR-0046).
     case volumeFull(path: String)
+    // A Virtualization.framework machine paused before its volume could fill, until the volume has `resumesAt` bytes
+    // free (ADR-0073).
+    case volumeLow(path: String, resumesAt: UInt64)
     // A failed save for any reason but room, which is volumeFull (ADR-0051).
     case tpmStateUnsaved(path: String, reason: String)
 
@@ -30,6 +35,7 @@ public enum PauseReason: Codable, Hashable, Sendable, CustomStringConvertible {
         switch self {
         case .person: "the person paused it"
         case .volumeFull(let path): "the volume holding \(path) is full"
+        case .volumeLow(let path, _): "the volume holding \(path) is nearly full"
         case .tpmStateUnsaved(let path, let reason): "the TPM cannot save its state to \(path): \(reason)"
         }
     }
@@ -38,7 +44,19 @@ public enum PauseReason: Codable, Hashable, Sendable, CustomStringConvertible {
         switch self {
         case .person: cause
         case .volumeFull: "\(cause); the machine continues once there is room"
+        case .volumeLow(_, let resumesAt):
+            "\(cause); the machine continues once it has \(resumesAt.formatted(.byteCount(style: .file))) free, not "
+                + "counting purgeable space"
         case .tpmStateUnsaved: "\(cause); the machine continues once it can"
+        }
+    }
+
+    // A stop resumes the guest to ask it to shut down: the person's pause, and the room a machine paused for before
+    // its volume filled kept for it (ADR-0073). A guest waiting at a write it cannot make answers nothing.
+    public var letsTheGuestShutDown: Bool {
+        switch self {
+        case .person, .volumeLow: true
+        case .volumeFull, .tpmStateUnsaved: false
         }
     }
 }

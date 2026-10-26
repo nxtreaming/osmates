@@ -1,3 +1,4 @@
+import Foundation
 import OSMatesDomain
 import Testing
 
@@ -16,5 +17,31 @@ import Testing
         let tpm = PauseReason.tpmStateUnsaved(path: "/v/tpm/tpm2-00.permall", reason: "Permission denied")
         #expect(tpm.cause == "the TPM cannot save its state to /v/tpm/tpm2-00.permall: Permission denied")
         #expect(tpm.description == tpm.cause + "; the machine continues once it can")
+    }
+
+    // ADR-0073.
+    @Test func aPauseForRoomSaysWhenItContinues() {
+        let reason = PauseReason.volumeLow(path: "/v/disk.img", resumesAt: 6 << 30)
+        #expect(reason.cause == "the volume holding /v/disk.img is nearly full")
+        let size = UInt64(6 << 30).formatted(.byteCount(style: .file))
+        #expect(
+            reason.description
+                == "the volume holding /v/disk.img is nearly full; the machine continues once it has \(size) free, "
+                + "not counting purgeable space")
+    }
+
+    @Test func letsTheGuestShutDownWhenItCanAnswer() {
+        #expect(PauseReason.person.letsTheGuestShutDown)
+        #expect(PauseReason.volumeLow(path: "/v/disk.img", resumesAt: 6 << 30).letsTheGuestShutDown)
+        #expect(!PauseReason.volumeFull(path: "/v/disk.img").letsTheGuestShutDown)
+        #expect(!PauseReason.tpmStateUnsaved(path: "/v/tpm", reason: "Permission denied").letsTheGuestShutDown)
+    }
+
+    @Test func aPauseForRoomCrossesProcesses() throws {
+        let status = VirtualMachineStatus(
+            id: VirtualMachineID(), name: "dev", state: .paused,
+            pauseReason: .volumeLow(path: "/v/disk.img", resumesAt: 6 << 30))
+        let decoded = try JSONDecoder().decode(VirtualMachineStatus.self, from: JSONEncoder().encode(status))
+        #expect(decoded.pauseReason == status.pauseReason)
     }
 }

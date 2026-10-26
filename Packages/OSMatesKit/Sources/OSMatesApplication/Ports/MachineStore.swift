@@ -121,12 +121,15 @@ public protocol SecretStore: Sendable {
 
 public struct LibraryVolume: Hashable, Sendable {
     public var name: String
-    // Space for data a person asked to store.
+    // Space for data a person asked to store, which counts what macOS expects to purge.
     public var available: UInt64
+    // Space free now, without what macOS may purge, which a write takes (ADR-0073).
+    public var free: UInt64
 
-    public init(name: String, available: UInt64) {
+    public init(name: String, available: UInt64, free: UInt64) {
         self.name = name
         self.available = available
+        self.free = free
     }
 }
 

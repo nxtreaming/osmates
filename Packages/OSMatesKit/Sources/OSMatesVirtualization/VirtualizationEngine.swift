@@ -2,10 +2,12 @@ import AppKit
 import OSMatesApplication
 import OSMatesDomain
 import Virtualization
+import os
 
 // Machines run on the main queue, so the engine and its machines are isolated to the main actor.
 @MainActor
 public final class VirtualizationEngine: VirtualMachineEngine {
+    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "virtualization")
     public struct NetworkBinding {
         public var attachment: VZNetworkDeviceAttachment
         public var retainedObject: AnyObject?
@@ -63,16 +65,24 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     private let macGuestTools: URL?
     private let diskImages: any DiskImageCopier
     private let checkShareFolder: ShareFolderCheck
+    private let consoleLogs: any ConsoleLogs
+    private let reserve: @Sendable (VirtualMachineID) -> UInt64
+    private let diskCaching: @Sendable (VirtualMachineID) -> VZDiskImageCachingMode?
 
     // - macGuestTools: a folder that macOS guests see at /Volumes/My Shared Files, with the agent's installer and the
     //   agent binary its set-up runs.
+    // - reserve: the base of a machine's reserve of room, which a test may raise (ADR-0073).
+    // - diskCaching: the caching of a machine's disks for a test's control row; nil caches them (FX-20).
     public init(
         bindNetwork: @escaping NetworkBinder,
         presentDisplay: @escaping DisplayPresenter,
         guestAgent: GuestAgentEndpoint,
         macGuestTools: URL? = nil,
         diskImages: any DiskImageCopier,
-        checkShareFolder: @escaping ShareFolderCheck
+        checkShareFolder: @escaping ShareFolderCheck,
+        consoleLogs: any ConsoleLogs,
+        reserve: @escaping @Sendable (VirtualMachineID) -> UInt64 = { _ in HostRoom.reserve },
+        diskCaching: @escaping @Sendable (VirtualMachineID) -> VZDiskImageCachingMode? = { _ in nil }
     ) {
         self.checkShareFolder = checkShareFolder
         self.bindNetwork = bindNetwork
@@ -80,6 +90,9 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         self.guestAgent = guestAgent
         self.macGuestTools = macGuestTools
         self.diskImages = diskImages
+        self.consoleLogs = consoleLogs
+        self.reserve = reserve
+        self.diskCaching = diskCaching
     }
 
     public func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?) async throws
@@ -94,19 +107,33 @@ public final class VirtualizationEngine: VirtualMachineEngine {
                 rebind: { lease in try await bindNetwork(network, lease, system) }
             )
         }
+        let console = spec.serialConsoleLog.map { (log: $0, pipe: Pipe()) }
+        let caching = diskCaching(spec.id)
         let configuration = try VirtualMachineConfigurationBuilder(macGuestTools: macGuestTools)
-            .makeConfiguration(for: spec, networkAttachment: networkBinding?.binding.attachment)
+            .makeConfiguration(
+                for: spec, networkAttachment: networkBinding?.binding.attachment,
+                console: console?.pipe.fileHandleForWriting, diskCaching: caching)
         var persistentFiles = spec.disks.filter { !$0.readOnly }.map(\.image)
         switch spec.boot {
         case .uefi(let boot): persistentFiles.append(boot.variableStore)
         case .macOS(let boot): persistentFiles.append(boot.auxiliaryStorage)
         case .linuxKernel, .firmware: break
         }
-        let machine = VirtualizationMachine(
+        if let caching {
+            Self.logger.notice(
+                "The disks of \(spec.name, privacy: .public) use the test's caching mode \(caching.rawValue)")
+        }
+        let (reserve, id) = (reserve, spec.id)
+        let machine = try VirtualizationMachine(
             name: spec.name, configuration: configuration, network: networkBinding, display: spec.display,
             persistentFiles: persistentFiles, diskImages: diskImages, guestAgent: guestAgent,
             provisioning: spec.provisioning, keyboard: FrameworkKeyboard(configuration.keyboards),
-            pointer: FrameworkPointer(configuration.pointingDevices), checkShareFolder: checkShareFolder)
+            pointer: FrameworkPointer(configuration.pointingDevices), checkShareFolder: checkShareFolder,
+            console: console.map { ($0.pipe.fileHandleForReading, $0.log, consoleLogs) },
+            room: (
+                persistentFiles + [spec.machineIdentifierFile?.deletingLastPathComponent()].compactMap(\.self),
+                { reserve(id) }
+            ))
         if let view = machine.displayView, let input = machine.personInput {
             presentDisplay(view, spec, input)
         }
@@ -129,8 +156,9 @@ public final class VirtualizationEngine: VirtualMachineEngine {
             try requirements.hardwareModel.dataRepresentation.write(to: boot.hardwareModel, options: .atomic)
             _ = try VZMacAuxiliaryStorage(
                 creatingStorageAt: boot.auxiliaryStorage, hardwareModel: requirements.hardwareModel)
+            // The installer's machine has no console.
             let configuration = try VirtualMachineConfigurationBuilder(macGuestTools: macGuestTools).makeConfiguration(
-                for: spec, networkAttachment: nil)
+                for: spec, networkAttachment: nil, console: nil)
             installer = VZMacOSInstaller(
                 virtualMachine: VZVirtualMachine(configuration: configuration), restoringFromImageAt: restoreImage)
         } catch let error as VirtualizationError {
@@ -145,6 +173,12 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         do {
             try await installer.install()
         } catch {
+            // The installer has no pause, so its machine is not watched for room; a volume under the reserve is why.
+            if let disk = spec.disks.first(where: { !$0.readOnly })?.image,
+                let reading = VolumeMonitor.freeSpace(disk), reading.available < reserve(spec.id)
+            {
+                throw VirtualizationError.installationFailed("the volume holding \(disk.path) is full")
+            }
             throw VirtualizationError.installationFailed(error.localizedDescription)
         }
     }

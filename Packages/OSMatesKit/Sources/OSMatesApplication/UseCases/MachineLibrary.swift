@@ -500,6 +500,38 @@ public actor MachineLibrary {
     // A check that comes up short right after a delete waits this long for the space to come back (ADR-0053).
     static let deleteWait = Duration.seconds(120)
 
+    // Before a library machine starts, is cloned or has a snapshot taken, on either engine: the room a
+    // Virtualization.framework machine continues at, free now, so that it does not pause at once and so that the
+    // writes a clone or a snapshot makes take new room (ADR-0073). A snapshot with memory, `.memory`, also needs the
+    // room to save it (ADR-0064). A check that comes up short waits for the trash first, as a creation's does.
+    public func checkRoom(_ purpose: SpacePurpose, for machine: MachineConfiguration) async throws {
+        var volume = try await storing { try await store.libraryVolume() }
+        if Self.shortfall(of: volume, for: purpose, memorySize: machine.memorySize) != nil,
+            await store.settleDeletes(within: Self.deleteWait)
+        {
+            volume = try await storing { try await store.libraryVolume() }
+        }
+        if let refusal = Self.shortfall(of: volume, for: purpose, memorySize: machine.memorySize) {
+            throw refusal
+        }
+    }
+
+    private static func shortfall(of volume: LibraryVolume, for purpose: SpacePurpose, memorySize: UInt64)
+        -> ServiceError?
+    {
+        if volume.free < HostRoom.toRun {
+            return .insufficientSpace(
+                needed: HostRoom.toRun, available: volume.free, volume: volume.name,
+                purpose: purpose == .memory ? .snapshot : purpose)
+        }
+        let memory = SavedStateFiles.spaceNeeded(forMemory: memorySize)
+        if purpose == .memory, volume.available < memory {
+            return .insufficientSpace(
+                needed: memory, available: volume.available, volume: volume.name, purpose: .memory)
+        }
+        return nil
+    }
+
     private func downloadSize(of url: URL) async -> UInt64? {
         if let known = downloadSizes[url] { return known }
         let size = await images.downloadSize(of: url)

@@ -166,7 +166,7 @@ extension VirtualMachineSupervisorTests {
         let supervisor = makeSupervisor()
         let machine = try await createMachine(in: supervisor)
         await store.setLayout(Self.windevLayout, of: machine.id)
-        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 40 << 30))
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 40 << 30, free: 40 << 30))
 
         await #expect(
             throws: ServiceError.insufficientSpace(
@@ -182,8 +182,9 @@ extension VirtualMachineSupervisorTests {
         let supervisor = makeSupervisor()
         let machine = try await createMachine(in: supervisor)
         await store.setLayout(Self.windevLayout, of: machine.id)
-        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 40 << 30))
-        await store.setDeletesUnderWay(freeing: LibraryVolume(name: "Macintosh HD", available: 90 << 30))
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 40 << 30, free: 40 << 30))
+        await store.setDeletesUnderWay(
+            freeing: LibraryVolume(name: "Macintosh HD", available: 90 << 30, free: 90 << 30))
 
         let compaction = try await supervisor.compactDisk(named: "dev", job: JobID()) { _ in }
 

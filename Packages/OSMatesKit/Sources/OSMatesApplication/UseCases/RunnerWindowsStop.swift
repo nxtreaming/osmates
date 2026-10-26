@@ -393,21 +393,11 @@ extension VirtualMachineRunner {
             code = shown
             await record(.stopCodeShown(shown))
         }
+        // Also during a stop that waits for Windows.
         if restarts.isLoop, !hasLetGo, !isForcingStop {
-            await endRestartLoop(inARow, code: code)
+            await turnOffAsFailed(
+                Self.loopDetail(inARow, quickBoot: restarts.quickBoot, code: code, readsLate: installation == nil))
         }
-    }
-
-    // The loop turns the machine off at once, also during a stop that waits for Windows; the run loop reports it.
-    private func endRestartLoop(_ inARow: Int, code: WindowsStopCode?) async {
-        guard let machine else { return }
-        isForcingStop = true
-        forcedState = .failed
-        shutdownWait = nil
-        forcedOff = Self.loopDetail(inARow, quickBoot: restarts.quickBoot, code: code, readsLate: installation == nil)
-        log(forcedOff ?? "")
-        shutDownRequest?.cancel()
-        try? await machine.stop()
     }
 
     static func loopDetail(_ inARow: Int, quickBoot: Duration, code: WindowsStopCode?, readsLate: Bool) -> String {

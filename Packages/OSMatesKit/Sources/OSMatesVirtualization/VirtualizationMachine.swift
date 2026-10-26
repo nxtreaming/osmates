@@ -52,7 +52,19 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     private let checkShareFolder: VirtualizationEngine.ShareFolderCheck
     // What the share device serves, which a restore sets again before the guest runs (ADR-0082).
     private var servedShares: VZMultipleDirectoryShare?
+    // The person's pause, a snapshot's and the room on the volume (ADR-0073), which `applyHolds` makes the framework's
+    // machine follow, one change at a time.
+    private var holds = FrameworkHolds()
+    private var isApplyingHolds = false
+    private var holdWaiters: [CheckedContinuation<Void, Never>] = []
+    private var holdFailure: String?
+    private var monitor: VolumeMonitor?
+    private var liftEnd: Task<Void, Never>?
+    private let console: ConsoleDrain?
+    private var hasEnded = false
 
+    // The machine pauses before its volume fills: `room` names its writable files, writable disks first, and the
+    // reserve's base (ADR-0073). The console's pipe is read into its log.
     init(
         name: String,
         configuration: VZVirtualMachineConfiguration,
@@ -64,9 +76,25 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         provisioning: GuestProvisioning? = nil,
         keyboard: FrameworkKeyboard,
         pointer: FrameworkPointer,
-        checkShareFolder: @escaping VirtualizationEngine.ShareFolderCheck
-    ) {
+        checkShareFolder: @escaping VirtualizationEngine.ShareFolderCheck,
+        console: (pipe: FileHandle, log: URL, logs: any ConsoleLogs)? = nil,
+        room: (files: [URL], base: @Sendable () -> UInt64)? = nil
+    ) throws {
         self.checkShareFolder = checkShareFolder
+        let (events, eventContinuation) = AsyncStream.makeStream(of: MachineEvent.self)
+        if let console {
+            let faults = ConsoleFaults { eventContinuation.yield(.guestKernelFault($0)) }
+            do {
+                self.console = ConsoleDrain(
+                    reading: console.pipe, into: try console.logs.open(console.log, lines: faults.read))
+            } catch {
+                throw VirtualizationError.consoleLogUnavailable(console.log.path, String(describing: error))
+            }
+        } else {
+            self.console = nil
+        }
+        self.events = events
+        self.eventContinuation = eventContinuation
         self.name = name
         self.persistentFiles = persistentFiles
         self.keyboard = keyboard
@@ -79,7 +107,6 @@ final class VirtualizationMachine: NSObject, RunningMachine {
             files: configuration.storageDevices.compactMap { device in
                 (device.attachment as? VZDiskImageStorageDeviceAttachment).flatMap { $0.isReadOnly ? nil : $0.url }
             })
-        (events, eventContinuation) = AsyncStream.makeStream(of: MachineEvent.self)
         networkBinding = network?.binding
         rebindNetwork = network?.rebind
         self.display = display
@@ -99,6 +126,15 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         super.init()
         virtualMachine.delegate = self
         graphicsDisplay?.addObserver(self)
+        if let room {
+            let monitor = VolumeMonitor(files: room.files, base: room.base) { [weak self] report in
+                DispatchQueue.main.async { [weak self] in
+                    MainActor.assumeIsolated { self?.volumeReported(report) }
+                }
+            }
+            self.monitor = monitor
+            monitor.start()
+        }
     }
 
     private var graphicsDisplay: VZGraphicsDisplay? {
@@ -126,32 +162,163 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     // The framework runs the machine in a process of its own, which the worker cannot measure (ADR-0076).
     var activity: MachineActivity? { nil }
 
-    // The person's pause (ADR-0048); the runner sets the guest's clock after it.
+    // The person's pause (ADR-0048); the runner sets the guest's clock after it. A machine held for room is paused
+    // already, and reports that reason, also after a pause that ends a lift for its shutdown.
     func pause() async throws {
-        guard virtualMachine.canPause else { throw VirtualizationError.pauseFailed("the machine cannot pause now") }
-        pausedTime.paused()
-        do {
-            try await virtualMachine.pause()
-        } catch {
-            pausedTime.resumed()
-            throw VirtualizationError.pauseFailed(error.localizedDescription)
+        guard holds.wantsPaused || virtualMachine.canPause else {
+            throw VirtualizationError.pauseFailed("the machine cannot pause now")
         }
-        eventContinuation.yield(.paused(.person))
+        if holds.isLiftedForShutdown {
+            dropLift()
+        }
+        holds.holdForPerson()
+        if let failure = await applyHolds() {
+            holds.releasePerson()
+            throw VirtualizationError.pauseFailed(failure)
+        }
+        reportHolds()
     }
 
-    // The framework ignores a resume it cannot do, such as while a snapshot saves the machine's state.
+    // The framework ignores a resume it cannot do, such as while a snapshot saves the machine's state. The room's hold
+    // stays.
     func resume() async throws {
-        guard virtualMachine.canResume else {
+        guard holds.isPausedByPerson, virtualMachine.state != .saving else {
             throw VirtualizationError.pauseFailed(
                 virtualMachine.state == .saving ? "a snapshot is being saved" : "the machine is not paused")
         }
-        do {
-            try await virtualMachine.resume()
-        } catch {
-            throw VirtualizationError.pauseFailed(error.localizedDescription)
+        holds.releasePerson()
+        if let failure = await applyHolds() {
+            holds.holdForPerson()
+            throw VirtualizationError.pauseFailed(failure)
         }
-        pausedTime.resumed()
-        eventContinuation.yield(.resumed)
+        reportHolds()
+    }
+
+    // The room kept below the reserve is for this: the guest runs to shut down until `limit` passes or the volume
+    // nearly runs out, and is held again then (ADR-0073).
+    func resumeForShutdown(within limit: Duration) async throws {
+        guard case .volumeLow(let path, _) = holds.room else {
+            throw VirtualizationError.pauseFailed("the machine is not paused for room")
+        }
+        guard monitor?.allowsLift ?? true else {
+            throw VirtualizationError.pauseFailed("the volume holding \(path) has too little room left for a shutdown")
+        }
+        let end = SuspendingClock.now + limit
+        holds.liftForShutdown(until: end)
+        monitor?.setLifted(true)
+        liftEnd?.cancel()
+        liftEnd = Task { [weak self] in
+            try? await Task.sleep(until: end, clock: .suspending)
+            guard !Task.isCancelled else { return }
+            self?.expireLift()
+        }
+        if let failure = await applyHolds() {
+            endLift()
+            throw VirtualizationError.pauseFailed(failure)
+        }
+        reportHolds()
+    }
+
+    private func endLift() {
+        guard holds.isLiftedForShutdown else { return }
+        holds.endLift()
+        liftEnded()
+    }
+
+    private func expireLift() {
+        guard holds.expireLift(at: .now) else { return }
+        liftEnded()
+    }
+
+    private func liftEnded() {
+        dropLift()
+        reportHolds()
+        Task { await applyHolds() }
+    }
+
+    // The lift's timer and the monitor's quick readings.
+    private func dropLift() {
+        liftEnd?.cancel()
+        liftEnd = nil
+        monitor?.setLifted(false)
+    }
+
+    private func volumeReported(_ report: VolumeMonitor.Report) {
+        guard !hasEnded else { return }
+        switch report {
+        case .hold(let hold, let free):
+            if hold == nil, holds.isLiftedForShutdown {
+                dropLift()
+            }
+            holds.setRoom(hold)
+            if let hold {
+                Self.logger.notice(
+                    "\(self.name, privacy: .public) pauses for room with \(free ?? 0, privacy: .public) bytes free: \(hold.description, privacy: .public)"
+                )
+            } else {
+                Self.logger.notice("\(self.name, privacy: .public) has room again")
+            }
+            reportHolds()
+            Task { await applyHolds() }
+        case .runningOut:
+            Self.logger.notice(
+                "\(self.name, privacy: .public) is held again: the volume nearly ran out during its shutdown")
+            endLift()
+        }
+    }
+
+    // In the order the holds changed.
+    private func reportHolds() {
+        if let event = holds.report() {
+            eventContinuation.yield(event)
+        }
+    }
+
+    // Pauses or resumes the framework's machine until it is as the holds want; while it starts, restores, saves or
+    // pauses, the change waits for the next call. One caller at a time: the others wait for it and get its failure.
+    @discardableResult
+    private func applyHolds() async -> String? {
+        if isApplyingHolds {
+            await withCheckedContinuation { holdWaiters.append($0) }
+            return holdFailure
+        }
+        isApplyingHolds = true
+        var failure: String?
+        while !hasEnded {
+            if holds.wantsPaused, virtualMachine.state == .running, virtualMachine.canPause {
+                pausedTime.paused()
+                do {
+                    try await virtualMachine.pause()
+                    failure = nil
+                } catch {
+                    pausedTime.resumed()
+                    failure = error.localizedDescription
+                    break
+                }
+            } else if !holds.wantsPaused, virtualMachine.state == .paused, virtualMachine.canResume {
+                do {
+                    try await virtualMachine.resume()
+                    pausedTime.resumed()
+                    failure = nil
+                } catch {
+                    failure = error.localizedDescription
+                    break
+                }
+            } else {
+                break
+            }
+        }
+        if let failure {
+            Self.logger.error("\(self.name, privacy: .public) could not follow its holds: \(failure, privacy: .public)")
+        }
+        holdFailure = failure
+        isApplyingHolds = false
+        let waiters = holdWaiters
+        holdWaiters = []
+        for waiter in waiters {
+            waiter.resume()
+        }
+        return failure
     }
 
     // With a limit: a machine still starting cannot be stopped, so one past it ends with its worker (ADR-0078).
@@ -185,19 +352,27 @@ final class VirtualizationMachine: NSObject, RunningMachine {
                 }
             }
         } catch let passed as FrameworkDeadline.Passed {
-            throw await notStarted(within: passed.after)
+            // The watch stops, and what the firmware printed reaches the log.
+            let failure = await notStarted(within: passed.after)
+            end(with: .failed(String(describing: failure)))
+            throw failure
         } catch {
+            end(with: .failed(error.localizedDescription))
             throw VirtualizationError.startFailed(error.localizedDescription)
         }
         Self.logger.notice(
             "The framework started \(self.name, privacy: .public) in \((clock.now - started) / .milliseconds(1), format: .fixed(precision: 0), privacy: .public) ms"
         )
+        // A volume that ran low while the machine started holds it now.
+        await applyHolds()
+        reportHolds()
     }
 
     // 15 s plus 15 s per GiB of the saved state. The guest renews its address on the new run's network (ADR-0078).
     // Apple: a state that does not load leaves the machine as it was, so that it can boot instead; one that loads
     // and does not resume is stopped (ADR-0079). The shares go on the device between the restore and the resume, so
-    // the guest finds the current ones (ADR-0082).
+    // the guest finds the current ones (ADR-0082). The framework leaves a restored machine paused; it runs unless a hold
+    // keeps it (ADR-0073).
     func restore(from savedState: SavedStateFiles) async throws {
         let size = (try? savedState.virtualizationState.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         let limit = Self.restoreLimit + Self.restoreLimitPerGiB * (Double(size) / Double(1 << 30))
@@ -218,14 +393,14 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         if let servedShares, let sharesDevice {
             sharesDevice.share = servedShares
         }
-        do {
-            try await virtualMachine.resume()
-        } catch {
+        if let failure = await applyHolds() {
             if virtualMachine.canStop {
                 try? await virtualMachine.stop()
             }
-            throw VirtualizationError.restoreFailed(error.localizedDescription)
+            end(with: .failed(failure))
+            throw VirtualizationError.restoreFailed(failure)
         }
+        reportHolds()
         Self.logger.notice(
             "The framework restored \(self.name, privacy: .public) from \(size >> 20) MiB in \((clock.now - started) / .milliseconds(1), format: .fixed(precision: 0), privacy: .public) ms"
         )
@@ -253,25 +428,27 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         }
     }
 
-    // A machine the person paused stays paused. The framework's calls stay on the main actor; the flushes and clones
-    // run on a queue of their own while the machine is paused (ADR-0053).
+    // A machine another hold keeps paused stays paused. The framework's calls stay on the main actor; the flushes and
+    // clones run on a queue of their own while the machine is paused (ADR-0053).
     func snapshot(into directory: URL, includingMemory: Bool) async throws {
-        let wasPaused = virtualMachine.state == .paused
         let clock = ContinuousClock()
         let started = clock.now
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            if !wasPaused {
-                pausedTime.paused()
-                try await virtualMachine.pause()
-            }
         } catch {
-            if !wasPaused {
-                pausedTime.resumed()
-            }
             throw VirtualizationError.snapshotFailed(error.localizedDescription)
         }
-        // The machine resumes whatever happens while it is paused.
+        holds.beginSnapshot()
+        if let failure = await applyHolds() {
+            holds.endSnapshot()
+            throw VirtualizationError.snapshotFailed(failure)
+        }
+        guard virtualMachine.state == .paused else {
+            holds.endSnapshot()
+            await applyHolds()
+            throw VirtualizationError.snapshotFailed("the machine cannot pause now")
+        }
+        // The machine resumes whatever happens while it is paused, unless another hold keeps it.
         var failure: (any Error)?
         var splitting = Duration.zero
         do {
@@ -293,13 +470,9 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         } catch {
             failure = error
         }
-        if !wasPaused {
-            do {
-                try await virtualMachine.resume()
-                pausedTime.resumed()
-            } catch {
-                failure = failure ?? error
-            }
+        holds.endSnapshot()
+        if let resumeFailure = await applyHolds() {
+            failure = failure ?? VirtualizationError.snapshotFailed(resumeFailure)
         }
         Self.logger.notice(
             "The snapshot held \(self.name, privacy: .public) for \((clock.now - started) / .seconds(1), format: .fixed(precision: 1), privacy: .public) s, \(splitting / .seconds(1), format: .fixed(precision: 1), privacy: .public) s of it splitting the copies of \(self.persistentFiles.map(\.lastPathComponent).joined(separator: ", "), privacy: .public)"
@@ -360,8 +533,27 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         } catch {
             throw VirtualizationError.stopFailed(error.localizedDescription)
         }
-        eventContinuation.yield(.stopped)
-        eventContinuation.finish()
+        end(with: .stopped)
+    }
+
+    // The console's last bytes reach its log, which closes, before the machine reports its end.
+    private func end(with event: MachineEvent) {
+        guard !hasEnded else { return }
+        hasEnded = true
+        monitor?.stop()
+        liftEnd?.cancel()
+        let continuation = eventContinuation
+        guard let console else {
+            continuation.yield(event)
+            continuation.finish()
+            return
+        }
+        console.end {
+            DispatchQueue.main.async {
+                continuation.yield(event)
+                continuation.finish()
+            }
+        }
     }
 
     // The display stream's newest frame, or a capture of a window the stream does not draw. A thumbnail scales the
@@ -544,13 +736,11 @@ extension VirtualizationMachine: @MainActor VZGraphicsDisplayObserver {
 
 extension VirtualizationMachine: @MainActor VZVirtualMachineDelegate {
     func guestDidStop(_ virtualMachine: VZVirtualMachine) {
-        eventContinuation.yield(.stopped)
-        eventContinuation.finish()
+        end(with: .stopped)
     }
 
     func virtualMachine(_ virtualMachine: VZVirtualMachine, didStopWithError error: any Error) {
-        eventContinuation.yield(.failed(error.localizedDescription))
-        eventContinuation.finish()
+        end(with: .failed(error.localizedDescription))
     }
 
     func virtualMachine(

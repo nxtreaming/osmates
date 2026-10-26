@@ -2107,6 +2107,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             }
             owner = found
         }
+        try await library.checkRoom(.clone, for: source)
+        try refuseWhileBusy(source.id, name: source.name)
         let clone: MachineConfiguration
         if let name = request.snapshot {
             let snapshot = try await library.snapshot(named: name, of: source)
@@ -2153,7 +2155,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     // Without its network for this run only: the configuration keeps it (ADR-0078). A change of its hardware is
-    // recorded before the start reads it, or finds the machine running.
+    // recorded before the start reads it, or finds the machine running. A machine started from a spec file is not
+    // checked for room: tests run those on small volumes of their own (ADR-0073).
     public func startMachine(named name: String, options: StartOptions) async throws -> VirtualMachineStatus {
         let turn = Turn(machine: try await library.machine(named: name).id, kind: .settings)
         await waitForTurn(turn)
@@ -2161,6 +2164,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let machine = try await library.machine(named: name)
         try refuseWhileBusy(machine.id, name: machine.name)
         try library.checkLimits(of: machine)
+        if isActive(machine.id) {
+            throw ServiceError.alreadyRunning(machine.id)
+        }
+        try await library.checkRoom(.start, for: machine)
+        try refuseWhileBusy(machine.id, name: machine.name)
         try await refreshSeed(of: machine)
         var spec = try await library.startSpec(for: machine)
         if options.withoutNetwork {
@@ -2230,6 +2238,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         of machine: MachineConfiguration, origin: SnapshotOrigin, named snapshotName: String? = nil,
         includingMemory: Bool
     ) async throws -> SnapshotRecord {
+        try refuseWhileBusy(machine.id, name: machine.name)
+        try await library.checkRoom(includingMemory ? .memory : .snapshot, for: machine)
         try refuseWhileBusy(machine.id, name: machine.name)
         return try await snapshot(
             of: machine, origin: origin, named: snapshotName, includingMemory: includingMemory)
@@ -2346,6 +2356,12 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 .workspaceForgotten(reason: "reverted to snapshot \(target.name), taken before the push"),
                 for: machine.id, name: machine.name)
         }
+        if target.includesMemory || wasRunning {
+            // After the files, so that the room the old ones give back counts; a refusal leaves the machine reverted
+            // and stopped (ADR-0073).
+            try await library.checkRoom(.start, for: reverted)
+            try refuseWhileBusy(machine.id, name: machine.name)
+        }
         var spec = library.spec(for: reverted)
         let status: VirtualMachineStatus
         if target.includesMemory {
@@ -2393,6 +2409,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                         throw ServiceError.controlFailed("\(machine.name) did not stop.")
                     }
                 }
+                try await library.checkRoom(saved == .wholeMachine ? .memory : .snapshot, for: machine)
                 let before = try await snapshot(
                     of: machine, origin: .beforeRevert(target: target.name, undoing: undoing), named: nil,
                     includingMemory: saved == .wholeMachine)

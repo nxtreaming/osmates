@@ -199,7 +199,7 @@ import Testing
     }
 
     @Test func refusesACreationWithoutSpace() async throws {
-        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 2 << 30))
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 2 << 30, free: 2 << 30))
 
         await #expect(
             throws: ServiceError.insufficientSpace(
@@ -213,8 +213,9 @@ import Testing
 
     // A machine deleted to make room gives its space back in the background (ADR-0053).
     @Test func waitsForDeletesBeforeRefusingACreation() async throws {
-        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 2 << 30))
-        await store.setDeletesUnderWay(freeing: LibraryVolume(name: "Macintosh HD", available: 60 << 30))
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 2 << 30, free: 2 << 30))
+        await store.setDeletesUnderWay(
+            freeing: LibraryVolume(name: "Macintosh HD", available: 60 << 30, free: 60 << 30))
 
         _ = try await library.beginCreation(macOSRequest(), file: nil)
 
@@ -255,13 +256,13 @@ import Testing
         let file = try FakeHandedFiles.make(Data("IPSW".utf8), named: "UniversalMac_27.0.1_26A434_Restore.ipsw")
         var creation = try await library.beginCreation(macOSRequest(), file: file)
         creation = try await library.receiveInstallationFile(file, for: creation) { _ in }
-        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 30 << 30))
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 30 << 30, free: 30 << 30))
         let asked = restoreImages.latestRequests
 
         try await library.checkSpace(for: creation)
 
         #expect(restoreImages.latestRequests == asked)
-        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 20 << 30))
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 20 << 30, free: 20 << 30))
         await #expect(
             throws: ServiceError.insufficientSpace(
                 needed: 24 << 30, available: 20 << 30, volume: "Macintosh HD", purpose: .creation)
@@ -279,11 +280,11 @@ import Testing
         creation.restoreImage = began
         await images.setSize(16 << 30, of: began.url)
         await images.setDownloadedPart(6 << 30, of: "macos-25Z100")
-        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 34 << 30))
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 34 << 30, free: 34 << 30))
 
         try await library.checkSpace(for: creation)
 
-        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: (34 << 30) - 1))
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: (34 << 30) - 1, free: (34 << 30) - 1))
         await #expect(throws: ServiceError.self) { try await library.checkSpace(for: creation) }
     }
 
@@ -432,7 +433,7 @@ import Testing
         let creation = try await library.beginCreation(macOSRequest(), file: nil)
         let (staged, _, _) = try await library.stageMacOS(creation) { _ in }
         let setUp = try await library.beginSetUp(staged)
-        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 1 << 30))
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 1 << 30, free: 1 << 30))
 
         try await library.checkSpace(for: setUp)
 

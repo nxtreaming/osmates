@@ -5,11 +5,16 @@ import Virtualization
 struct VirtualMachineConfigurationBuilder {
     var macGuestTools: URL?
 
+    // `console` is the write end of the pipe the worker drains into the console log (ADR-0073); nil makes no console.
+    // A test's control row attaches the disks with `diskCaching`; nil caches them (FX-20).
     func makeConfiguration(
         for spec: VirtualMachineSpec,
-        networkAttachment: VZNetworkDeviceAttachment?
+        networkAttachment: VZNetworkDeviceAttachment?,
+        console: FileHandle?,
+        diskCaching: VZDiskImageCachingMode? = nil
     ) throws -> VZVirtualMachineConfiguration {
-        let configuration = try assemble(for: spec, networkAttachment: networkAttachment)
+        let configuration = try assemble(
+            for: spec, networkAttachment: networkAttachment, console: console, diskCaching: diskCaching)
         do {
             try configuration.validate()
         } catch {
@@ -21,7 +26,9 @@ struct VirtualMachineConfigurationBuilder {
     // The configuration before the framework checks it, which needs the virtualization entitlement.
     func assemble(
         for spec: VirtualMachineSpec,
-        networkAttachment: VZNetworkDeviceAttachment?
+        networkAttachment: VZNetworkDeviceAttachment?,
+        console: FileHandle? = nil,
+        diskCaching: VZDiskImageCachingMode? = nil
     ) throws -> VZVirtualMachineConfiguration {
         let configuration = VZVirtualMachineConfiguration()
         configuration.label = spec.name
@@ -47,7 +54,7 @@ struct VirtualMachineConfigurationBuilder {
         case .firmware:
             throw VirtualizationError.configurationRejected("firmware machines run on the Hypervisor engine")
         }
-        configuration.storageDevices = try spec.disks.map(makeDisk)
+        configuration.storageDevices = try spec.disks.map { try makeDisk($0, caching: diskCaching ?? .cached) }
 
         if let network = spec.network, let networkAttachment {
             guard let macAddress = VZMACAddress(string: network.macAddress.description) else {
@@ -85,8 +92,10 @@ struct VirtualMachineConfigurationBuilder {
         // The channel to the guest agent (ADR-0016).
         configuration.socketDevices = [VZVirtioSocketDeviceConfiguration()]
 
-        if let log = spec.serialConsoleLog {
-            configuration.serialPorts = [try makeConsole(writingTo: log)]
+        if let console {
+            let port = VZVirtioConsoleDeviceSerialPortConfiguration()
+            port.attachment = VZFileHandleSerialPortAttachment(fileHandleForReading: nil, fileHandleForWriting: console)
+            configuration.serialPorts = [port]
         }
         return configuration
     }
@@ -169,14 +178,13 @@ struct VirtualMachineConfigurationBuilder {
         }
     }
 
-    // Linux guests need host caching to keep ext4 intact; `.full` flushes when the guest does.
-    private func makeDisk(_ disk: DiskSpec) throws -> VZStorageDeviceConfiguration {
+    // Linux guests need host caching to keep ext4 intact; `.full` flushes when the guest does. A read-only disk is
+    // cached too: one the framework attaches by default, `automatic`, can lose a 4 KiB-page guest's memory when the Mac
+    // compresses or swaps it (FX-20, ADR-0073).
+    private func makeDisk(_ disk: DiskSpec, caching: VZDiskImageCachingMode) throws -> VZStorageDeviceConfiguration {
         do {
-            let attachment =
-                disk.readOnly
-                ? try VZDiskImageStorageDeviceAttachment(url: disk.image, readOnly: true)
-                : try VZDiskImageStorageDeviceAttachment(
-                    url: disk.image, readOnly: false, cachingMode: .cached, synchronizationMode: .full)
+            let attachment = try VZDiskImageStorageDeviceAttachment(
+                url: disk.image, readOnly: disk.readOnly, cachingMode: caching, synchronizationMode: .full)
             switch disk.media {
             case .disk: return VZVirtioBlockDeviceConfiguration(attachment: attachment)
             // Virtualization has no optical drive; an installer's image goes on a USB disk, as Apple's samples do.
@@ -185,18 +193,5 @@ struct VirtualMachineConfigurationBuilder {
         } catch {
             throw VirtualizationError.diskUnavailable(disk.image.path, error.localizedDescription)
         }
-    }
-
-    private func makeConsole(writingTo url: URL) throws -> VZSerialPortConfiguration {
-        let handle: FileHandle
-        do {
-            try Data().write(to: url)
-            handle = try FileHandle(forWritingTo: url)
-        } catch {
-            throw VirtualizationError.consoleLogUnavailable(url.path, error.localizedDescription)
-        }
-        let console = VZVirtioConsoleDeviceSerialPortConfiguration()
-        console.attachment = VZFileHandleSerialPortAttachment(fileHandleForReading: nil, fileHandleForWriting: handle)
-        return console
     }
 }

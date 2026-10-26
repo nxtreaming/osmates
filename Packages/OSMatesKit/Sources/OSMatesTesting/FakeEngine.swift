@@ -210,6 +210,10 @@ public final class FakeMachine: RunningMachine {
         var screenshotSizes: [Int?] = []
         var pausedByPerson = false
         var pauses: [String] = []
+        var shutdownLifts: [Duration] = []
+        var refusesShutdownLifts = false
+        var holdAfterLift: PauseReason?
+        var eventsAtStop: [MachineEvent] = []
         // What a Virtualization.framework display shows after the end of a reconfiguration.
         var reconfigured: (width: Int, height: Int)?
         var endsReconfigurations = true
@@ -448,11 +452,19 @@ public final class FakeMachine: RunningMachine {
         state.withLock { $0.stopFailure = (reason, throwing) }
     }
 
+    // As Virtualization.framework's machine, whose console hands over its last lines before the machine ends.
+    public func emitAtStop(_ events: [MachineEvent]) {
+        state.withLock { $0.eventsAtStop = events }
+    }
+
     public func stop() async throws {
-        let failure = try state.withLock { state in
+        let (failure, last) = try state.withLock { state in
             state.stops += 1
             if state.failsStopsWhileStarting, state.starting > 0 { throw FakeMachineError.cannotStop }
-            return state.stopFailure
+            return (state.stopFailure, state.eventsAtStop)
+        }
+        for event in last {
+            continuation.yield(event)
         }
         guard let failure else { return finish(with: .stopped) }
         finish(with: .failed(failure.reason))
@@ -518,6 +530,37 @@ public final class FakeMachine: RunningMachine {
             state.pausedByPerson = false
         }
         continuation.yield(.resumed)
+    }
+
+    // The limits of the lifts asked of a hold for room, in order (ADR-0073).
+    public var shutdownLifts: [Duration] {
+        state.withLock { $0.shutdownLifts }
+    }
+
+    // As a machine whose volume has too little room left for the guest's shutdown.
+    public func refuseShutdownLifts() {
+        state.withLock { $0.refusesShutdownLifts = true }
+    }
+
+    // As Virtualization.framework's machine does, pauses again for `reason` once a lift's time has passed.
+    public func holdAgainAfterEachLift(for reason: PauseReason) {
+        state.withLock { $0.holdAfterLift = reason }
+    }
+
+    // Lifts the hold for room and resumes; a test emits the hold's return, unless the machine holds again by itself.
+    public func resumeForShutdown(within limit: Duration) async throws {
+        let holdAfter = try state.withLock { state in
+            state.shutdownLifts.append(limit)
+            guard !state.refusesShutdownLifts else { throw FakeMachineError.cannotResume }
+            state.pausedByPerson = false
+            return state.holdAfterLift
+        }
+        continuation.yield(.resumed)
+        guard let holdAfter else { return }
+        Task { [continuation] in
+            try? await Task.sleep(for: limit, tolerance: .zero, clock: .suspending)
+            continuation.yield(.paused(holdAfter))
+        }
     }
 
     public var guestAgentConnections: Int {

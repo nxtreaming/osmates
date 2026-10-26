@@ -148,7 +148,7 @@ extension VirtualMachineRunnerTests {
         let asked = Mutex<[URL]>([])
         let (runner, machine, run, _) = try await runningMachine(capacity: { folder in
             asked.withLock { $0.append(folder) }
-            return LibraryVolume(name: "Macintosh HD", available: needed - 1)
+            return LibraryVolume(name: "Macintosh HD", available: needed - 1, free: needed - 1)
         })
         await #expect(
             throws: ServiceError.insufficientSpace(
@@ -168,7 +168,7 @@ extension VirtualMachineRunnerTests {
     @Test func takesAMemorySnapshotWithRoom() async throws {
         let needed = SavedStateFiles.spaceNeeded(forMemory: spec.memorySize)
         let (runner, machine, run, _) = try await runningMachine(capacity: { _ in
-            LibraryVolume(name: "Macintosh HD", available: needed)
+            LibraryVolume(name: "Macintosh HD", available: needed, free: needed)
         })
         #expect(try await runner.snapshot(into: Self.snapshotFolder, includingMemory: true))
         #expect(machine.snapshots.map(\.includingMemory) == [true])

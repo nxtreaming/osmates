@@ -42,6 +42,21 @@ import Testing
         #expect(snapshots.first?.isCrashConsistent == false && snapshots.first?.includesMemory == false)
     }
 
+    // The session's snapshot needs the room of any snapshot (ADR-0073).
+    @Test func aSessionsFirstLeaseNeedsRoomForItsSnapshot() async throws {
+        let machine = try await world.machine()
+        try await world.run(machine)
+        await world.store.setVolume(LibraryVolume(name: "Macintosh HD", available: 40 << 30, free: 5 << 30))
+
+        await #expect(
+            throws: ServiceError.insufficientSpace(
+                needed: 6 << 30, available: 5 << 30, volume: "Macintosh HD", purpose: .snapshot)
+        ) {
+            try await supervisor.takeControl(of: machine.id, for: holder())
+        }
+        #expect(try await sessionSnapshots(machine).isEmpty)
+    }
+
     @Test func aLaterLeaseOfTheSameSessionTakesNone() async throws {
         let machine = try await world.machine()
         try await world.run(machine)
