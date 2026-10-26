@@ -135,6 +135,8 @@ impl RpcError {
     pub const STALE: i64 = -32010;
     #[cfg_attr(not(any(target_os = "macos", test)), expect(dead_code))]
     pub const PERMISSION: i64 = -32011;
+    pub const CONNECT_FAILED: i64 = -32012;
+    pub const NO_SUCH_TUNNEL: i64 = -32013;
 
     pub fn new(code: i64, message: impl Into<String>) -> Self {
         RpcError {

@@ -186,7 +186,7 @@ fn operating_system() -> String {
 
 // Global addresses only: no loopback, and no IPv6 link-local address, which needs an interface to be used.
 #[cfg(unix)]
-fn addresses() -> io::Result<Vec<Address>> {
+pub fn addresses() -> io::Result<Vec<Address>> {
     let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
     // SAFETY: `getifaddrs` fills `list`, which `freeifaddrs` releases below.
     if unsafe { libc::getifaddrs(&mut list) } != 0 {
@@ -346,7 +346,7 @@ fn version_value(name: &str) -> io::Result<RegistryValue> {
 
 // Unicast addresses of every adapter but loopback, without IPv6 link-local ones, named as Windows shows them.
 #[cfg(windows)]
-fn addresses() -> io::Result<Vec<Address>> {
+pub fn addresses() -> io::Result<Vec<Address>> {
     use windows_sys::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, NO_ERROR};
     use windows_sys::Win32::NetworkManagement::IpHelper::{
         GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST,

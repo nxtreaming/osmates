@@ -29,6 +29,8 @@ mod service;
 mod session;
 #[cfg(target_os = "macos")]
 mod setup;
+mod stream;
+mod tunnel;
 mod update;
 #[cfg(unix)]
 mod users;
