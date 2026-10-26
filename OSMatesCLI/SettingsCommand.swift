@@ -67,6 +67,27 @@ struct ShareArgument: ExpressibleByArgument {
     }
 }
 
+extension PortForward {
+    // For --forward, whose error names what is wrong with the text.
+    static func argument(_ text: String) throws -> PortForward {
+        do {
+            return try PortForward(parsing: text)
+        } catch {
+            throw ValidationError(error.description)
+        }
+    }
+}
+
+extension PortForward.Key {
+    static func argument(_ text: String) throws -> PortForward.Key {
+        do {
+            return try PortForward.Key(parsing: text)
+        } catch {
+            throw ValidationError(error.description)
+        }
+    }
+}
+
 extension VirtualMachineCommand {
     struct Settings: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
@@ -86,12 +107,20 @@ extension VirtualMachineCommand {
                 --read-only keeps the guest from changing the shares the command gives. --unshare takes one away. \
                 Machines on Virtualization.framework, the library's Linux and macOS ones, have no shares until DV-02.
 
+                --forward listens on the Mac's 127.0.0.1 and ::1 and carries each connection through the guest agent \
+                to the guest: to its localhost unless an address it has is given, such as 8080:80, 15353:53/udp or \
+                9000:[::1]:9000. A forward of a port already forwarded replaces its target; --unforward 8080 or \
+                15353/udp removes one. Mac ports below 1024 are refused: only root binds them there. A Mac program \
+                that starts later on the same port loses its localhost clients to the forward until --unforward \
+                removes it. Clones and `osmates run` get none.
+
                 --cpus, --memory and --network change only while the machine is shut down. They stay within what the \
                 machine may have on this Mac: the Mac's processors and memory, its engine's limits and its system's \
                 minimums. --network is nat, or shared:<name>, a network machines share; the machine keeps its MAC \
                 address. Machines on a shared network get new addresses for a moment when osmatesd restarts.
 
-                A machine from a spec file changes while it runs only, and only its clipboard, shortcuts and shares.
+                A machine from a spec file changes while it runs only, and only its clipboard, shortcuts, shares and \
+                forwards.
                 """)
 
         @Argument(help: "The machine's name or identifier.")
@@ -112,6 +141,18 @@ extension VirtualMachineCommand {
         @Option(help: ArgumentHelp("The name of a share to take away.", valueName: "name"))
         var unshare: [String] = []
 
+        @Option(
+            help: ArgumentHelp(
+                "A port of the Mac's 127.0.0.1 and ::1 to forward to the guest.",
+                valueName: "mac-port[:[guest-address:]guest-port][/udp]"),
+            transform: PortForward.argument)
+        var forward: [PortForward] = []
+
+        @Option(
+            help: ArgumentHelp("A forward to remove.", valueName: "mac-port[/udp]"),
+            transform: PortForward.Key.argument)
+        var unforward: [PortForward.Key] = []
+
         @Option(help: "The number of processors.")
         var cpus: Int?
 
@@ -126,8 +167,8 @@ extension VirtualMachineCommand {
         func validate() throws {
             guard
                 clipboard != nil || shortcuts != nil || !share.isEmpty || !unshare.isEmpty || cpus != nil
-                    || memory != nil || network != nil
-            else { throw ValidationError("Name a setting to change, such as --cpus, --clipboard or --share.") }
+                    || memory != nil || network != nil || !forward.isEmpty || !unforward.isEmpty
+            else { throw ValidationError("Name a setting to change, such as --cpus, --clipboard or --forward.") }
             guard !readOnly || !share.isEmpty else { throw ValidationError("--read-only goes with --share.") }
         }
 
@@ -147,7 +188,22 @@ extension VirtualMachineCommand {
             for change in changes {
                 info = try await service.change(change, of: machine)
             }
-            guard let info else { return }
+            var forwards: [ForwardStatus]?
+            if !forward.isEmpty || !unforward.isEmpty {
+                forwards = try await service.changeForwards(of: machine, adding: forward, removing: unforward)
+            }
+            if info == nil, let forwards {
+                if output.json {
+                    try output.printJSON(forwards)
+                } else {
+                    print(VirtualMachineToolbox.describeForwards(forwards))
+                }
+                return
+            }
+            guard var info else { return }
+            if let forwards {
+                info.forwards = forwards
+            }
             if output.json {
                 try output.printJSON(info)
                 return
@@ -161,6 +217,9 @@ extension VirtualMachineCommand {
             }
             if !share.isEmpty || !unshare.isEmpty {
                 lines.append(VirtualMachineToolbox.describeShares(info))
+            }
+            if let forwards {
+                lines.append(VirtualMachineToolbox.describeForwards(forwards))
             }
             if let machine = info.configuration, cpus != nil || memory != nil || network != nil {
                 lines.append(

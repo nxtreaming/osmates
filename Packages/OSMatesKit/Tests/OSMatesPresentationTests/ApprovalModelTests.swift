@@ -102,7 +102,7 @@ import Testing
             subject: .grant(
                 GrantQuestion(
                     target: .machine(VirtualMachineID()), machineName: "dev", needed: [.execAdmin],
-                    offered: Set(AgentScope.shown))),
+                    offered: Set(AgentScope.allCases))),
             createdAt: .now)
         var choices = ApprovalChoices(for: grant)
         #expect(choices.canAllow(grant))
@@ -115,7 +115,7 @@ import Testing
     @Test func aJoinedScopeComesTicked() {
         let shown = GrantQuestion(
             target: .machine(VirtualMachineID()), machineName: "dev", needed: [.observe, .input],
-            offered: Set(AgentScope.shown))
+            offered: Set(AgentScope.allCases))
         var question = ApprovalRequest(
             sequence: 1, client: AgentClient(key: "k", kind: .team, name: "codex"),
             session: MachineOwner(processIdentifier: 5, startedAt: Date(timeIntervalSince1970: 1)),

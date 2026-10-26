@@ -90,13 +90,32 @@ extension VirtualMachineToolbox {
                 Describes a machine: its state, system, resources, origin, display and frame, its guest agent with \
                 the guest's system and addresses and, in macOS, whether OSMates Agent may use accessibility \
                 features, who is signed in at its screen and any prompt there, its clipboard, \
-                the folders of the Mac it shares with the drive the guest sees them under, its snapshots, and the space \
-                its disk takes on the Mac. It says when the machine's disk image is in so many pieces on the Mac that \
-                snapshots and clones hold it longer. For a running machine on the Hypervisor.framework engine \
-                that is not paused, activity gives how busy the guest kept its CPUs over the last 5 seconds, and the CPU and power its \
-                process takes on the Mac.
+                the folders of the Mac it shares with the drive the guest sees them under, the ports of this Mac it \
+                forwards to the guest, its snapshots, and the space its disk takes on the Mac. It says when the \
+                machine's disk image is in so many pieces on the Mac that snapshots and clones hold it longer. For a \
+                running machine on the Hypervisor.framework engine that is not paused, activity gives how busy the \
+                guest kept its CPUs over the last 5 seconds, and the CPU and power its process takes on the Mac.
                 """,
             inputSchema: object(["vm": vm], required: ["vm"]), annotations: annotations(readOnly: true)),
+        MCPTool(
+            name: "vm_forward", title: "Forward this Mac's ports to a virtual machine",
+            description: """
+                Forwards ports of this Mac's localhost (127.0.0.1 and ::1) to the guest through its guest agent, to \
+                the guest's localhost unless an address the guest has is given, now and at its next starts. add takes \
+                "8080:80", "15353:53/udp" or "9000:[::1]:9000"; remove takes "8080" or "15353/udp"; with neither it \
+                lists them. Mac ports below 1024 are refused: only root binds them there. The person approves each \
+                addition. A program on this Mac that binds the same port later loses its localhost clients to the \
+                forward until the forward goes. Clones get none.
+                """,
+            inputSchema: object(
+                [
+                    "vm": vm,
+                    "add": strings(
+                        "Forwards to add, such as \"8080:80\", \"15353:53/udp\" or \"9000:[::1]:9000\"."),
+                    "remove": strings("Forwards to remove, such as \"8080\" or \"15353/udp\"."),
+                ], required: ["vm"]),
+            // A removal resets the forward's connections, and an addition replaces the forward of its port.
+            annotations: annotations(readOnly: false, destructive: true)),
         MCPTool(
             name: "vm_create", title: "Create a virtual machine",
             description: """
@@ -147,8 +166,9 @@ extension VirtualMachineToolbox {
                 Makes a new machine from another, as it is now or as one of its snapshots was, without copying its \
                 disk. A running source keeps running; it is held while its disk is copied, longer when vm_info says \
                 its disk image is in many pieces. The clone has a new name, identity and MAC address, keeps its \
-                source's shared folders of the Mac, which it can change, and does not share the clipboard. ephemeral \
-                deletes it once it stops; bind_to_session stops it when this MCP session ends.
+                source's shared folders of the Mac, which it can change, does not share the clipboard, and has none \
+                of its source's forwards of this Mac's ports. ephemeral deletes it once it stops; bind_to_session \
+                stops it when this MCP session ends.
                 """,
             inputSchema: object(
                 [

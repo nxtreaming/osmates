@@ -147,6 +147,24 @@ import Testing
         #expect(!model.displaySizes(screenWidth: 1512, screenHeight: 945).isEmpty)
     }
 
+    // The Network pane lists forwards, and what the worker serves once the machine runs (ADR-0084).
+    @Test func listsForwardsAndWhatTheWorkerServes() async throws {
+        let machine = try await machine()
+        let web = PortForward(hostPort: 18_080, guestPort: 80)
+        let model = try await model(machine)
+        let running = Task { await model.run() }
+        defer { running.cancel() }
+        #expect(model.forwards.isEmpty)
+
+        _ = try await supervisor.changeForwards(of: "dev", adding: [web], removing: [])
+        try await until { model.forwards == [ForwardStatus(forward: web, state: .stopped)] }
+
+        let served = [ForwardStatus(forward: web, state: .listening, connections: 2)]
+        control.forwardStatuses = served
+        try await run(machine)
+        try await until { model.forwards == served }
+    }
+
     @Test func clipboardOnlyForWindows() async throws {
         #expect(try await !model(try await machine()).offersClipboard)
         #expect(try await model(try await windows("win")).offersClipboard)

@@ -11,7 +11,8 @@ extension VirtualMachineToolbox {
         "vm_start": [.start], "vm_stop": [.stop], "vm_sign_in": [.input], "vm_resize": [.input],
         "vm_write_clipboard": [.input], "input_actions": [.input], "type_text": [.input], "element_action": [.input],
         "vm_snapshot": [.snapshot], "vm_revert": [.revert], "vm_exec": [.execute], "vm_write_file": [.writeFiles],
-        "vm_push": [.copy], "vm_pull": [.copy], "job_cancel": [.cancel], "control_acquire": [.control],
+        "vm_push": [.copy], "vm_pull": [.copy], "vm_forward": [.forward], "job_cancel": [.cancel],
+        "control_acquire": [.control],
         "control_release": [.control],
         "vm_create": [.create], "vm_clone": [.clone], "vm_delete": [.delete], "vm_run": [.run, .copy],
     ]

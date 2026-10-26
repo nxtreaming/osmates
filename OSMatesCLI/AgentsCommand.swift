@@ -76,7 +76,7 @@ struct AgentsCommand: AsyncParsableCommand {
             discussion: """
                 Name the program by the path of its executable, which allows the build there now, even before its \
                 first call, or by a key or a name that `osmates agents list` shows; a name several builds share is \
-                refused. Scopes: \(AgentScope.shown.map(\.rawValue).joined(separator: ", ")). \
+                refused. Scopes: \(AgentScope.allCases.map(\.rawValue).joined(separator: ", ")). \
                 A program signed by a team may be allowed always; others for 24 hours at most.
                 """)
 

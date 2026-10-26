@@ -277,6 +277,13 @@ public final class MachineSettingsModel {
         await change(.network(choice), field: .network)
     }
 
+    // MARK: - Forwards (ADR-0084)
+
+    // The worker's while the machine runs, else the configuration's.
+    public var forwards: [ForwardStatus] {
+        info?.forwards ?? []
+    }
+
     // MARK: - Sharing (ADR-0043, ADR-0045)
 
     public var offersClipboard: Bool {

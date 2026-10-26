@@ -80,6 +80,7 @@ public struct VirtualMachineToolbox: MCPToolbox {
             switch name {
             case "vm_list": return .result(try await listMachines(arguments))
             case "vm_info": return .result(try await machineInfo(arguments))
+            case "vm_forward": return .result(try await forward(arguments))
             case "vm_create": return try await createMachine(arguments, context)
             case "vm_clone": return .result(try await cloneMachine(arguments))
             case "vm_delete":

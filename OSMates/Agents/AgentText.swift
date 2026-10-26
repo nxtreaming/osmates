@@ -44,7 +44,7 @@ enum AgentText {
         case .hostTransfer: String(localized: "Copy files between it and this Mac")
         case .snapshots: String(localized: "Take and revert snapshots")
         case .lifecycle: String(localized: "Start, stop, clone and delete it")
-        case .network: String(localized: "Change its network")
+        case .network: String(localized: "Forward this Mac's ports to it, and change its network")
         }
     }
 
@@ -72,7 +72,16 @@ enum AgentText {
             String(localized: "Delete “\(name)”")
         case .useAgain(_, let name):
             String(localized: "Use “\(name)” again")
+        case .forward(let question):
+            String(localized: "Forward this Mac's ports to “\(question.machineName)”")
         }
+    }
+
+    // "localhost:8080 on this Mac to localhost:80 in the guest", one line a forward.
+    static func forward(_ forward: PortForward) -> String {
+        let port = forward.transport == .udp ? "\(forward.hostPort) (UDP)" : "\(forward.hostPort)"
+        return String(
+            localized: "localhost:\(port) on this Mac to \(forward.guest.endpoint(forward.guestPort)) in the guest")
     }
 
     static func macPath(_ path: String) -> String {
