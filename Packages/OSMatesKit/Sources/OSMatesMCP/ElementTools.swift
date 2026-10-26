@@ -2,7 +2,7 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 
-// screen_elements and element_action (ADR-0058).
+// screen_elements and element_action (ADR-0058, ADR-0081).
 extension VirtualMachineToolbox {
     static let elementTimeouts = 1...20
 

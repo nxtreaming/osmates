@@ -5,7 +5,7 @@ import OSMatesMCP
 import OSMatesTesting
 import Testing
 
-// screen_elements and element_action (ADR-0058).
+// screen_elements and element_action (ADR-0058, ADR-0081).
 extension VirtualMachineToolboxTests {
     static let elements = AccessibilityTree(
         displayWidth: 1024, displayHeight: 768, scope: .focused,
@@ -138,6 +138,25 @@ extension VirtualMachineToolboxTests {
 
         #expect(result["isError"] == true)
         #expect(text(result).contains("the agent cannot read the accessibility tree in Linux guests"))
+    }
+
+    // Until a person allows OSMates Agent in the guest, both tools say who allows it and where (ADR-0081).
+    @Test func aMacGuestAsksForThePermission() async throws {
+        try await withElements()
+        control.guest.accessibilityRefusal = .guestAccessibilityNotAllowed
+
+        let read = try await harness.callTool("screen_elements", ["vm": "alpine"])
+        let acted = try await harness.callTool(
+            "element_action", ["vm": "alpine", "ref": "kqzxw3", "action": "invoke"])
+
+        for result in [read, acted] {
+            #expect(result["isError"] == true)
+            let text = self.text(result)
+            #expect(text.contains("has not allowed OSMates Agent to use accessibility features"), "\(text)")
+            #expect(text.contains("A person at the machine's window allows it once"), "\(text)")
+            #expect(text.contains("System Settings > Privacy & Security > Accessibility"), "\(text)")
+            #expect(text.contains("Clones of the machine keep it."), "\(text)")
+        }
     }
 
     @Test func verifiesAnActionByItsEffect() async throws {

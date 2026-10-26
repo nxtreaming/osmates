@@ -203,7 +203,13 @@
     "A new machine's disk has at most %@." : {
 
     },
+    "A person allows OSMates Agent in the machine's System Settings > Privacy & Security > Accessibility. Clones of the machine keep it." : {
+
+    },
     "A restore image you downloaded" : {
+
+    },
+    "Accessibility" : {
 
     },
     "Account" : {
@@ -296,6 +302,9 @@
       }
     },
     "Allow OSMates in Login Items, so that it can run your machines in the background." : {
+
+    },
+    "Allowed" : {
 
     },
     "Always" : {
@@ -826,6 +835,9 @@
 
     },
     "None yet" : {
+
+    },
+    "Not Allowed" : {
 
     },
     "Not connected" : {

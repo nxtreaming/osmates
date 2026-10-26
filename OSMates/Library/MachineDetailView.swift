@@ -92,6 +92,16 @@ struct MachineDetailView: View {
                     LabeledContent("Guest Agent") {
                         AgentStatusText(agent: agent)
                     }
+                    if let allowed = agent.session?.isAccessibilityAllowed {
+                        if allowed {
+                            LabeledContent("Accessibility", value: String(localized: "Allowed"))
+                        } else {
+                            LabeledContent("Accessibility", value: String(localized: "Not Allowed"))
+                                .help(
+                                    "A person allows OSMates Agent in the machine's System Settings > Privacy & Security > Accessibility. Clones of the machine keep it."
+                                )
+                        }
+                    }
                 }
             }
             if item.state == .running, let activity = info?.activity {

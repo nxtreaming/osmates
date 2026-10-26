@@ -9,3 +9,16 @@ until launchctl bootstrap system /Library/LaunchDaemons/com.osmates.agent.plist;
     tries=$((tries + 1))
     sleep 0.5
 done
+# The session helper of the user at the screen starts now as well, which also loads it at the first install. Helpers
+# of other sessions end at their next connect, when their executable has changed, and launchd starts the new one. The
+# install does not fail for the helper.
+uid="$(stat -f %u /dev/console 2>/dev/null || echo 0)"
+if [ "$uid" -ne 0 ]; then
+    launchctl bootout "gui/$uid/com.osmates.agent.session" 2>/dev/null || true
+    tries=1
+    until launchctl bootstrap "gui/$uid" /Library/LaunchAgents/com.osmates.agent.session.plist; do
+        [ "$tries" -lt 20 ] || break
+        tries=$((tries + 1))
+        sleep 0.5
+    done
+fi

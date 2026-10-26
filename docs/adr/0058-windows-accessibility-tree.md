@@ -4,6 +4,11 @@
   serves and when it ends), points 6 and 7 of [ADR-0032](0032-agent-protocol-2.md) (two methods, `-32010`, and `-32008`
   for a User Account Control prompt), point 1 of [ADR-0036](0036-mcp-surface.md) (two tools in the screen group, 32 in
   all) and point 1 of [ADR-0055](0055-windows-suite-on-a-base-install.md) (the `elements` step after `clipboard`).
+  Points 1, 2, 7, 9, 10, 11 and 12 are amended by [ADR-0081](0081-macos-accessibility-tree.md): macOS answers both
+  methods through AX in a session helper app a person allows once, with `-32011` until then; that helper keeps its
+  refs 10 minutes after the last request and lives for the login session; AX's calls report these patterns; the
+  roles gain `heading` and `switch`; and the tools describe both systems. The walk, refs and queue are shared, and
+  UI Automation's rules moved to `uia.rs`.
 - Date: 2026-10-17
 - Evidence: the agent's tests on a fake tree (`cd osmates-agent && cargo test`:
   `lists_a_window_in_preorder_with_refs_and_boxes`, `a_deep_tree_is_flat_and_cut_at_its_depth`,
@@ -25,10 +30,10 @@
   `auto_set_focus_is_off_in_menus_combo_boxes_and_popups`, `a_provider_that_refuses_an_action_is_named`,
   `roles_follow_the_table`, `reads_a_subtree_by_ref`, `the_uia_thread_answers_json`, the refs' and the queue's tests,
   `the_resident_helper_keeps_its_refs_for_ten_minutes`, `tree_and_act_cross_the_pipe_in_frames`,
-  `a_prompt_keeps_the_users_desktop_out_of_reach`, `accessibility_is_for_windows_only`,
+  `a_prompt_keeps_the_users_desktop_out_of_reach`, `accessibility_checks_its_params_and_is_unavailable_in_linux`,
   `every_method_refuses_unknown_fields`, `errors_carry_their_data`, `tree_params_have_defaults_and_bounds`,
-  `act_params_take_a_value_only_for_set_value`, `refs_are_a_tag_and_a_number`, `linux_and_macos_cannot_read_the_tree`);
-  its Windows tests, as LocalSystem
+  `act_params_take_a_value_only_for_set_value`, `refs_are_a_tag_and_a_number`, `linux_cannot_read_the_tree`); its
+  Windows tests, as LocalSystem
   (`the_resident_helper_serves_elements_beside_the_clipboard`,
   `the_process_walk_names_every_process_and_finds_this_one_in_its_session`) and with `--ignored` on the user's desktop
   (`reads_standard_controls_with_their_boxes`, `acts_on_standard_controls`, `an_unaware_window_has_physical_boxes`,

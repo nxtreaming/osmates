@@ -1,11 +1,18 @@
-// The controls of the user's windows, through UI Automation in the resident session helper (ADR-0058).
-// `accessibility/tree` lists them in one flat preorder array, each with a ref; `accessibility/act` acts on a ref.
+// The controls of the user's windows, through the session helper: UI Automation in Windows (ADR-0058) and AX in macOS
+// (ADR-0081). `accessibility/tree` lists them in one flat preorder array, each with a ref; `accessibility/act` acts on
+// a ref.
 
-#[cfg(any(windows, test))]
+#[cfg(any(target_os = "macos", test))]
+pub mod ax;
+#[cfg(target_os = "macos")]
+pub mod macos;
+#[cfg(any(windows, target_os = "macos", test))]
 pub mod queue;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 pub mod refs;
 #[cfg(any(windows, test))]
+pub mod uia;
+#[cfg(any(windows, target_os = "macos", test))]
 pub mod walk;
 #[cfg(windows)]
 pub mod windows;
@@ -189,15 +196,12 @@ const SYSTEM: System = System::MacOS;
 #[cfg(windows)]
 const SYSTEM: System = System::Windows;
 
-// Linux reads AT-SPI in LX-05 and macOS the AX API in MG-04, with the same two methods.
+// Linux reads AT-SPI in LX-05, with the same two methods.
 pub fn refusal(system: System) -> Option<RpcError> {
     match system {
-        System::Windows => None,
+        System::Windows | System::MacOS => None,
         System::Linux => Some(RpcError::unavailable(
             "the agent cannot read the accessibility tree in Linux guests",
-        )),
-        System::MacOS => Some(RpcError::unavailable(
-            "the agent cannot read the accessibility tree in macOS guests",
         )),
     }
 }
@@ -207,13 +211,13 @@ pub fn tree(params: TreeParams) -> Result<Value, RpcError> {
     if let Some(refused) = refusal(SYSTEM) {
         return Err(refused);
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         let timeout = params.timeout_ms;
         ask("tree", serde_json::to_value(&params)?, timeout)
     }
-    #[cfg(not(windows))]
-    unreachable!("only Windows' agent reads the accessibility tree")
+    #[cfg(target_os = "linux")]
+    unreachable!("Linux's agent does not read the accessibility tree")
 }
 
 pub fn act(params: ActParams) -> Result<Value, RpcError> {
@@ -221,24 +225,23 @@ pub fn act(params: ActParams) -> Result<Value, RpcError> {
     if let Some(refused) = refusal(SYSTEM) {
         return Err(refused);
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         let timeout = params.timeout_ms;
         ask("act", serde_json::to_value(&params)?, timeout)
     }
-    #[cfg(not(windows))]
-    unreachable!("only Windows' agent acts on accessibility elements")
+    #[cfg(target_os = "linux")]
+    unreachable!("Linux's agent does not act on accessibility elements")
 }
 
-// A lock or a prompt keeps the refs the helper holds: the request answers -32008 before it reaches the helper.
+// A lock or a prompt keeps the refs the helper holds: in Windows the request answers -32008 before it reaches the
+// helper, and in macOS the helper answers it, since no public API tells a daemon the screen is locked.
 #[cfg(windows)]
 fn ask(method: &str, params: Value, timeout_ms: u64) -> Result<Value, RpcError> {
-    use std::time::Duration;
     crate::session::require_unlocked()?;
     crate::session::require_user_desktop()?;
-    let helper = crate::helper::Resident::current()?;
-    let wait = Duration::from_millis(timeout_ms) + Duration::from_secs(3);
-    match helper.call(method, params, &[], wait) {
+    let wait = helper_wait(timeout_ms);
+    match crate::helper::Resident::current()?.call(method, params, &[], wait) {
         Ok((result, _)) => Ok(result),
         Err(error) if error.code == RpcError::SYSTEM_ERROR => {
             crate::session::require_unlocked()?;
@@ -247,6 +250,18 @@ fn ask(method: &str, params: Value, timeout_ms: u64) -> Result<Value, RpcError> 
         }
         Err(error) => Err(error),
     }
+}
+
+#[cfg(target_os = "macos")]
+fn ask(method: &str, params: Value, timeout_ms: u64) -> Result<Value, RpcError> {
+    let wait = helper_wait(timeout_ms);
+    let (result, _) = crate::helper::Resident::current(wait)?.call(method, params, &[], wait)?;
+    Ok(result)
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn helper_wait(timeout_ms: u64) -> std::time::Duration {
+    std::time::Duration::from_millis(timeout_ms) + std::time::Duration::from_secs(3)
 }
 
 #[cfg(test)]
@@ -361,18 +376,14 @@ mod tests {
     }
 
     #[test]
-    fn linux_and_macos_cannot_read_the_tree() {
+    fn linux_cannot_read_the_tree() {
         assert!(refusal(System::Windows).is_none());
+        assert!(refusal(System::MacOS).is_none());
         let linux = refusal(System::Linux).unwrap();
         assert_eq!(linux.code, RpcError::UNAVAILABLE);
         assert_eq!(
             linux.message,
             "the agent cannot read the accessibility tree in Linux guests"
-        );
-        let macos = refusal(System::MacOS).unwrap();
-        assert_eq!(
-            macos.message,
-            "the agent cannot read the accessibility tree in macOS guests"
         );
     }
 }

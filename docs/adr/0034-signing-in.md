@@ -3,7 +3,9 @@
 - Status: accepted. Point 2 is amended by [ADR-0037](0037-sign-in-waits-for-the-screen.md), points 3 and 4 by
   [ADR-0041](0041-programs-on-the-users-desktop.md). Point 3 is amended by
   [ADR-0065](0065-windows-clock-keeps-local-time.md): Windows' `session/state` also gives its offset from UTC, which
-  the worker keeps the machine's clock at.
+  the worker keeps the machine's clock at. [ADR-0081](0081-macos-accessibility-tree.md) adds to point 3: macOS's
+  `session/state` says whether the session helper of the user at the screen is allowed to use accessibility
+  features, `allowed` or `notAllowed`, and leaves it out without a helper.
 - Date: 2026-10-08
 - Evidence: `VirtualMachineSupervisorTests`, `MachineLibraryTests`, `IntegrationTests.Windows`,
   `IntegrationTests.MacOS`

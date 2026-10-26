@@ -88,7 +88,8 @@ extension VirtualMachineToolbox {
             name: "vm_info", title: "Describe a virtual machine",
             description: """
                 Describes a machine: its state, system, resources, origin, display and frame, its guest agent with \
-                the guest's system and addresses, who is signed in at its screen and any prompt there, its clipboard, \
+                the guest's system and addresses and, in macOS, whether OSMates Agent may use accessibility \
+                features, who is signed in at its screen and any prompt there, its clipboard, \
                 the folders of the Mac it shares with the drive the guest sees them under, its snapshots, and the space \
                 its disk takes on the Mac. It says when the machine's disk image is in so many pieces on the Mac that \
                 snapshots and clones hold it longer. For a running machine on the Hypervisor.framework engine \
@@ -552,14 +553,17 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "screen_elements", title: "List the controls on a virtual machine's screen",
             description: """
-                Lists the controls of a Windows guest's windows through UI Automation, one line per element \
-                indented by depth: its role, name, value, ref, box [x0, y0, x1, y1] in coordinate_space, states and \
-                actions. scope focused (default) reads the window with the focus and its menus and popups, screen \
-                every window front to back, element the subtree of a ref. Each read gives new refs, which act with \
-                element_action until their element changes or goes, the guest agent connects again, 10 minutes pass \
-                with no element request, or 4096 newer refs push them out; boxes go to input_actions as they are. An elevated window shows as denied and a hung one as \
-                unresponsive, without their controls, and a User Account Control prompt fails the call. Linux and \
-                macOS guests do not have it yet.
+                Lists the controls of a guest's windows, through UI Automation in Windows and AX in macOS, one line \
+                per element indented by depth: its role, name, value, ref, box [x0, y0, x1, y1] in coordinate_space, \
+                states and actions. scope focused (default) reads the window with the focus and its menus and \
+                popups, screen every window front to back, element the subtree of a ref. Each read gives new refs, \
+                which act with element_action until their element changes or goes, the guest agent connects again, \
+                10 minutes pass with no element request, or 4096 newer refs push them out; boxes go to input_actions \
+                as they are. A window out of reach (elevated in Windows, another user's in macOS) shows as denied \
+                and a hung one as unresponsive, without their controls; a User Account Control prompt or a locked \
+                screen fails the call. macOS asks a person once to allow OSMates Agent, and clones of the machine \
+                keep it; until then the call fails saying so while macOS shows its request on the machine's screen, \
+                which you leave to the person: do not click or type into it. Linux guests do not have it yet.
                 """,
             inputSchema: object(
                 [
@@ -575,12 +579,12 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "element_action", title: "Act on a control of a virtual machine",
             description: """
-                Acts on an element by a ref from screen_elements, without keys or clicks: invoke presses a button \
-                or a menu item, or else toggles, selects or expands it; toggle, expand, collapse and select use \
-                their own pattern; set_value puts value in a field, or a number in a slider; focus gives it the \
-                keyboard focus; scroll_into_view scrolls it into view. It says whether the effect was verified, \
-                and shows the element after. A ref whose element changed or went fails as stale: read the elements \
-                again.
+                Acts on an element by a ref from screen_elements, through UI Automation in Windows and AX in macOS, \
+                without keys or clicks: invoke presses a button or a menu item, or else toggles, selects or expands \
+                it; toggle, expand, collapse and select use their own pattern; set_value puts value in a field, or a \
+                number in a slider; focus gives it the keyboard focus; scroll_into_view scrolls it into view. It says \
+                whether the effect was verified, and shows the element after. A ref whose element changed or went \
+                fails as stale: read the elements again.
                 """,
             inputSchema: object(
                 [

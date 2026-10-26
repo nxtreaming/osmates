@@ -9,7 +9,8 @@ extension IntegrationTests {
     struct MacOS {
         let environment = IntegrationEnvironment.current
 
-        // Two hours for a create with `latest`, which downloads the image the first time, and half an hour after it.
+        // Two hours for a create with `latest`, which downloads the image the first time, and half an hour for the
+        // checks, elements, agent update and clone after it.
         @Test(.timeLimit(.minutes(150)))
         func installsProvisionsAndRunsMacOS() async throws {
             let environment = try #require(environment)
@@ -115,34 +116,6 @@ extension IntegrationTests {
             #expect(info.operatingSystem.hasPrefix("macOS "))
             #expect(info.addresses.contains { IPv4Address($0.address) != nil })
 
-            // ADR-0040: an agent of another protocol is replaced with the app's, which OSMates Agent.pkg installs.
-            if let variants = IntegrationEnvironment.agentVariants {
-                let variant = variants.appending(path: "osmates-agent-macos-arm64")
-                let old = try environment.variant(variant, for: .macOS)
-                let new = try environment.appAgent(for: .macOS)
-                let agent = "/Library/Application Support/OSMates/osmates-agent"
-                let installs =
-                    "grep -c 'Executing script \"postinstall\" in .*com.osmates.agent' /var/log/install.log || true"
-                let before = try environment.guestOutput(name, "/bin/sh", "-c", installs)
-                try environment.run(environment.cli, "vm", "copy", variant.path, "\(name):/private/tmp/agent-variant")
-                let script = """
-                    install -m 0755 /private/tmp/agent-variant '\(agent).tmp' && mv '\(agent).tmp' '\(agent)' \
-                    && launchctl kickstart -k system/com.osmates.agent
-                    """
-                _ = try? environment.exec(name, ["/bin/sh", "-c", script])
-                let installed = ContinuousClock.now
-                #expect(
-                    try await environment.eventually(timeout: .seconds(300)) {
-                        try environment.showsUpdate(of: name, from: old, to: new)
-                    }, "\((try? environment.events(of: name)) ?? [])")
-                print("A macOS agent was updated in \(ContinuousClock.now - installed).")
-                let digest = try environment.guestOutput(name, "shasum", "-a", "256", agent)
-                #expect(digest.hasPrefix(try environment.guestAgent(for: .macOS).agentSHA256.hex))
-                let after = try environment.guestOutput(name, "/bin/sh", "-c", installs)
-                #expect((Int(after) ?? 0) > (Int(before) ?? 0), "postinstall ran \(before), then \(after) times")
-                #expect(try !environment.screenText(of: name).contains("Background Items Added"))
-            }
-
             // AG-03: a program streams 1 GiB both ways.
             let gibibyte = try environment.makeGibibyte(named: "\(name).gib")
             defer { try? FileManager.default.removeItem(at: gibibyte.url) }
@@ -169,6 +142,11 @@ extension IntegrationTests {
             #expect(try await environment.eventually { try environment.screenText(of: name).contains("Xin chào") })
 
             try await scrollsFinderAndSystemSettings(screen)
+            try await elementsOnMacOS(screen)
+            // ADR-0040: an agent of another protocol is replaced with the app's, which OSMates Agent.pkg installs.
+            if let variants = IntegrationEnvironment.agentVariants {
+                try await updatesKeepingTheGrant(screen, variants: variants)
+            }
 
             // macOS does not tell whether its screen is locked, so nothing is typed until the caller says it is.
             func showsTerminal() throws -> Bool {
@@ -176,6 +154,8 @@ extension IntegrationTests {
             }
             try environment.run(environment.cli, "vm", "key", name, "ctrl+cmd+q")
             #expect(try await environment.eventually(timeout: .seconds(60)) { try !showsTerminal() }, "the lock screen")
+            let locked = environment.failure(["vm", "elements", name])
+            #expect(locked?.contains("screen in the guest is locked") == true, "\(locked ?? "it read")")
             let unasked = try environment.run(environment.cli, "vm", "sign-in", name)
             #expect(unasked.hasPrefix("Unverified: Nothing was typed"), "\(unasked)")
             let asked = try environment.run(environment.cli, "vm", "sign-in", name, "--locked")
@@ -190,6 +170,14 @@ extension IntegrationTests {
             try environment.run(environment.cli, "vm", "screenshot", name, "--output", screenshot.path)
             let image = try TestPattern.image(fromPNG: Data(contentsOf: screenshot))
             #expect(image.width == 1600 && image.height == 1000)
+            // MG-04: boxes in the screenshot's pixels at the new size.
+            let resizedTree = try environment.elements(of: name).tree
+            #expect(resizedTree.displayWidth == 1600 && resizedTree.displayHeight == 1000)
+            let terminal = try #require(resizedTree.window(of: "Terminal")?.first?.box, "Terminal's window")
+            #expect(
+                try await environment.eventually(timeout: .seconds(10)) {
+                    try environment.reads("\(user)@", inside: terminal, of: name)
+                }, "the prompt inside Terminal's \(terminal): \(screen.textOrError())")
 
             // ADR-0048: the person's pause holds the guest for 30 seconds; its clock is set once it resumes.
             try environment.run(environment.cli, "vm", "pause", name)
@@ -216,6 +204,7 @@ extension IntegrationTests {
                 snapshots.contains {
                     FileManager.default.fileExists(atPath: SnapshotFiles(url: $0).auxiliaryStorage.path)
                 })
+            try await cloneIsAllowed(of: name)
         }
 
         // ADR-0078: the start reports the guest's network and clock, and a revert to memory is connected again within

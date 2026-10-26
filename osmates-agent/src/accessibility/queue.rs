@@ -139,6 +139,7 @@ impl<J: Send + 'static> Queue<J> {
             .is_some_and(|(_, deadline)| now >= deadline + STUCK_AFTER)
     }
 
+    #[cfg_attr(not(any(windows, test)), expect(dead_code))]
     pub fn busy(&self) -> bool {
         let state = self.shared.lock();
         state.running.is_some() || !state.queued.is_empty() || !state.done.is_empty()

@@ -229,10 +229,18 @@ public final class GuestAgentClient: GuestAgent {
 
     private func sessionState(timeout: Duration?) async throws -> GuestSessionState {
         let session: Session = try await channel.call("session/state", Empty(), timeout: timeout)
+        let isAccessibilityAllowed: Bool?
+        switch session.accessibility {
+        case nil: isAccessibilityAllowed = nil
+        case "allowed": isAccessibilityAllowed = true
+        case "notAllowed": isAccessibilityAllowed = false
+        case let other?:
+            throw channel.violation("The agent reported accessibility \(GuestText.quoted(other)).")
+        }
         return GuestSessionState(
             isGraphical: session.graphical, user: session.user, showsLoginScreen: session.loginScreen,
             isLocked: session.locked, dialogs: session.dialogs.compactMap(GuestDialog.init(rawValue:)),
-            utcOffset: session.utcOffset)
+            utcOffset: session.utcOffset, isAccessibilityAllowed: isAccessibilityAllowed)
     }
 
     // MARK: - Clipboard (ADR-0045)
@@ -433,7 +441,7 @@ public final class GuestAgentClient: GuestAgent {
         }
     }
 
-    // MARK: - Accessibility (ADR-0058)
+    // MARK: - Accessibility (ADR-0058, ADR-0081)
 
     // The agent answers by the request's timeout, and its helper gives up on a stuck provider 2 seconds after it.
     static let accessibilityMargin = Duration.seconds(15)
@@ -615,6 +623,7 @@ private struct Session: Decodable {
     let locked: Bool?
     let dialogs: [String]
     let utcOffset: Int?
+    let accessibility: String?
 }
 
 private struct WatchClipboardParams: Encodable {

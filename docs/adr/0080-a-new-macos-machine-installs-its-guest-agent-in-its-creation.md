@@ -7,7 +7,10 @@
   [ADR-0047](0047-library-window-and-machine-creator.md) point 10: the creator asks for the macOS password unless an
   IPSW is chosen. Amends [ADR-0063](0063-a-creations-worker-ends-with-its-creation.md): the set-up boot's worker is
   the creation's, and is taken back like an install worker. Amends [ADR-0072](0072-guest-side-faults.md): the
-  set-up's own stop request, after its last step, makes the machine.
+  set-up's own stop request, after its last step, makes the machine. Point 5 and the consequence on the app's
+  second Mach-O are amended by [ADR-0081](0081-macos-accessibility-tree.md): the package installs an app bundle, so
+  the binary on the share is built from the same source and signed on its own as a bare executable, not a copy of
+  the package's. Its SHA-256 is not the one `GuestAgents.json` names, and the set-up does not check its build.
 - Date: 2026-10-24
 - Evidence: `RestoreImageTests.providesAnAccountFromMacOS27`, `MachineRequestValidationTests`
   (`theNewestMacOSNeedsAPassword`, `aHandedIPSWIsCheckedOnceItsVersionIsKnown`, `refusesALineBreakInThePassword`),
@@ -37,8 +40,9 @@
   `MachineCreatorModelTests.macOSAsksForAPasswordUnlessAnIPSWIsChosen`, `MessageEnvelopeTests`,
   `PeerRoleTests.workersCheckInReportAndActForThePersonButNeverAnswer`, the set-up port in the bootstrap's channels
   (`GuestAgentChannelTests.keepsTheBootstrap` and the agent's `keeps_the_channels`), the agent's
-  `main_takes_setup_on_macos_only` and its build-time check that `SETUP_PORT` is not root's; `IntegrationTests.MacOS`
-  from an IPSW, which creates without `--user` and `--remote-login` and types nothing to install the agent
+  `main_takes_setup_and_session_on_macos_only` and its build-time check that `SETUP_PORT` is not root's;
+  `IntegrationTests.MacOS` from an IPSW, which creates without `--user` and `--remote-login` and types nothing to
+  install the agent
 
 ## Context
 

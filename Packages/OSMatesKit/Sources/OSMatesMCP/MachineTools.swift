@@ -117,6 +117,13 @@ extension VirtualMachineToolbox {
                     session.dialogs.isEmpty
                     ? "" : "; prompts: " + session.dialogs.map(\.rawValue).joined(separator: ", ")
                 lines.append("Screen: \(state)\(prompts).")
+                if let allowed = session.isAccessibilityAllowed {
+                    lines.append(
+                        allowed
+                            ? "Accessibility: allowed."
+                            : "Accessibility: not allowed yet; a person allows OSMates Agent in the machine's System "
+                                + "Settings > Privacy & Security > Accessibility.")
+                }
             }
         }
         if let activity = info.activity {

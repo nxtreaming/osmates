@@ -2,9 +2,10 @@
 set -euo pipefail
 
 # Usage: build-guest-agent.sh <resources folder>
-# Writes osmates-agent-linux-arm64, osmates-agent-windows-arm64.exe, and MacGuestTools/OSMates Agent.pkg with the
-# signed agent beside it, which a new macOS machine's set-up runs (ADR-0016, ADR-0019, ADR-0028, ADR-0080),
-# GuestAgents.json, which lists them with their SHA-256 (ADR-0040), and
+# Writes osmates-agent-linux-arm64, osmates-agent-windows-arm64.exe, and MacGuestTools/OSMates Agent.pkg, which installs
+# OSMates Agent.app with the LaunchDaemon and the session's LaunchAgent, with the agent signed on its own beside it,
+# which a new macOS machine's set-up runs (ADR-0016, ADR-0019, ADR-0028, ADR-0080, ADR-0081), GuestAgents.json, which
+# lists them with their SHA-256 (ADR-0040), and
 # WindowsDrivers with virtio-win's display, network and file system drivers and their license, and WinFsp's installer
 # and license (ADR-0030, ADR-0042, ADR-0043).
 
@@ -56,14 +57,15 @@ WINFSP="$CRATE/../ThirdParty/winfsp"
 mkdir -p "$OUTPUT/WindowsDrivers/winfsp"
 install -m 0644 "$WINFSP/winfsp-2.1.25156.msi" "$WINFSP/License.txt" "$OUTPUT/WindowsDrivers/winfsp/"
 
-PACKAGE="$CRATE/target/macos-package"
-rm -rf "$PACKAGE"
-mkdir -p "$PACKAGE/root/Library/Application Support/OSMates" "$PACKAGE/root/Library/LaunchDaemons" "$PACKAGE/scripts"
-AGENT="$PACKAGE/root/Library/Application Support/OSMates/osmates-agent"
-# A signature made with an identity carries the time it was made, and the agent's build is the SHA-256 of its
-# executable. Each signing keeps its own copy, signed again only when the binary changes, so a build stays while
-# target/macos-signed is kept, also across ad hoc and signed builds. An ad hoc signature has no time.
-UNSIGNED="target/aarch64-apple-darwin/release/osmates-agent"
+UNSIGNED="$CRATE/target/aarch64-apple-darwin/release/osmates-agent"
+mkdir -p target/macos-signed
+# `make agent-variant` signs its package with the identity the app's last build used.
+printf '%s' "$IDENTITY" >target/macos-signed/identity
+AGENT="$("$CRATE/../scripts/package-mac-agent.sh" "$UNSIGNED" "$OUTPUT/MacGuestTools/OSMates Agent.pkg" \
+    "$CRATE/target/macos-signed" | tail -1)"
+# The set-up runs the agent from the share, outside a bundle, so it is signed on its own as well: a bundle's
+# executable copied out of it fails codesign's check. A signature made with an identity carries the time it was made;
+# each signing keeps its own copy, signed again only when the binary changes. An ad hoc signature has no time.
 SIGNING=(--force --sign "$IDENTITY" --options runtime --identifier com.osmates.agent)
 # Notarization needs a secure timestamp, which needs the network: only a release asks for one (ADR-0083).
 if [[ "${EXPANDED_CODE_SIGN_IDENTITY_NAME:-}" == "Developer ID Application:"* ]]; then
@@ -78,19 +80,8 @@ if [[ ! -f "$SIGNED/osmates-agent" || "$(cat "$SIGNED/unsigned" 2>/dev/null)" !=
     mv "$SIGNED/osmates-agent.unsigned" "$SIGNED/osmates-agent"
     printf '%s' "$BINARY" > "$SIGNED/unsigned"
 fi
-install -m 0755 "$SIGNED/osmates-agent" "$AGENT"
 install -m 0755 "$SIGNED/osmates-agent" "$OUTPUT/MacGuestTools/osmates-agent"
-install -m 0644 macos/com.osmates.agent.plist "$PACKAGE/root/Library/LaunchDaemons/"
-install -m 0755 macos/postinstall "$PACKAGE/scripts/"
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
-# `make release` names its Developer ID Installer identity; other builds leave the package unsigned (ADR-0083).
-INSTALLER=()
-if [[ -n "${OSMATES_INSTALLER_IDENTITY:-}" ]]; then
-    INSTALLER=(--sign "$OSMATES_INSTALLER_IDENTITY" --timestamp)
-fi
-pkgbuild --quiet --root "$PACKAGE/root" --scripts "$PACKAGE/scripts" --identifier com.osmates.agent \
-    --version "$VERSION" --install-location / ${INSTALLER[@]+"${INSTALLER[@]}"} \
-    "$OUTPUT/MacGuestTools/OSMates Agent.pkg"
 
 # After any signing, the Authenticode of RL-08 included: the hashes are of the files as they ship.
 sha256() {

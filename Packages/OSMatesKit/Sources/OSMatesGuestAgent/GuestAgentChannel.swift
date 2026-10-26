@@ -311,6 +311,11 @@ public final class GuestAgentChannel: GuestAgentUpdater {
                     throw violation("The agent named a stale element without its ref or the reason.")
                 }
                 throw ServiceError.staleElement(ref: ref, reason: GuestText.escaped(GuestText.printable(reason)))
+            case RPCError.permission:
+                guard error.data == RPCError.Details(permission: "accessibility") else {
+                    throw violation("The agent named a missing permission other than accessibility.")
+                }
+                throw ServiceError.guestAccessibilityNotAllowed
             default:
                 throw ServiceError.guestRequestFailed(message)
             }
@@ -453,14 +458,16 @@ private struct RPCError: Decodable {
     static let notSignedIn = -32008
     static let clipboardChanged = -32009
     static let stale = -32010
+    static let permission = -32011
 
-    struct Details: Decodable {
-        let available: UInt64?
-        let user: String?
-        let locked: Bool?
-        let prompt: String?
-        let ref: String?
-        let reason: String?
+    struct Details: Decodable, Equatable {
+        var available: UInt64?
+        var user: String?
+        var locked: Bool?
+        var prompt: String?
+        var ref: String?
+        var reason: String?
+        var permission: String?
     }
 
     let code: Int

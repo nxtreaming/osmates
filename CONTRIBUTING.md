@@ -24,11 +24,16 @@ this Mac supports, which `osmatesd` downloads into its image cache once, about 2
 27 GiB more. An IPSW file is copied for the install, so it needs its size again. A creation from macOS 27 or later then
 boots once more and types into its own Terminal to install the guest agent, for a few minutes that need no answer from
 you; typing into its window meanwhile can disturb it
-([ADR-0080](docs/adr/0080-a-new-macos-machine-installs-its-guest-agent-in-its-creation.md)). The Windows suite installs
-Windows 11 for Arm from `OSMATES_WINDOWS_ISO`, which takes about 30 minutes and up to 20 more while BitLocker encrypts
-the drive and Secure Boot's servicing restarts Windows, or runs on a base's clone as described below. The Windows ISO
-needs the servicing of November 2025 or later; on an older one nothing applies the 2023 Secure Boot certificates and
-the suite's `UEFICA2023Status` check fails ([ADR-0051](docs/adr/0051-firmware-trust-setup-and-tpm-state.md)).
+([ADR-0080](docs/adr/0080-a-new-macos-machine-installs-its-guest-agent-in-its-creation.md)). Its `elements` step
+allows OSMates Agent to use accessibility features as a person would, through the guest's own pointer and keyboard: it
+clicks macOS's request, the switch in System Settings and types the account's password; leave the machine's window alone
+meanwhile. The agent's AX code has no Rust tests that run in a guest, so this step covers it. An ad hoc build, as in CI,
+asks again after every build, and a guest moved between a development and a Developer ID build asks once
+([ADR-0081](docs/adr/0081-macos-accessibility-tree.md)). The Windows suite installs Windows 11 for Arm from
+`OSMATES_WINDOWS_ISO`, which takes about 30 minutes and up to 20 more while BitLocker encrypts the drive and Secure
+Boot's servicing restarts Windows, or runs on a base's clone as described below. The Windows ISO needs the servicing of
+November 2025 or later; on an older one nothing applies the 2023 Secure Boot certificates and the suite's
+`UEFICA2023Status` check fails ([ADR-0051](docs/adr/0051-firmware-trust-setup-and-tpm-state.md)).
 `make integration` saves the tests' attachments, such as the Windows suite's screenshot of Device security, in
 `.cache/integration-attachments`. The CLI opens the image and hands it to `osmatesd` as a descriptor, so neither
 `osmatesd` nor a worker reads Downloads, Documents or the Desktop

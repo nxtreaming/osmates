@@ -80,10 +80,13 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
 ## Use the screen
 
 - `screen_text` reads the text on the screen with boxes. Try it before reading pixels.
-- In a Windows guest, `screen_elements` lists the controls of the window with the focus, with roles, names, values,
-  refs and boxes. `element_action` invokes, toggles, expands, selects, sets a value or focuses one by its ref, without
-  keys or clicks. Prefer them to pixel clicks for the controls they list. Refs are new at every read: read again
-  after the window changes.
+- In a Windows or macOS guest, `screen_elements` lists the controls of the window with the focus, with roles, names,
+  values, refs and boxes. `element_action` invokes, toggles, expands, selects, sets a value or focuses one by its ref,
+  without keys or clicks. Prefer them to pixel clicks for the controls they list. Refs are new at every read: read
+  again after the window changes.
+- In macOS a person allows OSMates Agent once per machine, and clones keep it. Until then both tools fail saying so
+  while macOS shows its request on the machine's screen: leave that request to the person, and do not click or type
+  into it.
 - `screen_capture` returns an image and a `frame_id`; `region` zooms in at full resolution.
 - `input_actions` takes computer-use actions. Each result says whether the screen changed. Keys and buttons a
   session holds go up when the session ends.

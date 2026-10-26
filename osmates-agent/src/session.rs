@@ -1,5 +1,5 @@
 #[cfg(target_os = "macos")]
-use std::ffi::{CStr, c_char, c_void};
+use std::ffi::c_void;
 #[cfg(any(target_os = "macos", windows))]
 use std::io;
 #[cfg(target_os = "linux")]
@@ -22,15 +22,22 @@ pub struct State {
     // Windows' local time less UTC, in seconds, which the host keeps the machine's clock at (ADR-0065).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub utc_offset: Option<i32>,
+    // Whether macOS lets the console user's session helper use accessibility features, asked of it now (ADR-0081).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accessibility: Option<&'static str>,
 }
 
 #[cfg(target_os = "macos")]
 pub fn read() -> Result<State, RpcError> {
-    let user = console_user().map(|(name, _)| name);
+    let console = console_user();
     // SecurityAgent asks for an administrator's password, and quits some seconds after the prompt closes. The
     // system's other alerts, as when an app asks to use protected files, come from a process that stays.
     let authorizing = running("SecurityAgent")
         .map_err(|error| RpcError::system("cannot list the processes", &error))?;
+    let allowed = console
+        .as_ref()
+        .and_then(|(name, uid)| crate::helper::macos::allowed(*uid, name));
+    let user = console.map(|(name, _)| name);
     Ok(State {
         graphical: true,
         login_screen: user.is_none(),
@@ -43,7 +50,14 @@ pub fn read() -> Result<State, RpcError> {
             Vec::new()
         },
         utc_offset: None,
+        accessibility: permission(allowed),
     })
+}
+
+// None without a helper to ask.
+#[cfg(any(target_os = "macos", test))]
+fn permission(allowed: Option<bool>) -> Option<&'static str> {
+    allowed.map(|allowed| if allowed { "allowed" } else { "notAllowed" })
 }
 
 #[cfg(target_os = "macos")]
@@ -56,49 +70,19 @@ unsafe extern "C" {
     ) -> *const c_void;
 }
 
-#[cfg(target_os = "macos")]
-#[link(name = "CoreFoundation", kind = "framework")]
-unsafe extern "C" {
-    fn CFStringGetCString(
-        string: *const c_void,
-        buffer: *mut c_char,
-        size: isize,
-        encoding: u32,
-    ) -> u8;
-    fn CFRelease(object: *const c_void);
-}
-
-#[cfg(target_os = "macos")]
-const CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
-
 // The account signed in at the screen; the login window has an account of its own (Apple QA1133).
 #[cfg(target_os = "macos")]
 pub fn console_user() -> Option<(String, libc::uid_t)> {
     let (mut uid, mut gid) = (0, 0);
-    // SAFETY: a null store opens a session for the call; the name is released below.
-    let name = unsafe { SCDynamicStoreCopyConsoleUser(ptr::null(), &mut uid, &mut gid) };
-    if name.is_null() {
-        return None;
-    }
-    let mut buffer = [0 as c_char; 256];
-    // SAFETY: `name` is a CFString, and `buffer` holds `buffer.len()` bytes.
-    let copied = unsafe {
-        CFStringGetCString(
-            name,
-            buffer.as_mut_ptr(),
-            buffer.len() as isize,
-            CF_STRING_ENCODING_UTF8,
-        )
-    } != 0;
-    // SAFETY: the name came from a Copy function and is released once.
-    unsafe { CFRelease(name) };
-    if !copied {
-        return None;
-    }
-    // SAFETY: CFStringGetCString wrote a NUL-terminated string.
-    let name = unsafe { CStr::from_ptr(buffer.as_ptr()) }
-        .to_string_lossy()
-        .into_owned();
+    // SAFETY: a null store opens a session for the call; the name comes back owned.
+    let name = unsafe {
+        crate::cf::Cf::owned(SCDynamicStoreCopyConsoleUser(
+            ptr::null(),
+            &mut uid,
+            &mut gid,
+        ))
+    }?
+    .text()?;
     (name != "loginwindow").then_some((name, uid))
 }
 
@@ -168,6 +152,7 @@ pub fn read() -> Result<State, RpcError> {
         locked,
         dialogs: Vec::new(),
         utc_offset: None,
+        accessibility: None,
     })
 }
 
@@ -218,6 +203,7 @@ fn on_screen(user: Option<String>, locked: Option<bool>, logon_ui: bool, elevati
             Vec::new()
         },
         utc_offset: None,
+        accessibility: None,
     }
 }
 
@@ -668,6 +654,23 @@ mod tests {
         );
         assert_eq!(running_in([name.as_str()], session).unwrap(), [true]);
         assert_eq!(running_in([name.as_str()], session + 1).unwrap(), [false]);
+    }
+
+    #[test]
+    fn session_state_reports_the_helpers_permission() {
+        assert_eq!(permission(Some(true)), Some("allowed"));
+        assert_eq!(permission(Some(false)), Some("notAllowed"));
+        assert_eq!(permission(None), None);
+        let mut state = on_screen(Some("dat".into()), Some(false), false, false);
+        assert_eq!(
+            serde_json::to_value(&state).unwrap().get("accessibility"),
+            None
+        );
+        state.accessibility = permission(Some(false));
+        assert_eq!(
+            serde_json::to_value(&state).unwrap()["accessibility"],
+            "notAllowed"
+        );
     }
 
     #[test]

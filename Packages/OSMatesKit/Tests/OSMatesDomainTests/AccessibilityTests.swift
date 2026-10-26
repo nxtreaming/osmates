@@ -2,7 +2,7 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// What the host asks of a guest's accessibility tree and takes from it (ADR-0058).
+// What the host asks of a guest's accessibility tree and takes from it (ADR-0058, ADR-0081).
 @Suite struct AccessibilityTests {
     static func element(
         _ ref: String = "kqzxw1", depth: Int = 0, name: String = "OK", box: ElementBox? = nil,
@@ -166,6 +166,20 @@ import Testing
         #expect(throws: AccessibilityError.self) {
             try GuestRequest.elementAction(ElementAction(ref: "x", kind: .invoke)).validate()
         }
+    }
+
+    // AX gives headings and switches, which UI Automation's table never does (ADR-0081).
+    @Test func rolesIncludeHeadingAndSwitch() throws {
+        #expect(AccessibilityRole(rawValue: "heading") == .heading)
+        #expect(AccessibilityRole(rawValue: "switch") == .switch)
+        var element = Self.element()
+        element.role = .switch
+        element.native = "AXCheckBox:AXSwitch"
+        element.states = [.checked, .focusable]
+        let decoded = try JSONDecoder().decode(
+            AccessibilityTree.self, from: JSONEncoder().encode(Self.tree([element])))
+        #expect(decoded.elements.first?.role == .switch)
+        #expect(String(decoding: try JSONEncoder().encode(AccessibilityRole.heading), as: UTF8.self) == "\"heading\"")
     }
 
     @Test func boxesHaveCenters() {

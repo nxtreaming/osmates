@@ -12,6 +12,10 @@
   amended by [ADR-0065](0065-windows-clock-keeps-local-time.md): the worker sets it on every run's first connection
   and on the first after a restart of the guest. Point 11 is amended by
   [ADR-0083](0083-notarized-releases-and-sparkle-updates.md): the package is notarized inside the release's disk image.
+  Points 3 and 7 are amended by [ADR-0081](0081-macos-accessibility-tree.md): macOS's agent is
+  `/Library/Application Support/OSMates/OSMates Agent.app/Contents/MacOS/osmates-agent`, the staging file stays
+  `/Library/Application Support/OSMates/osmates-agent-update.pkg`, beside the bundle, and the postinstall also
+  restarts the session helper of the user at the screen.
 - Date: 2026-10-09
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`: `keeps_the_bootstrap`, the `update`, `install` and
   `server` tests), `GuestAgentChannelTests`, `GuestAgentClientTests`, `VirtualMachineRunnerTests`,

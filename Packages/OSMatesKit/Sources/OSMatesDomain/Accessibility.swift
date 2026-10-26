@@ -1,6 +1,7 @@
 import Foundation
 
-// A guest's controls, read through UI Automation in Windows, and actions on them by ref (ADR-0058).
+// A guest's controls, read through UI Automation in Windows and AX in macOS, and actions on them by ref (ADR-0058,
+// ADR-0081).
 
 public enum AccessibilityScope: String, Codable, Hashable, Sendable, CaseIterable {
     // The window with the focus and, in front of it, its menus and popups.
@@ -34,18 +35,19 @@ public enum AccessibilityLimits {
 }
 
 // WAI-ARIA 1.2 role names, by OSMates' own table from each system's control types; text, titlebar and thumb have no
-// ARIA role.
+// ARIA role. Only AX gives heading and switch.
 public enum AccessibilityRole: String, Codable, Hashable, Sendable, CaseIterable {
-    case button, checkbox, columnheader, combobox, dialog, document, generic, grid, group, img, link, list, listitem
-    case menu, menubar, menuitem, progressbar, radio, row, scrollbar, separator, slider, spinbutton, status, tab
-    case table, tablist, text, textbox, thumb, titlebar, toolbar, tooltip, tree, treeitem, window
+    case button, checkbox, columnheader, combobox, dialog, document, generic, grid, group, heading, img, link, list
+    case listitem, menu, menubar, menuitem, progressbar, radio, row, scrollbar, separator, slider, spinbutton, status
+    case `switch`, tab, table, tablist, text, textbox, thumb, titlebar, toolbar, tooltip, tree, treeitem, window
 }
 
 public enum AccessibilityState: String, Codable, Hashable, Sendable, CaseIterable {
     case focused, focusable, disabled, offscreen, selected, checked, mixed, expanded, collapsed, readOnly, password
     // The window does not read its messages; its controls are not listed.
     case unresponsive
-    // The window is of a program of a higher integrity level, as an elevated one, which UIPI keeps out of reach.
+    // The window is out of the agent's reach: of a higher integrity level in Windows, as an elevated program, which
+    // UIPI keeps out, or of another user in macOS.
     case denied
     // A modal window blocks it.
     case blocked
@@ -84,7 +86,7 @@ public struct AccessibilityElement: Codable, Hashable, Sendable {
     // 0 for a root; the array is in preorder.
     public var depth: Int
     public var role: AccessibilityRole
-    // The system's own type, such as UIA's control type.
+    // The system's own type, such as UIA's control type or AX's role and subrole.
     public var native: String
     public var name: String
     public var identifier: String?
@@ -313,7 +315,7 @@ public struct ElementAction: Codable, Hashable, Sendable {
     }
 }
 
-// The pattern an action ran, by UIA's name for it.
+// The pattern an action ran, by UIA's name for it, which AX's calls report too (ADR-0081).
 public enum ElementPattern: String, Codable, Hashable, Sendable {
     case invoke = "Invoke"
     case toggle = "Toggle"

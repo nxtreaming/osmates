@@ -1,0 +1,289 @@
+import Foundation
+import OSMatesDomain
+import Testing
+
+// MG-04: a macOS guest's controls through AX, once a person allows OSMates Agent, which the test does as a person
+// through the guest's own pointer and keyboard (ADR-0081).
+extension IntegrationTests.MacOS {
+    static let accessibilityRequest = "would like to control this computer"
+
+    func elementsOnMacOS(_ screen: MacScreen) async throws {
+        let session = try MCPSession(environment: screen.environment, machine: screen.machine)
+        defer { session.close() }
+        do {
+            // Hidden, Terminal stays out of the way of the windows the step opens, and of their keys.
+            try await screen.key("cmd+h", to: "Terminal")
+            try await allowsOSMatesAgent(screen)
+            try await readsFinder(screen)
+            try await actsOnSystemSettings(screen, session)
+            try await closesFinderAndItsRefGoesStale(screen)
+        } catch {
+            _ = try? screen.environment.osmatesSSH(screen.machine, "rm -rf ~/MG04")
+            try? await bringsTerminalBack(screen)
+            throw error
+        }
+        _ = try screen.environment.osmatesSSH(screen.machine, "rm -rf ~/MG04")
+        try await bringsTerminalBack(screen)
+    }
+
+    // The first read asks macOS, which shows its request; the read itself says who allows it and where.
+    private func allowsOSMatesAgent(_ screen: MacScreen) async throws {
+        let environment = screen.environment
+        let name = screen.machine
+        let before = try environment.run(environment.cli, "vm", "info", name)
+        #expect(before.contains("Accessibility: not allowed yet; a person allows OSMates Agent"), "\(before)")
+        let refused = environment.failure(["vm", "elements", name])
+        #expect(
+            refused?.contains("has not allowed OSMates Agent to use accessibility features") == true,
+            "\(refused ?? "it read")")
+        #expect(refused?.contains("System Settings > Privacy & Security > Accessibility") == true)
+        #expect(
+            try await screen.shows(timeout: .seconds(10)) { lines in
+                lines.contains { $0.text.contains("OSMates Agent") }
+                    && lines.contains { $0.text.localizedCaseInsensitiveContains("accessibility") }
+            }, "macOS's request: \(screen.textOrError())")
+        print("macOS's request: \(screen.textOrError())")
+
+        try screen.click(text: "Open System Settings")
+        #expect(
+            try await screen.shows(timeout: .seconds(30)) { lines in
+                lines.contains { $0.text == "OSMates Agent" } && lines.contains { $0.text == "Accessibility" }
+            }, "the Accessibility list: \(screen.textOrError())")
+        try screen.clickSwitch(inRowOf: "OSMates Agent")
+        try await screen.authenticates(password: Self.password)
+        let allowed = try await environment.eventually(timeout: .seconds(30)) {
+            try environment.run(environment.cli, "vm", "info", name).contains("Accessibility: allowed.")
+        }
+        #expect(allowed, "vm info: \((try? environment.run(environment.cli, "vm", "info", name)) ?? "")")
+        _ = try environment.osmatesSSH(name, "pkill -x 'System Settings'")
+    }
+
+    private static let files = ["mg04 alpha.txt", "mg04 beta.txt"]
+
+    // An OCR line with the text that starts inside the box, at its height: Finder's list may read its columns as one.
+    private func shows(_ text: String, inside box: ElementBox, of name: String, _ environment: IntegrationEnvironment)
+        throws -> Bool
+    {
+        try environment.screenLines(of: name).contains { line in
+            let middle = line.y + line.height / 2
+            return line.text.contains(text) && (box.x - 4...box.x + box.width).contains(line.x)
+                && (box.y...box.y + box.height).contains(middle)
+        }
+    }
+
+    private func readsFinder(_ screen: MacScreen) async throws {
+        let environment = screen.environment
+        let name = screen.machine
+        _ = try environment.osmatesSSH(
+            name, "mkdir -p ~/MG04 && : > ~/MG04/'mg04 alpha.txt' && : > ~/MG04/'mg04 beta.txt' && open ~/MG04")
+        try await screen.clickTitle("MG04")
+        try await screen.key("cmd+2", to: "Finder")
+        var read = try environment.elements(of: name)
+        var listed: [String: AccessibilityElement] = [:]
+        #expect(
+            try await environment.eventually(timeout: .seconds(30)) {
+                read = try environment.elements(of: name)
+                guard let finder = read.tree.window(of: "Finder"), finder.first?.name == "MG04" else {
+                    return false
+                }
+                listed = [:]
+                for file in Self.files {
+                    listed[file] = finder.first { ($0.name == file || $0.value == file) && $0.box != nil }
+                }
+                return listed.count == Self.files.count
+            }, "Finder's MG04 and its files: \(read.tree.elements.prefix(40))")
+        print(read.summary("Finder's tree"))
+        #expect(read.tree.displayWidth == 2880 && read.tree.displayHeight == 1800, "boxes in the screenshot's pixels")
+        #expect(read.tree.truncation == nil, "\(read.tree.truncation?.rawValue ?? "")")
+        for (file, element) in listed {
+            let box = try #require(element.box)
+            #expect(
+                try await environment.eventually(timeout: .seconds(10)) {
+                    try shows(String(file.prefix(10)), inside: box, of: name, environment)
+                }, "OCR of \(file) inside \(box): \(screen.textOrError())")
+        }
+    }
+
+    // The sidebar's row selects its pane; the search field takes a value that the next read gives back.
+    private func actsOnSystemSettings(_ screen: MacScreen, _ session: MCPSession) async throws {
+        let environment = screen.environment
+        let name = screen.machine
+        _ = try environment.osmatesSSH(name, "open -b com.apple.systempreferences")
+        func settings(_ tree: AccessibilityTree) -> ArraySlice<AccessibilityElement>? {
+            tree.window(of: "System Settings")
+        }
+        var read = try environment.elements(of: name)
+        var row: AccessibilityElement?
+        #expect(
+            try await environment.eventually(timeout: .seconds(30)) {
+                read = try environment.elements(of: name)
+                row = settings(read.tree)?.first {
+                    ($0.role == .treeitem || $0.role == .row) && $0.name == "Appearance"
+                }
+                return row != nil
+            }, "System Settings' sidebar: \(read.tree.elements.prefix(40))")
+        print(read.summary("System Settings' tree"))
+        #expect(read.tree.elapsed < AccessibilityLimits.defaultTimeout && read.tree.truncation != .time)
+        let appearance = try #require(row)
+        print("The sidebar's row: \(appearance.role) \(appearance.native) \(appearance.actions)")
+        let invoked = try environment.act(name, appearance.ref, "invoke")
+        #expect(invoked.hasPrefix("Verified"), "\(invoked)")
+        #expect(
+            try await environment.eventually(timeout: .seconds(10)) {
+                let tree = try environment.elements(of: name).tree
+                let window = settings(tree)
+                return window?.first?.name == "Appearance"
+                    && window?.contains { $0.name == "Appearance" && $0.states.contains(.selected) } == true
+            }, "Appearance is not selected")
+
+        read = try environment.elements(of: name)
+        let search = try #require(
+            settings(read.tree)?.first { $0.role == .textbox && $0.native.hasSuffix("AXSearchField") },
+            "the search field: \(read.tree.elements.prefix(40))")
+        let set = try environment.act(name, search.ref, "set-value", "Displays")
+        #expect(set.hasPrefix("Verified"), "\(set)")
+        let searched = try #require(
+            settings(try environment.elements(of: name).tree)?.first { $0.native == search.native })
+        #expect(searched.value == "Displays", "\(searched.value ?? "no value")")
+
+        // The same through MCP: screen_elements lists System Settings, and Finder's MG04 behind it with its files and
+        // the boxes the CLI gives; element_action sets the search field.
+        let listing = try session.call("screen_elements", ["vm": name, "scope": "screen", "max_elements": 2000])
+        #expect(listing["isError"] as? Bool != true, "\(listing)")
+        let structured = (listing["structuredContent"] as? [String: Any])?["elements"] as? [[String: Any]] ?? []
+        func isRoot(_ element: [String: Any], of app: String) -> Bool {
+            element["depth"] as? Int == 0 && element["app"] as? String == app
+        }
+        #expect(structured.contains { isRoot($0, of: "System Settings") }, "\(MCPSession.text(of: listing))")
+        let finderAt = try #require(
+            structured.firstIndex { isRoot($0, of: "Finder") && $0["name"] as? String == "MG04" },
+            "Finder's MG04 through MCP: \(MCPSession.text(of: listing))")
+        let finderEnd = structured[(finderAt + 1)...].firstIndex { $0["depth"] as? Int == 0 } ?? structured.endIndex
+        let finder = structured[finderAt..<finderEnd]
+        for file in Self.files {
+            #expect(
+                finder.contains {
+                    ($0["name"] as? String == file || $0["value"] as? String == file) && $0["box"] != nil
+                },
+                "\(file) through MCP")
+        }
+        let cliRoot = try #require(
+            try environment.elements(of: name, ["--scope", "screen", "--elements", "2000"]).tree
+                .window(of: "Finder")?.first)
+        let cliBox = try #require(cliRoot.box)
+        #expect(
+            finder.first?["box"] as? [Int]
+                == [cliBox.x, cliBox.y, cliBox.x + cliBox.width, cliBox.y + cliBox.height],
+            "Finder's window box through MCP and the CLI")
+        let field = try #require(
+            structured.first { ($0["native"] as? String)?.hasSuffix("AXSearchField") == true }?["ref"] as? String,
+            "the search field through MCP")
+        let typed = try session.call(
+            "element_action", ["vm": name, "ref": field, "action": "set_value", "value": "Sharing"])
+        #expect(MCPSession.text(of: typed).hasPrefix("Verified"), "\(MCPSession.text(of: typed))")
+        #expect(
+            settings(try environment.elements(of: name).tree)?.first { $0.native == search.native }?.value
+                == "Sharing")
+        _ = try environment.osmatesSSH(name, "pkill -x 'System Settings'")
+    }
+
+    // Finder's close button closes its window, whose ref then names nothing.
+    private func closesFinderAndItsRefGoesStale(_ screen: MacScreen) async throws {
+        let environment = screen.environment
+        let name = screen.machine
+        _ = try environment.osmatesSSH(name, "open ~/MG04")
+        var finder: ArraySlice<AccessibilityElement>?
+        #expect(
+            try await environment.eventually(timeout: .seconds(30)) {
+                finder = try environment.elements(of: name).tree.window(of: "Finder")
+                return finder?.first?.name == "MG04"
+            }, "Finder's MG04")
+        let root = try #require(finder?.first)
+        let close = try #require(
+            finder?.first { $0.native == "AXButton:AXCloseButton" }, "the close button: \(Array(finder ?? []))")
+        let closed = try environment.act(name, close.ref, "invoke")
+        #expect(closed.hasPrefix("Verified"), "\(closed)")
+        var stale: String?
+        #expect(
+            try await environment.eventually(timeout: .seconds(10)) {
+                stale = environment.failure(["vm", "act", name, root.ref, "focus"])
+                return stale?.contains("is no longer in the guest's accessibility tree") == true
+            }, "\(stale ?? "it acted")")
+    }
+
+    // ADR-0040 and ADR-0081: the variant's package, signed as the app's agent, keeps the grant; an ad hoc one asks
+    // again. The host then puts its own package back, which keeps it too.
+    func updatesKeepingTheGrant(_ screen: MacScreen, variants: URL) async throws {
+        let environment = screen.environment
+        let name = screen.machine
+        let variant = variants.appending(path: "osmates-agent-macos-arm64")
+        let package = variants.appending(path: "osmates-agent-macos-arm64.pkg")
+        let old = try environment.variant(variant, for: .macOS)
+        let new = try environment.appAgent(for: .macOS)
+        let requirement = try IntegrationEnvironment.run(
+            URL(filePath: "/usr/bin/codesign"), ["-d", "-r-", variant.path])
+        let adHoc = requirement.contains("cdhash")
+        let short = String(
+            try IntegrationEnvironment.run(URL(filePath: "/usr/bin/shasum"), ["-a", "256", variant.path]).prefix(8))
+        let agent = "/Library/Application Support/OSMates/OSMates Agent.app/Contents/MacOS/osmates-agent"
+        let installs = "grep -c 'Executing script \"postinstall\" in .*com.osmates.agent' /var/log/install.log || true"
+        let before = try environment.guestOutput(name, "/bin/sh", "-c", installs)
+        let mark = try environment.lastEvent(of: name)
+        try environment.run(environment.cli, "vm", "copy", package.path, "\(name):/private/tmp/agent-variant.pkg")
+        // The package's postinstall restarts the agent, which drops this request.
+        _ = try? environment.exec(
+            name, ["/usr/sbin/installer", "-pkg", "/private/tmp/agent-variant.pkg", "-target", "/"])
+        let installed = ContinuousClock.now
+        #expect(
+            try await environment.eventually(timeout: .seconds(300)) {
+                try environment.showsUpdate(of: name, from: old, to: new, after: mark)
+            }, "\((try? environment.events(of: name)) ?? [])")
+        print("A macOS agent was updated in \(ContinuousClock.now - installed).")
+        let digest = try environment.guestOutput(name, "shasum", "-a", "256", agent)
+        #expect(digest.hasPrefix(try environment.guestAgent(for: .macOS).agentSHA256.hex))
+        let after = try environment.guestOutput(name, "/bin/sh", "-c", installs)
+        #expect((Int(after) ?? 0) > (Int(before) ?? 0) + 1, "postinstall ran \(before), then \(after) times")
+        #expect(try !environment.screenText(of: name).contains("Background Items Added"))
+
+        let hellos = try environment.guestOutput(
+            name, "/bin/sh", "-c", "grep 'The session helper of' /var/log/osmates-agent.log || true")
+        print("The session helpers' hellos:\n\(hellos)")
+        let expected = "build \(short), accessibility \(adHoc ? "not allowed" : "allowed")"
+        #expect(hellos.contains(expected), "\(adHoc ? "ad hoc" : "signed"): \(expected)")
+
+        #expect(
+            try await environment.eventually(timeout: .seconds(30)) {
+                try environment.run(environment.cli, "vm", "info", name).contains("Accessibility: allowed.")
+            }, "the reinstalled package")
+        let read = try environment.elements(of: name)
+        #expect(read.tree.window(of: "Terminal") != nil, "\(read.tree.elements.prefix(10))")
+    }
+
+    // A clone carries the grant on its disk, under a new machine identifier: no request shows (ADR-0081).
+    func cloneIsAllowed(of name: String) async throws {
+        let environment = try #require(self.environment)
+        let clone = "\(name)-clone"
+        try environment.run(environment.cli, "vm", "clone", name, clone)
+        defer { environment.remove(clone) }
+        try environment.run(environment.cli, "vm", "start", clone, "--wait", "agent")
+        let started = ContinuousClock.now
+        let allowed = try await environment.eventually(timeout: .seconds(120)) {
+            try environment.run(environment.cli, "vm", "info", clone).contains("Accessibility: allowed.")
+        }
+        #expect(allowed, "\((try? environment.run(environment.cli, "vm", "info", clone)) ?? "")")
+        print("The clone was allowed \(ContinuousClock.now - started) after its agent answered.")
+        var read = try environment.elements(of: clone, ["--scope", "screen"])
+        #expect(
+            try await environment.eventually(timeout: .seconds(60)) {
+                read = try environment.elements(of: clone, ["--scope", "screen"])
+                return read.tree.elements.contains { $0.depth == 0 && ($0.role == .window || $0.role == .menubar) }
+            }, "\(read.tree.elements.prefix(10))")
+        print(read.summary("The clone's screen"))
+        let deadline = ContinuousClock.now + .seconds(20)
+        while ContinuousClock.now < deadline {
+            #expect(try !environment.screenText(of: clone).contains(Self.accessibilityRequest), "the clone asked")
+            try await Task.sleep(for: .seconds(2))
+        }
+        try await environment.stopsAndWaits(clone)
+    }
+}

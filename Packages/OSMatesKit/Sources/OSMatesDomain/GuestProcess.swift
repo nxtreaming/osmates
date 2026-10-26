@@ -194,10 +194,13 @@ public struct GuestSessionState: Codable, Hashable, Sendable {
     // Windows' local time less UTC, in seconds, which its clock on the screen shows; nil from a guest that keeps its
     // real-time clock in UTC (ADR-0065).
     public var utcOffset: Int?
+    // Whether macOS lets OSMates Agent, the signed-in user's session helper, use accessibility features; nil without
+    // a helper or outside macOS (ADR-0081).
+    public var isAccessibilityAllowed: Bool?
 
     public init(
         isGraphical: Bool, user: String? = nil, showsLoginScreen: Bool = false, isLocked: Bool? = nil,
-        dialogs: [GuestDialog] = [], utcOffset: Int? = nil
+        dialogs: [GuestDialog] = [], utcOffset: Int? = nil, isAccessibilityAllowed: Bool? = nil
     ) {
         self.isGraphical = isGraphical
         self.user = user
@@ -205,6 +208,7 @@ public struct GuestSessionState: Codable, Hashable, Sendable {
         self.isLocked = isLocked
         self.dialogs = dialogs
         self.utcOffset = utcOffset
+        self.isAccessibilityAllowed = isAccessibilityAllowed
     }
 
     // Whether someone is signed in and can use the screen. Nil when someone is signed in and the guest cannot tell

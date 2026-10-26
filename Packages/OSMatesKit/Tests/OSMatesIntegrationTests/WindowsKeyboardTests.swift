@@ -276,8 +276,8 @@ extension IntegrationTests.Windows {
         for trial in 1...8 {
             let text = texts[(trial - 1) % 2]
             let document = try await notepadsDocument(name, in: environment)
-            _ = try act(name, document.ref, "set-value", "", in: environment)
-            _ = try act(name, document.ref, "focus", in: environment)
+            _ = try environment.act(name, document.ref, "set-value", "")
+            _ = try environment.act(name, document.ref, "focus")
             let way = trial <= 4 ? "vm type" : "type_text"
             let started = ContinuousClock.now
             if trial <= 4 {
@@ -302,7 +302,7 @@ extension IntegrationTests.Windows {
     {
         var document: AccessibilityElement?
         _ = try await environment.eventually(timeout: .seconds(30)) {
-            document = Self.window(of: "Notepad.exe", in: try elements(name, in: environment).tree)?.first {
+            document = try environment.elements(of: name).tree.window(of: "Notepad.exe")?.first {
                 $0.role == .document && $0.actions.contains(.setValue)
             }
             return document != nil
@@ -314,12 +314,12 @@ extension IntegrationTests.Windows {
     // document. Says what the switch was.
     func turnsNotepadsSpellCheckOff(_ name: String, in environment: IntegrationEnvironment) async throws -> String {
         func notepad() throws -> ArraySlice<AccessibilityElement> {
-            Self.window(of: "Notepad.exe", in: try elements(name, ["--offscreen"], in: environment).tree) ?? []
+            try environment.elements(of: name, ["--offscreen"]).tree.window(of: "Notepad.exe") ?? []
         }
         let settings = try #require(
             try notepad().first { $0.role == .button && $0.name == "Settings" && $0.actions.contains(.invoke) },
             "Notepad's Settings button")
-        _ = try act(name, settings.ref, "invoke", in: environment)
+        _ = try environment.act(name, settings.ref, "invoke")
         var toggle: AccessibilityElement?
         _ = try await environment.eventually(timeout: .seconds(15)) {
             toggle = try notepad().first {
@@ -330,7 +330,7 @@ extension IntegrationTests.Windows {
         let spellCheck = try #require(toggle, "Notepad's Spell check switch")
         let wasOn = spellCheck.states.contains(.checked)
         if wasOn {
-            _ = try act(name, spellCheck.ref, "toggle", in: environment)
+            _ = try environment.act(name, spellCheck.ref, "toggle")
         }
         let off = try await environment.eventually(timeout: .seconds(10)) {
             try notepad().contains {
@@ -341,7 +341,7 @@ extension IntegrationTests.Windows {
         let back = try #require(
             try notepad().first { $0.role == .button && $0.name == "Back" && $0.actions.contains(.invoke) },
             "the Settings page's Back button")
-        _ = try act(name, back.ref, "invoke", in: environment)
+        _ = try environment.act(name, back.ref, "invoke")
         return wasOn ? "turned off" : "already off"
     }
 
@@ -350,7 +350,7 @@ extension IntegrationTests.Windows {
         async throws -> String
     {
         func text() throws -> String {
-            let window = Self.window(of: "Notepad.exe", in: try elements(name, in: environment).tree)
+            let window = try environment.elements(of: name).tree.window(of: "Notepad.exe")
             return window?.first { $0.role == .document && $0.name == document.name }?.value ?? ""
         }
         var last = try text()

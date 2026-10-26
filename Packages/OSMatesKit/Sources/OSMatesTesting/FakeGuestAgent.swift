@@ -1172,7 +1172,8 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         set { state.withLock { $0.accessibility.results = newValue } }
     }
 
-    // Both methods answer this, as -32007 in Linux or -32008 while a prompt shows.
+    // Both methods answer this, as -32007 in Linux, -32008 while a prompt shows, or -32011 before macOS allows
+    // OSMates Agent.
     public var accessibilityRefusal: ServiceError? {
         get { state.withLock { $0.accessibility.refusal } }
         set { state.withLock { $0.accessibility.refusal = newValue } }

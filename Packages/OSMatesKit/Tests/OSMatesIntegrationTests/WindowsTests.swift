@@ -2250,14 +2250,14 @@ extension IntegrationTests {
             }
             try? FileManager.default.removeItem(at: screenshot)
             let notepad = read {
-                let tree = try elements(name, ["--scope", "screen", "--elements", "2000"], in: environment).tree
-                guard let document = Self.window(of: "Notepad.exe", in: tree)?.first(where: { $0.role == .document })
+                let tree = try environment.elements(of: name, ["--scope", "screen", "--elements", "2000"]).tree
+                guard let document = tree.window(of: "Notepad.exe")?.first(where: { $0.role == .document })
                 else { return "no Notepad document on the screen" }
                 return "Notepad's document holds \(document.value?.count ?? 0) characters, states "
                     + document.states.map(\.rawValue).joined(separator: " ")
             }
             let focused = read {
-                let tree = try elements(name, in: environment).tree
+                let tree = try environment.elements(of: name).tree
                 let root = tree.elements.first { $0.depth == 0 }
                 return "the focused window is \(root?.app ?? "no app")'s \"\(root?.name ?? "")\" of "
                     + "\(tree.elements.count) elements"
@@ -2303,8 +2303,8 @@ extension IntegrationTests {
             // the focus action said.
             func typedInNotepad(_ text: String) async throws -> (text: String, focus: String) {
                 let document = try await notepadsDocument(name, in: environment)
-                _ = try act(name, document.ref, "set-value", "", in: environment)
-                let focus = try act(name, document.ref, "focus", in: environment)
+                _ = try environment.act(name, document.ref, "set-value", "")
+                let focus = try environment.act(name, document.ref, "focus")
                 try environment.run(environment.cli, "vm", "type", name, "--method", "keys", text)
                 return (try await settledText(of: document, in: name, environment: environment), focus)
             }

@@ -746,18 +746,13 @@ mod tests {
         host.call("process/release", json!({ "process": process }));
     }
 
-    // Linux reads AT-SPI in LX-05 and macOS the AX API in MG-04.
+    // Linux reads AT-SPI in LX-05; macOS answers through its session helper, which helper::macos's tests serve.
     #[test]
-    fn accessibility_is_for_windows_only() {
+    fn accessibility_checks_its_params_and_is_unavailable_in_linux() {
         let mut host = Host::connect();
         host.call("hello", json!({ "version": 2 }));
-        let system = if cfg!(target_os = "macos") {
-            "macOS"
-        } else {
-            "Linux"
-        };
-        let expected = format!("the agent cannot read the accessibility tree in {system} guests");
         let epoch = "0123456789abcdef";
+        #[cfg(target_os = "linux")]
         for (method, params) in [
             ("accessibility/tree", json!({ "epoch": epoch })),
             (
@@ -767,7 +762,11 @@ mod tests {
         ] {
             let response = host.call(method, params);
             assert_eq!(response["error"]["code"], RpcError::UNAVAILABLE, "{method}");
-            assert_eq!(response["error"]["message"], expected.as_str(), "{method}");
+            assert_eq!(
+                response["error"]["message"],
+                "the agent cannot read the accessibility tree in Linux guests",
+                "{method}"
+            );
         }
         for (method, params) in [
             (
