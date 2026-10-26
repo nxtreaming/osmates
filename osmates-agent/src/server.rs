@@ -13,7 +13,7 @@ use crate::tunnel::TUNNELS;
 use crate::update::{HangUp, Updates};
 use crate::{
     accessibility, clipboard, clock, disks, display, dragdrop, files, grow, info, network, power,
-    session, share,
+    session, share, usb,
 };
 
 pub const MAX_IN_FLIGHT: usize = 64;
@@ -51,6 +51,7 @@ const METHODS: &[&str] = &[
     "share/mount",
     "share/replay",
     "disk/grow",
+    "usb/controllers",
     "update/write",
     "update/apply",
 ];
@@ -289,6 +290,7 @@ fn dispatch(method: &str, params: Value, data: &[u8], connection: u64) -> Answer
         "share/mount" => answer(share::mount(serde_json::from_value(params)?)),
         "share/replay" => answer(share::replay(serde_json::from_value(params)?)),
         "disk/grow" => answer(grow::grow(serde_json::from_value(params)?)),
+        "usb/controllers" => no_params(params).and_then(|()| answer(usb::controllers())),
         _ => Err(RpcError::new(
             RpcError::METHOD_NOT_FOUND,
             format!("there is no method \"{method}\""),
@@ -430,6 +432,7 @@ mod tests {
             "share/mount",
             "share/replay",
             "disk/grow",
+            "usb/controllers",
         ] {
             assert!(METHODS.contains(&method), "{method}");
         }
@@ -489,6 +492,7 @@ mod tests {
             ("share/mount", json!({ "generation": 1 })),
             ("share/replay", json!({ "items": 1 })),
             ("disk/grow", json!({ "diskSize": "large" })),
+            ("usb/controllers", json!({})),
         ];
         assert_eq!(calls.len(), METHODS.len() - 2);
         for (method, mut params) in calls {

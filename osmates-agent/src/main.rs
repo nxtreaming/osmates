@@ -35,6 +35,7 @@ mod share;
 mod stream;
 mod tunnel;
 mod update;
+mod usb;
 #[cfg(unix)]
 mod users;
 #[cfg(unix)]
