@@ -46,6 +46,11 @@ public protocol MachineControl: Sendable {
     // Turns the machine off at once without asking the guest, also while a stop waits for Windows, and ends a macOS
     // installation; the worker then ends (ADR-0060, ADR-0063).
     func powerOff() async throws
+    // osmatesd's stop: the guest is asked to shut down, and the worker ends with the machine. Returns once the stop
+    // began. A worker asked to quit suspends instead (ADR-0064).
+    func stop() async throws
+    // Saves the machine's memory and devices to its suspension place and turns it off; returns once it is saved.
+    func suspend() async throws -> Suspension
     // The machine's forwards as the worker serves them (ADR-0084).
     func forwards() async throws -> [ForwardStatus]
     // The Mac's end of a stream to the guest's localhost:port through its agent, once the agent connected it.

@@ -3,7 +3,8 @@ import OSMatesPresentation
 import SwiftUI
 
 // The agent that uses a library machine, the person's way to take it and give it back, and the way back from its
-// session (ADR-0077 points 9 and 10, ADR-0085).
+// session (ADR-0077 points 9 and 10, ADR-0085). Take Control and Resume Agent are off while the machine is
+// suspended (ADR-0064).
 struct AgentSection: View {
     @Environment(LibraryModel.self) private var model
     let item: LibraryEntry
@@ -17,9 +18,11 @@ struct AgentSection: View {
                 HStack {
                     if lease.isPaused {
                         Button("Resume Agent") { Task { await model.resumeAgent(of: item) } }
+                            .disabled(!item.canResumeAgent)
                             .accessibilityIdentifier("library.control.resume")
                     } else {
                         Button("Take Control") { Task { await model.takeControl(of: item) } }
+                            .disabled(!item.canTakeControl)
                             .accessibilityIdentifier("library.control.take")
                     }
                     Button("End Agent Session") { Task { await model.endAgentSession(of: item) } }

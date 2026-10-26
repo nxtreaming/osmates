@@ -112,7 +112,7 @@ import Testing
         let machine = try await sandbox()
         let path = try #require(try await supervisor.stop(machine.id, force: false, workspace: .take))
         #expect(path.hasPrefix(Self.diffs.path(percentEncoded: false) + "/sbx/sbx-") && path.hasSuffix(".patch"))
-        try await eventually { !launcher.terminated.isEmpty }
+        try await eventually { control.stopCount > 0 }
         #expect(diffs() == 1, "the diff came first, then the worker's stop")
         #expect(host[file: path] != nil)
         #expect(
@@ -138,7 +138,7 @@ import Testing
 
         processes.exit(4242)
 
-        try await eventually { !launcher.terminated.isEmpty }
+        try await eventually { control.stopCount > 0 }
         #expect(diffs() == 1, "the diff came first, then the worker's stop")
         #expect(
             try await events(of: machine).contains {
@@ -156,8 +156,8 @@ import Testing
         control.guest.endless = [Self.agent]
         _ = try #require(try await supervisor.stop(machine.id, force: false, workspace: .take))
         try await eventually { control.guest.spawns > before }
-        #expect(launcher.terminated.isEmpty, "the machine runs while the diff does")
-        try await eventually { !launcher.terminated.isEmpty }
+        #expect(control.stopCount == 0, "the machine runs while the diff does")
+        try await eventually { control.stopCount > 0 }
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
     }
 
@@ -165,7 +165,7 @@ import Testing
         let machine = try await sandbox()
         control.guest.answering = .silent
         _ = try await supervisor.stop(machine.id, force: false, workspace: .take)
-        try await eventually { !launcher.terminated.isEmpty }
+        try await eventually { control.stopCount > 0 }
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         try await eventually { try await library.machine(named: "sbx").workspace?.outstanding != nil }
         let gone = await isGone(machine)
@@ -186,7 +186,7 @@ import Testing
 
         let path = try #require(try await supervisor.stop(machine.id, force: false, workspace: .take))
 
-        try await eventually { !launcher.terminated.isEmpty }
+        try await eventually { control.stopCount > 0 }
         #expect(control.pauseCalls == ["pause", "resume"])
         #expect(diffs() == 1 && host[file: path] != nil, "the diff came after the resume, then the worker's stop")
         let kinds = try await events(of: machine)
@@ -209,7 +209,7 @@ import Testing
 
         let path = try #require(try await supervisor.stop(machine.id, force: false, workspace: .take))
 
-        try await eventually { !launcher.terminated.isEmpty }
+        try await eventually { control.stopCount > 0 }
         #expect(control.pauseCalls == ["pause", "resume"])
         #expect(diffs() == 1 && host[file: path] != nil)
         let status = try await supervisor.virtualMachines().first { $0.id == machine.id }
@@ -227,7 +227,7 @@ import Testing
 
         #expect(try await supervisor.stop(machine.id, force: false, workspace: .take) == nil)
 
-        try await eventually { !launcher.terminated.isEmpty }
+        try await eventually { control.stopCount > 0 }
         #expect(control.pauseCalls.isEmpty && diffs() == 0)
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         try await eventually { try await library.machine(named: "sbx").workspace?.outstanding != nil }
@@ -241,7 +241,7 @@ import Testing
         let machine = try await sandbox()
         control.guest.disconnect()
         _ = try await supervisor.stop(machine.id, force: false, workspace: .take)
-        try await eventually { !launcher.terminated.isEmpty }
+        try await eventually { control.stopCount > 0 }
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         try await eventually { try await library.machine(named: "sbx").workspace?.outstanding != nil }
         let reason = try await library.machine(named: "sbx").workspace?.outstanding
@@ -253,7 +253,7 @@ import Testing
         let machine = try await sandbox()
         control.guest.endless = [Self.agent]
         _ = try await supervisor.stop(machine.id, force: false, workspace: .take)
-        try await eventually { !launcher.terminated.isEmpty }
+        try await eventually { control.stopCount > 0 }
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         try await eventually { try await library.machine(named: "sbx").workspace?.outstanding != nil }
         #expect(try await library.machine(named: "sbx").workspace?.outstanding?.contains("sent nothing") == true)
@@ -266,8 +266,8 @@ import Testing
         control.guest.endless = [Self.agent]
         _ = try await supervisor.stop(machine.id, force: false, workspace: .take)
         try await Task.sleep(for: .seconds(1))
-        #expect(control.powerOffCount == 0 && launcher.forceTerminated.isEmpty && launcher.terminated.isEmpty)
-        try await eventually { !launcher.terminated.isEmpty }
+        #expect(control.powerOffCount == 0 && launcher.forceTerminated.isEmpty && control.stopCount == 0)
+        try await eventually { control.stopCount > 0 }
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
     }
 
@@ -277,7 +277,7 @@ import Testing
         let machine = try await sandbox(on: supervisor)
         control.guest.endless = [Self.agent]
         _ = try await supervisor.stop(machine.id, force: false, workspace: .take)
-        try await eventually { !launcher.terminated.isEmpty }
+        try await eventually { control.stopCount > 0 }
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         try await eventually { try await library.machine(named: "sbx").workspace?.outstanding != nil }
         #expect(try await library.machine(named: "sbx").workspace?.outstanding?.contains("took longer than") == true)
@@ -305,7 +305,7 @@ import Testing
         first.cancel()
         _ = await first.result
         try await eventually { diffs() == 1 }
-        try await eventually { !launcher.terminated.isEmpty }
+        try await eventually { control.stopCount > 0 }
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         launcher.exit(7)
         try await eventually { await isGone(machine) }
@@ -323,7 +323,7 @@ import Testing
         _ = try await supervisor.checkIn(machine.id, worker: 8, control: control)
         try await supervisor.report(.running, detail: nil, for: machine.id)
         _ = try await diff.value
-        try await eventually { launcher.terminated.contains(8) }
+        try await eventually { control.stopCount > 0 }
         try await Task.sleep(for: .seconds(1))
         #expect(control.powerOffCount == 0 && launcher.forceTerminated.isEmpty)
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
@@ -334,7 +334,7 @@ import Testing
         let machine = try await sandbox()
         guest.changes.withLock { $0 = GuestCommandResult(exitCode: 1, standardError: Data("broken".utf8)) }
         _ = try await supervisor.stop(machine.id, force: false, workspace: .take)
-        try await eventually { !launcher.terminated.isEmpty }
+        try await eventually { control.stopCount > 0 }
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         try await eventually { try await library.machine(named: "sbx").workspace?.outstanding != nil }
         #expect(try await library.machine(named: "sbx").workspace?.outstanding?.contains("broken") == true)
@@ -353,7 +353,7 @@ import Testing
     func aRunsStopTakesNoDiff(_ workspace: WorkspaceAtStop) async throws {
         let machine = try await sandbox()
         #expect(try await supervisor.stop(machine.id, force: false, workspace: workspace) == nil)
-        try await eventually { !launcher.terminated.isEmpty }
+        try await eventually { control.stopCount > 0 }
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         launcher.exit(7)
         try await eventually { await isGone(machine) }
@@ -383,7 +383,7 @@ import Testing
         let assignment = try await supervisor.checkIn(machine.id, worker: 8, control: control)
         #expect(!assignment.opensWindow)
         try await supervisor.report(.running, detail: nil, for: machine.id)
-        try await eventually { launcher.terminated.contains(8) }
+        try await eventually { control.stopCount > 0 }
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         launcher.exit(8)
         let result = try await diff.value

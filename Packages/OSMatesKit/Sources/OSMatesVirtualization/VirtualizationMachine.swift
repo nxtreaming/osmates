@@ -62,6 +62,8 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     private var liftEnd: Task<Void, Never>?
     private let console: ConsoleDrain?
     private var hasEnded = false
+    // From the framework's check of the configuration, before any save (ADR-0064).
+    let memorySaving: MemorySaving
 
     // The machine pauses before its volume fills: `room` names its writable files, writable disks first, and the
     // reserve's base (ADR-0073). The console's pipe is read into its log.
@@ -103,6 +105,13 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         self.guestAgent = guestAgent
         self.provisioning = provisioning
         virtualMachine = VZVirtualMachine(configuration: configuration)
+        do {
+            try configuration.validateSaveRestoreSupport()
+            memorySaving = .supported
+        } catch {
+            memorySaving = .unsupported(
+                "Virtualization.framework cannot save this machine's configuration: \(error.localizedDescription)")
+        }
         diskChanges = DiskImageChanges(
             files: configuration.storageDevices.compactMap { device in
                 (device.attachment as? VZDiskImageStorageDeviceAttachment).flatMap { $0.isReadOnly ? nil : $0.url }
@@ -373,8 +382,15 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     // and does not resume is stopped (ADR-0079). The shares go on the device between the restore and the resume, so
     // the guest finds the current ones (ADR-0082). The framework leaves a restored machine paused; it runs unless a hold
     // keeps it (ADR-0073).
-    func restore(from savedState: SavedStateFiles) async throws {
-        let size = (try? savedState.virtualizationState.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+    func restore(from savedState: SavedStateFiles, onceRead: @escaping @Sendable () throws -> Void) async throws
+        -> RestoredMemory
+    {
+        let values = try? savedState.virtualizationState.resourceValues(forKeys: [
+            .fileSizeKey, .contentModificationDateKey,
+        ])
+        let size = values?.fileSize ?? 0
+        // The framework's saved state carries no save time of its own.
+        let savedAt = values?.contentModificationDate ?? .now
         let limit = Self.restoreLimit + Self.restoreLimitPerGiB * (Double(size) / Double(1 << 30))
         let url = savedState.virtualizationState
         let clock = ContinuousClock()
@@ -393,6 +409,16 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         if let servedShares, let sharesDevice {
             sharesDevice.share = servedShares
         }
+        // The restored machine is paused until the holds let it run.
+        do {
+            try onceRead()
+        } catch {
+            if virtualMachine.canStop {
+                try? await virtualMachine.stop()
+            }
+            end(with: .failed(String(describing: error)))
+            throw VirtualizationError.restoreFailed(String(describing: error))
+        }
         if let failure = await applyHolds() {
             if virtualMachine.canStop {
                 try? await virtualMachine.stop()
@@ -405,6 +431,83 @@ final class VirtualizationMachine: NSObject, RunningMachine {
             "The framework restored \(self.name, privacy: .public) from \(size >> 20) MiB in \((clock.now - started) / .milliseconds(1), format: .fixed(precision: 0), privacy: .public) ms"
         )
         cycleLink()
+        return RestoredMemory(savedAt: savedAt)
+    }
+
+    // Paused as for a snapshot, saved, and stopped without resuming; the disks and their copies need nothing more, as
+    // the machine's own files are its disks. A save or commit that fails resumes it (ADR-0064).
+    func suspend(into files: SavedStateFiles, commit: @escaping @Sendable (SavedMachine) throws -> Void) async throws
+        -> SavedMachine
+    {
+        if case .unsupported(let reason) = memorySaving {
+            throw VirtualizationError.suspendFailed(reason)
+        }
+        holds.beginSnapshot()
+        if let failure = await applyHolds() {
+            holds.endSnapshot()
+            throw VirtualizationError.suspendFailed(failure)
+        }
+        guard virtualMachine.state == .paused else {
+            holds.endSnapshot()
+            await applyHolds()
+            throw VirtualizationError.suspendFailed("the machine cannot pause now")
+        }
+        let clock = ContinuousClock()
+        let started = clock.now
+        let saved: SavedMachine
+        do {
+            do {
+                try await virtualMachine.saveMachineStateTo(url: files.virtualizationState)
+            } catch {
+                let shares = servedShares?.directories.keys.sorted() ?? []
+                guard shares.isEmpty else {
+                    throw VirtualizationError.suspendFailed(
+                        "Virtualization.framework did not save it while it serves its shares "
+                            + "\(shares.joined(separator: ", ")): \(error.localizedDescription)")
+                }
+                throw error
+            }
+            saved = try await Self.finishSave(files, files: persistentFiles)
+            // A forced stop during the save turned the machine off: it ends stopped, not suspended.
+            guard !hasEnded else {
+                throw VirtualizationError.suspendFailed("the machine was turned off during the save")
+            }
+            try commit(saved)
+        } catch {
+            try? FileManager.default.removeItem(at: files.virtualizationState)
+            holds.endSnapshot()
+            await applyHolds()
+            throw (error as? VirtualizationError) ?? VirtualizationError.suspendFailed(error.localizedDescription)
+        }
+        Self.logger.notice(
+            "Suspended \(self.name, privacy: .public): held \((clock.now - started) / .seconds(1), format: .fixed(precision: 1), privacy: .public) s, \(saved.bytes >> 20) MiB saved"
+        )
+        if virtualMachine.canStop {
+            try? await virtualMachine.stop()
+        }
+        end(with: .suspended)
+        return saved
+    }
+
+    // The saved state and the machine's files on permanent storage, off the main thread.
+    private static func finishSave(_ saved: SavedStateFiles, files: [URL]) async throws -> SavedMachine {
+        try await withCheckedThrowingContinuation { continuation in
+            snapshotQueue.async {
+                continuation.resume(
+                    with: Result {
+                        let state = saved.virtualizationState
+                        guard chmod(state.path, 0o600) == 0 else {
+                            throw VirtualizationError.suspendFailed(
+                                "cannot protect \(state.path): \(String(cString: strerror(errno)))")
+                        }
+                        for file in [state] + files {
+                            try flush(file)
+                        }
+                        let size = try state.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                        return SavedMachine(savedAt: .now, bytes: UInt64(size))
+                    })
+            }
+        }
     }
 
     // The framework starts the machine's network as it starts the machine, so a machine with one names the host's

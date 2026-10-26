@@ -11,6 +11,8 @@ public final class DiskGrowthModel {
         case canGrow
         // Running or paused, on either engine.
         case stopFirst
+        // Its saved memory holds the disk it was saved with (ADR-0064).
+        case suspended
         // A job compacts or grows the disk.
         case busy(JobID)
         // The volume has less than a GiB to give it.
@@ -69,6 +71,7 @@ public final class DiskGrowthModel {
         guard let info, let current = info.configuration?.diskSize else { return .unavailable }
         if let job = info.diskGrowth ?? info.compaction { return .busy(job) }
         if !info.status.state.isFinal { return .stopFirst }
+        if info.status.state == .suspended { return .suspended }
         if Self.smallestGrowth(of: current) > MachineConfiguration.maximumDiskSize { return .atMaximum }
         guard range != nil else { return .noRoom(available: info.disk?.volumeAvailable ?? 0) }
         return .canGrow

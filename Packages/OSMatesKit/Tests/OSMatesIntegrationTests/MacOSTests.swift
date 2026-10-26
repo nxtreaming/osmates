@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import OSMatesDomain
 import OSMatesTesting
@@ -191,6 +192,7 @@ extension IntegrationTests {
 
             try await checksTheShares(of: name, user: user, in: environment)
             try await checksReadinessAndARevert(of: name, in: environment)
+            try await checksASuspend(of: name, in: environment)
 
             try environment.run(environment.cli, "vm", "stop", name)
             #expect(
@@ -332,6 +334,39 @@ extension IntegrationTests {
                 #expect(new.split(separator: ".").prefix(3) != old.split(separator: ".").prefix(3), "\(old), \(new)")
             }
             try environment.run(environment.cli, "snapshot", "delete", name, "nw-warm")
+        }
+
+        // WE-03 part 3: `saveMachineStateTo` suspends the machine, through `vm suspend` and its worker's quit, and `vm
+        // start` resumes it where it was with its clock set (ADR-0064).
+        private func checksASuspend(of name: String, in environment: IntegrationEnvironment) async throws {
+            // Not kern.boottime, which the agent's clock step at the resume moves with the clock.
+            let boot = try environment.guestOutput(name, "sysctl", "-n", "kern.bootsessionuuid")
+            let suspended = try environment.run(environment.cli, "vm", "suspend", name)
+            print("macOS suspended:\n\(suspended)")
+            #expect(suspended.contains("Suspended \(name)"), "\(suspended)")
+            #expect(try environment.info(of: name).status.state == .suspended)
+            let mark = try environment.lastEvent(of: name)
+            try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
+            #expect(
+                try environment.guestOutput(name, "sysctl", "-n", "kern.bootsessionuuid") == boot, "resumed, not booted"
+            )
+            #expect(try environment.event("resumed from memory saved", of: name, after: mark) != nil)
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    let guestTime = try #require(Double(try environment.guestOutput(name, "date", "+%s")))
+                    return abs(guestTime - Date.now.timeIntervalSince1970) < 2
+                }, "the guest's clock after the resume")
+
+            let worker = try #require(try environment.info(of: name).status.workerProcessIdentifier)
+            #expect(NSRunningApplication(processIdentifier: worker)?.terminate() == true)
+            #expect(
+                try await environment.eventually(timeout: .seconds(180)) {
+                    try environment.info(of: name).status.state == .suspended
+                }, "the worker's quit suspends")
+            try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
+            #expect(
+                try environment.guestOutput(name, "sysctl", "-n", "kern.bootsessionuuid") == boot,
+                "resumed after the quit")
         }
 
         private func addresses(of name: String, in environment: IntegrationEnvironment) throws -> [String] {

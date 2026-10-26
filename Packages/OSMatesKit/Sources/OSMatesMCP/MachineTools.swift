@@ -6,14 +6,22 @@ extension VirtualMachineToolbox {
     func listMachines(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
         let includeStopped = arguments["include_stopped"]?.boolValue ?? false
         let listing = try await service.library()
-        let listed = listing.machines.filter { includeStopped || !$0.status.state.isFinal }
+        // A suspended machine is not running, and resumes where it was (ADR-0064).
+        let listed = listing.machines.filter {
+            includeStopped || !$0.status.state.isFinal || $0.status.state == .suspended
+        }
         let machines = listed.map(\.status)
         let access = await accessLines(for: machines)
         var lines = listed.map { listed in
             let machine = listed.status
             let display =
                 machine.display.map { ", display \($0.width) x \($0.height) at scale \($0.scale)" } ?? ", no display"
-            let reason = machine.state == .paused ? machine.detail.map { " (\($0))" } ?? "" : ""
+            let reason =
+                switch machine.state {
+                case .paused: machine.detail.map { " (\($0))" } ?? ""
+                case .suspended: machine.suspension.map { " (memory \($0.summary))" } ?? ""
+                default: ""
+                }
             let compaction = listed.compaction.map { ", compacting its disk (job \($0))" } ?? ""
             let allowed = access[machine.id].map { "; \($0)" } ?? ""
             return
@@ -47,6 +55,9 @@ extension VirtualMachineToolbox {
         var lines = [
             "\(info.status.name) (\(info.status.id)) is \(state(of: info.status))."
         ]
+        if let suspension = info.status.suspension, info.status.state == .suspended {
+            lines.append(describe(suspension, of: info.status.name))
+        }
         if let machine = info.configuration {
             lines.append(
                 "\(machine.operatingSystem.rawValue), \(machine.cpuCount) CPUs, \(machine.memorySize >> 30) GiB memory, "
@@ -216,6 +227,14 @@ extension VirtualMachineToolbox {
             throw ToolError("size_gib is the disk's new size, from \(sizes.lowerBound) to \(sizes.upperBound).")
         }
         return .growDisk(machine: try Self.string(arguments, "vm"), size: UInt64(gibibytes) << 30)
+    }
+
+    // What a suspended machine saved, and the ways on from it, for the CLI and MCP alike (ADR-0064).
+    public static func describe(_ suspension: Suspension, of name: String) -> String {
+        "Suspended: memory \(suspension.summary)"
+            + (suspension.withoutNetwork ? ", without its network" : "")
+            + ". `osmates vm start \(name)` (vm_start) resumes it; `osmates vm stop \(name) --discard` (vm_stop with "
+            + "discard_memory) discards its memory."
     }
 
     // ADR-0076: whole percents, where a CPU of the Mac is 100, and watts to a tenth.
@@ -476,10 +495,15 @@ extension VirtualMachineToolbox {
             structuredContent: try JSONValue(encoding: clone))
     }
 
+    // A suspended machine stops only with its memory discarded (ADR-0064).
     func stopMachine(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
-        let machine = try await machine(named: arguments)
+        let machine = try await machine(named: arguments, includingSuspended: true)
         let force = arguments["force"]?.boolValue ?? false
-        let diff = try await service.stop(machine.id, force: force, workspace: .take)
+        let discards = arguments["discard_memory"]?.boolValue ?? false
+        let diff = try await service.stop(machine.id, force: force, workspace: .take, discardingMemory: discards)
+        if machine.state == .suspended {
+            return MCPToolResult(content: [.text("Discarded \(machine.name)'s saved memory; it is stopped.")])
+        }
         guard !force else { return MCPToolResult(content: [.text("Powered \(machine.name) off.")]) }
         var text = "Asked \(machine.name) to shut down."
         if let diff {

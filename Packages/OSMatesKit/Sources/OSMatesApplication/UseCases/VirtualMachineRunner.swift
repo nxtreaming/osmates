@@ -65,6 +65,8 @@ public actor VirtualMachineRunner {
         public var agentPointerLimit: Duration
         public var approachBudget: Duration
         public var approachWindow: Duration
+        // How long a suspend waits for the guest agent to write the guest's cached data to its disks (ADR-0064).
+        public var suspendFlush: Duration
 
         public init(
             guestAgentWait: Duration = .seconds(60), heartbeatInterval: Duration = .seconds(2),
@@ -89,7 +91,7 @@ public actor VirtualMachineRunner {
             macOSSetUp: MacOSSetUp.Timing = MacOSSetUp.Timing(),
             agentPointerLimit: Duration = InputAction.approachLimit,
             approachBudget: Duration = InputAction.approachBudget,
-            approachWindow: Duration = InputAction.maximumTypingDuration
+            approachWindow: Duration = InputAction.maximumTypingDuration, suspendFlush: Duration = .seconds(5)
         ) {
             self.guestAgentWait = guestAgentWait
             self.heartbeatInterval = heartbeatInterval
@@ -127,6 +129,7 @@ public actor VirtualMachineRunner {
             self.agentPointerLimit = agentPointerLimit
             self.approachBudget = approachBudget
             self.approachWindow = approachWindow
+            self.suspendFlush = suspendFlush
         }
     }
 
@@ -150,6 +153,16 @@ public actor VirtualMachineRunner {
     let screenReader: (any TextRecognizer)?
     // The space for important use of the volume that holds a folder, which a save of memory checks first (ADR-0064).
     private let capacity: (@Sendable (URL) throws -> LibraryVolume)?
+    // The spec's suspension place; without it the machine does not suspend (ADR-0064).
+    let suspensions: (any SuspensionStore)?
+    // The Mac's build, which a suspension records as a snapshot's does.
+    let hostBuild: String?
+    // A suspend under way, which a stop or a quit waits for, and what it committed.
+    var suspending: Task<Suspension, any Error>?
+    var suspension: Suspension?
+    var isSuspending = false
+    // Read once the machine is made.
+    var memorySaving = MemorySaving.unsupported("the machine has not started")
     var clipboard = RunnerClipboard()
     // What the guest sees of the machine's shares (ADR-0043).
     var shareStatuses: [ShareStatus] = []
@@ -187,7 +200,7 @@ public actor VirtualMachineRunner {
     private var snapshotNotice: Task<Void, Never>?
     private var isSnapshotShown = false
     private(set) var machine: (any RunningMachine)?
-    private var resizing: DisplayResizing?
+    var resizing: DisplayResizing?
     // The display the machine last took as shown, from the one it starts with.
     private var recordedDisplay: DisplaySpec?
     private var agent = AgentState.unavailable(problem: nil)
@@ -240,9 +253,12 @@ public actor VirtualMachineRunner {
     // Virtualization.framework can end a stop the runner asked for as a failure, when the machine's process exits
     // before the framework hears the stop, as on a loaded host: the machine is off as asked (ADR-0060).
     private var isTurningOff: Bool { isForcingStop || forcedOff != nil }
-    // A forced stop through osmatesd, or the worker's termination, ends the worker with the machine (ADR-0060).
-    public private(set) var stopEndsWorker = false
-    private var runEnded = false
+    // A forced stop through osmatesd, or the worker's termination, ends the worker with the machine (ADR-0060), and so
+    // does a suspend of osmatesd's or a quit's while it lasts (ADR-0064).
+    public var stopEndsWorker: Bool { endsWorker || suspendEndsWorker }
+    var endsWorker = false
+    var suspendEndsWorker = false
+    private(set) var runEnded = false
     // A shut down the window asked the guest for, which ends the notice when the time is up (ADR-0048).
     var shutDownRequest: Task<Void, Never>?
     // From a Shut Down press until its last notice ends: a stop of the guest meanwhile was asked for (ADR-0072).
@@ -276,7 +292,7 @@ public actor VirtualMachineRunner {
     private var monitor: Task<Void, Never>?
     private var observation = Observation()
     // When the agent last answered and the guest last wrote, without the host's holds (ADR-0071).
-    private var quiet = GuestQuiet(startedAt: .now)
+    var quiet = GuestQuiet(startedAt: .now)
     // The heartbeats of the connection `heartbeatConnection`, and when the one that waits for its reply went out.
     private var heartbeats: Task<Void, Never>?
     private var heartbeatConnection = 0
@@ -329,6 +345,8 @@ public actor VirtualMachineRunner {
         clipboardHost: ClipboardHost? = nil,
         screenReader: (any TextRecognizer)? = nil,
         capacity: (@Sendable (URL) throws -> LibraryVolume)? = nil,
+        suspensions: (any SuspensionStore)? = nil,
+        hostBuild: String? = nil,
         listening: (any LoopbackListening)? = nil,
         socketPairs: (@Sendable () throws -> (local: any HostStream, remote: FileHandle))? = nil,
         forwardTiming: PortForwarding.Timing = PortForwarding.Timing(),
@@ -350,6 +368,8 @@ public actor VirtualMachineRunner {
         self.clipboardHost = clipboardHost
         self.screenReader = screenReader
         self.capacity = capacity
+        self.suspensions = suspensions
+        self.hostBuild = hostBuild
         showWindowForThePerson = showWindow
         restarts = GuestRestarts(quickBoot: timing.restartQuickBoot)
         self.listening = listening
@@ -389,10 +409,14 @@ public actor VirtualMachineRunner {
             await install(assignment.spec)
             return
         }
+        if await refuseColdStart(of: assignment.spec) {
+            return
+        }
         do {
             let machine = try await engine.makeMachine(for: assignment.spec, sharedNetwork: assignment.sharedNetwork)
             self.machine = machine
             guard !isPoweredOff else { return await report(.stopped, detail: forcedOff) }
+            await learnMemorySaving(of: machine)
             if let renewed = self.assignment, renewed.sharedNetwork != assignment.sharedNetwork {
                 try await machine.reconnectNetwork(to: renewed.sharedNetwork)
             }
@@ -420,16 +444,19 @@ public actor VirtualMachineRunner {
                     placePointer: { [weak self] display in await self?.placePointer(on: display) }, log: log)
             }
             // Saved memory the machine does not take leaves it as it was. This machine has the restore's shape, which
-            // may lack the network, so osmatesd starts the reverted disk in a new one (ADR-0079).
-            if let savedState = assignment.spec.savedState {
+            // may lack the network, so osmatesd starts the reverted disk in a new one (ADR-0079); a suspension stays
+            // for a later start or a discard (ADR-0064).
+            if let savedState = assignment.spec.savedStateFiles {
                 takesRestoredDisplay = true
                 linkChanges()
                 do {
-                    try await machine.restore(from: SavedStateFiles(url: savedState))
+                    let restored = try await machine.restore(
+                        from: savedState, onceRead: consumeSuspension(of: assignment.spec))
+                    log("The machine \(restored).")
+                    await record(.resumedFromMemory(restored))
                     startConnectStep()
                 } catch let failure as MachineRestoreFailure {
-                    log("\(failure) osmatesd starts the machine from its disk instead.")
-                    return await report(.stopped, detail: "\(failure)", restoreFailure: "\(failure)")
+                    return await reportUnrestored(failure, of: assignment.spec)
                 }
             } else {
                 try await machine.start()
@@ -452,6 +479,11 @@ public actor VirtualMachineRunner {
             }
             for await event in machine.events {
                 switch event {
+                case .suspended:
+                    await reportSuspended()
+                // A stop that crossed a suspend's commit still leaves the machine suspended.
+                case .stopped where suspension != nil:
+                    await reportSuspended()
                 case .stopped:
                     // A Virtualization.framework guest that restarts after its panic ends the machine (ADR-0073).
                     if let panic, !isShuttingDown, !isShutDownAsked, !isTerminating {
@@ -532,7 +564,7 @@ public actor VirtualMachineRunner {
         }
         let isStillRunning = await machine?.isRunning ?? false
         if isStillRunning {
-            stopEndsWorker = true
+            endsWorker = true
             log("The machine is still starting, which cannot be stopped; the worker ends with it.")
         }
         await report(
@@ -726,7 +758,9 @@ public actor VirtualMachineRunner {
     // A guest held for room, at the stop or during it, is resumed once on the room it kept and asked; a hold that comes
     // back after that cuts it (ADR-0073).
     // A snapshot under way holds the guest, which gets its whole grace once the snapshot ends (ADR-0053).
+    // A suspend under way ends the machine suspended, which the stop then waits for (ADR-0064).
     private func stopMachine(timeout: Duration) async {
+        if await suspendEnded() { return }
         guard let machine else { return }
         let started = SuspendingClock.now
         let since = Date.now
@@ -997,7 +1031,7 @@ public actor VirtualMachineRunner {
 
     func report(
         _ state: VirtualMachineState, detail: String? = nil, networkProblem: HostNetworkProblem? = nil,
-        endsWorker: Bool = false, restoreFailure: String? = nil
+        endsWorker: Bool = false, restoreFailure: String? = nil, suspension: Suspension? = nil
     ) async {
         // A lost network's, a rejoin's or a pause's report would show a machine that is stopping as running or paused
         // again.
@@ -1021,7 +1055,7 @@ public actor VirtualMachineRunner {
         try? await coordinator.report(
             WorkerReport(
                 state, detail: detail, pauseReason: pauseReason, shutdownWait: wait, networkProblem: networkProblem,
-                worker: worker, endsWorker: endsWorker, restoreFailure: restoreFailure),
+                worker: worker, endsWorker: endsWorker, restoreFailure: restoreFailure, suspension: suspension),
             for: id)
     }
 
@@ -1153,12 +1187,23 @@ public actor VirtualMachineRunner {
     }
 
     static let poweredOff = "osmatesd turned the machine off."
+    static let stoppedBeforeStart = "osmatesd stopped the machine before it started."
+
+    // osmatesd's stop: the guest is asked to shut down and the worker ends with the machine; returns once the stop
+    // began. A suspend under way ends the machine suspended (ADR-0064).
+    public func stop() async {
+        endsWorker = true
+        guard machine != nil else { return await turnOff(because: Self.stoppedBeforeStart) }
+        if shutdown == nil {
+            shutdown = Task { await stopMachine(timeout: Self.shutDownGrace) }
+        }
+    }
 
     // osmatesd's forced stop and a creation's end, also while a stop waits for Windows: the worker ends with the
     // machine (ADR-0060, ADR-0063). osmatesd refuses a forced stop of a macOS installation, which only a creation's end
     // turns off.
     public func powerOff() async {
-        stopEndsWorker = true
+        endsWorker = true
         await turnOff(because: Self.poweredOff)
     }
 
@@ -1169,7 +1214,7 @@ public actor VirtualMachineRunner {
     // The worker was terminated, as by Force Quit, whose SIGTERM would end the vCPUs with the process: the machine
     // stops as a forced stop does, so that its disks are written, and osmatesd hears why (ADR-0060).
     public func terminate() async {
-        stopEndsWorker = true
+        endsWorker = true
         guard let machine, await machine.isRunning, !hasLetGo else { return }
         if !isForcingStop {
             isForcingStop = true
@@ -1242,7 +1287,7 @@ public actor VirtualMachineRunner {
     }
 
     // Off the event loop, so that a pause while the agent answers is reported at once.
-    private func startClockStep() {
+    func startClockStep() {
         guard needsClock, pauseReason == nil, clockStep == nil else { return }
         guard case .ready(let agent, _) = agent, agent.isConnected else { return startConnectStep() }
         clockStep = Task {
@@ -1267,7 +1312,7 @@ public actor VirtualMachineRunner {
         return true
     }
 
-    private func clockFellBehind() {
+    func clockFellBehind() {
         clockLapses += 1
         needsClock = true
     }
@@ -1310,12 +1355,12 @@ public actor VirtualMachineRunner {
     }
 
     // Paused, or held for a snapshot: neither its display driver nor its agent answers (ADR-0053).
-    var isGuestHeld: Bool { pauseReason != nil || isTakingSnapshot }
+    var isGuestHeld: Bool { pauseReason != nil || isTakingSnapshot || isSuspending }
 
     var heldTime: Duration { quiet.held(at: .now) }
 
     // What the display did while the guest was held is taken up now that it runs again.
-    private func takeUpHeldDisplay() async {
+    func takeUpHeldDisplay() async {
         guard !isGuestHeld else { return }
         if let shown = heldShownDisplay {
             heldShownDisplay = nil
@@ -2341,7 +2386,7 @@ extension VirtualMachineRunner: MachineControl {
     static let takingSnapshot = "Taking a snapshot."
 
     // The space for important use, as Apple asks for data a person asked to store.
-    private func checkRoomForMemory(in directory: URL) throws {
+    func checkRoomForMemory(in directory: URL) throws {
         guard let memorySize = assignment?.spec.memorySize, let capacity else { return }
         let volume: LibraryVolume
         do {
@@ -2425,7 +2470,7 @@ extension VirtualMachineRunner: MachineControl {
 
     // Snapshots, pauses and resumes one at a time: a resume during a snapshot that saves a paused machine would find
     // nothing to resume.
-    private func withLifecycleTurn<Result: Sendable>(_ body: () async throws -> Result) async rethrows -> Result {
+    func withLifecycleTurn<Result: Sendable>(_ body: () async throws -> Result) async rethrows -> Result {
         if isChangingLifecycle {
             await withCheckedContinuation { lifecycleWaiters.append($0) }
         } else {
@@ -2442,7 +2487,7 @@ extension VirtualMachineRunner: MachineControl {
     }
 
     // At once: a guest whose agent is not connected, or is being updated, gets a crash-consistent snapshot.
-    private func flushGuestDisks() async -> Bool {
+    func flushGuestDisks() async -> Bool {
         guard case .ready(let agent, _) = agent, agent.isConnected else { return false }
         do {
             try await agent.flushDisks()

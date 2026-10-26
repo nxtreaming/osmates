@@ -27,7 +27,8 @@ import Testing
         workerExit: Duration = .seconds(10),
         powerOffTimeout: Duration = .milliseconds(100), forceQuitTimeout: Duration = .milliseconds(100),
         stopTimeout: Duration = .seconds(65), recordRetention: Duration = .seconds(3600),
-        sshAddressWait: Duration = .milliseconds(300), launcher: FakeWorkerLauncher? = nil
+        sshAddressWait: Duration = .milliseconds(300), launcher: FakeWorkerLauncher? = nil,
+        suspensions: FakeSuspensionStore? = nil
     ) -> VirtualMachineSupervisor {
         VirtualMachineSupervisor(
             networks: networks, launcher: launcher ?? self.launcher, library: library, hostNetwork: FakeHostNetwork(),
@@ -41,7 +42,8 @@ import Testing
                 powerOffTimeout: powerOffTimeout,
                 forceQuitTimeout: forceQuitTimeout, stopTimeout: stopTimeout, sshAddressWait: sshAddressWait,
                 sshAccess: SSHAccess.Timing(hostKeyWait: .milliseconds(100), poll: .milliseconds(10)),
-                recordRetention: recordRetention))
+                recordRetention: recordRetention),
+            suspensions: suspensions)
     }
 
     // The library's, the image cache's and the folder of OSMates' ssh_config (ADR-0056).
@@ -160,7 +162,8 @@ import Testing
         #expect(status.detail != nil)
     }
 
-    @Test func stopAsksTheWorkerToQuit() async throws {
+    // A worker asked to quit suspends its machine, so a stop goes through its session (ADR-0064).
+    @Test func stopsThroughTheWorkerNotByQuitting() async throws {
         let supervisor = makeSupervisor()
         let spec = Fixtures.spec()
         _ = try await supervisor.start(spec)
@@ -168,7 +171,7 @@ import Testing
 
         try await supervisor.stop(spec.id)
 
-        #expect(launcher.terminated == [4242])
+        #expect(control.stopCount == 1 && launcher.terminated.isEmpty)
         #expect(try await supervisor.virtualMachines().first?.state == .stopping)
     }
 
@@ -217,7 +220,7 @@ import Testing
 
         try await supervisor.stop(spec.id)
 
-        #expect(launcher.terminated == [4242])
+        #expect(control.stopCount == 1)
     }
 
     @Test func aRestartedSupervisorLeasesANewSharedNetwork() async throws {
@@ -624,15 +627,16 @@ extension VirtualMachineSupervisorTests {
 
         let revert = Task { try await supervisor.revert("dev", to: "warm") }
         // The worker exits once it has been asked to shut the machine down.
-        while launcher.terminated.isEmpty { await Task.yield() }
+        while control.stopCount == 0 { await Task.yield() }
         launcher.exit(7)
         let status = try await revert.value.status
 
-        #expect(launcher.terminated == [7])
+        #expect(control.stopCount == 1)
         #expect(await store.reverts.map(\.snapshot) == [snapshot.id])
         #expect(status.state == .starting && launcher.launched == [machine.id, machine.id])
         let assignment = try await supervisor.checkIn(machine.id, worker: 8, control: control)
-        #expect(assignment.spec.savedState == store.bundle(for: machine.id).snapshot(snapshot.id).savedState.url)
+        #expect(
+            assignment.spec.savedState == .snapshot(store.bundle(for: machine.id).snapshot(snapshot.id).savedState.url))
     }
 
     @Test func revertingAStoppedMachineToItsDiskLeavesItStopped() async throws {
@@ -832,7 +836,7 @@ extension VirtualMachineSupervisorTests {
         await #expect(throws: ServiceError.installationFailed("The firmware did not start Windows Setup.")) {
             try await creation.value
         }
-        #expect(control.powerOffCount == 1 && launcher.terminated.isEmpty && launcher.forceTerminated.isEmpty)
+        #expect(control.powerOffCount == 1 && control.stopCount == 0 && launcher.forceTerminated.isEmpty)
         #expect(control.performed.isEmpty)
         #expect(try await supervisor.virtualMachines().isEmpty)
         #expect(
@@ -1145,10 +1149,10 @@ extension VirtualMachineSupervisorTests {
 
         processes.exit(4242)
 
-        for _ in 0..<100 where !launcher.terminated.contains(8) {
+        for _ in 0..<100 where control.stopCount == 0 {
             try await Task.sleep(for: .milliseconds(10))
         }
-        #expect(launcher.terminated.contains(8))
+        #expect(control.stopCount > 0)
     }
 
     @Test func stopsAnOwnedCloneWhoseOwnerExitedWhileItStarted() async throws {
@@ -1159,13 +1163,13 @@ extension VirtualMachineSupervisorTests {
 
         processes.exit(4242)
         try await Task.sleep(for: .milliseconds(50))
-        #expect(launcher.terminated.isEmpty, "no worker has checked in yet")
+        #expect(control.stopCount == 0, "no worker has checked in yet")
         _ = try await supervisor.checkIn(clone.id, worker: 8, control: control)
 
-        for _ in 0..<100 where !launcher.terminated.contains(8) {
+        for _ in 0..<100 where control.stopCount == 0 {
             try await Task.sleep(for: .milliseconds(10))
         }
-        #expect(launcher.terminated.contains(8))
+        #expect(control.stopCount > 0)
     }
 
     @Test func refusesAnOwnerThatIsNotRunning() async throws {
@@ -1549,7 +1553,7 @@ extension VirtualMachineSupervisorTests {
 
         try await supervisor.stop(spec.id)
 
-        #expect(launcher.terminated == [4242])
+        #expect(control.stopCount == 1)
         #expect(try await supervisor.virtualMachines().first?.state == .stopping)
     }
 

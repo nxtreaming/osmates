@@ -10,6 +10,8 @@
     in, as a compaction does, and the `grow-disk` job refuses and is refused as a compaction is.
   - Adds `disk/grow` to the guest agent of [ADR-0016](0016-guest-agent.md),
     [ADR-0019](0019-macos-guest-agent.md) and [ADR-0028](0028-windows-guest-agent.md).
+  - Amended by part 3 of [ADR-0064](0064-hypervisor-memory-and-suspend.md): a suspended machine is not stopped, so
+    its disk does not grow; the refusal names `vm start` and `vm stop --discard`.
   - Adds `vm_grow_disk` to point 1 of [ADR-0036](0036-mcp-surface.md): 38 tools.
   - Adds the operation `grow_disk` to [ADR-0077](0077-agent-permissions-approvals-and-leases.md), in scope
     `lifecycle` and the operator profile.

@@ -33,9 +33,19 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
         try await send(.start(spec), "start") { if case .virtualMachine(let status) = $0 { status } else { nil } }
     }
 
-    public func stop(_ id: VirtualMachineID, force: Bool, workspace: WorkspaceAtStop) async throws -> String? {
-        try await send(.stop(id, force: force, workspace: workspace), "stop") {
+    public func stop(_ id: VirtualMachineID, force: Bool, workspace: WorkspaceAtStop, discardingMemory: Bool)
+        async throws -> String?
+    {
+        try await send(
+            .stop(id, force: force, workspace: workspace, discardingMemory: discardingMemory), "stop"
+        ) {
             if case .stopped(let path) = $0 { .some(path) } else { nil }
+        }
+    }
+
+    public func suspendMachine(named name: String) async throws -> VirtualMachineStatus {
+        try await send(.suspendMachine(named: name), "suspendMachine") {
+            if case .virtualMachine(let status) = $0 { status } else { nil }
         }
     }
 

@@ -29,7 +29,11 @@ struct SnapshotCommand: AsyncParsableCommand {
         @Option(help: "A name for the snapshot. Defaults to the time.")
         var name: String?
 
-        @Flag(help: "Also save the machine's memory, so that reverting resumes it where it was. It must be running.")
+        @Flag(
+            help: """
+                Also save the machine's memory, so that reverting resumes it where it was. It must be running or \
+                suspended.
+                """)
         var memory = false
 
         @OptionGroup var output: OutputOptions
@@ -75,10 +79,10 @@ struct SnapshotCommand: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Return a machine to a snapshot.",
             discussion: """
-                A running machine is shut down first. A snapshot with memory resumes the machine where it was, with \
-                the processors, memory and display it had; one without boots it again if it was running. The \
-                machine as it is now is saved first, unless its policy says not to (`snapshot auto`). What the \
-                machine wrote since the snapshot is lost.
+                A running machine is shut down first, and a suspended one's saved memory is discarded. A snapshot \
+                with memory resumes the machine where it was, with the processors, memory and display it had; one \
+                without boots it again if it was running. The machine as it is now is saved first, unless its policy \
+                says not to (`snapshot auto`). What the machine wrote since the snapshot is lost.
                 """
         )
 

@@ -103,6 +103,11 @@ extension VirtualMachineToolbox {
                 structured = structured.merging(["readiness": encoded])
             }
             return MCPToolResult(content: [.text(text)], structuredContent: structured)
+        case .suspended(let status):
+            let saved = status.suspension.map { " Its memory was \($0.summary)." } ?? ""
+            return MCPToolResult(
+                content: [.text("Suspended \(status.name).\(saved) vm_start resumes it.")],
+                structuredContent: (try? JSONValue(encoding: status)) ?? [:])
         case .snapshot(let snapshot):
             return MCPToolResult(
                 content: [

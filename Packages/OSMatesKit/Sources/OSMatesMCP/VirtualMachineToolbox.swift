@@ -88,6 +88,8 @@ public struct VirtualMachineToolbox: MCPToolbox {
             case "vm_start": return try await runJob(startRequest(arguments), arguments, context)
             case "vm_grow_disk": return try await runJob(try growDisk(arguments), arguments, context)
             case "vm_stop": return .result(try await stopMachine(arguments))
+            case "vm_suspend":
+                return try await runJob(.suspend(machine: try Self.string(arguments, "vm")), arguments, context)
             case "vm_sign_in": return .result(try await signIn(arguments))
             case "vm_resize": return .result(try await resizeDisplay(arguments))
             case "vm_snapshot": return try await snapshot(arguments, context)
@@ -305,20 +307,26 @@ public struct VirtualMachineToolbox: MCPToolbox {
         return environment
     }
 
-    // The running machine named by `vm`, by name or identifier.
-    func machine(named arguments: [String: JSONValue], key: String = "vm") async throws -> VirtualMachineStatus {
+    // The running machine named by `vm`, by name or identifier. A suspended one is refused, naming how it resumes or
+    // its memory is discarded, unless `includingSuspended` (ADR-0064).
+    func machine(named arguments: [String: JSONValue], key: String = "vm", includingSuspended: Bool = false)
+        async throws -> VirtualMachineStatus
+    {
         let name = try Self.string(arguments, key)
-        let machines = try await service.virtualMachines().filter { !$0.state.isFinal }
-        guard
-            let machine = machines.first(where: {
-                $0.name == name || $0.id.description.caseInsensitiveCompare(name) == .orderedSame
-            })
-        else {
-            let names = machines.map(\.name).joined(separator: ", ")
-            throw ToolError(
-                "No running virtual machine is named \"\(name)\". Running: \(names.isEmpty ? "none" : names).")
+        let listed = try await service.virtualMachines()
+        func names(_ machine: VirtualMachineStatus) -> Bool {
+            machine.name == name || machine.id.description.caseInsensitiveCompare(name) == .orderedSame
         }
-        return machine
+        let machines = listed.filter { !$0.state.isFinal || (includingSuspended && $0.state == .suspended) }
+        if let machine = machines.first(where: names) {
+            return machine
+        }
+        if let refusal = listed.lazy.filter(names).compactMap(\.suspendedRefusal).first {
+            throw ToolError(refusal)
+        }
+        let running = machines.map(\.name).joined(separator: ", ")
+        throw ToolError(
+            "No running virtual machine is named \"\(name)\". Running: \(running.isEmpty ? "none" : running).")
     }
 }
 

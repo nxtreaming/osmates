@@ -19,12 +19,13 @@ extension VirtualMachineSupervisorTests {
         let snapshot = try await supervisor.createSnapshot(of: "win", named: "warm", includingMemory: true)
 
         let revert = Task { try await supervisor.revert("win", to: "warm") }
-        while launcher.terminated.isEmpty { await Task.yield() }
+        while control.stopCount == 0 { await Task.yield() }
         launcher.exit(7)
         _ = try await revert.value
 
         let assignment = try await supervisor.checkIn(machine.id, worker: 8, control: control)
-        #expect(assignment.spec.savedState == store.bundle(for: machine.id).snapshot(snapshot.id).savedState.url)
+        #expect(
+            assignment.spec.savedState == .snapshot(store.bundle(for: machine.id).snapshot(snapshot.id).savedState.url))
         let renewed = try #require(assignment.spec.generation)
         #expect(renewed.value != generation.value)
         #expect(try await store.machines().first { $0.id == machine.id }?.generation == renewed)

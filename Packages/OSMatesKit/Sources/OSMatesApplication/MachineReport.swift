@@ -25,13 +25,16 @@ public struct MachineReport: Hashable, Sendable {
     // The worker's last check of the guest's network while it runs, and why the host gave it none (ADR-0078).
     public var network: GuestNetwork?
     public var networkProblem: HostNetworkProblem?
+    // The machine has a suspension place and an engine that saves its memory, and a suspend saves it now (ADR-0064).
+    public var canSuspend: Bool
+    public var isSuspending: Bool
 
     public init(
         state: VirtualMachineState, detail: String? = nil, pauseReason: PauseReason? = nil,
         isShutDownRequested: Bool = false, display: DisplaySpec? = nil, clipboard: ClipboardStatus? = nil,
         shortcuts: ShortcutProfile? = nil, isTakingSnapshot: Bool = false, shutdownWait: ShutdownWait? = nil,
         isShutDownUnanswered: Bool = false, control: ControlState? = nil, network: GuestNetwork? = nil,
-        networkProblem: HostNetworkProblem? = nil
+        networkProblem: HostNetworkProblem? = nil, canSuspend: Bool = false, isSuspending: Bool = false
     ) {
         self.state = state
         self.detail = detail
@@ -46,5 +49,7 @@ public struct MachineReport: Hashable, Sendable {
         self.control = control
         self.network = network
         self.networkProblem = networkProblem
+        self.canSuspend = canSuspend
+        self.isSuspending = isSuspending
     }
 }

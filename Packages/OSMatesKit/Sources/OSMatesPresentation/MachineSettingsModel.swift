@@ -182,9 +182,14 @@ public final class MachineSettingsModel {
         return !state.isFinal
     }
 
+    // Its saved memory holds the processors, memory, network and display it was saved with (ADR-0064).
+    public var isSuspended: Bool {
+        info?.status.state == .suspended
+    }
+
     // Processors, memory and the network change only while the machine is stopped.
     public var isHardwareEditable: Bool {
-        configuration != nil && !isRunning
+        configuration != nil && !isRunning && !isSuspended
     }
 
     public var processorRange: ClosedRange<Int> {

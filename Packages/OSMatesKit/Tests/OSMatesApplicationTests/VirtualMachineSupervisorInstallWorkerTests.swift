@@ -112,7 +112,7 @@ extension VirtualMachineSupervisorTests {
         await #expect(throws: CancellationError.self) { try await creation.value }
         #expect(ContinuousClock.now - cancelled < .seconds(1))
         #expect(control.powerOffCount == 1)
-        #expect(launcher.terminated.isEmpty && launcher.forceTerminated.isEmpty)
+        #expect(control.stopCount == 0 && launcher.forceTerminated.isEmpty)
         #expect(ranAtDiscard.wasSeen == false, "the staged files went after the worker")
         #expect(await store.records.isEmpty)
         #expect(await store.staged.isEmpty)

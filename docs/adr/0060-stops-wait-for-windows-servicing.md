@@ -37,7 +37,9 @@
   FX-40): the suite runs one guest at a time, so `restart-loop` runs its clones with the machine stopped, and
   `servicing-stop` clones the machine stopped and stages the update on that clone once the machine has stopped for the
   last time. Point 4 is amended by [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): the stop of an ephemeral
-  machine with a workspace takes its diff first, and the bound starts once the diff ends.
+  machine with a workspace takes its diff first, and the bound starts once the diff ends. Point 5 is amended by part 3
+  of [ADR-0064](0064-hypervisor-memory-and-suspend.md): a Quit suspends a machine that can, and osmatesd stops a
+  machine through the worker's session.
 - Date: 2026-10-18
 - Evidence: `WindowsScreenTests`, `GuestRestartsTests`, `ShutdownWaitTests`, `DeadlineTests`,
   `TextRecognitionDeadlineTests`, `TerminationSignalTests`, `NVMeTests.countsTheBytesOfWritesThatWentThrough`,

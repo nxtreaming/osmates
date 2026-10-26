@@ -72,6 +72,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     // The last reset whose firmware vCPU 0 started: a save waits for a reset under way to get there.
     private let startedResets = Atomic(0)
     private let firmwareDigest = Mutex<Data?>(nil)
+    // A suspend saved the machine, whose events then end with `suspended` (ADR-0064).
+    private let isSuspended = Atomic(false)
 
     // The link the machine's network device is on, and how to get another to the same network.
     struct Network {
@@ -465,7 +467,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         realTimeClock?.flush()
         consoleLog?.close()
         running.withLock { $0 = false }
-        continuation.yield(.stopped)
+        continuation.yield(isSuspended.load(ordering: .sequentiallyConsistent) ? .suspended : .stopped)
         // The guest agent's connection ends with the guest, and its pumps with it. After the stop, so that a request it
         // leaves unanswered fails on a machine that no longer runs.
         serialPort.reset()
@@ -486,8 +488,11 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
 
     // MARK: - Saved states (ADR-0064)
 
-    // A machine of another shape is refused before anything is made; one that fails later is discarded (ADR-0064).
-    public func restore(from savedState: SavedStateFiles) async throws {
+    // A machine of another shape is refused before anything is made; one whose state this host does not take is torn
+    // down before its guest runs. Either is notRestored (ADR-0064).
+    public func restore(from savedState: SavedStateFiles, onceRead: @escaping @Sendable () throws -> Void)
+        async throws -> RestoredMemory
+    {
         let state: MachineState
         let saved: MachineState.Machine
         // Nothing is built yet, so a state that does not fit lets the machine boot instead (ADR-0079).
@@ -507,9 +512,18 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         gate.change { holds, _ in holds.holdForSnapshot() }
         do {
             try await build(restoring: true, tpmVolatileState: saved.tpmVolatileState)
-            let read = try MemoryImage.read(from: savedState.memory, into: ram)
-            let path = try restoreProcessors(state)
-            let notifies = try restoreDevices(saved)
+            let read: Int
+            let path: InterruptController.RestorePath
+            let notifies: Bool
+            // The hold keeps the guest from running, so a state this host does not take leaves a suspension in place.
+            do {
+                read = try MemoryImage.read(from: savedState.memory, into: ram)
+                path = try restoreProcessors(state)
+                notifies = try restoreDevices(saved)
+            } catch {
+                throw MachineRestoreFailure.notRestored(String(describing: error))
+            }
+            try onceRead()
             for disk in disks {
                 disk.resume()
             }
@@ -520,10 +534,65 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             Self.logger.notice(
                 "Restored \(self.spec.name, privacy: .public) from memory saved \(state.savedAt.formatted(.iso8601), privacy: .public) on \(state.hostBuild, privacy: .public), \(read >> 20) MiB, the GIC through its \(path.rawValue, privacy: .public), in \((clock.now - started) / .seconds(1), format: .fixed(precision: 2), privacy: .public) s"
             )
+            return RestoredMemory(
+                savedAt: state.savedAt, interruptController: path == .data ? .frameworkState : .registers)
         } catch {
             stopThreads()
             throw error
         }
+    }
+
+    public var memorySaving: MemorySaving {
+        get async { .supported }
+    }
+
+    // As a snapshot's save, without the disks' copies; the hold then stays, and the vCPUs end without running the
+    // guest again, nor do the disks or other devices take the requests rung meanwhile, which the saved queues hold
+    // (ADR-0064).
+    public func suspend(into files: SavedStateFiles, commit: @escaping @Sendable (SavedMachine) throws -> Void)
+        async throws -> SavedMachine
+    {
+        if let stall = gate.read({ holds, _ in holds.stalls.first }) {
+            throw HypervisorError.snapshotFailed(stall.reason.cause)
+        }
+        return try await withCheckedThrowingContinuation { continuation in
+            snapshotQueue.async { [self] in
+                continuation.resume(with: Result { try holdAndSuspend(into: files, commit: commit) })
+            }
+        }
+    }
+
+    private func holdAndSuspend(into files: SavedStateFiles, commit: (SavedMachine) throws -> Void) throws
+        -> SavedMachine
+    {
+        let clock = ContinuousClock()
+        let started = clock.now
+        try holdBetweenResets(savingMemory: true)
+        var isSaved = false
+        defer {
+            if !isSaved {
+                resumeDevices()
+                for disk in disks {
+                    disk.resume()
+                }
+                gate.releaseSnapshot()
+            }
+        }
+        try settle(disks)
+        quiesceDevices()
+        let saved = try save(into: files)
+        try variablesFlash?.synchronize()
+        try Self.flush(boot.variables)
+        // A forced stop during the save turned the machine off: it ends stopped, not suspended.
+        guard !isStopping else { throw HypervisorError.snapshotFailed("the machine was turned off during the save") }
+        try commit(saved)
+        isSaved = true
+        isSuspended.store(true, ordering: .sequentiallyConsistent)
+        Self.logger.notice(
+            "Suspended \(self.spec.name, privacy: .public): held \((clock.now - started) / .seconds(1), format: .fixed(precision: 1), privacy: .public) s, \(saved.bytes >> 20) MiB saved"
+        )
+        stopThreads()
+        return saved
     }
 
     private var processors: MachineProcessors? {
@@ -730,30 +799,16 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         // Without a vCPU in the guest, the TPM and the disks get no new work.
         try holdBetweenResets(savingMemory: savingMemory)
         defer { gate.releaseSnapshot() }
-        // A command the guest sent before the hold may still be saving the TPM's state.
-        while tpm?.isExecuting == true {
-            if let stall = gate.read({ holds, _ in holds.stalls.first }) {
-                throw HypervisorError.snapshotFailed(stall.reason.cause)
-            }
-            Thread.sleep(forTimeInterval: 0.001)
-        }
         defer {
             for disk in quiesced {
                 disk.resume()
             }
         }
-        for disk in quiesced {
-            switch disk.quiesce() {
-            case .done:
-                break
-            case .full:
-                throw HypervisorError.snapshotFailed(MachineHolds.fullVolume(holding: disk.path))
-            case .failed(let error):
-                throw HypervisorError.snapshotFailed("cannot flush \(disk.path): \(String(cString: strerror(error)))")
-            }
-        }
+        try settle(quiesced)
         if savingMemory {
             let began = clock.now
+            quiesceDevices()
+            defer { resumeDevices() }
             try save(into: SavedStateFiles(url: directory))
             saving = clock.now - began
         }
@@ -796,10 +851,31 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         }
     }
 
-    private func save(into files: SavedStateFiles) throws {
+    // A command the guest sent before the hold may still be saving the TPM's state; then each disk's commands end and
+    // are synced.
+    private func settle(_ quiesced: [NVMeController]) throws {
+        while tpm?.isExecuting == true {
+            if let stall = gate.read({ holds, _ in holds.stalls.first }) {
+                throw HypervisorError.snapshotFailed(stall.reason.cause)
+            }
+            Thread.sleep(forTimeInterval: 0.001)
+        }
+        for disk in quiesced {
+            switch disk.quiesce() {
+            case .done:
+                break
+            case .full:
+                throw HypervisorError.snapshotFailed(MachineHolds.fullVolume(holding: disk.path))
+            case .failed(let error):
+                throw HypervisorError.snapshotFailed("cannot flush \(disk.path): \(String(cString: strerror(error)))")
+            }
+        }
+    }
+
+    // With the devices quiesced: the snapshot's save resumes them after, a suspend's never does.
+    @discardableResult
+    private func save(into files: SavedStateFiles) throws -> SavedMachine {
         guard let processors else { throw HypervisorError.snapshotFailed("the machine has not started") }
-        quiesceDevices()
-        defer { resumeDevices() }
         let saved = try processors.save(host: try ProcessorIdentity.host(midr: cpus[0].midr, features: [:]))
         let machine = MachineState.Machine(
             shape: try shape(), devices: try bus.devices.map { try $0.capture() }, display: display?.saved,
@@ -816,6 +892,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             throw error
         }
         Self.logger.notice("Saved \(self.spec.name, privacy: .public)'s memory, \(written >> 20) MiB of data")
+        let plist = (try? FileManager.default.attributesOfItem(atPath: files.machineState.path)[.size] as? UInt64) ?? 0
+        return SavedMachine(savedAt: state.savedAt, bytes: UInt64(written) + plist)
     }
 
     private static func clone(_ item: URL, into directory: URL) throws {

@@ -63,7 +63,8 @@ extension MachineConfiguration {
             return .disk(runningWorkIsLost: false)
         case .stopping:
             return .disk(runningWorkIsLost: true)
-        case .starting, .running, .paused:
+        // A suspended machine's memory is in its bundle, which a snapshot with memory takes (ADR-0064).
+        case .starting, .running, .paused, .suspended:
             if state == .paused, let pauseReason, pauseReason != .person {
                 return .nothing(pauseReason)
             }

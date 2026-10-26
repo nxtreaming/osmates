@@ -37,6 +37,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var activations: (any NSObjectProtocol)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // A worker macOS relaunched at login would have no machine; a suspended one waits for its start (ADR-0064).
+        NSApp.disableRelaunchOnLogin()
         guard let id = WorkspaceWorkerLauncher.machine(fromArguments: ProcessInfo.processInfo.arguments) else {
             logger.fault("The worker was launched without \(WorkspaceWorkerLauncher.machineArgument, privacy: .public)")
             NSApp.terminate(nil)
@@ -133,6 +135,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guestAgents: guestAgents, workerLog: { try ProcessLog.entries() },
             log: { logger.notice("\($0, privacy: .public)") }, clipboardHost: clipboard,
             screenReader: VisionTextRecognizer(), capacity: FileMachineStore.volume(holding:),
+            suspensions: FileSuspensionStore(), hostBuild: ProcessInfo.processInfo.operatingSystemVersionString,
             listening: LoopbackListeners(), socketPairs: SocketPairs.make,
             showWindow: { [weak self] in await self?.personAskedForTheWindow() },
             shareEvents: ShareEventReplay.Host(watcher: FSEventsFolderWatcher(), files: files))
@@ -386,9 +389,10 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         windowController?.menuNeedsUpdate(menu)
     }
 
-    // osmatesd stops a machine by ending its worker, and Quit does the same: the guest is asked first. While the stop
-    // waits for Windows the Quit is refused, so that a logout of the Mac does not wait for it, and the worker quits
-    // once the guest has powered off (ADR-0060).
+    // A Quit from the Dock or the menu, and the Mac's logout, restart or shutdown, suspend a machine that can and shut
+    // any other down, until UI-11 asks first; osmatesd stops a machine through the worker's session instead
+    // (ADR-0064). While a stop waits for Windows the Quit is refused, so that a logout of the Mac does not wait for it,
+    // and the worker quits once the guest has powered off (ADR-0060).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         isTerminating = true
         guard let runner else { return .terminateNow }
@@ -398,7 +402,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         pendingQuit = true
         Task {
-            await runner.shutDown()
+            await runner.quit()
             guard pendingQuit else { return }
             pendingQuit = false
             sender.reply(toApplicationShouldTerminate: true)

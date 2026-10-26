@@ -7,9 +7,9 @@ final class StoppedView: NSView {
     private let progress = NSProgressIndicator()
     private let message: NSTextField
 
-    init(icon: NSImage, title: String, detail: String?, start: @escaping () -> Void) {
+    init(icon: NSImage, title: String, detail: String?, startTitle: String, start: @escaping () -> Void) {
         self.start = start
-        startButton = NSButton(title: String(localized: "Start"), target: nil, action: nil)
+        startButton = NSButton(title: startTitle, target: nil, action: nil)
         message = NSTextField(wrappingLabelWithString: detail ?? "")
         super.init(frame: .zero)
         startButton.target = self

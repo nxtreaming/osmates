@@ -319,7 +319,9 @@ extension MessageEnvelopeTests {
         let wait = ShutdownWait(
             work: .installingUpdates, percent: 19, since: Date(timeIntervalSince1970: 1_792_200_000))
         let stop = try MessageEnvelope.decode(
-            DaemonRequest.self, from: MessageEnvelope.encode(DaemonRequest.stop(id, force: true, workspace: .discard)))
+            DaemonRequest.self,
+            from: MessageEnvelope.encode(
+                DaemonRequest.stop(id, force: true, workspace: .discard, discardingMemory: false)))
         let report = try MessageEnvelope.decode(
             DaemonRequest.self,
             from: MessageEnvelope.encode(
@@ -328,7 +330,7 @@ extension MessageEnvelopeTests {
                     machine: id)))
         let powerOff = try MessageEnvelope.decode(
             WorkerRequest.self, from: MessageEnvelope.encode(WorkerRequest.powerOff))
-        guard case .stop(let stopped, let force, .discard) = stop.body,
+        guard case .stop(let stopped, let force, .discard, false) = stop.body,
             case .report(let reported, let machine) = report.body,
             reported.state == .stopping, reported.detail == "updates", reported.worker == 42, reported.endsWorker,
             case .powerOff = powerOff.body
@@ -420,5 +422,50 @@ extension MessageEnvelopeTests {
         }
         #expect(throws: XPCTransportError.self) { try MessageEnvelope.socket(from: xpc_string_create("socket")) }
         #expect(throws: XPCTransportError.self) { try MessageEnvelope.socket(from: nil) }
+    }
+}
+
+// A suspend, osmatesd's stop through the worker, and a stop that discards a suspended machine's memory (ADR-0064).
+extension MessageEnvelopeTests {
+    @Test func encodesSuspendAndStopForTheWorker() throws {
+        let suspension = Suspension(
+            savedAt: Date(timeIntervalSince1970: 1_790_000_100), hostBuild: "26A434", bytes: 3 << 30, flushed: true)
+        let suspend = try MessageEnvelope.decode(
+            WorkerRequest.self, from: MessageEnvelope.encode(WorkerRequest.suspend))
+        let stop = try MessageEnvelope.decode(WorkerRequest.self, from: MessageEnvelope.encode(WorkerRequest.stop))
+        let reply = try MessageEnvelope.decode(
+            WorkerReply.self, from: MessageEnvelope.encode(WorkerReply.suspended(suspension)))
+
+        guard case .suspend = suspend.body, case .stop = stop.body, case .suspended(let decoded) = reply.body else {
+            Issue.record("Decoded \(suspend.body), \(stop.body) and \(reply.body)")
+            return
+        }
+        #expect(decoded == suspension)
+    }
+
+    @Test func encodesSuspendMachineAndAStopThatDiscards() throws {
+        let id = VirtualMachineID()
+        let suspend = try MessageEnvelope.decode(
+            DaemonRequest.self, from: MessageEnvelope.encode(DaemonRequest.suspendMachine(named: "win")))
+        let stop = try MessageEnvelope.decode(
+            DaemonRequest.self,
+            from: MessageEnvelope.encode(DaemonRequest.stop(id, force: false, workspace: .take, discardingMemory: true))
+        )
+        let report = try MessageEnvelope.decode(
+            DaemonRequest.self,
+            from: MessageEnvelope.encode(
+                DaemonRequest.report(
+                    WorkerReport(
+                        .suspended, worker: 7,
+                        suspension: Suspension(savedAt: .now, hostBuild: nil, bytes: 1, flushed: false)),
+                    machine: id)))
+
+        guard case .suspendMachine("win") = suspend.body, case .stop(id, false, .take, true) = stop.body,
+            case .report(let reported, id) = report.body
+        else {
+            Issue.record("Decoded \(suspend.body), \(stop.body) and \(report.body)")
+            return
+        }
+        #expect(reported.state == .suspended && reported.suspension?.bytes == 1)
     }
 }

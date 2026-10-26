@@ -7,8 +7,12 @@ public protocol VirtualMachineService: Sendable {
     func start(_ spec: VirtualMachineSpec) async throws -> VirtualMachineStatus
     // Asks the guest to shut down; with `force`, turns the machine off at once, as a power cut (ADR-0060). An
     // ephemeral machine with a workspace takes its diff first, unless `workspace` says it is taken or discarded, and
-    // the answer names where the diff goes (ADR-0082).
-    func stop(_ id: VirtualMachineID, force: Bool, workspace: WorkspaceAtStop) async throws -> String?
+    // the answer names where the diff goes (ADR-0082). A suspended machine is refused unless `discardingMemory`, which
+    // throws its saved memory away and leaves it stopped (ADR-0064).
+    func stop(_ id: VirtualMachineID, force: Bool, workspace: WorkspaceAtStop, discardingMemory: Bool) async throws
+        -> String?
+    // Saves a running machine's memory and devices to its bundle and turns it off; returns it suspended (ADR-0064).
+    func suspendMachine(named name: String) async throws -> VirtualMachineStatus
     // The person's pause of a running machine, and its end; neither is an agent's tool (ADR-0048).
     func pause(_ id: VirtualMachineID) async throws
     func resume(_ id: VirtualMachineID) async throws
@@ -66,7 +70,8 @@ public protocol VirtualMachineService: Sendable {
     // Deletes a machine, or a creation, which stops first.
     func deleteMachine(named name: String) async throws
 
-    // Memory can be included only while the machine runs. A name another snapshot has is refused (ADR-0079).
+    // Memory can be included only while the machine runs, or from its suspension (ADR-0064). A name another snapshot
+    // has is refused (ADR-0079).
     func createSnapshot(of machine: String, named name: String?, includingMemory: Bool) async throws
         -> SnapshotRecord
     // Oldest first, with what deleting each frees.
@@ -111,6 +116,10 @@ public protocol JobService: Sendable {
 }
 
 extension VirtualMachineService {
+    public func stop(_ id: VirtualMachineID, force: Bool, workspace: WorkspaceAtStop) async throws -> String? {
+        try await stop(id, force: force, workspace: workspace, discardingMemory: false)
+    }
+
     public func stop(_ id: VirtualMachineID, force: Bool) async throws {
         _ = try await stop(id, force: force, workspace: .take)
     }

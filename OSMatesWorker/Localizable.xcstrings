@@ -7,6 +7,9 @@
     "%@ could not be copied from the guest." : {
 
     },
+    "%@ could not be suspended" : {
+
+    },
     "%@ could not pause" : {
 
     },
@@ -20,6 +23,9 @@
 
     },
     "%@ is shut down" : {
+
+    },
+    "%@ is suspended" : {
 
     },
     "%@ is using this machine." : {
@@ -396,6 +402,9 @@
     "Save the machine as it is now" : {
 
     },
+    "Saving Memory" : {
+
+    },
     "Screenshot" : {
 
     },
@@ -442,6 +451,12 @@
 
     },
     "Stopped" : {
+
+    },
+    "Suspend" : {
+
+    },
+    "Suspended" : {
 
     },
     "Take Control" : {

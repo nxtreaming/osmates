@@ -27,10 +27,14 @@ public struct AgentGate: Sendable {
         try await supervisor.facts(of: name)
     }
 
-    // The holder's every call renews its lease; a change takes it when it is free.
+    // The holder's every call renews its lease; a change takes it when it is free. What reaches the guest of a
+    // suspended machine says how it resumes, and takes no lease (ADR-0064).
     private func authorize(_ operation: AgentOperation, _ facts: MachineFacts?) async throws {
         try await access.authorize(operation, for: session, on: facts)
         guard let id = operation.machine else { return }
+        if operation.reachesGuest {
+            try await supervisor.refuseIfSuspended(id)
+        }
         if operation.needsControl {
             _ = try await supervisor.takeControl(of: id, for: holder, takingSnapshot: operation.kind != .delete)
         } else {
@@ -82,10 +86,19 @@ extension AgentGate: VirtualMachineService {
     }
 
     // An ephemeral machine's workspace is taken at the stop, whatever an agent's session says (ADR-0082 point 11).
-    public func stop(_ id: VirtualMachineID, force: Bool, workspace: WorkspaceAtStop) async throws -> String? {
+    public func stop(_ id: VirtualMachineID, force: Bool, workspace: WorkspaceAtStop, discardingMemory: Bool)
+        async throws -> String?
+    {
         let facts = try await lookUp(id.description)
         try await authorize(.stop(facts), facts)
-        return try await supervisor.stop(id, force: force, workspace: .take)
+        return try await supervisor.stop(id, force: force, workspace: .take, discardingMemory: discardingMemory)
+    }
+
+    // A suspend is a stop that keeps the machine's memory (ADR-0064).
+    public func suspendMachine(named name: String) async throws -> VirtualMachineStatus {
+        let facts = try await lookUp(name)
+        try await authorize(.stop(facts), facts)
+        return try await supervisor.suspendMachine(named: name)
     }
 
     public func pause(_ id: VirtualMachineID) async throws {

@@ -66,6 +66,29 @@ extension VirtualMachineSupervisorTests {
         #expect(await store.growths.isEmpty)
     }
 
+    // Its saved memory holds the disk it was saved with, so it resumes and shuts down first, or its memory goes
+    // (ADR-0064).
+    @Test func refusesASuspendedMachine() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await createMachine(in: supervisor)
+        let other = try await createMachine("other", in: supervisor)
+        await store.suspend(machine.id, Self.suspension)
+        await store.suspendUnreadably(other.id, because: "suspension.json has no key bytes")
+
+        await #expect(throws: ServiceError.machineSuspended("dev")) {
+            try await supervisor.growDisk(named: "dev", to: Self.grownDisk, job: JobID()) { _ in }
+        }
+        let unreadable = await #expect(throws: ServiceError.self) {
+            try await supervisor.growDisk(named: "other", to: Self.grownDisk, job: JobID()) { _ in }
+        }
+        #expect(unreadable.map { if case .suspensionUnreadable("other", _) = $0 { true } else { false } } == true)
+        #expect(await store.growths.isEmpty)
+        let kinds = try await supervisor.events(after: nil, of: nil, waiting: .zero).map(\.kind)
+        #expect(!kinds.contains { if case .diskGrowthStarted = $0 { true } else { false } })
+        let refusal = ServiceError.machineSuspended("dev").description
+        #expect(refusal.contains("`osmates vm start dev`") && refusal.contains("`osmates vm stop dev --discard`"))
+    }
+
     @Test func refusesOtherWorkWhileTheDiskGrows() async throws {
         let supervisor = makeSupervisor()
         let job = JobID()

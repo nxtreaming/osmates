@@ -597,3 +597,25 @@ import Testing
         #expect(world.control.inputOrigins == [.agent, .person])
     }
 }
+
+// What reaches a suspended machine's guest says how it resumes, and takes no lease nor a session's snapshot (ADR-0064).
+extension AgentGateTests {
+    @Test func anAgentsInputOnASuspendedMachineTakesNoLease() async throws {
+        let machine = try await world.machine()
+        try await world.grant([.input, .guestFiles], on: .machine("dev"))
+        await world.store.suspend(
+            machine.id, Suspension(savedAt: .now, hostBuild: nil, bytes: 2 << 30, flushed: true))
+        let gate = world.gate(try await world.session())
+
+        await #expect(throws: ServiceError.machineSuspended("dev")) {
+            try await gate.perform([.press(Keystroke(.a))], on: machine.id)
+        }
+        await #expect(throws: ServiceError.machineSuspended("dev")) {
+            _ = try await gate.guest(.readFile(path: "/etc/hostname", offset: 0, length: 16), in: machine.id)
+        }
+
+        #expect(try await world.supervisor.info(of: "dev").control == nil)
+        #expect(try await world.supervisor.snapshots(of: "dev").isEmpty)
+        #expect(world.control.inputOrigins.isEmpty)
+    }
+}

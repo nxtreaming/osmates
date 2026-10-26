@@ -54,8 +54,10 @@ public enum DaemonCaller: String, Hashable, Sendable, CaseIterable {
 public enum DaemonRequest: Codable, Sendable {
     case status
     case start(VirtualMachineSpec)
-    // An ephemeral machine with a workspace takes its diff first unless `workspace` says otherwise (ADR-0082).
-    case stop(VirtualMachineID, force: Bool, workspace: WorkspaceAtStop)
+    // An ephemeral machine with a workspace takes its diff first unless `workspace` says otherwise (ADR-0082). A
+    // suspended machine stops only with its memory discarded (ADR-0064).
+    case stop(VirtualMachineID, force: Bool, workspace: WorkspaceAtStop, discardingMemory: Bool)
+    case suspendMachine(named: String)
     case pause(VirtualMachineID)
     case resume(VirtualMachineID)
     case listVirtualMachines
@@ -142,13 +144,11 @@ public enum DaemonRequest: Codable, Sendable {
             [.app, .worker]
         case .machineAccess, .acquireControl, .releaseControl, .waitForApproval:
             [.agent]
-        case .status, .stop, .listVirtualMachines, .info, .screenshot, .displayState, .waitForDisplay, .perform,
-            .resizeDisplay, .guest, .waitForGuestAgent, .signIn, .listTemplates, .latestRestoreImage, .library,
-            .thumbnail,
-            .inspectInstallationFile, .storageEstimate, .cloneMachine, .startMachine, .deleteMachine, .createSnapshot,
-            .listSnapshots, .revertSnapshot, .deleteSnapshot, .snapshotScreen, .resourceLimits, .log, .events,
-            .changeForwards, .startJob,
-            .job, .jobOutput, .cancelJob, .listJobs:
+        case .status, .stop, .suspendMachine, .listVirtualMachines, .info, .screenshot, .displayState, .waitForDisplay,
+            .perform, .resizeDisplay, .guest, .waitForGuestAgent, .signIn, .listTemplates, .latestRestoreImage,
+            .library, .thumbnail, .inspectInstallationFile, .storageEstimate, .cloneMachine, .startMachine,
+            .deleteMachine, .createSnapshot, .listSnapshots, .revertSnapshot, .deleteSnapshot, .snapshotScreen,
+            .resourceLimits, .log, .events, .changeForwards, .startJob, .job, .jobOutput, .cancelJob, .listJobs:
             Set(DaemonCaller.allCases)
         }
     }
@@ -231,6 +231,9 @@ public enum WorkerRequest: Codable, Sendable {
     case resume
     // A forced stop, and a creation's end, turn the machine off at once (ADR-0060, ADR-0063).
     case powerOff
+    // osmatesd's stop asks the guest to shut down; a suspend saves the machine and turns it off (ADR-0064).
+    case stop
+    case suspend
     case forwards
     case openGuestStream(port: UInt16)
 }
@@ -249,6 +252,7 @@ public enum WorkerReply: Codable, Sendable {
     case shareMount(ShareMount)
     case log(String)
     case snapshot(isWhole: Bool)
+    case suspended(Suspension)
     case controlBegan(pausedByPerson: Bool)
     case forwards([ForwardStatus])
     // The stream's socket travels as the reply's attachment (ADR-0084).

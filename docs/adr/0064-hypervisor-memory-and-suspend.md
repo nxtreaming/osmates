@@ -1,9 +1,10 @@
 # ADR-0064: The engine saves a running machine's processors, devices and memory, for snapshots with memory and to suspend it
 
-- Status: proposed. Parts 1 and 2 of roadmap WE-03. Part 1: the day-0 probes, and the save and restore of the vCPUs,
+- Status: proposed. Parts 1 to 3 of roadmap WE-03. Part 1: the day-0 probes, and the save and restore of the vCPUs,
   the GIC, the guest's counter and the memory. Part 2: every device's state, snapshots with memory of a running
-  machine and their revert, and the VM Generation ID. Parts 3 and 4 add suspend, quitting by suspending, `vm suspend`
-  and the 50 reverts in a row of the roadmap's criterion. Point 2 uses the snapshot hold of
+  machine and their revert, and the VM Generation ID. Part 3 (points 15 to 19): suspend and resume on both engines,
+  quitting by suspending, `vm suspend`, and the event of a resume from saved memory. Part 4 adds the 50 reverts in a
+  row of the roadmap's criterion. Point 2 uses the snapshot hold of
   [ADR-0053](0053-disk-image-copies-take-the-clone-work.md) as it is. Part 2 supersedes
   [ADR-0029](0029-hypervisor-snapshots.md) point 2's refusal of memory and its consequence that `--memory` fails,
   and amends:
@@ -35,7 +36,33 @@
   NVMe state, in place, whether Identify offers Dataset Management, which a restore keeps.
   [ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md) checks point 14's room for memory in osmatesd too,
   before it asks the worker, waiting for the library's trash, and adds 6 GiB of free space for every snapshot.
-- Date: 2026-10-19; part 2 2026-10-23
+
+  Part 3 amends:
+  - [ADR-0005](0005-process-model.md) point 3: a worker asked to quit suspends its machine, and osmatesd stops a
+    machine through the worker's session instead of asking it to quit;
+  - [ADR-0027](0027-power-button.md): `vm stop` asks the worker's session to stop the machine, not the worker to quit;
+  - [ADR-0013](0013-live-snapshots.md): a Virtualization.framework machine suspends with `saveMachineStateTo` when
+    `validateSaveRestoreSupport` takes its configuration, and a suspended machine's snapshot with memory clones its
+    suspension;
+  - [ADR-0014](0014-machine-bundles.md) points 1 and 2: a bundle holds `suspended/`, which the machine's worker writes
+    and deletes;
+  - [ADR-0036](0036-mcp-surface.md) point 1: `vm_suspend` joins the machines and `vm_stop` takes `discard_memory`,
+    39 tools;
+  - [ADR-0048](0048-the-machine-window.md) points 2, 3, 15 and 16: the Machine menu and the Dock menu have Suspend,
+    the subtitle says Saving Memory and Suspended, Quit suspends, and a suspended machine's window offers Resume;
+  - [ADR-0049](0049-shut-down-through-the-guest-agent.md)'s first consequence: the worker's Quit suspends;
+  - [ADR-0055](0055-windows-suite-on-a-base-install.md) point 1: `suspend` after `memory-snapshot`, 59 steps in all;
+  - [ADR-0060](0060-stops-wait-for-windows-servicing.md) point 5: a Quit shuts down only a machine that cannot suspend;
+  - [ADR-0077](0077-agent-permissions-approvals-and-leases.md) point 9: what reaches a suspended machine's guest is
+    refused before the session takes its lease;
+  - [ADR-0085](0085-the-agents-pointer-and-taking-control.md): a suspended machine has no agent to take control from
+    or resume, so Take Control and Resume Agent are refused with how it resumes, and End Agent Session ends the lease;
+  - [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md): a suspended machine's disk does
+    not grow.
+
+  Suspending a Virtualization.framework machine is the same decision as the engine's, with the framework's own save,
+  so it has no ADR of its own.
+- Date: 2026-10-19; part 2 2026-10-23; part 3 2026-10-26
 - Evidence: `MachineStateTests`, `GuestCounterTests`, `MemoryImageTests`, `MachineProcessorsTests`, `MachineHoldsTests`,
   `VirtualCPUTests`, `VirtualCPUThreadsTests`; `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC`, which
   runs the state probe, `OSMatesStateProbe`, both ways; the day-0 probes of `docs/spikes/probes/we03`. Every run below
@@ -108,6 +135,33 @@
     3.5 to 3.8 s on a calm host; a marker written after the snapshot was gone, the link went down and came back with an
     address, keys reached evdev through the USB ports restored in U3, the tablet moved, the display stayed live, and the
     generation changed. Ubuntu binds no driver to `OSMT0001`.
+  - Part 3: `VirtualMachineRunnerSuspendTests`, `VirtualMachineSupervisorTests` (the tests in
+    `VirtualMachineSupervisorSuspendTests.swift`, `stopsThroughTheWorkerNotByQuitting`,
+    `anEphemeralStopTheWorkerDoesNotTakeIsForcedPastTheBound` and `refusesASuspendedMachine`),
+    `VirtualMachineSupervisorLeaseTests` (`aSuspendedMachineHasNoAgentToTakeOrGiveBack`,
+    `anUnreadableSuspensionNamesItsDiscard`), `AgentGateTests.anAgentsInputOnASuspendedMachineTakesNoLease`,
+    `JobQueueTests.suspendsAsAJob`, `MachineLibraryTests`
+    (`specCarriesTheSuspensionPlace`, `installSpecsHaveNoSuspensionPlace`, `readsAndDiscardsASuspension`,
+    `readsASuspensionItCannotDecodeAsHeld`, `sameGenerationOnResume`), `FileMachineStoreTests` (the tests in
+    `FileMachineStoreSuspensionTests.swift`), `SuspensionTests` with `VirtualMachineSpecTests` and
+    `MachineConfigurationTests` (`ephemeralMachinesHaveNoSuspensionPlace`), `HypervisorRestoreTests`,
+    `MessageEnvelopeTests` (`encodesSuspendAndStopForTheWorker`, `encodesSuspendMachineAndAStopThatDiscards`),
+    `VirtualMachineToolboxSuspendTests`, `MachineCommandsTests` (`enablesSuspendOnlyWhenTheMachineCanSave`,
+    `aSuspendedMachineOffersOnlyTheEndOfItsAgentsSession`),
+    `LibrarySuspendedEntryTests`, `LibraryModelTests.aResumeThatStaysSuspendedShowsNoWindowLater`,
+    `MachineSettingsModelTests` (`hardwareIsNotEditableWhileSuspended`, `asksToResumeAndShutDownASuspendedMachine`),
+    `SnapshotsModelTests.memoryIsOnForASuspendedMachine` and `WindowsSuitePlanTests.listsTheSuitesSteps`. The engine's
+    order, a state this host refuses after the machine is built leaving the suspension in place, needs the hypervisor
+    entitlement, which the unit tests lack; the group run checks it on a Windows clone. Its guest checks run in the
+    group run on main: `IntegrationTests.Suspend` (`suspendsAMachineFromASpecFile`,
+    `suspendsAndResumesADebianMachine`), `IntegrationTests.HypervisorEngine.suspendsAndResumesLinuxWritingToItsDisk`,
+    the Windows suite's `stops`, `desktop-run` and `suspend` steps on a clone of `winbase-dd8add0`, and the suspend of
+    `IntegrationTests.MacOS`. `stops` and `desktop-run` check point 17 on Windows: `vm stop` at the desktop and at the
+    login screen through the agent within 28 s, and an ephemeral clone's end.
+    The engine's test suspends a machine from a spec file while it writes, hashes and counts on its NVMe disk without
+    a pause, so that the queues point 15 saves run on the same disk after the resume. Where the design named Ubuntu
+    26.04, it boots Debian 13 with Secure Boot and the TPM, as `bootsLinuxWithSecureBootAndATPM` does, to compare PCRs
+    0, 1 and 7, and it checks no VM generation, which no Linux machine has in this build.
 
 ## Context
 
@@ -199,6 +253,18 @@ Part 2 saves the devices too, and has the product take snapshots with memory. Wh
   case, so QEMU's `VM_Gen_Counter` matches.
 - The machine's generic event device has the event selector of [ADR-0050](0050-hypervisor-battery.md), whose `_EVT`
   notifies by its bits; QEMU's GED has one interrupt for all its events.
+
+Part 3 suspends machines. What it builds on:
+
+- macOS asks an app to quit from the Dock and at a logout, a restart or a shutdown; `applicationShouldTerminate` may
+  answer later. `NSWorkspace.extendPowerOff(by:)` "currently does nothing". `disableRelaunchOnLogin()` keeps macOS
+  from launching the app again at the next login, where a worker would have no machine. The HIG asks that a Dock
+  menu's commands be in the menu bar too.
+- Until now osmatesd stopped a machine by asking its worker to quit, and a quit shut the machine down
+  ([ADR-0049](0049-shut-down-through-the-guest-agent.md), [ADR-0060](0060-stops-wait-for-windows-servicing.md)).
+- `VZVirtualMachineConfiguration.validateSaveRestoreSupport()` says whether the framework can save a configuration;
+  when it cannot, `saveMachineStateTo` is to be expected to fail.
+- A snapshot's saved state stays in its folder after a revert; a suspension's must be used once.
 
 ## Decision
 
@@ -436,6 +502,83 @@ Part 2 saves the devices too, and has the product take snapshots with memory. Wh
     ([ADR-0060](0060-stops-wait-for-windows-servicing.md)), puts the files back, gives the machine a new generation and
     resumes it in a new worker from the snapshot's folder, which stays.
 
+15. **Suspending (part 3).** `osmates vm suspend` and `vm_suspend`, jobs, Machine > Suspend and Suspend in the Dock
+    menu, and a worker asked to quit (the Dock's Quit, a logout, a restart, a shutdown) save a running machine and turn
+    it off, on either engine. Quitting suspends until roadmap item UI-11 asks first and adds a setting.
+    1. Point 14's room for memory is checked, in osmatesd for `vm suspend` and in the worker for every suspend.
+    2. The guest agent writes the guest's cached data to its disks, for at most 5 seconds, when it is connected.
+    3. The worker saves into `.suspended.saving/` in the bundle: on the engine as point 10 saves, without copying the
+       disks, the variable store written back before the commit; on Virtualization.framework the machine pauses as for a
+       snapshot and `saveMachineStateTo` writes `state.vzvmsave`, which then goes to permanent storage with the disks.
+    4. `suspension.json` records when, the host's build, the bytes saved, whether the disks were flushed and whether
+       the run had no network; it is written with `F_FULLFSYNC` and the folder is renamed to `suspended/`.
+    5. The machine then turns off without its guest running again: the engine keeps its hold, and its disks and other
+       devices take no request rung meanwhile, which the saved queues hold. Its events end with `suspended`, never
+       `stopped`.
+
+    A save or a commit that fails lets the guest run on, and a quit then shuts down. So does a quit of a machine that
+    cannot suspend: a throwaway clone or an installation, which has no place for it; a machine whose configuration
+    `validateSaveRestoreSupport` refuses, read once when the machine is made; one that waits for host space; one still
+    starting. A machine the person paused suspends. A forced stop during the save ends the machine stopped, and the
+    staged folder goes.
+
+16. **Resuming (part 3).** A start of a suspended machine resumes it: osmatesd finds `suspended/suspension.json`, gives
+    the spec `savedState` `.suspension`, an explicit source that never stands for a snapshot's folder, does not
+    rewrite a Linux machine's seed, and leaves the network out when the save had none. The worker reads the state
+    with point 11's restore and takes the folder away once the whole state loaded, on the engine after the processors
+    and devices took it, and before any vCPU runs, so that a crash after it is a power cut and never a second resume.
+    The folder's rename into the library's trash is on permanent storage before the guest runs, and the trash removes
+    its files at throttled I/O ([ADR-0053](0053-disk-image-copies-take-the-clone-work.md)); what a worker that ended
+    first left there, osmatesd removes when it starts. A state that does not load, this host's processors or devices
+    refusing it included, leaves the machine suspended with the reason, where a snapshot's lets osmatesd boot the
+    reverted disk. A worker refuses to boot a machine whose place holds a suspension, on either engine, also one whose
+    record it cannot read, and leaves the machine suspended with why. Every resume from saved memory, a revert's too,
+    is the event `resumedFromMemory`: when the memory was saved and, on the engine, whether the GIC came back through
+    `hv_gic_set_state` or its registers, which point 11 left to the worker's log.
+
+17. **Stopping is not quitting (part 3).** osmatesd stops a machine through the worker's session: `vm stop`, an owner's
+    exit, a revert's stop and an ephemeral machine's end ask the guest to shut down as before, and the worker ends with
+    the machine. A worker that has not checked in is asked to quit, and an ephemeral machine whose worker does not
+    take the stop is forced past [ADR-0060](0060-stops-wait-for-windows-servicing.md)'s bound, as one whose guest does
+    not stop. A stop that arrives during a suspend waits for it, and the machine ends suspended; when the save fails,
+    the stop goes on and the worker still ends with the machine.
+
+18. **A suspended machine (part 3).** Its state is `suspended`, a final state that osmatesd reads from the bundle, so
+    it outlives a restart of osmatesd and of the Mac; workers call `disableRelaunchOnLogin`, and the machine stays
+    suspended until someone starts it. `vm list` and `vm info` show when it was saved, what it takes and whether its
+    disks were flushed; the library shows when and what it takes.
+    - `vm stop` and `vm_stop` refuse it unless asked to discard its memory (`--discard`, `discard_memory`); the
+      refusal names both ways. The discard takes the machine's turn, as a start does, so that a start finds the
+      suspension before the discard or none after it.
+    - A record that cannot be read, as after a change of its format, still keeps the machine suspended: it is listed
+      with the read error, a start is refused, and `vm stop --discard` discards it.
+    - Guest requests, input, screenshots, the clipboard, elements, `vm pause` and `vm resume` are refused, by
+      osmatesd and by the CLI's and MCP's lookup of a running machine alike, naming `vm start` (`vm_start`) and
+      `vm stop --discard` (`discard_memory`), or the record's read error. So are changes of its processors, memory,
+      network and display, which its memory was saved with, the growth of its disk
+      ([ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md)), whose Storage pane says to
+      resume it and shut it down, and a workspace's diff, whose stop would shut it down.
+    - Its agent's lease stays as it was, but nothing runs to take from the agent or give back until it resumes
+      ([ADR-0085](0085-the-agents-pointer-and-taking-control.md)): Take Control and Resume Agent are refused with the
+      same words, and are off in the library and the window; End Agent Session ends the lease. An agent's input,
+      programs and file requests are refused so before its session takes the lease or a snapshot. A quit while the
+      person holds an agent's machine suspends it as any other; a run's clone kept for the person is temporary, so a
+      quit shuts it down, and it goes as a kept clone that stops does.
+    - A revert discards its suspension before it puts the files back. A delete deletes it. A clone takes its disks.
+    - A snapshot with memory clones its saved state with `clonefile`; one without has its disks as the suspend left
+      them, crash-consistent unless the agent flushed them. A revert whose policy saves memory first takes it so.
+    - A machine from a spec file suspends where its spec names a place, whose discard goes through a trash beside
+      it; it is listed while osmatesd has its record. Its worker refuses to boot over the suspension and leaves it
+      suspended, a spec with `savedState` `suspension` resumes it, and `vm stop --discard` discards it through the
+      place its record names.
+
+19. **Surfaces (part 3).** CLI: `vm suspend` follows its job and prints the bytes saved; `vm stop --discard`; `vm start`
+    says it resumes; `vm list` and `vm info` show the suspension. MCP: `vm_suspend`, a job of the operator profile as
+    the stop it is; `vm_stop`'s `discard_memory`; `vm_start`, `vm_info` and `vm_snapshot` describe suspended machines.
+    The library's Start reads Resume for a suspended machine. The worker's Machine menu and Dock menu have Suspend,
+    enabled while the machine runs or the person paused it, has a place and an engine that saves it, and takes no
+    snapshot.
+
 ## Consequences
 
 - Saving and restoring the processors and memory works across processes on this Mac, through either way of restoring
@@ -482,3 +625,10 @@ Part 2 saves the devices too, and has the product take snapshots with memory. Wh
 - `OSMT0001` is not a registered ACPI ID, as the table of [ADR-0057](0057-device-ids.md) records.
 - A device a later change adds does not build without its saved state, and every change of a device's saved shape is
   a change of the format, which before 1.0 makes older saved states unusable.
+- Part 3: quitting a machine's window from the Dock, or logging out of the Mac, keeps the machine as it was instead of
+  shutting it down, and the machine waits, suspended, until someone starts it. A logout waits for the save, which can
+  take minutes when the Mac's memory is short (part 2's measures).
+- A suspended machine takes the room of its guest's memory on the library's volume until it resumes or is discarded.
+- A suspension that no longer loads, after a macOS update or on another Mac, keeps the machine suspended; `vm stop
+  --discard` turns it into a machine stopped on its disks, as after a power cut unless they were flushed.
+- A suspended machine's disk does not grow until it is resumed and shut down, or its memory is discarded.

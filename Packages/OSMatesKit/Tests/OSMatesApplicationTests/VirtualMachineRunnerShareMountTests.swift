@@ -15,7 +15,7 @@ extension VirtualMachineRunnerTests {
         var spec = spec
         spec.guestSystem = .linux
         spec.shares = shares
-        spec.savedState = savedState
+        spec.savedState = savedState.map(SavedStateSource.snapshot)
         let assignment = MachineAssignment(spec: spec, protectedFolders: Self.protected)
         let coordinator = FakeWorkerCoordinator(assignment: assignment)
         let runner = VirtualMachineRunner(

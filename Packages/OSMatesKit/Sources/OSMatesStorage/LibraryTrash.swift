@@ -48,7 +48,7 @@ public final class LibraryTrash: Sendable {
         schedule(trashed, was: item.path)
     }
 
-    // Removes what an earlier osmatesd left in the trash.
+    // Removes what an earlier osmatesd, or a worker that ended first, left in the trash.
     public func resume() {
         let items = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         for item in items {

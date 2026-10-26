@@ -125,6 +125,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         spec.generation = generation
         spec.forwards = forwards.flatMap { $0.isEmpty ? nil : $0 }
         spec.partitionGrowth = partitionGrowth.flatMap { $0.retries ? $0.diskSize : nil }
+        // A throwaway clone ends when it stops, so it has nothing to suspend to (ADR-0064).
+        spec.suspension = isEphemeral ? nil : bundle.suspension.url
         return spec
     }
 

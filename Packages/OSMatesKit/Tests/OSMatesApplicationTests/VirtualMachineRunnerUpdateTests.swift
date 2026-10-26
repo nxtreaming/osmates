@@ -514,7 +514,7 @@ extension VirtualMachineRunnerTests {
 
     @Test func setsTheClockAfterARestoreOnceUpdated() async throws {
         var spec = spec
-        spec.savedState = URL(filePath: "/tmp/snapshot", directoryHint: .isDirectory)
+        spec.savedState = .snapshot(URL(filePath: "/tmp/snapshot", directoryHint: .isDirectory))
         let (runner, machine, run, _) = try await runningOldAgent(spec)
 
         _ = try await runner.guest(.info)

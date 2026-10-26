@@ -51,6 +51,10 @@
   Points 5, 8 and 18 are amended by [ADR-0085](0085-the-agents-pointer-and-taking-control.md): while an agent drives,
   the person's keys and pointer reach nothing and a press on the display, also in a window that is not key, takes
   control; the Mac's pointer shows over the display; the agent's pointer is one more child window.
+  Points 2, 3, 15 and 16 are amended by part 3 of [ADR-0064](0064-hypervisor-memory-and-suspend.md): the Machine menu
+  and the Dock menu have Suspend, the subtitle says Saving Memory and Suspended, a suspended machine's window offers
+  Resume, Quit suspends a machine that can, and `vm stop` and an owner's exit stop the machine through the worker's
+  session instead of a Quit.
 - Date: 2026-10-12
 - Evidence: `KeyRouterTests`, `CaptureStateTests`, `FullScreenPresentationTests`, `MachineCommandsTests`,
   `StopPolicyTests`, `DisplayLayoutTests`, `DisplayWindowSizingTests`, `MachineWindowModelTests`, `PersonInputTests`,

@@ -12,7 +12,9 @@
   any.
   Points 2 and 4 are amended by [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md):
   `config.json`'s `diskSize` is the disk image's size, `partitionGrowth` records a growth the guest has yet to make, and
-  a macOS disk's growth leaves `.disk.img.growing` while it works.
+  a macOS disk's growth leaves `.disk.img.growing` while it works. Points 1 and 2 are amended by part 3 of
+  [ADR-0064](0064-hypervisor-memory-and-suspend.md): a bundle holds `suspended/`, a suspended machine's saved state with
+  `suspension.json`, which its worker writes and deletes.
 - Date: 2026-10-07
 - Evidence: the bundle layouts of four open-source tools on Virtualization.framework; probe [P1](../spikes/probes/p1); `IntegrationTests.CloudImages`, `OSMatesStorageTests`
 

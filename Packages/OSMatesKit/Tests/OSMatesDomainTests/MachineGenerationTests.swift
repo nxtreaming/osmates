@@ -32,7 +32,7 @@ import Testing
         let spec = VirtualMachineSpec(
             name: "win", cpuCount: 4, memorySize: 8 << 30,
             boot: .firmware(FirmwareBoot(code: URL(filePath: "/firmware.fd"), variables: URL(filePath: "/nvram.bin"))),
-            savedState: URL(filePath: "/snapshot", directoryHint: .isDirectory), generation: generation)
+            savedState: .snapshot(URL(filePath: "/snapshot", directoryHint: .isDirectory)), generation: generation)
         let decoded = try JSONDecoder().decode(VirtualMachineSpec.self, from: JSONEncoder().encode(spec))
         #expect(decoded.generation == generation)
         #expect(decoded.savedState == spec.savedState)

@@ -1,0 +1,441 @@
+import Foundation
+import OSMatesDomain
+import OSMatesTesting
+import Testing
+
+@testable import OSMatesApplication
+
+// A suspend saves the machine into its suspension place and ends it suspended, never stopped; a resume reads the place
+// and deletes it before the guest runs, and a quit suspends what can (ADR-0064).
+@Suite(.timeLimit(.minutes(1))) struct VirtualMachineRunnerSuspendTests {
+    let engine = FakeEngine()
+    let suspensions = FakeSuspensionStore()
+    let place = SuspensionFiles(url: URL(filePath: "/machines/win.osmate/suspended", directoryHint: .isDirectory))
+
+    var spec: VirtualMachineSpec {
+        var spec = Fixtures.spec(name: "win")
+        spec.suspension = place.url
+        return spec
+    }
+
+    func makeRunner(
+        _ coordinator: FakeWorkerCoordinator, spec: VirtualMachineSpec,
+        capacity: (@Sendable (URL) throws -> LibraryVolume)? = nil
+    ) -> VirtualMachineRunner {
+        VirtualMachineRunner(
+            id: spec.id, worker: 77, coordinator: coordinator, engine: engine, hostNetwork: FakeHostNetwork(),
+            retryDelays: [.milliseconds(1)],
+            timing: VirtualMachineRunner.Timing(
+                guestAgentWait: .seconds(10), heartbeatInterval: .milliseconds(20),
+                heartbeatTimeout: .milliseconds(200), agentLostAfter: .milliseconds(100),
+                unresponsiveAfter: .milliseconds(200), snapshotShownAfter: .seconds(30), snapshotWait: .seconds(1),
+                suspendFlush: .milliseconds(300)),
+            guestAgents: .success(FakeGuestAgent.packages), workerLog: { "worker log" }, capacity: capacity,
+            suspensions: suspensions)
+    }
+
+    func running(
+        _ spec: VirtualMachineSpec? = nil, capacity: (@Sendable (URL) throws -> LibraryVolume)? = nil,
+        before start: @escaping @Sendable (FakeGuestAgent) -> Void = { _ in }
+    ) async throws -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator) {
+        let spec = spec ?? self.spec
+        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+        let runner = makeRunner(coordinator, spec: spec, capacity: capacity)
+        engine.prepareGuest = start
+        let run = Task { await runner.run(MachineAssignment(spec: spec)) }
+        try await eventually { coordinator.reportedStates == [.running] }
+        let machine = try #require(engine.machines.last)
+        return (runner, machine, run, coordinator)
+    }
+
+    func eventually(_ condition: () async -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(30)
+        while !(await condition()), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(await condition())
+    }
+
+    static let saving = FakeWorkerCoordinator.Report(state: .stopping, detail: VirtualMachineRunner.savingToSuspend)
+
+    @Test func suspendsAndReportsSuspended() async throws {
+        let (runner, machine, run, coordinator) = try await running()
+        try await eventually { await runner.agentStatus().guest != nil }
+
+        let suspension = try await runner.suspend(keepingWindow: false)
+        await run.value
+
+        #expect(coordinator.reportedStates == [.running, .stopping, .suspended], "never stopped")
+        #expect(coordinator.reports[1] == Self.saving)
+        #expect(coordinator.workerReports.last?.suspension == suspension)
+        #expect(suspension.bytes == FakeMachine.savedBytes && suspension.flushed)
+        #expect(suspensions.suspensions[place.url] == suspension)
+        #expect(machine.suspends == [place.staged.url], "saved under the staged name, then renamed")
+        #expect(await runner.stopEndsWorker)
+    }
+
+    @Test func flushesTheGuestsDisksFirstWithinItsBound() async throws {
+        let (runner, machine, run, _) = try await running()
+        try await eventually { await runner.agentStatus().guest != nil }
+        machine.guest.holdsDiskFlushes = true
+
+        let suspension = try await runner.suspend(keepingWindow: true)
+        await run.value
+
+        #expect(!suspension.flushed, "a flush that outlasts its bound is not waited for")
+        #expect(suspensions.suspensions[place.url] != nil)
+    }
+
+    @Test func recordsAFlushThatAnswered() async throws {
+        let (runner, machine, run, _) = try await running()
+        try await eventually { await runner.agentStatus().guest != nil }
+
+        let suspension = try await runner.suspend(keepingWindow: true)
+        await run.value
+
+        #expect(suspension.flushed && machine.guest.diskFlushes == 1)
+    }
+
+    @Test func skipsTheFlushWithoutAnAgent() async throws {
+        let (runner, machine, run, _) = try await running(before: { $0.isReachable = false })
+
+        let suspension = try await runner.suspend(keepingWindow: true)
+        await run.value
+
+        #expect(!suspension.flushed && machine.guest.diskFlushes == 0)
+    }
+
+    @Test func refusesToSuspendWithoutFreeSpace() async throws {
+        let (runner, machine, run, coordinator) = try await running(capacity: { _ in
+            LibraryVolume(name: "Macintosh HD", available: 256 << 20, free: 256 << 20)
+        })
+
+        await #expect(throws: ServiceError.self) { try await runner.suspend(keepingWindow: false) }
+
+        #expect(machine.suspends.isEmpty && coordinator.reportedStates == [.running])
+        #expect(await machine.isRunning)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    static let unsupported = "Virtualization.framework cannot save this machine's configuration"
+
+    @Test func refusesToSuspendWhenSavingIsUnsupported() async throws {
+        engine.memorySaving = .unsupported(Self.unsupported)
+        let (runner, machine, run, coordinator) = try await running()
+
+        do {
+            _ = try await runner.suspend(keepingWindow: true)
+            Issue.record("a machine whose memory cannot be saved suspended")
+        } catch ServiceError.cannotSuspend(_, let reason) {
+            #expect(reason == Self.unsupported)
+        }
+        #expect(machine.suspends.isEmpty && coordinator.reportedStates == [.running])
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    @Test func quitShutsDownWhenSavingIsUnsupported() async throws {
+        engine.memorySaving = .unsupported(Self.unsupported)
+        let (runner, machine, run, coordinator) = try await running(before: { $0.isReachable = false })
+
+        await runner.quit()
+        await run.value
+
+        #expect(machine.suspends.isEmpty && machine.stopRequests == 1)
+        #expect(coordinator.reportedStates.last == .stopped)
+    }
+
+    @Test func refusesWithoutASuspensionPlace() async throws {
+        var spec = spec
+        spec.suspension = nil
+        let (runner, machine, run, _) = try await running(spec)
+
+        do {
+            _ = try await runner.suspend(keepingWindow: true)
+            Issue.record("a machine without a place suspended")
+        } catch ServiceError.cannotSuspend(_, let reason) {
+            #expect(reason.contains("no place"))
+        }
+        #expect(machine.suspends.isEmpty)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    @Test func keepsRunningWhenTheSaveFails() async throws {
+        let (runner, machine, run, coordinator) = try await running()
+        machine.suspendFailure = TestFailure()
+
+        await #expect(throws: ServiceError.self) { try await runner.suspend(keepingWindow: false) }
+
+        #expect(coordinator.reports.suffix(2) == [Self.saving, .init(state: .running)])
+        #expect(suspensions.staged.isEmpty && suspensions.suspensions.isEmpty)
+        #expect(await machine.isRunning)
+        machine.finish(with: .stopped)
+        await run.value
+        #expect(coordinator.reportedStates.last == .stopped)
+    }
+
+    @Test func keepsRunningWhenTheCommitFails() async throws {
+        let (runner, machine, run, coordinator) = try await running()
+        suspensions.commitFailure = TestFailure()
+
+        await #expect(throws: ServiceError.self) { try await runner.suspend(keepingWindow: false) }
+
+        #expect(coordinator.reportedStates.last == .running)
+        #expect(await machine.isRunning)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    @Test func quitSuspendsAMachineThatCan() async throws {
+        let (runner, machine, run, coordinator) = try await running()
+
+        await runner.quit()
+        await run.value
+
+        #expect(machine.suspends.count == 1 && machine.stopRequests == 0)
+        #expect(coordinator.reportedStates.last == .suspended)
+    }
+
+    // The person's hold of an agent's lease changes nothing for the quit; a run's clone kept for the person is
+    // temporary, so it has no place for its memory and shuts down (ADR-0085).
+    @Test(arguments: [false, true]) func quitWhileThePersonHoldsAnAgentsMachine(keptClone: Bool) async throws {
+        var spec = spec
+        if keptClone {
+            spec.suspension = nil
+        }
+        let (runner, machine, run, coordinator) = try await running(spec, before: { $0.isReachable = false })
+        _ = try await runner.beginControl(
+            ControlState(VirtualMachineRunnerTests.lease, discardsOnReturn: keptClone))
+        await runner.personTookControl()
+        try await eventually { coordinator.events.contains(.personTookControl) }
+
+        await runner.quit()
+        await run.value
+
+        #expect(machine.suspends.count == (keptClone ? 0 : 1) && machine.stopRequests == (keptClone ? 1 : 0))
+        #expect(coordinator.reportedStates.last == (keptClone ? .stopped : .suspended))
+    }
+
+    @Test func quitShutsDownWithoutASuspensionPlace() async throws {
+        var spec = spec
+        spec.suspension = nil
+        let (runner, machine, run, coordinator) = try await running(spec, before: { $0.isReachable = false })
+
+        await runner.quit()
+        await run.value
+
+        #expect(machine.suspends.isEmpty && machine.stopRequests == 1)
+        #expect(coordinator.reportedStates.last == .stopped)
+    }
+
+    @Test func quitShutsDownWhenTheSaveFails() async throws {
+        let (runner, machine, run, coordinator) = try await running(before: { $0.isReachable = false })
+        machine.suspendFailure = TestFailure()
+
+        await runner.quit()
+        await run.value
+
+        #expect(machine.suspends.count == 1 && machine.stopRequests == 1)
+        #expect(coordinator.reportedStates.last == .stopped)
+    }
+
+    @Test func quitStopsAtOnceWhilePausedForSpace() async throws {
+        let (runner, machine, run, coordinator) = try await running(before: { $0.isReachable = false })
+        let full = PauseReason.volumeFull(path: "/Volumes/Full/disk.img")
+        machine.emit(.paused(full))
+        try await eventually { coordinator.reportedStates.last == .paused }
+
+        await runner.quit()
+        await run.value
+
+        #expect(machine.suspends.isEmpty && machine.stops == 1)
+        #expect(coordinator.reportedStates.last == .stopped)
+    }
+
+    @Test func aStopWaitsForASaveInProgress() async throws {
+        let (runner, machine, run, coordinator) = try await running()
+        machine.holdSuspends()
+
+        let suspend = Task { try await runner.suspend(keepingWindow: false) }
+        try await eventually { machine.suspends.count == 1 }
+        await runner.stop()
+        machine.releaseSuspends()
+        _ = try await suspend.value
+        await run.value
+
+        #expect(machine.stopRequests == 0)
+        #expect(coordinator.reportedStates == [.running, .stopping, .suspended])
+    }
+
+    @Test func ignoresAgentSilenceWhileSaving() async throws {
+        let (runner, machine, run, coordinator) = try await running()
+        try await eventually { await runner.agentStatus().guest != nil }
+        machine.holdSuspends()
+
+        let suspend = Task { try await runner.suspend(keepingWindow: false) }
+        try await eventually { machine.suspends.count == 1 }
+        machine.guest.isReachable = false
+        try await Task.sleep(for: .milliseconds(400))
+        machine.releaseSuspends()
+        _ = try await suspend.value
+        await run.value
+
+        #expect(!coordinator.events.contains(.agentLost))
+    }
+
+    @Test func resumesFromItsSuspensionAndDeletesItBeforeTheGuestRuns() async throws {
+        var spec = spec
+        spec.savedState = .suspension
+        suspensions.place(place, holds: Suspension(savedAt: .now, hostBuild: nil, bytes: 1, flushed: true))
+        let (runner, machine, run, coordinator) = try await running(spec)
+
+        #expect(machine.restoredFrom == place.url)
+        #expect(machine.consumedSavedStates == 1 && suspensions.discards == [place.url])
+        #expect(coordinator.events.contains(.resumedFromMemory(machine.restored)))
+        try await eventually { !machine.guest.clockSettings.isEmpty }
+        machine.finish(with: .stopped)
+        await run.value
+        _ = runner
+    }
+
+    @Test func doesNotRunAMachineWhoseSuspensionCannotBeDeleted() async throws {
+        var spec = spec
+        spec.savedState = .suspension
+        suspensions.place(place, holds: Suspension(savedAt: .now, hostBuild: nil, bytes: 1, flushed: true))
+        suspensions.discardFailure = TestFailure()
+        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+
+        await makeRunner(coordinator, spec: spec).run(MachineAssignment(spec: spec))
+
+        #expect(coordinator.reportedStates == [.failed])
+        #expect(suspensions.suspensions[place.url] != nil)
+    }
+
+    @Test func keepsASuspensionWhoseMemoryDoesNotLoad() async throws {
+        var spec = spec
+        spec.savedState = .suspension
+        let suspension = Suspension(savedAt: .now, hostBuild: nil, bytes: 1, flushed: true)
+        suspensions.place(place, holds: suspension)
+        engine.restoreFailure = MachineRestoreFailure.notRestored("the processor differs")
+        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+
+        await makeRunner(coordinator, spec: spec).run(MachineAssignment(spec: spec))
+
+        #expect(coordinator.reportedStates == [.suspended])
+        #expect(coordinator.workerReports.last?.restoreFailure == nil, "osmatesd boots no disk under it")
+        #expect(coordinator.workerReports.last?.suspension == suspension)
+        #expect(coordinator.reports.last?.detail?.contains("the processor differs") == true)
+        #expect(suspensions.suspensions[place.url] == suspension)
+    }
+
+    @Test func refusesAColdStartOverASuspension() async throws {
+        let suspension = Suspension(savedAt: .now, hostBuild: nil, bytes: 1, flushed: true)
+        suspensions.place(place, holds: suspension)
+        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+
+        await makeRunner(coordinator, spec: spec).run(MachineAssignment(spec: spec))
+
+        #expect(engine.machines.isEmpty)
+        #expect(
+            coordinator.reports == [.init(state: .suspended, detail: VirtualMachineRunner.suspendedRefusal("win"))],
+            "it stays suspended, so that a stop can discard it")
+        #expect(coordinator.workerReports.last?.suspension == suspension)
+    }
+
+    // A record a later build no longer decodes still holds the machine's memory.
+    @Test func refusesAColdStartOverASuspensionItCannotRead() async throws {
+        suspensions.place(place, holdsUnreadable: "suspension.json has no key withoutNetwork")
+        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+
+        await makeRunner(coordinator, spec: spec).run(MachineAssignment(spec: spec))
+
+        #expect(engine.machines.isEmpty)
+        let report = try #require(coordinator.reports.last)
+        #expect(report.state == .suspended && coordinator.reports.count == 1)
+        #expect(report.detail?.contains("has no key withoutNetwork") == true, "\(report.detail ?? "")")
+        #expect(report.detail?.contains("osmates vm stop win --discard") == true, "\(report.detail ?? "")")
+    }
+
+    // ADR-0064 point 15: the staged folder goes, and the machine ends as the forced stop left it.
+    @Test func aForcedStopDuringTheSaveEndsTheMachineStopped() async throws {
+        let (runner, machine, run, coordinator) = try await running()
+        machine.holdSuspends()
+
+        let suspend = Task { try await runner.suspend(keepingWindow: false) }
+        try await eventually { machine.suspends.count == 1 }
+        await runner.powerOff()
+        machine.releaseSuspends()
+        await #expect(throws: ServiceError.self) { try await suspend.value }
+        await run.value
+
+        #expect(coordinator.reports.last == .init(state: .stopped, detail: VirtualMachineRunner.poweredOff))
+        #expect(!coordinator.reportedStates.drop { $0 != .stopping }.contains(.running), "it does not run on")
+        #expect(suspensions.staged.isEmpty && suspensions.suspensions.isEmpty)
+        #expect(await runner.stopEndsWorker, "the failed suspend leaves the forced stop's end of the worker")
+    }
+
+    @Test func suspendsAMachineThePersonPausedWithoutAFlush() async throws {
+        let (runner, machine, run, coordinator) = try await running()
+        try await eventually { await runner.agentStatus().guest != nil }
+        try await runner.pause()
+        try await eventually { coordinator.reportedStates.last == .paused }
+
+        let suspension = try await runner.suspend(keepingWindow: true)
+        await run.value
+
+        #expect(!suspension.flushed && machine.guest.diskFlushes == 0, "a held guest flushes nothing")
+        #expect(coordinator.reportedStates.suffix(2) == [.stopping, .suspended])
+    }
+
+    @Test func aFailedSuspendLeavesAPausedMachinePaused() async throws {
+        let (runner, machine, run, coordinator) = try await running()
+        try await runner.pause()
+        try await eventually { coordinator.reportedStates.last == .paused }
+        machine.suspendFailure = TestFailure()
+
+        await #expect(throws: ServiceError.self) { try await runner.suspend(keepingWindow: true) }
+
+        let last = try #require(coordinator.reports.last)
+        #expect(last.state == .paused && last.pauseReason == .person, "\(last)")
+        #expect(suspensions.staged.isEmpty)
+        #expect(await machine.isRunning)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    // A stop from osmatesd during the window's suspend still ends the worker when the save fails.
+    @Test func aStopDuringAFailedWindowSuspendStillEndsTheWorker() async throws {
+        let (runner, machine, run, _) = try await running(before: { $0.isReachable = false })
+        machine.holdSuspends()
+        machine.suspendFailure = TestFailure()
+
+        let suspend = Task { try await runner.suspend(keepingWindow: true) }
+        try await eventually { machine.suspends.count == 1 }
+        await runner.stop()
+        machine.releaseSuspends()
+        await #expect(throws: ServiceError.self) { try await suspend.value }
+
+        #expect(await runner.stopEndsWorker)
+        await run.value
+    }
+
+    @Test func aWindowsSuspendKeepsTheWindow() async throws {
+        let (runner, _, run, _) = try await running()
+
+        _ = try await runner.suspend(keepingWindow: true)
+        await run.value
+
+        #expect(await !runner.stopEndsWorker)
+    }
+
+    @Test func reportsWhetherTheMachineCanSuspend() async throws {
+        let (runner, machine, run, _) = try await running()
+        var reports = await runner.reports().makeAsyncIterator()
+
+        #expect(await reports.next()?.canSuspend == true)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+}

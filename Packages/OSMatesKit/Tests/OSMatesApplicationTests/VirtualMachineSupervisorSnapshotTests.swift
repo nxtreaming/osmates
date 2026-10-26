@@ -21,7 +21,7 @@ extension VirtualMachineSupervisorTests {
     {
         let revert = Task { try await supervisor.revert(name, to: snapshot) }
         // The worker exits once it has been asked to shut the machine down.
-        while !launcher.terminated.contains(worker) { await Task.yield() }
+        while control.stopCount == 0 { await Task.yield() }
         launcher.exit(worker)
         return try await revert.value
     }
@@ -169,7 +169,7 @@ extension VirtualMachineSupervisorTests {
         await #expect(throws: ServiceError.self) { try await supervisor.revert("dev", to: "clean") }
 
         #expect(await store.reverts.isEmpty)
-        #expect(launcher.terminated.isEmpty, "the machine still runs")
+        #expect(control.stopCount == 0, "the machine still runs")
     }
 
     @Test func revertsAStartingMachineOnceItRuns() async throws {
@@ -182,7 +182,7 @@ extension VirtualMachineSupervisorTests {
         try await Task.sleep(for: .milliseconds(100))
         _ = try await supervisor.checkIn(machine.id, worker: 7, control: control)
         try await supervisor.report(.running, detail: nil, for: machine.id)
-        while !launcher.terminated.contains(7) { await Task.yield() }
+        while control.stopCount == 0 { await Task.yield() }
         launcher.exit(7)
         let result = try await revert.value
 

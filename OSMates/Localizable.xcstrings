@@ -78,6 +78,18 @@
         }
       }
     },
+    "%@ is suspended: resume it and shut it down to change its disk size." : {
+
+    },
+    "%@ is suspended: resume it and shut it down to change its network." : {
+
+    },
+    "%@ is suspended: resume it and shut it down to change its processors and memory." : {
+
+    },
+    "%@ is suspended: resume it to change its display." : {
+
+    },
     "%@ of %@" : {
       "localizations" : {
         "en" : {
@@ -948,7 +960,7 @@
     "Memory and disk" : {
 
     },
-    "Memory is saved only while the machine runs." : {
+    "Memory is saved only while the machine runs or is suspended." : {
 
     },
     "Missing from the app" : {
@@ -1203,6 +1215,9 @@
     "Resume Agent" : {
 
     },
+    "Resume the machine from its saved memory" : {
+
+    },
     "Resume the machine to reach it with ssh" : {
 
     },
@@ -1249,7 +1264,13 @@
     "SSH" : {
 
     },
+    "Saved" : {
+
+    },
     "Saved In" : {
+
+    },
+    "Saved Memory" : {
 
     },
     "Saved before reverting to “%@”" : {
@@ -1406,6 +1427,9 @@
 
     },
     "Storage" : {
+
+    },
+    "Suspended" : {
 
     },
     "System" : {

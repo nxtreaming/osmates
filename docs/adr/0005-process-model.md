@@ -9,7 +9,9 @@
   `forgetsAMachineThatRejoinedEnded`, `keepsAFailedLibraryMachineListedWithItsDetail`, `neverForgetsAMachineThatRuns`,
   `refusesALateReportForAForgottenMachine`, `namesTheMachineThatRunsThenTheOneThatEndedLast`,
   `describesALibraryMachineByItsOwnRecordOnly`), and on 2026-10-22 `vm list`, `vm info` and `vm events` naming two
-  stopped `uefi-ids` machines after `IntegrationTests.HypervisorEngine.carriesItsOwnDeviceIDs`.
+  stopped `uefi-ids` machines after `IntegrationTests.HypervisorEngine.carriesItsOwnDeviceIDs`. Point 3 is amended by
+  part 3 of [ADR-0064](0064-hypervisor-memory-and-suspend.md): a worker asked to quit suspends its machine, and the
+  supervisor stops a machine through the worker's session.
 - Date: 2026-10-06
 
 ## Context

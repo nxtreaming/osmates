@@ -324,7 +324,7 @@ extension VirtualMachineSupervisorTests {
         try await supervisor.stop(machine.id)
 
         #expect(await store.thumbnailWrites == 2)
-        #expect(launcher.terminated == [7])
+        #expect(control.stopCount == 1)
     }
 
     // Stop is the way out of a machine whose worker hangs, so it waits for its last picture only so long.
@@ -335,7 +335,7 @@ extension VirtualMachineSupervisorTests {
 
         try await supervisor.stop(machine.id)
 
-        #expect(launcher.terminated == [7])
+        #expect(control.stopCount == 1)
         control.releaseScreenshots()
     }
 

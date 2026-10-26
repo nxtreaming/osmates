@@ -27,10 +27,18 @@ public protocol RunningMachine: Sendable {
     // machine. The engine's press waits out a hold of its vCPUs.
     var canRequestStop: Bool { get async }
     func start() async throws
-    // Starts the machine where a save of it left it instead of booting it (ADR-0013, ADR-0064). Throws
-    // `MachineRestoreFailure.notRestored` when the state did not load and the machine is as it was, so that osmatesd
-    // can boot its disk instead (ADR-0079).
-    func restore(from savedState: SavedStateFiles) async throws
+    // Starts the machine where a save of it left it instead of booting it (ADR-0013, ADR-0064). `onceRead` runs once
+    // the whole state loaded and before the guest runs, as a suspension's folder goes then; when it throws, the
+    // machine does not run. Throws `MachineRestoreFailure.notRestored` when the state did not load and the machine is as it
+    // was, so that osmatesd can boot its disk instead (ADR-0079).
+    func restore(from savedState: SavedStateFiles, onceRead: @escaping @Sendable () throws -> Void) async throws
+        -> RestoredMemory
+    // Whether the machine can save its memory: Virtualization.framework tells of its configuration (ADR-0064).
+    var memorySaving: MemorySaving { get async }
+    // Saves the running machine into `files` with its guest held, then `commit`, then turns it off without the guest
+    // running again: the events end with `suspended`. A save or a commit that fails lets the guest run on (ADR-0064).
+    func suspend(into files: SavedStateFiles, commit: @escaping @Sendable (SavedMachine) throws -> Void) async throws
+        -> SavedMachine
     func requestStop() async throws
     func stop() async throws
     // The person's pause: the guest is held, its clock stands still, until `resume`. The machine reports
@@ -68,6 +76,22 @@ public protocol RunningMachine: Sendable {
     func setRealTimeClock(_ offset: RealTimeClockOffset) async throws
 }
 
+public enum MemorySaving: Sendable, Equatable {
+    case supported
+    case unsupported(String)
+}
+
+// What a suspend saved: when, and the bytes its files take.
+public struct SavedMachine: Sendable, Equatable {
+    public var savedAt: Date
+    public var bytes: UInt64
+
+    public init(savedAt: Date, bytes: UInt64) {
+        self.savedAt = savedAt
+        self.bytes = bytes
+    }
+}
+
 public enum MachineRestoreFailure: Error, Equatable, Sendable, CustomStringConvertible {
     case notRestored(String)
 
@@ -92,6 +116,8 @@ public struct NetworkSetupError: Error, Sendable, CustomStringConvertible {
 
 public enum MachineEvent: Sendable, Equatable {
     case stopped
+    // A suspend saved the machine and turned it off; it ends the events in place of `stopped` (ADR-0064).
+    case suspended
     case failed(String)
     case networkLost(String)
     // The machine holds its guest until what the reason names goes away, then resumes it (ADR-0046, ADR-0048).

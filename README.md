@@ -108,6 +108,10 @@ never has the agent close the apps of Windows or macOS. It wakes Windows' displa
 says Installing Updates while Windows does, and Did Not Shut Down when the guest still runs 2 minutes later. Force Stop
 asks first, and warns while Windows works on its shutdown. Pause holds the machine, its clock standing still
 ([ADR-0048](docs/adr/0048-the-machine-window.md), [ADR-0060](docs/adr/0060-stops-wait-for-windows-servicing.md)).
+Machine > Suspend, and Suspend in the Dock menu, save the machine's memory to its bundle and turn it off; quitting the
+machine's window from the Dock, or logging out of the Mac, does the same. Start, or Resume in the library, brings it
+back where it was, also after the Mac restarts. A temporary machine has nothing to suspend to, and shuts down
+([ADR-0064](docs/adr/0064-hypervisor-memory-and-suspend.md)).
 
 ## Using a build by hand
 
@@ -158,7 +162,8 @@ tar c src | "$OSMATES" vm exec -i dev -- tar x -C /srv   # input and output stre
 "$OSMATES" snapshot edit dev clean --name fresh --keep  # a kept snapshot is never deleted automatically
 "$OSMATES" snapshot auto dev --every daily --memory     # automatic snapshots; without options, the policy
 "$OSMATES" vm pause dev                                  # holds the guest; vm resume lets it run on
-"$OSMATES" vm stop dev
+"$OSMATES" vm suspend dev                                # saves its memory and turns it off; vm start resumes it
+"$OSMATES" vm stop dev                                   # vm stop --discard throws a suspended machine's memory away
 "$OSMATES" vm delete dev                                 # also stops and deletes a creation
 "$OSMATES" vm compact dev                                # rewrites a stopped machine's disk image in fewer pieces
 "$OSMATES" vm create dev --resume                        # goes on with an interrupted creation
@@ -393,7 +398,7 @@ machine back. The library shows which agent uses each machine, with the same com
 "$OSMATES" vm undo-session dev                      # asks first; --yes does not
 ```
 
-The 38 tools cover machines, snapshots, programs, files, workspaces and the clipboard in the guest, the screen,
+The 39 tools cover machines, snapshots, programs, files, workspaces and the clipboard in the guest, the screen,
 forwards of the Mac's ports, the lease and jobs ([ADR-0036](docs/adr/0036-mcp-surface.md)). In a Windows or macOS guest,
 `screen_elements` lists the controls of its windows with refs and boxes, and `element_action` acts on a ref
 ([ADR-0058](docs/adr/0058-windows-accessibility-tree.md), [ADR-0081](docs/adr/0081-macos-accessibility-tree.md)). In

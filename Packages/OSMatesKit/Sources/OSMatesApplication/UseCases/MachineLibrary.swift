@@ -330,6 +330,7 @@ public actor MachineLibrary {
         try await update(creation)
         let bundle = try await storing { try await store.stage(machine) }
         var install = machine.spec(in: bundle)
+        install.suspension = nil
         install.boot = .macOS(
             MacOSBoot(
                 hardwareModel: bundle.hardwareModel, auxiliaryStorage: bundle.auxiliaryStorage, restoreImage: file))
@@ -344,6 +345,7 @@ public actor MachineLibrary {
             throw ServiceError.invalidSpecification(MachineRequestProblem(.password, .passwordRequired).description)
         }
         var spec = machine.spec(in: store.stagingBundle(for: creation.id))
+        spec.suspension = nil
         spec.provisioning = GuestProvisioning(
             fullName: machine.account.user, user: machine.account.user, password: password,
             enablesRemoteLogin: machine.account.enablesRemoteLogin)
@@ -387,6 +389,7 @@ public actor MachineLibrary {
             try await store.stageWindows(machine, firmware: firmware, answerFile: answers)
         }
         var install = machine.spec(in: bundle)
+        install.suspension = nil
         install.disks += [.opticalDisc(bundle.answerFile), .opticalDisc(bundle.installationMedia)]
         // Setup installs what the media holds, and asks for no account of Microsoft's, without a network.
         install.network = nil
@@ -937,8 +940,12 @@ public actor MachineLibrary {
         store.bundle(for: machine.id).snapshot(snapshot.id).savedState.url
     }
 
-    public func stageSnapshot(_ snapshot: SnapshotRecord, of machine: MachineConfiguration) async throws {
-        try await storing { try await store.stageSnapshot(snapshot.id, of: machine.id) }
+    public func stageSnapshot(
+        _ snapshot: SnapshotRecord, of machine: MachineConfiguration, withSuspendedMemory: Bool = false
+    ) async throws {
+        try await storing {
+            try await store.stageSnapshot(snapshot.id, of: machine.id, withSuspendedMemory: withSuspendedMemory)
+        }
     }
 
     public func commitSnapshot(_ snapshot: SnapshotRecord, screen: Data? = nil, of machine: MachineConfiguration)
@@ -1044,6 +1051,20 @@ public actor MachineLibrary {
         }
         guard machine.operatingSystem == .windows else { return current }
         return try await renewGeneration(of: current, onVolume: volume)
+    }
+
+    // MARK: - Suspensions (ADR-0064)
+
+    public func suspension(of machine: MachineConfiguration) async -> HeldSuspension? {
+        do {
+            return try await store.suspension(of: machine.id).map(HeldSuspension.saved)
+        } catch {
+            return .unreadable(String(describing: error))
+        }
+    }
+
+    public func discardSuspension(of machine: MachineConfiguration) async throws {
+        try await storing { try await store.discardSuspension(of: machine.id) }
     }
 
     // MARK: - Disk images in pieces (ADR-0053)

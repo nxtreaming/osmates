@@ -138,6 +138,9 @@ public actor JobQueue {
             return .deleted(creation: creation)
         case .startMachine(let name, let readiness, let options):
             return try await start(name, readiness: readiness, options: options, progress: progress)
+        case .suspend(let machine):
+            await progress(JobProgress(message: "Saving \(machine)'s memory to suspend it"))
+            return .suspended(try await service.suspendMachine(named: machine))
         case .snapshot(let machine, let name, let includingMemory):
             await progress(JobProgress(message: "Snapshotting \(machine)"))
             return .snapshot(

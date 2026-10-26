@@ -724,6 +724,57 @@ public final class FakeMachineControl: MachineControl {
         }
         try action()
     }
+
+    // A struct, not a tuple: a tuple's closures in the Mutex are wrapped again at every access, until the stack runs
+    // out.
+    private struct Stops {
+        var count = 0
+        var onStop: @Sendable () throws -> Void = {}
+        var suspends = 0
+        var onSuspend: @Sendable () throws -> Suspension = {
+            Suspension(
+                savedAt: Date(timeIntervalSince1970: 1_790_000_100), hostBuild: "26A434", bytes: 3 << 30, flushed: true)
+        }
+    }
+
+    private let stops = Mutex(Stops())
+
+    // osmatesd's stops, which the worker begins and answers at once.
+    public var stopCount: Int {
+        stops.withLock { $0.count }
+    }
+
+    // What the worker does when asked to stop, as reporting the machine stopping; a throw answers with that error.
+    public var onStop: @Sendable () throws -> Void {
+        get { stops.withLock { $0.onStop } }
+        set { stops.withLock { $0.onStop = newValue } }
+    }
+
+    public func stop() async throws {
+        let action = stops.withLock { state in
+            state.count += 1
+            return state.onStop
+        }
+        try action()
+    }
+
+    public var suspendCount: Int {
+        stops.withLock { $0.suspends }
+    }
+
+    // What the worker saves, or why it cannot.
+    public var onSuspend: @Sendable () throws -> Suspension {
+        get { stops.withLock { $0.onSuspend } }
+        set { stops.withLock { $0.onSuspend = newValue } }
+    }
+
+    public func suspend() async throws -> Suspension {
+        let action = stops.withLock { state in
+            state.suspends += 1
+            return state.onSuspend
+        }
+        return try action()
+    }
 }
 
 extension GuestRequest {

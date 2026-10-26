@@ -28,6 +28,17 @@ struct MachineDetailView: View {
                 } else if case .paused(let reason?) = item.state {
                     Label(reason, systemImage: "pause.circle")
                         .foregroundStyle(.secondary)
+                } else if case .suspended(let suspension, let detail) = item.state {
+                    if let suspension {
+                        LabeledContent("Saved") {
+                            Text(suspension.savedAt, format: .dateTime)
+                        }
+                        LabeledContent("Saved Memory", value: CreationText.size(suspension.bytes))
+                    }
+                    if let detail {
+                        Label(detail, systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 switch item.shownNetwork {
                 case .off?:
