@@ -1,0 +1,173 @@
+import CryptoKit
+import Foundation
+import OSMatesThirdParty
+import Testing
+
+// The repository's own ThirdParty folder, read through #filePath as WindowsDriverTests reads it.
+@Suite struct ComponentManifestTests {
+    static let repository = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    static let thirdParty = repository.appending(path: "ThirdParty")
+
+    static func manifests() throws -> [ComponentManifest] {
+        try ComponentManifest.load(from: thirdParty)
+    }
+
+    static func manifest(_ id: String) throws -> ComponentManifest {
+        try #require(try manifests().first { $0.id == id })
+    }
+
+    static func text(_ path: String) throws -> String {
+        try String(contentsOf: repository.appending(path: path), encoding: .utf8)
+    }
+
+    @Test func everyThirdPartyFolderHasAManifest() throws {
+        let folders = try FileManager.default.contentsOfDirectory(atPath: Self.thirdParty.path)
+            .filter { !$0.hasPrefix(".") && !$0.hasSuffix(".md") }
+
+        #expect(try Self.manifests().map(\.id) == folders.sorted())
+    }
+
+    @Test func everyNoticeFileExists() throws {
+        for manifest in try Self.manifests() {
+            #expect(!manifest.notices.isEmpty, "\(manifest.id)")
+            for case .file(let name) in manifest.notices {
+                #expect(
+                    FileManager.default.fileExists(
+                        atPath: Self.thirdParty.appending(path: "\(manifest.id)/\(name)").path),
+                    "\(manifest.id)/\(name)")
+            }
+        }
+    }
+
+    // Every file but the README and the manifest is listed with its SHA-256, which it still has.
+    @Test func everyVendoredFileMatchesItsDigest() throws {
+        for manifest in try Self.manifests() {
+            let folder = Self.thirdParty.appending(path: manifest.id)
+            let found = try FileManager.default.subpathsOfDirectory(atPath: folder.path).filter { path in
+                var isDirectory: ObjCBool = false
+                FileManager.default.fileExists(atPath: folder.appending(path: path).path, isDirectory: &isDirectory)
+                return !isDirectory.boolValue && !["README.md", ComponentManifest.fileName].contains(path)
+                    && !path.hasSuffix(".DS_Store")
+            }
+            #expect(found.sorted() == manifest.files.keys.sorted(), "\(manifest.id)")
+            for (path, digest) in manifest.files {
+                let data = try Data(contentsOf: folder.appending(path: path))
+                #expect(
+                    SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() == digest,
+                    "\(manifest.id)/\(path)")
+            }
+        }
+    }
+
+    @Test func everyBinaryTargetIsAComponent() throws {
+        let package = try Self.text("Packages/OSMatesKit/Package.swift")
+        let targets = package.matches(of: /\.binaryTarget\(name: "([^"]+)"/).map { String($0.output.1) }
+        let fed = try Self.manifests().filter { $0.binaryTarget != nil }
+
+        #expect(!targets.isEmpty)
+        for target in targets {
+            #expect(fed.contains { $0.binaryTarget == target }, "\(target)")
+        }
+        #expect(Set(fed.filter { $0.binaryTarget == "CLibTPMS" }.map(\.id)) == ["openssl", "libtpms"])
+    }
+
+    @Test func everyPackageResolvedPinIsAComponent() throws {
+        let resolved = try PackageResolved.decoded(
+            from: Data(contentsOf: Self.repository.appending(path: PackageResolved.path)))
+        let named = try Self.manifests().compactMap { manifest -> String? in
+            if case .packageResolved(let identity) = manifest.version { identity } else { nil }
+        }
+
+        #expect(!resolved.pins.isEmpty)
+        #expect(Set(resolved.pins.map(\.identity)) == Set(named))
+    }
+
+    // Only the manifests pin what the script builds.
+    @Test func buildLibTPMSHasNoPinsOfItsOwn() throws {
+        let script = try Self.text("scripts/build-libtpms.sh")
+
+        #expect(script.contains("manifest openssl version") && script.contains("manifest libtpms version"))
+        #expect(!script.contains(/[0-9a-f]{64}/))
+        #expect(!script.contains(/(OPENSSL|LIBTPMS)_(VERSION|SHA256|URL)=[^$]/))
+        for id in ["openssl", "libtpms"] {
+            guard case .fixed(let version) = try Self.manifest(id).version else {
+                Issue.record("\(id)'s manifest pins no version")
+                continue
+            }
+            #expect(!script.contains(version), "\(id) \(version)")
+        }
+    }
+
+    // What comes with Rust's targets or llvm-mingw is checked again at every update of either pin.
+    @Test func toolchainFactsFollowTheToolchainPins() throws {
+        let rust = try #require(
+            try Self.text("osmates-agent/rust-toolchain.toml").firstMatch(of: /channel = "([^"]+)"/)?.output.1)
+        let llvmMingw = try #require(
+            try Self.text("scripts/fetch-llvm-mingw.sh").firstMatch(of: /VERSION=(\d+)/)?.output.1)
+        let manifests = try Self.manifests()
+
+        for id in ["rust-std", "musl", "llvm-libunwind", "llvm-compiler-rt"] {
+            #expect(try Self.manifest(id).checkedWith["rust"] == String(rust), "\(id)")
+        }
+        for id in ["llvm-libunwind", "llvm-compiler-rt", "mingw-w64-runtime"] {
+            #expect(try Self.manifest(id).checkedWith["llvm-mingw"] == String(llvmMingw), "\(id)")
+        }
+        for manifest in manifests {
+            if let checked = manifest.checkedWith["rust"] {
+                #expect(checked == String(rust), "\(manifest.id)")
+            }
+            if let checked = manifest.checkedWith["llvm-mingw"] {
+                #expect(checked == String(llvmMingw), "\(manifest.id)")
+            }
+        }
+    }
+
+    // mingw-w64's LGPL headers and IDLs from Wine stay out of the agent only while it compiles no C (ADR-0087).
+    @Test func theAgentCompilesNoC() throws {
+        let lock = try Self.text("osmates-agent/Cargo.lock")
+        let crates = Set(lock.matches(of: /^name = "([^"]+)"$/.anchorsMatchLineEndings()).map { String($0.output.1) })
+
+        #expect(crates.contains("osmates-agent"))
+        #expect(
+            crates.isDisjoint(with: ["cc", "cmake"]),
+            "A crate compiles C: check the Windows agent's link again and set mingw-w64-runtime's checkedWith.")
+    }
+
+    // WinFsp's exception asks for this notice and a link to its repository in the UI (ADR-0043).
+    @Test func winFspNoticeCarriesItsCopyrightAndLink() throws {
+        let winFsp = try Self.manifest("winfsp")
+        let license = try Self.text("ThirdParty/winfsp/License.txt").split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
+
+        #expect(winFsp.copyright == "WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos")
+        #expect(license.contains(winFsp.copyright))
+        #expect(winFsp.homepage == URL(string: "https://github.com/winfsp/winfsp"))
+        #expect(winFsp.license == .license("LicenseRef-WinFsp"))
+        #expect(winFsp.sourceArchive?.name == "winfsp-2.1-source.tar.gz")
+    }
+
+    @Test func refusesAnUnknownUsage() {
+        let json = """
+            {"name": "x", "supplier": "Organization: x", "homepage": "https://x.org", "purl": "pkg:generic/x",
+             "license": "MIT", "copyright": "x", "notices": ["LICENSE"], "usage": ["inOSMates", "onTheMoon"]}
+            """
+
+        #expect(throws: ThirdPartyError.unknownUsage("x", "onTheMoon")) {
+            try ComponentManifest.decode(Data(json.utf8), id: "x")
+        }
+    }
+
+    @Test func readsUsagesWithTheirOwnVersions() throws {
+        let libunwind = try Self.manifest("llvm-libunwind")
+
+        #expect(
+            libunwind.usage == [
+                .linkedIntoAgent([.linux], version: .toolchain(.rustLLVM)),
+                .linkedIntoAgent([.windows], version: .toolchain(.llvmMingwLLVM)),
+            ])
+        #expect(try Self.manifest("rust-std").notices == [.toolchain(.rust)])
+        #expect(try Self.manifest("sparkle").version == .packageResolved("sparkle"))
+        #expect(try Self.manifest("edk2").version == nil)
+    }
+}

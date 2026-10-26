@@ -1,0 +1,3 @@
+WinFsp - Windows File System Proxy,
+    Copyright (C) Bill Zissimopoulos
+GNU GENERAL PUBLIC LICENSE
