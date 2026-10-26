@@ -236,7 +236,7 @@ struct LibraryView: View {
             Text(
                 "Stop the machine: its guest waits for its TPM’s state to be saved, so it is turned off at once unless Windows is installing updates"
             )
-        case .volumeFull, .person, nil:
+        case .volumeFull, .volumeLow, .person, nil:
             Text(
                 "Stop the machine: its guest waits for room on the Mac’s disk, so it is turned off at once unless Windows is installing updates"
             )

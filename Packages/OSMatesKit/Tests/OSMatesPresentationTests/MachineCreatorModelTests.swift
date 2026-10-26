@@ -255,7 +255,7 @@ import Testing
     }
 
     @Test func refusesCreateWithoutSpace() async throws {
-        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 1 << 20))
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 1 << 20, free: 1 << 20))
         let model = try await makeModel()
         try choose("debian-13", in: model)
 

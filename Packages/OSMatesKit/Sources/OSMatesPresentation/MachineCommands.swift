@@ -58,7 +58,8 @@ public struct MachineTraits: Hashable, Sendable {
     }
 }
 
-// A full host volume leaves only Force Stop: the guest can neither resume nor shut down until there is room.
+// A full host volume leaves only Force Stop: the guest can neither resume nor shut down until there is room. A machine
+// paused before its volume filled can still shut down on the room it kept (ADR-0073).
 public struct MachineCommands: Hashable, Sendable {
     public enum Primary: Hashable, Sendable {
         case start
@@ -89,7 +90,8 @@ public struct MachineCommands: Hashable, Sendable {
             primary = .pause
             canDoPrimary = report.state == .running
         }
-        canShutDown = report.state == .running || personPaused
+        canShutDown =
+            report.state == .running || (report.state == .paused && report.pauseReason?.letsTheGuestShutDown == true)
         canForceStop = isAlive
         canTakeSnapshot = traits.isLibraryMachine && (report.state == .running || personPaused)
         canSendKeys = report.state == .running
