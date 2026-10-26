@@ -129,7 +129,7 @@ struct WindowsSuitePlanTests {
                 "share-events", "click", "keyboard-wake", "typing",
                 "throughput", "disk", "trim", "disk-fragment", "disk-snapshot", "disk-clone", "disk-clone-boot",
                 "disk-clone-delete", "disk-desktop-run", "disk-snapshot-delete", "disk-compact", "restart-loop",
-                "bitlocker", "keyboard-layouts", "lock-and-sign-out", "power-button", "snapshot-revert",
+                "bitlocker", "disk-grow", "keyboard-layouts", "lock-and-sign-out", "power-button", "snapshot-revert",
                 "memory-snapshot", "settings-and-session", "clone", "keyboard-bugcheck", "moved-bundle",
                 "servicing-stop",
             ])
@@ -171,8 +171,10 @@ struct WindowsSuitePlanTests {
         #expect(try step("restarts") == Plan.Step("restarts", needs: [.agent], modes: [.iso]))
         #expect(
             try Plan.select("bitlocker...lock-and-sign-out", from: steps.map(\.id)) == [
-                "bitlocker", "keyboard-layouts", "lock-and-sign-out",
+                "bitlocker", "disk-grow", "keyboard-layouts", "lock-and-sign-out",
             ])
+        // ST-01: after BitLocker is on, on the run's machine (ADR-0088).
+        #expect(try step("disk-grow") == Plan.Step("disk-grow", needs: [.bitLocker, .desktop]))
 
         // A kept clone runs every step but install, first-desktop and the ISO's own by default.
         let settings: Set<String> = ["OSMATES_AGENT_VARIANT", "OSMATES_FIO_MSI", "OSMATES_WINDOWS_UPDATE"]

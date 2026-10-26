@@ -166,6 +166,17 @@ extension IntegrationEnvironment {
         try DiskImageFile.cloneID(of: url)
     }
 
+    // As a disk's growth does it (ADR-0088).
+    static func grow(_ url: URL, to size: UInt64) throws {
+        try DiskImageFile.grow(url, to: size)
+    }
+
+    // A stopped machine's partition table, read on the host as osmatesd reads it.
+    static func partitionTable(of url: URL) throws -> GUIDPartitionTable {
+        let size = try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? UInt64 ?? 0
+        return try DiskImageFile.partitionTable(of: url, diskSize: size)
+    }
+
     private static func dataRuns(_ descriptor: Int32) throws -> [Range<off_t>] {
         var runs: [Range<off_t>] = []
         var position: off_t = 0

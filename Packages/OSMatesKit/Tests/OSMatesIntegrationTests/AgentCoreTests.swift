@@ -232,12 +232,14 @@ final class MCPSession: @unchecked Sendable {
 
     // Allows the test runner on `machine` first, as the person would, unless a test leaves that to the sheet
     // (ADR-0077).
-    init(environment: IntegrationEnvironment, machine: String, allowing: Bool = true) throws {
+    init(environment: IntegrationEnvironment, machine: String, allowing: Bool = true, profile: AgentProfile = .full)
+        throws
+    {
         if allowing {
             try environment.allowAgents(on: machine)
         }
         process.executableURL = environment.cli
-        process.arguments = ["mcp"]
+        process.arguments = ["mcp", "--profile", profile.rawValue]
         process.standardInput = input
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice

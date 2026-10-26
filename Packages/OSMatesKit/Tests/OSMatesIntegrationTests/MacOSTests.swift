@@ -197,6 +197,7 @@ extension IntegrationTests {
                 try await environment.eventually(timeout: .seconds(120)) {
                     try environment.status(of: spec)?.state == .stopped
                 })
+            try await growsTheDiskAndItsContainer(of: name, bundle: bundle, in: environment)
             // A snapshot keeps the auxiliary storage with the disk.
             try environment.run(environment.cli, "snapshot", "create", name, "--name", "installed")
             let snapshots = try FileManager.default.contentsOfDirectory(
