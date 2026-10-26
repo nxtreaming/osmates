@@ -8,6 +8,9 @@
   [ADR-0078](0078-network-start-and-readiness.md): a revert to memory on a network of the worker's own detaches the
   device for 2 seconds so that the guest renews its address, and memory saved from a run without its network is restored
   without it.
+  Points 4 and 6 are amended by [ADR-0079](0079-snapshots-and-machine-settings.md): a revert first snapshots the
+  machine as its policy says, a memory snapshot brings back the hardware it was saved with, and saved memory that does
+  not load boots the disk.
 - Date: 2026-10-07
 - Evidence: [spike S4](../spikes/2026-10-07-s4-live-snapshots.md), `IntegrationTests.Snapshots`
 

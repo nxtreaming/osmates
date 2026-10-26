@@ -19,6 +19,10 @@
     window's requests for the person;
   - [ADR-0056](0056-ssh.md)'s two parts left for SF-01: `sshEndpoint` is the app's and the command line's, and a
     machine an agent made has no bare ssh name.
+
+  Point 10 is amended by [ADR-0079](0079-snapshots-and-machine-settings.md): a session's snapshot the person keeps
+  outlives the last 3, and Undo Agent Session saves the machine first as its snapshot policy says and only then ends
+  the session, so that a save that fails leaves the session going.
 - Date: 2026-10-24
 - Evidence: `AgentOperationTests`, `AgentProfileTests`, `PermissionGrantTests`, `LeaseBookTests`, `ApprovalTests`,
   `AgentClientTests`, `SnapshotRecordTests`, `MachineConfigurationTests.keepsTheCreatorAndTheAdministrator`,

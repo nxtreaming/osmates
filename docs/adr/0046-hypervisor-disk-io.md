@@ -22,6 +22,8 @@
   Point 10 is amended by [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md): a request about a program waits
   for a held guest through its follower, which asks again. The closing paragraph's Dataset Management is amended by
   [ADR-0075](0075-disks-give-freed-blocks-back.md): it and Write Zeroes punch holes in the disk image.
+  [ADR-0079](0079-snapshots-and-machine-settings.md): a machine paused for disk space is reverted without the snapshot
+  before, and the result says so.
 - Date: 2026-10-11
 - Evidence: `NVMeTests`, `BlockStorageTests`, `MachineHoldsTests` and `PCISlotsTests`, also under Thread Sanitizer,
   `VirtualMachineRunnerTests` (`reportsAPauseWhileTheHostDiskIsFull`, `stopsAPausedMachineAtOnce`,

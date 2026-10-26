@@ -5,7 +5,9 @@
   [ADR-0056](0056-ssh.md): a bundle keeps `ssh/`, the machine's SSH key and its guest's pinned host keys. A staging
   bundle holds `worker.lock` while its installation runs
   ([ADR-0063](0063-a-creations-worker-ends-with-its-creation.md)). Point 1 is amended by
-  [ADR-0065](0065-windows-clock-keeps-local-time.md): a worker also writes the machine's `clock`.
+  [ADR-0065](0065-windows-clock-keeps-local-time.md): a worker also writes the machine's `clock`. Point 2 is amended by
+  [ADR-0079](0079-snapshots-and-machine-settings.md): `config.json` has `snapshotPolicy` and a macOS machine's
+  `requirements`, and a snapshot keeps `screen.png` and its origin, hardware and whether it is kept.
 - Date: 2026-10-07
 - Evidence: the bundle layouts of four open-source tools on Virtualization.framework; probe [P1](../spikes/probes/p1); `IntegrationTests.CloudImages`, `OSMatesStorageTests`
 
