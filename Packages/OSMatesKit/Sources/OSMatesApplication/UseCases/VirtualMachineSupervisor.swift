@@ -625,7 +625,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return nil
     }
 
-    // Nil when the stop goes on without a diff: no tools for it, or one under way already, which this stop joins.
+    // Nil when the stop goes on without a diff: no tools for it, or a hold of the host's, which keeps the machine
+    // (ADR-0082). A stop joins a diff under way.
     private func stopTakingDiff(of machine: MachineConfiguration) async throws -> String? {
         reapExitedWorkers()
         guard let record = records[machine.id], !record.status.state.isFinal else {
@@ -634,22 +635,34 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         guard record.status.workerProcessIdentifier != nil else { throw ServiceError.workerNotReady(machine.id) }
         guard let sync = workspaceSync else { return nil }
         if let path = takingDiffs[machine.id] { return path }
+        let pause = record.status.state == .paused ? record.status.pauseReason : nil
+        if let pause, pause != .person {
+            keepReasons[machine.id] = "it was paused because \(pause.cause)"
+            return nil
+        }
         let path = sync.defaultOutput(for: machine)
         takingDiffs[machine.id] = path
         await keepFinalThumbnail(of: machine.id)
         update(machine.id) { status in
             status.state = .stopping
-            status.detail = "taking the workspace's diff before it stops"
+            status.detail = Self.takingTheDiff
         }
-        Task { await self.finishStop(of: machine, diffTo: path, with: sync) }
+        Task { await self.finishStop(of: machine, diffTo: path, with: sync, resuming: pause == .person) }
         return path
     }
 
+    private static let takingTheDiff = "taking the workspace's diff before it stops"
+
     // After a push or diff under way, within `workspaceDiffAtStop`, or the machine stops and is kept.
-    private func finishStop(of machine: MachineConfiguration, diffTo path: String, with sync: WorkspaceSync) async {
+    private func finishStop(
+        of machine: MachineConfiguration, diffTo path: String, with sync: WorkspaceSync, resuming: Bool
+    ) async {
         let (wait, whole) = (timing.workspaceAgentWait, timing.workspaceDiffAtStop)
         do {
             let result = try await withDeadline(whole) { () -> WorkspaceDiffResult? in
+                if resuming {
+                    try await self.endPersonsPause(of: machine.id, within: wait)
+                }
                 while await self.isWorkingOnWorkspace(machine.id) {
                     try await Task.sleep(for: .milliseconds(250))
                 }
@@ -678,6 +691,16 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         update(machine.id) { $0.detail = nil }
         try? await requestStop(machine.id)
         _ = try? await forceUnlessStopped(machine.id)
+    }
+
+    // The person's pause ends before the diff, as it does before any stop (ADR-0048 point 15).
+    private func endPersonsPause(of id: VirtualMachineID, within wait: Duration) async throws {
+        guard let control = records[id]?.control else { throw ServiceError.workerNotReady(id) }
+        do {
+            try await answered(by: id, call: "the resume", within: wait) { try await control.resume() }
+        } catch ServiceError.notPaused {
+            // The person resumed it meanwhile.
+        }
     }
 
     private func isWorkingOnWorkspace(_ id: VirtualMachineID) -> Bool {
@@ -3029,13 +3052,17 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         if report.endsWorker {
             records[id]?.endingWorker = report.worker
         }
-        var detail = report.detail
+        var (state, detail) = (report.state, report.detail)
         if report.state == .running, let note = record.startNote {
             detail = detail.map { "\(note) \($0)" } ?? note
             records[id]?.startNote = nil
         }
+        // A sandbox's stop resumes the person's pause for its diff, and the machine stays stopping (ADR-0082).
+        if report.state == .running, takingDiffs[id] != nil {
+            (state, detail) = (.stopping, Self.takingTheDiff)
+        }
         update(id) { status in
-            status.state = report.state
+            status.state = state
             status.detail = detail
             status.pauseReason = report.pauseReason
             status.shutdownWait = report.shutdownWait

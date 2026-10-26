@@ -25,7 +25,8 @@
     (`aSpecFileMayForwardPorts`), `AgentOperationTests` (`forwardsNeedNetworkAndAskForEachAddition`),
     `PortForwardingTests`, `LoopbackListenersTests`, `GuestAgentClientTunnelTests`, `VirtualMachineRunnerTests` (in
     `VirtualMachineRunnerForwardTests.swift`), `VirtualMachineSupervisorTests` (in
-    `VirtualMachineSupervisorForwardTests.swift`, and `answersAtOnceForAMachineWithoutANetworkDevice` and
+    `VirtualMachineSupervisorForwardTests.swift`, `changesASpecFileMachineOnlyWhileItRuns` and
+    `clonesAndThrowawayRunsGetNoForwards` among them, and `answersAtOnceForAMachineWithoutANetworkDevice` and
     `answersAGuestWithoutAnIPv4AddressWithNone` in `VirtualMachineSupervisorSSHTests.swift`), `AgentGateTests`
     (`anAdditionNeedsNetworkAndAsksEachTime`, `aReadOnlySessionCannotForward`), `MessageEnvelopeTests`
     (`carriesASocketInAReply`, `refusesADescriptorThatIsNoSocket`), `PeerRoleTests`, `VirtualMachineToolboxTests` (in
@@ -51,6 +52,16 @@
   - `LoopbackListenersTests` repeats the probes that bear on the product: `rebindsOverTimeWait`,
     `aLaterWildcardServiceLosesLoopbackClients`, `refusesAPortAListenerHoldsOnEveryAddress`,
     `refusesAPortBoundButNotListening`, `mapsEACCESToDenied` and `udpCarries65507Bytes`.
+  - DV-01's final check found that a listener's stop closed its sockets later, on its Dispatch queue: an addition of
+    the same port in the same request could bind first, have its probe accepted by the old socket and fail as in use.
+    The stop now returns once both sockets are closed (point 3).
+    `LoopbackListenersTests.aStopReturnsOnceItsSocketsAreClosed` reads the process's descriptors,
+    `LoopbackListenersTests.aStopReturnsWhileReadsNeverRunDry` stops a socket that reads at once every time, and
+    `PortForwardingTests.aRemovalReturnsOnceItsSocketsAreClosed` holds the close. A bind right after the close is no
+    test of it, since a process spawned meanwhile holds every descriptor until its exec: in the probe
+    [`docs/spikes/probes/dv01`](../spikes/probes/dv01) on 2026-10-26, 45 to 111 of 20,000 binds right after closing a
+    listener failed in each of four runs while another thread started `/usr/bin/true` in a loop, through `posix_spawn`
+    and through `Process`, the listener close-on-exec, and none failed without.
   - XNU's `in_pcb.c`, `in6_pcb.c` and `ip6_input.c`, the vmnet header of the macOS 27 SDK, spike S3, the vmnet probes of
     the 2026-10-06 research, and Apple's forum thread 847642.
 
@@ -117,7 +128,10 @@ On the Mac:
    - A forward whose port is in use at start retries while the machine runs, after 1, 2, 4, 8 and 16 seconds and then
      every 30, without the probe. A change while running fails at once, naming the address and how to find its
      holder.
-   - Replacing a forward's target keeps its sockets. A removal and a stop reset their connections.
+   - Replacing a forward's target keeps its sockets. A removal and a stop reset their connections, and return once
+     the sockets are closed, so that a removal and an addition of the same port in one request bind again.
+   - A listener takes at most 64 connections or datagrams a pass. The close waits for the pass under way, so a flood
+     cannot hold a removal, and every connection accepted before the close is reset.
 4. **Peers.** A connection or datagram whose peer is not on the Mac's loopback is dropped before it takes a slot, and
    counted.
 5. **Agent.**
@@ -172,6 +186,8 @@ On the Mac:
      23 s for ssh's stream, the agent's wait, its 3 s connect and 10 s more
      ([ADR-0071](0071-guest-programs-outlive-a-silent-agent.md) point 14).
    - Clones and throwaway runs get no forwards, and `vm clone` says so. Snapshots and reverts leave them as they are.
+   - A spec file's machine takes changes through its worker while it runs. Stopped, it is no machine osmatesd knows,
+     and its forwards change in the spec file.
 9. **Surfaces.**
    - CLI: `osmates vm set --forward` and `--unforward`, and `vm info`.
    - MCP: `vm_forward` and `vm_info`. An agent needs scope `network`, which the sheet now shows as "Forward this Mac's
@@ -224,6 +240,9 @@ On the Mac:
   (RFC 6265 8.5). Forward only services you would run on the Mac. The same holds for OAuth loopback redirects
   (RFC 8252), which is why agents ask.
 - A guest without an agent has sockets that reset every connection, and the events say why.
+- A removal and an addition of one port in one request can still fail as in use if the worker starts a program, such
+  as `tar` for a copy or a drop, at that moment: the new process holds the closed sockets for microseconds, until its
+  exec.
 - ssh through the agent takes the agent channel's speed, and no longer waits 30 seconds for the person to allow the
   local network.
 - If Apple fixes FB24895264 and FB24895271, and a probe shows that a vmnet rule stays on loopback for both families,

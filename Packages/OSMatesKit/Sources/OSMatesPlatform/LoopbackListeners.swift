@@ -178,48 +178,41 @@ public struct LoopbackListeners: LoopbackListening {
 final class StreamSockets: StreamListener {
     let connections: AsyncStream<any HostStream>
     private let continuation: AsyncStream<any HostStream>.Continuation
-    private let queue: DispatchQueue
     private let sources: SourceSet
 
     init(descriptors: [Int32]) {
         (connections, continuation) = AsyncStream.makeStream(bufferingPolicy: .unbounded)
         let continuation = continuation
         let queue = DispatchQueue(label: "com.osmates.OSMates.forward.listener", qos: .userInitiated)
-        self.queue = queue
-        sources = SourceSet(
-            descriptors.map { descriptor in
-                let source = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: queue)
-                source.setEventHandler {
-                    while true {
-                        var storage = sockaddr_storage()
-                        var length = socklen_t(MemoryLayout<sockaddr_storage>.size)
-                        let client = withUnsafeMutablePointer(to: &storage) {
-                            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                                Darwin.accept(descriptor, $0, &length)
-                            }
+        sources = SourceSet(reading: descriptors, on: queue) { descriptor in
+            {
+                for _ in 0..<SourceSet.perPass {
+                    var storage = sockaddr_storage()
+                    var length = socklen_t(MemoryLayout<sockaddr_storage>.size)
+                    let client = withUnsafeMutablePointer(to: &storage) {
+                        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                            Darwin.accept(descriptor, $0, &length)
                         }
-                        guard client >= 0 else { return }
-                        Sockets.configure(client)
-                        Sockets.setNonBlocking(client)
-                        _ = Sockets.set(client, IPPROTO_TCP, TCP_NODELAY, 1)
-                        guard let peer = Sockets.peer(of: storage) else {
-                            Darwin.close(client)
-                            continue
-                        }
-                        continuation.yield(DescriptorStream(descriptor: client, peer: peer))
                     }
+                    guard client >= 0 else { return }
+                    Sockets.configure(client)
+                    Sockets.setNonBlocking(client)
+                    _ = Sockets.set(client, IPPROTO_TCP, TCP_NODELAY, 1)
+                    guard let peer = Sockets.peer(of: storage) else {
+                        Darwin.close(client)
+                        continue
+                    }
+                    continuation.yield(DescriptorStream(descriptor: client, peer: peer))
                 }
-                source.setCancelHandler { Darwin.close(descriptor) }
-                source.activate()
-                return source
-            })
+            }
+        }
     }
 
-    func stop() {
-        queue.async { [sources, continuation] in
-            sources.cancel()
-            continuation.finish()
-        }
+    // The stream ends after the cancel, which waits for the pass under way, so every accepted connection reaches the
+    // reader that resets it (ADR-0084).
+    func stop() async {
+        await sources.cancelAndClose()
+        continuation.finish()
     }
 
     deinit {
@@ -243,28 +236,23 @@ final class DatagramSockets: DatagramListener {
         let continuation = continuation
         let queue = DispatchQueue(label: "com.osmates.OSMates.forward.datagrams", qos: .userInitiated)
         self.queue = queue
-        sources = SourceSet(
-            descriptors.map { descriptor in
-                let source = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: queue)
-                source.setEventHandler {
-                    var buffer = [UInt8](repeating: 0, count: Self.buffer)
-                    while true {
-                        var storage = sockaddr_storage()
-                        var length = socklen_t(MemoryLayout<sockaddr_storage>.size)
-                        let count = withUnsafeMutablePointer(to: &storage) {
-                            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                                recvfrom(descriptor, &buffer, buffer.count, 0, $0, &length)
-                            }
+        sources = SourceSet(reading: descriptors, on: queue) { descriptor in
+            {
+                var buffer = [UInt8](repeating: 0, count: Self.buffer)
+                for _ in 0..<SourceSet.perPass {
+                    var storage = sockaddr_storage()
+                    var length = socklen_t(MemoryLayout<sockaddr_storage>.size)
+                    let count = withUnsafeMutablePointer(to: &storage) {
+                        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                            recvfrom(descriptor, &buffer, buffer.count, 0, $0, &length)
                         }
-                        guard count >= 0 else { return }
-                        guard let peer = Sockets.peer(of: storage) else { continue }
-                        continuation.yield(HostDatagram(data: Data(buffer.prefix(count)), peer: peer))
                     }
+                    guard count >= 0 else { return }
+                    guard let peer = Sockets.peer(of: storage) else { continue }
+                    continuation.yield(HostDatagram(data: Data(buffer.prefix(count)), peer: peer))
                 }
-                source.setCancelHandler { Darwin.close(descriptor) }
-                source.activate()
-                return source
-            })
+            }
+        }
     }
 
     func send(_ data: Data, to peer: HostPeer) async throws {
@@ -315,11 +303,9 @@ final class DatagramSockets: DatagramListener {
         }
     }
 
-    func stop() {
-        queue.async { [sources, continuation] in
-            sources.cancel()
-            continuation.finish()
-        }
+    func stop() async {
+        await sources.cancelAndClose()
+        continuation.finish()
     }
 
     deinit {

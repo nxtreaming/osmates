@@ -493,6 +493,27 @@ import Testing
         try await eventually { guest.tunnels.closed.map(\.reset) == [true] }
     }
 
+    // `vm set --unforward P --forward P:…` in one request: the removal returns once its sockets are closed, so the
+    // addition binds the port again.
+    @Test func aRemovalReturnsOnceItsSocketsAreClosed() async throws {
+        let forwarding = forwarding()
+        await forwarding.start([Self.web, Self.dns])
+        listening.holdStops()
+        let removals = Task {
+            await forwarding.remove(Self.web.key)
+            await forwarding.remove(Self.dns.key)
+            return listening.isListening(Self.web.hostPort) || listening.isListening(Self.dns.hostPort, .udp)
+        }
+        try await eventually { listening.heldStops == 1 }
+        listening.releaseStops()
+
+        #expect(await removals.value == false, "each removal returned after its close")
+        try await forwarding.add(Self.web)
+        try await forwarding.add(Self.dns)
+        #expect(listening.isListening(Self.web.hostPort) && listening.isListening(Self.dns.hostPort, .udp))
+        #expect(await forwarding.statuses().map(\.state) == [.listening, .listening])
+    }
+
     @Test func stopResetsEverything() async throws {
         guest.tunnels.serve(.sink(capacity: 1 << 20), on: 80)
         let forwarding = forwarding()

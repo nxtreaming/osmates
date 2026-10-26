@@ -19,11 +19,25 @@ public final class FakeLoopbackListening: LoopbackListening {
     }
 
     private let state = Mutex(State())
+    private let closing = FakeGate()
 
     public init() {}
 
     public var listens: [Listen] {
         state.withLock { $0.listens }
+    }
+
+    // Stops close their sockets only once `releaseStops()` lets them, as a close that takes its time.
+    public func holdStops() {
+        closing.hold()
+    }
+
+    public func releaseStops() {
+        closing.release()
+    }
+
+    public var heldStops: Int {
+        closing.waiting
     }
 
     // Listens on the port fail with `error` until it is nil again.
@@ -43,7 +57,7 @@ public final class FakeLoopbackListening: LoopbackListening {
     public func listenForStreams(on port: UInt16, probing: Bool) async throws(LoopbackListenError)
         -> any StreamListener
     {
-        let listener = FakeStreamListener()
+        let listener = FakeStreamListener(closing: closing)
         try state.withLock { state throws(LoopbackListenError) in
             state.listens.append(Listen(port: port, transport: .tcp, probing: probing))
             if let refusal = state.refusals[port] { throw refusal }
@@ -53,7 +67,7 @@ public final class FakeLoopbackListening: LoopbackListening {
     }
 
     public func listenForDatagrams(on port: UInt16) async throws(LoopbackListenError) -> any DatagramListener {
-        let listener = FakeDatagramListener()
+        let listener = FakeDatagramListener(closing: closing)
         try state.withLock { state throws(LoopbackListenError) in
             state.listens.append(Listen(port: port, transport: .udp, probing: false))
             if let refusal = state.refusals[port] { throw refusal }
@@ -91,10 +105,12 @@ public final class FakeLoopbackListening: LoopbackListening {
 final class FakeStreamListener: StreamListener {
     let connections: AsyncStream<any HostStream>
     private let continuation: AsyncStream<any HostStream>.Continuation
+    private let closing: FakeGate
     private let stopped = Mutex(false)
 
-    init() {
+    init(closing: FakeGate) {
         (connections, continuation) = AsyncStream.makeStream()
+        self.closing = closing
     }
 
     var isStopped: Bool { stopped.withLock { $0 } }
@@ -103,19 +119,22 @@ final class FakeStreamListener: StreamListener {
         continuation.yield(stream)
     }
 
-    func stop() {
-        stopped.withLock { $0 = true }
+    func stop() async {
         continuation.finish()
+        await closing.pass()
+        stopped.withLock { $0 = true }
     }
 }
 
 final class FakeDatagramListener: DatagramListener {
     let datagrams: AsyncStream<HostDatagram>
     private let continuation: AsyncStream<HostDatagram>.Continuation
+    private let closing: FakeGate
     private let state = Mutex((stopped: false, replies: [HostPeer: [Data]]()))
 
-    init() {
+    init(closing: FakeGate) {
         (datagrams, continuation) = AsyncStream.makeStream()
+        self.closing = closing
     }
 
     var isStopped: Bool { state.withLock { $0.stopped } }
@@ -132,9 +151,10 @@ final class FakeDatagramListener: DatagramListener {
         state.withLock { $0.replies[peer, default: []].append(data) }
     }
 
-    func stop() {
-        state.withLock { $0.stopped = true }
+    func stop() async {
         continuation.finish()
+        await closing.pass()
+        state.withLock { $0.stopped = true }
     }
 }
 
@@ -272,6 +292,41 @@ public struct FakeConnectionPair: Sendable {
         let connection = FakeConnection()
         forward = FakeHostStream(connection: connection, peer: peer)
         client = FakeClient(connection: connection)
+    }
+}
+
+// While it is held, each pass waits for the release.
+final class FakeGate: Sendable {
+    private let state = Mutex<(held: Bool, waiters: [CheckedContinuation<Void, Never>])>((false, []))
+
+    var waiting: Int {
+        state.withLock { $0.waiters.count }
+    }
+
+    func hold() {
+        state.withLock { $0.held = true }
+    }
+
+    func release() {
+        let waiters = state.withLock { state in
+            state.held = false
+            defer { state.waiters = [] }
+            return state.waiters
+        }
+        for waiter in waiters {
+            waiter.resume()
+        }
+    }
+
+    func pass() async {
+        await withCheckedContinuation { continuation in
+            let now = state.withLock { state in
+                guard state.held else { return true }
+                state.waiters.append(continuation)
+                return false
+            }
+            if now { continuation.resume() }
+        }
     }
 }
 

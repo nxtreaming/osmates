@@ -16,8 +16,29 @@ public actor FakeMachineStore: MachineStore {
         failure = error
     }
 
+    private var holdsListings = false
+    private var heldListings: [CheckedContinuation<Void, Never>] = []
+
     public func machines() async throws -> [MachineConfiguration] {
-        configurations.values.sorted { $0.name < $1.name }
+        if holdsListings {
+            await withCheckedContinuation { heldListings.append($0) }
+        }
+        return configurations.values.sorted { $0.name < $1.name }
+    }
+
+    // Listings of the machines wait until `releaseListings()`.
+    public func holdListings() {
+        holdsListings = true
+    }
+
+    public func releaseListings() {
+        holdsListings = false
+        for listing in heldListings { listing.resume() }
+        heldListings = []
+    }
+
+    public var waitingListings: Int {
+        heldListings.count
     }
 
     public private(set) var rewrittenSeeds: [VirtualMachineID: [CloudInitSeed]] = [:]

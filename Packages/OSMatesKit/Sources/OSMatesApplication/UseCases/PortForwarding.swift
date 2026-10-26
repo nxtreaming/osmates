@@ -48,10 +48,10 @@ public actor PortForwarding {
         case stream(any StreamListener)
         case datagram(any DatagramListener)
 
-        func stop() {
+        func stop() async {
             switch self {
-            case .stream(let listener): listener.stop()
-            case .datagram(let listener): listener.stop()
+            case .stream(let listener): await listener.stop()
+            case .datagram(let listener): await listener.stop()
             }
         }
     }
@@ -149,11 +149,17 @@ public actor PortForwarding {
         }
     }
 
-    public func remove(_ key: PortForward.Key) {
-        guard let entry = entries.removeValue(forKey: key) else { return }
+    // Returns once the forward's sockets are closed, so that a removal and an addition of the same port in one request
+    // bind again.
+    public func remove(_ key: PortForward.Key) async {
+        await detach(key)?.stop()
+    }
+
+    // The forward goes at once, with its connections and flows; its listener is the caller's to stop.
+    private func detach(_ key: PortForward.Key) -> Listener? {
+        guard let entry = entries.removeValue(forKey: key) else { return nil }
         order.removeAll { $0 == key }
         entry.retry?.cancel()
-        entry.listener?.stop()
         for (id, connection) in connections where connection.key == key {
             end(id, connection)
         }
@@ -161,6 +167,7 @@ public actor PortForwarding {
             flow.datagrams.finish()
             flows[flowKey] = nil
         }
+        return entry.listener
     }
 
     public func statuses() -> [ForwardStatus] {
@@ -173,13 +180,14 @@ public actor PortForwarding {
         }
     }
 
-    public func stop() {
+    public func stop() async {
         isStopped = true
-        for key in order {
-            remove(key)
-        }
+        let listeners = order.compactMap { detach($0) }
         for (id, connection) in connections {
             end(id, connection)
+        }
+        for listener in listeners {
+            await listener.stop()
         }
     }
 
@@ -197,7 +205,7 @@ public actor PortForwarding {
         case .udp: listener = .datagram(try await listening.listenForDatagrams(on: forward.hostPort))
         }
         guard entries[key]?.generation == generation, !isStopped else {
-            listener.stop()
+            await listener.stop()
             return
         }
         entries[key]?.listener = listener

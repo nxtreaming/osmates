@@ -166,8 +166,8 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 paused because its volume is nearly full resumes for its shutdown on the room it kept, and is turned \
                 off only if that room runs out. --force turns the machine off at once. An ephemeral machine with a \
                 workspace takes its diff while it stops, and this says where the patch goes; one whose agent does not \
-                answer, whose diff fails or that is forced off is kept, until `osmates workspace diff` takes the diff \
-                or `osmates vm delete` drops it.
+                answer, whose diff fails, that the host holds paused or that is forced off is kept, until \
+                `osmates workspace diff` takes the diff or `osmates vm delete` drops it.
                 """)
 
         @Argument(help: "The machine's identifier or name.")

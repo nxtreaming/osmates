@@ -153,15 +153,38 @@ extension VirtualMachineSupervisorTests {
         #expect(try await supervisor.info(of: "dev").forwards == served)
     }
 
-    @Test func clonesGetNoForwards() async throws {
+    // A spec file's machine takes forwards through its worker only while it runs (ADR-0084 point 8).
+    @Test func changesASpecFileMachineOnlyWhileItRuns() async throws {
+        let supervisor = makeSupervisor()
+        let spec = Fixtures.spec()
+        _ = try await supervisor.start(spec)
+        _ = try await supervisor.checkIn(spec.id, worker: 4242, control: control)
+        try await supervisor.report(.running, detail: nil, for: spec.id)
+
+        let statuses = try await supervisor.changeForwards(of: spec.name, adding: [Self.web], removing: [])
+
+        #expect(control.appliedChanges == [.forward(Self.web)])
+        #expect(statuses.map(\.forward) == [Self.web] && statuses.allSatisfy { $0.state == .listening })
+        try await supervisor.report(.stopped, detail: nil, for: spec.id)
+        await #expect(throws: ServiceError.noSuchMachine(spec.name)) {
+            _ = try await supervisor.changeForwards(of: spec.name, adding: [Self.api], removing: [])
+        }
+        #expect(control.appliedChanges == [.forward(Self.web)], "a stopped worker is asked nothing")
+    }
+
+    // `vm clone` and the clone a throwaway run makes (ADR-0033 points 3 and 7).
+    @Test func clonesAndThrowawayRunsGetNoForwards() async throws {
         let supervisor = makeSupervisor()
         _ = try await createMachine(in: supervisor)
         _ = try await supervisor.changeForwards(of: "dev", adding: [Self.web], removing: [])
 
         let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "dev-copy"))
+        let run = try await supervisor.cloneMachine(
+            CloneRequest(source: "dev", name: "dev-run", isEphemeral: true, clipboard: .off, shares: []))
 
-        #expect(clone.forwards == nil)
+        #expect(clone.forwards == nil && run.forwards == nil)
         #expect(try await library.machine(named: "dev-copy").forwards == nil)
+        #expect(try await library.machine(named: "dev-run").forwards == nil)
         #expect(try await library.machine(named: "dev").forwards == [Self.web])
     }
 

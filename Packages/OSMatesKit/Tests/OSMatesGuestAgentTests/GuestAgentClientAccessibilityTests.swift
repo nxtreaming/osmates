@@ -230,10 +230,12 @@ import Testing
         #expect(text.contains("Clones of the machine keep it."))
     }
 
+    // Only exactly {"permission": "accessibility"} is the permission's error (ADR-0081 point 14).
     @Test func otherPermissionDataClosesTheConnection() async throws {
         let message = "macOS has not allowed OSMates Agent to use accessibility features"
         for details: [String: Any]? in [
             nil, ["permission": "screen"], ["permission": "accessibility", "user": "dat"], ["permission": 7], [:],
+            ["permission": "accessibility", "scope": "all"], ["permission": "accessibility", "user": NSNull()],
         ] {
             let client = try await Self.refusing(-32011, message, details).connect()
             await #expect(throws: ServiceError.self) {
