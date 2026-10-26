@@ -33,10 +33,13 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
 - For a running machine on OSMates' own engine (every Windows machine), `vm_info`'s `activity.guestBusy` says how
   busy the guest kept its CPUs over the last 5 seconds: wait for it to fall before a snapshot after an update, or
   before timing anything.
-- A machine in state `paused` waits for room on the host's disk, as its detail says, and so does a creation whose
-  installation says paused; new guest commands, clipboard reads and writes and resizes fail until then, and one
-  already running finishes after it. Tell the user to free space there, or stop the machine. A machine the person
-  paused says so and refuses input the same way; do not resume a machine you did not pause.
+- A machine in state `paused` waits for room on the host's disk, full or nearly full, as its detail says, and so
+  does a creation whose installation says paused; new guest commands, clipboard reads and writes and resizes fail
+  until then, and one already running finishes after it. It continues by itself once there is room. Tell the user to
+  free space there, or stop the machine: `vm_stop` shuts down one paused while the disk is nearly full cleanly. A
+  machine the person paused says so and refuses input the same way; do not resume a machine you did not pause.
+- `vm_start`, `vm_clone` and `vm_snapshot` can be refused for room on the Mac's disk, with how much to free. A
+  machine whose guest kernel panicked is `failed`, with the panic in its detail.
 - `vm_create` makes a Linux machine from a cloud image in about a minute. `macos` downloads about 17 GB and ends
   with the guest agent installed, and `windows` needs the path of an ISO image the user has and installs for 20
   minutes; both need the account's password, so ask before creating those.

@@ -77,9 +77,12 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         registers.withLock { resetController() }
     }
 
-    // Before guest memory goes: from here on no device wake or check writes to it.
+    // Before guest memory goes: from here on no device wake or check writes to it, and the devices' readers end.
     func stop() {
         registers.withLock { stopped = true }
+        for device in devices {
+            device.stop()
+        }
     }
 
     // MARK: - Saved state (ADR-0064)

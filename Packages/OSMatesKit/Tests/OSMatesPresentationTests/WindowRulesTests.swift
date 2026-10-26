@@ -263,6 +263,14 @@ import Testing
         #expect(held.canForceStop)
     }
 
+    // The guest shuts down on the room it kept; it resumes and takes snapshots only once the volume has room (ADR-0073).
+    @Test func shutsDownAMachinePausedForRoom() {
+        let held = commands(.paused, .volumeLow(path: "/v/disk.img", resumesAt: 6 << 30))
+        #expect(held.canShutDown && held.canForceStop)
+        #expect(held.primary == .resume && !held.canDoPrimary)
+        #expect(!held.canTakeSnapshot && !held.canSendKeys)
+    }
+
     @Test func shutDownWhileRunningOrPausedByThePerson() {
         #expect(commands(.running).canShutDown)
         #expect(commands(.paused, .person).canShutDown)

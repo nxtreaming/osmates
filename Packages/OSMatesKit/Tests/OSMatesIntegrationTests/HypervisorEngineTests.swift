@@ -820,6 +820,81 @@ extension IntegrationTests {
             #expect(try Self.file(base, holds: "A", at: 0, count: 4 * region), "the clone's source is unchanged")
         }
 
+        // A guest kernel that panics and stays down turns its machine off as failed, with the panic, within 10 seconds
+        // of the panic's line on the console (ADR-0073, roadmap FX-37).
+        @Test(.timeLimit(.minutes(10)))
+        func stopsAMachineWhoseKernelPanics() async throws {
+            let environment = try #require(environment)
+            let probe = """
+                systemctl is-system-running --wait > /dev/null 2>&1
+                echo PANICPROBE-READY > /dev/ttyAMA0
+                sleep 2
+                echo 0 > /proc/sys/kernel/panic
+                echo c > /proc/sysrq-trigger
+                """
+            let (spec, files) = try await environment.startEngineLinux(
+                named: "uefi-panic", running: probe, network: nil)
+            defer { remove(files) }
+            defer { environment.stop(spec) }
+            #expect(
+                try await environment.eventually(timeout: .seconds(300)) {
+                    environment.console(of: spec).contains("PANICPROBE-READY")
+                }, "\(Self.text(of: environment.console(of: spec)).suffix(2000))")
+            try #require(
+                try await environment.eventually(timeout: .seconds(30), every: .milliseconds(100)) {
+                    environment.console(of: spec).contains("Kernel panic - not syncing: ")
+                }, "\(Self.text(of: environment.console(of: spec)).suffix(2000))")
+            let panicked = ContinuousClock.now
+            let failed = try await environment.eventually(timeout: .seconds(10), every: .milliseconds(100)) {
+                try environment.status(of: spec)?.state == .failed
+            }
+            print(
+                "The engine's machine was failed \(ContinuousClock.now - panicked) after its console showed the panic")
+            #expect(failed, "\(Self.text(of: environment.console(of: spec)).suffix(2000))")
+            let detail = try environment.status(of: spec)?.detail ?? ""
+            #expect(detail.contains("The guest's kernel panicked: sysrq triggered crash"), "\(detail)")
+            #expect(try environment.events(of: spec).contains { $0.contains("the guest's kernel panicked") })
+        }
+
+        // Timing-sensitive: the console no longer writes on a vCPU thread, so a host disk under load does not make the
+        // guest's console hold its CPU (ADR-0073). Each boot is a new copy of the image, under HostDiskLoad. The first
+        // boot's command line is the image's, so the probe sends the kernel's whole log through the UART instead.
+        @Test(.timeLimit(.minutes(60)), arguments: ["debian-13", "ubuntu-26.04"])
+        func bootsLinuxWhileTheHostDiskIsBusy(image: String) async throws {
+            let environment = try #require(environment)
+            let probe = """
+                dmesg -n 8
+                dmesg > /dev/ttyAMA0
+                systemctl is-system-running --wait > /dev/null 2>&1
+                echo BUSYPROBE-BOOTED > /dev/ttyAMA0
+                """
+            for boot in 1...3 {
+                try await HostDiskLoad.during(in: environment.workDirectory) {
+                    let started = ContinuousClock.now
+                    // Without a network systemd-networkd-wait-online holds cloud-init, and the probe, for 120 s.
+                    let (spec, files) = try await environment.startEngineLinux(
+                        named: "uefi-busy-\(boot)", image: image, running: probe,
+                        network: .nat(macAddress: .randomLocallyAdministered()))
+                    defer { remove(files) }
+                    defer { environment.stop(spec) }
+                    // Ubuntu reaches multi-user.target once snapd has seeded, which the host's flushes slow past 2
+                    // minutes: the bound only catches a boot that hangs.
+                    #expect(
+                        try await environment.eventually(timeout: .seconds(300)) {
+                            environment.console(of: spec).contains("BUSYPROBE-BOOTED")
+                        }, "boot \(boot) of \(image) took over 300 s")
+                    let console = Self.text(of: environment.console(of: spec))
+                    // Ubuntu's preemptible RCU prints rcu_preempt where Debian's prints rcu_sched.
+                    for stall in [
+                        "soft lockup", "hard LOCKUP", "detected stalls on CPUs/tasks", "self-detected stall on CPU",
+                    ] {
+                        #expect(!console.contains(stall), "boot \(boot) of \(image): \(console.suffix(3000))")
+                    }
+                    print("\(image) boot \(boot) under host disk load: \(ContinuousClock.now - started)")
+                }
+            }
+        }
+
         // A data disk that still shares its data with a host file gets its own before the guest runs, so that no guest
         // write waits for APFS; the host file keeps its stream (FX-21, ADR-0053).
         @Test(.timeLimit(.minutes(10)))

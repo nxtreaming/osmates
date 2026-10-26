@@ -57,11 +57,63 @@ import Testing
                 content: \(YAML.render(.string(CloudInitSeed.agentUnit)))\
               - path: "/var/lib/cloud/scripts/per-boot/osmates-agent"
                 permissions: "0755"
-                content: \(YAML.render(.string(CloudInitSeed.agentInstallScript)))
+                content: \(YAML.render(.string(CloudInitSeed.agentInstallScript)))\
+              - path: "/var/lib/cloud/scripts/per-instance/osmates-console"
+                permissions: "0755"
+                content: \(YAML.render(.string(CloudInitSeed.consoleScript)))
             """
         #expect(files == expected)
         #expect(CloudInitSeed.agentUnit.contains("ExecStart=/usr/local/bin/osmates-agent\n"))
         #expect(CloudInitSeed.agentInstallScript.contains("$mount_point/osmates-agent"))
+    }
+
+    // ADR-0073: grubby puts the consoles in place of the image's; the grub.d settings take the image's out and add
+    // them last. tty0 stays /dev/console.
+    @Test func logsTheKernelConsoleFromTheSecondBoot() {
+        let script = CloudInitSeed.consoleScript
+        #expect(script.hasPrefix("#!/bin/sh\n"))
+        #expect(script.contains(#"grubby --update-kernel=ALL --args="console=hvc0 console=tty0""#))
+        #expect(
+            script.contains(
+                "    cat > /etc/default/grub.d/90-osmates-console.cfg << 'EOF'\n"
+                    + "\(CloudInitSeed.consoleGrubSettings)EOF\n    update-grub\n"))
+        let entry = seed.userData.components(separatedBy: "- path: \"\(CloudInitSeed.consoleScriptPath)\"\n")
+        #expect(entry.count == 2)
+        #expect(entry.last?.hasPrefix("    permissions: \"0755\"\n    content: \"#!/bin/sh\\n") == true)
+        #expect(!seed.userData.contains("\nupdate-grub"), "the script stays one quoted scalar")
+    }
+
+    // grub-mkconfig sources the settings after the image's: Ubuntu 26.04 keeps console=tty1 console=ttyAMA0, and a
+    // console=tty1 left on the line would take the VT from tty0; Debian 13 has none.
+    @Test(
+        .timeLimit(.minutes(1)),
+        arguments: [
+            ("", "console=tty1 console=ttyAMA0"), ("", ""), ("console=ttyS0,115200 consoleblank=0", "quiet"),
+        ])
+    func grubTakesOutTheImagesConsoles(linux: String, linuxDefault: String) throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-grub-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let settings = folder.appending(path: "90-osmates-console.cfg")
+        try Data(CloudInitSeed.consoleGrubSettings.utf8).write(to: settings)
+        let shell = Process()
+        shell.executableURL = URL(filePath: "/bin/sh")
+        shell.arguments = [
+            "-ec",
+            #"GRUB_CMDLINE_LINUX="$1" GRUB_CMDLINE_LINUX_DEFAULT="$2"; . "$3"; echo "$GRUB_CMDLINE_LINUX $GRUB_CMDLINE_LINUX_DEFAULT""#,
+            "sh", linux, linuxDefault, settings.path,
+        ]
+        let output = Pipe()
+        shell.standardOutput = output
+        try shell.run()
+        let line = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        shell.waitUntilExit()
+        #expect(shell.terminationStatus == 0)
+        let arguments = line.split(whereSeparator: \.isWhitespace)
+        #expect(arguments.filter { $0.hasPrefix("console=") } == ["console=hvc0", "console=tty0"], "\(line)")
+        #expect(
+            arguments.filter { !$0.hasPrefix("console=") }
+                == "\(linux) \(linuxDefault)".split(separator: " ").filter { !$0.hasPrefix("console=") })
     }
 
     @Test func networkConfigMatchesTheDeviceAndAddsNameServers() {

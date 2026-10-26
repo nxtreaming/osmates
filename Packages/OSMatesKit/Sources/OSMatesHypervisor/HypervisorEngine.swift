@@ -122,6 +122,7 @@ public struct HypervisorEngine: VirtualMachineEngine {
     private let powerSource: PowerSource
     private let diskImages: any DiskImageCopier
     private let serialPortID: @Sendable (VirtualMachineID) -> USBDeviceID?
+    private let consoleLogs: any ConsoleLogs
 
     // `serialPortID` gives one machine's serial port other IDs, for a test of the guest agent; nil keeps the
     // engine's own.
@@ -129,8 +130,10 @@ public struct HypervisorEngine: VirtualMachineEngine {
         presentDisplay: @escaping DisplayPresenter, bindNetwork: @escaping NetworkBinder,
         connectGuestAgent: @escaping GuestAgentConnector, makeFileServer: @escaping @Sendable () -> FileServer,
         dropFiles: @escaping DropHandler, dragOut: DragOut, powerSource: PowerSource, diskImages: any DiskImageCopier,
+        consoleLogs: any ConsoleLogs,
         serialPortID: @escaping @Sendable (VirtualMachineID) -> USBDeviceID? = { _ in nil }
     ) {
+        self.consoleLogs = consoleLogs
         self.presentDisplay = presentDisplay
         self.bindNetwork = bindNetwork
         self.connectGuestAgent = connectGuestAgent
@@ -159,7 +162,7 @@ public struct HypervisorEngine: VirtualMachineEngine {
         let machine = try HypervisorMachine(
             spec: spec, boot: boot, powerSource: powerSource, diskImages: diskImages, network: network,
             fileServer: makeFileServer(), connectGuestAgent: connectGuestAgent,
-            serialPortID: serialPortID(spec.id) ?? DeviceIdentifiers.serialPort)
+            serialPortID: serialPortID(spec.id) ?? DeviceIdentifiers.serialPort, consoleLogs: consoleLogs)
         if let display = machine.display, spec.display != nil {
             let isWindows = spec.guestSystem == .windows
             let (dropFiles, dragOut) = (isWindows ? dropFiles : nil, isWindows ? dragOut : nil)

@@ -187,7 +187,7 @@ import Testing
         try await client.flushDisks()
     }
 
-    // Linux's and macOS's agents answer -32007, which leaves the shutdown to the power button (ADR-0049).
+    // Linux's agent answers -32007, which leaves the shutdown to the power button (ADR-0049).
     @Test func powersTheGuestOff() async throws {
         let windows = try ScriptedAgent { id, method, params, _ in
             #expect(method == "power/off")
@@ -197,10 +197,14 @@ import Testing
         try await windows.connect().powerOff()
 
         let linux = try ScriptedAgent { id, _, _, _ in
-            .send([ScriptedAgent.error(id, code: -32007, message: "the agent shuts down Windows guests only")])
+            .send([
+                ScriptedAgent.error(id, code: -32007, message: "the agent leaves Linux's shutdown to the power button")
+            ])
         }
         let client = try await linux.connect()
-        await #expect(throws: ServiceError.guestFeatureUnavailable("the agent shuts down Windows guests only")) {
+        await #expect(
+            throws: ServiceError.guestFeatureUnavailable("the agent leaves Linux's shutdown to the power button")
+        ) {
             try await client.powerOff()
         }
         #expect(client.isConnected)

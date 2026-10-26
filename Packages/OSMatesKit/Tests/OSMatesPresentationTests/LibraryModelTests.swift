@@ -415,7 +415,7 @@ import Testing
 
     // osmatesd refuses a creation without space before it records anything; only its job says so.
     @Test func reportsACreationRefusedForSpace() async throws {
-        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 1 << 20))
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 1 << 20, free: 1 << 20))
         let model = makeModel()
         let running = try await run(model)
 
@@ -431,7 +431,7 @@ import Testing
 
     @Test func reportsAResumeRefusedForSpace() async throws {
         await store.record(MachineCreation(request: request("cut"), failure: "The network went away."))
-        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 1 << 20))
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 1 << 20, free: 1 << 20))
         let model = makeModel()
         let running = try await run(model)
 
@@ -623,6 +623,22 @@ import Testing
             .paused, detail: PauseReason.person.description, pauseReason: .person, for: desk.id)
 
         try await until { item(model, "desk")?.pauseReason == .person }
+        let paused = try #require(item(model, "desk"))
+        #expect(paused.canShutDown && !paused.shutDownStopsAtOnce)
+        running.cancel()
+    }
+
+    // A machine paused before its volume filled shuts down on the room it kept (ADR-0073).
+    @Test func asksTheGuestOfAMachinePausedForRoom() async throws {
+        let desk = try await machine("desk", display: DisplaySpec(width: 1280, height: 800))
+        try await runMachine(desk)
+        let model = makeModel()
+        let running = try await run(model)
+        let low = PauseReason.volumeLow(path: "/m/disk.img", resumesAt: 6 << 30)
+
+        try await supervisor.report(.paused, detail: low.description, pauseReason: low, for: desk.id)
+
+        try await until { item(model, "desk")?.pauseReason == low }
         let paused = try #require(item(model, "desk"))
         #expect(paused.canShutDown && !paused.shutDownStopsAtOnce)
         running.cancel()

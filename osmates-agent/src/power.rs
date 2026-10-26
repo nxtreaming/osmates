@@ -46,10 +46,75 @@ pub fn off() -> Result<(), RpcError> {
     }
 }
 
-// Linux powers off at the press of the power button, and a macOS guest at Virtualization.framework's request.
-#[cfg(not(windows))]
+// macOS kept running past the grace after Virtualization.framework's press of the power button (ADR-0073). launchd
+// ends every process for shutdown(8), apps without asking to save, as Windows' close at power/off.
+#[cfg(target_os = "macos")]
+pub fn off() -> Result<(), RpcError> {
+    shut_down_with(std::path::Path::new("/sbin/shutdown"))
+}
+
+// Answers once `program` has taken the shutdown.
+#[cfg(target_os = "macos")]
+fn shut_down_with(program: &std::path::Path) -> Result<(), RpcError> {
+    use std::process::{Command, Stdio};
+    let output = Command::new(program)
+        .args(["-h", "now"])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| RpcError::system("cannot run shutdown", &error))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let said = String::from_utf8_lossy(&output.stderr);
+    let last = said.lines().rev().find(|line| !line.trim().is_empty());
+    Err(RpcError::new(
+        RpcError::SYSTEM_ERROR,
+        format!(
+            "shutdown failed ({}): {}",
+            output.status,
+            last.unwrap_or("it said nothing").trim()
+        ),
+    ))
+}
+
+// logind powers Linux off at the press of the power button.
+#[cfg(target_os = "linux")]
 pub fn off() -> Result<(), RpcError> {
     Err(RpcError::unavailable(
-        "the agent shuts down Windows guests only",
+        "the agent leaves Linux's shutdown to the power button",
     ))
+}
+
+// Stand-ins for shutdown(8): the real one would shut the Mac down.
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use std::path::Path;
+
+    use super::shut_down_with;
+    use crate::protocol::RpcError;
+
+    #[test]
+    fn answers_once_shutdown_takes_it() {
+        assert_eq!(shut_down_with(Path::new("/usr/bin/true")), Ok(()));
+    }
+
+    #[test]
+    fn says_why_shutdown_did_not_take_it() {
+        let refused = shut_down_with(Path::new("/usr/bin/false")).unwrap_err();
+        assert_eq!(refused.code, RpcError::SYSTEM_ERROR);
+        assert!(
+            refused
+                .message
+                .starts_with("shutdown failed (exit status: 1)"),
+            "{}",
+            refused.message
+        );
+        let missing = shut_down_with(Path::new("/nonexistent/shutdown")).unwrap_err();
+        assert_eq!(missing.code, RpcError::SYSTEM_ERROR);
+        assert!(
+            missing.message.starts_with("cannot run shutdown: "),
+            "{}",
+            missing.message
+        );
+    }
 }

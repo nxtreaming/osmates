@@ -18,7 +18,10 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private let windowInputContinuation: AsyncStream<InputAction>.Continuation
     private let spec: VirtualMachineSpec
     private let boot: FirmwareBoot
-    private let console: Console
+    // No device touches a file on a vCPU thread: the console appends to its log, which a thread of its own writes
+    // (ADR-0073).
+    private let consoleLog: (any ConsoleLog)?
+    private let faults: ConsoleFaults
     private let running = Mutex(false)
     // Every vCPU reads it on every exit.
     private let resetCount = Atomic(0)
@@ -80,7 +83,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         spec: VirtualMachineSpec, boot: FirmwareBoot, powerSource: HypervisorEngine.PowerSource,
         diskImages: any DiskImageCopier, network: Network? = nil, fileServer: HypervisorEngine.FileServer? = nil,
         connectGuestAgent: HypervisorEngine.GuestAgentConnector? = nil,
-        serialPortID: USBDeviceID
+        serialPortID: USBDeviceID, consoleLogs: any ConsoleLogs
     ) throws {
         self.spec = spec
         self.boot = boot
@@ -91,8 +94,11 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         self.fileServer = fileServer
         guestAgent = connectGuestAgent
         serialPort = USBSerialPort(serial: identity.serial(of: "serial/0"), id: serialPortID)
-        console = try Console(log: spec.serialConsoleLog)
-        (events, continuation) = AsyncStream.makeStream(of: MachineEvent.self)
+        let (events, continuation) = AsyncStream.makeStream(of: MachineEvent.self)
+        (self.events, self.continuation) = (events, continuation)
+        let faults = ConsoleFaults { continuation.yield(.guestKernelFault($0)) }
+        self.faults = faults
+        consoleLog = try spec.serialConsoleLog.map { log in try consoleLogs.open(log, lines: faults.read) }
         (windowInputs, windowInputContinuation) = AsyncStream.makeStream(of: InputAction.self)
         let size = Int(spec.memorySize)
         guard let pointer = mmap(nil, size, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0),
@@ -169,8 +175,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         try code.mapForReading()
         try variables.mapForReading()
         variablesFlash = variables
-        let console = console
-        let uart = PL011(base: MemoryMap.uart) { console.write($0) }
+        let consoleLog = consoleLog
+        let uart = PL011(base: MemoryMap.uart) { byte in withUnsafeBytes(of: byte) { consoleLog?.append($0) } }
         self.uart = uart
         let realTimeClock = PL031(base: MemoryMap.rtc, file: boot.realTimeClock)
         self.realTimeClock = realTimeClock
@@ -372,6 +378,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         ram.write(deviceTree, at: MemoryMap.ram)
         _ = cpus[0].powerOn(entry: MemoryMap.codeFlash, context: MemoryMap.ram, generation: generation)
         startedResets.store(generation, ordering: .sequentiallyConsistent)
+        faults.guestRestarted()
         continuation.yield(.restarted(lastScreen: lastScreen))
     }
 
@@ -401,6 +408,11 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         gate.change { holds, now in
             if let event = holds.releasePerson(at: now) { continuation.yield(event) }
         }
+    }
+
+    // A guest whose write the volume refused waits at it and answers nothing until there is room (ADR-0046).
+    public func resumeForShutdown(within limit: Duration) async throws {
+        throw HypervisorError.unsupported("lifting a hold for room: the guest waits at its failed write")
     }
 
     // Each store calls from a queue of its own, so the events go out under `gate`, in the order the holds changed.
@@ -449,8 +461,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         fileSystem?.stop()
         running.withLock { _ in network?.link }?.stop()
         hv_vm_destroy()
-        // The daemon's commit, revert or next start reads the clock's last offset (ADR-0065).
+        // The daemon's commit, revert or next start reads the clock's last offset (ADR-0065), and the console's end.
         realTimeClock?.flush()
+        consoleLog?.close()
         running.withLock { $0 = false }
         continuation.yield(.stopped)
         // The guest agent's connection ends with the guest, and its pumps with it. After the stop, so that a request it
@@ -863,24 +876,5 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         else { throw HypervisorError.firmwareUnavailable(file.path, String(cString: strerror(errno))) }
         memory.append((pointer, size))
         return pointer
-    }
-}
-
-// The serial console's output, written to the machine's console log as it comes: a prompt has no line end.
-final class Console: Sendable {
-    private let handle: FileHandle?
-
-    init(log: URL?) throws {
-        guard let log else {
-            handle = nil
-            return
-        }
-        try Data().write(to: log)
-        handle = try FileHandle(forWritingTo: log)
-    }
-
-    // On a vCPU thread: what cannot be written, as on a full volume, is dropped.
-    func write(_ byte: UInt8) {
-        try? handle?.write(contentsOf: Data([byte]))
     }
 }

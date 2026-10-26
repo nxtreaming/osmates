@@ -940,6 +940,9 @@
     "OSMates can’t save the current state first, because the disk is full." : {
 
     },
+    "OSMates can’t save the current state first, because the disk is nearly full." : {
+
+    },
     "OSMates could not measure the space it needs: %@" : {
 
     },

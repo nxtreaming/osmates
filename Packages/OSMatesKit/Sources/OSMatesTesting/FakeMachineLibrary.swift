@@ -221,7 +221,7 @@ public actor FakeMachineStore: MachineStore {
 
     // MARK: - Handed files
 
-    public private(set) var volume = LibraryVolume(name: "Macintosh HD", available: 1 << 40)
+    public private(set) var volume = LibraryVolume(name: "Macintosh HD", available: 1 << 40, free: 1 << 40)
     private var volumeIsUnreadable = false
     private var holdsCopies = false
     private var heldCopies: [CheckedContinuation<Void, Never>] = []

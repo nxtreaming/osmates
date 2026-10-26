@@ -23,6 +23,8 @@
   first, then the record, and the Network pane lists them.
   Point 8 is amended by [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): the Sharing pane's shares are on
   every library machine, and a share the guest has not mounted says why.
+  [ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md) checks the snapshot a revert takes first for room as
+  any snapshot: a revert whose snapshot is refused is not made.
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,

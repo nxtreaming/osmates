@@ -104,9 +104,9 @@ they are printed; JIS keys need the engine or a macOS guest
 ([ADR-0054](docs/adr/0054-keyboard-shortcuts-and-layouts.md)). Dragging the window changes the guest's resolution on
 every machine whose guest takes it; full screen hides the menu bar and the Dock while the keyboard is captured. Shut
 Down asks the guest, which may decline, and leaves the window with Start once it has shut down; unlike `vm stop`, it
-never has the agent close Windows' apps. It wakes Windows' display before it presses the power button, says Installing
-Updates while Windows does, and Did Not Shut Down when the guest still runs 2 minutes later. Force Stop asks first, and
-warns while Windows works on its shutdown. Pause holds the machine, its clock standing still
+never has the agent close the apps of Windows or macOS. It wakes Windows' display before it presses the power button,
+says Installing Updates while Windows does, and Did Not Shut Down when the guest still runs 2 minutes later. Force Stop
+asks first, and warns while Windows works on its shutdown. Pause holds the machine, its clock standing still
 ([ADR-0048](docs/adr/0048-the-machine-window.md), [ADR-0060](docs/adr/0060-stops-wait-for-windows-servicing.md)).
 
 ## Using a build by hand
@@ -264,8 +264,8 @@ takes its diff first; one whose diff cannot be taken stays until `workspace diff
 When the volume that holds a Windows machine's disk fills, the machine pauses: `vm list` and `vm info` show it
 `paused` and why, new requests to the guest are refused until there is room again, and it goes on by itself with
 the programs it was running ([ADR-0046](docs/adr/0046-hypervisor-disk-io.md)). `vm resume` cannot lift that pause, only
-the one of `vm pause` or the window ([ADR-0048](docs/adr/0048-the-machine-window.md)). `vm stop` turns a machine
-paused for room off at once, and resumes one paused with `vm pause` before it shuts it down
+the one of `vm pause` or the window ([ADR-0048](docs/adr/0048-the-machine-window.md)). `vm stop` turns a Windows
+machine paused for a full volume off at once, and resumes one paused with `vm pause` before it shuts it down
 ([ADR-0049](docs/adr/0049-shut-down-through-the-guest-agent.md)). A machine whose TPM cannot save its state pauses the
 same way until it can, and one whose TPM state was changed outside OSMates does not start: `vm info` names the file and
 the two ways out ([ADR-0051](docs/adr/0051-firmware-trust-setup-and-tpm-state.md)). A snapshot, a clone or
@@ -298,6 +298,14 @@ the Mac's name servers on its way to the internet, resolves names through its ow
 on NAT may get an address while nothing past the Mac answers, since by public reports macOS's NAT does not translate
 into the VPN's tunnel without root, and the window and `vm info` say so (roadmap NW-04, NW-08); a network sharing
 service that stopped answering needs the Mac restarted.
+
+Linux and macOS machines from the library pause before their volume fills, with about 4 GiB still free, and show
+`paused` with the reason in the same places. They go on by themselves once the volume has had about 6 GiB free for a
+few seconds. Finder counts purgeable space too, so it can show more. `vm stop` and the window's Shut Down let such a
+machine's guest shut down cleanly on the room it kept. `vm start`, `vm clone`, `snapshot create` and `osmates run`
+refuse while the library's volume has less than 6 GiB free, and say how much to free. A Linux guest whose kernel
+panics and does not come back leaves its machine `failed`, with the panic in `vm info`
+([ADR-0073](docs/adr/0073-machines-keep-room-consoles-and-kernel-faults.md)).
 
 `osmates ssh <machine>` reaches a running library machine with ssh and a key of the machine's own, which OSMates makes
 and adds for the account ssh logs in as; the guest's host key is pinned at the first connection, read through the

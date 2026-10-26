@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import OSMatesDomain
 import OSMatesStorage
@@ -53,6 +54,7 @@ extension IntegrationTests {
                     try checkSSH(to: machine, as: "osmates", from: image, in: environment)
                 } else if boot == 2 {
                     #expect(try environment.osmatesSSHDirectly(name, "id -un") == "osmates")
+                    try await checkKernelConsole(of: name, in: bundle, environment)
                 }
                 // WG-08: until LX-05 (ADR-0058).
                 if boot == 1 {
@@ -78,12 +80,17 @@ extension IntegrationTests {
                         disk.size == machine.diskSize && disk.allocated > 0 && disk.allocated < disk.size, "\(disk)")
                 }
             }
+            if image.hasPrefix("debian") {
+                try await checkPauseForRoom(of: machine, in: environment)
+            }
             // The engine creates these on the first boot.
             #expect(FileManager.default.fileExists(atPath: bundle.machineIdentifier.path))
             #expect(FileManager.default.fileExists(atPath: bundle.variableStore.path))
             if image.hasPrefix("fedora") {
                 try checkSSHToAClone(of: name, in: environment)
             }
+            // Last: the guest's crash leaves its disk as a power cut does.
+            try await checkKernelPanic(of: name, in: spec, environment)
 
             try environment.run(environment.cli, "vm", "delete", name)
             #expect(!FileManager.default.fileExists(atPath: bundle.url.path))
@@ -96,6 +103,89 @@ extension IntegrationTests {
                 trashed.allSatisfy { !FileManager.default.fileExists(atPath: MachineBundle(url: $0).sshFolder.path) })
             #expect(try !environment.run(environment.cli, "ssh-config").contains(name))
             #expect(throws: CommandFailure.self) { try environment.osmatesSSH(name, "true") }
+        }
+
+        // ADR-0073: from the second boot the kernel's console is hvc0 as well as tty0, which stays /dev/console as the
+        // only VT console on the line, and its messages reach serial.log.
+        func checkKernelConsole(of name: String, in bundle: MachineBundle, _ environment: IntegrationEnvironment)
+            async throws
+        {
+            let consoles = try environment.guestOutput(name, "cat", "/proc/consoles").split(separator: "\n")
+            let flags = { (device: String) in
+                consoles.first { $0.hasPrefix(device + " ") }?.firstMatch(of: /\(([^)]*)\)/).map { String($0.1) }
+            }
+            #expect(flags("hvc0")?.contains("E") == true, "\(consoles)")
+            #expect(flags("tty0")?.contains("C") == true, "tty0 stays /dev/console: \(consoles)")
+            let arguments = try environment.guestOutput(name, "cat", "/proc/cmdline").split(separator: " ")
+            #expect(
+                arguments.filter { $0.hasPrefix("console=") } == ["console=hvc0", "console=tty0"],
+                "in place of the image's: \(arguments)")
+            _ = try environment.guestOutput(name, "sh", "-c", "echo '<2>osmates-console-check' > /dev/kmsg")
+            #expect(
+                try await environment.eventually(timeout: .seconds(5)) {
+                    try String(contentsOf: bundle.serialLog, encoding: .utf8).contains("osmates-console-check")
+                }, "the kernel's line did not reach serial.log")
+        }
+
+        // ADR-0073: a reserve raised past the Mac's free space pauses the machine as a volume that nearly filled
+        // would; it says so everywhere, refuses what a held guest cannot do, and shuts down cleanly when stopped.
+        func checkPauseForRoom(of machine: MachineConfiguration, in environment: IntegrationEnvironment) async throws {
+            let name = machine.name
+            let spec = machine.spec(in: MachineBundle(library: Self.library, id: machine.id))
+            let defaults = URL(filePath: "/usr/bin/defaults")
+            let (domain, key) = ("com.osmates.OSMates.Worker", "TestVolumeReserve")
+            func state() throws -> VirtualMachineState? { try environment.status(of: spec)?.state }
+            try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
+            var status = statfs()
+            #expect(statfs(Self.library.path, &status) == 0)
+            let reserve = status.f_bavail * UInt64(status.f_bsize) + (50 << 30)
+            defer { _ = try? environment.run(defaults, "delete", domain, key) }
+            let mark = try environment.lastEvent(of: name)
+            try environment.run(defaults, "write", domain, key, "-dict-add", machine.id.description, "\(reserve)")
+            #expect(try await environment.eventually(timeout: .seconds(5)) { try state() == .paused })
+            let detail = try environment.status(of: spec)?.detail ?? ""
+            #expect(detail.contains("is nearly full; the machine continues once it has"), "\(detail)")
+            #expect(try environment.event("nearly full", of: name, after: mark) != nil)
+            let info = try environment.run(environment.cli, "vm", "info", name)
+            #expect(info.contains("nearly full"), "\(info)")
+            #expect(environment.failure(["vm", "exec", name, "--", "true"])?.contains("nearly full") == true)
+            #expect(environment.failure(["snapshot", "create", name])?.contains("nearly full") == true)
+            #expect(environment.failure(["vm", "resume", name])?.contains("cannot resume while") == true)
+
+            try environment.run(defaults, "delete", domain, key)
+            #expect(try await environment.eventually(timeout: .seconds(10)) { try state() == .running })
+            let guestTime = try #require(Double(try environment.guestOutput(name, "date", "+%s")))
+            #expect(abs(guestTime - Date.now.timeIntervalSince1970) < 5, "the guest's clock is set after the pause")
+
+            try environment.run(defaults, "write", domain, key, "-dict-add", machine.id.description, "\(reserve)")
+            #expect(try await environment.eventually(timeout: .seconds(5)) { try state() == .paused })
+            let stop = try environment.lastEvent(of: name)
+            try environment.run(environment.cli, "vm", "stop", name)
+            #expect(try await environment.eventually(timeout: .seconds(60)) { try state() == .stopped })
+            #expect(try environment.event("stopping: Pressing the power button.", of: name, after: stop) != nil)
+            #expect(try environment.status(of: spec)?.detail == nil, "shut down, not cut")
+        }
+
+        // ADR-0073: a guest kernel that panics and stays down fails its machine with the panic, within 10 seconds of
+        // the command that crashes it (roadmap FX-37).
+        func checkKernelPanic(of name: String, in spec: VirtualMachineSpec, _ environment: IntegrationEnvironment)
+            async throws
+        {
+            try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
+            let mark = try environment.lastEvent(of: name)
+            let asked = ContinuousClock.now
+            _ = try? environment.guestOutput(
+                name, "sh", "-c", "echo 0 > /proc/sys/kernel/panic; echo c > /proc/sysrq-trigger")
+            let failed = try await environment.eventually(
+                timeout: .seconds(10) - (ContinuousClock.now - asked), every: .milliseconds(100)
+            ) {
+                try environment.status(of: spec)?.state == .failed
+            }
+            print("\(name) was failed \(ContinuousClock.now - asked) after the command that crashed its kernel")
+            #expect(failed, "\(environment.console(of: spec).suffix(2000))")
+            let detail = try environment.status(of: spec)?.detail ?? ""
+            #expect(detail.contains("sysrq triggered crash"), "\(detail)")
+            #expect(try environment.event("the guest's kernel panicked", of: name, after: mark) != nil)
         }
 
         // ADR-0056: `osmates ssh`, ssh through the Include, the pinned host key, which a wrong one fails, and the

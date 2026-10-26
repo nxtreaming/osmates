@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import OSMatesDomain
 import OSMatesImages
 import XCTest
@@ -276,6 +277,55 @@ final class VirtualizationWindowUITests: TestGuestWindowUITestCase {
         try UITestSupport.osmates("vm", "screenshot", spec.id.description, "--output", paused.path)
 
         XCTAssertEqual(try Data(contentsOf: before), try Data(contentsOf: paused))
+    }
+}
+
+// A machine paused before its volume filled, which a raised reserve stands in for (ADR-0073): the window says so and
+// leaves Shut Down on, since the guest shuts down on the room it kept.
+final class VirtualizationRoomWindowUITests: MachineWindowUITestCase {
+    static let reserve = (domain: "com.osmates.OSMates.Worker", key: "TestVolumeReserve")
+
+    override func tearDown() async throws {
+        _ = try? UITestSupport.run(
+            URL(filePath: "/usr/bin/defaults"), ["delete", Self.reserve.domain, Self.reserve.key])
+        try await super.tearDown()
+    }
+
+    func testShowsAPauseForRoom() throws {
+        let guest = try XCTUnwrap(
+            ProcessInfo.processInfo.environment["OSMATES_TEST_GUEST"].flatMap { $0.isEmpty ? nil : URL(filePath: $0) },
+            "make uitest names the test guest in OSMATES_TEST_GUEST")
+        // The watch reads the volumes of a machine's writable files.
+        let data = work.appending(path: "data.img")
+        FileManager.default.createFile(atPath: data.path, contents: nil)
+        try FileHandle(forWritingTo: data).truncate(atOffset: 64 << 20)
+        try start(
+            VirtualMachineSpec(
+                name: UITestSupport.uniqueName("uiroom"), cpuCount: 1, memorySize: 512 << 20,
+                boot: .linuxKernel(
+                    LinuxKernelBoot(
+                        kernel: guest.appending(path: "Image"),
+                        initialRamdisk: guest.appending(path: "initramfs.cpio.gz"),
+                        commandLine: "console=hvc0")),
+                disks: [DiskSpec(image: data)], display: DisplaySpec(width: 1024, height: 768),
+                serialConsoleLog: work.appending(path: "console.log")))
+        var volume = statfs()
+        XCTAssertEqual(statfs(work.path, &volume), 0)
+        let reserve = volume.f_bavail * UInt64(volume.f_bsize) + (50 << 30)
+        try UITestSupport.run(
+            URL(filePath: "/usr/bin/defaults"),
+            ["write", Self.reserve.domain, Self.reserve.key, "-dict-add", spec.id.description, "\(reserve)"])
+
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.status?.state == .paused })
+        XCTAssertTrue(worker.staticTexts["Paused: the Mac’s disk is nearly full"].waitForExistence(timeout: 5))
+        let detail = worker.staticTexts.matching(
+            NSPredicate(format: "value CONTAINS %@", "Finder’s figure also counts purgeable space."))
+        XCTAssertTrue(detail.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(worker.descendants(matching: .any)["paused.resume"].exists, "the person cannot lift it")
+        worker.menuBars.menuBarItems["Machine"].click()
+        XCTAssertTrue(worker.menuBars.menuItems["Shut Down"].isEnabled)
+        XCTAssertFalse(worker.menuBars.menuItems["Take Snapshot…"].isEnabled)
+        worker.typeKey(.escape, modifierFlags: [])
     }
 }
 

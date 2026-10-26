@@ -156,16 +156,18 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Shut a virtual machine down.",
             discussion: """
-                Returns at once. The guest agent shuts Windows down; other guests, and a Windows whose agent does not \
+                Returns at once. The guest agent shuts Windows and macOS down; Linux, and a guest whose agent does not \
                 answer, get a press of the power button. A guest still running 30 seconds later is turned off, and \
                 `vm events` says so; during a snapshot the 30 seconds start once it ends, up to 2 minutes later. A \
                 Windows whose agent took the shutdown, or that shows that it is installing updates, is not turned off \
                 then: it gets as long as it writes to its disk or its update progresses, up to 2 hours, and `vm info` \
                 shows how far it is. A machine paused with `vm pause` or its window resumes first; one the host holds (a full \
-                volume, or a TPM state it cannot save) is turned off at once, unless Windows is at such work. --force \
-                turns the machine off at once. An ephemeral machine with a workspace takes its diff while it stops, \
-                and this says where the patch goes; one whose agent does not answer, whose diff fails or that is \
-                forced off is kept, until `osmates workspace diff` takes the diff or `osmates vm delete` drops it.
+                volume, or a TPM state it cannot save) is turned off at once, unless Windows is at such work. One \
+                paused because its volume is nearly full resumes for its shutdown on the room it kept, and is turned \
+                off only if that room runs out. --force turns the machine off at once. An ephemeral machine with a \
+                workspace takes its diff while it stops, and this says where the patch goes; one whose agent does not \
+                answer, whose diff fails or that is forced off is kept, until `osmates workspace diff` takes the diff \
+                or `osmates vm delete` drops it.
                 """)
 
         @Argument(help: "The machine's identifier or name.")

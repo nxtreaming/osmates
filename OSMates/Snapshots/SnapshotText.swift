@@ -103,6 +103,8 @@ enum SnapshotText {
             String(localized: "OSMates saves the machine as it is first.")
         case .nothing(.volumeFull):
             String(localized: "OSMates can’t save the current state first, because the disk is full.")
+        case .nothing(.volumeLow):
+            String(localized: "OSMates can’t save the current state first, because the disk is nearly full.")
         case .nothing(let reason):
             String(localized: "OSMates can’t save the current state first, because \(reason.cause).")
         case .notAsked:

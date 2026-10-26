@@ -73,6 +73,9 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         // The machine stopped without its diff and stays until `workspace diff` or a delete.
         case workspaceKept(reason: String)
         case workspaceForgotten(reason: String)
+        // A Linux guest's kernel panicked, oopsed or saw a disk error, as its console says (ADR-0073). The end of a
+        // panic is never recorded: the machine's failed state says it.
+        case guestKernelFault(GuestKernelFault)
     }
 
     public var sequence: UInt64
@@ -155,6 +158,7 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible {
         case .workspaceKept(let reason):
             "kept with its workspace's diff not taken, until `osmates workspace diff` or a delete: \(reason)"
         case .workspaceForgotten(let reason): "its workspace was forgotten: \(reason)"
+        case .guestKernelFault(let fault): fault.description
         }
     }
 }

@@ -37,6 +37,9 @@ public protocol RunningMachine: Sendable {
     // `paused(.person)` unless the host already holds it, and `resumed` once nothing holds it (ADR-0048).
     func pause() async throws
     func resume() async throws
+    // Lifts a hold the host took before the guest's writes could fail, and the person's pause, for the guest's
+    // shutdown, for `limit` at most; throws when there is none to lift or the volume has too little room (ADR-0073).
+    func resumeForShutdown(within limit: Duration) async throws
     // The guest sees its link drop and come back, and renews its address.
     func reconnectNetwork(to sharedNetwork: NetworkLease?) async throws
     func screenshot(maxPixelSize: Int?) async throws -> Screenshot
@@ -95,6 +98,8 @@ public enum MachineEvent: Sendable, Equatable {
     // The guest restarted the machine, with the PNG of what a Windows display showed just before (ADR-0060).
     // Virtualization.framework never sends it.
     case restarted(lastScreen: Data?)
+    // The guest's kernel console told of a panic, its end, an oops or a disk error (ADR-0073).
+    case guestKernelFault(GuestKernelFault)
 }
 
 // What the display device made of a new size.

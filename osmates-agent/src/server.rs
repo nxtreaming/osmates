@@ -567,17 +567,24 @@ mod tests {
         assert_eq!(read["error"]["code"], RpcError::NO_SUCH_TUNNEL);
     }
 
-    // Outside Windows the host presses the power button instead (ADR-0049).
     #[test]
-    fn power_off_is_for_windows_only() {
+    fn power_off_takes_no_parameters() {
+        let mut host = Host::connect();
+        host.call("hello", json!({ "version": 2 }));
+        let response = host.call("power/off", json!(1));
+        assert_eq!(response["error"]["code"], RpcError::INVALID_PARAMS);
+    }
+
+    // The host presses the power button instead (ADR-0049).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn power_off_is_left_to_the_power_button_in_linux() {
         let mut host = Host::connect();
         host.call("hello", json!({ "version": 2 }));
         for params in [Value::Null, json!({})] {
             let response = host.call("power/off", params);
             assert_eq!(response["error"]["code"], RpcError::UNAVAILABLE);
         }
-        let response = host.call("power/off", json!(1));
-        assert_eq!(response["error"]["code"], RpcError::INVALID_PARAMS);
     }
 
     // A message of the bootstrap may gain optional fields, which an agent ignores (ADR-0040).

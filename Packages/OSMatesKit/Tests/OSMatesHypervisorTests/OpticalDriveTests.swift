@@ -104,7 +104,8 @@ import Testing
         ready()
         #expect(sent([0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0]) == [0, 0, 0, 63, 0, 0, 0x08, 0])
         #expect(drive.execute([0x28, 0, 0, 0, 0, 5, 0, 0, 2, 0]) == .medium(offset: 5 * 2048, count: 4096))
-        let blocks = try #require(drive.read(at: 5 * 2048, count: 4096))
+        var blocks = Data(count: 4096)
+        #expect(blocks.withUnsafeMutableBytes { drive.readMedium(at: 5 * 2048, into: $0) })
         #expect(blocks[0] == 5 && blocks[2048] == 6)
         #expect(drive.execute([0x28, 0, 0, 0, 0, 5, 0, 0, 0, 0]) == .good, "no blocks is no error")
 

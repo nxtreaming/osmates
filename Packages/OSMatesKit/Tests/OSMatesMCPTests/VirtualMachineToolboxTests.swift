@@ -98,6 +98,38 @@ import Testing
         #expect(result["structuredContent"]?["status"]?["pauseReason"] != nil, "\(result)")
     }
 
+    // ADR-0073: a machine paused before the volume filled says when it continues, and that a stop shuts it down.
+    @Test func listsWhyAMachineIsPausedForRoom() async throws {
+        try await startMachine()
+        let id = try #require(try await harness.supervisor.virtualMachines().first?.id)
+        let low = PauseReason.volumeLow(path: "/disk.img", resumesAt: 6 << 30)
+        try await harness.supervisor.report(.paused, detail: low.description, pauseReason: low, for: id)
+
+        let result = try await harness.callTool("vm_info", ["vm": "alpine"])
+
+        #expect(text(result).contains("is paused: \(low.description)."), "\(text(result))")
+        #expect(low.description.hasSuffix("free, not counting purgeable space"))
+        #expect(result["structuredContent"]?["status"]?["pauseReason"]?["volumeLow"] != nil, "\(result)")
+    }
+
+    @Test func saysWhyAStartWasRefused() async throws {
+        let store = FakeMachineStore()
+        let harness = Harness(store: store)
+        try await store.update(
+            MachineConfiguration(
+                name: "dev", operatingSystem: .linux, cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, network: nil,
+                account: GuestAccount(user: "dat")))
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 40 << 30, free: 4 << 30))
+
+        let result = try await harness.callTool("vm_start", ["name": "dev"])
+
+        #expect(result["isError"] == true)
+        let refusal = ServiceError.insufficientSpace(
+            needed: 6 << 30, available: 4 << 30, volume: "Macintosh HD", purpose: .start)
+        #expect(text(result).contains(refusal.description), "\(text(result))")
+        #expect(refusal.description.contains("not counting purgeable space, and starting the machine needs"))
+    }
+
     // A failure's detail is a sentence of its own (ADR-0051), and the line about the machine ends once.
     @Test func endsAFailuresSentenceOnce() {
         let damaged = "The TPM's state in /m/tpm/tpm2-00.permall is damaged: it does not begin with OSMates' header."

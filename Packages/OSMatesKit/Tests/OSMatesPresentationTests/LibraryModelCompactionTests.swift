@@ -101,9 +101,11 @@ extension LibraryModelTests {
         try await until { await model.compactionPlan(for: entry)?.neededSpace != nil }
         #expect(await model.compactionPlan(for: entry)?.littleRoomLeft == nil, "a volume with 1 TiB free")
 
-        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: (52 << 30) + (12 << 30)))
+        await store.setVolume(
+            LibraryVolume(name: "Macintosh HD", available: (52 << 30) + (12 << 30), free: (52 << 30) + (12 << 30)))
         #expect(await model.compactionPlan(for: entry)?.littleRoomLeft == 12 << 30)
-        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: (52 << 30) + (20 << 30)))
+        await store.setVolume(
+            LibraryVolume(name: "Macintosh HD", available: (52 << 30) + (20 << 30), free: (52 << 30) + (20 << 30)))
         #expect(await model.compactionPlan(for: entry)?.littleRoomLeft == nil)
         running.cancel()
     }

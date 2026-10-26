@@ -21,14 +21,14 @@ public struct FileMachineStore: MachineStore {
     public let windowsDrivers: URL?
     // Where deleted machines, snapshots and disks go (ADR-0053).
     public let trash: LibraryTrash
-    private let availableCapacity: @Sendable (URL) throws -> UInt64
+    private let volume: @Sendable (URL) throws -> LibraryVolume
     public let sshConfiguration: URL
 
-    // availableCapacity is the library volume's room for data a person asked to store.
+    // `volume` reads the space of the volume that holds a folder.
     public init(
         library: URL = Self.defaultLibrary, sshConfiguration: URL, guestAgent: URL? = nil,
         windowsGuestAgent: URL? = nil, windowsDrivers: URL? = nil,
-        availableCapacity: @escaping @Sendable (URL) throws -> UInt64 = Self.capacity,
+        volume: @escaping @Sendable (URL) throws -> LibraryVolume = Self.volume(holding:),
         removeTrashed: @escaping @Sendable (URL) throws -> Void = LibraryTrash.removeItem
     ) {
         self.library = library
@@ -36,28 +36,31 @@ public struct FileMachineStore: MachineStore {
         self.windowsGuestAgent = windowsGuestAgent
         self.windowsDrivers = windowsDrivers
         self.sshConfiguration = sshConfiguration
-        self.availableCapacity = availableCapacity
+        self.volume = volume
         trash = LibraryTrash(library: library, remove: removeTrashed)
     }
 
-    public static func capacity(of folder: URL) throws -> UInt64 {
-        UInt64(
-            max(
-                try folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-                    .volumeAvailableCapacityForImportantUsage ?? 0, 0))
-    }
-
-    // The volume of the folder's nearest existing parent: a snapshot's folder does not exist before its save.
+    // The volume of the folder's nearest existing parent: a snapshot's folder does not exist before its save. Its
+    // space for important use counts what macOS expects to purge; its free space, statfs's f_bavail as the worker
+    // reads it, does not (ADR-0073).
     public static func volume(holding folder: URL) throws -> LibraryVolume {
         var existing = folder
         while !FileManager.default.fileExists(atPath: existing.path), existing.pathComponents.count > 1 {
             existing = existing.deletingLastPathComponent()
         }
-        return LibraryVolume(name: try volumeName(of: existing), available: try capacity(of: existing))
-    }
-
-    private static func volumeName(of folder: URL) throws -> String {
-        try folder.resourceValues(forKeys: [.volumeLocalizedNameKey]).volumeLocalizedName ?? folder.path
+        // A new URL: one keeps the values it read until its run loop turns, and osmatesd's never does.
+        existing = URL(filePath: existing.path)
+        let values = try existing.resourceValues(forKeys: [
+            .volumeLocalizedNameKey, .volumeAvailableCapacityForImportantUsageKey,
+        ])
+        var status = statfs()
+        guard statfs(existing.path, &status) == 0 else {
+            throw StorageError.readFailed(existing.path, String(cString: strerror(errno)))
+        }
+        return LibraryVolume(
+            name: values.volumeLocalizedName ?? existing.path,
+            available: UInt64(max(values.volumeAvailableCapacityForImportantUsage ?? 0, 0)),
+            free: status.f_bavail * UInt64(status.f_bsize))
     }
 
     public func machines() async throws -> [MachineConfiguration] {
@@ -426,7 +429,7 @@ public struct FileMachineStore: MachineStore {
     public func libraryVolume() async throws -> LibraryVolume {
         do {
             try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
-            return LibraryVolume(name: try Self.volumeName(of: library), available: try availableCapacity(library))
+            return try volume(library)
         } catch {
             throw StorageError.writeFailed(library.path, error.localizedDescription)
         }

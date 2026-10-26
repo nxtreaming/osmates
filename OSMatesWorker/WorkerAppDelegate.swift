@@ -11,6 +11,8 @@ import OSMatesStorage
 import OSMatesVirtualization
 import OSMatesVision
 import OSMatesXPC
+import Synchronization
+import Virtualization
 import os
 
 final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -46,9 +48,24 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // The worker runs from OSMates.app/Contents/Helpers.
         let resources = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "Resources", directoryHint: .isDirectory)
-        // Both engines copy running disks in their holds and separate shared ones before the guest runs (ADR-0053).
+        // Both engines copy running disks in their holds and separate shared ones before the guest runs (ADR-0053),
+        // and write their consoles' logs off the guest's threads (ADR-0073).
         let diskImages = APFSDiskImageCopier()
         let networks = NetworkBinder(coordinator: coordinator)
+        let consoleLogs = FileConsoleLogs()
+        #if DEBUG
+            // Suites pause a machine for room on the Mac's own volume by raising its reserve's base, and a probe's
+            // control row attaches a machine's disks as the framework does by default (ADR-0073, FX-20).
+            let testVolumeReserve = TestVolumeReserve()
+            let reserve: @Sendable (VirtualMachineID) -> UInt64 = { testVolumeReserve.base(of: $0) }
+            let diskCaching: @Sendable (VirtualMachineID) -> VZDiskImageCachingMode? = { machine in
+                let machines = UserDefaults.standard.stringArray(forKey: "TestAutomaticDiskCaching") ?? []
+                return machines.contains(machine.description) ? .automatic : nil
+            }
+        #else
+            let reserve: @Sendable (VirtualMachineID) -> UInt64 = { _ in HostRoom.reserve }
+            let diskCaching: @Sendable (VirtualMachineID) -> VZDiskImageCachingMode? = { _ in nil }
+        #endif
         let virtualization = VirtualizationEngine(
             bindNetwork: { attachment, lease, system in
                 try await networks.bind(attachment, lease: lease, system: system)
@@ -63,7 +80,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             diskImages: diskImages,
             checkShareFolder: { share, protected, others in
                 try FUSEServer.checkFolder(share, outside: protected, others: others).get()
-            }
+            },
+            consoleLogs: consoleLogs, reserve: reserve, diskCaching: diskCaching
         )
         raiseOpenFileLimit()
         let power = HostPowerSource()
@@ -94,7 +112,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     take: { [weak self] point in await self?.takeDrag(at: point) ?? [] },
                     copy: { [weak self] file, url in try await self?.copyDragged(file, to: url) }),
                 powerSource: HypervisorEngine.PowerSource(battery: power.battery, onChange: power.onChange),
-                diskImages: diskImages, serialPortID: testSerialPortID),
+                diskImages: diskImages, consoleLogs: consoleLogs, serialPortID: testSerialPortID),
         ])
         let guestAgents = Result { try GuestAgentPackages.load(from: resources) }.mapError { error in
             ServiceError.guestAgentUnavailable("The app's guest agents cannot be read: \(error)")
@@ -395,3 +413,38 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 }
+
+#if DEBUG
+    // The base of a machine's reserve of room that a suite sets with `defaults write com.osmates.OSMates.Worker
+    // TestVolumeReserve -dict-add <machine id> <bytes>`, observed while the worker runs (ADR-0073).
+    nonisolated private final class TestVolumeReserve: NSObject, Sendable {
+        private let bases = Mutex<[String: UInt64]>([:])
+        nonisolated(unsafe) private var observation: NSKeyValueObservation?
+
+        override init() {
+            super.init()
+            read()
+            observation = UserDefaults.standard.observe(\.testVolumeReserve) { [weak self] _, _ in self?.read() }
+        }
+
+        private func read() {
+            let values = UserDefaults.standard.dictionary(forKey: "TestVolumeReserve") ?? [:]
+            bases.withLock { bases in
+                bases = values.compactMapValues {
+                    ($0 as? NSNumber)?.uint64Value ?? ($0 as? String).flatMap(UInt64.init)
+                }
+            }
+        }
+
+        func base(of machine: VirtualMachineID) -> UInt64 {
+            bases.withLock { $0[machine.description] } ?? HostRoom.reserve
+        }
+    }
+
+    // Key-value observing follows a default by its name, which the property's Objective-C name is.
+    extension UserDefaults {
+        @objc(TestVolumeReserve) nonisolated dynamic fileprivate var testVolumeReserve: [String: Any]? {
+            dictionary(forKey: "TestVolumeReserve")
+        }
+    }
+#endif

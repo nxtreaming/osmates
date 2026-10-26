@@ -79,6 +79,8 @@ enum MachineText {
             String(localized: "OSMates saves the machine as it is first.")
         case .nothing(.volumeFull):
             String(localized: "OSMates can’t save the current state first, because the disk is full.")
+        case .nothing(.volumeLow):
+            String(localized: "OSMates can’t save the current state first, because the disk is nearly full.")
         case .nothing(let reason):
             String(localized: "OSMates can’t save the current state first, because \(reason.cause).")
         case .notAsked:
@@ -89,6 +91,7 @@ enum MachineText {
     static func pause(_ reason: PauseReason?) -> String {
         switch reason {
         case .volumeFull: String(localized: "Paused: the Mac’s disk is full")
+        case .volumeLow: String(localized: "Paused: the Mac’s disk is nearly full")
         case .tpmStateUnsaved: String(localized: "Paused: the TPM cannot save its state")
         case .person, nil: String(localized: "Paused")
         }
@@ -99,6 +102,12 @@ enum MachineText {
         switch reason {
         case .volumeFull:
             String(localized: "It continues by itself once the Mac’s disk has room. Force Stop is in the Machine menu.")
+        // Shut Down works: the guest shuts down on the room the machine kept (ADR-0073).
+        case .volumeLow(_, let resumesAt):
+            String(
+                localized:
+                    "It continues by itself once the Mac’s disk has \(resumesAt.formatted(.byteCount(style: .file))) free. Finder’s figure also counts purgeable space."
+            )
         case .tpmStateUnsaved(let path, let reason):
             String(
                 localized:

@@ -73,7 +73,7 @@ let package = Package(
         .testTarget(name: "OSMatesHypervisorTests", dependencies: ["OSMatesHypervisor", "OSMatesTesting"]),
         .testTarget(
             name: "OSMatesVirtualizationTests",
-            dependencies: ["OSMatesVirtualization", "OSMatesApplication", "OSMatesDomain"]),
+            dependencies: ["OSMatesVirtualization", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(name: "OSMatesVmnetTests", dependencies: ["OSMatesVmnet", "OSMatesDomain"]),
         .testTarget(name: "OSMatesFUSETests", dependencies: ["OSMatesFUSE", "OSMatesDomain"]),
         .testTarget(name: "OSMatesTPMTests", dependencies: ["OSMatesTPM"]),

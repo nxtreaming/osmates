@@ -5,6 +5,7 @@ import Synchronization
 final class PL011: MMIODevice, Resettable {
     let base: UInt64
     let size = MemoryMap.deviceSize
+    // On the vCPU thread that stored the byte: it goes to the console log, which never waits for the file (ADR-0073).
     private let output: @Sendable (UInt8) -> Void
     private let state = Mutex<(input: [UInt8], registers: [UInt64: UInt64])>(([], [:]))
 
@@ -51,7 +52,7 @@ final class PL011: MMIODevice, Resettable {
             case Register.data:
                 return hasInput ? UInt64(state.input.removeFirst()) : 0
             case Register.flags:
-                // The transmit FIFO is always empty: output is written at once.
+                // The transmit FIFO is always empty: the console log takes output at once.
                 return Flag.transmitEmpty | (hasInput ? 0 : Flag.receiveEmpty)
             case Register.rawInterrupts:
                 return Interrupt.transmit | (hasInput ? Interrupt.receive : 0)

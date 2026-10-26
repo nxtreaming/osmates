@@ -238,6 +238,9 @@ public actor VirtualMachineRunner {
     var restarts = GuestRestarts()
     // A restart during a Windows stop, which the stop takes in.
     var restartedInStop = false
+    // The reason of a panic the guest's kernel printed in this life of the guest, which a stop nobody asked for then
+    // ends as failed (ADR-0073).
+    private var panic: String?
     var restartCount: Task<Void, Never>?
     var lateStopCodes: Task<Void, Never>?
     private var reportListeners: [UUID: AsyncStream<MachineReport>.Continuation] = [:]
@@ -423,6 +426,12 @@ public actor VirtualMachineRunner {
             for await event in machine.events {
                 switch event {
                 case .stopped:
+                    // A Virtualization.framework guest that restarts after its panic ends the machine (ADR-0073).
+                    if let panic, !isShuttingDown, !isShutDownAsked, !isTerminating {
+                        forcedState = .failed
+                        forcedOff = Self.panicked(panic)
+                        log(Self.panicked(panic))
+                    }
                     // Only a stop nobody asked for goes from running to stopped, which ends Setup (ADR-0072).
                     if isTerminating, state != .stopping {
                         await report(.stopping)
@@ -464,7 +473,10 @@ public actor VirtualMachineRunner {
                     forgetReadiness()
                     restartedAt = .now
                     quiet.started(at: .now)
+                    panic = nil
                     await noteRestart(lastScreen)
+                case .guestKernelFault(let fault):
+                    await note(fault)
                 }
             }
             monitor?.cancel()
@@ -681,8 +693,10 @@ public actor VirtualMachineRunner {
 
     // A machine that cannot be asked yet, or not for a moment, as while it starts, restores or takes a snapshot, is
     // asked once it can be. The person's pause ends first, also one in flight, so that the guest is asked (ADR-0048).
-    // A guest the host holds answers neither the agent nor the power button, so it is turned off at once, also when
-    // the hold comes during the shutdown (ADR-0046, ADR-0049), unless Windows works on its shutdown (ADR-0060).
+    // A guest held at a failed write answers neither the agent nor the power button, so it is turned off at once, also
+    // when the hold comes during the shutdown (ADR-0046, ADR-0049), unless Windows works on its shutdown (ADR-0060).
+    // A guest held for room, at the stop or during it, is resumed once on the room it kept and asked; a hold that comes
+    // back after that cuts it (ADR-0073).
     // A snapshot under way holds the guest, which gets its whole grace once the snapshot ends (ADR-0053).
     private func stopMachine(timeout: Duration) async {
         guard let machine else { return }
@@ -701,7 +715,13 @@ public actor VirtualMachineRunner {
         if pauseReason == .person || isPausing {
             isHeldPastTheGrace = await !liftPersonsPause(before: deadline)
         }
-        let grace = Grace(
+        // The room the machine kept is for this: the guest shuts down on it, unless it is used up first (ADR-0073).
+        var hasLiftedRoom = false
+        if case .volumeLow = pauseReason, !isHeldPastTheGrace {
+            hasLiftedRoom = true
+            await liftRoomHold(within: deadline - SuspendingClock.now)
+        }
+        var grace = Grace(
             timeout: timeout, ends: deadline, snapshotEnded: snapshotEnded, isHeldPastTheGrace: isHeldPastTheGrace)
         let reason: String?
         if isWindowsOnEngine {
@@ -711,14 +731,20 @@ public actor VirtualMachineRunner {
                 await report(.stopping, detail: "Turning the paused machine off.")
             }
             var asked = false
-            while !hasLetGo, !isForcingStop, pauseReason == nil, SuspendingClock.now < deadline {
-                if !asked, await machine.canRequestStop {
-                    asked = true
-                    _ = await askToShutDown(machine)
+            while !hasLetGo, !isForcingStop, SuspendingClock.now < deadline {
+                if let pauseReason {
+                    guard case .volumeLow = pauseReason, !hasLiftedRoom else { break }
+                    hasLiftedRoom = true
+                    await liftRoomHold(within: deadline - SuspendingClock.now)
+                    if self.pauseReason != nil { break }
+                } else if !asked, await machine.canRequestStop {
+                    // A pause that ends the wait for the agent's yes leaves the guest to be asked again.
+                    asked = await askToShutDown(machine) != .interrupted || pauseReason == nil
                 } else {
                     try? await Task.sleep(for: .milliseconds(100))
                 }
             }
+            grace.hasRunOut = asked && SuspendingClock.now >= deadline
             reason = hasLetGo || isForcingStop ? nil : cutReason(asked: asked, grace)
         }
         if let reason, !hasLetGo, !isForcingStop {
@@ -743,11 +769,14 @@ public actor VirtualMachineRunner {
         var ends: SuspendingClock.Instant
         var snapshotEnded: Bool
         var isHeldPastTheGrace: Bool
+        // The guest was asked and the grace ended. The lift for room ends with it and holds the machine again, so a
+        // hold by then is the grace's end, not the volume's.
+        var hasRunOut = false
     }
 
     // Why a machine still running after the grace, or held by the host, is turned off (ADR-0049).
     func cutReason(asked: Bool, _ grace: Grace) -> String {
-        if let pauseReason, !grace.isHeldPastTheGrace {
+        if let pauseReason, !grace.isHeldPastTheGrace, !grace.hasRunOut {
             "The machine was paused, so it was turned off as by a power cut: \(pauseReason.cause)."
         } else if asked {
             "The guest did not shut down within \(grace.timeout.spoken), so the machine was turned off as by a "
@@ -770,6 +799,17 @@ public actor VirtualMachineRunner {
             try? await Task.sleep(for: .milliseconds(50))
         }
         return true
+    }
+
+    // A machine that cannot lift it stays paused, and the stop turns it off.
+    private func liftRoomHold(within limit: Duration) async {
+        guard let machine, limit > .zero else { return }
+        do {
+            try await machine.resumeForShutdown(within: limit)
+            await leavePause()
+        } catch {
+            log("The machine paused for room stays paused for its stop: \(error)")
+        }
     }
 
     // A pause in flight holds the lifecycle turn, and so does a snapshot, which can hold it past the grace: false then,
@@ -838,7 +878,7 @@ public actor VirtualMachineRunner {
 
     enum PowerOffAnswer: Sendable {
         case accepted
-        // Agents for Linux and macOS leave the shutdown to the power button (-32007).
+        // Linux's agent leaves the shutdown to the power button (-32007).
         case declined
         case failed(String)
         case paused
@@ -1005,15 +1045,23 @@ public actor VirtualMachineRunner {
         "The guest did not shut down when it was asked; Force Stop turns the machine off at once."
 
     // The window's Shut Down: the guest is asked, and may decline, as for unsaved work; the machine runs on, and says
-    // so for a while, and then that the guest did not shut down. A person's pause ends first; the host's refuses it,
-    // and Force Stop is left.
+    // so for a while, and then that the guest did not shut down. A person's pause ends first, and a hold for room is
+    // lifted while the notice shows (ADR-0073); a hold of a guest that cannot answer refuses it, and Force Stop is left.
     public func requestShutDown() async throws {
         guard let machine, await machine.isRunning, !isShuttingDown else { throw ServiceError.workerNotReady(id) }
-        if let pauseReason, pauseReason != .person {
+        if let pauseReason, !pauseReason.letsTheGuestShutDown {
             throw ServiceError.machinePaused(id, pauseReason.description)
         }
         if pauseReason == .person {
             try await resume()
+        } else if let pauseReason, case .volumeLow = pauseReason {
+            let shown = timing.shutDownRequestShown
+            do {
+                try await withLifecycleTurn { try await machine.resumeForShutdown(within: shown) }
+            } catch {
+                throw ServiceError.machinePaused(id, pauseReason.description)
+            }
+            await leavePause()
         }
         isShutDownAsked = true
         shutDownPresses += 1
@@ -1119,6 +1167,38 @@ public actor VirtualMachineRunner {
             return nil
         }
         return await resizing.windowAsks(request)
+    }
+
+    static func panicked(_ reason: String) -> String {
+        "The guest's kernel panicked: \(reason). OSMates turned the machine off."
+    }
+
+    // A panic's end is printed only by a kernel that stays down: the machine is turned off as failed, also during a
+    // stop, as a restart loop is (ADR-0060). Oopses and disk errors are events; the machine runs on (ADR-0073).
+    private func note(_ fault: GuestKernelFault) async {
+        guard !hasLetGo, !isForcingStop else { return }
+        switch fault.kind {
+        case .panic:
+            panic = panic ?? fault.message
+            log("The guest's kernel panicked: \(fault.message)")
+            await record(.guestKernelFault(fault))
+        case .panicHalted:
+            await turnOffAsFailed(Self.panicked(panic ?? fault.message))
+        case .oops, .storage:
+            await record(.guestKernelFault(fault))
+        }
+    }
+
+    // At once, also during a stop; the run loop reports `failed` with the detail.
+    func turnOffAsFailed(_ detail: String) async {
+        guard let machine else { return }
+        isForcingStop = true
+        forcedState = .failed
+        shutdownWait = nil
+        forcedOff = detail
+        log(detail)
+        shutDownRequest?.cancel()
+        try? await machine.stop()
     }
 
     func record(_ event: VirtualMachineEvent.Kind) async {

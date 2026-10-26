@@ -187,7 +187,10 @@ extension FileMachineStoreTests {
     // The bundle's other files, its snapshots and its clones are as they were; the disk reads the same.
     @Test func compactsADiskAndKeepsItsIdentity() async throws {
         let store = FileMachineStore(
-            library: library, sshConfiguration: root.appending(path: "SSH/config"), availableCapacity: { _ in 1 << 40 })
+            library: library, sshConfiguration: root.appending(path: "SSH/config"),
+            volume: { _ in
+                LibraryVolume(name: "Macintosh HD", available: 1 << 40, free: 1 << 40)
+            })
         let configuration = configuration()
         let bundle = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
         try Data("identifier".utf8).write(to: bundle.machineIdentifier)
@@ -223,7 +226,10 @@ extension FileMachineStoreTests {
 
     @Test func cancelsACompactionAndRemovesThePartFile() async throws {
         let store = FileMachineStore(
-            library: library, sshConfiguration: root.appending(path: "SSH/config"), availableCapacity: { _ in 1 << 40 })
+            library: library, sshConfiguration: root.appending(path: "SSH/config"),
+            volume: { _ in
+                LibraryVolume(name: "Macintosh HD", available: 1 << 40, free: 1 << 40)
+            })
         let configuration = configuration()
         let bundle = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
         try write("WRITTEN", at: 2 << 30, to: bundle.rootDisk)

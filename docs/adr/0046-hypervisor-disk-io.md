@@ -24,6 +24,9 @@
   [ADR-0075](0075-disks-give-freed-blocks-back.md): it and Write Zeroes punch holes in the disk image.
   [ADR-0079](0079-snapshots-and-machine-settings.md): a machine paused for disk space is reverted without the snapshot
   before, and the result says so.
+  Point 10 is amended by [ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md): a Virtualization.framework
+  machine pauses for room before its volume fills, with `volumeLow`, and shuts down on the room it kept; the engine's
+  serial console appends to a log that a thread of its own writes.
 - Date: 2026-10-11
 - Evidence: `NVMeTests`, `BlockStorageTests`, `MachineHoldsTests` and `PCISlotsTests`, also under Thread Sanitizer,
   `VirtualMachineRunnerTests` (`reportsAPauseWhileTheHostDiskIsFull`, `stopsAPausedMachineAtOnce`,

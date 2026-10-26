@@ -2,6 +2,8 @@
 
 - Status: accepted. Point 7 is amended by [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): a new machine's
   account gets the Mac user's ID.
+  Points 5 and 6 are amended by [ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md): every disk, the
+  seed too, is attached cached, and the seed sets the kernel's console on `hvc0` beside `tty0` from the second boot.
 - Date: 2026-10-07
 - Evidence: probe [P1](../spikes/probes/p1), `IntegrationTests.CloudImages`, `OSMatesImagesTests` (with
   `VendorImageTests` on Debian's archive and Ubuntu's qcow2 image, and `OpenPGPTests` on Ubuntu's and Fedora's

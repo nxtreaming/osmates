@@ -22,6 +22,11 @@
 #   osmates.disk=check                check the disk instead of mounting it: e2fsck, then every file the load wrote
 #   osmates.load=io                   write 1 MiB files of random data to the disk, each with its SHA-256, and
 #                                     report each one once it is synced
+#   osmates.load=burst                four writers each write 1 GiB to a new file at once, sync it and keep its SHA-256,
+#                                     and report "burst <i> done"; once all are done the disk is remounted read-only,
+#                                     reported as "burst read-only"
+#   osmates.load=overwrite            the same four writers write over the blocks of their burst file in place, and
+#                                     report "overwrite <i> done", then "overwrite read-only"
 #   osmates.fill=<MiB>                fill that much memory with random data
 #   osmates.slowreader=<ms>           also read each input device a buffer at a time every <ms>, as a reader that falls
 #                                     behind does, and report "slow-reader <event> SYN_DROPPED" when evdev drops events
@@ -150,6 +155,27 @@ check_disk() {
         [ "$seq" -gt "$last" ] && last=$seq
     done
     echo "OSMATES-TEST-GUEST check e2fsck=$status files=$files bad=$bad last=$last"
+    files=0
+    bad=0
+    for sum in /data/burst/*.sha256; do
+        [ -e "$sum" ] || continue
+        files=$((files + 1))
+        (cd /data/burst && sha256sum -c -s "${sum##*/}") || bad=$((bad + 1))
+    done
+    echo "OSMATES-TEST-GUEST check-burst files=$files bad=$bad"
+}
+
+# Writer $2 writes 1 GiB of "osmates-$1-$2" lines, into a new file for a burst and over the old one's blocks for an
+# overwrite, then syncs it and keeps its SHA-256.
+burst_write() {
+    case "$1" in
+        overwrite) conv=notrunc,fsync ;;
+        *) conv=fsync ;;
+    esac
+    yes "osmates-$1-$2" | head -c 1073741824 | dd of="/data/burst/burst-$2" bs=1048576 conv="$conv" 2> /dev/null
+    (cd /data/burst && sha256sum "burst-$2" > "burst-$2.sha256.new" && mv "burst-$2.sha256.new" "burst-$2.sha256")
+    sync
+    echo "OSMATES-TEST-GUEST $1 $2 done"
 }
 
 write_load() {
@@ -188,6 +214,22 @@ fi
 if [ "$(option load)" = io ] && grep -q ' /data ext4 rw' /proc/mounts; then
     write_load &
 fi
+case "$(option load)" in
+    burst | overwrite)
+        if grep -q ' /data ext4 rw' /proc/mounts; then
+            mkdir -p /data/burst
+            (
+                for writer in 0 1 2 3; do
+                    burst_write "$(option load)" "$writer" &
+                done
+                wait
+                # ext4 writes its free block and inode totals only at a remount or an unmount: after a power cut e2fsck
+                # corrects them and exits 1.
+                mount -o remount,ro /data && echo "OSMATES-TEST-GUEST $(option load) read-only"
+            ) &
+        fi
+        ;;
+esac
 fill=$(option fill)
 if [ -n "$fill" ]; then
     mkdir -p /fill
