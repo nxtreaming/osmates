@@ -21,6 +21,8 @@ final class DisplayContainerView: NSView {
         }
     }
     private let machineName: String
+    // While an agent drives a Virtualization.framework machine (ADR-0085).
+    private var cover: WatchCover?
 
     init(displaying view: NSView, width: Int, height: Int, machineName: String) {
         displayView = view
@@ -48,6 +50,21 @@ final class DisplayContainerView: NSView {
         displayView.frame = DisplayLayout.frame(
             width: displaySize.width, height: displaySize.height, in: bounds,
             backingScale: window?.backingScaleFactor ?? 2)
+        cover?.frame = displayView.frame
+    }
+
+    // Over the display view, which then gets no event from hit testing.
+    func cover(_ isCovered: Bool) {
+        guard isCovered != (cover != nil) else { return }
+        if isCovered {
+            let cover = WatchCover(frame: displayView.frame)
+            addSubview(cover, positioned: .above, relativeTo: displayView)
+            self.cover = cover
+        } else {
+            cover?.removeFromSuperview()
+            cover = nil
+        }
+        window?.invalidateCursorRects(for: self)
     }
 
     override func viewDidChangeBackingProperties() {
@@ -78,7 +95,9 @@ final class DisplayContainerView: NSView {
 
     override func accessibilityHelp() -> String? {
         String(
-            localized: "Click the display to send keys to the machine. Press Control-Option to release the keyboard.")
+            localized:
+                "Click the display to send keys to the machine. Press Control-Option to release the keyboard. While an agent uses the machine, click, scroll or type in it to take control."
+        )
     }
 
     override func accessibilityIdentifier() -> String { "machine-display" }

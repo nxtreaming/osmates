@@ -48,21 +48,38 @@ extension InputAction {
     }
 
     // How long osmatesd waits for a worker to perform the actions: their keyboard budget, 45 s for each paste, which
-    // waits for the agent and its clipboard, a second for each other action, and 30 s more (ADR-0071).
+    // waits for the agent and its clipboard, a second for each other action, the pointer's approach, and 30 s more
+    // (ADR-0071).
     public static func answerBound(_ actions: [InputAction]) -> Duration {
         let pastes = actions.filter { if case .paste = $0 { true } else { false } }.count
         return .seconds(30) + keyboardBudget(of: actions) + .seconds(45) * pastes + .seconds(1)
-            * (actions.count - pastes)
+            * (actions.count - pastes) + approach(of: actions)
+    }
+
+    // While a person watches the machine's window, an agent's pointer action waits for the agent's pointer to reach
+    // its target, at most `approachLimit`; a caller's waits within any `maximumTypingDuration` add up to at most
+    // `approachBudget`, which a request or a call that moves the pointer counts within the bound (ADR-0085).
+    public static let approachLimit = Duration.seconds(1)
+    public static let approachBudget = Duration.seconds(3)
+
+    public static func approach(of actions: [InputAction]) -> Duration {
+        actions.contains { !$0.points.isEmpty } ? approachBudget : .zero
     }
 
     public static func validateTyping(_ actions: [InputAction]) throws {
         let duration = typingDuration(of: actions)
         guard duration <= maximumTypingDuration else { throw InputError.typingTooLong(duration) }
+        let approach = approach(of: actions)
+        guard duration + approach <= maximumTypingDuration else {
+            throw InputError.callTooLong(typing: duration, approach: approach)
+        }
     }
 
     // Types what a US layout can type within the bound together with the actions after it, and pastes the rest.
     public static func typedOrPasted(_ text: String, then following: [InputAction] = []) -> InputAction {
-        guard USKeyboardLayout.canType(text), typingDuration(of: [.type(text)] + following) <= maximumTypingDuration
+        let actions = [.type(text)] + following
+        guard USKeyboardLayout.canType(text),
+            typingDuration(of: actions) + approach(of: actions) <= maximumTypingDuration
         else { return .paste(text) }
         return .type(text)
     }

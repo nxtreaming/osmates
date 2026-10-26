@@ -122,7 +122,10 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case approvalRefused(String, until: Date)
     case approvalExpired(String)
     case controlHeld(by: String, until: Date)
-    case controlPausedByPerson(since: Date)
+    // The person took the machine from the agent; `interruptedInput` for the call whose input it stopped (ADR-0085).
+    case controlPausedByPerson(machine: String, since: Date, interruptedInput: Bool)
+    // The lease ended while the call's input ran, which stopped it.
+    case controlEnded(machine: String)
     case notThisSessionsProcess(String)
     case notThisSessionsJob(String)
     // A forward the machine cannot have, and why; a Mac port that cannot be bound, and by what (ADR-0084).
@@ -215,6 +218,15 @@ extension ServiceError: CustomStringConvertible {
             pid.map { "\(program) may still run in the guest as PID \($0)" }
             ?? "\(program) may have started in the guest"
         return "\(quiet) \(program); OSMates no longer follows it."
+    }
+
+    // The Mac's local time, as the person sees it on the menu bar.
+    static func clock(_ date: Date) -> String {
+        date.formatted(
+            Date.VerbatimFormatStyle(
+                format:
+                    "\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits):\(second: .twoDigits)",
+                timeZone: .current, calendar: Calendar(identifier: .gregorian)))
     }
 
     private static func workerLog(_ worker: Int32?) -> String {
@@ -387,9 +399,17 @@ extension ServiceError: CustomStringConvertible {
         case .controlHeld(let holder, let until):
             "\(holder) drives this machine until \(until.formatted(.iso8601)). Wait with control_acquire and "
                 + "wait_seconds, or ask the person."
-        case .controlPausedByPerson(let since):
-            "The person took over this machine at \(since.formatted(.iso8601)) and your changes wait until they resume "
-                + "you. Reading the screen and files goes on."
+        case .controlPausedByPerson(let machine, let since, true):
+            "The person took control of “\(machine)” at \(Self.clock(since)); this action stopped part way, and the "
+                + "keys and buttons it held were let go."
+        case .controlPausedByPerson(let machine, let since, false):
+            "The person took control of “\(machine)” at \(Self.clock(since)) and paused this session. Keys and buttons "
+                + "this session held were let go. Input and changes are refused until they choose Resume Agent; reading "
+                + "the screen, files and events still works. Wait for controlResumed with vm_events, then take a "
+                + "screenshot before acting again."
+        case .controlEnded(let machine):
+            "This session's lease of “\(machine)” ended while this action ran: it stopped part way, and the keys and "
+                + "buttons it held were let go. vm_events says why the lease ended."
         case .notThisSessionsProcess(let process):
             "Process \(process) was not started by this session."
         case .notThisSessionsJob(let job):

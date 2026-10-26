@@ -20,6 +20,15 @@ public struct CaptureState: Hashable, Sendable {
     // The person came to the window: they asked for it, or pressed a button in it while it was key.
     public private(set) var isAttended: Bool
     private var noticeIsDue = true
+    // While an agent drives, the window says how to take control instead, and the capture notice waits for the first
+    // capture after the person took it (ADR-0085).
+    public var isWatching = false {
+        didSet {
+            if isWatching {
+                noticeIsDue = true
+            }
+        }
+    }
 
     public init(attended: Bool = true) {
         isAttended = attended
@@ -101,6 +110,7 @@ public struct CaptureState: Hashable, Sendable {
         body(&self)
         switch (before, isCaptured) {
         case (false, true):
+            guard !isWatching else { return .captured(showsNotice: false) }
             defer { noticeIsDue = false }
             return .captured(showsNotice: noticeIsDue)
         case (true, false):

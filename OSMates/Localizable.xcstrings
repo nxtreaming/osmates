@@ -68,6 +68,16 @@
     "%@ has no display; reach it with ssh or `osmates vm exec`." : {
 
     },
+    "%@ has used this machine since %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ has used this machine since %2$@."
+          }
+        }
+      }
+    },
     "%@ of %@" : {
       "localizations" : {
         "en" : {
@@ -148,6 +158,26 @@
     },
     "%@, paused" : {
 
+    },
+    "%@, used by “%@”" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, used by “%2$@”"
+          }
+        }
+      }
+    },
+    "%@, “%@” paused" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, “%2$@” paused"
+          }
+        }
+      }
     },
     "%@’s disk is being changed; wait for it or cancel it." : {
 
@@ -631,13 +661,10 @@
     "Downloading, %@" : {
 
     },
-    "Driven By" : {
-
-    },
     "Duration" : {
 
     },
-    "End Session" : {
+    "End Agent Session" : {
 
     },
     "Every day" : {
@@ -1104,9 +1131,6 @@
     "Password" : {
 
     },
-    "Pause" : {
-
-    },
     "Paused" : {
 
     },
@@ -1174,6 +1198,9 @@
 
     },
     "Resume" : {
+
+    },
+    "Resume Agent" : {
 
     },
     "Resume the machine to reach it with ssh" : {
@@ -1385,6 +1412,9 @@
 
     },
     "System Volume" : {
+
+    },
+    "Take Control" : {
 
     },
     "Take Snapshot" : {
@@ -1732,6 +1762,16 @@
     },
     "You can’t undo this action." : {
 
+    },
+    "You took control at %@. “%@” is paused." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You took control at %1$@. “%2$@” is paused."
+          }
+        }
+      }
     },
     "Your Keychain has no password for %@." : {
 

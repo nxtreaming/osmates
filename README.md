@@ -375,9 +375,15 @@ Zed, OpenCode and Xcode. Claude Code can also take the plugin in `plugins/osmate
 An agent can do nothing with a machine until you allow it. The first time it needs something, OSMates asks you on
 the Mac, in a sheet that names the agent's program by its signature; copies between the Mac and a machine, installation
 files and deleting a machine it did not make ask each time, unless you allowed copies in that folder. One agent session
-drives a machine at a time, and the machine's window shows which; a click, a scroll or a key in the window pauses it
-until you resume it. A session's first change takes a snapshot of the machine's disks, and Undo Agent Session goes back
-to it ([ADR-0077](docs/adr/0077-agent-permissions-approvals-and-leases.md)):
+drives a machine at a time. A session's first change takes a snapshot of the machine's disks, and Undo Agent Session
+goes back to it ([ADR-0077](docs/adr/0077-agent-permissions-approvals-and-leases.md)).
+
+While an agent drives a machine, its window shows the agent's pointer with the agent's name, and the pointer reaches the
+target of each click before the click lands; the agent's screenshots never show it. Click or scroll on its display, even
+with another app in front, type while it has the keyboard, or choose Take Control, and the agent stops at once: what it
+was typing stops, the keys it held go up, and that first click reaches nothing in the guest. Resume Agent gives the
+machine back. The library shows which agent uses each machine, with the same commands
+([ADR-0085](docs/adr/0085-the-agents-pointer-and-taking-control.md)):
 
 ```sh
 "$OSMATES" agents list                              # agents' programs, what each may do, questions waiting
@@ -393,9 +399,10 @@ forwards of the Mac's ports, the lease and jobs ([ADR-0036](docs/adr/0036-mcp-su
 ([ADR-0058](docs/adr/0058-windows-accessibility-tree.md), [ADR-0081](docs/adr/0081-macos-accessibility-tree.md)). In
 macOS a person allows OSMates Agent once in the guest's Accessibility settings, at macOS's request; clones of the
 machine keep it, and an agent leaves that request to the person. A long operation answers within 30 seconds or returns a
-job ([ADR-0031](docs/adr/0031-jobs.md)). A call types for at most 30 seconds, which a guest slow to take keys can
-stretch to 39.5 seconds on the engine ([ADR-0066](docs/adr/0066-keys-at-a-measured-pace.md)). `input_actions` takes the
-computer-use actions of Anthropic, OpenAI and Gemini as they are, and results say whether their effect was verified
+job ([ADR-0031](docs/adr/0031-jobs.md)). A call types for at most 30 seconds, 27 when it also moves the pointer, which a
+guest slow to take keys can stretch to 39.5 seconds on the engine
+([ADR-0066](docs/adr/0066-keys-at-a-measured-pace.md)). `input_actions` takes the computer-use actions of Anthropic,
+OpenAI and Gemini as they are, and results say whether their effect was verified
 ([ADR-0035](docs/adr/0035-frames-events-and-input.md)). Keys and buttons a session holds go up when its `osmates mcp`
 ends, also when it is killed
 ([ADR-0074](docs/adr/0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md)).

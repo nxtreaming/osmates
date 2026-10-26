@@ -155,7 +155,7 @@ extension IntegrationTests {
             Accessibility.click(at: CGPoint(x: display.midX, y: display.maxY + 80))
 
             let refused = try session.call("input_actions", keys)
-            #expect(text(refused).contains("took over"), "\(text(refused))")
+            #expect(text(refused).contains("took control"), "\(text(refused))")
             let resume = try #require(try await Accessibility.waitForElement("control.resume", in: Self.worker))
             #expect(Accessibility.press(resume))
             #expect(try session.call("input_actions", keys)["isError"] == nil)

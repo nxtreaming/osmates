@@ -493,8 +493,9 @@ extension VirtualMachineToolbox {
             name: "vm_run", title: "Run a program in a throwaway clone",
             description: """
                 Clones a machine (or one of its snapshots), starts the clone, copies files in, runs the program, \
-                copies files out whether it succeeded or not, and deletes the clone whatever happens. Returns the exit \
-                status and output like vm_exec. With desktop, a clone at its login screen is signed in first with the \
+                copies files out whether it succeeded or not, and deletes the clone whatever happens; a clone the \
+                person took control of stays until they give it back, close its window or stop it. Returns the \
+                exit status and output like vm_exec. With desktop, a clone at its login screen is signed in first with the \
                 source's password. The source machine is not changed. The result starts with a warning when the \
                 clone had no internet, no name service or a clock that was not set.
                 """,
@@ -610,7 +611,10 @@ extension VirtualMachineToolbox {
                 Page_Up, ARROWLEFT, and the W3C codes of keys a US keyboard lacks: IntlBackslash, IntlYen, IntlRo, \
                 Lang1, Lang2. Keys go as named, whatever keyboard shortcuts the machine's window uses for a person. \
                 Text is typed on a US layout; type_text pastes other text. A call types at most 30 seconds of keys, \
-                counted at the keyboard's pace. Keys and buttons a session holds go up when the session ends.
+                counted at the keyboard's pace, and 27 when it also moves the pointer. Keys and buttons a \
+                session holds go up when the session ends. While a person watches the machine's window, each pointer \
+                action waits up to about half a second for your pointer to reach its target, and a click, scroll or \
+                key of the person there pauses this session.
                 """,
             inputSchema: object(
                 [

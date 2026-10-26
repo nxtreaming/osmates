@@ -13,6 +13,8 @@
   low-level hooks must see the move once. Amends point 1 of
   [ADR-0077](0077-agent-permissions-approvals-and-leases.md): only the app and a machine's worker ask osmatesd to show
   a window, and an agent's input reaches the worker as its session's caller once its gate passed it.
+  Points 4 and 5 are amended by [ADR-0085](0085-the-agents-pointer-and-taking-control.md): a lease that stops driving
+  lets go through the machine's own release of what it holds, after its input in flight was cancelled.
 - Date: 2026-10-24
 - Evidence: `CallersHeldInputTests`, `VirtualMachineRunnerTests` (`letsGoOfACallersKeysAndButtonsWhenItsSessionEnds`,
   `keepsWhatAnotherCallerOrThePersonHolds`, `letsGoOnceTheCallersInputInFlightIsDone`,

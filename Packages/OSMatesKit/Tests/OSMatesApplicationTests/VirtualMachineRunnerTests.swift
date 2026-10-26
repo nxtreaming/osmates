@@ -18,7 +18,9 @@ import Testing
         answerWait: Duration = .seconds(1), startedProcessKept: Duration = GuestProcessLimits.keptUnasked,
         guestAgents: Result<[GuestAgentPackage], ServiceError> = .success(FakeGuestAgent.packages),
         capacity: (@Sendable (URL) throws -> LibraryVolume)? = nil,
-        programClock: @escaping @Sendable () -> SuspendingClock.Instant = { .now }
+        programClock: @escaping @Sendable () -> SuspendingClock.Instant = { .now },
+        agentPointerLimit: Duration = InputAction.approachLimit, approachBudget: Duration = InputAction.approachBudget,
+        approachWindow: Duration = InputAction.maximumTypingDuration
     ) -> VirtualMachineRunner {
         VirtualMachineRunner(
             id: spec.id, worker: 77, coordinator: coordinator, engine: engine, hostNetwork: FakeHostNetwork(),
@@ -29,7 +31,8 @@ import Testing
                 answerWait: answerWait, startedProcessKept: startedProcessKept, programClock: programClock,
                 agentLostAfter: .milliseconds(100),
                 unresponsiveAfter: .milliseconds(200), agentUpdateWait: agentUpdateWait, pasteWait: pasteWait,
-                snapshotShownAfter: snapshotShownAfter, snapshotWait: snapshotWait),
+                snapshotShownAfter: snapshotShownAfter, snapshotWait: snapshotWait,
+                agentPointerLimit: agentPointerLimit, approachBudget: approachBudget, approachWindow: approachWindow),
             guestAgents: guestAgents, workerLog: { "worker log" }, capacity: capacity)
     }
 
@@ -342,7 +345,9 @@ import Testing
         guestAgents: Result<[GuestAgentPackage], ServiceError> = .success(FakeGuestAgent.packages),
         before start: @escaping @Sendable (FakeGuestAgent) -> Void = { _ in },
         capacity: (@Sendable (URL) throws -> LibraryVolume)? = nil,
-        programClock: @escaping @Sendable () -> SuspendingClock.Instant = { .now }
+        programClock: @escaping @Sendable () -> SuspendingClock.Instant = { .now },
+        agentPointerLimit: Duration = InputAction.approachLimit, approachBudget: Duration = InputAction.approachBudget,
+        approachWindow: Duration = InputAction.maximumTypingDuration
     ) async throws -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator) {
         let spec = spec ?? self.spec
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
@@ -351,7 +356,8 @@ import Testing
             heartbeatReplyDeadline: heartbeatReplyDeadline, agentUpdateWait: agentUpdateWait, pasteWait: pasteWait,
             snapshotShownAfter: snapshotShownAfter, snapshotWait: snapshotWait, answerWait: answerWait,
             startedProcessKept: startedProcessKept, guestAgents: guestAgents, capacity: capacity,
-            programClock: programClock)
+            programClock: programClock, agentPointerLimit: agentPointerLimit, approachBudget: approachBudget,
+            approachWindow: approachWindow)
         engine.prepareGuest = start
         let made = engine.machines.count
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }

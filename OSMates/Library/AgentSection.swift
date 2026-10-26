@@ -2,7 +2,8 @@ import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
-// The agent that drives a library machine, and the way back from its session (ADR-0077 points 9 and 10).
+// The agent that uses a library machine, the person's way to take it and give it back, and the way back from its
+// session (ADR-0077 points 9 and 10, ADR-0085).
 struct AgentSection: View {
     @Environment(LibraryModel.self) private var model
     let item: LibraryEntry
@@ -11,16 +12,18 @@ struct AgentSection: View {
     var body: some View {
         if let lease = info?.control {
             Section("Agent") {
-                LabeledContent("Driven By") {
-                    Text(lease.isPaused ? "\(lease.holder.displayName), paused" : lease.holder.displayName)
-                }
+                Text(line(lease))
+                    .accessibilityIdentifier("library.control.line")
                 HStack {
                     if lease.isPaused {
-                        Button("Resume") { Task { await model.controlAgent(.resume, of: item) } }
+                        Button("Resume Agent") { Task { await model.resumeAgent(of: item) } }
+                            .accessibilityIdentifier("library.control.resume")
                     } else {
-                        Button("Pause") { Task { await model.controlAgent(.pause, of: item) } }
+                        Button("Take Control") { Task { await model.takeControl(of: item) } }
+                            .accessibilityIdentifier("library.control.take")
                     }
-                    Button("End Session") { Task { await model.controlAgent(.end, of: item) } }
+                    Button("End Agent Session") { Task { await model.endAgentSession(of: item) } }
+                        .accessibilityIdentifier("library.control.end")
                     undoButton
                 }
             }
@@ -29,6 +32,19 @@ struct AgentSection: View {
                 undoButton
             }
         }
+    }
+
+    private func line(_ lease: MachineLease) -> String {
+        if let since = lease.pausedSince {
+            return String(
+                localized:
+                    "You took control at \(since.formatted(date: .omitted, time: .standard)). “\(lease.holder.name)” is paused."
+            )
+        }
+        return String(
+            localized:
+                "\(lease.holder.displayName) has used this machine since \(lease.acquiredAt.formatted(date: .omitted, time: .shortened))."
+        )
     }
 
     // An NSAlert, whose Undo Session is not the default button; SwiftUI does not document which of its alert's buttons

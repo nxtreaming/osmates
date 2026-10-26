@@ -48,6 +48,9 @@
   without the person's request opens released and takes no keys, the menus' included, until the person comes to it,
   also once its machine stopped, and the Start of a stopped window the person came to asks osmatesd to show the new
   worker's window before it hands the person over.
+  Points 5, 8 and 18 are amended by [ADR-0085](0085-the-agents-pointer-and-taking-control.md): while an agent drives,
+  the person's keys and pointer reach nothing and a press on the display, also in a window that is not key, takes
+  control; the Mac's pointer shows over the display; the agent's pointer is one more child window.
 - Date: 2026-10-12
 - Evidence: `KeyRouterTests`, `CaptureStateTests`, `FullScreenPresentationTests`, `MachineCommandsTests`,
   `StopPolicyTests`, `DisplayLayoutTests`, `DisplayWindowSizingTests`, `MachineWindowModelTests`, `PersonInputTests`,

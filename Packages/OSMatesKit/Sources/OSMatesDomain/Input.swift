@@ -455,6 +455,8 @@ public enum InputError: Error, Hashable, Sendable {
     case unsupportedKey(Key)
     case unsupportedButton(MouseButton)
     case typingTooLong(Duration)
+    // The typing fits, but not with the time the agent's pointer may take to reach its targets (ADR-0085).
+    case callTooLong(typing: Duration, approach: Duration)
     // The engine's guest took keys so slowly that the request's keyboard budget ran out (ADR-0066).
     case keysTakenTooSlowly(pressed: Int, of: Int)
 }
@@ -482,6 +484,11 @@ extension InputError: CustomStringConvertible {
             "Typing this takes \(duration.secondsText) s at the keyboard's pace, more than the "
                 + "\(InputAction.maximumTypingDuration.secondsText) s a request or a call may type. Paste it, write it "
                 + "to a file, or type it in parts (vm type --method keys does)."
+        case .callTooLong(let typing, let approach):
+            "Typing this takes \(typing.secondsText) s at the keyboard's pace, and the agent's pointer may take "
+                + "\(approach.secondsText) s more to reach its targets: more than the "
+                + "\(InputAction.maximumTypingDuration.secondsText) s a call may take. Send the pointer actions in a call "
+                + "of their own, or paste the text."
         case .keysTakenTooSlowly(let pressed, let presses):
             "The guest took keys more slowly than the keyboard's pace; \(pressed) of \(presses) key presses went "
                 + "before typing stopped."

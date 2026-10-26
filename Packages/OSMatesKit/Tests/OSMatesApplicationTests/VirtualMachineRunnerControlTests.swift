@@ -28,7 +28,10 @@ extension VirtualMachineRunnerTests {
         paused.pausedSince = Date(timeIntervalSince1970: 2_000_000_100)
         try await runner.showControl(ControlState(paused))
 
-        await #expect(throws: ServiceError.controlPausedByPerson(since: paused.pausedSince ?? .now)) {
+        await #expect(
+            throws: ServiceError.controlPausedByPerson(
+                machine: spec.name, since: paused.pausedSince ?? .now, interruptedInput: false)
+        ) {
             try await runner.perform([.press(Keystroke(.a))], by: .agent, origin: .agent)
         }
         try await runner.perform([.press(Keystroke(.b))], by: .window, origin: .person)
@@ -54,7 +57,8 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    // What the agent pressed before the person's input stopped its batch goes up; what it never sent was never down.
+    // What the agent pressed before the person's input stopped its batch goes up, through the machine's release of
+    // what it holds (ADR-0085); what it never sent was never down.
     @Test(.timeLimit(.minutes(1))) func letsGoOfWhatTheAgentHeldWhenThePersonTakesOver() async throws {
         let (runner, machine, run, _) = try await drivenMachine()
         machine.holdInput()
@@ -68,7 +72,8 @@ extension VirtualMachineRunnerTests {
         machine.releaseInput()
 
         await #expect(throws: ServiceError.self) { try await batch.value }
-        try await eventually { machine.performed == [.keyDown(.shift), .keyUp(.shift)] }
+        #expect(machine.performed == [.keyDown(.shift)])
+        #expect(machine.releases == 1)
         machine.finish(with: .stopped)
         await run.value
     }
@@ -93,8 +98,10 @@ extension VirtualMachineRunnerTests {
         await runner.personUsedWindow()
         await runner.personUsedWindow()
 
-        #expect(coordinator.events.filter { $0 == .personTookControl }.count == 1)
         #expect(await runner.control?.isPaused == true)
+        try await eventually { coordinator.events.contains(.personTookControl) }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(coordinator.events.filter { $0 == .personTookControl }.count == 1)
         machine.finish(with: .stopped)
         await run.value
     }
@@ -106,6 +113,28 @@ extension VirtualMachineRunnerTests {
         try await runner.showControl(nil)
         await runner.personUsedWindow()
         #expect(try await runner.beginControl(ControlState(Self.lease)) == true)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    // The window never sees it drive, so nothing of the person's is let go and no stop runs (ADR-0085).
+    @Test(.timeLimit(.minutes(1))) func aLeaseThatBeginsWithinThirtySecondsOfThePersonsInputStartsPaused() async throws
+    {
+        let (runner, machine, run, coordinator) = try await runningMachine()
+        await runner.personUsedWindow()
+
+        #expect(try await runner.beginControl(ControlState(Self.lease)) == true)
+
+        #expect(await runner.control?.isPaused == true)
+        var latest: MachineReport?
+        for await report in await runner.reports() {
+            latest = report
+            break
+        }
+        #expect(latest?.control?.isPaused == true)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(machine.releases == 0)
+        #expect(!coordinator.events.contains(.personTookControl))
         machine.finish(with: .stopped)
         await run.value
     }
@@ -129,6 +158,64 @@ extension VirtualMachineRunnerTests {
             break
         }
         #expect(latest?.control?.holder == "“claude-code” by Anthropic PBC")
+        machine.finish(with: .stopped)
+        await run.value
+    }
+}
+
+// A run's throwaway clone osmatesd kept for the person goes once nobody sees it (ADR-0085).
+extension VirtualMachineRunnerTests {
+    static var kept: ControlState {
+        var lease = lease
+        lease.pausedSince = Date(timeIntervalSince1970: 2_000_000_100)
+        return ControlState(lease, discardsOnReturn: true)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aKeptCloneWhoseWindowWasClosedGoesOnceItIsKept() async throws {
+        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+        let runner = makeRunner(coordinator)
+        await runner.windowShown()
+        try await runner.showControl(ControlState(Self.kept.lease))
+
+        await runner.personClosedWindow()
+        #expect(coordinator.events.isEmpty, "the run goes on")
+        try await runner.showControl(Self.kept)
+
+        #expect(coordinator.events == [.keptCloneUnseen])
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aKeptCloneWhoseLeaseEndsUnseenGoes() async throws {
+        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+        let runner = makeRunner(coordinator)
+        try await runner.showControl(Self.kept)
+        #expect(coordinator.events.isEmpty, "the person may use it without its window")
+
+        try await runner.showControl(nil)
+
+        #expect(coordinator.events == [.keptCloneUnseen])
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aKeptCloneShownStaysPastItsLeaseUntilItsWindowCloses() async throws {
+        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+        let runner = makeRunner(coordinator)
+        await runner.windowShown()
+        try await runner.showControl(Self.kept)
+        try await runner.showControl(nil)
+        #expect(coordinator.events.isEmpty)
+
+        await runner.personClosedWindow()
+
+        #expect(coordinator.events == [.keptCloneUnseen])
+    }
+
+    @Test(.timeLimit(.minutes(1))) func rejoinsWithAKeptClone() async throws {
+        let (runner, machine, run, coordinator) = try await runningMachine()
+        try await runner.showControl(Self.kept)
+        try await runner.showControl(nil)
+
+        await runner.rejoin()
+
+        #expect(coordinator.rejoins.last?.keptForThePerson == true)
         machine.finish(with: .stopped)
         await run.value
     }

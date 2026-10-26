@@ -204,6 +204,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSApp.terminate(nil)
             return
         }
+        await runner?.show(agentPointer: nil)
         windowController.showStopped()
         await model.releaseMachine()
         runner = nil
@@ -253,6 +254,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             saveSession: server.saveSession, restoreSession: server.restoreSession)
     }
 
+    // A drop puts the person's files into the guest, so it takes the machine from an agent that drives it first
+    // (ADR-0085).
     private func drop(_ files: [URL], at point: DisplayPoint) {
         guard let runner else { return }
         let paths = files.map { $0.path(percentEncoded: false) }
@@ -261,6 +264,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 ? String(localized: "Dropping 1 item in the guest")
                 : String(localized: "Dropping \(files.count) items in the guest"))
         Task { [weak self] in
+            await runner.personUsedWindow()
             do {
                 let effect = try await runner.drop(paths, at: point) { [weak self] fraction in
                     await self?.windowController?.showDrop(
@@ -325,6 +329,11 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             model: model, showing: view, input: input, pasteboard: pasteboard, systemShortcuts: systemShortcuts,
             attended: attentionAsked)
         controller.openLink = { link in Self.open(link) }
+        if let window = controller.window, let runner {
+            let pointer = AgentPointerOverlay(parent: window)
+            controller.agentPointer = pointer
+            Task { await runner.show(agentPointer: pointer) }
+        }
         windowController = controller
         controller.showsForLease = opensWindow
         if opensWindow || attentionAsked {

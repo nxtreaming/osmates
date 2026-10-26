@@ -26,6 +26,8 @@
   [ADR-0074](0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md): each input request to
   a worker names its caller, which osmatesd gives every client session, and what only that caller holds goes up when
   its session ends.
+  Point 4 is amended by [ADR-0085](0085-the-agents-pointer-and-taking-control.md): an agent's pointer action waits
+  for the window's pointer, and the person's touch cancels the agent's input in flight.
 - Date: 2026-10-08
 - Evidence: `FrameChangeTests`, `MachineDisplayTests`, `USBInputTests`, `InputTests`,
   `VirtualMachineRunnerTests`, `VirtualMachineSupervisorTests`, `IntegrationTests.DisplayControl`,

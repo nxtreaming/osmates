@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 // Draws only when something new waits, and not at all while nobody sees it (FX-07, ADR-0048).
 @MainActor
-final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDelegate {
+final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDelegate, HypervisorDisplayView {
     private let display: MachineDisplay
     let input: @Sendable (InputAction) -> Void
     private let dropFiles: HypervisorEngine.DropHandler?
@@ -163,10 +163,17 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
 
     // MARK: - The person's pointer
 
-    // The Mac's pointer hides over the frame, where the guest draws its own.
+    var showsMacPointer = false {
+        didSet {
+            guard showsMacPointer != oldValue else { return }
+            window?.invalidateCursorRects(for: self)
+        }
+    }
+
+    // The Mac's pointer hides over the frame, where the guest draws its own, unless an agent drives the guest's.
     override func resetCursorRects() {
         guard let size = display.size, let frame = Self.frame(of: size.width, size.height, in: bounds) else { return }
-        addCursorRect(frame, cursor: Self.hidden)
+        addCursorRect(frame, cursor: showsMacPointer ? .arrow : Self.hidden)
     }
 
     private static let hidden = NSCursor(

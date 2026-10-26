@@ -11,14 +11,15 @@ struct RunCommand: AsyncParsableCommand {
         discussion: """
             Clones the machine, or the snapshot that --snapshot names, starts the clone, copies --copy-in files in, \
             runs the program, copies --copy-out files out whether it succeeded or not, and deletes the clone whatever \
-            happens. --workspace copies a folder in as `osmates workspace push` does, before --copy-in, and takes its \
-            diff after --copy-out, to --diff or OSMates' folder of diffs; a diff that fails keeps the clone, named \
-            here. With --desktop, a clone at its login screen is signed in first with the source's password. The \
-            source machine does not change. The program's output streams here as it comes. A clone that boots slowly \
-            is waited for while it writes to its disks, up to 10 minutes, and a program whose guest agent does not \
-            answer is followed as `vm exec` follows one. This command exits with the program's exit status, 128 plus \
-            the signal that ended it, 124 when it ran out of time, and 125 when the run failed, with the reason. \
-            Control-C stops it and deletes the clone.
+            happens; a clone the person took control of stays until they give it back, close its window or stop it. \
+            --workspace copies a folder in as `osmates workspace push` does, before --copy-in, and takes its diff \
+            after --copy-out, to --diff or OSMates' folder of diffs; a diff that fails keeps the clone, named here. \
+            With --desktop, a clone at its login screen is signed in first with the source's password. The source \
+            machine does not change. The program's output streams here as it comes. A clone that boots slowly is \
+            waited for while it writes to its disks, up to 10 minutes, and a program whose guest agent does not answer \
+            is followed as `vm exec` follows one. This command exits with the program's exit status, 128 plus the \
+            signal that ended it, 124 when it ran out of time, and 125 when the run failed, with the reason. Control-C \
+            stops it and deletes the clone; one the person took control of stays, without its workspace.
             """
     )
 

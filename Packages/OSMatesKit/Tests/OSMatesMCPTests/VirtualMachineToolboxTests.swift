@@ -812,3 +812,52 @@ import Testing
         return Screenshot(png: data as Data, width: width, height: height, frame: 1)
     }
 }
+
+// What an agent reads when the person takes control: the action that stopped part way, those not executed, and what to
+// do next (ADR-0085).
+extension VirtualMachineToolboxTests {
+    static var tenFortyOne: Date {
+        Calendar.current.date(bySettingHour: 10, minute: 41, second: 3, of: .now) ?? .now
+    }
+
+    @Test func aTakeoverInABatchSaysWhatRanAndWhatDidNot() async throws {
+        try await startMachine()
+        control.refuseInput(
+            with: .controlPausedByPerson(machine: "alpine", since: Self.tenFortyOne, interruptedInput: true), after: 1)
+
+        let result = try await act([
+            ["action": "left_click", "coordinate": [10, 10]], ["action": "type", "text": "hello"],
+            ["action": "left_click", "coordinate": [20, 20]], ["action": "key", "text": "Return"],
+        ])
+
+        #expect(result["isError"] == true)
+        #expect(
+            text(result).hasPrefix(
+                "Action 2 of 4 failed: The person took control of “alpine” at 10:41:03; this action stopped part way, "
+                    + "and the keys and buttons it held were let go. Actions 3 to 4: Not executed"), "\(text(result))")
+    }
+
+    @Test func aHoldKeyAcrossATakeoverSaysTheKeysWereLetGo() async throws {
+        try await startMachine()
+        control.refuseInput(
+            with: .controlPausedByPerson(machine: "alpine", since: Self.tenFortyOne, interruptedInput: false), after: 1)
+
+        let result = try await act([["action": "hold_key", "text": "shift", "duration": 0.1]])
+
+        #expect(result["isError"] == true)
+        #expect(text(result).contains("Keys and buttons this session held were let go."), "\(text(result))")
+    }
+
+    @Test func thePauseTextNamesTheNextStep() {
+        let text = ServiceError.controlPausedByPerson(
+            machine: "dev", since: Self.tenFortyOne, interruptedInput: false
+        ).description
+
+        #expect(
+            text
+                == "The person took control of “dev” at 10:41:03 and paused this session. Keys and buttons this "
+                + "session held were let go. Input and changes are refused until they choose Resume Agent; reading the "
+                + "screen, files and events still works. Wait for controlResumed with vm_events, then take a "
+                + "screenshot before acting again.")
+    }
+}

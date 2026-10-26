@@ -23,11 +23,21 @@ import Testing
         }
         func up(_ key: Key, mac: Set<Key>? = nil) -> [String] { route(key, isDown: false, mac: mac).steps }
         func releases(_ key: Key) -> Bool { route(key, isDown: false, mac: nil).releases }
-        func reachesGuest(_ key: Key) -> Bool {
+        func touches(_ key: Key) -> Bool {
             router.route(
                 .keyDown(key, isRepeat: false, characters: Self.us(key)), "\(key.rawValue)↓", macModifiers: nil
             )
-            .reachesGuest
+            .isTouch
+        }
+        // The whole outcome of a key's press or release, and its steps as `down` and `up` give them.
+        func outcome(_ key: Key, isDown: Bool, isRepeat: Bool = false) -> (steps: [String], isTouch: Bool) {
+            let token = "\(key.rawValue)\(isDown ? "↓" : "↑")"
+            let event: KeyRouter<String>.Event =
+                key.modifier != nil || key == .capsLock
+                ? .modifier(key, isDown: isDown)
+                : isDown ? .keyDown(key, isRepeat: isRepeat, characters: Self.us(key)) : .keyUp(key)
+            let outcome = router.route(event, token, macModifiers: nil)
+            return (describe(outcome.steps), outcome.isTouch)
         }
         func repeated(_ key: Key) -> [String] {
             describe(router.route(.keyDown(key, isRepeat: true, characters: Self.us(key)), "\(key.rawValue)↻"))
@@ -107,15 +117,15 @@ import Testing
     @Test(arguments: [ShortcutProfile.mac, .pc])
     func aKeyForTheGuestIsThePersonsInput(style: ShortcutProfile) {
         let keys = Router(style: style, pasteIsTheMacs: true)
-        #expect(keys.reachesGuest(.a))
+        #expect(keys.touches(.a))
         _ = keys.up(.a)
         let command = keys.router.route(.modifier(.command, isDown: true), "command↓", macModifiers: nil)
-        #expect(!command.reachesGuest, "Command waits for the next event")
-        #expect(!keys.reachesGuest(.v), "Edit > Paste takes it")
+        #expect(!command.isTouch, "Command waits for the next event")
+        #expect(!keys.touches(.v), "Edit > Paste takes it")
         _ = keys.up(.v)
         _ = keys.up(.command)
         _ = keys.down(.command)
-        #expect(keys.reachesGuest(.w), "⌘W goes to the guest while it holds the keyboard")
+        #expect(keys.touches(.w), "⌘W goes to the guest while it holds the keyboard")
     }
 
     // AppKit may deliver no release of a key pressed with Command, ⌘V's too.

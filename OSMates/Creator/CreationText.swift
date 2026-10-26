@@ -53,7 +53,14 @@ enum CreationText {
             return wait.percent.map { String(localized: "Installing Updates, \($0)%") }
                 ?? String(localized: "Installing Updates")
         }
-        guard let progress = item.progress else { return state(item.state) }
+        guard let progress = item.progress else {
+            let state = state(item.state)
+            guard let control = item.control else { return state }
+            // The agent that uses the machine, which the search finds too (ADR-0085).
+            return control.isPaused
+                ? String(localized: "\(state), “\(control.name)” paused")
+                : String(localized: "\(state), used by “\(control.name)”")
+        }
         let text = self.progress(progress, system: item.system)
         return item.installationPause == nil ? text : String(localized: "\(text), paused")
     }

@@ -70,10 +70,13 @@ public struct ControlState: Codable, Hashable, Sendable {
     public var lease: MachineLease
     // The machine has a snapshot of an agent's session to go back to.
     public var canUndo: Bool
+    // A run's throwaway clone whose run ended while the person had it: giving control back deletes it (ADR-0085).
+    public var discardsOnReturn: Bool
 
-    public init(_ lease: MachineLease, canUndo: Bool = false) {
+    public init(_ lease: MachineLease, canUndo: Bool = false, discardsOnReturn: Bool = false) {
         self.lease = lease
         self.canUndo = canUndo
+        self.discardsOnReturn = discardsOnReturn
     }
 
     public var holder: String { lease.holder.displayName }

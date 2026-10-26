@@ -399,3 +399,101 @@ import Testing
         await run.value
     }
 }
+
+// Take Control stops the agent in this worker's runner at once; Resume Agent and End Agent Session go through osmatesd
+// (ADR-0085).
+extension MachineWindowModelTests {
+    static let lease = MachineLease(
+        machine: VirtualMachineID(),
+        holder: LeaseHolder(
+            session: MachineOwner(processIdentifier: 500, startedAt: Date(timeIntervalSince1970: 100)),
+            clientKey: "claude", name: "claude-code", displayName: "“claude-code” by Anthropic PBC"),
+        acquiredAt: Date(timeIntervalSince1970: 2_000_000_000))
+
+    @Test func takeControlTellsTheRunner() async throws {
+        let spec = VirtualMachineSpec(
+            name: "dev", cpuCount: 2, memorySize: 2 << 30,
+            boot: .uefi(UEFIBoot(variableStore: URL(filePath: "/dev/nvram.bin"))), guestSystem: .linux)
+        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+        let runner = VirtualMachineRunner(
+            id: spec.id, worker: 7, coordinator: coordinator, engine: engine, hostNetwork: FakeHostNetwork(),
+            guestAgents: .success(FakeGuestAgent.packages))
+        _ = try await runner.beginControl(ControlState(Self.lease))
+        let model = MachineWindowModel(spec: spec, runner: runner, service: supervisor, worker: 7)
+
+        await model.takeControl()
+
+        try await until { coordinator.events.contains(.personTookControl) }
+        var latest: MachineReport?
+        for await report in await runner.reports() {
+            latest = report
+            break
+        }
+        #expect(latest?.control?.isPaused == true)
+    }
+
+    @Test func resumeAgentAndEndAgentSessionForward() async throws {
+        let service = ForwardingService(supervisor)
+        let (_, machine, run) = try await running(service: service)
+        let spec = machine.spec
+        let runner = VirtualMachineRunner(
+            id: spec.id, worker: 7, coordinator: FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec)),
+            engine: engine, hostNetwork: FakeHostNetwork(), guestAgents: .success(FakeGuestAgent.packages))
+        let model = MachineWindowModel(spec: spec, runner: runner, service: service, worker: 7)
+
+        await #expect(throws: ServiceError.self) { try await model.resumeAgent() }
+        await #expect(throws: ServiceError.self) { try await model.endAgentSession() }
+
+        #expect(service.calls("control") == 2)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+}
+
+// Closing a window only hides it; a run's throwaway clone osmatesd kept for the person goes then (ADR-0085).
+extension MachineWindowModelTests {
+    func keptClone() -> (MachineWindowModel, VirtualMachineRunner, FakeWorkerCoordinator) {
+        let spec = VirtualMachineSpec(
+            name: "dev-run", cpuCount: 2, memorySize: 2 << 30,
+            boot: .uefi(UEFIBoot(variableStore: URL(filePath: "/dev/nvram.bin"))), guestSystem: .linux)
+        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+        let runner = VirtualMachineRunner(
+            id: spec.id, worker: 7, coordinator: coordinator, engine: engine, hostNetwork: FakeHostNetwork(),
+            guestAgents: .success(FakeGuestAgent.packages))
+        let model = MachineWindowModel(
+            spec: spec, runner: runner, service: supervisor, worker: 7, origin: .library(isEphemeral: true))
+        return (model, runner, coordinator)
+    }
+
+    static var kept: ControlState {
+        var lease = lease
+        lease.pausedSince = .now
+        return ControlState(lease, discardsOnReturn: true)
+    }
+
+    @Test func closingTheWindowOfAKeptCloneTellsOsmatesd() async throws {
+        let (model, runner, coordinator) = keptClone()
+        await model.windowShown()
+        await model.windowClosed()
+        #expect(coordinator.events.isEmpty, "nothing is kept yet")
+
+        try await runner.showControl(Self.kept)
+        #expect(coordinator.events == [.keptCloneUnseen], "closed before the run ended")
+        await model.windowShown()
+        await model.windowClosed()
+
+        #expect(coordinator.events == [.keptCloneUnseen, .keptCloneUnseen])
+    }
+
+    @Test func aKeptCloneWhoseWindowShowsWaitsForItsClose() async throws {
+        let (model, runner, coordinator) = keptClone()
+        await model.windowShown()
+
+        try await runner.showControl(Self.kept)
+        try await runner.showControl(nil)
+        #expect(coordinator.events.isEmpty)
+        await model.windowClosed()
+
+        #expect(coordinator.events == [.keptCloneUnseen])
+    }
+}

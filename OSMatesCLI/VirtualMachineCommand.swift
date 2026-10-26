@@ -262,7 +262,8 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Show, pause, resume or end the agent's lease of a machine.",
             discussion: """
-                While paused, the agent's changes are refused until you resume it. End Session ends the agent's \
+                While paused, the agent's changes are refused until you use Resume Agent. Pausing also stops the \
+                agent's input in flight and lets its held keys and buttons go. End Agent Session ends the agent's \
                 session on the machine, and every agent asks you again before it uses it.
                 """)
 
@@ -282,9 +283,9 @@ struct VirtualMachineCommand: AsyncParsableCommand {
 
             static func help(for value: Change) -> ArgumentHelp? {
                 switch value {
-                case .pause: "Pause the agent: its changes wait until you resume it."
-                case .resume: "Let the agent drive again."
-                case .end: "End the agent's session on the machine."
+                case .pause: "Take control: stop the agent's input in flight, let its keys go and refuse its changes."
+                case .resume: "Resume Agent: let the agent drive again."
+                case .end: "End Agent Session: end the agent's session on the machine."
                 }
             }
         }

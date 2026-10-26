@@ -28,8 +28,9 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
         // The display of the worker's assignment.
         public var display: DisplaySpec?
         public var installation: MachineAssignment.Installation?
-        // The agent's lease the worker showed (ADR-0077).
+        // The agent's lease the worker showed (ADR-0077), and whether its clone is kept for the person (ADR-0085).
         public var control: MachineLease?
+        public var keptForThePerson = false
     }
 
     // The error thrown by rejoins that `failNextRejoins(_:)` makes fail.
@@ -48,8 +49,10 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
         var replacementNetwork: NetworkLease?
         var rejoinAnswer: MachineAssignment?
         var holdsReports = false
+        var holdsRecords = false
         var holdsRejoins = false
         var answered: [MachineAssignment] = []
+        var order: EventOrder?
     }
 
     private let assignment: MachineAssignment
@@ -149,7 +152,7 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
                 Rejoin(
                     state: state, worker: worker, sharedNetwork: assignment.sharedNetwork,
                     display: assignment.spec.display, installation: assignment.installation,
-                    control: assignment.control))
+                    control: assignment.control, keptForThePerson: assignment.keptForThePerson))
         }
         while holdsRejoins {
             try await Task.sleep(for: .milliseconds(10))
@@ -217,7 +220,25 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
         reportedSteps.withLock { $0.append(step) }
     }
 
+    // While set, an event is recorded and then waits, as one to a supervisor that is slow to answer.
+    public var holdsRecords: Bool {
+        get { state.withLock { $0.holdsRecords } }
+        set { state.withLock { $0.holdsRecords = newValue } }
+    }
+
     public func record(_ event: VirtualMachineEvent.Kind, for id: VirtualMachineID) async throws {
-        state.withLock { $0.events.append(event) }
+        let order = state.withLock { state in
+            state.events.append(event)
+            return state.order
+        }
+        order?.append("report \(event)")
+        while holdsRecords {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    // Where the events it hears go besides, in the order of a takeover's steps (ADR-0085).
+    public func record(into order: EventOrder) {
+        state.withLock { $0.order = order }
     }
 }

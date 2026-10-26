@@ -116,6 +116,35 @@ final class LibraryUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Guest CPU"].waitForExistence(timeout: 6))
     }
 
+    // The detail names the agent that uses the machine; its Take Control pauses the agent and brings the machine's
+    // window forward, and Resume Agent gives it back (ADR-0085).
+    @MainActor
+    func testShowsTheAgentAndTakesControl() throws {
+        let name = try machine(display: true)
+        try UITestSupport.osmates("vm", "start", name)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { UITestSupport.status(of: name)?.state == .running })
+        let agent = try UITestSupport.mcpSession(on: name)
+        defer { agent.end() }
+        let click: [String: Any] = ["vm": name, "actions": [["action": "left_click", "coordinate": [600, 500]]]]
+        XCTAssertFalse(try agent.answer("input_actions", click).isError)
+        select(name)
+
+        XCTAssertTrue(app.descendants(matching: .any)["library.control.line"].waitForExistence(timeout: 2))
+        app.buttons["library.control.take"].click()
+
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) {
+                (try? agent.answer("input_actions", click))?.text.contains("The person took control") == true
+            })
+        let worker = UITestSupport.status(of: name)?.workerProcessIdentifier
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { UITestSupport.frontmostProcess() == worker })
+        app.activate()
+        XCTAssertTrue(app.buttons["library.control.resume"].waitForExistence(timeout: 5))
+        app.buttons["library.control.resume"].click()
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { (try? agent.answer("input_actions", click))?.isError == false })
+    }
+
     // An engine machine that runs shows how busy it is, with the rest of its detail (ADR-0076).
     @MainActor
     func testShowsTheActivityOfARunningEngineMachine() async throws {

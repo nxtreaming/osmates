@@ -2,7 +2,9 @@ import Foundation
 import OSMatesDomain
 
 // Command waits for the next event, which decides what it is in the guest: so ⌘V can stay the Mac's paste, ⌘Tab leaves
-// no lone Windows key, and Mac Style makes ⌘C Ctrl+C (ADR-0048, ADR-0054). Agents' input never comes here.
+// no lone Windows key, and Mac Style makes ⌘C Ctrl+C (ADR-0048, ADR-0054). Agents' input never comes here. While an
+// agent drives the machine the router watches: it routes as before for itself, but nothing reaches the guest, and the
+// first key that would have takes the machine from the agent (ADR-0085).
 public struct KeyRouter<Token> {
     public enum Event: Hashable, Sendable {
         // `characters`, what the Mac's layout types for the key with the modifiers down: its key equivalents match by
@@ -31,21 +33,15 @@ public struct KeyRouter<Token> {
     public struct Outcome {
         public var steps: [Step]
         public var releasesKeyboard: Bool
+        // A key, or a Command tap, that the guest gets or would get: the person's use of the window, which takes the
+        // machine from an agent. Modifiers alone, a repeat, the release chord and what the menus take, such as ⌘V for
+        // the Mac's paste, are not (ADR-0077 point 9).
+        public var isTouch: Bool
 
-        init(_ steps: [Step] = [], releasesKeyboard: Bool = false) {
+        init(_ steps: [Step] = [], releasesKeyboard: Bool = false, isTouch: Bool = false) {
             self.steps = steps
             self.releasesKeyboard = releasesKeyboard
-        }
-
-        // A key for the guest pauses an agent's lease; one the menus take, such as ⌘V for the Mac's paste, does not
-        // (ADR-0077 point 9).
-        public var reachesGuest: Bool {
-            steps.contains { step in
-                switch step {
-                case .key, .pass: true
-                case .menus, .pointer: false
-                }
-            }
+            self.isTouch = isTouch
         }
     }
 
@@ -57,6 +53,7 @@ public struct KeyRouter<Token> {
     public var pasteIsTheMacs: Bool
     // False while VoiceOver runs.
     public var watchesReleaseChord: Bool
+    public private(set) var isWatching = false
 
     // The person's Command keys, in the order pressed, undecided until the next event decides what they are in the
     // guest: `role`, the keys they hold there.
@@ -109,12 +106,42 @@ public struct KeyRouter<Token> {
             steps += release(option.key, option.token)
         }
         let outcome = routed(event, token)
-        return Outcome(steps + outcome.steps, releasesKeyboard: outcome.releasesKeyboard)
+        steps += outcome.steps
+        let isTouch = Self.touches(event, steps)
+        guard isWatching else {
+            return Outcome(steps, releasesKeyboard: outcome.releasesKeyboard, isTouch: isTouch)
+        }
+        return Outcome(steps.filter(Self.isForTheMenus), releasesKeyboard: outcome.releasesKeyboard, isTouch: isTouch)
     }
 
     // The keys the Mac no longer has down go up in the guest; a Command that has not reached it goes nowhere.
     public mutating func sync(to macModifiers: Set<Key>) -> [Step] {
-        sync(to: macModifiers, except: nil)
+        let steps = sync(to: macModifiers, except: nil)
+        return isWatching ? [] : steps
+    }
+
+    // An agent drives the machine: what the guest holds of the person's goes up there, and from here on the router
+    // keeps only its own account of the person's keys, so that a key held across this never takes the machine.
+    public mutating func watch() -> HeldInput {
+        let lifted = captureEnded()
+        isWatching = true
+        return lifted
+    }
+
+    // The person took the machine. The modifiers the Mac still has down go down in the guest, which the window sends,
+    // so that their next key has them and their release passes; the keys they pressed meanwhile go nowhere, their
+    // releases included, and Command, where it is the router's to decide, starts afresh.
+    public mutating func takeOver(stillDown macModifiers: Set<Key>) -> [Key] {
+        let held = macModifiers.filter { key in
+            guard let modifier = key.modifier else { return false }
+            return modifier != .command || style == nil
+        }.sorted(by: Self.order)
+        let pressed = guestKeys
+        _ = captureEnded()
+        isWatching = false
+        dropsRelease = pressed
+        personModifiers = Set(held)
+        return held
     }
 
     // The modifiers `sync` would let go of.
@@ -135,12 +162,13 @@ public struct KeyRouter<Token> {
         guestKeys = []
         pressedWithCommand = []
         buttons = []
-        return lifted
+        return isWatching ? HeldInput() : lifted
     }
 
-    // What the guest has down goes up there; a Command that never reached it goes nowhere.
+    // What the guest has down goes up there; a Command that never reached it goes nowhere. While watching the guest
+    // has nothing of the person's.
     public mutating func captureEnded() -> HeldInput {
-        let lifted = held
+        let lifted = isWatching ? HeldInput() : held
         commands = []
         isDecided = false
         role = []
@@ -166,6 +194,30 @@ public struct KeyRouter<Token> {
 
     private func isAnyDownInGuest(_ modifier: KeyModifier) -> Bool {
         guestModifiers.contains { $0.modifier == modifier }
+    }
+
+    // A key down that went to the guest, or the release of a Command whose tap did.
+    private static func touches(_ event: Event, _ steps: [Step]) -> Bool {
+        switch event {
+        case .keyDown(_, isRepeat: false, _):
+            steps.contains { step in
+                switch step {
+                case .key(let transition, _): transition.isDown
+                case .pass: true
+                case .menus, .pointer: false
+                }
+            }
+        case .modifier(let key, isDown: false) where key.modifier == .command:
+            steps.contains { step in
+                if case .key(let transition, _) = step { transition.isDown } else { false }
+            }
+        default:
+            false
+        }
+    }
+
+    private static func isForTheMenus(_ step: Step) -> Bool {
+        if case .menus = step { true } else { false }
     }
 
     private func isControlRelease(_ event: Event) -> Bool {
