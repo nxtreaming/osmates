@@ -4,7 +4,7 @@ import Hypervisor
 // The ACPI tables of QEMU's virt machine, which EDK2 installs from fw_cfg's table loader (ADR-0021).
 struct ACPITables {
     let cpuCount: Int
-    let redistributorSize: UInt64
+    let redistributorRegion: InterruptController.RedistributorRegion
     let messageFrameSize: UInt64
     let messageInterrupts: Range<UInt32>
     let hasTPM: Bool
@@ -19,19 +19,20 @@ struct ACPITables {
         batterySerial: String, hasGenerationCounter: Bool = false
     ) {
         self.init(
-            cpuCount: cpuCount, caches: caches, redistributorSize: interruptController.redistributorSize,
+            cpuCount: cpuCount, caches: caches, redistributorRegion: interruptController.layout.redistributorRegion,
             messageFrameSize: interruptController.messageFrameSize,
             messageInterrupts: interruptController.messageInterrupts, hasTPM: hasTPM, batterySerial: batterySerial,
             hasGenerationCounter: hasGenerationCounter)
     }
 
     init(
-        cpuCount: Int, caches: [ProcessorCache], redistributorSize: UInt64, messageFrameSize: UInt64,
-        messageInterrupts: Range<UInt32>, hasTPM: Bool, batterySerial: String, hasGenerationCounter: Bool = false
+        cpuCount: Int, caches: [ProcessorCache], redistributorRegion: InterruptController.RedistributorRegion,
+        messageFrameSize: UInt64, messageInterrupts: Range<UInt32>, hasTPM: Bool, batterySerial: String,
+        hasGenerationCounter: Bool = false
     ) {
         self.cpuCount = cpuCount
         self.caches = caches
-        self.redistributorSize = redistributorSize
+        self.redistributorRegion = redistributorRegion
         self.messageFrameSize = messageFrameSize
         self.messageInterrupts = messageInterrupts
         self.hasTPM = hasTPM
@@ -140,7 +141,7 @@ struct ACPITables {
         return Self.table("FACP", revision: 6, body)
     }
 
-    // MADT: a GIC CPU interface for each CPU, the GICv3 distributor and the redistributors (5.2.12).
+    // MADT: a GIC CPU interface for each CPU, the GICv3 distributor and the redistributors' region (5.2.12).
     private func interruptControllers() -> Data {
         var body = Data(AML.bytes(UInt32(0)) + AML.bytes(UInt32(0)))
         for index in 0..<cpuCount {
@@ -155,8 +156,8 @@ struct ACPITables {
         }
         body.append(contentsOf: [0x0C, 24, 0, 0] + AML.bytes(UInt32(0)) + AML.bytes(MemoryMap.gicDistributor))
         body.append(contentsOf: AML.bytes(UInt32(0)) + [3, 0, 0, 0])
-        body.append(contentsOf: [0x0E, 16, 0, 0] + AML.bytes(MemoryMap.gicRedistributors))
-        body.append(contentsOf: AML.bytes(UInt32(redistributorSize)))
+        body.append(contentsOf: [0x0E, 16, 0, 0] + AML.bytes(redistributorRegion.base))
+        body.append(contentsOf: AML.bytes(UInt32(redistributorRegion.size)))
         // The MSI frame, with its SPIs given here rather than read from GICM_TYPER.
         body.append(contentsOf: [0x0D, 24, 0, 0] + AML.bytes(UInt32(0)) + AML.bytes(MemoryMap.gicMessageFrame))
         body.append(contentsOf: AML.bytes(UInt32(1)) + AML.bytes(UInt16(messageInterrupts.count)))

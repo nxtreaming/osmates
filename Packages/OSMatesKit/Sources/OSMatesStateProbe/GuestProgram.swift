@@ -7,7 +7,8 @@ import Foundation
 enum GuestProgram {
     static let code: UInt64 = 0x4000_0000
     static let vectors: UInt64 = code + 0x800
-    static let device: UInt64 = 0x0A00_0000
+    // Where QEMU's virt machine has its secure memory: free here, and outside the GIC's redistributor region.
+    static let device: UInt64 = 0x0E00_0000
     static let slotSize: UInt64 = 0x40
 
     // In each vCPU's slot of the probe device.

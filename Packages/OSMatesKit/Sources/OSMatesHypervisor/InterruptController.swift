@@ -1,27 +1,26 @@
 import Foundation
 import Hypervisor
 
-// The GICv3 that Hypervisor.framework provides in the kernel, placed where QEMU's virt machine has it.
+// The GICv3 that Hypervisor.framework provides in the kernel, its distributor and MSI frame where QEMU's virt machine
+// has them, its redistributors where their region fits (ADR-0018).
 struct InterruptController: Sendable {
     let distributorSize: UInt64
-    let redistributorSize: UInt64
     let firstSPI: UInt32
     let messageFrameSize: UInt64
     // The SPIs that message-signaled interrupts raise, above the ones wired to devices.
     let messageInterrupts: Range<UInt32>
     let layout: Layout
 
-    init(cpuCount: Int) throws {
+    init() throws {
         var distributorSize = 0
-        var redistributorSize = 0
         var redistributorRegionSize = 0
         var distributorAlignment = 0
         var redistributorAlignment = 0
         try check(hv_gic_get_distributor_size(&distributorSize), "hv_gic_get_distributor_size")
-        try check(hv_gic_get_redistributor_size(&redistributorSize), "hv_gic_get_redistributor_size")
         // Every vCPU the framework supports has its redistributor there, whatever this machine has.
         try check(
             hv_gic_get_redistributor_region_size(&redistributorRegionSize), "hv_gic_get_redistributor_region_size")
+        try HypervisorLimits.checkRedistributorRegion(UInt64(redistributorRegionSize))
         try check(hv_gic_get_distributor_base_alignment(&distributorAlignment), "hv_gic_get_distributor_base_alignment")
         try check(
             hv_gic_get_redistributor_base_alignment(&redistributorAlignment), "hv_gic_get_redistributor_base_alignment")
@@ -34,9 +33,8 @@ struct InterruptController: Sendable {
         try check(hv_gic_get_spi_interrupt_range(&firstSPI, &count), "hv_gic_get_spi_interrupt_range")
         guard MemoryMap.gicDistributor % UInt64(distributorAlignment) == 0,
             MemoryMap.gicRedistributors % UInt64(redistributorAlignment) == 0,
-            HypervisorLimits.redistributorsFit(UInt64(redistributorRegionSize)),
             MemoryMap.gicMessageFrame % UInt64(messageFrameAlignment) == 0,
-            MemoryMap.gicMessageFrame + UInt64(messageFrameSize) <= MemoryMap.gicRedistributors,
+            MemoryMap.gicMessageFrame + UInt64(messageFrameSize) <= MemoryMap.uart,
             MemoryMap.gicDistributor + UInt64(distributorSize) <= MemoryMap.gicMessageFrame,
             count >= Self.wiredInterrupts + Self.messageInterruptCount
         else { throw HypervisorError.unsupported("this host's interrupt controller layout") }
@@ -60,11 +58,13 @@ struct InterruptController: Sendable {
         try check(hv_gic_create(configuration), "hv_gic_create")
 
         self.distributorSize = UInt64(distributorSize)
-        self.redistributorSize = UInt64(redistributorSize * cpuCount)
         self.firstSPI = firstSPI
         self.messageFrameSize = UInt64(messageFrameSize)
         self.messageInterrupts = messageInterrupts
-        layout = Layout(interruptCount: firstSPI + count)
+        layout = Layout(
+            interruptCount: firstSPI + count,
+            redistributorRegion: RedistributorRegion(
+                base: MemoryMap.gicRedistributors, size: UInt64(redistributorRegionSize)))
     }
 
     // SPIs 0 to 63 are for devices with interrupt lines, as on QEMU's virt machine.
@@ -86,14 +86,26 @@ struct InterruptController: Sendable {
 // MARK: - Saving and restoring (ADR-0064)
 
 extension InterruptController {
-    // The interrupts of this host's GIC: SGIs and PPIs in each redistributor, SPIs from 32 in the distributor.
+    // This host's GIC: SGIs and PPIs in each redistributor, SPIs from 32 in the distributor, and the redistributors'
+    // region as the device tree and the MADT give it.
     struct Layout: Equatable, Sendable {
         // One past the last SPI.
         var interruptCount: UInt32
+        // All of it, as QEMU's virt machine gives its slot: guests walk the frames up to GICR_TYPER.Last.
+        var redistributorRegion: RedistributorRegion
 
         // Registers that hold `perRegister` SPIs each, from INTID 32 on.
         func registers(holding perRegister: UInt32) -> Range<UInt32> {
             32 / perRegister..<(interruptCount + perRegister - 1) / perRegister
+        }
+    }
+
+    struct RedistributorRegion: Codable, Equatable, Sendable, CustomStringConvertible {
+        var base: UInt64
+        var size: UInt64
+
+        var description: String {
+            "\(binarySize(size)) at 0x\(String(base, radix: 16))"
         }
     }
 
@@ -104,9 +116,16 @@ extension InterruptController {
         var distributor: Distributor
         // By vCPU.
         var redistributors: [Redistributor]
+        // Where the guest was told the redistributors are, which a restore does not move.
+        var redistributorRegion: RedistributorRegion
 
         func problems(on layout: Layout, cpuCount: Int) -> [String] {
             var problems: [String] = []
+            if redistributorRegion != layout.redistributorRegion {
+                problems.append(
+                    "its GIC's redistributor region is \(redistributorRegion), and the machine's "
+                        + "\(layout.redistributorRegion)")
+            }
             let counts = [
                 (distributor.groups.count, 32), (distributor.enabled.count, 32), (distributor.pending.count, 32),
                 (distributor.active.count, 32), (distributor.priorities.count, 4),

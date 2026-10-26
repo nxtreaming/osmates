@@ -4,7 +4,7 @@ import Hypervisor
 // What Hypervisor.framework lets a machine have on this Mac, which only a process with the hypervisor entitlement can
 // ask: vCPUs within the framework's limit, and memory above RAM's base within the largest guest address size. The
 // GIC's redistributor region holds a redistributor for every vCPU the framework supports, whatever the machine has, and
-// a host whose region does not fit below the UART runs no machine (ADR-0079).
+// a host whose region does not fit its room in the memory map runs no machine (ADR-0018, ADR-0079).
 struct HypervisorLimits: Equatable, Sendable {
     var maximumCPUCount: Int
     var redistributorRegionSize: UInt64
@@ -29,8 +29,11 @@ struct HypervisorLimits: Equatable, Sendable {
         1...max(1, maximumCPUCount)
     }
 
-    static func redistributorsFit(_ regionSize: UInt64) -> Bool {
-        MemoryMap.gicRedistributors + regionSize <= MemoryMap.uart
+    // From its base the region ends at or below the next device; InterruptController checks the same.
+    static func checkRedistributorRegion(_ size: UInt64) throws {
+        guard size <= MemoryMap.gicRedistributorRoom else {
+            throw HypervisorError.redistributorRegionTooLarge(size: size, room: MemoryMap.gicRedistributorRoom)
+        }
     }
 
     var largestMemory: UInt64 {
@@ -40,9 +43,7 @@ struct HypervisorLimits: Equatable, Sendable {
     // The default address size, or the smallest larger one that holds the machine's RAM; machines that fit keep the
     // address space they always had.
     func addressBits(cpuCount: Int, memorySize: UInt64) throws -> UInt32 {
-        guard Self.redistributorsFit(redistributorRegionSize) else {
-            throw HypervisorError.unsupported("this host's interrupt controller layout")
-        }
+        try Self.checkRedistributorRegion(redistributorRegionSize)
         guard cpuCounts.contains(cpuCount) else {
             throw HypervisorError.overLimit(
                 "\(cpuCount) vCPUs: this Mac's Hypervisor.framework runs \(cpuCounts.lowerBound) to "
