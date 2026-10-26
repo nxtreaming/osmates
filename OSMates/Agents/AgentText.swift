@@ -43,7 +43,7 @@ enum AgentText {
         case .guestFiles: String(localized: "Read and write its files")
         case .hostTransfer: String(localized: "Copy files between it and this Mac")
         case .snapshots: String(localized: "Take and revert snapshots")
-        case .lifecycle: String(localized: "Start, stop, clone and delete it")
+        case .lifecycle: String(localized: "Start, stop, clone and delete it, and grow its disk")
         case .network: String(localized: "Forward this Mac's ports to it, and change its network")
         }
     }

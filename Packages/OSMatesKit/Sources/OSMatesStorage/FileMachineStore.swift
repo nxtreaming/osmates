@@ -766,7 +766,63 @@ public struct FileMachineStore: MachineStore {
         return written
     }
 
-    // What an earlier osmatesd left: the trash's items, and a revert's or a compaction's copy, which join them.
+    // MARK: - Disk growth (ADR-0088)
+
+    // Linux and Windows partitions are the guest's; macOS' recovery container moves in a clone (ADR-0088).
+    public func growthPlan(of id: VirtualMachineID, to size: UInt64, system: GuestOperatingSystem) async throws
+        -> DiskGrowthPlan
+    {
+        let disk = bundle(for: id).rootDisk
+        var status = stat()
+        guard stat(disk.path, &status) == 0 else { throw StorageError.noBundle(id) }
+        let current = UInt64(max(status.st_size, 0))
+        guard system == .macOS else { return DiskGrowthPlan(current: current, size: size) }
+        let values = try? URL(filePath: library.path).resourceValues(forKeys: [
+            .volumeSupportsFileCloningKey, .volumeLocalizedNameKey,
+        ])
+        guard values?.volumeSupportsFileCloning == true else {
+            throw DiskLayoutProblem.volumeCannotClone(values?.volumeLocalizedName ?? library.path)
+        }
+        let table = try DiskImageFile.partitionTable(of: disk, diskSize: current)
+        let layout = try MacOSDiskLayout.growthPlan(table, to: size)
+        let moved = try layout.move.map { try DiskImageFile.allocated(in: disk, range: $0.from) } ?? 0
+        return DiskGrowthPlan(
+            current: current, size: size, macOS: layout, hostWrites: moved + UInt64(table.entries.count) * 2)
+    }
+
+    // A cancel or a failure before the swap leaves a macOS disk as it was.
+    public func growDisk(
+        of id: VirtualMachineID, _ plan: DiskGrowthPlan, progress: @escaping @Sendable (Double) -> Void
+    ) async throws {
+        let bundle = bundle(for: id)
+        let disk = bundle.rootDisk
+        guard exists(disk) else { throw StorageError.noBundle(id) }
+        try Task.checkCancellation()
+        guard let layout = plan.macOS else {
+            try await DiskImageFile.offThread { try DiskImageFile.grow(disk, to: plan.size) }
+            return
+        }
+        let growing = bundle.url.appending(path: ".\(disk.lastPathComponent).growing")
+        try trash.discard(growing)
+        let cancellation = Atomic(false)
+        do {
+            try await withTaskCancellationHandler {
+                try await DiskImageFile.growMacOS(
+                    disk, into: growing, plan, layout, progress: progress,
+                    isCancelled: { cancellation.load(ordering: .relaxed) })
+            } onCancel: {
+                cancellation.store(true, ordering: .relaxed)
+            }
+            try Task.checkCancellation()
+            try DiskImageFile.swap(growing, with: disk)
+        } catch {
+            try? trash.discard(growing)
+            throw error
+        }
+        try? trash.discard(growing)
+    }
+
+    // What an earlier osmatesd left: the trash's items, and a revert's, a compaction's or a growth's copy.
     public func reclaim() async {
         trash.resume()
         let entries = (try? FileManager.default.contentsOfDirectory(at: library, includingPropertiesForKeys: nil)) ?? []
@@ -777,7 +833,7 @@ public struct FileMachineStore: MachineStore {
             let files =
                 (try? FileManager.default.contentsOfDirectory(at: bundle, includingPropertiesForKeys: nil)) ?? []
             for file in files where file.lastPathComponent.hasPrefix(".") {
-                guard file.pathExtension == "incoming" || file.pathExtension == "compacting" else { continue }
+                guard ["incoming", "compacting", "growing"].contains(file.pathExtension) else { continue }
                 do {
                     try trash.discard(file)
                 } catch {

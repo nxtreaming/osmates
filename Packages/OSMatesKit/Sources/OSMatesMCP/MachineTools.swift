@@ -57,6 +57,12 @@ extension VirtualMachineToolbox {
                 let allocated = String(format: "%.1f", Double(disk.allocated) / Double(1 << 30))
                 lines.append("Its disk takes \(allocated) of \(disk.size >> 30) GiB on the Mac.")
             }
+            if let job = info.diskGrowth {
+                lines.append("Its disk is growing (job \(job)); wait for it or cancel it.")
+            }
+            if let growth = machine.partitionGrowth {
+                lines.append(describe(growth, of: machine))
+            }
             if let job = info.compaction {
                 lines.append("Its disk image is being compacted (job \(job)); wait for it or cancel it.")
             } else if let disk = info.disk, disk.isFragmented, let extents = disk.layout?.extents {
@@ -162,6 +168,54 @@ extension VirtualMachineToolbox {
             lines.append("Undo Agent Session returns its disks to \(session.name).")
         }
         return lines.joined(separator: "\n")
+    }
+
+    // A growth the guest has yet to make, and why; macOS grows its container only through the agent (ADR-0088).
+    public static func describe(_ growth: PartitionGrowth, of machine: MachineConfiguration) -> String {
+        guard growth.retries else {
+            let size =
+                growth.diskSize % (1 << 30) == 0 ? "\(growth.diskSize >> 30)G" : "\(growth.diskSize >> 20)M"
+            return "Its guest's system volume did not grow"
+                + (growth.problem.map { ": \(GuestText.escaped($0))" } ?? "")
+                + ". `osmates vm set \(machine.name) --disk \(size)` or vm_grow_disk asks again."
+        }
+        var line =
+            growth.problem.map {
+                "Its guest's system volume did not grow yet: \(GuestText.escaped($0)); it tries again at the next start."
+            } ?? "Its guest grows its system volume to fill the disk at its next start."
+        if machine.operatingSystem == .macOS {
+            line +=
+                " macOS grows its system container through the OSMates agent, which \(MacGuestTools.package) installs; "
+                + "without it, run `sudo diskutil apfs resizeContainer <APFS Container in diskutil info /> 0` in the guest."
+        }
+        return line
+    }
+
+    // The job's result as the CLI and vm_grow_disk give it; `info` shows a growth still to come, `events` its end.
+    public static func describe(_ growth: DiskGrowthResult, of machine: String, info: String, events: String)
+        -> String
+    {
+        let follow = "\(info) shows it until then and why, and \(events) says when the volume grew."
+        guard !growth.askedGuestAgain else {
+            return "\(machine)'s guest grows its system volume at its next start if it does not fill the disk; "
+                + follow
+        }
+        let moved = growth.movedRecovery.map {
+            " after moving its recovery container to the disk's end (\(DiskGrowth.spoken($0)) written)"
+        }
+        return "Grew the disk of \(machine) to \(DiskGrowth.spoken(growth.after)) in \(Int(growth.seconds.rounded())) s"
+            + (moved ?? "") + ". Its guest grows its system volume to fill it at its next start; " + follow
+    }
+
+    static let growthSizes =
+        Int(MachineConfiguration.minimumDiskSize >> 30)...Int(MachineConfiguration.maximumDiskSize >> 30)
+
+    func growDisk(_ arguments: [String: JSONValue]) throws -> JobRequest {
+        let sizes = Self.growthSizes
+        guard let gibibytes = arguments["size_gib"]?.intValue, sizes.contains(gibibytes) else {
+            throw ToolError("size_gib is the disk's new size, from \(sizes.lowerBound) to \(sizes.upperBound).")
+        }
+        return .growDisk(machine: try Self.string(arguments, "vm"), size: UInt64(gibibytes) << 30)
     }
 
     // ADR-0076: whole percents, where a CPU of the Mac is 100, and watts to a tenth.

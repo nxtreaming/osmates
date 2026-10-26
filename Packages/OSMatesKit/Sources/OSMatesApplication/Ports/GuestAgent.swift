@@ -79,6 +79,9 @@ public protocol GuestAgent: Sendable {
     func mountShares(generation: String, names: [String], force: Bool) async throws -> ShareMount
     // Has the guest's watchers hear of the Mac's changes at these paths, below the shares' root.
     func replayShareChanges(_ items: [ShareReplay]) async throws -> ShareReplayResult
+
+    // Grows the guest's system volume to fill a disk of `size`, one growth at a time, and says how far it is (ADR-0088).
+    func growDisk(to size: UInt64) async throws -> GuestDiskGrowth
 }
 
 // A connection to the guest's agent, of whatever build. Only an agent of the app's build serves requests; any other is

@@ -64,3 +64,63 @@ extension JobQueueTests {
         _ = try await supervisor.startMachine(named: "dev")
     }
 }
+
+// `osmates vm set --disk`, vm_grow_disk and the Storage pane grow a stopped machine's disk as a job (ADR-0088).
+extension JobQueueTests {
+    @Test func growsADiskAsAJob() async throws {
+        let machine = try await stoppedMachine()
+        await store.holdGrowths()
+
+        let job = try await jobs.startJob(.growDisk(machine: "dev", size: 12 << 30))
+        #expect(job.kind == .growDisk && job.summary == "Grow the disk of dev to 12 GiB" && job.machine == "dev")
+        var status = job
+        for _ in 0..<200 where status.progress?.fraction != 0.5 {
+            status = try await jobs.job(job.id, waiting: .milliseconds(20))
+        }
+        #expect(
+            status.progress == JobProgress(fraction: 0.5, message: "Moving macOS' recovery container to the disk's end")
+        )
+        await store.releaseGrowths()
+
+        let finished = try await finished(job)
+        #expect(finished.state == .succeeded)
+        guard case .diskGrowth(let growth) = finished.result else {
+            Issue.record("\(String(describing: finished.result))")
+            return
+        }
+        #expect(growth.before == 8 << 30 && growth.after == 12 << 30 && !growth.askedGuestAgain)
+        #expect(await store.growths.map(\.machine) == [machine.id])
+        #expect(try await supervisor.info(of: "dev").configuration?.diskSize == 12 << 30)
+    }
+
+    // Before the grown image takes the disk's place: the disk keeps its size, and the machine is free again.
+    @Test func cancelsAGrowth() async throws {
+        let machine = try await stoppedMachine()
+        await store.holdGrowths()
+        let job = try await jobs.startJob(.growDisk(machine: "dev", size: 12 << 30))
+        for _ in 0..<200 where await store.heldGrowthCount == 0 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        try await jobs.cancelJob(job.id)
+
+        #expect(try await finished(job).state == .cancelled)
+        let configuration = try await supervisor.info(of: "dev").configuration
+        #expect(configuration?.diskSize == 8 << 30 && configuration?.partitionGrowth == nil)
+        #expect(await store.configurations[machine.id]?.diskSize == 8 << 30)
+        _ = try await supervisor.startMachine(named: "dev")
+    }
+
+    @Test func failsAGrowthWithTheReason() async throws {
+        _ = try await stoppedMachine()
+
+        let job = try await jobs.startJob(.growDisk(machine: "dev", size: 4 << 30))
+
+        let failed = try await finished(job)
+        #expect(failed.state == .failed)
+        #expect(
+            failed.failure?.description
+                == "A disk only grows: dev's is 8 GiB. Revert to a snapshot from before to get a smaller one.")
+        #expect(await store.growths.isEmpty)
+    }
+}

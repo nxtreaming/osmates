@@ -9,6 +9,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var operatingSystem: GuestOperatingSystem
     public var cpuCount: Int
     public var memorySize: UInt64
+    // The disk image's size, which every start takes from the image (ADR-0088).
     public var diskSize: UInt64
     public var network: NetworkAttachment?
     public var display: DisplaySpec?
@@ -38,6 +39,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var preset: MachinePreset?
     // A folder of the Mac copied into the guest, whose diff comes out (ADR-0082). A clone never takes it.
     public var workspace: WorkspaceRecord?
+    // The size the guest's system volume is to fill at its next start, until it does (ADR-0088).
+    public var partitionGrowth: PartitionGrowth?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -63,7 +66,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         creator: String? = nil,
         forwards: [PortForward]? = nil,
         preset: MachinePreset? = nil,
-        workspace: WorkspaceRecord? = nil
+        workspace: WorkspaceRecord? = nil,
+        partitionGrowth: PartitionGrowth? = nil
     ) {
         version = Self.currentVersion
         self.id = id
@@ -91,6 +95,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.forwards = forwards
         self.preset = preset
         self.workspace = workspace
+        self.partitionGrowth = partitionGrowth
     }
 
     // What a snapshot records and a memory snapshot's revert puts back (ADR-0079).
@@ -119,6 +124,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         spec.shortcuts = shortcuts
         spec.generation = generation
         spec.forwards = forwards.flatMap { $0.isEmpty ? nil : $0 }
+        spec.partitionGrowth = partitionGrowth.flatMap { $0.retries ? $0.diskSize : nil }
         return spec
     }
 

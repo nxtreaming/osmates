@@ -91,10 +91,11 @@ extension VirtualMachineToolbox {
                 the guest's system and addresses and, in macOS, whether OSMates Agent may use accessibility \
                 features, who is signed in at its screen and any prompt there, its clipboard, \
                 the folders of the Mac it shares with the drive the guest sees them under, the ports of this Mac it \
-                forwards to the guest, its snapshots, and the space its disk takes on the Mac. It says when the \
-                machine's disk image is in so many pieces on the Mac that snapshots and clones hold it longer. For a \
-                running machine on the Hypervisor.framework engine that is not paused, activity gives how busy the \
-                guest kept its CPUs over the last 5 seconds, and the CPU and power its process takes on the Mac.
+                forwards to the guest, its snapshots, the space its disk takes on the Mac, and whether its guest has \
+                yet to grow its system volume to fill a grown disk. It says when the machine's disk image is in so \
+                many pieces on the Mac that snapshots and clones hold it longer. For a running machine on the \
+                Hypervisor.framework engine that is not paused, activity gives how busy the guest kept its CPUs over \
+                the last 5 seconds, and the CPU and power its process takes on the Mac.
                 """,
             inputSchema: object(["vm": vm], required: ["vm"]), annotations: annotations(readOnly: true)),
         MCPTool(
@@ -192,6 +193,22 @@ extension VirtualMachineToolbox {
                 """,
             inputSchema: object(["vm": vm, "wait_seconds": waitSeconds], required: ["vm"]),
             annotations: annotations(readOnly: false, destructive: true), supportsTasks: true),
+        MCPTool(
+            name: "vm_grow_disk", title: "Grow a virtual machine's disk",
+            description: """
+                Grows a stopped machine's disk to size_gib, as a job; stop it with vm_stop first. A disk only grows: \
+                a smaller size is refused. The guest grows its system volume to fill the disk at its next start; \
+                until it has, vm_info shows the growth and why it waits, and vm_events says when the volume grew. \
+                The same size asks the guest again. Snapshots keep the size they were taken with, which vm_revert \
+                and a clone of one give back. It needs room on the Mac for the growth.
+                """,
+            inputSchema: object(
+                [
+                    "vm": vm,
+                    "size_gib": integer("The disk's new size.", growthSizes),
+                    "wait_seconds": waitSeconds,
+                ], required: ["vm", "size_gib"]),
+            annotations: annotations(readOnly: false), supportsTasks: true),
         MCPTool(
             name: "vm_start", title: "Start a virtual machine",
             description: """
@@ -310,8 +327,9 @@ extension VirtualMachineToolbox {
                 being updated to the app's build, failing to update or no longer answering, an unresponsive guest, \
                 the login screen, sign-ins, locking, system prompts such as User Account Control, a share the guest \
                 does not see, the display showing a new size, after which coordinates are of that size, a disk \
-                compaction starting and ending, and the disk image's piece count landing in vm_info. Pass \
-                after to get only newer events, and wait_seconds to wait for one.
+                compaction or growth starting and ending, the guest's system volume growing or not, and the disk \
+                image's piece count landing in vm_info. Pass after to get only newer events, and wait_seconds to \
+                wait for one.
                 """,
             inputSchema: object(
                 [

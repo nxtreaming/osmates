@@ -49,6 +49,8 @@ public enum JobRequest: Codable, Hashable, Sendable {
     case clipboard(ClipboardFileTransfer)
     // Rewrites a stopped machine's disk image in fewer pieces (ADR-0053).
     case compactDisk(machine: String)
+    // Grows a stopped machine's disk image; its guest grows its system volume at its next start (ADR-0088).
+    case growDisk(machine: String, size: UInt64)
     // A folder of the Mac copied into a running machine as its workspace, and the workspace's diff taken (ADR-0082).
     case workspacePush(machine: String, request: WorkspaceRequest, replace: Bool)
     case workspaceDiff(machine: String, output: String?)
@@ -67,6 +69,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .transfer: .transfer
         case .clipboard: .clipboard
         case .compactDisk: .compactDisk
+        case .growDisk: .growDisk
         case .workspacePush: .workspacePush
         case .workspaceDiff: .workspaceDiff
         }
@@ -100,6 +103,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
             case (.toMac, _): "Copy the files on \(transfer.machine)'s clipboard to \(transfer.paths.first ?? "")"
             }
         case .compactDisk(let machine): "Compact the disk of \(machine)"
+        case .growDisk(let machine, let size): "Grow the disk of \(machine) to \(DiskGrowth.spoken(size))"
         case .workspacePush(let machine, let request, _):
             "Copy \(request.folder) into \(machine) as its workspace"
                 + (request.guestPath.map { " at \($0)" } ?? "")
@@ -119,7 +123,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .run(let request): request.source
         case .transfer(let transfer): transfer.machine
         case .clipboard(let transfer): transfer.machine
-        case .compactDisk(let machine): machine
+        case .compactDisk(let machine), .growDisk(let machine, _): machine
         case .workspacePush(let machine, _, _), .workspaceDiff(let machine, _): machine
         }
     }
@@ -144,6 +148,7 @@ public enum JobKind: String, Codable, Hashable, Sendable {
     case transfer
     case clipboard
     case compactDisk = "compact"
+    case growDisk = "grow-disk"
     case workspacePush = "workspace-push"
     case workspaceDiff = "workspace-diff"
 }
@@ -193,6 +198,7 @@ public enum JobResult: Codable, Hashable, Sendable {
     case transfer(TransferResult)
     case clipboard(ClipboardFileCopy)
     case compaction(DiskCompaction)
+    case diskGrowth(DiskGrowthResult)
     case workspace(WorkspaceRecord)
     case workspaceDiff(WorkspaceDiffResult)
 }

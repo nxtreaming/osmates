@@ -13,11 +13,12 @@ struct AttachedVolume {
     // hdiutil once failed beside other disk image tools in the unit plan, so these run one at a time, with one retry.
     private static let tools = Mutex(())
 
-    init(in folder: URL, size: String = "32m") throws {
+    // ExFAT for a volume that clones nothing.
+    init(in folder: URL, size: String = "32m", fileSystem: String = "APFS") throws {
         image = folder.appending(path: "volume-\(UUID().uuidString).dmg")
         mountPoint = folder.appending(path: "volume-\(UUID().uuidString)", directoryHint: .isDirectory)
         try Self.diskutil([
-            "image", "create", "blank", "--size", size, "--fs", "APFS", "--volumeName", Self.name, image.path,
+            "image", "create", "blank", "--size", size, "--fs", fileSystem, "--volumeName", Self.name, image.path,
         ])
         try Self.diskutil(["image", "attach", "--nobrowse", "--mountPoint", mountPoint.path, image.path])
     }

@@ -16,11 +16,13 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
     public var isKept: Bool
     // Its memory was saved from a run without the machine's network device, and is restored without it (ADR-0078).
     public var withoutNetwork: Bool
+    // A growth its guest had yet to make, which a revert and a clone of it take with its disk size (ADR-0088).
+    public var partitionGrowth: PartitionGrowth?
 
     public init(
         id: UUID = UUID(), name: String, createdAt: Date = .now, includesMemory: Bool, hostBuild: String? = nil,
         isCrashConsistent: Bool = false, origin: SnapshotOrigin = .manual, hardware: MachineHardware,
-        isKept: Bool = false, withoutNetwork: Bool = false
+        isKept: Bool = false, withoutNetwork: Bool = false, partitionGrowth: PartitionGrowth? = nil
     ) {
         self.id = id
         self.name = name
@@ -33,6 +35,7 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
         self.hardware = hardware
         self.isKept = isKept
         self.withoutNetwork = withoutNetwork
+        self.partitionGrowth = partitionGrowth
     }
 
     // Taken as an agent's session began on the machine, which Undo Agent Session returns to (ADR-0077 point 10).

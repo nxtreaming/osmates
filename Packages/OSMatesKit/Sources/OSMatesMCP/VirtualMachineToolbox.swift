@@ -86,6 +86,7 @@ public struct VirtualMachineToolbox: MCPToolbox {
             case "vm_delete":
                 return try await runJob(.deleteMachine(try Self.string(arguments, "vm")), arguments, context)
             case "vm_start": return try await runJob(startRequest(arguments), arguments, context)
+            case "vm_grow_disk": return try await runJob(try growDisk(arguments), arguments, context)
             case "vm_stop": return .result(try await stopMachine(arguments))
             case "vm_sign_in": return .result(try await signIn(arguments))
             case "vm_resize": return .result(try await resizeDisplay(arguments))

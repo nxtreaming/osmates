@@ -197,9 +197,10 @@ public actor VirtualMachineSupervisor {
     // (ADR-0053).
     private var layouts: [VirtualMachineID: DiskLayout] = [:]
     private var layoutCounts: [VirtualMachineID: UUID] = [:]
-    // Machines whose disk a job compacts, with the job, machines being reverted, and machines a delete holds until it
-    // trashes them: each refuses the others' work.
+    // Machines whose disk a job compacts or grows, with the job, machines being reverted, and machines a delete holds
+    // until it trashes them: each refuses the others' work.
     private var compacting: [VirtualMachineID: JobID] = [:]
+    private var growing: [VirtualMachineID: JobID] = [:]
     private var reverting: Set<VirtualMachineID> = []
     private var deleting: Set<VirtualMachineID> = []
     // Creations whose install worker osmatesd ends, which no worker can rejoin meanwhile (ADR-0063).
@@ -844,6 +845,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             info.disk = await library.diskUsage(of: configuration)
             info.disk?.layout = layouts[configuration.id]
             info.compaction = compacting[configuration.id]
+            info.diskGrowth = growing[configuration.id]
             if layouts[configuration.id] == nil, !isActive(configuration.id), !isBusy(configuration.id) {
                 countLayout(of: configuration)
             }
@@ -1029,6 +1031,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         guard let current = configuration.map(library.spec(for:)) ?? record?.spec else {
             throw ServiceError.noSuchMachine(name)
+        }
+        // A growth writes the configuration too (ADR-0088).
+        if let configuration, let job = growing[configuration.id] {
+            throw ServiceError.diskBeingGrown(configuration.name, job: job)
         }
         do {
             try change.validate(for: current, limits: configuration.map(library.resourceLimits(of:)))
@@ -1320,6 +1326,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         guard let active else {
             guard let configuration else { throw ServiceError.noSuchMachine(name) }
+            if let job = growing[configuration.id] {
+                throw ServiceError.diskBeingGrown(configuration.name, job: job)
+            }
             try await library.setDisplay(display, of: configuration)
             // A stopped machine's record says what it starts with.
             records[configuration.id]?.spec.display = display
@@ -2137,7 +2146,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             let snapshot = try await library.snapshot(named: name, of: source)
             clone = try await namingCreations {
                 try await library.clone(
-                    source, files: library.snapshotFiles(snapshot, of: source), snapshot: snapshot.name,
+                    source, files: library.snapshotFiles(snapshot, of: source), snapshot: snapshot,
                     as: request.name, isEphemeral: request.isEphemeral, owner: owner, clipboard: request.clipboard,
                     shares: request.shares, creator: request.creator,
                     preset: request.preset)
@@ -2283,7 +2292,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             hardware.display = spec.display
         }
         var snapshot = try await library.newSnapshot(
-            named: snapshotName, origin: origin, hardware: hardware, includingMemory: includingMemory)
+            named: snapshotName, origin: origin, hardware: hardware, includingMemory: includingMemory,
+            partitionGrowth: current.partitionGrowth)
         var screen: Data?
         if isActive(machine.id) {
             // The worker takes a person's pause into the snapshot and refuses the host's hold (ADR-0048).
@@ -2666,14 +2676,18 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return compaction
     }
 
-    // A compaction or a revert counts the disk it leaves, and a delete leaves none.
+    // A compaction, a growth or a revert counts the disk it leaves, and a delete leaves none.
     private func isBusy(_ id: VirtualMachineID) -> Bool {
-        compacting[id] != nil || reverting.contains(id) || deleting.contains(id) || workspaceWork[id] != nil
+        compacting[id] != nil || growing[id] != nil || reverting.contains(id) || deleting.contains(id)
+            || workspaceWork[id] != nil
     }
 
     private func refuseWhileBusy(_ id: VirtualMachineID, name: String) throws {
         if let job = compacting[id] {
             throw ServiceError.diskBeingCompacted(name, job: job)
+        }
+        if let job = growing[id] {
+            throw ServiceError.diskBeingGrown(name, job: job)
         }
         if reverting.contains(id) {
             throw ServiceError.machineBeingReverted(name)
@@ -2681,6 +2695,45 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if deleting.contains(id) {
             throw ServiceError.machineBeingDeleted(name)
         }
+    }
+
+    // MARK: - Disk growth (ADR-0088)
+
+    // Marked in the machine's settings turn, so that no setting change or start goes between (ADR-0088).
+    public func growDisk(
+        named name: String, to size: UInt64, job: JobID, progress: @escaping @Sendable (Double) -> Void
+    ) async throws -> DiskGrowthResult {
+        if let creation = try await library.creation(named: name) {
+            throw ServiceError.creationExists(creation.name, interrupted: !isWorkedOn(creation.id))
+        }
+        let found = try await library.machine(named: name)
+        let turn = Turn(machine: found.id, kind: .settings)
+        await waitForTurn(turn)
+        let machine: MachineConfiguration
+        do {
+            machine = try await library.machine(named: name)
+            try refuseWhileBusy(machine.id, name: machine.name)
+            if isActive(machine.id) {
+                throw ServiceError.diskGrowsWhileStopped(machine.name)
+            }
+        } catch {
+            endTurn(turn)
+            throw error
+        }
+        growing[machine.id] = job
+        endTurn(turn)
+        append(.diskGrowthStarted(job: job), for: machine.id, name: machine.name)
+        defer {
+            growing[machine.id] = nil
+            append(.diskGrowthEnded, for: machine.id, name: machine.name)
+        }
+        let (result, grown) = try await library.growDisk(of: machine, to: size, progress: progress)
+        if !result.askedGuestAgain {
+            forgetLayout(of: machine.id)
+            countLayout(of: grown)
+            append(.diskGrown(size: size), for: machine.id, name: machine.name)
+        }
+        return result
     }
 
     // Up to a second of APFS's metadata on a Windows disk, so never on a request's path; a throwaway clone's disk is
@@ -3126,8 +3179,18 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         }
     }
 
+    // A growth's outcome says whether a later start tries again, which only the machine's record knows (ADR-0088).
     public func record(_ event: VirtualMachineEvent.Kind, for id: VirtualMachineID) async throws {
         guard let record = records[id] else { throw ServiceError.unknownMachine(id) }
+        if let outcome = PartitionGrowthOutcome(event), let expected = record.spec.partitionGrowth {
+            // config.json is read and written whole, as a setting change does in its turn.
+            let turn = Turn(machine: id, kind: .settings)
+            await waitForTurn(turn)
+            let retries = (try? await library.recordPartitionGrowth(outcome, of: id, expected: expected)) ?? false
+            endTurn(turn)
+            append(outcome.event(retrying: retries), for: id, name: record.status.name)
+            return
+        }
         append(event, for: id, name: record.status.name)
         if case .personTookControl = event {
             await pauseControl(of: id)

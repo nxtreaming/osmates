@@ -60,7 +60,7 @@ let package = Package(
             name: "OSMatesStateProbe", dependencies: ["OSMatesHypervisor"],
             exclude: ["OSMatesStateProbe.entitlements"]),
 
-        .testTarget(name: "OSMatesDomainTests", dependencies: ["OSMatesDomain"]),
+        .testTarget(name: "OSMatesDomainTests", dependencies: ["OSMatesDomain", "OSMatesTesting"]),
         .testTarget(name: "OSMatesApplicationTests", dependencies: ["OSMatesApplication", "OSMatesTesting"]),
         .testTarget(
             name: "OSMatesXPCTests",
@@ -69,7 +69,8 @@ let package = Package(
             name: "OSMatesMCPTests", dependencies: ["OSMatesMCP", "OSMatesApplication", "OSMatesTesting"]),
         .testTarget(name: "OSMatesClientsTests", dependencies: ["OSMatesClients", "OSMatesDomain"]),
         .testTarget(
-            name: "OSMatesStorageTests", dependencies: ["OSMatesStorage", "OSMatesApplication", "OSMatesDomain"]),
+            name: "OSMatesStorageTests",
+            dependencies: ["OSMatesStorage", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(
             name: "OSMatesPlatformTests", dependencies: ["OSMatesPlatform", "OSMatesApplication", "OSMatesDomain"]),
         .testTarget(

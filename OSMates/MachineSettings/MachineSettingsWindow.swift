@@ -29,7 +29,7 @@ struct MachineSettingsWindow: View {
         .task(id: machine) {
             guard let daemon else { return }
             let model = MachineSettingsModel(
-                machine: machine, service: daemon.service, memory: MachineSettingsMemory(),
+                machine: machine, service: daemon.service, jobs: daemon.jobs, memory: MachineSettingsMemory(),
                 requestedPane: requests.takePane(of: machine))
             self.model = model
             await model.run()
@@ -55,6 +55,9 @@ struct MachineSettingsView: View {
         TabView(selection: $model.pane) {
             Tab("Hardware", systemImage: "cpu", value: MachineSettingsPane.hardware) {
                 HardwarePane(model: model)
+            }
+            Tab("Storage", systemImage: "internaldrive", value: MachineSettingsPane.storage) {
+                StoragePane(model: model)
             }
             Tab("Display", systemImage: "display", value: MachineSettingsPane.display) {
                 DisplayPane(model: model)
@@ -599,6 +602,7 @@ enum SettingsText {
     static func pane(_ pane: MachineSettingsPane) -> String {
         switch pane {
         case .hardware: String(localized: "Hardware")
+        case .storage: String(localized: "Storage")
         case .display: String(localized: "Display")
         case .network: String(localized: "Network")
         case .sharing: String(localized: "Sharing")
@@ -623,6 +627,8 @@ enum SettingsText {
         switch error as? SettingsInputProblem {
         case .memory(let text):
             String(localized: "“\(text)” is not an amount of memory, such as 8 GB or 512 MB.")
+        case .diskSize(let text):
+            String(localized: "“\(text)” is not a disk size, such as 96 GB.")
         case .displaySize(let width, let height):
             String(localized: "“\(width)” × “\(height)” is not a size in whole pixels.")
         case nil:

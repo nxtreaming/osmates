@@ -148,6 +148,9 @@ public actor VirtualMachineRunner {
     var shareMountFailure: String?
     var shareMounting: Task<Void, Never>?
     var shareReplay: ShareEventReplay?
+    // The guest's step of a disk growth: the call in flight, and whether this run is done with it (ADR-0088).
+    var partitionGrowing: Task<Void, Never>?
+    var partitionGrowthSettled = false
     let shareEvents: ShareEventReplay.Host?
 
     var isPerformingInput = false
@@ -1368,6 +1371,7 @@ public actor VirtualMachineRunner {
     private func follow(_ event: VirtualMachineEvent.Kind) async {
         if case .signedIn = event {
             await resizing?.userSignedIn()
+            startPartitionGrowth()
         }
     }
 
@@ -1606,6 +1610,7 @@ public actor VirtualMachineRunner {
         agentAnswered()
         startReadinessCheck()
         startShareMount()
+        startPartitionGrowth()
         await resizing?.agentConnected()
         await keepClock(with: agent, timeout: timing.heartbeatTimeout)
         return true

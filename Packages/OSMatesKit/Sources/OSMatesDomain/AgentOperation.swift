@@ -69,6 +69,8 @@ public struct AgentOperation: Hashable, Sendable {
         case clone
         case run
         case delete
+        // Grows a stopped machine's disk (ADR-0088).
+        case growDisk = "grow_disk"
     }
 
     public var kind: Kind
@@ -151,6 +153,11 @@ public struct AgentOperation: Hashable, Sendable {
             kind: .delete, target: .machine(machine.id), scopes: [.lifecycle], needsControl: true,
             question: machine.creator == client
                 ? nil : .deleteMachine(machine: machine.id, name: machine.name, snapshots: machine.snapshotCount))
+    }
+
+    // The session's snapshot comes first, so Undo gives the disk back with its size.
+    public static func growDisk(_ machine: MachineFacts) -> AgentOperation {
+        AgentOperation(kind: .growDisk, target: .machine(machine.id), scopes: [.lifecycle], needsControl: true)
     }
 
     public static func cloneSource(_ machine: MachineFacts) -> AgentOperation {
@@ -291,6 +298,8 @@ public struct AgentOperation: Hashable, Sendable {
             }
         case .compactDisk:
             throw AgentOperationError.personOnly("Compacting a disk")
+        case .growDisk(let name, _):
+            return [.growDisk(try machine(name))]
         case .workspacePush(let name, let request, _):
             return [
                 .copy(

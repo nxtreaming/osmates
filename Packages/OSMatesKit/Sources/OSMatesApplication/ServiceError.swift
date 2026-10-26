@@ -82,6 +82,13 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case machineBeingReverted(String)
     case machineBeingDeleted(String)
     case compactingRunningMachine(String)
+    // A disk grows only, only while its machine is stopped, only as a disk the guest can fill, and nothing else of the
+    // machine runs meanwhile (ADR-0088).
+    case diskNotGrowable(String, DiskGrowthError)
+    case diskGrowsWhileStopped(String)
+    case diskBeingGrown(String, job: JobID)
+    case diskLayoutNotGrowable(String, reason: String)
+    case diskGrowthNeedsClones(String, volume: String)
     // The worker of an installation whose creation is no longer live ends on this refusal (ADR-0063).
     case installationEnded(String)
     // ssh cannot reach the machine yet, and what to do about it (ADR-0056).
@@ -161,12 +168,14 @@ public enum SpacePurpose: String, Codable, Hashable, Sendable {
     case start
     case clone
     case snapshot
+    // A disk's growth, as a new disk needs its whole size, and what the host writes for it (ADR-0088).
+    case diskGrowth
 
     // Of the space free now, which leaves out what macOS may purge.
     var isFree: Bool {
         switch self {
         case .start, .clone, .snapshot: true
-        case .creation, .compaction, .memory: false
+        case .creation, .compaction, .memory, .diskGrowth: false
         }
     }
 }
@@ -190,6 +199,7 @@ extension ServiceError: CustomStringConvertible {
         case .start: "starting the machine needs \(gigabytes(bytes)) so that it does not pause for room"
         case .clone: "cloning the machine needs \(gigabytes(bytes)), since both machines' writes take new room after it"
         case .snapshot: "a snapshot needs \(gigabytes(bytes)), since the machine's writes take new room after it"
+        case .diskGrowth: "growing the machine's disk needs \(gigabytes(bytes))"
         }
     }
 
@@ -327,6 +337,16 @@ extension ServiceError: CustomStringConvertible {
             "\(name) is being deleted."
         case .compactingRunningMachine(let name):
             "Stop \(name) first: a disk is compacted only while its machine is stopped."
+        case .diskNotGrowable(let name, let error):
+            error.description(of: name)
+        case .diskGrowsWhileStopped(let name):
+            "Shut down \(name) first: a disk grows only while its machine is stopped."
+        case .diskBeingGrown(let name, let job):
+            "\(name)'s disk is growing (job \(job)); wait for it or cancel it."
+        case .diskLayoutNotGrowable(let name, let reason):
+            "\(name)'s disk cannot grow: \(reason)."
+        case .diskGrowthNeedsClones(let name, let volume):
+            "\(name)'s disk grows only on a volume that can clone files, and \(volume) cannot."
         case .installationEnded(let reason):
             "osmatesd does not take the installation back: \(reason)."
         case .sshUnavailable(let reason):

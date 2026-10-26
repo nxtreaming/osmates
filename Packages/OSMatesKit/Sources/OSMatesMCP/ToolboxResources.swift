@@ -153,6 +153,9 @@ extension VirtualMachineToolbox {
         did not pause.
         - `vm_start`, `vm_clone` and `vm_snapshot` refuse when the Mac's disk has too little room, with how much to \
         free; tell the user. A machine whose guest kernel panicked is `failed` with the panic in its detail.
+        - A guest short of room: `vm_stop` the machine, `vm_grow_disk` it to a larger size, and `vm_start` it; the \
+        guest grows its system volume at that start. Until it has, `vm_info` shows the growth and why it waits; \
+        `vm_events` says when the volume grew. A disk never shrinks, and a snapshot keeps the size it was taken with.
         - Work on a copy when you may break things: `vm_clone` (with `ephemeral` and `bind_to_session` it disappears \
         when it stops or this session ends), or `vm_run` to run one command in a throwaway clone and collect files.
         - Take a snapshot before risky changes (`vm_snapshot`), and go back with `vm_revert`, which first snapshots \

@@ -85,15 +85,15 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case .tooManyCPUs(let maximum):
             "This Mac gives a machine at most \(maximum) CPUs."
         case .tooLittleMemory(let minimum):
-            "The machine needs at least \(Self.gibibytes(minimum)) of memory."
+            "The machine needs at least \(DiskGrowth.spoken(minimum)) of memory."
         case .tooMuchMemory(let maximum):
-            "This Mac gives a machine at most \(Self.gibibytes(maximum)) of memory."
+            "This Mac gives a machine at most \(DiskGrowth.spoken(maximum)) of memory."
         case .memoryNotInMebibytes:
             "The memory is a whole number of MiB."
         case .diskTooSmall(let minimum):
-            "The disk needs at least \(Self.gibibytes(minimum))."
+            "The disk needs at least \(DiskGrowth.spoken(minimum))."
         case .diskTooLarge(let maximum):
-            "A new machine's disk has at most \(Self.gibibytes(maximum))."
+            "A new machine's disk has at most \(DiskGrowth.spoken(maximum))."
         case .diskNotInBlocks:
             "The disk's size is a whole number of 512-byte blocks."
         case .display(let error):
@@ -101,15 +101,10 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case .installationFileRequired:
             "Choose the ISO image of Windows 11 for Arm from Microsoft."
         case .memoryLeavesTheMacLittle(let left):
-            "This leaves the Mac \(Self.gibibytes(left)) of memory while the machine runs; it may become slow."
+            "This leaves the Mac \(DiskGrowth.spoken(left)) of memory while the machine runs; it may become slow."
         case .diskLargerThanFreeSpace(let available):
-            "The disk can grow larger than the \(Self.gibibytes(available)) free on the volume."
+            "The disk can grow larger than the \(DiskGrowth.spoken(available)) free on the volume."
         }
-    }
-
-    private static func gibibytes(_ bytes: UInt64) -> String {
-        let gibibytes = Double(bytes) / Double(1 << 30)
-        return gibibytes == gibibytes.rounded() ? "\(Int(gibibytes)) GiB" : String(format: "%.1f GiB", gibibytes)
     }
 }
 
