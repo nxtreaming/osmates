@@ -72,7 +72,8 @@ let package = Package(
             name: "OSMatesStorageTests",
             dependencies: ["OSMatesStorage", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(
-            name: "OSMatesPlatformTests", dependencies: ["OSMatesPlatform", "OSMatesApplication", "OSMatesDomain"]),
+            name: "OSMatesPlatformTests", dependencies: ["OSMatesPlatform", "OSMatesApplication", "OSMatesDomain"],
+            resources: [.copy("Fixtures")]),
         .testTarget(
             name: "OSMatesImagesTests", dependencies: ["OSMatesImages", "OSMatesDomain"],
             resources: [.copy("Fixtures")]),

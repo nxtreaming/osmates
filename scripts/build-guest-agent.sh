@@ -8,6 +8,8 @@ set -euo pipefail
 # lists them with their SHA-256 (ADR-0040), and
 # WindowsDrivers with virtio-win's display, network and file system drivers and their license, and WinFsp's installer
 # and license (ADR-0030, ADR-0042, ADR-0043).
+# When OSMATES_WINDOWS_AGENT, a build setting or an environment variable, names a file, it ships as the Windows agent
+# once scripts/check-authenticode.sh has found it to be this build with one Authenticode signature (ADR-0089).
 
 if [[ $# -ne 1 ]]; then
     echo "usage: $0 <resources folder>" >&2
@@ -16,6 +18,10 @@ fi
 mkdir -p "$1/MacGuestTools"
 OUTPUT="$(cd "$1" && pwd)"
 CRATE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../osmates-agent" && pwd)"
+SIGNED_WINDOWS=""
+if [[ -n "${OSMATES_WINDOWS_AGENT:-}" ]]; then
+    SIGNED_WINDOWS="$(cd "$(dirname "$OSMATES_WINDOWS_AGENT")" && pwd)/$(basename "$OSMATES_WINDOWS_AGENT")"
+fi
 # Xcode's identity when it signs the app; ad hoc otherwise, as in CI.
 IDENTITY="${EXPANDED_CODE_SIGN_IDENTITY:--}"
 
@@ -45,7 +51,12 @@ build aarch64-unknown-linux-musl
 build aarch64-pc-windows-gnullvm
 MACOSX_DEPLOYMENT_TARGET=27.0 build aarch64-apple-darwin
 install -m 0755 target/aarch64-unknown-linux-musl/release/osmates-agent "$OUTPUT/osmates-agent-linux-arm64"
-install -m 0755 target/aarch64-pc-windows-gnullvm/release/osmates-agent.exe "$OUTPUT/osmates-agent-windows-arm64.exe"
+WINDOWS=target/aarch64-pc-windows-gnullvm/release/osmates-agent.exe
+if [[ -n "$SIGNED_WINDOWS" ]]; then
+    "$CRATE/../scripts/check-authenticode.sh" "$WINDOWS" "$SIGNED_WINDOWS"
+    WINDOWS="$SIGNED_WINDOWS"
+fi
+install -m 0755 "$WINDOWS" "$OUTPUT/osmates-agent-windows-arm64.exe"
 
 DRIVERS="$CRATE/../ThirdParty/virtio-win"
 for driver in viogpudo netkvm viofs; do
@@ -83,7 +94,7 @@ fi
 install -m 0755 "$SIGNED/osmates-agent" "$OUTPUT/MacGuestTools/osmates-agent"
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
 
-# After any signing, the Authenticode of RL-08 included: the hashes are of the files as they ship.
+# After any signing, the Windows agent's Authenticode included: the hashes are of the files as they ship.
 sha256() {
     shasum -a 256 "$1" | cut -d ' ' -f 1
 }
