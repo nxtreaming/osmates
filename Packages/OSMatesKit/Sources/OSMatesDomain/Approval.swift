@@ -82,6 +82,8 @@ public enum ApprovalSubject: Codable, Hashable, Sendable {
     case deleteMachine(machine: VirtualMachineID, name: String, snapshots: Int)
     // After End Session or Undo, a client's grants on the machine wait for the person.
     case useAgain(machine: VirtualMachineID, name: String)
+    // Each request of an agent that adds forwards of the Mac's ports (ADR-0084).
+    case forward(ForwardQuestion)
 
     public var target: PermissionTarget {
         switch self {
@@ -89,13 +91,14 @@ public enum ApprovalSubject: Codable, Hashable, Sendable {
         case .copy(let question): .machine(question.machine)
         case .hostFile: .newMachines
         case .deleteMachine(let machine, _, _), .useAgain(let machine, _): .machine(machine)
+        case .forward(let question): .machine(question.machine)
         }
     }
 
     // Answered for one operation only, whatever the person chooses: what the session snapshot cannot undo.
     public var isOneOperation: Bool {
         switch self {
-        case .hostFile, .deleteMachine: true
+        case .hostFile, .deleteMachine, .forward: true
         case .grant, .copy, .useAgain: false
         }
     }
@@ -121,6 +124,8 @@ public enum ApprovalSubject: Codable, Hashable, Sendable {
                 + (snapshots == 0 ? "" : " and its \(snapshots) snapshot\(snapshots == 1 ? "" : "s")")
         case .useAgain(_, let name):
             return "use \(name) again after its session ended"
+        case .forward(let question):
+            return "forward \(question.summary)"
         }
     }
 }

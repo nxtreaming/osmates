@@ -144,6 +144,8 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
 
     private let state: Mutex<State>
     private let respond: Responder
+    // The guest's services that tunnels reach.
+    public let tunnels = FakeGuestTunnels()
 
     public init(
         identity: GuestAgentIdentity? = FakeGuestAgent.identity(),
@@ -597,12 +599,13 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         state.withLock { $0.losesAnswers[method, default: 0] += count }
     }
 
-    // A new agent, as after its restart: it holds no program, and the host connects again.
+    // A new agent, as after its restart: it holds no program and no tunnel, and the host connects again.
     public func restartAgent() {
         state.withLock { state in
             state.processes = [:]
             state.connected = false
         }
+        tunnels.forgetAll()
     }
 
     // Each request waits for the agent's answer, as the scripted agent gives it, and is heard when it answers.
@@ -1255,6 +1258,38 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
                     pattern: .invoke, effect: .unknown,
                     element: state.accessibility.tree.elements.first { $0.ref == action.ref })
         }
+    }
+
+    // MARK: - Tunnels (ADR-0084)
+
+    // An answer `loseAnswers` names is lost after the agent did the work, as when the connection drops.
+    public func openTunnel(_ request: GuestTunnelRequest) async throws -> IPAddress {
+        let address = try await tunnels.open(request) { try await answer("tunnel/open") }
+        try loseAnswer("tunnel/open")
+        return address
+    }
+
+    public func sendTunnel(_ data: Data, at offset: UInt64, closing: Bool, to tunnel: String) async throws
+        -> GuestTunnelTaken
+    {
+        let taken = try await tunnels.send(data, at: offset, closing: closing, to: tunnel) {
+            try await answer("tunnel/send")
+        }
+        try loseAnswer("tunnel/send")
+        return taken
+    }
+
+    public func readTunnel(
+        _ tunnel: String, _ transport: ForwardTransport, at offset: UInt64, length: Int, waiting wait: Duration,
+        room: Bool
+    ) async throws -> GuestTunnelChunk {
+        try await tunnels.read(tunnel, at: offset, length: length, waiting: wait, room: room) {
+            try await answer("tunnel/read")
+        }
+    }
+
+    public func closeTunnel(_ tunnel: String, reset: Bool) async throws {
+        try await tunnels.close(tunnel, reset: reset) { try await answer("tunnel/close") }
     }
 
     private func checkConnected() throws {

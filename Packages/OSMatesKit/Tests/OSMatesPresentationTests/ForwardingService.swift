@@ -144,6 +144,14 @@ final class ForwardingService: VirtualMachineService {
     func sshEndpoint(of machine: String, user: String?, renewHostKey: Bool) async throws -> SSHEndpoint {
         try await current("sshEndpoint").sshEndpoint(of: machine, user: user, renewHostKey: renewHostKey)
     }
+    func openGuestStream(of machine: String, port: UInt16) async throws -> FileHandle {
+        try await current("openGuestStream").openGuestStream(of: machine, port: port)
+    }
+    func changeForwards(of machine: String, adding: [PortForward], removing: [PortForward.Key]) async throws
+        -> [ForwardStatus]
+    {
+        try await current("changeForwards").changeForwards(of: machine, adding: adding, removing: removing)
+    }
     func templates() async throws -> [MachineTemplate] { try await current("templates").templates() }
     func latestRestoreImage() async throws -> RestoreImage {
         try await current("latestRestoreImage").latestRestoreImage()

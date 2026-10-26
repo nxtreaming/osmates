@@ -13,16 +13,11 @@ import Testing
         guestAddress = try #require(IPv4Address("192.168.205.10"))
     }
 
-    func spec(
-        reservations: [DHCPReservation]? = nil,
-        portForwards: [PortForward]? = nil,
-        subnet: IPv4Subnet?? = nil
-    ) -> NetworkSpec {
+    func spec(reservations: [DHCPReservation]? = nil, subnet: IPv4Subnet?? = nil) -> NetworkSpec {
         NetworkSpec(
             name: "default",
             subnet: subnet ?? self.subnet,
-            dhcpReservations: reservations ?? [DHCPReservation(macAddress: guestMAC, ipAddress: guestAddress)],
-            portForwards: portForwards ?? [PortForward(hostPort: 18_080, guestAddress: guestAddress, guestPort: 8080)]
+            dhcpReservations: reservations ?? [DHCPReservation(macAddress: guestMAC, ipAddress: guestAddress)]
         )
     }
 
@@ -36,6 +31,7 @@ import Testing
 
     @Test func requiresASubnetForReservations() {
         #expect(throws: NetworkSpecError.subnetRequired) { try spec(subnet: .some(nil)).validate() }
+        #expect(NetworkSpecError.subnetRequired.description == "DHCP reservations need an explicit subnet.")
     }
 
     @Test func rejectsHostBitsInTheSubnet() throws {
@@ -58,14 +54,14 @@ import Testing
         let address = try #require(IPv4Address(text))
         let reservation = DHCPReservation(macAddress: guestMAC, ipAddress: address)
         #expect(throws: NetworkSpecError.reservedAddress(address)) {
-            try spec(reservations: [reservation], portForwards: []).validate()
+            try spec(reservations: [reservation]).validate()
         }
     }
 
     @Test func rejectsAddressesOutsideTheSubnet() throws {
         let address = try #require(IPv4Address("10.0.0.5"))
         #expect(throws: NetworkSpecError.addressOutsideSubnet(address)) {
-            try spec(portForwards: [PortForward(hostPort: 1, guestAddress: address, guestPort: 1)]).validate()
+            try spec(reservations: [DHCPReservation(macAddress: guestMAC, ipAddress: address)]).validate()
         }
     }
 
@@ -80,22 +76,6 @@ import Testing
         }
     }
 
-    @Test func rejectsTheSameHostPortTwiceForOneProtocol() throws {
-        let rules = [
-            PortForward(hostPort: 2222, guestAddress: guestAddress, guestPort: 22),
-            PortForward(hostPort: 2222, guestAddress: guestAddress, guestPort: 23),
-        ]
-        #expect(throws: NetworkSpecError.duplicateHostPort(2222)) { try spec(portForwards: rules).validate() }
-    }
-
-    @Test func allowsTheSameHostPortForTCPAndUDP() throws {
-        let rules = [
-            PortForward(transportProtocol: .tcp, hostPort: 5353, guestAddress: guestAddress, guestPort: 53),
-            PortForward(transportProtocol: .udp, hostPort: 5353, guestAddress: guestAddress, guestPort: 53),
-        ]
-        try spec(portForwards: rules).validate()
-    }
-
     @Test func roundTripsThroughJSON() throws {
         let original = spec()
         let decoded = try JSONDecoder().decode(NetworkSpec.self, from: JSONEncoder().encode(original))
@@ -108,10 +88,7 @@ import Testing
               "name": "lab",
               "mode": "shared",
               "subnet": "192.168.205.0/24",
-              "dhcpReservations": [{ "macAddress": "52:54:00:00:00:01", "ipAddress": "192.168.205.10" }],
-              "portForwards": [
-                { "transportProtocol": "tcp", "hostPort": 18080, "guestAddress": "192.168.205.10", "guestPort": 8080 }
-              ]
+              "dhcpReservations": [{ "macAddress": "52:54:00:00:00:01", "ipAddress": "192.168.205.10" }]
             }
             """
         let decoded = try JSONDecoder().decode(NetworkSpec.self, from: Data(json.utf8))

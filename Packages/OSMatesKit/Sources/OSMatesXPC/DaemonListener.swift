@@ -215,6 +215,12 @@ struct Router: Sendable {
             case .sshEndpoint(let machine, let user, let renewHostKey):
                 let endpoint = try await service.sshEndpoint(of: machine, user: user, renewHostKey: renewHostKey)
                 return (.sshEndpoint(endpoint), nil)
+            case .openGuestStream(let machine, let port):
+                // XPC sends a duplicate; osmatesd's copy closes with the handle once the reply is made.
+                let socket = try await service.openGuestStream(of: machine, port: port)
+                return (.guestStream, try MessageEnvelope.attachment(for: socket))
+            case .changeForwards(let machine, let add, let remove):
+                return (.forwards(try await service.changeForwards(of: machine, adding: add, removing: remove)), nil)
             case .listTemplates:
                 return (.templates(try await service.templates()), nil)
             case .latestRestoreImage:

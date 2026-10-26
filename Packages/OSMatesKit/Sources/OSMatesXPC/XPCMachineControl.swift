@@ -107,6 +107,34 @@ struct XPCMachineControl: MachineControl {
         try await send(.powerOff) { if case .done = $0 { () } else { nil } }
     }
 
+    func forwards() async throws -> [ForwardStatus] {
+        try await send(.forwards) { if case .forwards(let statuses) = $0 { statuses } else { nil } }
+    }
+
+    // The worker's end of the socket pair travels as the reply's attachment.
+    func openGuestStream(port: UInt16) async throws -> FileHandle {
+        let response: (reply: WorkerReply, attachment: XPCObject?)
+        do {
+            response = try await session.request(WorkerRequest.openGuestStream(port: port), replyType: WorkerReply.self)
+        } catch {
+            throw ServiceError.controlFailed(String(describing: error))
+        }
+        switch response.reply {
+        case .guestStream:
+            do {
+                return try MessageEnvelope.socket(from: response.attachment?.object)
+            } catch {
+                throw ServiceError.controlFailed(String(describing: error))
+            }
+        case .failure(let error):
+            throw error
+        case .rejected(let reason):
+            throw ServiceError.controlFailed(reason)
+        default:
+            throw ServiceError.controlFailed("The worker sent an unexpected reply to a stream's request.")
+        }
+    }
+
     private func send<Value>(_ request: WorkerRequest, _ extract: (WorkerReply) -> Value?) async throws -> Value {
         let reply: WorkerReply
         do {

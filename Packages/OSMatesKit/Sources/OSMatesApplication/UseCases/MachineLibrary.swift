@@ -651,6 +651,8 @@ public actor MachineLibrary {
         // A throwaway clone takes no automatic snapshots; another keeps its source's policy (ADR-0079).
         clone.snapshotPolicy = isEphemeral ? .none : source.snapshotPolicy
         clone.owner = owner
+        // A Mac port serves one machine at a time (ADR-0084).
+        clone.forwards = nil
         clone.origin = MachineOrigin(machine: source.id, name: source.name, snapshot: snapshot)
         // A clone is another machine that may run again what its source ran (ADR-0064).
         clone.generation = source.generation.map { .random(onVolume: $0.volume) }

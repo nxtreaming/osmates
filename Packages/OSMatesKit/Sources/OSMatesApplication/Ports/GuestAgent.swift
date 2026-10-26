@@ -55,6 +55,23 @@ public protocol GuestAgent: Sendable {
     func accessibilityTree(_ request: AccessibilityTreeRequest, epoch: UInt64) async throws -> AccessibilityTree
     // An action on a ref of an accessibility tree read with the same epoch.
     func act(_ action: ElementAction, epoch: UInt64) async throws -> ElementActionResult
+
+    // Tunnels to the guest itself outlive the connection, and every request about one can be sent again (ADR-0084).
+    // An open sent `again` answers for the tunnel the agent holds and opens none. Fails with .guestConnectFailed.
+    func openTunnel(_ request: GuestTunnelRequest) async throws -> IPAddress
+    // Takes what fits now of `data`, which starts at `offset`, skipping what it took before, and returns the bytes
+    // taken in all and the room left; it never waits. Closing applies once the end is taken. A UDP tunnel takes whole
+    // frames.
+    func sendTunnel(_ data: Data, at offset: UInt64, closing: Bool, to tunnel: String) async throws
+        -> GuestTunnelTaken
+    // Lets go of what came before `offset` and answers what the guest's side sent from there, waiting up to `wait`
+    // for bytes or the end, and with `room` also for room to send.
+    func readTunnel(
+        _ tunnel: String, _ transport: ForwardTransport, at offset: UInt64, length: Int, waiting wait: Duration,
+        room: Bool
+    ) async throws -> GuestTunnelChunk
+    // A tunnel the agent no longer holds is closed already.
+    func closeTunnel(_ tunnel: String, reset: Bool) async throws
 }
 
 // A connection to the guest's agent, of whatever build. Only an agent of the app's build serves requests; any other is

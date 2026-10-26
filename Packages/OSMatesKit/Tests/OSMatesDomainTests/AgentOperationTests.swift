@@ -148,4 +148,24 @@ import Testing
             try AgentOperation.classify(.compactDisk(machine: "dev"), by: "me", media: nil) { _ in dev }
         }
     }
+
+    // Removing needs scope network and the lease; each request that adds asks the person too (ADR-0084).
+    @Test func forwardsNeedNetworkAndAskForEachAddition() {
+        let removal = AgentOperation.forward(dev, adding: [])
+        #expect(removal.kind == .forward && removal.scopes == [.network] && removal.needsControl)
+        #expect(removal.question == nil)
+
+        let web = PortForward(hostPort: 8080, guestPort: 80)
+        let dns = PortForward(transport: .udp, hostPort: 15353, guestPort: 53)
+        let addition = AgentOperation.forward(dev, adding: [web, dns])
+        #expect(addition.scopes == [.network] && addition.needsControl && !addition.reachesGuest)
+        let question = ForwardQuestion(machine: dev.id, machineName: "dev", forwards: [web, dns])
+        #expect(addition.question == .forward(question))
+        #expect(ApprovalSubject.forward(question).isOneOperation)
+        #expect(ApprovalSubject.forward(question).target == .machine(dev.id))
+        #expect(
+            ApprovalSubject.forward(question).summary
+                == "forward localhost:8080 on this Mac to dev's localhost:80, localhost:15353 (udp) on this Mac to "
+                + "dev's localhost:53")
+    }
 }

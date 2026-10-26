@@ -44,6 +44,10 @@ public protocol MachineControl: Sendable {
     // Turns the machine off at once without asking the guest, also while a stop waits for Windows, and ends a macOS
     // installation; the worker then ends (ADR-0060, ADR-0063).
     func powerOff() async throws
+    // The machine's forwards as the worker serves them (ADR-0084).
+    func forwards() async throws -> [ForwardStatus]
+    // The Mac's end of a stream to the guest's localhost:port through its agent, once the agent connected it.
+    func openGuestStream(port: UInt16) async throws -> FileHandle
 }
 
 // Who sent input: the window's own input is the person's and never comes this way.

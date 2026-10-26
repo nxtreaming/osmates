@@ -55,6 +55,10 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         // The worker's check of the guest's network, and its clock read back, each time it changes (ADR-0078).
         case networkChanged(GuestNetwork)
         case clockChanged(GuestClock)
+        // A forward's Mac port cannot be bound or stopped listening; a connection or datagram to it was refused or
+        // dropped, at most once a forward in 30 seconds. `forward` is its key, such as 8080 or 15353/udp (ADR-0084).
+        case forwardUnavailable(forward: String, reason: String)
+        case forwardRefused(forward: String, reason: String)
     }
 
     public var sequence: UInt64
@@ -75,6 +79,12 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
 }
 
 extension VirtualMachineEvent.Kind: CustomStringConvertible {
+    // "8080 (tcp)" for the key 8080.
+    private static func spoken(_ forward: String) -> String {
+        guard let key = try? PortForward.Key(parsing: forward) else { return forward }
+        return "\(key.hostPort) (\(key.transport.rawValue))"
+    }
+
     public var description: String {
         switch self {
         case .state(let state, let detail): detail.map { "\(state.rawValue): \($0)" } ?? state.rawValue
@@ -115,6 +125,10 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible {
         case .personTookControl: "the person used its window"
         case .networkChanged(let network): "the guest's network: \(network)"
         case .clockChanged(let clock): "the guest's clock was \(clock)"
+        case .forwardUnavailable(let forward, let reason):
+            "Mac port \(Self.spoken(forward)) is not forwarded: \(reason)"
+        case .forwardRefused(let forward, let reason):
+            "a connection to Mac port \(Self.spoken(forward)) was refused: \(reason)"
         }
     }
 }
@@ -140,12 +154,14 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     public var control: MachineLease?
     // An engine machine's, while it runs and is not paused (ADR-0076).
     public var activity: MachineActivity?
+    // The worker's while the machine runs; the configuration's, stopped, otherwise (ADR-0084).
+    public var forwards: [ForwardStatus]?
 
     public init(
         status: VirtualMachineStatus, configuration: MachineConfiguration? = nil, display: DisplayState? = nil,
         agent: GuestAgentStatus? = nil, snapshots: [SnapshotRecord] = [], clipboard: ClipboardStatus? = nil,
         shares: [ShareStatus]? = nil, disk: DiskUsage? = nil, compaction: JobID? = nil, access: MachineAccess? = nil,
-        control: MachineLease? = nil, activity: MachineActivity? = nil
+        control: MachineLease? = nil, activity: MachineActivity? = nil, forwards: [ForwardStatus]? = nil
     ) {
         self.status = status
         self.configuration = configuration
@@ -159,6 +175,7 @@ public struct MachineInfo: Codable, Hashable, Sendable {
         self.access = access
         self.control = control
         self.activity = activity
+        self.forwards = forwards
     }
 
     // The latest snapshot of an agent's session, which Undo Agent Session reverts to.

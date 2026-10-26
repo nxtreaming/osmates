@@ -391,3 +391,34 @@ extension MessageEnvelopeTests {
         }
     }
 }
+
+// A stream to a guest's port comes back in a reply as its socket's descriptor (ADR-0084).
+extension MessageEnvelopeTests {
+    @Test func carriesASocketInAReply() throws {
+        var descriptors: [Int32] = [-1, -1]
+        #expect(socketpair(AF_UNIX, SOCK_STREAM, 0, &descriptors) == 0)
+        let sent = FileHandle(fileDescriptor: descriptors[0], closeOnDealloc: true)
+        let peer = FileHandle(fileDescriptor: descriptors[1], closeOnDealloc: true)
+
+        let decoded = try MessageEnvelope.decode(
+            DaemonReply.self,
+            from: MessageEnvelope.encode(DaemonReply.guestStream, attachment: MessageEnvelope.attachment(for: sent)))
+        let received = try MessageEnvelope.socket(from: decoded.attachment)
+
+        #expect(received.fileDescriptor != sent.fileDescriptor, "the receiver has a duplicate")
+        try received.write(contentsOf: Data("SSH-2.0".utf8))
+        #expect(try peer.read(upToCount: 7) == Data("SSH-2.0".utf8))
+    }
+
+    @Test func refusesADescriptorThatIsNoSocket() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "osmates-not-a-socket-\(UUID().uuidString)")
+        try Data("x".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let file = try FileHandle(forReadingFrom: url)
+        #expect(throws: XPCTransportError.self) {
+            try MessageEnvelope.socket(from: MessageEnvelope.attachment(for: file))
+        }
+        #expect(throws: XPCTransportError.self) { try MessageEnvelope.socket(from: xpc_string_create("socket")) }
+        #expect(throws: XPCTransportError.self) { try MessageEnvelope.socket(from: nil) }
+    }
+}

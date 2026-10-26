@@ -270,6 +270,12 @@ public actor VirtualMachineRunner {
     private var installerEnd: CheckedContinuation<InstallerOutcome, Never>?
     // A macOS creation's set-up, which ends with the machine (ADR-0080).
     var setUp: Task<Void, Never>?
+    // The machine's forwards of the Mac's ports, and ssh's streams, through its agent (ADR-0084); nil in a worker
+    // without the Mac's sockets.
+    var forwarding: PortForwarding?
+    let listening: (any LoopbackListening)?
+    let socketPairs: (@Sendable () throws -> (local: any HostStream, remote: FileHandle))?
+    let forwardTiming: PortForwarding.Timing
 
     public init(
         id: VirtualMachineID,
@@ -286,6 +292,9 @@ public actor VirtualMachineRunner {
         clipboardHost: ClipboardHost? = nil,
         screenReader: (any TextRecognizer)? = nil,
         capacity: (@Sendable (URL) throws -> LibraryVolume)? = nil,
+        listening: (any LoopbackListening)? = nil,
+        socketPairs: (@Sendable () throws -> (local: any HostStream, remote: FileHandle))? = nil,
+        forwardTiming: PortForwarding.Timing = PortForwarding.Timing(),
         showWindow: @escaping @Sendable () async -> Void = {}
     ) {
         self.id = id
@@ -304,6 +313,9 @@ public actor VirtualMachineRunner {
         self.capacity = capacity
         showWindowForThePerson = showWindow
         restarts = GuestRestarts(quickBoot: timing.restartQuickBoot)
+        self.listening = listening
+        self.socketPairs = socketPairs
+        self.forwardTiming = forwardTiming
     }
 
     // An installation rejoins from here on, before its machine runs (ADR-0063).
@@ -383,6 +395,7 @@ public actor VirtualMachineRunner {
             } else {
                 try await machine.start()
             }
+            await startForwards(assignment.spec.forwards ?? [])
             restarts.machineStarted(at: .now)
             quiet.started(at: .now)
             if isPoweredOff, !isForcingStop {
@@ -447,6 +460,7 @@ public actor VirtualMachineRunner {
             }
             monitor?.cancel()
             heartbeats?.cancel()
+            await stopForwards()
             startedProcesses = [:]
             setUp?.cancel()
             connectStep?.cancel()
@@ -2109,6 +2123,8 @@ extension VirtualMachineRunner: MachineControl {
             try await applyShares(change, to: current.spec.shares ?? [], outside: current.protectedFolders)
         case .shortcuts(let profile):
             publish { $0.shortcuts = ShortcutProfile.effective(profile, for: current.spec.system) }
+        case .forward, .unforward:
+            try await applyForwards(change)
         case .cpuCount, .memorySize, .network, .snapshotPolicy:
             throw ServiceError.invalidInput("A running machine does not take \(change); osmatesd records it.")
         }
@@ -2495,6 +2511,23 @@ extension VirtualMachineRunner: MachineControl {
             return try await body(answering.agent)
         } catch ServiceError.guestAgentUnavailable {
             throw ServiceError.guestAgentSilent(silence())
+        }
+    }
+
+    // The agent for the machine's tunnels once it answers, within `wait` of the guest's running time: a pause or a
+    // snapshot's hold does not count (ADR-0084).
+    func tunnelAgent(waiting wait: Duration = .seconds(10)) async throws -> any GuestAgent {
+        var left = wait
+        while true {
+            let started = ContinuousClock.now
+            let answering = try await answeringAgent(
+                until: started + min(left, .seconds(1)), stopped: { _ in .workerNotReady(self.id) },
+                refused: ServiceError.guestFeatureUnavailable)
+            if let answering { return answering.agent }
+            if !isGuestHeld {
+                left -= ContinuousClock.now - started
+            }
+            guard left > .zero else { throw ServiceError.guestAgentSilent(silence()) }
         }
     }
 

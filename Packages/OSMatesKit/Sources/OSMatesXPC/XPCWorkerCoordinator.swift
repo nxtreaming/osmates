@@ -65,64 +65,78 @@ public final class XPCWorkerCoordinator: WorkerCoordinator {
     private static func serving(_ control: any MachineControl) -> DaemonConnection.RequestHandler {
         { request in
             do {
-                switch request {
-                case .screenshot(let maxPixelSize):
-                    return .screenshot(try await control.screenshot(maxPixelSize: maxPixelSize))
-                case .displayState:
-                    return .displayState(try await control.displayState())
-                case .waitForDisplay(let condition, let timeout):
-                    return .displayWait(try await control.waitForDisplay(condition, timeout: timeout))
-                case .perform(let actions, let caller, let origin):
-                    try await control.perform(actions, by: caller, origin: origin)
-                    return .done
-                case .callerEnded(let caller):
-                    try await control.callerEnded(caller)
-                    return .done
-                case .showWindow:
-                    try await control.showWindow()
-                    return .done
-                case .beginControl(let state):
-                    return .controlBegan(pausedByPerson: try await control.beginControl(state))
-                case .showControl(let state):
-                    try await control.showControl(state)
-                    return .done
-                case .resizeDisplay(let display):
-                    return .displayResize(try await control.resizeDisplay(display))
-                case .snapshot(let directory, let includingMemory):
-                    return .snapshot(
-                        isWhole: try await control.snapshot(into: directory, includingMemory: includingMemory))
-                case .guest(let request):
-                    return .guest(try await control.guest(request))
-                case .waitForAgent(let wait):
-                    return .guestAgentWait(try await control.waitForAgent(upTo: wait))
-                case .agentStatus:
-                    return .agentStatus(await control.agentStatus())
-                case .workerLog:
-                    return .log(try await control.workerLog())
-                case .apply(let change):
-                    try await control.apply(change)
-                    return .done
-                case .clipboardStatus:
-                    return .clipboardStatus(try await control.clipboardStatus())
-                case .shares:
-                    return .shares(try await control.shares())
-                case .activity:
-                    return .activity(try await control.activity())
-                case .pause:
-                    try await control.pause()
-                    return .done
-                case .resume:
-                    try await control.resume()
-                    return .done
-                case .powerOff:
-                    try await control.powerOff()
-                    return .done
+                if case .openGuestStream(let port) = request {
+                    let socket = try await control.openGuestStream(port: port)
+                    // XPC holds a duplicate; this end closes with the handle.
+                    return (.guestStream, XPCObject(try MessageEnvelope.attachment(for: socket)))
                 }
+                return (try await reply(to: request, from: control), nil)
             } catch let error as ServiceError {
-                return .failure(error)
+                return (.failure(error), nil)
             } catch {
-                return .failure(.controlFailed(String(describing: error)))
+                return (.failure(.controlFailed(String(describing: error))), nil)
             }
+        }
+    }
+
+    private static func reply(to request: WorkerRequest, from control: any MachineControl) async throws
+        -> WorkerReply
+    {
+        switch request {
+        case .screenshot(let maxPixelSize):
+            return .screenshot(try await control.screenshot(maxPixelSize: maxPixelSize))
+        case .displayState:
+            return .displayState(try await control.displayState())
+        case .waitForDisplay(let condition, let timeout):
+            return .displayWait(try await control.waitForDisplay(condition, timeout: timeout))
+        case .perform(let actions, let caller, let origin):
+            try await control.perform(actions, by: caller, origin: origin)
+            return .done
+        case .callerEnded(let caller):
+            try await control.callerEnded(caller)
+            return .done
+        case .showWindow:
+            try await control.showWindow()
+            return .done
+        case .beginControl(let state):
+            return .controlBegan(pausedByPerson: try await control.beginControl(state))
+        case .showControl(let state):
+            try await control.showControl(state)
+            return .done
+        case .resizeDisplay(let display):
+            return .displayResize(try await control.resizeDisplay(display))
+        case .snapshot(let directory, let includingMemory):
+            return .snapshot(isWhole: try await control.snapshot(into: directory, includingMemory: includingMemory))
+        case .guest(let request):
+            return .guest(try await control.guest(request))
+        case .waitForAgent(let wait):
+            return .guestAgentWait(try await control.waitForAgent(upTo: wait))
+        case .agentStatus:
+            return .agentStatus(await control.agentStatus())
+        case .workerLog:
+            return .log(try await control.workerLog())
+        case .apply(let change):
+            try await control.apply(change)
+            return .done
+        case .clipboardStatus:
+            return .clipboardStatus(try await control.clipboardStatus())
+        case .shares:
+            return .shares(try await control.shares())
+        case .activity:
+            return .activity(try await control.activity())
+        case .pause:
+            try await control.pause()
+            return .done
+        case .resume:
+            try await control.resume()
+            return .done
+        case .powerOff:
+            try await control.powerOff()
+            return .done
+        case .forwards:
+            return .forwards(try await control.forwards())
+        case .openGuestStream:
+            throw ServiceError.controlFailed("A stream to the guest goes with its socket.")
         }
     }
 

@@ -26,6 +26,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     public var shortcuts: ShortcutProfile?
     // The VM Generation ID the engine gives the guest; without one it has no generation device (ADR-0064).
     public var generation: MachineGeneration?
+    // A spec file may leave it out, which is none (ADR-0084).
+    public var forwards: [PortForward]?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -44,7 +46,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         clipboard: ClipboardSharing? = nil,
         shares: [SharedFolder]? = nil,
         shortcuts: ShortcutProfile? = nil,
-        generation: MachineGeneration? = nil
+        generation: MachineGeneration? = nil,
+        forwards: [PortForward]? = nil
     ) {
         self.id = id
         self.name = name
@@ -63,6 +66,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.shares = shares
         self.shortcuts = shortcuts
         self.generation = generation
+        self.forwards = forwards
     }
 
     public func validate() throws {
@@ -121,6 +125,13 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
                 try SharedFolder.validate(shares)
             } catch let error as SharedFolderError {
                 throw VirtualMachineSpecError.invalidShares(error)
+            }
+        }
+        if let forwards {
+            do {
+                try PortForward.validate(forwards)
+            } catch {
+                throw VirtualMachineSpecError.invalidForwards(error)
             }
         }
     }
@@ -346,6 +357,7 @@ public enum VirtualMachineSpecError: Error, Equatable, Sendable {
     case invalidClipboard(ClipboardError)
     case invalidShares(SharedFolderError)
     case invalidShortcuts(ShortcutProfileError)
+    case invalidForwards(PortForwardError)
 }
 
 extension VirtualMachineSpecError: CustomStringConvertible {
@@ -376,6 +388,8 @@ extension VirtualMachineSpecError: CustomStringConvertible {
         case .invalidShares(let error):
             error.description
         case .invalidShortcuts(let error):
+            error.description
+        case .invalidForwards(let error):
             error.description
         }
     }

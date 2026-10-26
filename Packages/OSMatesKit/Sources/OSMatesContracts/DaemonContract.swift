@@ -71,6 +71,9 @@ public enum DaemonRequest: Codable, Sendable {
     case signIn(machine: String, assumingLocked: Bool)
     case setPassword(String, machine: String)
     case sshEndpoint(machine: String, user: String?, renewHostKey: Bool)
+    // The reply carries the stream's socket as its attachment (ADR-0084).
+    case openGuestStream(machine: String, port: UInt16)
+    case changeForwards(machine: String, add: [PortForward], remove: [PortForward.Key])
     case listTemplates
     case latestRestoreImage
     case library
@@ -126,7 +129,7 @@ public enum DaemonRequest: Codable, Sendable {
             [.worker]
         case .approvals, .answerApproval:
             [.app]
-        case .permissions, .grant, .revoke, .sshEndpoint, .editSnapshot:
+        case .permissions, .grant, .revoke, .sshEndpoint, .openGuestStream, .editSnapshot:
             [.app, .person]
         case .openAgentSession:
             [.person]
@@ -142,7 +145,7 @@ public enum DaemonRequest: Codable, Sendable {
             .thumbnail,
             .inspectInstallationFile, .storageEstimate, .cloneMachine, .startMachine, .deleteMachine, .createSnapshot,
             .listSnapshots, .revertSnapshot, .deleteSnapshot, .snapshotScreen, .resourceLimits, .log, .events,
-            .startJob,
+            .changeForwards, .startJob,
             .job, .jobOutput, .cancelJob, .listJobs:
             Set(DaemonCaller.allCases)
         }
@@ -162,6 +165,9 @@ public enum DaemonReply: Codable, Sendable {
     case guestAgentWait(GuestAgentWait)
     case verification(Verification)
     case sshEndpoint(SSHEndpoint)
+    case forwards([ForwardStatus])
+    // The stream's socket travels as the reply's attachment.
+    case guestStream
     case templates([MachineTemplate])
     case restoreImage(RestoreImage)
     case library(LibraryListing)
@@ -219,6 +225,8 @@ public enum WorkerRequest: Codable, Sendable {
     case resume
     // A forced stop, and a creation's end, turn the machine off at once (ADR-0060, ADR-0063).
     case powerOff
+    case forwards
+    case openGuestStream(port: UInt16)
 }
 
 public enum WorkerReply: Codable, Sendable {
@@ -235,6 +243,9 @@ public enum WorkerReply: Codable, Sendable {
     case log(String)
     case snapshot(isWhole: Bool)
     case controlBegan(pausedByPerson: Bool)
+    case forwards([ForwardStatus])
+    // The stream's socket travels as the reply's attachment (ADR-0084).
+    case guestStream
     case done
     case failure(ServiceError)
     case rejected(String)

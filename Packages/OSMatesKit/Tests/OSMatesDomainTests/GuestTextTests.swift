@@ -30,6 +30,13 @@ import Testing
         #expect(GuestText.quoted("e" + String(repeating: "\u{301}", count: 1000)).unicodeScalars.count == 67)
     }
 
+    @Test func capsAReasonAt200Characters() {
+        #expect(GuestText.capped("refused") == "refused")
+        let long = GuestText.capped(String(repeating: "x", count: 500))
+        #expect(long.count == GuestText.maximumReason && long.hasSuffix("x…"))
+        #expect(GuestText.capped(String(repeating: "x", count: GuestText.maximumReason)).count == 200)
+    }
+
     // printJSON writes them as \u escapes, which decode to the same text.
     @Test func escapedJSONStillDecodes() throws {
         let names = ["a\u{9B}b", "invoice\u{202E}fdp.exe", "d\u{7F}", "Xin chào\nnext", "\u{2066}x\u{2069}"]

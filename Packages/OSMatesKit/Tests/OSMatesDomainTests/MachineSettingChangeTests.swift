@@ -132,4 +132,44 @@ import Testing
             try share.validate(for: Self.spec(of: Self.machine(system)))
         }
     }
+
+    // Forwards change while the machine runs, and a replaced one keeps its place (ADR-0084).
+    @Test func addsReplacesAndRemovesForwards() throws {
+        var machine = Self.machine(.linux)
+        var spec = Self.spec(of: machine)
+        let web = PortForward(hostPort: 8080, guestPort: 80)
+        let dns = PortForward(transport: .udp, hostPort: 15353, guestPort: 53)
+        for change in [MachineSettingChange.forward(web), .forward(dns)] {
+            try change.validate(for: spec)
+            change.apply(to: &machine)
+            change.apply(to: &spec)
+        }
+        let moved = PortForward(hostPort: 8080, guestPort: 81)
+        MachineSettingChange.forward(moved).apply(to: &machine)
+        #expect(machine.forwards == [moved, dns])
+        #expect(spec.forwards == [web, dns])
+
+        let remove = MachineSettingChange.unforward(web.key)
+        try remove.validate(for: spec)
+        remove.apply(to: &spec)
+        #expect(spec.forwards == [dns])
+        #expect(throws: PortForwardError.noSuchForward(web.key, machine: "vm")) { try remove.validate(for: spec) }
+        MachineSettingChange.unforward(dns.key).apply(to: &spec)
+        #expect(spec.forwards == nil)
+        #expect(
+            PortForwardError.noSuchForward(web.key, machine: "vm").description
+                == "vm has no forward of Mac port 8080 (tcp).")
+    }
+
+    @Test func forwardsChangeLiveAndSayWhatTheyDo() throws {
+        let web = PortForward(hostPort: 8080, guestPort: 80)
+        #expect(MachineSettingChange.forward(web).timing == .live)
+        #expect(MachineSettingChange.unforward(web.key).timing == .live)
+        #expect(MachineSettingChange.forward(web).description == "forward tcp 8080 to localhost:80")
+        #expect(MachineSettingChange.unforward(web.key).description == "unforward tcp 8080")
+        var spec = Self.spec(of: Self.machine(.windows))
+        spec.forwards = (0..<32).map { PortForward(hostPort: 20_000 + UInt16($0), guestPort: 80) }
+        #expect(throws: PortForwardError.tooMany) { try MachineSettingChange.forward(web).validate(for: spec) }
+        try MachineSettingChange.forward(PortForward(hostPort: 20_000, guestPort: 81)).validate(for: spec)
+    }
 }

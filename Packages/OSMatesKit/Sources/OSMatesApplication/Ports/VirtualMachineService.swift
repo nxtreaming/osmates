@@ -35,8 +35,15 @@ public protocol VirtualMachineService: Sendable {
     func signIn(_ machine: String, assumingLocked: Bool) async throws -> Verification
     func setPassword(_ password: String, of machine: String) async throws
     // The machine's key authorized for `user`, the machine's account by default, and its host keys pinned or checked,
-    // for the person's ssh; `renewHostKey` replaces the pin with what the guest reports now (ADR-0056).
+    // for the person's ssh; `renewHostKey` replaces the pin with what the guest reports now (ADR-0056). Its addresses
+    // may be none, for ssh to go through the guest agent (ADR-0084).
     func sshEndpoint(of machine: String, user: String?, renewHostKey: Bool) async throws -> SSHEndpoint
+    // A running machine's stream to its guest's localhost:port through the guest agent, for ssh (ADR-0084).
+    func openGuestStream(of machine: String, port: UInt16) async throws -> FileHandle
+    // Removes, then adds or replaces, forwards of the Mac's 127.0.0.1 and ::1 to the guest: a running machine's worker
+    // binds first, and then the change is recorded. With nothing to change it lists them (ADR-0084).
+    func changeForwards(of machine: String, adding: [PortForward], removing: [PortForward.Key]) async throws
+        -> [ForwardStatus]
 
     // What machines can be made from; a creation runs as a job (ADR-0047).
     func templates() async throws -> [MachineTemplate]

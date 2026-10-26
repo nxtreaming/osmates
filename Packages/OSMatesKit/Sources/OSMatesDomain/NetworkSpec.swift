@@ -1,9 +1,9 @@
 import Foundation
 
-// A virtual network that VMs join: its addressing, DHCP reservations and port forwarding rules.
+// A virtual network that VMs join: its addressing and DHCP reservations. Port forwards go through the guest agent
+// instead of vmnet's rules (ADR-0084).
 //
-// A spec is immutable once a network has been created from it; changing a reservation or a rule means
-// creating a new network.
+// A spec is immutable once a network has been created from it; changing a reservation means creating a new network.
 public struct NetworkSpec: Codable, Hashable, Sendable {
     public enum Mode: String, Codable, Sendable {
         // VMs reach each other, the host and, through NAT, the outside world.
@@ -14,11 +14,9 @@ public struct NetworkSpec: Codable, Hashable, Sendable {
 
     public var name: String
     public var mode: Mode
-    // The IPv4 subnet. When `nil`, the system picks a free /24; reservations and port forwarding rules
-    // need an explicit subnet.
+    // The IPv4 subnet. When `nil`, the system picks a free /24; reservations need an explicit subnet.
     public var subnet: IPv4Subnet?
     public var dhcpReservations: [DHCPReservation]
-    public var portForwards: [PortForward]
     // The Mac's interface a shared network's NAT sends through, such as a VPN's `utun`; the routing table's default
     // interface when `nil` (ADR-0078).
     public var externalInterface: String?
@@ -28,14 +26,12 @@ public struct NetworkSpec: Codable, Hashable, Sendable {
         mode: Mode = .shared,
         subnet: IPv4Subnet? = nil,
         dhcpReservations: [DHCPReservation] = [],
-        portForwards: [PortForward] = [],
         externalInterface: String? = nil
     ) {
         self.name = name
         self.mode = mode
         self.subnet = subnet
         self.dhcpReservations = dhcpReservations
-        self.portForwards = portForwards
         self.externalInterface = externalInterface
     }
 
@@ -49,7 +45,7 @@ public struct NetworkSpec: Codable, Hashable, Sendable {
             else { throw NetworkSpecError.invalidExternalInterface(externalInterface) }
         }
         guard let subnet else {
-            if !dhcpReservations.isEmpty || !portForwards.isEmpty { throw NetworkSpecError.subnetRequired }
+            if !dhcpReservations.isEmpty { throw NetworkSpecError.subnetRequired }
             return
         }
         try subnet.validate()
@@ -66,15 +62,6 @@ public struct NetworkSpec: Codable, Hashable, Sendable {
             }
             guard reservedAddresses.insert(reservation.ipAddress).inserted else {
                 throw NetworkSpecError.duplicateReservedAddress(reservation.ipAddress)
-            }
-        }
-
-        var hostPorts = Set<PortForward.HostEndpoint>()
-        for rule in portForwards {
-            guard rule.hostPort != 0, rule.guestPort != 0 else { throw NetworkSpecError.invalidPort }
-            try subnet.validateAssignable(rule.guestAddress)
-            guard hostPorts.insert(rule.hostEndpoint).inserted else {
-                throw NetworkSpecError.duplicateHostPort(rule.hostPort)
             }
         }
     }
@@ -164,40 +151,6 @@ public struct DHCPReservation: Codable, Hashable, Sendable {
     }
 }
 
-// Forwards connections to `hostPort` on the host to `guestPort` on `guestAddress`.
-public struct PortForward: Codable, Hashable, Sendable {
-    public enum TransportProtocol: String, Codable, Sendable {
-        case tcp
-        case udp
-    }
-
-    struct HostEndpoint: Hashable {
-        var transportProtocol: TransportProtocol
-        var port: UInt16
-    }
-
-    public var transportProtocol: TransportProtocol
-    public var hostPort: UInt16
-    public var guestAddress: IPv4Address
-    public var guestPort: UInt16
-
-    public init(
-        transportProtocol: TransportProtocol = .tcp,
-        hostPort: UInt16,
-        guestAddress: IPv4Address,
-        guestPort: UInt16
-    ) {
-        self.transportProtocol = transportProtocol
-        self.hostPort = hostPort
-        self.guestAddress = guestAddress
-        self.guestPort = guestPort
-    }
-
-    var hostEndpoint: HostEndpoint {
-        HostEndpoint(transportProtocol: transportProtocol, port: hostPort)
-    }
-}
-
 public enum NetworkSpecError: Error, Equatable, Sendable {
     case emptyName
     case subnetRequired
@@ -208,8 +161,6 @@ public enum NetworkSpecError: Error, Equatable, Sendable {
     case multicastMACAddress(MACAddress)
     case duplicateReservation(MACAddress)
     case duplicateReservedAddress(IPv4Address)
-    case duplicateHostPort(UInt16)
-    case invalidPort
     case externalInterfaceNeedsSharedMode
     case invalidExternalInterface(String)
 }
@@ -220,7 +171,7 @@ extension NetworkSpecError: CustomStringConvertible {
         case .emptyName:
             "The network needs a name."
         case .subnetRequired:
-            "DHCP reservations and port forwarding rules need an explicit subnet."
+            "DHCP reservations need an explicit subnet."
         case .invalidPrefixLength(let length):
             "A prefix length of \(length) is not supported; use \(IPv4Subnet.prefixLengths.lowerBound) to \(IPv4Subnet.prefixLengths.upperBound)."
         case .subnetHasHostBits(let subnet):
@@ -235,10 +186,6 @@ extension NetworkSpecError: CustomStringConvertible {
             "\(address) has more than one DHCP reservation."
         case .duplicateReservedAddress(let address):
             "\(address) is reserved for more than one VM."
-        case .duplicateHostPort(let port):
-            "Host port \(port) is forwarded more than once."
-        case .invalidPort:
-            "Port 0 cannot be forwarded."
         case .externalInterfaceNeedsSharedMode:
             "Only a shared network has an external interface."
         case .invalidExternalInterface(let name):

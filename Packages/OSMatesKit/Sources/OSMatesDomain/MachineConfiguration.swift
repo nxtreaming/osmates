@@ -32,6 +32,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var snapshotPolicy: SnapshotPolicy
     // A macOS machine's restore image's minimums; nil when none was recorded (ADR-0079).
     public var requirements: MachineRequirements?
+    // Mac ports forwarded to the guest through its agent; nil is none (ADR-0084).
+    public var forwards: [PortForward]?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -54,7 +56,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         generation: MachineGeneration? = nil,
         snapshotPolicy: SnapshotPolicy = .standard,
         requirements: MachineRequirements? = nil,
-        creator: String? = nil
+        creator: String? = nil,
+        forwards: [PortForward]? = nil
     ) {
         version = Self.currentVersion
         self.id = id
@@ -79,6 +82,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.snapshotPolicy = snapshotPolicy
         self.requirements = requirements
         self.creator = creator
+        self.forwards = forwards
     }
 
     // What a snapshot records and a memory snapshot's revert puts back (ADR-0079).
@@ -106,6 +110,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         spec.shares = shares
         spec.shortcuts = shortcuts
         spec.generation = generation
+        spec.forwards = forwards.flatMap { $0.isEmpty ? nil : $0 }
         return spec
     }
 

@@ -188,6 +188,24 @@ extension AgentGate: VirtualMachineService {
         throw Self.personOnly("Reaching a machine with ssh")
     }
 
+    public func openGuestStream(of machine: String, port: UInt16) async throws -> FileHandle {
+        throw Self.personOnly("Opening a stream to a guest's port")
+    }
+
+    // A listing observes; a change needs scope network and the lease, and the person answers each request that adds
+    // (ADR-0084).
+    public func changeForwards(of machine: String, adding: [PortForward], removing: [PortForward.Key]) async throws
+        -> [ForwardStatus]
+    {
+        let facts = try await lookUp(machine)
+        if adding.isEmpty && removing.isEmpty {
+            try await authorize(.observe(facts), facts)
+        } else {
+            try await authorize(.forward(facts, adding: adding), facts)
+        }
+        return try await supervisor.changeForwards(of: machine, adding: adding, removing: removing)
+    }
+
     public func templates() async throws -> [MachineTemplate] {
         try await supervisor.templates()
     }

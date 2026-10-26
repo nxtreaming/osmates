@@ -33,6 +33,24 @@ import Testing
         #expect(try JSONDecoder().decode(VirtualMachineSpec.self, from: JSONEncoder().encode(windows)) == windows)
     }
 
+    // A spec file may leave forwards out, which is none; it may name some, which the rules hold (ADR-0084).
+    @Test func aSpecFileMayForwardPorts() throws {
+        let plain = try JSONEncoder().encode(spec())
+        #expect(!String(decoding: plain, as: UTF8.self).contains("forwards"))
+        #expect(try JSONDecoder().decode(VirtualMachineSpec.self, from: plain).forwards == nil)
+
+        var forwarding = spec()
+        forwarding.forwards = [
+            PortForward(hostPort: 8080, guestPort: 80), PortForward(hostPort: 9000, guestPort: 9000),
+        ]
+        try forwarding.validate()
+        #expect(try JSONDecoder().decode(VirtualMachineSpec.self, from: JSONEncoder().encode(forwarding)) == forwarding)
+        forwarding.forwards?.append(PortForward(hostPort: 8080, guestPort: 81))
+        #expect(throws: VirtualMachineSpecError.invalidForwards(.duplicate(PortForward.Key(hostPort: 8080)))) {
+            try forwarding.validate()
+        }
+    }
+
     @Test func rejectsAnEmptyName() {
         #expect(throws: VirtualMachineSpecError.emptyName) { try spec(name: "  ").validate() }
     }
@@ -66,7 +84,7 @@ import Testing
               "disks": [],
               "network": {
                 "vmnet": {
-                  "network": { "name": "lab", "mode": "shared", "dhcpReservations": [], "portForwards": [] },
+                  "network": { "name": "lab", "mode": "shared", "dhcpReservations": [] },
                   "ownership": "daemon",
                   "macAddress": "52:54:00:00:00:01"
                 }

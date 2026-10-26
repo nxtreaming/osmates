@@ -734,11 +734,102 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             } catch {
                 info.clipboard = Self.clipboard(record.spec.clipboard ?? .off, unavailable: String(describing: error))
             }
+            info.forwards = try? await answered(by: id, call: "the forwards", within: quick) {
+                try await control.forwards()
+            }
         } else if let configuration {
             info.clipboard = Self.clipboard(configuration.clipboard, unavailable: "The machine is not running.")
         }
+        if info.forwards == nil {
+            info.forwards = Self.stopped(configuration?.forwards ?? record?.spec.forwards)
+        }
         return info
     }
+
+    private static func stopped(_ forwards: [PortForward]?) -> [ForwardStatus]? {
+        forwards.map { $0.map { ForwardStatus(forward: $0, state: .stopped) } }
+    }
+
+    // MARK: - Forwards (ADR-0084)
+
+    // A forward change binds in the worker, which probes a port in use for up to a second on each address.
+    static let forwardChangeAnswer = Duration.seconds(11)
+
+    // Removals first, then additions, checked whole against the machine's forwards before any goes in; each then goes
+    // as a setting change, so that the worker binds first and only then is it recorded.
+    public func changeForwards(of name: String, adding: [PortForward], removing: [PortForward.Key]) async throws
+        -> [ForwardStatus]
+    {
+        let (found, foundRecord) = try await lookUp(name)
+        guard let id = found?.id ?? foundRecord?.status.id else { throw ServiceError.noSuchMachine(name) }
+        guard !isWorkedOn(id) else {
+            throw ServiceError.creationExists(foundRecord?.status.name ?? name, interrupted: false)
+        }
+        let turn = Turn(machine: id, kind: .settings)
+        await waitForTurn(turn)
+        defer { endTurn(turn) }
+        if !adding.isEmpty || !removing.isEmpty {
+            // Read in the turn, so that a request queued behind another is checked against what that one left.
+            let (configuration, record) = try await lookUp(name)
+            guard let current = configuration.map(library.spec(for:)) ?? record?.spec else {
+                throw ServiceError.noSuchMachine(name)
+            }
+            do throws(PortForwardError) {
+                _ = try PortForward.changing(
+                    current.forwards ?? [], adding: adding, removing: removing, of: current.name)
+                for forward in adding {
+                    if let other = runningForwarder(of: forward.key, besides: current.id) {
+                        throw .forwardedByAnother(forward.key, machine: other)
+                    }
+                }
+            } catch {
+                throw ServiceError.invalidForward(error.description)
+            }
+            let changes = removing.map(MachineSettingChange.unforward) + adding.map(MachineSettingChange.forward)
+            var made: [MachineSettingChange] = []
+            for change in changes {
+                do {
+                    try await apply(change, of: name)
+                } catch let error as ServiceError where !made.isEmpty {
+                    let went = made.map(\.description).joined(separator: ", ")
+                    throw ServiceError.forwardUnavailable("\(error) These went in before it: \(went).")
+                }
+                made.append(change)
+            }
+        }
+        return try await forwardStatuses(of: name)
+    }
+
+    private func forwardStatuses(of name: String) async throws -> [ForwardStatus] {
+        let (configuration, record) = try await lookUp(name)
+        if let record, record.status.state == .running || record.status.state == .paused, let control = record.control {
+            return try await answered(by: record.status.id, call: "the forwards", within: timing.quickAnswer) {
+                try await control.forwards()
+            }
+        }
+        return Self.stopped(configuration?.forwards ?? record?.spec.forwards) ?? []
+    }
+
+    // The running machine that forwards the Mac port, other than `machine`.
+    private func runningForwarder(of key: PortForward.Key, besides machine: VirtualMachineID) -> String? {
+        records.values.first { record in
+            record.status.id != machine && !record.status.state.isFinal
+                && (record.spec.forwards ?? []).contains { $0.key == key }
+        }?.status.name
+    }
+
+    // ssh's stream through the guest agent to a running machine's guest: the agent's wait, its 3 s connect and 10 s
+    // more.
+    public func openGuestStream(of name: String, port: UInt16) async throws -> FileHandle {
+        let (configuration, record) = try await lookUp(name)
+        guard let id = configuration?.id ?? record?.status.id else { throw ServiceError.noSuchMachine(name) }
+        let control = try await startedMachine(id)
+        return try await answered(by: id, call: "the stream to the guest", within: Self.guestStreamAnswer) {
+            try await control.openGuestStream(port: port)
+        }
+    }
+
+    static let guestStreamAnswer = Duration.seconds(10 + 3 + 10)
 
     private static func clipboard(_ sharing: ClipboardSharing, unavailable reason: String) -> ClipboardStatus {
         ClipboardStatus(sharing: sharing, channel: sharing == .off ? .off : .unavailable(reason))
@@ -809,11 +900,18 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.shortcutsNotOnThisGuest(error.description)
         } catch let error as ResourceLimitsError {
             throw ServiceError.settingOutOfRange(error.description)
+        } catch let error as PortForwardError {
+            throw ServiceError.invalidForward(error.description)
         } catch {
             throw ServiceError.invalidSpecification(String(describing: error))
         }
         if case .share(let share) = change {
             try library.checkShares([share])
+        }
+        // A Mac port serves one machine at a time (ADR-0084).
+        if case .forward(let forward) = change, let other = runningForwarder(of: forward.key, besides: current.id) {
+            throw ServiceError.invalidForward(
+                PortForwardError.forwardedByAnother(forward.key, machine: other).description)
         }
         // Hardware and the network only while the machine is stopped, so that memory snapshots stay consistent with
         // the hardware they record; the policy is only recorded (ADR-0079).
@@ -822,7 +920,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         case .whileStopped, .anyTime:
             guard let configuration else {
                 throw ServiceError.invalidSpecification(
-                    "A machine from a spec file changes only its clipboard, shares and shortcuts.")
+                    "A machine from a spec file changes only its clipboard, shares, shortcuts and forwards.")
             }
             if change.timing == .whileStopped {
                 if isActive(configuration.id) {
@@ -852,7 +950,15 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if let record, !record.status.state.isFinal {
             guard record.status.state == .running || record.status.state == .paused, let control = record.control
             else { throw ServiceError.workerNotReady(record.status.id) }
-            try await control.apply(change)
+            switch change {
+            // A bind that meets a port in use probes it, with a 1 s limit for each address (ADR-0084).
+            case .forward, .unforward:
+                try await answered(by: record.status.id, call: "the forward change", within: Self.forwardChangeAnswer) {
+                    try await control.apply(change)
+                }
+            default:
+                try await control.apply(change)
+            }
             if var spec = records[record.status.id]?.spec {
                 change.apply(to: &spec)
                 records[record.status.id]?.spec = spec
@@ -1295,11 +1401,16 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let id = machine.id
         _ = try await startedMachine(id)
         let started = ContinuousClock.now
+        let hasNetwork = records[id]?.spec.network != nil
         var info: GuestInfo
         do {
             info = try await readyGuest(id, timeout: timing.sshAddressWait).info
-            // A verdict can come before the address, as a guest's agent can start before DHCP answers.
-            while SSHRoute.ipv4(info.addresses).isEmpty, ContinuousClock.now < started + timing.sshAddressWait {
+            // A verdict can come before the address, as a guest's agent can start before DHCP answers. A machine
+            // without a network device has none to wait for, and one that gets none goes through the guest agent
+            // (ADR-0084).
+            while hasNetwork, SSHRoute.ipv4(info.addresses).isEmpty,
+                ContinuousClock.now < started + timing.sshAddressWait
+            {
                 try await Task.sleep(for: .milliseconds(500))
                 info = try await guestInfo(of: id)
             }
@@ -1308,11 +1419,6 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 "OSMates sets up ssh to \(machine.name) through its guest agent, which does not answer: \(reason)")
         }
         let addresses = SSHRoute.ipv4(info.addresses)
-        guard !addresses.isEmpty else {
-            throw ServiceError.sshUnavailable(
-                "\(machine.name) has no IPv4 address after \(timing.sshAddressWait.components.seconds) seconds; its "
-                    + "network may not be up yet.")
-        }
         let key = try await library.sshKey(of: machine)
         let access = SSHAccess(
             machine: machine.name, system: machine.operatingSystem, timing: timing.sshAccess,
