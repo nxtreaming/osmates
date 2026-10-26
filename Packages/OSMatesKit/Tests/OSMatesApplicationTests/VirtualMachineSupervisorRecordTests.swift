@@ -194,7 +194,7 @@ extension VirtualMachineSupervisorTests {
         try await run(machine, in: supervisor, worker: 8)
 
         await #expect(throws: ServiceError.machineRunning("dev")) { try await supervisor.deleteMachine(named: "dev") }
-        #expect(launcher.terminated.isEmpty && control.powerOffCount == 0)
+        #expect(control.stopCount == 0 && control.powerOffCount == 0)
     }
 
     // What a compaction of `dev` is refused with, which the supervisor checks before anything else.
@@ -234,7 +234,7 @@ extension VirtualMachineSupervisorTests {
         _ = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
         try await run(machine, in: supervisor, worker: 8)
         let revert = Task { try await supervisor.revert("dev", to: "clean") }
-        try await eventually { launcher.terminated == [8] }
+        try await eventually { control.stopCount == 1 }
 
         await #expect(throws: ServiceError.machineBeingReverted("dev")) {
             try await supervisor.deleteMachine(named: "dev")

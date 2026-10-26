@@ -239,7 +239,7 @@ import Testing
 
         await model.shutDown(try #require(item(model, "dev")))
 
-        #expect(launcher.terminated == [7])
+        #expect(control.stopCount == 1)
         try await until { item(model, "dev")?.state == .stopping }
         running.cancel()
     }
@@ -301,6 +301,35 @@ import Testing
         await model.performPrimaryAction(on: try #require(item(model, "desk")))
         #expect(model.windowRequest == LibraryModel.WindowRequest(machine: desk.id, worker: 7))
         #expect(control.windowShows == 2)
+        running.cancel()
+    }
+
+    // ADR-0064: a Resume whose memory does not load leaves the machine suspended, and owes no window to a later run.
+    @Test func aResumeThatStaysSuspendedShowsNoWindowLater() async throws {
+        let desk = try await machine("desk", display: DisplaySpec(width: 1280, height: 800))
+        let suspension = Suspension(savedAt: .now, hostBuild: nil, bytes: 2 << 30, flushed: true)
+        await store.suspend(desk.id, suspension)
+        let model = makeModel()
+        let running = try await run(model)
+        model.isAppActive = true
+
+        await model.start(try #require(item(model, "desk")))
+        _ = try await supervisor.checkIn(desk.id, worker: 7, control: control)
+        try await supervisor.report(
+            WorkerReport(
+                .suspended, detail: "The saved memory did not load: the processor differs.", worker: 7,
+                suspension: suspension),
+            for: desk.id)
+        launcher.exit(7)
+        try await until { item(model, "desk")?.isSuspended == true }
+
+        _ = try await supervisor.startMachine(named: "desk")
+        _ = try await supervisor.checkIn(desk.id, worker: 8, control: control)
+        try await supervisor.report(.running, detail: nil, for: desk.id)
+        try await until { item(model, "desk")?.state == .running }
+        try await Task.sleep(for: .milliseconds(100))
+
+        #expect(model.windowRequest == nil && control.windowShows == 0, "a start from elsewhere shows no window")
         running.cancel()
     }
 
@@ -839,5 +868,49 @@ extension LibraryModelTests {
         await model.resumeAgent(of: paused)
         #expect(item(model, "desk")?.canTakeControl == true)
         running.cancel()
+    }
+}
+
+// A suspended machine's row says so and offers Resume, as Start; it can be deleted, not shut down (ADR-0064).
+@Suite struct LibrarySuspendedEntryTests {
+    @Test func showsASuspendedMachineThatStartsByResuming() throws {
+        let configuration = MachineConfiguration(
+            name: "dev", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, network: nil,
+            account: GuestAccount(user: "dat"))
+        let suspension = Suspension(savedAt: .now, hostBuild: nil, bytes: 1 << 30, flushed: true)
+        let status = VirtualMachineStatus(
+            id: configuration.id, name: "dev", state: .suspended, suspension: suspension)
+
+        let item = try #require(
+            LibraryEntry.items(
+                from: LibraryListing(machines: [ListedMachine(status: status, configuration: configuration)]),
+                templates: []
+            ).first)
+
+        #expect(item.state == .suspended(suspension, nil) && item.isSuspended)
+        #expect(item.canStart && item.primaryAction == .start && item.canDelete)
+        #expect(!item.canShutDown && !item.canForceStop)
+    }
+
+    // Its agent's lease stays, but nothing runs to take from the agent or give back until it resumes.
+    @Test func offersOnlyTheEndOfItsAgentsSession() throws {
+        let configuration = MachineConfiguration(
+            name: "dev", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, network: nil,
+            account: GuestAccount(user: "dat"))
+        let suspension = Suspension(savedAt: .now, hostBuild: nil, bytes: 1 << 30, flushed: true)
+        for isPaused in [false, true] {
+            var status = VirtualMachineStatus(
+                id: configuration.id, name: "dev", state: .suspended, suspension: suspension)
+            status.control = ControlSummary(
+                holder: "“claude-code” by Anthropic PBC", name: "claude-code", isPaused: isPaused)
+
+            let item = try #require(
+                LibraryEntry.items(
+                    from: LibraryListing(machines: [ListedMachine(status: status, configuration: configuration)]),
+                    templates: []
+                ).first)
+
+            #expect(!item.canTakeControl && !item.canResumeAgent && item.canEndAgentSession, "paused \(isPaused)")
+        }
     }
 }

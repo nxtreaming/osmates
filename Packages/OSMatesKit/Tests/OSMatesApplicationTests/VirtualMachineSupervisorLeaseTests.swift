@@ -253,7 +253,7 @@ import Testing
         let snapshot = try #require(try await sessionSnapshots(machine).first)
 
         let undo = Task { try await supervisor.undoAgentSession(of: "dev") }
-        try await eventually { world.launcher.terminated == [8] }
+        try await eventually { world.control.stopCount == 1 }
         world.launcher.exit(8)
 
         #expect(try await undo.value.status.state == .starting)

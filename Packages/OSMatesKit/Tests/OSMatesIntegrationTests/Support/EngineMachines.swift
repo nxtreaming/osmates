@@ -5,11 +5,12 @@ import Testing
 
 // Machines on OSMates' own engine (ADR-0018), which boots EDK2 from Debian's archive.
 extension IntegrationEnvironment {
-    // A spec file in a folder of its own, with a copy of the firmware's variable store.
+    // A spec file in a folder of its own, with a copy of the firmware's variable store; `suspension` is where a suspend
+    // saves it (ADR-0064).
     func makeFirmwareMachine(
         named name: String, firmware package: FirmwarePackage = .edk2,
         disks: [DiskSpec] = [], network: NetworkAttachment? = nil, display: DisplaySpec? = nil, tpm: Bool = false,
-        shares: [SharedFolder] = [], cpuCount: Int = 2, directory: URL? = nil
+        shares: [SharedFolder] = [], cpuCount: Int = 2, directory: URL? = nil, suspension: URL? = nil
     ) async throws -> (VirtualMachineSpec, URL) {
         let firmware = try await ImageCache().firmware(package)
         let work =
@@ -27,7 +28,8 @@ extension IntegrationEnvironment {
                     code: firmware.code, variables: variables,
                     tpmState: tpm ? work.appending(path: "tpm", directoryHint: .isDirectory) : nil)),
             disks: disks, network: network,
-            display: display, serialConsoleLog: work.appending(path: "serial.log"), shares: shares)
+            display: display, serialConsoleLog: work.appending(path: "serial.log"), suspension: suspension,
+            shares: shares)
         try JSONEncoder().encode(spec).write(to: work.appending(path: "spec.json"))
         return (spec, work)
     }
@@ -38,7 +40,7 @@ extension IntegrationEnvironment {
         named name: String, image id: String = "ubuntu-26.04", firmware: FirmwarePackage = .edk2,
         tpm: Bool = false, display: DisplaySpec? = nil, running script: String, network: NetworkAttachment?,
         shares: [SharedFolder] = [], cpuCount: Int = 2, files: URL? = nil, dataDisks: [DiskSpec] = [],
-        prepare: () throws -> [URL] = { [] }
+        suspension: URL? = nil, prepare: () throws -> [URL] = { [] }
     ) async throws -> (VirtualMachineSpec, [URL]) {
         let image = try #require(GuestImage.catalog.first { $0.id == id })
         let base = try await ImageCache().baseImage(of: image) { _ in }
@@ -71,7 +73,7 @@ extension IntegrationEnvironment {
         let (spec, work) = try await makeFirmwareMachine(
             named: name, firmware: firmware,
             disks: [DiskSpec(image: disk)] + dataDisks + [DiskSpec(image: disc, readOnly: true)], network: network,
-            display: display, tpm: tpm, shares: shares, cpuCount: cpuCount, directory: files)
+            display: display, tpm: tpm, shares: shares, cpuCount: cpuCount, directory: files, suspension: suspension)
         let prepared = try prepare()
         try run(cli, "vm", "start", work.appending(path: "spec.json").path)
         return (spec, [disk, seed, disc, work] + prepared)

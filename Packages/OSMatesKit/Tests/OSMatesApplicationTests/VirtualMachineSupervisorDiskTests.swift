@@ -131,7 +131,7 @@ extension VirtualMachineSupervisorTests {
         _ = try await runMachine(machine, in: supervisor)
         await store.holdReverts()
         let revert = Task { try await supervisor.revert("dev", to: "clean") }
-        try await eventually { launcher.terminated == [7] }
+        try await eventually { control.stopCount == 1 }
         launcher.exit(7)
         try await eventually { await store.heldRevertCount == 1 }
 

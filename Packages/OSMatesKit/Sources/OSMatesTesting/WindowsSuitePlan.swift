@@ -122,6 +122,8 @@ public enum WindowsSuitePlan {
         Step("snapshot-revert", needs: [.agent]),
         // A snapshot with memory and its revert (ADR-0064).
         Step("memory-snapshot", needs: [.desktop]),
+        // A suspend, a restart of osmatesd and a resume with Notepad's text, then the worker's quit (ADR-0064).
+        Step("suspend", needs: [.desktop]),
         // A running snapshot's screen, an agent session undone, and hardware changed while stopped (ADR-0079).
         Step("settings-and-session", needs: [.desktop]),
         Step("clone", needs: [.agent]),

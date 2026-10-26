@@ -94,7 +94,7 @@ import Testing
             try await eventually { control.guest.startedProcesses.count >= 2 }
             try await jobs.cancelJob(job.id)
         }
-        try await eventually { launcher.terminated.contains(21) }
+        try await eventually { control.stopCount > 0 }
         try await supervisor.report(.stopped, detail: nil, for: clone)
         launcher.exit(21)
         return (try await jobs.job(job.id, waiting: .seconds(10)), clone)

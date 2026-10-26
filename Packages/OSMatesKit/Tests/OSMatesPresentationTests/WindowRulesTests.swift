@@ -429,3 +429,45 @@ import Testing
         #expect(frame.width <= 501)
     }
 }
+
+// Machine > Suspend and the Dock menu's Suspend, and a suspended machine's window (ADR-0064).
+extension MachineCommandsTests {
+    func commands(_ report: MachineReport, traits: MachineTraits? = nil) -> MachineCommands {
+        MachineCommands(report, traits: traits ?? windows)
+    }
+
+    @Test func enablesSuspendOnlyWhenTheMachineCanSave() {
+        #expect(commands(MachineReport(state: .running, canSuspend: true)).canSuspend)
+        #expect(commands(MachineReport(state: .paused, pauseReason: .person, canSuspend: true)).canSuspend)
+        #expect(!commands(MachineReport(state: .running, canSuspend: false)).canSuspend, "no place or no saving")
+        #expect(
+            !commands(MachineReport(state: .paused, pauseReason: .volumeFull(path: "/v"), canSuspend: true))
+                .canSuspend)
+        #expect(!commands(MachineReport(state: .running, isTakingSnapshot: true, canSuspend: true)).canSuspend)
+        for state in [VirtualMachineState.starting, .stopping, .stopped, .failed, .suspended] {
+            #expect(!commands(MachineReport(state: state, canSuspend: true)).canSuspend, "\(state)")
+        }
+    }
+
+    @Test func enablesShutDownWhileRunning() {
+        #expect(commands(MachineReport(state: .running, canSuspend: true)).canShutDown)
+        #expect(!commands(MachineReport(state: .starting, canSuspend: true)).canShutDown)
+    }
+
+    @Test func aSuspendedMachineStartsAgain() {
+        let suspended = commands(.suspended)
+        #expect(suspended.primary == .start && suspended.canDoPrimary)
+        #expect(!suspended.canShutDown && !suspended.canForceStop && !suspended.canSendKeys)
+    }
+
+    // Its agent's lease stays, but nothing runs to take from the agent or give back until it resumes.
+    @Test func aSuspendedMachineOffersOnlyTheEndOfItsAgentsSession() {
+        var paused = Self.lease
+        paused.pausedSince = .now
+        for lease in [Self.lease, paused] {
+            let suspended = commands(MachineReport(state: .suspended, control: ControlState(lease)))
+            #expect(!suspended.canTakeControl && !suspended.canResumeAgent && !suspended.agentDrives)
+            #expect(suspended.canEndAgentSession)
+        }
+    }
+}

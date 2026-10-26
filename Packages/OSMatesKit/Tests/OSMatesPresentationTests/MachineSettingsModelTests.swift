@@ -79,6 +79,19 @@ import Testing
         #expect(running.error(of: .processors) as? ServiceError == .settingNeedsStoppedMachine("dev"))
     }
 
+    // ADR-0064: its saved memory holds the hardware it was saved with.
+    @Test func hardwareIsNotEditableWhileSuspended() async throws {
+        let machine = try await machine()
+        await store.suspend(
+            machine.id, Suspension(savedAt: .now, hostBuild: nil, bytes: 2 << 30, flushed: true))
+
+        let model = try await model(machine)
+
+        #expect(model.isSuspended && !model.isRunning && !model.isHardwareEditable)
+        await model.setProcessors(4)
+        #expect(model.error(of: .processors) as? ServiceError == .machineSuspended("dev"))
+    }
+
     @Test func stepperRangesComeFromTheLimits() async throws {
         let model = try await model(try await machine())
         #expect(model.processorRange == 1...10)

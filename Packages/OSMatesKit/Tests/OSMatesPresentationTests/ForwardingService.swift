@@ -90,8 +90,14 @@ final class ForwardingService: VirtualMachineService {
     func start(_ spec: VirtualMachineSpec) async throws -> VirtualMachineStatus {
         try await current("start").start(spec)
     }
-    func stop(_ id: VirtualMachineID, force: Bool, workspace: WorkspaceAtStop) async throws -> String? {
-        try await current(force ? "forceStop" : "stop").stop(id, force: force, workspace: workspace)
+    func stop(_ id: VirtualMachineID, force: Bool, workspace: WorkspaceAtStop, discardingMemory: Bool) async throws
+        -> String?
+    {
+        try await current(force ? "forceStop" : "stop").stop(
+            id, force: force, workspace: workspace, discardingMemory: discardingMemory)
+    }
+    func suspendMachine(named name: String) async throws -> VirtualMachineStatus {
+        try await current("suspendMachine").suspendMachine(named: name)
     }
     func pause(_ id: VirtualMachineID) async throws { try await current("pause").pause(id) }
     func resume(_ id: VirtualMachineID) async throws { try await current("resume").resume(id) }

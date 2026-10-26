@@ -108,6 +108,17 @@ import Testing
         #expect(model.takeOptions.memorySize == 2 << 30)
     }
 
+    // ADR-0064: a suspended machine's snapshot clones the memory of its suspension.
+    @Test func memoryIsOnForASuspendedMachine() async throws {
+        let machine = try await machine()
+        await store.suspend(machine.id, Suspension(savedAt: .now, hostBuild: nil, bytes: 2 << 30, flushed: true))
+
+        let model = try await model(machine)
+
+        #expect(model.state == .suspended)
+        #expect(model.takeOptions.canIncludeMemory && model.takeOptions.includesMemoryByDefault)
+    }
+
     @Test func revertAlertSaysWhatIsLostAndWhatIsSaved() async throws {
         let machine = try await machine()
         let snapshot = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)

@@ -258,7 +258,7 @@ extension VirtualMachineSupervisorTests {
         _ = try await setUpMacOS(id, in: supervisor)
 
         _ = try await creation.value
-        #expect(launcher.terminated.isEmpty && control.powerOffCount == 0, "nobody asked for the stop")
+        #expect(control.stopCount == 0 && control.powerOffCount == 0, "nobody asked for the stop")
     }
 
     @Test func aGuestThatStopsBeforeTheSetUpFinishesFailsIt() async throws {
@@ -297,7 +297,7 @@ extension VirtualMachineSupervisorTests {
         try await supervisor.report(.stopped, detail: nil, for: id)
         launcher.exit(10)
 
-        #expect(launcher.terminated == [10])
+        #expect(control.stopCount == 1)
         try await expectInstallationFailed(
             creation, id: id, name: "mac", reason: "macOS was stopped before its set-up finished.", in: supervisor)
     }

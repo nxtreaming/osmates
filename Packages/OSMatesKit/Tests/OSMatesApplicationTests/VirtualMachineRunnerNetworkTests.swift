@@ -283,7 +283,7 @@ import Testing
     // checked again, not recorded.
     @Test func aRestoredGuestIsCheckedAgainUntilItsLinkReturns() async throws {
         var spec = spec
-        spec.savedState = URL(filePath: "/tmp/snapshot", directoryHint: .isDirectory)
+        spec.savedState = .snapshot(URL(filePath: "/tmp/snapshot", directoryHint: .isDirectory))
         let (_, machine, run, coordinator) = try await running(spec) { $0.probeOutcome = .timedOut }
         try await eventually { machine.guest.networkChecks.count >= 3 }
         #expect(networks(coordinator).isEmpty)
@@ -295,7 +295,7 @@ import Testing
 
     @Test func aRestoredGuestStillIsolatedAfterTheAddressWindowIsRecorded() async throws {
         var spec = spec
-        spec.savedState = URL(filePath: "/tmp/snapshot", directoryHint: .isDirectory)
+        spec.savedState = .snapshot(URL(filePath: "/tmp/snapshot", directoryHint: .isDirectory))
         let (_, machine, run, coordinator) = try await running(spec, addressWithin: .seconds(3)) {
             $0.probeOutcome = .timedOut
         }

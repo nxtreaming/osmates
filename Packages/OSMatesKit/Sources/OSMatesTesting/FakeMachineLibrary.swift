@@ -345,9 +345,16 @@ public actor FakeMachineStore: MachineStore {
         reclaimable[snapshot] = bytes
     }
 
+    // The snapshots staged with a suspension's memory.
+    public private(set) var snapshotsOfSuspensions: Set<UUID> = []
+
     // A stopped machine's snapshot keeps its newest thumbnail as its screen.
-    public func stageSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async throws {
+    public func stageSnapshot(_ snapshot: UUID, of id: VirtualMachineID, withSuspendedMemory: Bool) async throws {
         if let failure { throw failure }
+        if withSuspendedMemory {
+            guard suspensions[id] != nil else { throw ServiceError.storageFailed("the machine is not suspended") }
+            snapshotsOfSuspensions.insert(snapshot)
+        }
         stagedSnapshots[id, default: []].insert(snapshot)
         if let thumbnail = thumbnails[id] {
             screens[snapshot] = thumbnail.png
@@ -417,7 +424,39 @@ public actor FakeMachineStore: MachineStore {
         if holdsReverts {
             await withCheckedContinuation { heldReverts.append($0) }
         }
+        suspensions[id] = nil
+        unreadableSuspensions[id] = nil
         reverts.append((id, snapshot))
+    }
+
+    // MARK: - Suspensions (ADR-0064)
+
+    public private(set) var suspensions: [VirtualMachineID: Suspension] = [:]
+    // Suspensions whose record cannot be read, and why.
+    public private(set) var unreadableSuspensions: [VirtualMachineID: String] = [:]
+    public private(set) var discardedSuspensions: [VirtualMachineID] = []
+
+    // As a worker's suspend leaves the bundle.
+    public func suspend(_ id: VirtualMachineID, _ suspension: Suspension) {
+        suspensions[id] = suspension
+    }
+
+    // As a record a later build no longer decodes.
+    public func suspendUnreadably(_ id: VirtualMachineID, because reason: String) {
+        unreadableSuspensions[id] = reason
+    }
+
+    public func suspension(of id: VirtualMachineID) async throws -> Suspension? {
+        if let reason = unreadableSuspensions[id] { throw ServiceError.storageFailed(reason) }
+        return suspensions[id]
+    }
+
+    public func discardSuspension(of id: VirtualMachineID) async throws {
+        if let failure { throw failure }
+        let held = suspensions.removeValue(forKey: id) != nil
+        if unreadableSuspensions.removeValue(forKey: id) != nil || held {
+            discardedSuspensions.append(id)
+        }
     }
 
     // MARK: - Disk images in pieces (ADR-0053)

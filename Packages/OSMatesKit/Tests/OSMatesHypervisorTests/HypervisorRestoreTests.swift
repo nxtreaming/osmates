@@ -3,6 +3,7 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 import OSMatesTesting
+import Synchronization
 import Testing
 
 @testable import OSMatesHypervisor
@@ -50,15 +51,29 @@ import Testing
             devices: [], display: nil, generation: nil)
         try state.write(to: files.machineState)
 
-        let reason = await reason { try await machine.restore(from: files) }
+        let read = ReadMark()
+        let reason = await reason { _ = try await machine.restore(from: files) { read.mark() } }
 
         #expect(reason?.contains("vCPUs") == true, "\(reason ?? "")")
+        #expect(!read.isMarked, "a suspension's folder stays for a later start or a discard")
     }
 
     @Test func aStateItCannotReadIsNotRestored() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let machine = try machine(cpuCount: 1)
 
-        #expect(await reason { try await machine.restore(from: SavedStateFiles(url: folder)) } != nil)
+        #expect(await reason { _ = try await machine.restore(from: SavedStateFiles(url: folder)) {} } != nil)
+    }
+}
+
+final class ReadMark: Sendable {
+    private let marked = Mutex(false)
+
+    func mark() {
+        marked.withLock { $0 = true }
+    }
+
+    var isMarked: Bool {
+        marked.withLock { $0 }
     }
 }

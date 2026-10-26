@@ -588,7 +588,7 @@ import Testing
 
     @Test func setsTheClockOfARestoredMachine() async throws {
         var spec = spec
-        spec.savedState = URL(filePath: "/tmp/snapshot", directoryHint: .isDirectory)
+        spec.savedState = .snapshot(URL(filePath: "/tmp/snapshot", directoryHint: .isDirectory))
         let before = Date.now
         let (_, machine, run, _) = try await runningMachine(spec)
 

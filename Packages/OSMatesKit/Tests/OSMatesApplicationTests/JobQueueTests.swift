@@ -379,7 +379,7 @@ import Testing
         #expect(host[file: "/Users/dat/result.txt"] == Data("out".utf8))
         #expect(try await output.read(.standardOutput, of: job.id, at: 0, length: 10) == Data("ran".utf8))
         // The clone is stopped and, being ephemeral, deleted once its worker says so and ends.
-        #expect(launcher.terminated.contains(21))
+        #expect(control.stopCount > 0)
         try await supervisor.report(.stopped, detail: nil, for: id)
         launcher.exit(21)
         for _ in 0..<100 where await store.configurations[id] != nil {

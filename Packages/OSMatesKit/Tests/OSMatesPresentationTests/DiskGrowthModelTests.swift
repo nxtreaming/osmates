@@ -58,6 +58,16 @@ extension MachineSettingsModelTests {
         #expect(try await model(windows).storage.availability == .stopFirst)
     }
 
+    @Test func asksToResumeAndShutDownASuspendedMachine() async throws {
+        let machine = try await machine()
+        await store.suspend(
+            machine.id,
+            Suspension(
+                savedAt: Date(timeIntervalSince1970: 1_790_000_100), hostBuild: "26A434", bytes: 1 << 30, flushed: true)
+        )
+        #expect(try await model(machine).storage.availability == .suspended)
+    }
+
     @Test func isBusyWhileTheDiskIsCompacted() async throws {
         let machine = try await machine()
         await store.holdCompactions()

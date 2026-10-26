@@ -21,7 +21,7 @@ extension VirtualMachineSupervisorTests {
         try await supervisor.stop(spec.id, force: true)
 
         #expect(control.powerOffCount == 1)
-        #expect(launcher.terminated.isEmpty && launcher.forceTerminated.isEmpty)
+        #expect(control.stopCount == 0 && launcher.forceTerminated.isEmpty)
         #expect(try await supervisor.virtualMachines().first?.state == .stopping)
     }
 
@@ -106,7 +106,7 @@ extension VirtualMachineSupervisorTests {
         _ = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
 
         let revert = Task { try await supervisor.revert("dev", to: "clean") }
-        try await eventually { launcher.terminated == [7] }
+        try await eventually { control.stopCount == 1 }
         #expect(control.powerOffCount == 0, "a plain stop first")
         try await eventually { control.powerOffCount == 1 }
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
@@ -124,7 +124,7 @@ extension VirtualMachineSupervisorTests {
         _ = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
 
         let revert = Task { try await supervisor.revert("dev", to: "clean") }
-        try await eventually { launcher.terminated == [7] }
+        try await eventually { control.stopCount == 1 }
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         launcher.exit(7)
         _ = try await revert.value
@@ -138,7 +138,7 @@ extension VirtualMachineSupervisorTests {
         _ = try await runMachine(machine, in: supervisor)
         _ = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
         let revert = Task { try await supervisor.revert("dev", to: "clean") }
-        try await eventually { launcher.terminated == [7] }
+        try await eventually { control.stopCount == 1 }
         let cancelled = ContinuousClock.now
 
         revert.cancel()
@@ -157,7 +157,20 @@ extension VirtualMachineSupervisorTests {
 
         try await supervisor.stop(clone.id)
 
-        #expect(launcher.terminated == [8] && control.powerOffCount == 0)
+        #expect(control.stopCount == 1 && control.powerOffCount == 0)
+        try await eventually { control.powerOffCount == 1 }
+    }
+
+    // ADR-0064: a stop goes through the worker's session, which can fail where a quit could not.
+    @Test func anEphemeralStopTheWorkerDoesNotTakeIsForcedPastTheBound() async throws {
+        let supervisor = makeSupervisor(stopTimeout: .milliseconds(300))
+        _ = try await libraryMachine(supervisor)
+        let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "scratch", isEphemeral: true))
+        try await run(clone, in: supervisor, worker: 8)
+        control.onStop = { throw ServiceError.controlFailed("the worker's connection ended") }
+
+        await #expect(throws: ServiceError.self) { try await supervisor.stop(clone.id) }
+
         try await eventually { control.powerOffCount == 1 }
     }
 
@@ -186,7 +199,7 @@ extension VirtualMachineSupervisorTests {
         _ = try? await creation.value
 
         #expect(ContinuousClock.now - started < .seconds(2))
-        #expect(control.powerOffCount == 1 && launcher.terminated.isEmpty && launcher.forceTerminated.isEmpty)
+        #expect(control.powerOffCount == 1 && control.stopCount == 0 && launcher.forceTerminated.isEmpty)
     }
 
     @Test func showsTheScreenOfAStopThatWaitsForWindows() async throws {

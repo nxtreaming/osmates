@@ -70,7 +70,7 @@ extension VirtualMachineSupervisorLeaseTests {
 
         try await supervisor.discardRunClone(clone.id, workspace: .taken)
 
-        #expect(world.launcher.terminated == [8])
+        #expect(world.control.stopCount == 1)
     }
 
     @Test func aRunsCloneStaysWhileThePersonHasItAndGoesWhenTheyResume() async throws {
@@ -79,10 +79,10 @@ extension VirtualMachineSupervisorLeaseTests {
 
         try await supervisor.discardRunClone(clone.id, workspace: .taken)
 
-        #expect(world.launcher.terminated.isEmpty)
+        #expect(world.control.stopCount == 0)
         #expect(world.control.shownControls.last??.discardsOnReturn == true)
         _ = try await supervisor.control(.resume, of: "dev-run")
-        #expect(world.launcher.terminated == [8])
+        #expect(world.control.stopCount == 1)
     }
 
     @Test func aKeptCloneGoesWhenThePersonClosesItsWindow() async throws {
@@ -92,7 +92,7 @@ extension VirtualMachineSupervisorLeaseTests {
 
         try await supervisor.record(.keptCloneUnseen, for: clone.id)
 
-        #expect(world.launcher.terminated == [8])
+        #expect(world.control.stopCount == 1)
     }
 
     // Its worker says so once nobody sees it, also after the session ended.
@@ -101,11 +101,11 @@ extension VirtualMachineSupervisorLeaseTests {
         try await supervisor.record(.personTookControl, for: clone.id)
         try await supervisor.discardRunClone(clone.id, workspace: .taken)
         _ = try await supervisor.control(.end, of: "dev-run")
-        #expect(world.launcher.terminated.isEmpty)
+        #expect(world.control.stopCount == 0)
 
         try await supervisor.record(.keptCloneUnseen, for: clone.id)
 
-        #expect(world.launcher.terminated == [8])
+        #expect(world.control.stopCount == 1)
     }
 
     // A restarted osmatesd learns from the worker that it kept the clone, and resuming the agent still deletes it.
@@ -122,7 +122,7 @@ extension VirtualMachineSupervisorLeaseTests {
         _ = try await supervisor.control(.resume, of: "dev-run")
 
         #expect(assignment.keptForThePerson)
-        #expect(world.launcher.terminated == [8])
+        #expect(world.control.stopCount == 1)
     }
 
     // Closing the window of any other machine only hides it.
@@ -131,7 +131,7 @@ extension VirtualMachineSupervisorLeaseTests {
 
         try await supervisor.record(.keptCloneUnseen, for: clone.id)
 
-        #expect(world.launcher.terminated.isEmpty)
+        #expect(world.control.stopCount == 0)
     }
 }
 
@@ -153,11 +153,11 @@ extension VirtualMachineSupervisorWorkspaceTests {
     @Test func aKeptCloneTakesTheDiffItsRunLeftWhenThePersonResumes() async throws {
         let machine = try await heldSandbox()
         try await supervisor.discardRunClone(machine.id, workspace: .take)
-        #expect(launcher.terminated.isEmpty && diffs() == 0)
+        #expect(control.stopCount == 0 && diffs() == 0)
 
         _ = try await supervisor.control(.resume, of: "sbx")
 
-        try await eventually { !launcher.terminated.isEmpty }
+        try await eventually { control.stopCount > 0 }
         #expect(diffs() == 1, "the diff came first, then the worker's stop")
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         launcher.exit(7)
@@ -187,7 +187,7 @@ extension VirtualMachineSupervisorWorkspaceTests {
         let kinds = try await events(of: machine)
         let resumed = try #require(kinds.lastIndex(of: .controlResumed(holder: "“claude”")))
         #expect(!kinds[resumed...].contains { if case .controlPaused = $0 { true } else { false } })
-        try await eventually { !launcher.terminated.isEmpty }
+        try await eventually { control.stopCount > 0 }
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
     }
 
@@ -195,12 +195,12 @@ extension VirtualMachineSupervisorWorkspaceTests {
     func aKeptCloneOfARunThatLeftNoDiffLetsItsWorkspaceGo(_ workspace: WorkspaceAtStop) async throws {
         let machine = try await heldSandbox()
         try await supervisor.discardRunClone(machine.id, workspace: workspace)
-        #expect(launcher.terminated.isEmpty)
+        #expect(control.stopCount == 0)
         #expect(try await library.machine(named: "sbx").workspace == nil)
 
         try await supervisor.record(.keptCloneUnseen, for: machine.id)
 
-        try await eventually { !launcher.terminated.isEmpty }
+        try await eventually { control.stopCount > 0 }
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         launcher.exit(7)
         try await eventually { await isGone(machine) }
@@ -219,7 +219,7 @@ extension VirtualMachineSupervisorWorkspaceTests {
 
         try await supervisor.record(.keptCloneUnseen, for: machine.id)
 
-        try await eventually { !launcher.terminated.isEmpty }
+        try await eventually { control.stopCount > 0 }
         #expect(control.pauseCalls == ["pause", "resume"])
         #expect(diffs() == 1, "the diff came after the resume, then the worker's stop")
         #expect(try await supervisor.virtualMachines().first { $0.id == machine.id }?.state == .stopping)
@@ -235,9 +235,50 @@ extension VirtualMachineSupervisorWorkspaceTests {
 
         _ = try await supervisor.control(.resume, of: "sbx")
 
-        try await eventually { !launcher.terminated.isEmpty }
+        try await eventually { control.stopCount > 0 }
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         try await eventually { try await library.machine(named: "sbx").workspace?.outstanding != nil }
         #expect(try await library.machine(named: "sbx").workspace?.outstanding?.contains("broken") == true)
+    }
+}
+
+// A suspended machine runs no agent until it resumes: Take Control, Resume Agent and the agent's input say how it
+// resumes, before any lease changes, and End Agent Session still ends the lease (ADR-0064).
+extension VirtualMachineSupervisorLeaseTests {
+    func suspend(_ machine: MachineConfiguration) async throws {
+        let suspension = Suspension(savedAt: .now, hostBuild: nil, bytes: 2 << 30, flushed: true)
+        await world.store.suspend(machine.id, suspension)
+        try await supervisor.report(WorkerReport(.suspended, worker: 7, suspension: suspension), for: machine.id)
+    }
+
+    @Test(arguments: [false, true]) func aSuspendedMachineHasNoAgentToTakeOrGiveBack(personHolds: Bool) async throws {
+        let machine = try await world.machine()
+        try await world.run(machine)
+        _ = try await supervisor.takeControl(of: machine.id, for: holder())
+        if personHolds {
+            _ = try await supervisor.control(.pause, of: "dev")
+        }
+        try await suspend(machine)
+        let refusal = ServiceError.machineSuspended("dev")
+
+        await #expect(throws: refusal) { try await supervisor.control(personHolds ? .resume : .pause, of: "dev") }
+        await #expect(throws: refusal) {
+            try await supervisor.perform([Self.click], on: machine.id, by: .client(UUID()), origin: .agent)
+        }
+        #expect(try await supervisor.info(of: "dev").control?.isPaused == personHolds, "the lease stays as it was")
+        #expect(try await pausedEvents() == (personHolds ? 1 : 0))
+
+        #expect(try await supervisor.control(.end, of: "dev") == nil)
+        #expect(try await supervisor.info(of: "dev").control == nil)
+    }
+
+    @Test func anUnreadableSuspensionNamesItsDiscard() async throws {
+        let machine = try await world.machine()
+        _ = try await supervisor.takeControl(of: machine.id, for: holder())
+        await world.store.suspendUnreadably(machine.id, because: "suspension.json has no key bytes")
+
+        let refusal = await #expect(throws: ServiceError.self) { try await supervisor.control(.pause, of: "dev") }
+        #expect(refusal.map { if case .suspensionUnreadable("dev", _) = $0 { true } else { false } } == true)
+        #expect(refusal?.description.contains("`osmates vm stop dev --discard`") == true)
     }
 }

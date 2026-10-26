@@ -567,7 +567,7 @@ import Testing
     // ADR-0064: the size and scale the saved state shows are the machine's before its agent answers, and only those.
     @Test func takesTheDisplayOfTheRestoredState() async throws {
         var spec = Self.spec()
-        spec.savedState = URL(filePath: "/win/snapshot", directoryHint: .isDirectory)
+        spec.savedState = .snapshot(URL(filePath: "/win/snapshot", directoryHint: .isDirectory))
         engine.restoredDisplay = DisplaySpec(width: 2880, height: 1800, scale: 2)
         let (_, coordinator, run) = try await running(spec, prepare: { $0.isReachable = false })
 

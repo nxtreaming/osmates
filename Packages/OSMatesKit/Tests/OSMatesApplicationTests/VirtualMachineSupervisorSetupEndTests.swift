@@ -41,7 +41,7 @@ extension VirtualMachineSupervisorTests {
             launcher.exit(9)
         }
 
-        #expect(launcher.terminated == [9])
+        #expect(control.stopCount == 1)
         try await expectInstallationFailed(
             creation, id: id, name: installsMacOS ? "mac" : "win",
             reason: installsMacOS
@@ -70,7 +70,7 @@ extension VirtualMachineSupervisorTests {
         try await supervisor.report(.stopped, detail: nil, for: id)
         launcher.exit(9)
 
-        #expect(launcher.terminated.isEmpty)
+        #expect(control.stopCount == 0)
         try await expectInstallationFailed(
             creation, id: id, name: "win", reason: "Windows was stopped before Setup finished.", in: supervisor)
     }

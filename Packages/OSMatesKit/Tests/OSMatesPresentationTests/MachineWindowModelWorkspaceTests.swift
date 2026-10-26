@@ -62,7 +62,7 @@ import Testing
     @Test func aSandboxWithAWorkspaceShutsDownThroughOsmatesd() async throws {
         let (model, machine, _, run) = try await window(sandbox: true)
         try await model.shutDown()
-        #expect(launcher.terminated == [7], "osmatesd's stop ends the worker, its diff taken first")
+        #expect(control.stopCount == 1, "osmatesd's stop ends the worker, its diff taken first")
         #expect(machine.stopRequests == 0, "the window pressed no power button of its own")
         machine.finish(with: .stopped)
         await run.value
@@ -83,7 +83,7 @@ import Testing
     @Test func anotherMachineShutsDownInItsWorker() async throws {
         let (model, machine, _, run) = try await window(sandbox: false)
         try await model.shutDown()
-        #expect(launcher.terminated.isEmpty && machine.stopRequests == 1)
+        #expect(control.stopCount == 0 && machine.stopRequests == 1)
         machine.finish(with: .stopped)
         await run.value
     }

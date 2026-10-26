@@ -13,8 +13,15 @@ public final class FakeEngine: VirtualMachineEngine {
     private let restoresDisplay = Mutex<DisplaySpec?>(nil)
     private let restoreFails = Mutex<(any Error)?>(nil)
     private let startFailure = Mutex<(error: any Error, staysRunning: Bool)?>(nil)
+    private let saving = Mutex(MemorySaving.supported)
 
     public init() {}
+
+    // Whether new machines save their memory, as Virtualization.framework says of a configuration (ADR-0064).
+    public var memorySaving: MemorySaving {
+        get { saving.withLock { $0 } }
+        set { saving.withLock { $0 = newValue } }
+    }
 
     // What restores of new machines throw: `MachineRestoreFailure.notRestored` leaves the machine as it was (ADR-0079).
     public var restoreFailure: (any Error)? {
@@ -149,6 +156,7 @@ public final class FakeEngine: VirtualMachineEngine {
         machine.unopenableFolders = unopenableFolders
         machine.restoredDisplay = restoredDisplay
         machine.restoreFailure = restoreFailure
+        machine.setMemorySaving(memorySaving)
         if holdsStarts {
             machine.holdStart()
         }
@@ -226,6 +234,13 @@ public final class FakeMachine: RunningMachine {
         var typed = 0
         var releases = 0
         var order: EventOrder?
+        var memorySaving = MemorySaving.supported
+        var suspends: [URL] = []
+        var suspendFailure: (any Error)?
+        var suspendHold = Hold()
+        var restored = RestoredMemory(
+            savedAt: Date(timeIntervalSince1970: 1_790_000_000), interruptController: .frameworkState)
+        var consumed = 0
     }
 
     // Calls that wait while it is on, until it is released.
@@ -346,7 +361,9 @@ public final class FakeMachine: RunningMachine {
         if let failure { throw failure }
     }
 
-    public func restore(from savedState: SavedStateFiles) async throws {
+    public func restore(from savedState: SavedStateFiles, onceRead: @escaping @Sendable () throws -> Void)
+        async throws -> RestoredMemory
+    {
         state.withLock {
             $0.starting += 1
             $0.steps.append("restore")
@@ -359,10 +376,76 @@ public final class FakeMachine: RunningMachine {
         }) {
             throw failure
         }
+        do {
+            try onceRead()
+            state.withLock { $0.consumed += 1 }
+        } catch {
+            state.withLock { $0.starting -= 1 }
+            throw error
+        }
         try endStart(restoring: savedState.url)
         if let display = restoredDisplay {
             continuation.yield(.displayChanged(display))
         }
+        return state.withLock { $0.restored }
+    }
+
+    // What a restore reports, and how many restores ran `onceRead`.
+    public var restored: RestoredMemory {
+        get { state.withLock { $0.restored } }
+        set { state.withLock { $0.restored = newValue } }
+    }
+
+    public var consumedSavedStates: Int {
+        state.withLock { $0.consumed }
+    }
+
+    public var memorySaving: MemorySaving {
+        get async { state.withLock { $0.memorySaving } }
+    }
+
+    public func setMemorySaving(_ saving: MemorySaving) {
+        state.withLock { $0.memorySaving = saving }
+    }
+
+    // The folders suspends saved into.
+    public var suspends: [URL] {
+        state.withLock { $0.suspends }
+    }
+
+    public var suspendFailure: (any Error)? {
+        get { state.withLock { $0.suspendFailure } }
+        set { state.withLock { $0.suspendFailure = newValue } }
+    }
+
+    // Suspends wait, as while the machine's memory is written, until released.
+    public func holdSuspends() {
+        state.withLock { $0.suspendHold.isOn = true }
+    }
+
+    public func releaseSuspends() {
+        release(\.suspendHold)
+    }
+
+    public static let savedBytes: UInt64 = 3 << 30
+
+    // A failed save or commit leaves the machine running; one that commits ends it suspended. A stop during the save
+    // turned the machine off, which commits nothing.
+    public func suspend(into files: SavedStateFiles, commit: @escaping @Sendable (SavedMachine) throws -> Void)
+        async throws -> SavedMachine
+    {
+        state.withLock { $0.suspends.append(files.url) }
+        await pass(\.suspendHold)
+        if let failure = suspendFailure {
+            throw failure
+        }
+        if state.withLock({ !$0.running }) {
+            throw FakeMachineError.stoppedDuringSave
+        }
+        let saved = SavedMachine(savedAt: Date(timeIntervalSince1970: 1_790_000_100), bytes: Self.savedBytes)
+        try commit(saved)
+        finish(with: .suspended)
+        return saved
     }
 
     public var restoredDisplay: DisplaySpec? {
@@ -851,4 +934,5 @@ public enum FakeMachineError: Error {
     case cannotRequestStop
     case cannotStop
     case cannotResume
+    case stoppedDuringSave
 }

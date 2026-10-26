@@ -1237,6 +1237,7 @@ extension IntegrationTests {
                 "power-button": { try await pressesThePowerButton($0) },
                 "snapshot-revert": { try await revertsASnapshot($0) },
                 "memory-snapshot": { try await revertsASnapshotWithMemory($0) },
+                "suspend": { try await suspendsAndResumes($0) },
                 "settings-and-session": { try await changesHardwareAndUndoesASession($0) },
                 "clone": { try await clonesWhileItWrites($0) },
                 "keyboard-bugcheck": { try await bugchecksFromTheKeyboard($0) },

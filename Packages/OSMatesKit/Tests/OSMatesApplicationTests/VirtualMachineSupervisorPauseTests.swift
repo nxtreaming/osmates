@@ -110,6 +110,6 @@ extension VirtualMachineSupervisorTests {
 
         let machine = try await creation.value
         #expect(await store.configurations[machine.id] == machine)
-        #expect(launcher.terminated.isEmpty)
+        #expect(control.stopCount == 0)
     }
 }
