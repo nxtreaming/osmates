@@ -6,7 +6,7 @@ import Testing
 
 @testable import OSMatesGuestAgent
 
-// accessibility/tree and accessibility/act (ADR-0058), against an agent that answers as a script says.
+// accessibility/tree and accessibility/act (ADR-0058, ADR-0081), against an agent that answers as a script says.
 @Suite(.timeLimit(.minutes(1))) struct GuestAgentClientAccessibilityTests {
     static func element(_ ref: String, depth: Int, extra: [String: Any] = [:]) -> [String: Any] {
         [
@@ -210,6 +210,100 @@ import Testing
             }
             #expect(!other.isConnected, "\(details)")
         }
+    }
+
+    // macOS has not allowed OSMates Agent: the message tells the person where to allow it (ADR-0081).
+    @Test func aMissingPermissionIsItsOwnError() async throws {
+        let message = "macOS has not allowed OSMates Agent to use accessibility features"
+        let client = try await Self.refusing(-32011, message, ["permission": "accessibility"]).connect()
+
+        await #expect(throws: ServiceError.guestAccessibilityNotAllowed) {
+            try await client.accessibilityTree(AccessibilityTreeRequest(), epoch: 1)
+        }
+        await #expect(throws: ServiceError.guestAccessibilityNotAllowed) {
+            try await client.act(ElementAction(ref: "kqzxw7", kind: .invoke), epoch: 1)
+        }
+        #expect(client.isConnected)
+        let text = ServiceError.guestAccessibilityNotAllowed.description
+        #expect(text.contains("A person at the machine's window allows it once"))
+        #expect(text.contains("System Settings > Privacy & Security > Accessibility"))
+        #expect(text.contains("Clones of the machine keep it."))
+    }
+
+    @Test func otherPermissionDataClosesTheConnection() async throws {
+        let message = "macOS has not allowed OSMates Agent to use accessibility features"
+        for details: [String: Any]? in [
+            nil, ["permission": "screen"], ["permission": "accessibility", "user": "dat"], ["permission": 7], [:],
+        ] {
+            let client = try await Self.refusing(-32011, message, details).connect()
+            await #expect(throws: ServiceError.self) {
+                try await client.accessibilityTree(AccessibilityTreeRequest(), epoch: 1)
+            }
+            #expect(!client.isConnected, "\(String(describing: details))")
+        }
+    }
+
+    // AX's roles and natives pass the vocabulary check.
+    @Test func macOSRolesPass() async throws {
+        let client = try await Self.answering(
+            Self.tree([
+                Self.element(
+                    "kqzxw1", depth: 0,
+                    extra: ["role": "window", "native": "AXWindow:AXStandardWindow", "app": "System Settings"]),
+                Self.element("kqzxw2", depth: 1, extra: ["role": "heading", "native": "AXHeading", "name": "Wi-Fi"]),
+                Self.element(
+                    "kqzxw3", depth: 1,
+                    extra: [
+                        "role": "switch", "native": "AXCheckBox:AXSwitch", "states": ["checked", "focusable"],
+                        "actions": ["invoke", "toggle", "focus"],
+                    ]),
+                Self.element(
+                    "kqzxw4", depth: 1,
+                    extra: [
+                        "role": "textbox", "native": "AXTextField:AXSearchField", "value": "Displays",
+                        "actions": ["setValue", "focus"],
+                    ]),
+            ])
+        )
+        .connect()
+
+        let tree = try await client.accessibilityTree(AccessibilityTreeRequest(), epoch: 1)
+
+        #expect(tree.elements.map(\.role) == [.window, .heading, .switch, .textbox])
+        #expect(tree.elements[3].native == "AXTextField:AXSearchField")
+        #expect(client.isConnected)
+    }
+
+    @Test func readsTheGuestsAccessibilityPermission() async throws {
+        for (reported, allowed) in [("allowed", true), ("notAllowed", false)] as [(String?, Bool?)] + [(nil, nil)] {
+            var session: [String: Any] = [
+                "graphical": true, "user": "dat", "loginScreen": false, "locked": NSNull(), "dialogs": [],
+            ]
+            session["accessibility"] = reported
+            let json = try JSONSerialization.data(withJSONObject: session)
+            let agent = try ScriptedAgent { id, _, _, _ in
+                .send([ScriptedAgent.result(id, try! JSONSerialization.jsonObject(with: json))])
+            }
+            let client = try await agent.connect()
+            #expect(
+                try await client.sessionState()
+                    == GuestSessionState(isGraphical: true, user: "dat", isAccessibilityAllowed: allowed),
+                "\(String(describing: reported))")
+        }
+
+        let other = try ScriptedAgent { id, _, _, _ in
+            .send([
+                ScriptedAgent.result(
+                    id,
+                    [
+                        "graphical": true, "user": "dat", "loginScreen": false, "locked": NSNull(), "dialogs": [],
+                        "accessibility": "maybe",
+                    ])
+            ])
+        }
+        let client = try await other.connect()
+        await #expect(throws: ServiceError.self) { try await client.sessionState() }
+        #expect(!client.isConnected)
     }
 
     // An agent's message is printed with its control and bidi characters escaped.

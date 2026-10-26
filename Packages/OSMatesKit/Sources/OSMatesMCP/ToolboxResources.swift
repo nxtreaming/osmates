@@ -178,10 +178,12 @@ extension VirtualMachineToolbox {
         new size, wait until the screen is stable and take a new screenshot before you click.
         - `type_text` types on a US layout at about 40 characters a second, at most 30 seconds of typing a call; \
         `method` `paste` handles other layouts, any characters and longer text. Write a long text to a file instead.
-        - In Windows, `screen_elements` lists the window with the focus as controls with roles, names, values, refs \
-        and boxes, which is exacter than pixels for buttons, fields, lists and menus; `element_action` invokes, \
-        toggles, expands, selects, sets a value or focuses one by its ref, without keys or clicks. Refs are new at \
-        every read; read again after the window changes. A canvas, a game or a drag still needs `input_actions`.
+        - In Windows and macOS, `screen_elements` lists the window with the focus as controls with roles, names, \
+        values, refs and boxes, which is exacter than pixels for buttons, fields, lists and menus; `element_action` \
+        invokes, toggles, expands, selects, sets a value or focuses one by its ref, without keys or clicks. Refs are \
+        new at every read; read again after the window changes. A canvas, a game or a drag still needs \
+        `input_actions`. macOS asks a person once per machine to allow OSMates Agent, and clones keep it; until then \
+        the call fails saying so, and you leave macOS's request on the screen to the person.
         - `vm_sign_in` types the account's password at a login or lock screen; you never see the password.
 
         ## The guest's clipboard

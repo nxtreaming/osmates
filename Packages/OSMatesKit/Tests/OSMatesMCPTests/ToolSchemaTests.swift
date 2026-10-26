@@ -133,6 +133,22 @@ enum ToolSchemaRules {
         #expect(named.isSuperset(of: ["screen_elements", "element_action"]))
     }
 
+    // Both element tools name each system's source, and leave macOS's request to the person (ADR-0081).
+    @Test func theElementToolsNameWindowsAndMacOS() throws {
+        let tools = VirtualMachineToolbox.allTools
+        let read = try #require(tools.first { $0.name == "screen_elements" })
+        let act = try #require(tools.first { $0.name == "element_action" })
+
+        for tool in [read, act] {
+            #expect(tool.description.contains("through UI Automation in Windows and AX in macOS"), "\(tool.name)")
+        }
+        #expect(read.description.contains("macOS asks a person once to allow OSMates Agent"))
+        #expect(read.description.contains("do not click or type into it"))
+        #expect(read.description.contains("Linux guests do not have it yet"))
+        #expect(!read.description.contains("macOS guests do not have it"))
+        #expect(VirtualMachineToolbox.instructions.contains("in Windows and macOS, screen_elements lists the controls"))
+    }
+
     @Test func theInstructionsFitInClaudeCode() {
         #expect(VirtualMachineToolbox.instructions.count <= ToolSchemaRules.maximumDescription)
     }

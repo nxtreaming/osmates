@@ -584,6 +584,30 @@ import Testing
         #expect(refused.contains("Defender blocked it"))
     }
 
+    // macOS says whether OSMates Agent may use accessibility features, read live from its helper (ADR-0081).
+    @Test func describesTheAccessibilityPermission() async throws {
+        try await startMachine()
+        let info = { try await self.text(self.harness.callTool("vm_info", ["vm": "alpine"])) }
+
+        control.reportedAgentStatus = GuestAgentStatus(
+            session: GuestSessionState(isGraphical: true, user: "dat", isAccessibilityAllowed: false))
+        let notAllowed = try await info()
+        control.reportedAgentStatus = GuestAgentStatus(
+            session: GuestSessionState(isGraphical: true, user: "dat", isAccessibilityAllowed: true))
+        let allowed = try await info()
+        control.reportedAgentStatus = GuestAgentStatus(
+            session: GuestSessionState(isGraphical: true, user: "dat", isLocked: false))
+        let windows = try await info()
+
+        #expect(
+            notAllowed.contains(
+                "Accessibility: not allowed yet; a person allows OSMates Agent in the machine's System Settings > "
+                    + "Privacy & Security > Accessibility."), "\(notAllowed)")
+        #expect(allowed.contains("Accessibility: allowed."), "\(allowed)")
+        #expect(!windows.contains("Accessibility"), "\(windows)")
+        #expect(notAllowed.contains("Screen: dat is signed in"))
+    }
+
     // ADR-0076: whole percents and watts to a tenth, after the screen; no line without activity.
     @Test func describesActivity() async throws {
         let activity = MachineActivity(seconds: 5.02, guestCPUs: 4, guestBusy: 0.034, macCPU: 0.123, watts: 0.42)
