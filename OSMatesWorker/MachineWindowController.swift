@@ -602,6 +602,13 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
     }
 
+    // Machine > Suspend and the Dock menu's: the window stays, and Resume starts the machine again (ADR-0064).
+    @objc func suspendMachine(_ sender: Any?) {
+        run(failure: String(localized: "\(model.spec.name) could not be suspended")) {
+            try await $0.suspend()
+        }
+    }
+
     @objc func shutDownMachine(_ sender: Any?) {
         run(failure: String(localized: "\(model.spec.name) could not shut down")) {
             try await $0.shutDown()
@@ -735,6 +742,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         case #selector(pauseOrResume(_:)):
             menuItem?.title = MachineText.primary(commands.primary == .resume ? .resume : .pause)
             return commands.primary != .start && commands.canDoPrimary
+        case #selector(suspendMachine(_:)):
+            return commands.canSuspend
         case #selector(shutDownMachine(_:)):
             return commands.canShutDown
         case #selector(forceStopMachine(_:)):
@@ -798,11 +807,13 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         let menu = NSMenu()
         let primary = NSMenuItem(
             title: MachineText.primary(model.commands.primary), action: #selector(primaryAction(_:)), keyEquivalent: "")
+        let suspend = NSMenuItem(
+            title: String(localized: "Suspend"), action: #selector(suspendMachine(_:)), keyEquivalent: "")
         let shutDown = NSMenuItem(
             title: String(localized: "Shut Down"), action: #selector(shutDownMachine(_:)), keyEquivalent: "")
         let snapshot = NSMenuItem(
             title: String(localized: "Take Snapshot…"), action: #selector(takeSnapshot(_:)), keyEquivalent: "")
-        for item in [primary, shutDown, snapshot] {
+        for item in [primary, suspend, shutDown, snapshot] {
             item.target = self
             menu.addItem(item)
         }
@@ -826,11 +837,16 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
         let report = model.report
         let title =
-            report.state == .failed
-            ? String(localized: "\(model.spec.name) stopped") : String(localized: "\(model.spec.name) is shut down")
+            switch report.state {
+            case .failed: String(localized: "\(model.spec.name) stopped")
+            case .suspended: String(localized: "\(model.spec.name) is suspended")
+            default: String(localized: "\(model.spec.name) is shut down")
+            }
+        // Start resumes a suspended machine where it was (ADR-0064).
         let stopped = StoppedView(
             icon: DockPresence.icon(for: model.spec), title: title,
-            detail: report.state == .failed ? report.detail : nil
+            detail: report.state == .failed || report.state == .suspended ? report.detail : nil,
+            startTitle: report.state == .suspended ? String(localized: "Resume") : String(localized: "Start")
         ) { [weak self] in self?.start() }
         stoppedView = stopped
         container = nil

@@ -12,8 +12,10 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     public var network: NetworkAttachment?
     public var display: DisplaySpec?
     public var serialConsoleLog: URL?
-    // The folder of a saved state the machine resumes from instead of booting (SavedStateFiles).
-    public var savedState: URL?
+    // What the machine resumes from instead of booting (ADR-0013, ADR-0064).
+    public var savedState: SavedStateSource?
+    // Where a suspend saves the machine; without it, a quit shuts the machine down (ADR-0064).
+    public var suspension: URL?
     // Only a macOS creation's set-up boot carries it (ADR-0080).
     public var provisioning: GuestProvisioning?
     // Which of the app's guest agents the guest gets (ADR-0040). A spec file may leave it out; the agent then says.
@@ -42,7 +44,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         network: NetworkAttachment? = nil,
         display: DisplaySpec? = nil,
         serialConsoleLog: URL? = nil,
-        savedState: URL? = nil,
+        savedState: SavedStateSource? = nil,
+        suspension: URL? = nil,
         provisioning: GuestProvisioning? = nil,
         guestSystem: GuestOperatingSystem? = nil,
         clipboard: ClipboardSharing? = nil,
@@ -63,6 +66,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.display = display
         self.serialConsoleLog = serialConsoleLog
         self.savedState = savedState
+        self.suspension = suspension
         self.provisioning = provisioning
         self.guestSystem = guestSystem
         self.clipboard = clipboard
@@ -98,6 +102,9 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
             throw VirtualMachineSpecError.writableOpticalDisc
         }
         try provisioning?.validate()
+        if savedState == .suspension, suspension == nil {
+            throw VirtualMachineSpecError.noSuspensionPlace
+        }
         if case .vmnet(let network, _, _) = network {
             do {
                 try network.validate()
@@ -140,10 +147,27 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
 
     public static let minimumMemorySize: UInt64 = 128 * 1024 * 1024
 
+    // The saved state the machine resumes from, if any.
+    public var savedStateFiles: SavedStateFiles? {
+        switch savedState {
+        case .snapshot(let folder): SavedStateFiles(url: folder)
+        case .suspension: suspension.map { SuspensionFiles(url: $0).savedState }
+        case nil: nil
+        }
+    }
+
     // A macOS boot runs macOS whether the spec names it or not, which the keyboard and the window's menus go by.
     public var system: GuestOperatingSystem? {
         if case .macOS = boot { .macOS } else { guestSystem }
     }
+}
+
+// Explicit, so that a suspension's folder, which the worker deletes once it read it, is never taken for a snapshot's.
+public enum SavedStateSource: Codable, Hashable, Sendable {
+    // A snapshot's folder, which stays.
+    case snapshot(URL)
+    // The spec's suspension place.
+    case suspension
 }
 
 public enum BootMethod: Hashable, Sendable {
@@ -360,6 +384,7 @@ public enum VirtualMachineSpecError: Error, Equatable, Sendable {
     case invalidShares(SharedFolderError)
     case invalidShortcuts(ShortcutProfileError)
     case invalidForwards(PortForwardError)
+    case noSuspensionPlace
 }
 
 extension VirtualMachineSpecError: CustomStringConvertible {
@@ -393,6 +418,8 @@ extension VirtualMachineSpecError: CustomStringConvertible {
             error.description
         case .invalidForwards(let error):
             error.description
+        case .noSuspensionPlace:
+            "A machine resumes from a suspension only with a place for it."
         }
     }
 }

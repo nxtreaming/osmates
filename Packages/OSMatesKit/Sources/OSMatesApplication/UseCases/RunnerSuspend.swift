@@ -1,0 +1,225 @@
+import Foundation
+import OSMatesDomain
+
+// A suspend saves the machine's memory and devices to its bundle's `suspended/` and turns it off; `vm start` resumes
+// from there, and the folder goes once the memory is read (ADR-0064).
+extension VirtualMachineRunner {
+    static let savingToSuspend = "Saving the machine's memory to suspend it."
+
+    // Why the machine cannot suspend now, nil when it can. A machine the person paused can; one the host holds cannot.
+    func suspendRefusal() async -> String? {
+        guard let spec = assignment?.spec, spec.suspension != nil, suspensions != nil else {
+            return "it has no place for its memory, as a temporary machine, an installation or a spec without one"
+        }
+        guard let machine, await machine.isRunning, state == .running || state == .paused else {
+            return state == .starting ? "it is still starting" : "it is not running"
+        }
+        if case .unsupported(let reason) = memorySaving {
+            return reason
+        }
+        if let pauseReason, pauseReason != .person {
+            return "it is paused: \(pauseReason.cause)"
+        }
+        if isShuttingDown {
+            return "it is shutting down"
+        }
+        return nil
+    }
+
+    func learnMemorySaving(of machine: any RunningMachine) async {
+        memorySaving = await machine.memorySaving
+        let canSuspend = assignment?.spec.suspension != nil && suspensions != nil && memorySaving == .supported
+        publish { $0.canSuspend = canSuspend }
+    }
+
+    public func suspend() async throws -> Suspension {
+        try await suspend(keepingWindow: false)
+    }
+
+    // osmatesd's suspend and a quit end the worker with the machine; the window's keeps the window (ADR-0048).
+    public func suspend(keepingWindow: Bool) async throws -> Suspension {
+        if !keepingWindow {
+            suspendEndsWorker = true
+        }
+        do {
+            if let suspending {
+                return try await suspending.value
+            }
+            let task = Task { try await self.saveAndTurnOff() }
+            suspending = task
+            do {
+                return try await task.value
+            } catch {
+                suspending = nil
+                throw error
+            }
+        } catch {
+            // A stop or a quit that came meanwhile still ends the worker.
+            if !keepingWindow {
+                suspendEndsWorker = false
+            }
+            throw error
+        }
+    }
+
+    // A quit suspends a machine that can and shuts down any other, until UI-11 asks first; returns once the machine
+    // ended, so that osmatesd hears of it before the worker exits.
+    public func quit() async {
+        endsWorker = true
+        if let refusal = await suspendRefusal(), suspending == nil {
+            log("The quit shuts the machine down: it cannot be suspended, because \(refusal).")
+            return await shutDown()
+        }
+        do {
+            _ = try await suspend(keepingWindow: false)
+            await waitForRunEnd()
+        } catch {
+            log("The quit shuts the machine down: \(error)")
+            await shutDown()
+        }
+    }
+
+    // True once a suspend under way ended the machine; false when there was none or it failed.
+    func suspendEnded() async -> Bool {
+        guard let suspending, (try? await suspending.value) != nil else { return false }
+        await waitForRunEnd()
+        return true
+    }
+
+    func waitForRunEnd() async {
+        let ended = ContinuousClock.now + Self.runLoopWait
+        while !runEnded, ContinuousClock.now < ended {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    // The flush is bounded, and a guest without a connected agent goes without it: its disks are then as after a power
+    // cut should the memory be lost. The guest's clock stands still from the hold.
+    private func saveAndTurnOff() async throws -> Suspension {
+        try await withLifecycleTurn {
+            let name = assignment?.spec.name ?? id.description
+            if let refusal = await suspendRefusal() {
+                throw ServiceError.cannotSuspend(name, reason: refusal)
+            }
+            guard let machine, let suspensions, let spec = assignment?.spec, let folder = spec.suspension else {
+                throw ServiceError.cannotSuspend(name, reason: "it has no place to save its memory")
+            }
+            let place = SuspensionFiles(url: folder)
+            try checkRoomForMemory(in: place.url)
+            let flushed = pauseReason == nil ? await flushGuestDisks(within: timing.suspendFlush) : false
+            let withoutNetwork = spec.network == nil
+            isSuspending = true
+            publish { $0.isSuspending = true }
+            quiet.hold(Self.savingToSuspend, at: .now)
+            let heldCheck = holdReadinessCheck()
+            let wasPaused = pauseReason
+            await report(.stopping, detail: Self.savingToSuspend)
+            await resizing?.guestPaused()
+            do {
+                try suspensions.stage(place)
+                let hostBuild = hostBuild
+                let saved = try await machine.suspend(into: place.staged.savedState) { saved in
+                    try suspensions.commit(
+                        Self.suspension(saved, hostBuild: hostBuild, flushed: flushed, withoutNetwork: withoutNetwork),
+                        to: place)
+                }
+                let suspension = Self.suspension(
+                    saved, hostBuild: hostBuild, flushed: flushed, withoutNetwork: withoutNetwork)
+                self.suspension = suspension
+                log("Suspended the machine: \(suspension.summary).")
+                return suspension
+            } catch {
+                suspensions.discardStaged(place)
+                isSuspending = false
+                publish { $0.isSuspending = false }
+                quiet.hold(pauseReason?.description, at: .now)
+                if isForcingStop {
+                    // The run loop reports the forced stop that turned the machine off during the save.
+                    log("The machine was turned off during its suspend: \(error)")
+                } else if wasPaused == nil {
+                    log("The machine runs on: its suspend failed: \(error)")
+                    await resizing?.guestResumed()
+                    clockFellBehind()
+                    startClockStep()
+                    if heldCheck {
+                        resumeReadinessCheck()
+                    }
+                    await report(.running)
+                    await takeUpHeldDisplay()
+                } else if let wasPaused {
+                    log("The machine stays paused: its suspend failed: \(error)")
+                    await report(.paused, detail: wasPaused.description)
+                }
+                if let error = error as? ServiceError { throw error }
+                throw ServiceError.cannotSuspend(name, reason: "its save failed: \(error)")
+            }
+        }
+    }
+
+    private static func suspension(_ saved: SavedMachine, hostBuild: String?, flushed: Bool, withoutNetwork: Bool)
+        -> Suspension
+    {
+        Suspension(
+            savedAt: saved.savedAt, hostBuild: hostBuild, bytes: saved.bytes, flushed: flushed,
+            withoutNetwork: withoutNetwork)
+    }
+
+    private func flushGuestDisks(within limit: Duration) async -> Bool {
+        (try? await Self.withTimeout(limit) { await self.flushGuestDisks() }) ?? false
+    }
+
+    // The run loop can hear the engine's end before the suspend returns, so the record is read back then.
+    func reportSuspended() async {
+        isSuspending = false
+        publish { $0.isSuspending = false }
+        if suspension == nil, let folder = assignment?.spec.suspension {
+            suspension = try? suspensions?.suspension(at: SuspensionFiles(url: folder))
+        }
+        await report(.suspended, detail: nil, suspension: suspension)
+    }
+
+    // A machine is not booted over its suspension, nor over one whose record cannot be read: its memory would no
+    // longer meet its disks. It stays suspended, with the refusal; true when it was refused.
+    func refuseColdStart(of spec: VirtualMachineSpec) async -> Bool {
+        guard spec.savedState != .suspension, let folder = spec.suspension, let suspensions,
+            let held = suspensions.held(at: SuspensionFiles(url: folder))
+        else { return false }
+        let refusal =
+            switch held {
+            case .saved: Self.suspendedRefusal(spec.name)
+            case .unreadable(let reason): ServiceError.suspensionUnreadable(spec.name, reason: reason).description
+            }
+        log(refusal)
+        await report(.suspended, detail: refusal, suspension: held.suspension)
+        return true
+    }
+
+    // osmatesd resumes a library machine itself, so this is mostly a spec file's.
+    static func suspendedRefusal(_ name: String) -> String {
+        "\(name) is suspended, so it does not boot over its saved memory. A start resumes it, a spec file's with "
+            + "`savedState` `suspension` in the spec; `osmates vm stop \(name) --discard` (vm_stop with "
+            + "discard_memory) discards the memory."
+    }
+
+    // The suspension's folder goes once its memory is read, before the guest runs, so that a crash after is a power
+    // cut and never a second resume of the same memory.
+    func consumeSuspension(of spec: VirtualMachineSpec) -> @Sendable () throws -> Void {
+        guard spec.savedState == .suspension, let folder = spec.suspension, let suspensions else { return {} }
+        return { try suspensions.discard(SuspensionFiles(url: folder)) }
+    }
+
+    // A snapshot's memory that does not load lets osmatesd boot the reverted disk; a suspension's stays, for a later
+    // start or a discard.
+    func reportUnrestored(_ failure: MachineRestoreFailure, of spec: VirtualMachineSpec) async {
+        guard spec.savedState == .suspension, let folder = spec.suspension else {
+            log("\(failure) osmatesd starts the machine from its disk instead.")
+            return await report(.stopped, detail: "\(failure)", restoreFailure: "\(failure)")
+        }
+        let kept = try? suspensions?.suspension(at: SuspensionFiles(url: folder))
+        log("\(failure) The machine stays suspended.")
+        await report(
+            .suspended,
+            detail: "\(failure) It stays suspended; `osmates vm stop \(spec.name) --discard` discards its memory.",
+            suspension: kept)
+    }
+}

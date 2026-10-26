@@ -40,6 +40,8 @@ public enum JobRequest: Codable, Hashable, Sendable {
     // Waits for a stop under way first (ADR-0060).
     case deleteMachine(String)
     case startMachine(name: String, readiness: MachineReadiness, options: StartOptions = StartOptions())
+    // Saves the running machine's memory and devices to its bundle and turns it off (ADR-0064).
+    case suspend(machine: String)
     case snapshot(machine: String, name: String?, includingMemory: Bool)
     case revert(machine: String, snapshot: String)
     // The whole output stays readable while the job is kept.
@@ -62,6 +64,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .cloneMachine: .cloneMachine
         case .deleteMachine: .deleteMachine
         case .startMachine: .startMachine
+        case .suspend: .suspend
         case .snapshot: .snapshot
         case .revert: .revert
         case .execute: .execute
@@ -84,6 +87,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .deleteMachine(let name): "Delete \(name)"
         case .startMachine(let name, let readiness, let options):
             "Start \(name)\(options.leftOut) and wait until \(readiness.rawValue)"
+        case .suspend(let machine): "Suspend \(machine)"
         case .snapshot(let machine, let name, let memory):
             "Snapshot \(machine)\(name.map { " as \($0)" } ?? "")\(memory ? " with memory" : "")"
         case .revert(let machine, let snapshot): "Revert \(machine) to \(snapshot)"
@@ -117,7 +121,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .createMachine(let request): request.name
         case .resumeCreation(let name), .deleteMachine(let name): name
         case .cloneMachine(let request): request.name
-        case .startMachine(let name, _, _), .snapshot(let name, _, _), .revert(let name, _),
+        case .startMachine(let name, _, _), .suspend(let name), .snapshot(let name, _, _), .revert(let name, _),
             .execute(let name, _, _):
             name
         case .run(let request): request.source
@@ -141,6 +145,7 @@ public enum JobKind: String, Codable, Hashable, Sendable {
     case cloneMachine = "clone"
     case deleteMachine = "delete"
     case startMachine = "start"
+    case suspend
     case snapshot
     case revert
     case execute = "exec"
@@ -191,6 +196,8 @@ public enum JobResult: Codable, Hashable, Sendable {
     case machine(MachineConfiguration)
     case deleted(creation: Bool)
     case started(VirtualMachineStatus, guest: GuestInfo?, readiness: GuestReadiness?)
+    // The status carries the suspension.
+    case suspended(VirtualMachineStatus)
     case snapshot(SnapshotRecord)
     case reverted(RevertResult)
     case process(GuestProcessState)

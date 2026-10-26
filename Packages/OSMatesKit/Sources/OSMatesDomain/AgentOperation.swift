@@ -256,6 +256,9 @@ public struct AgentOperation: Hashable, Sendable {
             return [.delete(try machine(name), by: client)]
         case .startMachine(let name, _, _):
             return [.start(try machine(name))]
+        // A suspend turns the machine off as a stop does, keeping its memory (ADR-0064).
+        case .suspend(let name):
+            return [.stop(try machine(name))]
         case .snapshot(let name, _, _):
             return [.snapshot(try machine(name))]
         case .revert(let name, _):

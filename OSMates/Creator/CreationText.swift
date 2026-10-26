@@ -42,6 +42,7 @@ enum CreationText {
         case .stopping: String(localized: "Shutting Down")
         case .stopped: String(localized: "Stopped")
         case .failed: String(localized: "Failed")
+        case .suspended: String(localized: "Suspended")
         case .creating: String(localized: "Creating")
         case .interrupted: String(localized: "Interrupted")
         }

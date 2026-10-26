@@ -27,7 +27,7 @@ struct TakeSnapshotSheet: View {
                 .disabled(!options.canIncludeMemory)
                 .accessibilityIdentifier("takeSnapshot.memory")
                 if !options.canIncludeMemory {
-                    Text("Memory is saved only while the machine runs.")
+                    Text("Memory is saved only while the machine runs or is suspended.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

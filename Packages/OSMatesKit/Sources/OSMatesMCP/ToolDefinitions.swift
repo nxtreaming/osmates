@@ -78,9 +78,9 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "vm_list", title: "List virtual machines",
             description: """
-                Lists the running virtual machines, with their state and display size, and the machines being \
-                created, with their progress or why they were interrupted. Pass include_stopped to also list the \
-                machines that are not running.
+                Lists the running and suspended virtual machines, with their state and display size, and the \
+                machines being created, with their progress or why they were interrupted. Pass include_stopped to \
+                also list the machines that are stopped.
                 """,
             inputSchema: object(["include_stopped": boolean("Default false.")]),
             annotations: annotations(readOnly: true)),
@@ -212,10 +212,11 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "vm_start", title: "Start a virtual machine",
             description: """
-                Starts a machine by name, or from a spec file, as a job. wait_for agent also waits for the guest \
-                agent, which vm_exec uses, and returns the guest's addresses and whether it reaches the internet, \
-                resolves names and has its clock set. A machine whose network did not start fails with why. \
-                open_window false starts it with its window closed; its screen and input still work.
+                Starts a machine by name, or from a spec file, as a job; a suspended machine resumes where it was, \
+                with its clock set. wait_for agent also waits for the guest agent, which vm_exec uses, and returns \
+                the guest's addresses and whether it reaches the internet, resolves names and has its clock set. A \
+                machine whose network did not start fails with why. open_window false starts it with its window \
+                closed; its screen and input still work.
                 """,
             inputSchema: object(
                 [
@@ -237,7 +238,8 @@ extension VirtualMachineToolbox {
                 updates, is waited for while it makes progress, up to 2 hours; vm_info's status says how far it is. \
                 Unsaved work in the guest may be lost. An ephemeral machine with a workspace takes its diff while it \
                 stops, and the answer names where the patch goes; one whose diff cannot be taken, that the host holds \
-                paused, or that is forced off, is kept until vm_workspace_diff takes it or vm_delete drops it.
+                paused, or that is forced off, is kept until vm_workspace_diff takes it or vm_delete drops it. A \
+                suspended machine is refused unless discard_memory is true, which throws its saved memory away.
                 """,
             inputSchema: object(
                 [
@@ -245,8 +247,22 @@ extension VirtualMachineToolbox {
                     "force": boolean(
                         "Powers the machine off at once without asking the guest; it loses what it has not written "
                             + "and, while Windows installs updates, can leave Windows unable to start."),
+                    "discard_memory": boolean(
+                        "Stops a suspended machine by throwing its saved memory away; what it had not written to its "
+                            + "disks is lost. Default false."),
                 ], required: ["vm"]),
             annotations: annotations(readOnly: false, destructive: true)),
+        MCPTool(
+            name: "vm_suspend", title: "Suspend a virtual machine",
+            description: """
+                Saves a running machine's memory and devices to its bundle and turns it off, as a job; vm_start \
+                resumes it where it was, also after the Mac restarts. The guest agent writes the guest's cached \
+                data to its disks first when it answers. The result says when the memory was saved and how much it \
+                takes. It needs the machine's memory and 1 GiB more free on the Mac. A temporary machine, one that \
+                is still starting or one paused because its volume is full cannot be suspended.
+                """,
+            inputSchema: object(["vm": vm, "wait_seconds": waitSeconds], required: ["vm"]),
+            annotations: annotations(readOnly: false), supportsTasks: true),
         MCPTool(
             name: "control_acquire", title: "Take a virtual machine's lease",
             description: """
@@ -323,13 +339,14 @@ extension VirtualMachineToolbox {
             name: "vm_events", title: "List virtual machine events",
             description: """
                 Lists what happened to machines, oldest first, each with a number: a creation starting, being \
-                interrupted or ending in a machine, a machine deleted, state changes, the guest agent connecting, \
-                being updated to the app's build, failing to update or no longer answering, an unresponsive guest, \
-                the login screen, sign-ins, locking, system prompts such as User Account Control, a share the guest \
-                does not see, the display showing a new size, after which coordinates are of that size, a disk \
-                compaction or growth starting and ending, the guest's system volume growing or not, and the disk \
-                image's piece count landing in vm_info. Pass after to get only newer events, and wait_seconds to \
-                wait for one.
+                interrupted or ending in a machine, a machine deleted, state changes, suspended among them, a resume \
+                from saved memory with when the memory was saved and how the GIC came back, a suspension's memory \
+                discarded, the guest agent connecting, being updated to the app's build, failing to update or no \
+                longer answering, an unresponsive guest, the login screen, sign-ins, locking, system prompts such as \
+                User Account Control, a share the guest does not see, the display showing a new size, after which \
+                coordinates are of that size, a disk compaction or growth starting and ending, the guest's system \
+                volume growing or not, and the disk image's piece count landing in vm_info. Pass after to get only \
+                newer events, and wait_seconds to wait for one.
                 """,
             inputSchema: object(
                 [
@@ -346,7 +363,8 @@ extension VirtualMachineToolbox {
             name: "vm_snapshot", title: "Snapshot a virtual machine",
             description: """
                 Snapshots a machine's disk, and its memory with include_memory, so that vm_revert can return to it. \
-                Take one before changes you may want to undo. A running machine keeps running.
+                Take one before changes you may want to undo. A running machine keeps running, on either engine; a \
+                suspended one's memory is its suspension's.
                 """,
             inputSchema: object(
                 [

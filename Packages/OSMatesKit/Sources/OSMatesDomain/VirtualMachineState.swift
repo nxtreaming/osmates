@@ -10,10 +10,12 @@ public enum VirtualMachineState: String, Codable, Sendable {
     case stopping
     case stopped
     case failed
+    // Off, with its memory and devices saved in its bundle, which `vm start` resumes (ADR-0064).
+    case suspended
 
     // No further state follows.
     public var isFinal: Bool {
-        self == .stopped || self == .failed
+        self == .stopped || self == .failed || self == .suspended
     }
 }
 
@@ -80,6 +82,8 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
     public var control: ControlSummary?
     // Why the host could not give the machine its network, until its next start (ADR-0078).
     public var networkProblem: HostNetworkProblem?
+    // What a suspended machine saved, which its bundle keeps (ADR-0064).
+    public var suspension: Suspension?
     public var updatedAt: Date
 
     public init(
@@ -93,6 +97,7 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
         shutdownWait: ShutdownWait? = nil,
         control: ControlSummary? = nil,
         networkProblem: HostNetworkProblem? = nil,
+        suspension: Suspension? = nil,
         updatedAt: Date = .now
     ) {
         self.id = id
@@ -105,6 +110,7 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
         self.shutdownWait = shutdownWait
         self.control = control
         self.networkProblem = networkProblem
+        self.suspension = suspension
         self.updatedAt = updatedAt
     }
 }

@@ -153,10 +153,14 @@ struct LibraryView: View {
                 Button {
                     if let item { Task { await model.start(item) } }
                 } label: {
-                    Label("Start", systemImage: "play.fill")
+                    if item?.isSuspended == true {
+                        Label("Resume", systemImage: "play.fill")
+                    } else {
+                        Label("Start", systemImage: "play.fill")
+                    }
                 }
                 .disabled(item?.canStart != true)
-                .help("Start the machine")
+                .help(item?.isSuspended == true ? "Resume the machine from its saved memory" : "Start the machine")
                 .accessibilityIdentifier("toolbar.start")
             }
             // A headless machine has no window to show; ssh reaches it (ADR-0056).
@@ -270,7 +274,7 @@ struct ItemActions: View {
 
     var body: some View {
         if item.canStart {
-            Button("Start") { Task { await model.start(item) } }
+            Button(item.isSuspended ? "Resume" : "Start") { Task { await model.start(item) } }
         }
         if item.canShutDown {
             Button("Shut Down") { Task { await model.shutDown(item) } }

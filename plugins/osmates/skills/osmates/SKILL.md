@@ -78,6 +78,10 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
   the machine is stopped.
 - A Windows `vm_stop` can wait while Windows installs updates, up to 2 hours: poll `vm_info`, whose status says how
   far it is. Pass `force` only when the user asks or `vm_info` shows no progress; cut there, Windows may not start.
+- `vm_suspend` saves a running machine's memory and turns it off; `vm_start` resumes it where it was, its processes
+  running on, with new job and process ids, so take a new screenshot. A machine in state `suspended` takes no
+  commands, input or screenshots. `vm_stop` refuses it; `discard_memory` throws its memory away, and what it had not
+  written to its disks is lost, so ask the user first. The user's Quit of a machine's window suspends it too.
 
 ## Run commands and move files
 

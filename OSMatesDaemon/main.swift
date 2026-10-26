@@ -103,7 +103,8 @@ let supervisor = VirtualMachineSupervisor(
     // The Mac's git reads a workspace's repository; the diffs no output names go beside the library (ADR-0082).
     workspaceTools: WorkspaceSync.Tools(
         git: SystemGit(), host: HostFiles(),
-        diffs: URL.applicationSupportDirectory.appending(path: "OSMates/Workspaces", directoryHint: .isDirectory))
+        diffs: URL.applicationSupportDirectory.appending(path: "OSMates/Workspaces", directoryHint: .isDirectory)),
+    suspensions: FileSuspensionStore()
 )
 let jobs = JobQueue(service: supervisor, output: FileJobOutputStore(), host: hostFiles)
 // The snapshots taken by schedule (ADR-0079).

@@ -50,11 +50,15 @@ enum MachineText {
         case .stopping: stopping(report)
         case .stopped: String(localized: "Shut Down")
         case .failed: String(localized: "Stopped")
+        case .suspended: String(localized: "Suspended")
         }
     }
 
     // Windows' update screen names its work, which a forced stop can break (ADR-0060).
     private static func stopping(_ report: MachineReport) -> String {
+        if report.isSuspending {
+            return String(localized: "Saving Memory")
+        }
         guard let wait = report.shutdownWait, wait.work == .installingUpdates else {
             return String(localized: "Shutting Down")
         }

@@ -9,12 +9,12 @@ struct VirtualMachineCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "vm",
         abstract: """
-            Create, clone, start, list, change, stop and delete virtual machines, see and control them, and run \
-            programs, copy files and use the clipboard in their guests.
+            Create, clone, start, list, change, suspend, stop and delete virtual machines, see and control them, and \
+            run programs, copy files and use the clipboard in their guests.
             """,
         subcommands: [
-            Create.self, Clone.self, Start.self, List.self, Info.self, Settings.self, RemountShares.self, Stop.self,
-            Pause.self, Resume.self, Control.self, UndoSession.self, Delete.self, Compact.self,
+            Create.self, Clone.self, Start.self, List.self, Info.self, Settings.self, RemountShares.self, Suspend.self,
+            Stop.self, Pause.self, Resume.self, Control.self, UndoSession.self, Delete.self, Compact.self,
             Images.self, SignIn.self, Password.self, Resize.self, Logs.self, Events.self,
             Screenshot.self, Text.self, Elements.self, Act.self, Wait.self, TypeText.self, Key.self, Move.self,
             Click.self, Drag.self,
@@ -24,7 +24,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
 
     struct Start: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Start a machine by name, or from a spec file.",
+            abstract: "Start a machine by name, or from a spec file; a suspended machine resumes where it was.",
             discussion: """
                 --wait agent also waits for the guest agent, and prints the guest's addresses, whether it reaches the \
                 internet and resolves names, and whether its clock was set; it waits longer for a guest that writes \
@@ -71,10 +71,20 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 printNow("Starting \(started.name) (\(started.id)).")
                 return
             }
+            let suspended = try await service.virtualMachines().first {
+                $0.state == .suspended
+                    && ($0.name == machine || $0.id.description.caseInsensitiveCompare(machine) == .orderedSame)
+            }
+            let starting = suspended.map { status in
+                "Resuming \(status.name) from memory " + (status.suspension.map { "\($0.summary)" } ?? "saved") + "."
+            }
             guard wait != .none else {
                 let started = try await service.startMachine(named: machine, options: options)
-                printNow("Starting \(started.name) (\(started.id)).")
+                printNow(starting ?? "Starting \(started.name) (\(started.id)).")
                 return
+            }
+            if let starting {
+                printNow(starting)
             }
             let job = try await service.startJob(
                 .startMachine(name: machine, readiness: wait == .agent ? .agent : .running, options: options))
@@ -113,7 +123,12 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             for machine in listing.machines {
                 let status = machine.status
                 let state = status.state.rawValue.padding(toLength: 11, withPad: " ", startingAt: 0)
-                let reason = status.state == .paused ? status.detail.map { "  (\($0))" } ?? "" : ""
+                let reason =
+                    switch status.state {
+                    case .paused: status.detail.map { "  (\($0))" } ?? ""
+                    case .suspended: status.suspension.map { "  (\($0.summary))" } ?? ""
+                    default: ""
+                    }
                 let compaction = machine.compaction.map { "  (compacting its disk, job \($0))" } ?? ""
                 let control = status.control.map { "  (\($0.summary))" } ?? ""
                 print("\(status.id)  \(state)  \(status.name)\(reason)\(compaction)\(control)")
@@ -167,7 +182,8 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 off only if that room runs out. --force turns the machine off at once. An ephemeral machine with a \
                 workspace takes its diff while it stops, and this says where the patch goes; one whose agent does not \
                 answer, whose diff fails, that the host holds paused or that is forced off is kept, until \
-                `osmates workspace diff` takes the diff or `osmates vm delete` drops it.
+                `osmates workspace diff` takes the diff or `osmates vm delete` drops it. A suspended machine is \
+                refused unless --discard throws its saved memory away.
                 """)
 
         @Argument(help: "The machine's identifier or name.")
@@ -180,10 +196,20 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         )
         var force = false
 
+        @Flag(
+            help: ArgumentHelp(
+                "Stop a suspended machine by discarding its saved memory; what it had not written to disk is lost. "
+                    + "A machine that is not suspended stops as without it."))
+        var discard = false
+
         func run() async throws {
             let service = makeService()
-            let match = try await runningMachine(machine, in: service)
-            let diff = try await service.stop(match.id, force: force, workspace: .take)
+            let match = try await runningMachine(machine, in: service, includingSuspended: true)
+            let diff = try await service.stop(match.id, force: force, workspace: .take, discardingMemory: discard)
+            if match.state == .suspended {
+                print("Discarded \(match.name)'s saved memory; it is stopped.")
+                return
+            }
             if force {
                 print("Powered \(match.name) off.")
                 return
@@ -198,6 +224,41 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             if status?.shutdownWait != nil, let detail = status?.detail {
                 print(detail)
             }
+        }
+    }
+
+    struct Suspend: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Save a running machine's memory and devices to its bundle and turn it off.",
+            discussion: """
+                `vm start` resumes it where it was, also after the Mac restarts, and `vm stop --discard` throws the \
+                memory away. The guest agent writes the guest's cached data to its disks first when it answers. It \
+                needs the machine's memory and 1 GiB more free on the Mac. Quitting the machine's window from the \
+                Dock, or logging out of the Mac, suspends it too. A temporary machine, one still starting, and one \
+                paused because its volume is full cannot be suspended.
+                """)
+
+        @Argument(help: "The machine's identifier or name.")
+        var machine: String
+
+        @OptionGroup var output: OutputOptions
+
+        func run() async throws {
+            let service = makeService()
+            let job = try await service.startJob(.suspend(machine: machine))
+            guard case .suspended(let status) = try result(of: try await follow(job, in: service, quiet: output.json))
+            else { return }
+            if output.json {
+                try output.printJSON(status)
+                return
+            }
+            guard let suspension = status.suspension else {
+                print("Suspended \(status.name).")
+                return
+            }
+            print(
+                "Suspended \(status.name): \(suspension.bytes.formatted(.byteCount(style: .file))) saved, its disks "
+                    + (suspension.flushed ? "flushed first." : "not flushed, as no guest agent answered."))
         }
     }
 
@@ -420,7 +481,9 @@ struct VirtualMachineCommand: AsyncParsableCommand {
 
     struct Events: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Print machines' events: state changes, the guest agent, the login screen, prompts, compactions.")
+            abstract:
+                "Print machines' events: state changes, resumes from saved memory, the guest agent, the login screen, "
+                + "prompts, compactions.")
 
         @Argument(help: "Only this machine's events, by its name or identifier; also a machine no longer listed.")
         var machine: String?
@@ -458,11 +521,19 @@ func addresses(of info: GuestInfo) -> String {
     info.addresses.isEmpty ? "no addresses" : info.addresses.map(\.address).joined(separator: ", ")
 }
 
-func runningMachine(_ text: String, in service: any VirtualMachineService) async throws -> VirtualMachineStatus {
-    let match = try await service.virtualMachines().first { status in
-        !status.state.isFinal
-            && (status.id.description.caseInsensitiveCompare(text) == .orderedSame || status.name == text)
+// A suspended machine is refused, naming how it resumes or its memory is discarded, unless `includingSuspended`
+// (ADR-0064).
+func runningMachine(_ text: String, in service: any VirtualMachineService, includingSuspended: Bool = false)
+    async throws -> VirtualMachineStatus
+{
+    let named = try await service.virtualMachines().filter { status in
+        status.id.description.caseInsensitiveCompare(text) == .orderedSame || status.name == text
     }
-    guard let match else { throw ValidationError("No running virtual machine matches \"\(text)\".") }
-    return match
+    if let match = named.first(where: { !$0.state.isFinal || (includingSuspended && $0.state == .suspended) }) {
+        return match
+    }
+    if let refusal = named.lazy.compactMap(\.suspendedRefusal).first {
+        throw ValidationError(refusal)
+    }
+    throw ValidationError("No running virtual machine matches \"\(text)\".")
 }

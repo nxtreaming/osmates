@@ -193,11 +193,11 @@ public final class SnapshotsModel {
 
     // MARK: - Take Snapshot
 
-    // Both engines save memory (ADR-0064), and only a running machine has any.
+    // Both engines save memory, which a running machine has and a suspended one keeps in its suspension (ADR-0064).
     public var takeOptions: TakeOptions {
-        let running = state == .running || state == .paused
+        let hasMemory = state == .running || state == .paused || state == .suspended
         return TakeOptions(
-            canIncludeMemory: running, includesMemoryByDefault: running,
+            canIncludeMemory: hasMemory, includesMemoryByDefault: hasMemory,
             memorySize: info?.configuration?.memorySize ?? 0)
     }
 

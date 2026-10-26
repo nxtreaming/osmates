@@ -8,6 +8,8 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
         // Why the machine waits, such as a full host volume (ADR-0046).
         case paused(String?)
         case failed(String?)
+        // Off with its memory saved, which Start resumes; with why a resume did not take it, if one did not (ADR-0064).
+        case suspended(Suspension?, String?)
         case creating(CreationStep, job: JobID?)
         case interrupted(CreationInterruption)
     }
@@ -67,6 +69,11 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
         if case .paused = state { true } else { false }
     }
 
+    // Start resumes it, and says so (ADR-0064).
+    public var isSuspended: Bool {
+        if case .suspended = state { true } else { false }
+    }
+
     // A paused machine's worker runs and its window shows the reason.
     var hasRunningWorker: Bool { (state == .running || isPaused) && worker != nil }
 
@@ -83,7 +90,7 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     private var isStoppedInLibrary: Bool {
         guard isInLibrary, !isCreation else { return false }
         switch state {
-        case .stopped, .failed: return true
+        case .stopped, .failed, .suspended: return true
         default: return false
         }
     }
@@ -104,9 +111,10 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     }
 
     public var canShutDown: Bool { hasRunningWorker }
-    // Take Control pauses the agent and shows the machine's window; Resume Agent gives it back (ADR-0085).
-    public var canTakeControl: Bool { control.map { !$0.isPaused } ?? false }
-    public var canResumeAgent: Bool { control?.isPaused ?? false }
+    // Take Control pauses the agent and shows the machine's window; Resume Agent gives it back (ADR-0085). A suspended
+    // machine runs no agent until it resumes (ADR-0064).
+    public var canTakeControl: Bool { !isSuspended && control.map { !$0.isPaused } ?? false }
+    public var canResumeAgent: Bool { !isSuspended && control?.isPaused ?? false }
     public var canEndAgentSession: Bool { control != nil }
     // A machine that shuts down keeps its window, and its stop can be forced (ADR-0060).
     public var canShowWindow: Bool { (hasRunningWorker || canForceStop) && hasDisplay }
@@ -119,7 +127,7 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
 
     public var canDelete: Bool {
         switch state {
-        case .stopped, .failed: isInLibrary && !isCreation && compaction == nil
+        case .stopped, .failed, .suspended: isInLibrary && !isCreation && compaction == nil
         case .interrupted: true
         default: false
         }
@@ -197,6 +205,7 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
             case .stopping: .stopping
             case .stopped: .stopped
             case .failed: .failed(status.detail)
+            case .suspended: .suspended(status.suspension, status.detail)
             }
         return LibraryEntry(
             id: status.id, name: status.name, system: configuration?.operatingSystem, systemTitle: template?.title,

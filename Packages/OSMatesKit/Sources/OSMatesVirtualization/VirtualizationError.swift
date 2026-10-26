@@ -12,6 +12,7 @@ public enum VirtualizationError: Error, Sendable, Equatable {
     case startTimedOut(after: Duration)
     case restoreFailed(String)
     case snapshotFailed(String)
+    case suspendFailed(String)
     case stopFailed(String)
     case pauseFailed(String)
     case displayUnavailable
@@ -49,6 +50,8 @@ extension VirtualizationError: CustomStringConvertible {
             "The virtual machine could not be restored from its saved memory: \(reason)"
         case .snapshotFailed(let reason):
             "The snapshot could not be taken: \(reason)"
+        case .suspendFailed(let reason):
+            "The machine could not be suspended: \(reason)"
         case .stopFailed(let reason):
             "The virtual machine could not stop: \(reason)"
         case .pauseFailed(let reason):

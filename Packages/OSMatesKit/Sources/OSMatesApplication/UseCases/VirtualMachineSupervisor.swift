@@ -176,6 +176,8 @@ public actor VirtualMachineSupervisor {
     private let access: AgentAccess?
     // What a workspace's push and diff need of the Mac; nil leaves machines without workspaces (ADR-0082).
     private let workspaceTools: WorkspaceSync.Tools?
+    // The suspension places of machines from spec files, which a stop that discards the memory empties (ADR-0064).
+    private let suspensions: (any SuspensionStore)?
     private let identity: (processIdentifier: Int32, version: String, startedAt: Date)
     private let timing: Timing
     private var records: [VirtualMachineID: Record] = [:]
@@ -242,9 +244,11 @@ public actor VirtualMachineSupervisor {
         version: String,
         startedAt: Date = .now,
         timing: Timing = Timing(),
-        workspaceTools: WorkspaceSync.Tools? = nil
+        workspaceTools: WorkspaceSync.Tools? = nil,
+        suspensions: (any SuspensionStore)? = nil
     ) {
         self.workspaceTools = workspaceTools
+        self.suspensions = suspensions
         self.networks = networks
         self.launcher = launcher
         self.library = library
@@ -375,7 +379,8 @@ public actor VirtualMachineSupervisor {
         return control
     }
 
-    // Waits while the machine starts, as it does right after a start or a revert.
+    // Waits while the machine starts, as it does right after a start or a revert. A suspended machine says how to
+    // resume or discard it (ADR-0064).
     private func startedMachine(_ id: VirtualMachineID, allowingPaused: Bool = false) async throws
         -> any MachineControl
     {
@@ -384,7 +389,38 @@ public actor VirtualMachineSupervisor {
             try await Task.sleep(for: .milliseconds(100))
             reapExitedWorkers()
         }
-        return try runningMachine(id, allowingPaused: allowingPaused)
+        do {
+            return try runningMachine(id, allowingPaused: allowingPaused)
+        } catch ServiceError.unknownMachine(let unknown) {
+            if let machine = try? await library.machines().first(where: { $0.id == unknown }),
+                let refusal = await suspendedRefusal(of: machine)
+            {
+                throw refusal
+            }
+            throw ServiceError.unknownMachine(unknown)
+        }
+    }
+
+    // What refuses a suspended machine, naming how it resumes or its memory is discarded; nil when it is not one.
+    private func suspendedRefusal(of machine: MachineConfiguration) async -> ServiceError? {
+        guard !isActive(machine.id), let held = await library.suspension(of: machine) else { return nil }
+        if case .unreadable(let reason) = held {
+            return .suspensionUnreadable(machine.name, reason: reason)
+        }
+        return .machineSuspended(machine.name)
+    }
+
+    private func isSuspended(_ machine: MachineConfiguration) async -> Bool {
+        await suspendedRefusal(of: machine) != nil
+    }
+
+    // A suspended machine runs no agent until it resumes, so the agent's input and guest work and the person's Take
+    // Control and Resume Agent are refused before any lease changes (ADR-0064).
+    public func refuseIfSuspended(_ id: VirtualMachineID) async throws {
+        guard !isActive(id), let machine = try await library.machines().first(where: { $0.id == id }),
+            let refusal = await suspendedRefusal(of: machine)
+        else { return }
+        throw refusal
     }
 
     static let startTimeout = Duration.seconds(30)
@@ -459,7 +495,7 @@ public actor VirtualMachineSupervisor {
 
     private func ownerExited(_ id: VirtualMachineID) async {
         guard isActive(id) else { return await removeIfEphemeral(id) }
-        guard let worker = records[id]?.status.workerProcessIdentifier else {
+        guard records[id]?.status.workerProcessIdentifier != nil else {
             // A machine still starting has no worker to stop yet; it is stopped when its worker checks in.
             records[id]?.isOrphaned = true
             return
@@ -468,8 +504,7 @@ public actor VirtualMachineSupervisor {
             _ = try? await stop(id, force: false, workspace: .take)
             return
         }
-        update(id) { $0.state = .stopping }
-        await launcher.terminate(worker)
+        try? await requestStop(id)
     }
 
     private func isEphemeral(_ id: VirtualMachineID) async -> Bool {
@@ -606,10 +641,22 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // An ephemeral machine's stop is forced once it outlasts ADR-0049's old bound (ADR-0060). One with a workspace
     // takes its diff first, and the bound starts after it; a forced stop keeps it with its workspace (ADR-0082).
-    public func stop(_ id: VirtualMachineID, force: Bool, workspace: WorkspaceAtStop) async throws -> String? {
-        if let machine = try? await library.machines().first(where: { $0.id == id }), machine.isEphemeral,
-            machine.workspace != nil
-        {
+    public func stop(_ id: VirtualMachineID, force: Bool, workspace: WorkspaceAtStop, discardingMemory: Bool)
+        async throws -> String?
+    {
+        let machine = try? await library.machines().first(where: { $0.id == id })
+        if let machine, let refusal = await suspendedRefusal(of: machine) {
+            guard discardingMemory else { throw refusal }
+            try await discardSuspension(of: machine)
+            return nil
+        }
+        if machine == nil, let place = suspensionPlace(ofEnded: id) {
+            let name = records[id]?.status.name ?? id.description
+            guard discardingMemory else { throw ServiceError.machineSuspended(name) }
+            try discardSuspension(at: place, of: id, name: name)
+            return nil
+        }
+        if let machine, machine.isEphemeral, machine.workspace != nil {
             switch (workspace, force) {
             case (.taken, _), (.discard, _):
                 try? await forgetWorkspace(of: machine)
@@ -623,11 +670,68 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             try await forceStop(id)
             return nil
         }
-        try await requestStop(id)
-        if await isEphemeral(id) {
-            Task { _ = try? await self.forceUnlessStopped(id) }
+        let isEphemeral = machine?.isEphemeral == true
+        do {
+            try await requestStop(id)
+        } catch let error as ServiceError {
+            // A worker that does not take the stop is forced past the bound too, as stopDiscarding does.
+            switch error {
+            case .workerNotAnswering, .controlFailed:
+                if isEphemeral { forceUnlessStoppedLater(id) }
+            default:
+                break
+            }
+            throw error
         }
+        if isEphemeral { forceUnlessStoppedLater(id) }
         return nil
+    }
+
+    private func forceUnlessStoppedLater(_ id: VirtualMachineID) {
+        Task { _ = try? await self.forceUnlessStopped(id) }
+    }
+
+    // In the machine's turn, so that a start reads the suspension either before the discard or after it.
+    private func discardSuspension(of machine: MachineConfiguration) async throws {
+        let turn = Turn(machine: machine.id, kind: .settings)
+        await waitForTurn(turn)
+        defer { endTurn(turn) }
+        try refuseWhileBusy(machine.id, name: machine.name)
+        if isActive(machine.id) {
+            throw ServiceError.alreadyRunning(machine.id)
+        }
+        try await library.discardSuspension(of: machine)
+        noteSuspensionDiscarded(machine.id, name: machine.name)
+    }
+
+    // A machine from a spec file is suspended in the place its spec names, which osmatesd knows while it keeps the
+    // record (ADR-0064).
+    private func suspensionPlace(ofEnded id: VirtualMachineID) -> SuspensionFiles? {
+        guard !isActive(id), let folder = records[id]?.spec.suspension, let suspensions else { return nil }
+        let place = SuspensionFiles(url: folder)
+        return suspensions.held(at: place) == nil ? nil : place
+    }
+
+    private func discardSuspension(at place: SuspensionFiles, of id: VirtualMachineID, name: String) throws {
+        do {
+            try suspensions?.discard(place)
+        } catch {
+            throw ServiceError.storageFailed(String(describing: error))
+        }
+        noteSuspensionDiscarded(id, name: name)
+    }
+
+    private func noteSuspensionDiscarded(_ id: VirtualMachineID, name: String) {
+        if records[id] != nil {
+            update(id) { status in
+                status.state = .stopped
+                status.detail = nil
+                status.suspension = nil
+            }
+        } else {
+            append(.state(.stopped, detail: nil), for: id, name: name)
+        }
+        append(.suspensionDiscarded, for: id, name: name)
     }
 
     // Nil when the stop goes on without a diff: no tools for it, or a hold of the host's, which keeps the machine
@@ -724,6 +828,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
     }
 
+    // Through the worker's session: a worker asked to quit suspends its machine (ADR-0064). One that has not checked in
+    // has no machine to suspend, and quits.
     private func requestStop(_ id: VirtualMachineID) async throws {
         reapExitedWorkers()
         guard let record = records[id], !record.status.state.isFinal else { throw ServiceError.unknownMachine(id) }
@@ -731,7 +837,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         // A stopped machine shows the screen it had last.
         await keepFinalThumbnail(of: id)
         update(id) { $0.state = .stopping }
-        await launcher.terminate(worker)
+        guard let control = record.control else { return await launcher.terminate(worker) }
+        try await answered(by: id, call: "the stop", within: timing.quickAnswer) { try await control.stop() }
     }
 
     private func forceStop(_ id: VirtualMachineID) async throws {
@@ -779,7 +886,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // A machine whose disk is thrown away or replaced stops as any stop does, so that Windows' shutdown writes the
     // shares, and is forced only past ADR-0049's old bound. False when it still runs then.
     private func stopDiscarding(_ id: VirtualMachineID) async throws -> Bool {
-        try await requestStop(id)
+        do {
+            try await requestStop(id)
+        } catch ServiceError.workerNotAnswering, ServiceError.controlFailed {
+            // A worker that does not take the stop is forced past the bound, as one whose guest does not stop.
+        }
         return try await forceUnlessStopped(id)
     }
 
@@ -806,10 +917,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     public func virtualMachines() async throws -> [VirtualMachineStatus] {
         let machines = try await libraryMachines()
-        var statuses = records.values.map(\.status)
-        for machine in machines where records[machine.id] == nil {
-            statuses.append(
-                VirtualMachineStatus(id: machine.id, name: machine.name, state: .stopped, display: machine.display))
+        let library = Set(machines.map(\.id))
+        var statuses = records.values.filter { !library.contains($0.status.id) }.map(\.status)
+        for machine in machines {
+            statuses.append(await status(of: machine))
         }
         expireLeases()
         for index in statuses.indices {
@@ -834,12 +945,44 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         machineName == name || id.description.caseInsensitiveCompare(name) == .orderedSame
     }
 
+    // A library machine that does not run is suspended while its bundle holds a suspension, which outlives osmatesd and
+    // the Mac's restart; a resume that failed says why (ADR-0064).
+    private func status(of machine: MachineConfiguration) async -> VirtualMachineStatus {
+        if let record = records[machine.id], !record.status.state.isFinal {
+            return record.status
+        }
+        let recorded = records[machine.id]?.status
+        guard let held = await library.suspension(of: machine) else {
+            guard var status = recorded else {
+                return VirtualMachineStatus(
+                    id: machine.id, name: machine.name, state: .stopped, display: machine.display)
+            }
+            if status.state == .suspended {
+                status.state = .stopped
+                status.detail = nil
+                status.suspension = nil
+            }
+            return status
+        }
+        var status =
+            recorded
+            ?? VirtualMachineStatus(id: machine.id, name: machine.name, state: .suspended, display: machine.display)
+        if status.state != .suspended {
+            status.detail = status.state == .failed ? status.detail : nil
+            status.state = .suspended
+        }
+        status.suspension = held.suspension
+        if case .unreadable(let reason) = held {
+            status.detail = ServiceError.suspensionUnreadable(machine.name, reason: reason).description
+        }
+        return status
+    }
+
     public func info(of name: String) async throws -> MachineInfo {
         let (configuration, record) = try await lookUp(name)
-        let stopped = configuration.map {
-            VirtualMachineStatus(id: $0.id, name: $0.name, state: .stopped, display: $0.display)
-        }
-        guard let status = record?.status ?? stopped else { throw ServiceError.noSuchMachine(name) }
+        let listed: VirtualMachineStatus? =
+            if let configuration { await status(of: configuration) } else { record?.status }
+        guard let status = listed else { throw ServiceError.noSuchMachine(name) }
         var info = MachineInfo(status: status, configuration: configuration)
         expireLeases()
         info.control = leases.lease(of: status.id)
@@ -1075,6 +1218,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             if change.timing == .whileStopped {
                 if isActive(configuration.id) {
                     throw ServiceError.settingNeedsStoppedMachine(configuration.name)
+                }
+                // Its saved memory holds the hardware it was saved with (ADR-0064).
+                if let refusal = await suspendedRefusal(of: configuration) {
+                    throw refusal
                 }
                 // A revert writes the hardware of a memory snapshot back.
                 if reverting.contains(configuration.id) {
@@ -1341,6 +1488,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             guard let configuration else { throw ServiceError.noSuchMachine(name) }
             if let job = growing[configuration.id] {
                 throw ServiceError.diskBeingGrown(configuration.name, job: job)
+            }
+            if let refusal = await suspendedRefusal(of: configuration) {
+                throw refusal
             }
             try await library.setDisplay(display, of: configuration)
             // A stopped machine's record says what it starts with.
@@ -1703,12 +1853,12 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let configurations = try await libraryMachines()
         let known = Set(configurations.map(\.id))
         let ssh = await library.sshNames(of: configurations)
-        var machines = configurations.map { configuration in
-            ListedMachine(
-                status: records[configuration.id]?.status
-                    ?? VirtualMachineStatus(
-                        id: configuration.id, name: configuration.name, state: .stopped, display: configuration.display),
-                configuration: configuration, compaction: compacting[configuration.id], ssh: ssh[configuration.id])
+        var machines: [ListedMachine] = []
+        for configuration in configurations {
+            machines.append(
+                ListedMachine(
+                    status: await status(of: configuration), configuration: configuration,
+                    compaction: compacting[configuration.id], ssh: ssh[configuration.id]))
         }
         machines += records.values.filter { !known.contains($0.status.id) && !creating.contains($0.status.id) }
             .map { ListedMachine(status: $0.status) }
@@ -2219,6 +2369,27 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         try await library.checkRoom(.start, for: machine)
         try refuseWhileBusy(machine.id, name: machine.name)
+        // A suspended machine resumes as it was saved: its seed stays, and its network as the save had it (ADR-0064).
+        if let held = await library.suspension(of: machine) {
+            let suspension: Suspension
+            switch held {
+            case .saved(let saved): suspension = saved
+            case .unreadable(let reason): throw ServiceError.suspensionUnreadable(machine.name, reason: reason)
+            }
+            if options.withoutNetwork, !suspension.withoutNetwork, machine.network != nil {
+                throw ServiceError.invalidInput(
+                    "\(machine.name) is suspended with its network; it resumes with it, or `osmates vm stop "
+                        + "\(machine.name) --discard` discards its memory first.")
+            }
+            var spec = try await library.startSpec(for: machine)
+            spec.savedState = .suspension
+            if suspension.withoutNetwork {
+                spec.network = nil
+            }
+            return try await launch(
+                spec, installation: nil, opensWindow: options.opensWindow,
+                startNote: "Resumed from memory saved \(suspension.savedAt.formatted(.iso8601)).")
+        }
         try await refreshSeed(of: machine)
         var spec = try await library.startSpec(for: machine)
         if options.withoutNetwork {
@@ -2226,6 +2397,37 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         return try await launch(spec, installation: nil, opensWindow: options.opensWindow)
     }
+
+    // The worker saves the machine and turns it off; its report of the suspension comes before the worker ends
+    // (ADR-0064). A throwaway clone has no place for it, and neither has an installation.
+    public func suspendMachine(named name: String) async throws -> VirtualMachineStatus {
+        let (configuration, record) = try await lookUp(name)
+        guard let id = configuration?.id ?? record?.status.id else { throw ServiceError.noSuchMachine(name) }
+        let machineName = configuration?.name ?? record?.status.name ?? name
+        if let configuration {
+            try refuseWhileBusy(id, name: machineName)
+            if configuration.isEphemeral {
+                throw ServiceError.cannotSuspend(machineName, reason: "a temporary machine ends when it stops")
+            }
+            if await isSuspended(configuration) {
+                return await status(of: configuration)
+            }
+            try await library.checkRoom(.memory, for: configuration)
+        }
+        let control = try await startedMachine(id, allowingPaused: true)
+        guard records[id]?.installation == nil, records[id]?.spec.suspension != nil else {
+            throw ServiceError.cannotSuspend(machineName, reason: "it has no place to save its memory")
+        }
+        await keepFinalThumbnail(of: id)
+        _ = try await control.suspend()
+        _ = try await waitUntilFinal(id, timeout: Self.suspendReportWait)
+        if let configuration {
+            return await status(of: configuration)
+        }
+        return records[id]?.status ?? VirtualMachineStatus(id: id, name: machineName, state: .suspended)
+    }
+
+    static let suspendReportWait = Duration.seconds(10)
 
     private func refreshSeed(of machine: MachineConfiguration) async throws {
         if isActive(machine.id) {
@@ -2289,7 +2491,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         includingMemory: Bool
     ) async throws -> SnapshotRecord {
         try refuseWhileBusy(machine.id, name: machine.name)
-        try await library.checkRoom(includingMemory ? .memory : .snapshot, for: machine)
+        // A suspended machine's memory is cloned, which takes no room until either copy changes (ADR-0064).
+        let isSuspended = await isSuspended(machine)
+        let savesMemory = includingMemory && !isSuspended
+        try await library.checkRoom(savesMemory ? .memory : .snapshot, for: machine)
         try refuseWhileBusy(machine.id, name: machine.name)
         return try await snapshot(
             of: machine, origin: origin, named: snapshotName, includingMemory: includingMemory)
@@ -2332,10 +2537,25 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 throw (error as? ServiceError) ?? ServiceError.snapshotFailed(String(describing: error))
             }
         } else {
-            guard !includingMemory else {
-                throw ServiceError.invalidSpecification("Memory can be saved only while the machine runs.")
+            // A suspended machine's snapshot without memory has the disks the suspend left, flushed or not (ADR-0064).
+            let held = await library.suspension(of: machine)
+            if includingMemory, case .unreadable(let reason) = held {
+                throw ServiceError.suspensionUnreadable(machine.name, reason: reason)
             }
-            try await library.stageSnapshot(snapshot, of: machine)
+            guard !includingMemory || held != nil else {
+                throw ServiceError.invalidSpecification(
+                    "Memory can be saved only while the machine runs, or from its suspension.")
+            }
+            if let held {
+                if includingMemory, let suspension = held.suspension {
+                    snapshot.hostBuild = suspension.hostBuild
+                    snapshot.withoutNetwork = suspension.withoutNetwork && machine.network != nil
+                } else {
+                    // A record that cannot be read does not say whether the agent flushed the disks.
+                    snapshot.isCrashConsistent = held.suspension?.flushed != true
+                }
+            }
+            try await library.stageSnapshot(snapshot, of: machine, withSuspendedMemory: includingMemory)
         }
         try await library.commitSnapshot(snapshot, screen: screen, of: machine)
         append(.snapshotsChanged, for: machine.id, name: machine.name)
@@ -2416,7 +2636,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         var spec = library.spec(for: reverted)
         let status: VirtualMachineStatus
         if target.includesMemory {
-            spec.savedState = library.savedState(of: target, of: machine)
+            spec.savedState = .snapshot(library.savedState(of: target, of: machine))
             if target.withoutNetwork {
                 spec.network = nil
             }
@@ -2440,7 +2660,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             _ = try? await startedMachine(machine.id, allowingPaused: true)
         }
         let status = isActive(machine.id) ? records[machine.id]?.status : nil
-        let saved = machine.savedBeforeRevert(state: status?.state ?? .stopped, pauseReason: status?.pauseReason)
+        let isSuspended = await isSuspended(machine)
+        let state = status?.state ?? (isSuspended ? .suspended : .stopped)
+        let saved = machine.savedBeforeRevert(state: state, pauseReason: status?.pauseReason)
         switch saved {
         case .notAsked:
             return (
@@ -2460,7 +2682,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                         throw ServiceError.controlFailed("\(machine.name) did not stop.")
                     }
                 }
-                try await library.checkRoom(saved == .wholeMachine ? .memory : .snapshot, for: machine)
+                let savesMemory = saved == .wholeMachine && state != .suspended
+                try await library.checkRoom(savesMemory ? .memory : .snapshot, for: machine)
                 let before = try await snapshot(
                     of: machine, origin: .beforeRevert(target: target.name, undoing: undoing), named: nil,
                     includingMemory: saved == .wholeMachine)
@@ -2484,7 +2707,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 throw ServiceError.controlFailed("\(machine.name) did not stop.")
             }
         }
+        let wasSuspended = await isSuspended(machine)
         let reverted = try await library.revert(machine, to: snapshot)
+        if wasSuspended {
+            noteSuspensionDiscarded(machine.id, name: machine.name)
+        }
         forgetLayout(of: machine.id)
         countLayout(of: machine)
         return (reverted, wasRunning)
@@ -2570,6 +2797,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 let result = try await sync.diff(of: machine, in: machine.id, output: output, progress: progress)
                 noteDiff(result, of: machine, atStop: false)
                 return result
+            }
+            // Its stop after the diff would shut down what the person suspended.
+            if await isSuspended(machine) {
+                throw ServiceError.workspaceRefused(
+                    "\(machine.name) is suspended; start it to resume it, then take the diff.")
             }
             return try await diffStopped(machine, with: sync, output: output, progress: progress)
         }
@@ -2733,6 +2965,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             try refuseWhileBusy(machine.id, name: machine.name)
             if isActive(machine.id) {
                 throw ServiceError.diskGrowsWhileStopped(machine.name)
+            }
+            // Its saved memory holds the disk it was saved with (ADR-0064).
+            if let refusal = await suspendedRefusal(of: machine) {
+                throw refusal
             }
         } catch {
             endTurn(turn)
@@ -3137,11 +3373,12 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
             status.detail = detail
             status.pauseReason = report.pauseReason
             status.shutdownWait = report.shutdownWait
+            status.suspension = report.state == .suspended ? report.suspension : nil
             if let problem = report.networkProblem {
                 status.networkProblem = problem
             }
         }
-        if report.state == .stopped, let failure = report.restoreFailure, record.spec.savedState != nil {
+        if report.state == .stopped, let failure = report.restoreFailure, case .snapshot = record.spec.savedState {
             Task { await bootFromDisk(id, because: failure) }
         }
     }
@@ -3496,6 +3733,9 @@ extension VirtualMachineSupervisor {
         expireLeases()
         guard let lease = leases.lease(of: id) else {
             throw ServiceError.invalidInput("No agent drives \(name).")
+        }
+        if change != .end {
+            try await refuseIfSuspended(id)
         }
         switch change {
         case .pause:

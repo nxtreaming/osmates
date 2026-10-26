@@ -70,6 +70,8 @@ public struct MachineCommands: Hashable, Sendable {
     public var primary: Primary
     public var canDoPrimary: Bool
     public var canShutDown: Bool
+    // A running machine with a place for its memory, on an engine that saves it; one the person paused too (ADR-0064).
+    public var canSuspend: Bool
     public var canForceStop: Bool
     public var canTakeSnapshot: Bool
     public var canSendKeys: Bool
@@ -87,7 +89,7 @@ public struct MachineCommands: Hashable, Sendable {
         let personPaused = report.state == .paused && report.pauseReason == .person
         let isAlive = report.state == .running || report.state == .paused || report.state == .stopping
         switch report.state {
-        case .stopped, .failed:
+        case .stopped, .failed, .suspended:
             primary = .start
             canDoPrimary = traits.canStartAgain
         case .paused:
@@ -99,12 +101,15 @@ public struct MachineCommands: Hashable, Sendable {
         }
         canShutDown =
             report.state == .running || (report.state == .paused && report.pauseReason?.letsTheGuestShutDown == true)
+        canSuspend = report.canSuspend && !report.isTakingSnapshot && (report.state == .running || personPaused)
         canForceStop = isAlive
         canTakeSnapshot = traits.isLibraryMachine && (report.state == .running || personPaused)
         canSendKeys = report.state == .running
         takesInput = report.state == .running
-        canTakeControl = report.control.map { !$0.isPaused } ?? false
-        canResumeAgent = report.control?.isPaused ?? false
+        // A suspended machine runs no agent until it resumes (ADR-0064).
+        let isSuspended = report.state == .suspended
+        canTakeControl = !isSuspended && report.control.map { !$0.isPaused } ?? false
+        canResumeAgent = !isSuspended && report.control?.isPaused ?? false
         canEndAgentSession = report.control != nil
         agentDrives = canTakeControl && report.state == .running
     }

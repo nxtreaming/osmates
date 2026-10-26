@@ -12,6 +12,12 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     // Resume lifts only the person's pause; the host holds the guest for the reason given (ADR-0048).
     case notPausedByPerson(VirtualMachineID, String)
     case notPaused(VirtualMachineID)
+    // Its memory is saved in its bundle: a start resumes it, a stop that discards the memory turns it off (ADR-0064).
+    case machineSuspended(String)
+    // Why the machine cannot save its memory and turn off now (ADR-0064).
+    case cannotSuspend(String, reason: String)
+    // Its suspension's record cannot be read, so it does not resume; a stop that discards the memory ends it.
+    case suspensionUnreadable(String, reason: String)
     case networkUnavailable(HostNetworkProblem)
     // The worker of a machine's last run said it ends, and has not yet (ADR-0078).
     case previousWorkerRunning(String, worker: Int32)
@@ -442,6 +448,24 @@ extension ServiceError: CustomStringConvertible {
         case .gitUnavailable:
             "The folder is a git work tree, and this Mac has no git: install the Command Line Tools with "
                 + "`xcode-select --install`, or Xcode."
+        case .machineSuspended(let name):
+            "\(name) is suspended: `osmates vm start \(name)` (vm_start) resumes it, and `osmates vm stop \(name) "
+                + "--discard` (vm_stop with discard_memory) discards its saved memory."
+        case .cannotSuspend(let name, let reason):
+            "\(name) cannot be suspended: \(reason)."
+        case .suspensionUnreadable(let name, let reason):
+            "\(name) is suspended, but its saved memory cannot be resumed: \(reason). Discard it with "
+                + "`osmates vm stop \(name) --discard` (vm_stop with discard_memory)."
         }
+    }
+}
+
+extension VirtualMachineStatus {
+    // Why a request that needs the machine running is refused while it is suspended, naming how it resumes or its
+    // memory is discarded (ADR-0064). One whose suspension cannot be read is listed without it, with that refusal.
+    public var suspendedRefusal: String? {
+        guard state == .suspended else { return nil }
+        if suspension == nil, let detail { return detail }
+        return ServiceError.machineSuspended(name).description
     }
 }

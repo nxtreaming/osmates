@@ -31,7 +31,7 @@ struct LibraryCommands: Commands {
                 .disabled(library == nil)
         }
         CommandMenu("Machine") {
-            Button("Start") { act { await $0.start($1) } }
+            Button(selected?.isSuspended == true ? "Resume" : "Start") { act { await $0.start($1) } }
                 .keyboardShortcut("r")
                 .disabled(selected?.canStart != true)
             Button("Shut Down") { act { await $0.shutDown($1) } }

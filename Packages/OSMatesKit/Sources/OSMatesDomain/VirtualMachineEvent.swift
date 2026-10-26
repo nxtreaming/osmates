@@ -44,6 +44,10 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         case diskCounted(extents: Int)
         // The engine restarted the machine; for Windows, how many quick restarts in a row this makes (ADR-0060).
         case restarted(inARow: Int?)
+        // The machine resumed from a suspension or a snapshot's memory, instead of booting (ADR-0064).
+        case resumedFromMemory(RestoredMemory)
+        // `vm stop --discard` threw a suspended machine's memory away (ADR-0064).
+        case suspensionDiscarded
         // What Windows' screen showed before it restarted, read once the restart was counted or later (ADR-0060).
         case stopCodeShown(WindowsStopCode)
         // Snapshots were taken, edited or deleted; the machine's settings changed; an automatic snapshot could not be
@@ -150,6 +154,8 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible {
         case .restarted(let inARow?) where inARow > 0:
             "the guest restarted (\(inARow) quick restart\(inARow == 1 ? "" : "s") in a row)"
         case .restarted: "the guest restarted"
+        case .resumedFromMemory(let restored): restored.description
+        case .suspensionDiscarded: "its saved memory was discarded"
         case .stopCodeShown(let code): "Windows' screen showed \(code) before it restarted"
         case .snapshotsChanged: "its snapshots changed"
         case .settingsChanged: "its settings changed"

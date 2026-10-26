@@ -135,6 +135,9 @@ struct HardwarePane: View {
                 if model.isRunning {
                     Text("Shut down \(model.name) to change its processors and memory.")
                         .foregroundStyle(.secondary)
+                } else if model.isSuspended {
+                    Text("\(model.name) is suspended: resume it and shut it down to change its processors and memory.")
+                        .foregroundStyle(.secondary)
                 }
             }
             .disabled(!model.isHardwareEditable)
@@ -228,8 +231,13 @@ struct DisplayPane: View {
                             .foregroundStyle(.secondary)
                     }
                     ErrorText(error: model.error(of: .display))
+                } footer: {
+                    if model.isSuspended {
+                        Text("\(model.name) is suspended: resume it to change its display.")
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                .disabled(model.applying.contains(.display))
+                .disabled(model.applying.contains(.display) || model.isSuspended)
             } else {
                 Text("\(model.name) has no display; reach it with ssh or `osmates vm exec`.")
                     .foregroundStyle(.secondary)
@@ -309,6 +317,9 @@ struct NetworkPane: View {
             } footer: {
                 if model.isRunning {
                     Text("Shut down \(model.name) to change its network.")
+                        .foregroundStyle(.secondary)
+                } else if model.isSuspended {
+                    Text("\(model.name) is suspended: resume it and shut it down to change its network.")
                         .foregroundStyle(.secondary)
                 }
             }

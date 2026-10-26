@@ -119,6 +119,7 @@ enum StorageText {
     static func note(_ availability: DiskGrowthModel.Availability, of name: String) -> String? {
         switch availability {
         case .stopFirst: String(localized: "Shut down \(name) to change its disk size.")
+        case .suspended: String(localized: "\(name) is suspended: resume it and shut it down to change its disk size.")
         case .busy: String(localized: "\(name)’s disk is being changed; wait for it or cancel it.")
         case .noRoom: String(localized: "This Mac has too little room for the disk to grow.")
         case .atMaximum:

@@ -767,10 +767,11 @@ public final class LibraryModel {
 }
 
 extension LibraryEntry.State {
-    // A machine that stopped or failed, or a creation that was interrupted, no longer runs toward a window.
+    // A machine that stopped, failed or stayed suspended, or a creation that was interrupted, no longer runs toward a
+    // window.
     var isOver: Bool {
         switch self {
-        case .stopped, .failed, .interrupted: true
+        case .stopped, .failed, .suspended, .interrupted: true
         default: false
         }
     }

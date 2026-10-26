@@ -130,6 +130,11 @@ public final class MachineWindowModel {
         try await runner.requestShutDown()
     }
 
+    // Machine > Suspend and the Dock menu's: the window stays, and Start resumes the machine (ADR-0064).
+    public func suspend() async throws {
+        _ = try await runner.suspend(keepingWindow: true)
+    }
+
     // When osmatesd does not take it, the worker turns the machine off itself.
     public func forceStop() async {
         if await stopsThroughOsmatesd() {
@@ -228,7 +233,7 @@ public final class MachineWindowModel {
             throw ServiceError.noSuchMachine(spec.name)
         case .specFile:
             var spec = spec
-            spec.savedState = nil
+            spec.savedState = report.state == .suspended && spec.suspension != nil ? .suspension : nil
             if withoutNetwork {
                 spec.network = nil
             }
@@ -279,6 +284,10 @@ public final class MachineWindowModel {
                         throw ServiceError.networkUnavailable(problem)
                     }
                     throw ServiceError.launchFailed(status.detail ?? "The machine failed to start.")
+                // A resume whose memory did not load leaves the machine suspended, with why.
+                case .suspended:
+                    failedStarts.insert(pid)
+                    throw ServiceError.launchFailed(status.detail ?? "The machine stayed suspended.")
                 case .starting, .stopping, .stopped: break
                 }
             }

@@ -576,11 +576,24 @@ public struct FileMachineStore: MachineStore {
             .map(\.record)
     }
 
-    public func stageSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async throws {
+    public func stageSnapshot(_ snapshot: UUID, of id: VirtualMachineID, withSuspendedMemory: Bool) async throws {
         let bundle = bundle(for: id)
         let staged = bundle.stagedSnapshot(snapshot)
         do {
             try FileManager.default.createDirectory(at: staged.url, withIntermediateDirectories: true)
+            // The suspension's saved state is cloned as it is, for the snapshot's restore (ADR-0064).
+            if withSuspendedMemory {
+                let saved = bundle.suspension.savedState
+                guard FileManager.default.fileExists(atPath: bundle.suspension.record.path) else {
+                    throw StorageError.readFailed(bundle.suspension.record.path, "the machine is not suspended")
+                }
+                for (file, copy) in [
+                    (saved.memory, staged.savedState.memory), (saved.machineState, staged.savedState.machineState),
+                    (saved.virtualizationState, staged.savedState.virtualizationState),
+                ] where FileManager.default.fileExists(atPath: file.path) {
+                    try DiskImageFile.copy(file, to: copy)
+                }
+            }
             try DiskImageFile.copy(bundle.rootDisk, to: staged.rootDisk)
             // A Linux machine that never booted has no variable store yet, and only macOS has auxiliary storage.
             for (file, copy) in [
@@ -675,6 +688,8 @@ public struct FileMachineStore: MachineStore {
         guard FileManager.default.fileExists(atPath: files.manifest.path) else {
             throw StorageError.noSnapshot(snapshot)
         }
+        // Before the disks: a suspension's memory over reverted disks would corrupt them.
+        try await discardSuspension(of: id)
         // The reverted disk shares its data with the snapshot's until its machine starts (ADR-0053).
         try DiskImageFile.replace(bundle.rootDisk, withCopyOf: files.rootDisk, discard: trash.discard)
         if FileManager.default.fileExists(atPath: files.variableStore.path) {
@@ -722,6 +737,22 @@ public struct FileMachineStore: MachineStore {
             throw StorageError.writeFailed(folder.path, reason)
         }
         try? FileManager.default.removeItem(at: incoming)
+    }
+
+    // MARK: - Suspensions (ADR-0064)
+
+    public func suspension(of id: VirtualMachineID) async throws -> Suspension? {
+        try FileSuspensionStore().suspension(at: bundle(for: id).suspension)
+    }
+
+    // A suspend's leftover staging goes too.
+    public func discardSuspension(of id: VirtualMachineID) async throws {
+        let place = bundle(for: id).suspension
+        if FileManager.default.fileExists(atPath: place.staged.url.path) {
+            try trash.discard(place.staged.url)
+        }
+        guard FileManager.default.fileExists(atPath: place.url.path) else { return }
+        try trash.discard(place.url)
     }
 
     // MARK: - Disk images in pieces (ADR-0053)

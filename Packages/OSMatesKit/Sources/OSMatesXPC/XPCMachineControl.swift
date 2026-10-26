@@ -111,6 +111,14 @@ struct XPCMachineControl: MachineControl {
         try await send(.powerOff) { if case .done = $0 { () } else { nil } }
     }
 
+    func stop() async throws {
+        try await send(.stop) { if case .done = $0 { () } else { nil } }
+    }
+
+    func suspend() async throws -> Suspension {
+        try await send(.suspend) { if case .suspended(let suspension) = $0 { suspension } else { nil } }
+    }
+
     func forwards() async throws -> [ForwardStatus] {
         try await send(.forwards) { if case .forwards(let statuses) = $0 { statuses } else { nil } }
     }

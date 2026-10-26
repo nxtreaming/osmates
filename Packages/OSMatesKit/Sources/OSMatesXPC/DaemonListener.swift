@@ -173,8 +173,12 @@ struct Router: Sendable {
                 return (.status(try await service.status()), nil)
             case .start(let spec):
                 return (.virtualMachine(try await service.start(spec)), nil)
-            case .stop(let id, let force, let workspace):
-                return (.stopped(workspaceDiff: try await service.stop(id, force: force, workspace: workspace)), nil)
+            case .stop(let id, let force, let workspace, let discardingMemory):
+                let diff = try await service.stop(
+                    id, force: force, workspace: workspace, discardingMemory: discardingMemory)
+                return (.stopped(workspaceDiff: diff), nil)
+            case .suspendMachine(let name):
+                return (.virtualMachine(try await service.suspendMachine(named: name)), nil)
             case .pause(let id):
                 try await service.pause(id)
                 return (.done, nil)

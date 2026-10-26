@@ -59,8 +59,9 @@ public protocol MachineStore: Sendable {
     func console(of spec: VirtualMachineSpec) -> String
 
     func snapshots(of id: VirtualMachineID) async throws -> [SnapshotRecord]
-    // A stopped machine's snapshot keeps the machine's newest screen (ADR-0079).
-    func stageSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async throws
+    // A stopped machine's snapshot keeps the machine's newest screen (ADR-0079); a suspended one's takes its saved
+    // memory with clones of its files when asked (ADR-0064).
+    func stageSnapshot(_ snapshot: UUID, of id: VirtualMachineID, withSuspendedMemory: Bool) async throws
     // `screen` is a PNG of the display, which a running machine's snapshot keeps.
     func commitSnapshot(_ record: SnapshotRecord, screen: Data?, of id: VirtualMachineID) async throws
     // Rewrites the manifest whole, as when a snapshot is renamed or kept or its agent's session ends.
@@ -70,7 +71,11 @@ public protocol MachineStore: Sendable {
     func details(of record: SnapshotRecord, of id: VirtualMachineID) async -> SnapshotDetails
     func discardStagedSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async
     func deleteSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async throws
+    // Discards a suspension first: its memory belongs to the disks the revert replaces.
     func revert(_ id: VirtualMachineID, to snapshot: UUID) async throws
+    // The suspension the machine's bundle holds, nil when none, and its end (ADR-0064).
+    func suspension(of id: VirtualMachineID) async throws -> Suspension?
+    func discardSuspension(of id: VirtualMachineID) async throws
 
     // What the root disk takes, from one stat; nil when it is missing.
     func diskUsage(of id: VirtualMachineID) async -> DiskUsage?

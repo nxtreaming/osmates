@@ -2,7 +2,7 @@ import AppKit
 import OSMatesDomain
 import OSMatesPresentation
 
-// Quit has no shortcut until UI-11 asks first, since quitting stops the machine (ADR-0048).
+// Quit has no shortcut until UI-11 asks first, since quitting suspends or stops the machine (ADR-0048, ADR-0064).
 enum MainMenu {
     @MainActor
     static func make(traits: MachineTraits, clipboardDelegate: NSMenuDelegate) -> NSMenu {
@@ -87,6 +87,7 @@ enum MainMenu {
         let menu = NSMenu(title: String(localized: "Machine"))
         add(String(localized: "Start"), #selector(MachineWindowController.startMachine(_:)), "r", to: menu)
         add(String(localized: "Pause"), #selector(MachineWindowController.pauseOrResume(_:)), to: menu)
+        add(String(localized: "Suspend"), #selector(MachineWindowController.suspendMachine(_:)), to: menu)
         add(
             String(localized: "Shut Down"), #selector(MachineWindowController.shutDownMachine(_:)), "r",
             [.command, .shift], to: menu)

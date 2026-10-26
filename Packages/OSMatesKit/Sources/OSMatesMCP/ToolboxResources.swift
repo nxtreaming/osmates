@@ -149,14 +149,17 @@ extension VirtualMachineToolbox {
         - The `osmates` command line is the person's tool, not yours: use these tools.
 
         ## Machines
-        - `vm_list` shows running machines, `include_stopped` all of them, and machines being created; `vm_info` one \
-        in detail, with its guest agent, addresses, screen state and snapshots.
+        - `vm_list` shows running and suspended machines, `include_stopped` all of them, and machines being \
+        created; `vm_info` one in detail, with its guest agent, addresses, screen state and snapshots.
         - A creation that was interrupted goes on with `vm_create` and `resume`, or goes with `vm_delete`.
         - A machine in state `paused` says why: the host's disk is full or nearly full, its TPM cannot save its \
         state, or the person paused it. Input, new guest commands and resizes fail until it runs again. One paused for \
         the disk continues by itself once there is room. `vm_stop` shuts down the guest of one paused because the \
         disk is nearly full, and turns off at once one paused because the disk is full. Do not resume a machine you \
         did not pause.
+        - A machine in state `suspended` has its memory saved: `vm_start` resumes it where it was, with new job and \
+        process ids. `vm_stop` refuses it unless `discard_memory` throws the memory away; ask the user first. \
+        `vm_suspend` suspends a running machine.
         - `vm_start`, `vm_clone` and `vm_snapshot` refuse when the Mac's disk has too little room, with how much to \
         free; tell the user. A machine whose guest kernel panicked is `failed` with the panic in its detail.
         - A guest short of room: `vm_stop` the machine, `vm_grow_disk` it to a larger size, and `vm_start` it; the \

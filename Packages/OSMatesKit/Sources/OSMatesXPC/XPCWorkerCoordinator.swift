@@ -135,6 +135,11 @@ public final class XPCWorkerCoordinator: WorkerCoordinator {
         case .powerOff:
             try await control.powerOff()
             return .done
+        case .stop:
+            try await control.stop()
+            return .done
+        case .suspend:
+            return .suspended(try await control.suspend())
         case .forwards:
             return .forwards(try await control.forwards())
         case .openGuestStream:
