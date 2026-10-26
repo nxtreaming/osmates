@@ -12,12 +12,13 @@ use crate::protocol::{self, Request, RpcError};
 use crate::tunnel::TUNNELS;
 use crate::update::{HangUp, Updates};
 use crate::{
-    accessibility, clipboard, clock, disks, display, dragdrop, files, info, network, power, session,
+    accessibility, clipboard, clock, disks, display, dragdrop, files, info, network, power,
+    session, share,
 };
 
 pub const MAX_IN_FLIGHT: usize = 64;
 
-const METHODS: [&str; 31] = [
+const METHODS: &[&str] = &[
     "process/start",
     "process/input",
     "process/output",
@@ -47,6 +48,8 @@ const METHODS: [&str; 31] = [
     "tunnel/send",
     "tunnel/read",
     "tunnel/close",
+    "share/mount",
+    "share/replay",
     "update/write",
     "update/apply",
 ];
@@ -282,6 +285,8 @@ fn dispatch(method: &str, params: Value, data: &[u8], connection: u64) -> Answer
         "tunnel/send" => answer(TUNNELS.send(serde_json::from_value(params)?, data)),
         "tunnel/read" => answer_with(TUNNELS.read(serde_json::from_value(params)?)),
         "tunnel/close" => done(TUNNELS.close(serde_json::from_value(params)?)),
+        "share/mount" => answer(share::mount(serde_json::from_value(params)?)),
+        "share/replay" => answer(share::replay(serde_json::from_value(params)?)),
         _ => Err(RpcError::new(
             RpcError::METHOD_NOT_FOUND,
             format!("there is no method \"{method}\""),
@@ -415,7 +420,14 @@ mod tests {
         let response = host.call("hello", json!({ "version": 2 }));
         assert_eq!(response["result"]["version"], 2);
         assert_eq!(response["result"]["methods"], json!(METHODS));
-        for method in ["tunnel/open", "tunnel/send", "tunnel/read", "tunnel/close"] {
+        for method in [
+            "tunnel/open",
+            "tunnel/send",
+            "tunnel/read",
+            "tunnel/close",
+            "share/mount",
+            "share/replay",
+        ] {
             assert!(METHODS.contains(&method), "{method}");
         }
         for method in METHODS {
@@ -471,6 +483,8 @@ mod tests {
             ("tunnel/send", json!({ "tunnel": 1 })),
             ("tunnel/read", json!({ "tunnel": 1 })),
             ("tunnel/close", json!({ "tunnel": 1 })),
+            ("share/mount", json!({ "generation": 1 })),
+            ("share/replay", json!({ "items": 1 })),
         ];
         assert_eq!(calls.len(), METHODS.len() - 2);
         for (method, mut params) in calls {

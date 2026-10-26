@@ -9,6 +9,7 @@ mod disks;
 mod display;
 mod dragdrop;
 mod files;
+mod gitignore;
 #[cfg(any(windows, target_os = "macos", test))]
 mod helper;
 mod identity;
@@ -29,6 +30,7 @@ mod service;
 mod session;
 #[cfg(target_os = "macos")]
 mod setup;
+mod share;
 mod stream;
 mod tunnel;
 mod update;
@@ -36,11 +38,13 @@ mod update;
 mod users;
 #[cfg(unix)]
 mod vsock;
+mod workspace;
 
 use std::process::ExitCode;
 
-// In macOS, `setup` serves the host once on port 1024 as the account while a new machine is created (ADR-0080), and
-// the LaunchAgent runs `session` in each user's session for the accessibility tree (ADR-0081).
+// Without an argument it serves on vsock; `workspace changes <root>` lists a workspace's changes for the host
+// (ADR-0082). In macOS, `setup` serves the host once on port 1024 as the account while a new machine is created
+// (ADR-0080), and the LaunchAgent runs `session` in each user's session for the accessibility tree (ADR-0081).
 #[cfg(unix)]
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -51,6 +55,13 @@ fn main() -> ExitCode {
         Some(Mode::SetUp) => setup::run(),
         #[cfg(target_os = "macos")]
         Some(Mode::Session) => ExitCode::from(helper::serve_session()),
+        Some(Mode::Workspace(rest)) => match workspace::run(rest) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("{error}");
+                ExitCode::FAILURE
+            }
+        },
         None => {
             eprintln!("usage: {USAGE}");
             ExitCode::from(64)
@@ -60,30 +71,32 @@ fn main() -> ExitCode {
 
 #[cfg(unix)]
 #[derive(Debug, PartialEq)]
-enum Mode {
+enum Mode<'a> {
     Serve,
     #[cfg(target_os = "macos")]
     SetUp,
     #[cfg(target_os = "macos")]
     Session,
+    Workspace(&'a [&'a str]),
 }
 
 #[cfg(unix)]
-fn mode(arguments: &[&str]) -> Option<Mode> {
+fn mode<'a>(arguments: &'a [&'a str]) -> Option<Mode<'a>> {
     match arguments {
         [] => Some(Mode::Serve),
         #[cfg(target_os = "macos")]
         ["setup"] => Some(Mode::SetUp),
         #[cfg(target_os = "macos")]
         ["session"] => Some(Mode::Session),
+        ["workspace", rest @ ..] => Some(Mode::Workspace(rest)),
         _ => None,
     }
 }
 
 #[cfg(target_os = "macos")]
-const USAGE: &str = "osmates-agent [setup | session]";
+const USAGE: &str = "osmates-agent [setup | session | workspace changes <root>]";
 #[cfg(all(unix, not(target_os = "macos")))]
-const USAGE: &str = "osmates-agent";
+const USAGE: &str = "osmates-agent [workspace changes <root>]";
 
 #[cfg(unix)]
 fn serve() -> ExitCode {
@@ -126,8 +139,8 @@ fn serve() -> ExitCode {
 // `install` puts the agent in Program Files and starts it as a service, which runs it with `service`; `display`
 // makes the virtio GPU's display the only one, at the scale `--scale` gives, 1 or 2; the service runs `session <pipe>`
 // in the user's session for a desktop program and the display, and `session <pipe> resident` for the clipboard and
-// the accessibility tree; the host runs `archive` on the desktop for the clipboard's files. Without an argument it
-// serves from the console.
+// the accessibility tree; the host runs `archive` on the desktop for the clipboard's files and for a workspace's copy,
+// and `workspace` for its changes. Without an argument it serves from the console.
 #[cfg(windows)]
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -142,6 +155,7 @@ fn main() -> ExitCode {
             }
         },
         ["archive", rest @ ..] => archive::run(rest),
+        ["workspace", rest @ ..] => workspace::run(rest),
         ["service"] => service::dispatch(),
         ["session", pipe, mode @ ..] if mode.is_empty() || mode == ["resident"] => {
             let served = if mode.is_empty() {
@@ -158,7 +172,7 @@ fn main() -> ExitCode {
         [] => serial::run(update::this_agent()),
         _ => {
             eprintln!(
-                "usage: osmates-agent [install | service | display [--scale 1|2] | session <pipe> [resident] | archive ...]"
+                "usage: osmates-agent [install | service | display [--scale 1|2] | session <pipe> [resident] | archive ... | workspace changes <root>]"
             );
             return ExitCode::from(64);
         }
