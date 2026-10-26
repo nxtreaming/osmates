@@ -39,7 +39,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         case powersOff
         // The agent answers with this error, as when Windows refuses.
         case refused(String)
-        // The agent answers -32007, as Linux's and macOS's do.
+        // The agent answers -32007, as Linux's does.
         case unavailable
         // No answer until the request is given up.
         case hangs
@@ -1215,7 +1215,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         case .refused(let reason):
             throw ServiceError.guestRequestFailed(reason)
         case .unavailable:
-            throw ServiceError.guestFeatureUnavailable("the agent shuts down Windows guests only")
+            throw ServiceError.guestFeatureUnavailable("the agent leaves Linux's shutdown to the power button")
         case .hangs:
             try await Task.sleep(for: .seconds(3600))
         case .ignored:
