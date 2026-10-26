@@ -248,14 +248,14 @@ extension IntegrationTests.MacOS {
         #expect(try await screen.shows(backAtTheStart), "1000 pixels left did not bring Golden Gate back")
     }
 
-    // Terminal back in front, for the lock screen's check.
-    private func bringsTerminalBack(_ screen: MacScreen) async throws {
+    // Terminal back in front, for the lock screen's check, showing what the paste step echoed.
+    func bringsTerminalBack(_ screen: MacScreen) async throws {
         _ = try screen.environment.osmatesSSH(
             screen.machine, "pkill -x 'System Settings'; rm -rf ~/FX30; open -a Terminal")
         #expect(
             try await screen.shows(timeout: .seconds(30)) { lines in
                 screen.frontmostApp(in: lines)?.hasPrefix("Terminal") == true
-                    && lines.contains { $0.text.contains("The install was successful") }
+                    && lines.contains { $0.text.contains("Xin chào") }
                     && !lines.contains { $0.text.hasPrefix("row ") || $0.text.hasPrefix("level ") }
             }, "Terminal is back: \(screen.textOrError())")
     }
