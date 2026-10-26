@@ -87,7 +87,26 @@ public actor MachineLibrary {
 
     // With a Windows machine's VM generation. Never provisioning: the creation's set-up boot used it (ADR-0080).
     public func startSpec(for machine: MachineConfiguration) async throws -> VirtualMachineSpec {
-        spec(for: try await withGeneration(machine))
+        spec(for: try await withGeneration(withImageSize(machine)))
+    }
+
+    // A growth cut before the image grew never happened; one cut after it happened, and the guest is asked for it
+    // (ADR-0088).
+    private func withImageSize(_ machine: MachineConfiguration) async throws -> MachineConfiguration {
+        guard let size = await store.diskUsage(of: machine.id)?.size,
+            var current = try await machines().first(where: { $0.id == machine.id })
+        else { return machine }
+        let recorded = current
+        current.diskSize = size
+        if let growth = current.partitionGrowth, growth.diskSize > size {
+            current.partitionGrowth = nil
+        }
+        if size > recorded.diskSize {
+            current.partitionGrowth = .pending(size)
+        }
+        guard current != recorded else { return current }
+        try await storing { [current] in try await store.update(current) }
+        return current
     }
 
     // MARK: - VM Generation ID (ADR-0064)
@@ -504,21 +523,24 @@ public actor MachineLibrary {
     // Virtualization.framework machine continues at, free now, so that it does not pause at once and so that the
     // writes a clone or a snapshot makes take new room (ADR-0073). A snapshot with memory, `.memory`, also needs the
     // room to save it (ADR-0064). A check that comes up short waits for the trash first, as a creation's does.
-    public func checkRoom(_ purpose: SpacePurpose, for machine: MachineConfiguration) async throws {
+    // A growth also needs `needing` of the space for important use, as a creation needs its whole disk (ADR-0088).
+    public func checkRoom(_ purpose: SpacePurpose, for machine: MachineConfiguration, needing: UInt64 = 0)
+        async throws
+    {
         var volume = try await storing { try await store.libraryVolume() }
-        if Self.shortfall(of: volume, for: purpose, memorySize: machine.memorySize) != nil,
+        if Self.shortfall(of: volume, for: purpose, memorySize: machine.memorySize, needing: needing) != nil,
             await store.settleDeletes(within: Self.deleteWait)
         {
             volume = try await storing { try await store.libraryVolume() }
         }
-        if let refusal = Self.shortfall(of: volume, for: purpose, memorySize: machine.memorySize) {
+        if let refusal = Self.shortfall(of: volume, for: purpose, memorySize: machine.memorySize, needing: needing) {
             throw refusal
         }
     }
 
-    private static func shortfall(of volume: LibraryVolume, for purpose: SpacePurpose, memorySize: UInt64)
-        -> ServiceError?
-    {
+    private static func shortfall(
+        of volume: LibraryVolume, for purpose: SpacePurpose, memorySize: UInt64, needing: UInt64
+    ) -> ServiceError? {
         if volume.free < HostRoom.toRun {
             return .insufficientSpace(
                 needed: HostRoom.toRun, available: volume.free, volume: volume.name,
@@ -528,6 +550,10 @@ public actor MachineLibrary {
         if purpose == .memory, volume.available < memory {
             return .insufficientSpace(
                 needed: memory, available: volume.available, volume: volume.name, purpose: .memory)
+        }
+        if volume.available < needing {
+            return .insufficientSpace(
+                needed: needing, available: volume.available, volume: volume.name, purpose: purpose)
         }
         return nil
     }
@@ -698,11 +724,13 @@ public actor MachineLibrary {
     // MARK: - Clones (ADR-0033)
 
     // A clone of `source`, from `files` when they hold a snapshot of it. It keeps the source's system, account,
-    // password and shares, and gets a new identity: identifier, name, MAC address and machine identifier.
+    // password and shares, and gets a new identity: identifier, name, MAC address and machine identifier. A clone of
+    // `snapshot` has the snapshot's disk size and the growth its guest had yet to make then (ADR-0088).
     // `staging` writes `files` from a running source, which it holds, so it runs once the clone is checked and its name
     // held (ADR-0053).
     public func clone(
-        _ source: MachineConfiguration, files: SnapshotFiles?, snapshot: String?, as name: String, isEphemeral: Bool,
+        _ source: MachineConfiguration, files: SnapshotFiles?, snapshot: SnapshotRecord?, as name: String,
+        isEphemeral: Bool,
         owner: MachineOwner?, clipboard: ClipboardSharing? = nil, shares: [SharedFolder]? = nil, creator: String? = nil,
         preset: MachinePreset? = nil, staging: (@Sendable () async throws -> Void)? = nil
     ) async throws -> MachineConfiguration {
@@ -722,7 +750,11 @@ public actor MachineLibrary {
         clone.owner = owner
         // A Mac port serves one machine at a time (ADR-0084).
         clone.forwards = nil
-        clone.origin = MachineOrigin(machine: source.id, name: source.name, snapshot: snapshot)
+        clone.origin = MachineOrigin(machine: source.id, name: source.name, snapshot: snapshot?.name)
+        if let snapshot {
+            clone.diskSize = snapshot.hardware.diskSize
+            clone.partitionGrowth = snapshot.partitionGrowth
+        }
         // A clone is another machine that may run again what its source ran (ADR-0064).
         clone.generation = source.generation.map { .random(onVolume: $0.volume) }
         clone.network = source.network.map { network in
@@ -881,13 +913,14 @@ public actor MachineLibrary {
     }
 
     public func newSnapshot(
-        named name: String?, origin: SnapshotOrigin = .manual, hardware: MachineHardware, includingMemory: Bool
+        named name: String?, origin: SnapshotOrigin = .manual, hardware: MachineHardware, includingMemory: Bool,
+        partitionGrowth: PartitionGrowth? = nil
     ) throws -> SnapshotRecord {
         let now = Date.now
         let record = SnapshotRecord(
             name: name ?? origin.automaticName ?? now.formatted(.iso8601), createdAt: now,
             includesMemory: includingMemory, hostBuild: includingMemory ? hostBuild : nil, origin: origin,
-            hardware: hardware)
+            hardware: hardware, partitionGrowth: partitionGrowth)
         do {
             try record.validate()
         } catch {
@@ -988,7 +1021,7 @@ public actor MachineLibrary {
     // Every revert gives a Windows machine a new VM generation, with memory or without: the guest runs again from a
     // state it ran from before. A memory snapshot puts back the processors, memory and display it was saved with, so
     // that the memory meets its configuration; a disk snapshot keeps today's. The disk's size follows the disk
-    // (ADR-0079). Returns the machine as it is now.
+    // (ADR-0079), and so does a growth its guest had yet to make (ADR-0088). Returns the machine as it is now.
     public func revert(_ machine: MachineConfiguration, to snapshot: SnapshotRecord) async throws
         -> MachineConfiguration
     {
@@ -1000,12 +1033,13 @@ public actor MachineLibrary {
         guard var current = try await machines().first(where: { $0.id == machine.id }) else {
             throw ServiceError.noSuchMachine(machine.name)
         }
-        let hardware = current.hardware
+        let recorded = current
         if snapshot.includesMemory {
             current.hardware = snapshot.hardware
         }
         current.diskSize = snapshot.hardware.diskSize
-        if current.hardware != hardware {
+        current.partitionGrowth = snapshot.partitionGrowth
+        if current != recorded {
             try await storing { [current] in try await store.update(current) }
         }
         guard machine.operatingSystem == .windows else { return current }
@@ -1051,6 +1085,72 @@ public actor MachineLibrary {
             extentsBefore: before.extents, extentsAfter: after.extents, bytesWritten: written,
             seconds: (clock.now - started) / .seconds(1))
         return (compaction, after)
+    }
+
+    // MARK: - Disk growth (ADR-0088)
+
+    // config.json first and put back when the image did not grow, so that a cut growth happened or did not.
+    public func growDisk(
+        of machine: MachineConfiguration, to size: UInt64, progress: @escaping @Sendable (Double) -> Void
+    ) async throws -> (result: DiskGrowthResult, machine: MachineConfiguration) {
+        let clock = ContinuousClock()
+        let started = clock.now
+        guard let current = try await machines().first(where: { $0.id == machine.id }) else {
+            throw ServiceError.noSuchMachine(machine.name)
+        }
+        let kind: DiskGrowth.Kind
+        do {
+            kind = try DiskGrowth.validate(current: current.diskSize, requested: size)
+        } catch {
+            throw ServiceError.diskNotGrowable(current.name, error)
+        }
+        var grown = current
+        grown.partitionGrowth = .pending(size)
+        if kind == .askGuestAgain {
+            try await storing { [grown] in try await store.update(grown) }
+            let result = DiskGrowthResult(
+                before: size, after: size, askedGuestAgain: true, seconds: (clock.now - started) / .seconds(1))
+            return (result, grown)
+        }
+        let plan = try await storing { [current] in
+            do {
+                return try await store.growthPlan(of: current.id, to: size, system: current.operatingSystem)
+            } catch let problem as DiskLayoutProblem {
+                throw Self.refusal(problem, of: current.name)
+            }
+        }
+        try await checkRoom(.diskGrowth, for: current, needing: size - min(size, plan.current) + plan.hostWrites)
+        grown.diskSize = size
+        try await storing { [grown] in try await store.update(grown) }
+        do {
+            try await storing { try await store.growDisk(of: current.id, plan, progress: progress) }
+        } catch {
+            try? await store.update(current)
+            throw error
+        }
+        let result = DiskGrowthResult(
+            before: current.diskSize, after: size, movedRecovery: plan.macOS?.move.map { _ in plan.hostWrites },
+            askedGuestAgain: false, seconds: (clock.now - started) / .seconds(1))
+        return (result, grown)
+    }
+
+    private static func refusal(_ problem: DiskLayoutProblem, of name: String) -> ServiceError {
+        switch problem {
+        case .volumeCannotClone(let volume): .diskGrowthNeedsClones(name, volume: volume)
+        default: .diskLayoutNotGrowable(name, reason: problem.description)
+        }
+    }
+
+    // Only for the growth still pending; returns whether a later start tries again.
+    public func recordPartitionGrowth(_ outcome: PartitionGrowthOutcome, of id: VirtualMachineID, expected: UInt64)
+        async throws -> Bool
+    {
+        guard var current = try await machines().first(where: { $0.id == id }),
+            let pending = current.partitionGrowth, pending.diskSize == expected
+        else { return false }
+        current.partitionGrowth = pending.recording(outcome)
+        try await storing { [current] in try await store.update(current) }
+        return current.partitionGrowth?.retries ?? false
     }
 
     private func mapStorageErrors<Result>(_ operation: () throws -> Result) throws -> Result {

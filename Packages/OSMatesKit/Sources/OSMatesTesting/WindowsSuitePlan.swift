@@ -114,6 +114,8 @@ public enum WindowsSuitePlan {
         Step("disk-compact", needs: [.fragmentedDisk, .agent]),
         Step("restart-loop", needs: [.agent]),
         Step("bitlocker", needs: [.agent]),
+        // ST-01: grown by 8 GiB while stopped, WinRE made again at the end and C: extended, BitLocker on (ADR-0088).
+        Step("disk-grow", needs: [.bitLocker, .desktop]),
         Step("keyboard-layouts", needs: [.desktop]),
         Step("lock-and-sign-out", needs: [.desktop]),
         Step("power-button", needs: [.agent]),

@@ -738,6 +738,7 @@ public actor AgentAccess {
             case .clone: "cloning"
             case .run: "running throwaway clones of"
             case .delete: "deleting"
+            case .growDisk: "growing the disk of"
             }
         guard operation.kind != .create else { return what }
         return "\(what) \(facts?.name ?? "machines")"

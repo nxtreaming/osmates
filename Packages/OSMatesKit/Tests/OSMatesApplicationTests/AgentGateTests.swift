@@ -96,6 +96,9 @@ import Testing
         Call(name: "delete", asked: .grant(.lifecycle), leases: nil) { gate, machine in
             try await gate.deleteMachine(named: machine.name)
         },
+        Call(name: "grow disk", asked: .grant(.lifecycle), leases: true) { gate, machine in
+            _ = try await gate.startJob(.growDisk(machine: machine.name, size: 16 << 30), media: nil)
+        },
         Call(name: "clone", asked: .grant(.lifecycle), leases: false) { gate, machine in
             _ = try await gate.cloneMachine(CloneRequest(source: machine.name, name: "copy"))
         },
@@ -190,6 +193,27 @@ import Testing
             let holder = try await world.supervisor.info(of: machine.name).control?.holder.session
             #expect((holder == session.process) == leases, "\(name)")
         }
+    }
+
+    // An agent's growth takes the lease, so its session's snapshot has the size before, which Undo gives back
+    // (ADR-0088).
+    @Test func undoGivesBackTheSizeBeforeAnAgentGrewTheDisk() async throws {
+        let machine = try await world.machine()
+        try await world.grant([.lifecycle], on: .machine("dev"), for: .always)
+        let gate = world.gate(try await world.session())
+
+        let started = try await gate.startJob(.growDisk(machine: machine.name, size: 16 << 30), media: nil)
+        let ended = try await gate.job(started.id, waiting: .seconds(30))
+
+        #expect(ended.state == .succeeded, "\(ended)")
+        #expect(try await world.library.machine(named: "dev").diskSize == 16 << 30)
+        let taken = try await world.supervisor.snapshots(of: "dev").map(\.record).filter { $0.session != nil }
+        #expect(taken.map(\.hardware.diskSize) == [8 << 30] && taken.first?.partitionGrowth == nil)
+
+        _ = try await world.supervisor.undoAgentSession(of: "dev")
+
+        let undone = try await world.library.machine(named: "dev")
+        #expect(undone.diskSize == 8 << 30 && undone.partitionGrowth == nil)
     }
 
     // A workspace's copies are host transfers that an allowed folder covers, and are asked about otherwise (ADR-0082).

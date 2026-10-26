@@ -12,6 +12,8 @@
   names the snapshot taken before the revert. [ADR-0084](0084-port-forwards-through-the-guest-agent.md) adds
   `vm_forward` to the machines: 35 tools. [ADR-0082](0082-workspaces-and-shares-on-virtualization.md) adds
   `vm_workspace_push` and `vm_workspace_diff` to the guest group: 37 tools.
+  [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md) adds `vm_grow_disk` to the machines:
+  38 tools.
 - Date: 2026-10-08
 - Evidence: `ToolSchemaTests`, `MCPServerTests`, `VirtualMachineToolboxTests`, `OSMatesClientsTests`,
   `VisionTextRecognizerTests`, `IntegrationTests.AgentProtocol`, `IntegrationTests.ClientContract`

@@ -151,6 +151,18 @@ import Testing
         }
     }
 
+    // A growth reaches only the Mac's room, which the room check guards; it takes the lease, so that the session's
+    // snapshot comes first and Undo gives the disk back with its size (ADR-0088).
+    @Test func growingADiskIsLifecycleAndTakesTheLease() throws {
+        let operations = try AgentOperation.classify(
+            .growDisk(machine: "dev", size: 72 << 30), by: "me", media: nil, diffs: diffs
+        ) { _ in dev }
+        #expect(operations == [.growDisk(dev)])
+        #expect(operations[0].kind == .growDisk && operations[0].kind.rawValue == "grow_disk")
+        #expect(operations[0].scopes == [.lifecycle] && operations[0].needsControl && operations[0].question == nil)
+        #expect(AgentProfile.operator.allows(.growDisk) && !AgentProfile.readOnly.allows(.growDisk))
+    }
+
     // Removing needs scope network and the lease; each request that adds asks the person too (ADR-0084).
     @Test func forwardsNeedNetworkAndAskForEachAddition() {
         let removal = AgentOperation.forward(dev, adding: [])

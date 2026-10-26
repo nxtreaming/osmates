@@ -43,6 +43,8 @@
   and has `ssh` reach Windows through the guest agent while its firewall drops port 22.
   [ADR-0082](0082-workspaces-and-shares-on-virtualization.md) adds `workspace` after `file-copy` and `share-events`
   after `shares-reads` to point 1, 57 steps in all.
+  [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md) adds `disk-grow` after `bitlocker` to
+  point 1, 58 steps in all.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `keepsOneBase`, `comparesDevicesWithoutSerials`,

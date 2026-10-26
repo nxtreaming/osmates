@@ -40,6 +40,10 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
   machine the person paused says so and refuses input the same way; do not resume a machine you did not pause.
 - `vm_start`, `vm_clone` and `vm_snapshot` can be refused for room on the Mac's disk, with how much to free. A
   machine whose guest kernel panicked is `failed`, with the panic in its detail.
+- A guest that runs out of room: `vm_stop` it, `vm_grow_disk` to a larger `size_gib`, then `vm_start`. The guest
+  grows its system volume at that start. Until it has, `vm_info` shows the growth and why it waits; `vm_events`
+  says when the volume grew. A disk never shrinks; a snapshot keeps the size it was taken with, and `vm_revert` to
+  it gives that size back.
 - `vm_create` makes a Linux machine from a cloud image in about a minute. `macos` downloads about 17 GB and ends
   with the guest agent installed, and `windows` needs the path of an ISO image the user has and installs for 20
   minutes; both need the account's password, so ask before creating those.

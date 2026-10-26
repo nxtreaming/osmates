@@ -28,6 +28,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     public var generation: MachineGeneration?
     // A spec file may leave it out, which is none (ADR-0084).
     public var forwards: [PortForward]?
+    // The disk size the guest's system volume is to fill, which the worker asks its agent for (ADR-0088).
+    public var partitionGrowth: UInt64?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -47,7 +49,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         shares: [SharedFolder]? = nil,
         shortcuts: ShortcutProfile? = nil,
         generation: MachineGeneration? = nil,
-        forwards: [PortForward]? = nil
+        forwards: [PortForward]? = nil,
+        partitionGrowth: UInt64? = nil
     ) {
         self.id = id
         self.name = name
@@ -67,6 +70,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.shortcuts = shortcuts
         self.generation = generation
         self.forwards = forwards
+        self.partitionGrowth = partitionGrowth
     }
 
     public func validate() throws {

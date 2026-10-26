@@ -65,6 +65,31 @@ extension IntegrationTests {
             print("HostStorage: a shared image split in \(split), its source's next write took \(next).")
         }
 
+        // A growth truncates a stopped disk that shares its data with a snapshot (ADR-0088): whether the truncation
+        // pays ADR-0053's split, and what the next write takes after it, for the ADR.
+        @Test(.timeLimit(.minutes(5)))
+        func growsADiskThatSharesItsData() async throws {
+            let folder = try folder("grow")
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let image = try fragmentedImage(in: folder)
+            let snapshot = folder.appending(path: "snapshot.img")
+            #expect(copyfile(image.path, snapshot.path, nil, copyfile_flags_t(COPYFILE_CLONE_FORCE)) == 0)
+            let stream = try IntegrationEnvironment.cloneID(of: image)
+            let extents = try await IntegrationEnvironment.extents(of: image)
+
+            let truncation = try ContinuousClock().measure {
+                try IntegrationEnvironment.grow(image, to: 2 << 30)
+            }
+            let split = try IntegrationEnvironment.cloneID(of: image) != stream
+            let next = try IntegrationEnvironment.timedRewrite(image)
+
+            #expect(try FileManager.default.attributesOfItem(atPath: image.path)[.size] as? UInt64 == 2 << 30)
+            #expect(try FileManager.default.attributesOfItem(atPath: snapshot.path)[.size] as? UInt64 == 1 << 30)
+            print(
+                "HostStorage: growing a disk of \(extents) extents that shares its data took \(truncation), "
+                    + (split ? "with" : "without") + " a data stream of its own; its next write took \(next).")
+        }
+
         @Test(.timeLimit(.minutes(5)))
         func failsWithoutClones() async throws {
             let environment = try #require(environment)

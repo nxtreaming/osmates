@@ -12,7 +12,7 @@ use crate::protocol::{self, Request, RpcError};
 use crate::tunnel::TUNNELS;
 use crate::update::{HangUp, Updates};
 use crate::{
-    accessibility, clipboard, clock, disks, display, dragdrop, files, info, network, power,
+    accessibility, clipboard, clock, disks, display, dragdrop, files, grow, info, network, power,
     session, share,
 };
 
@@ -50,6 +50,7 @@ const METHODS: &[&str] = &[
     "tunnel/close",
     "share/mount",
     "share/replay",
+    "disk/grow",
     "update/write",
     "update/apply",
 ];
@@ -287,6 +288,7 @@ fn dispatch(method: &str, params: Value, data: &[u8], connection: u64) -> Answer
         "tunnel/close" => done(TUNNELS.close(serde_json::from_value(params)?)),
         "share/mount" => answer(share::mount(serde_json::from_value(params)?)),
         "share/replay" => answer(share::replay(serde_json::from_value(params)?)),
+        "disk/grow" => answer(grow::grow(serde_json::from_value(params)?)),
         _ => Err(RpcError::new(
             RpcError::METHOD_NOT_FOUND,
             format!("there is no method \"{method}\""),
@@ -427,6 +429,7 @@ mod tests {
             "tunnel/close",
             "share/mount",
             "share/replay",
+            "disk/grow",
         ] {
             assert!(METHODS.contains(&method), "{method}");
         }
@@ -485,6 +488,7 @@ mod tests {
             ("tunnel/close", json!({ "tunnel": 1 })),
             ("share/mount", json!({ "generation": 1 })),
             ("share/replay", json!({ "items": 1 })),
+            ("disk/grow", json!({ "diskSize": "large" })),
         ];
         assert_eq!(calls.len(), METHODS.len() - 2);
         for (method, mut params) in calls {

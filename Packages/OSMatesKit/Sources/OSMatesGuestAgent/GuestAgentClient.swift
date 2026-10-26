@@ -252,6 +252,27 @@ public final class GuestAgentClient: GuestAgent {
             fresh: result.fresh)
     }
 
+    // MARK: - Disk growth (ADR-0088)
+
+    // The guest's tools may take minutes, on the guest's clock (ADR-0046).
+    public func growDisk(to size: UInt64) async throws -> GuestDiskGrowth {
+        let reply: GrowReply = try await channel.call(
+            "disk/grow", GrowParams(diskSize: size), timeout: Self.growDeadline)
+        guard let result = GuestDiskGrowth.Result(rawValue: reply.result) else {
+            throw channel.violation("The agent answered a disk growth with \(GuestText.quoted(reply.result)).")
+        }
+        return GuestDiskGrowth(
+            result: result,
+            reason: reply.reason.map { String(GuestText.printable($0).prefix(GuestDiskGrowth.maximumReason)) },
+            diskSize: reply.diskSize,
+            volume: String(GuestText.printable(reply.volume).prefix(GuestDiskGrowth.maximumVolume)),
+            partitionSize: reply.partitionSize, volumeSize: reply.volumeSize, volumeFree: reply.volumeFree,
+            spaceAfter: reply.spaceAfter,
+            recovery: reply.recovery.map { GuestDiskGrowth.Recovery(size: $0.size, enabled: $0.enabled) })
+    }
+
+    static let growDeadline = Duration.seconds(10 * 60)
+
     public func sessionState() async throws -> GuestSessionState {
         try await sessionState(timeout: nil)
     }
@@ -705,6 +726,27 @@ private struct Mount: Decodable {
     let root: String?
     let mounted: Bool
     let remounted: Bool
+}
+
+private struct GrowParams: Encodable {
+    let diskSize: UInt64
+}
+
+private struct GrowReply: Decodable {
+    struct Recovery: Decodable {
+        let size: UInt64
+        let enabled: Bool
+    }
+
+    let result: String
+    let reason: String?
+    let diskSize: UInt64
+    let volume: String
+    let partitionSize: UInt64
+    let volumeSize: UInt64
+    let volumeFree: UInt64
+    let spaceAfter: UInt64
+    let recovery: Recovery?
 }
 
 private struct ReplayParams: Encodable {

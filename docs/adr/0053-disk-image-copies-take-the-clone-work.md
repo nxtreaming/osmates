@@ -15,6 +15,8 @@
   trash. Point 5 is extended by [ADR-0063](0063-a-creations-worker-ends-with-its-creation.md) to creations: their staged
   files go once their worker has exited. [ADR-0075](0075-disks-give-freed-blocks-back.md) shows its `DiskUsage` in
   `vm info`'s text and the library.
+  [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md) grows a macOS disk in a copy that is
+  swapped in, as a compaction is, and its `grow-disk` job refuses and is refused as a compaction is.
 - Date: 2026-10-14
 - Evidence: `DiskImageFileTests`, `FileMachineStoreTests`; `LibraryTrashTests`, `MachineHoldsTests`, `PausedTimeTests`
   and `DiskImageCopierTests`, also under Thread Sanitizer with `NVMeTests` and `BlockStorageTests`;

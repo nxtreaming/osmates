@@ -96,6 +96,12 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var refusedClockSettings = 0
         var diskFlushes = 0
         var holdsDiskFlushes = false
+        var diskGrowthAnswers: [GuestDiskGrowth] = []
+        var diskGrowthRefusal: ServiceError?
+        var diskGrowths: [UInt64] = []
+        var holdsDiskGrowths = false
+        var diskGrowthsInFlight = 0
+        var mostDiskGrowthsInFlight = 0
         var powerOffOutcome = PowerOffOutcome.powersOff
         var powerOffs = 0
         var whenPoweredOff: (@Sendable (Duration) -> Void)?
@@ -931,6 +937,63 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
             state.mountedGeneration = generation
             state.sharesRoot = point
             return ShareMount(root: point, mounted: true, remounted: remounted)
+        }
+    }
+
+    // MARK: - Disk growth (ADR-0088)
+
+    // The answers to disk/grow in turn, the last one again; without any, the volume fills the disk already.
+    public var diskGrowthAnswers: [GuestDiskGrowth] {
+        get { state.withLock { $0.diskGrowthAnswers } }
+        set { state.withLock { $0.diskGrowthAnswers = newValue } }
+    }
+
+    // An error the agent answers disk/grow with, in place of a growth.
+    public var diskGrowthRefusal: ServiceError? {
+        get { state.withLock { $0.diskGrowthRefusal } }
+        set { state.withLock { $0.diskGrowthRefusal = newValue } }
+    }
+
+    // The sizes asked for, one per call.
+    public var diskGrowths: [UInt64] {
+        state.withLock { $0.diskGrowths }
+    }
+
+    // While set, a growth waits, as a guest's tools at work.
+    public var holdsDiskGrowths: Bool {
+        get { state.withLock { $0.holdsDiskGrowths } }
+        set { state.withLock { $0.holdsDiskGrowths = newValue } }
+    }
+
+    public var mostDiskGrowthsInFlight: Int {
+        state.withLock { $0.mostDiskGrowthsInFlight }
+    }
+
+    public static func filling(_ size: UInt64, volume: String = "/") -> GuestDiskGrowth {
+        GuestDiskGrowth(
+            result: .alreadyFills, diskSize: size, volume: volume, partitionSize: size - (2 << 20),
+            volumeSize: size - (3 << 20), volumeFree: size / 2, spaceAfter: 1 << 20)
+    }
+
+    public func growDisk(to size: UInt64) async throws -> GuestDiskGrowth {
+        try await answer("disk/grow")
+        state.withLock { state in
+            state.diskGrowths.append(size)
+            state.diskGrowthsInFlight += 1
+            state.mostDiskGrowthsInFlight = max(state.mostDiskGrowthsInFlight, state.diskGrowthsInFlight)
+        }
+        defer { state.withLock { $0.diskGrowthsInFlight -= 1 } }
+        while holdsDiskGrowths {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try checkConnected()
+        return try state.withLock { state in
+            if let refusal = state.diskGrowthRefusal { throw refusal }
+            guard let first = state.diskGrowthAnswers.first else { return Self.filling(size) }
+            if state.diskGrowthAnswers.count > 1 {
+                state.diskGrowthAnswers.removeFirst()
+            }
+            return first
         }
     }
 

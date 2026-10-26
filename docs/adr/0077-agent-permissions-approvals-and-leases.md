@@ -34,6 +34,8 @@
   [ADR-0084](0084-port-forwards-through-the-guest-agent.md) uses scope `network` for forwards of the Mac's ports and
   shows it, adds the `forward` kind to the operator profile, and asks the person for each request that adds one; a
   stream to a guest's port, ssh's, is the person's.
+  [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md) adds the operation `grow_disk`, in
+  scope `lifecycle` and the operator profile, which takes the machine's lease.
 - Date: 2026-10-24
 - Evidence: `AgentOperationTests`, `AgentProfileTests`, `PermissionGrantTests`, `LeaseBookTests`, `ApprovalTests`,
   `AgentClientTests`, `SnapshotRecordTests`, `MachineConfigurationTests.keepsTheCreatorAndTheAdministrator`,
@@ -160,7 +162,7 @@ user cannot already do.
    | `guest_files` | reading files; writing them | writing | no |
    | `host_transfer` | `vm_push`, `vm_pull`, `vm_run`'s copies, shared folders | copies to the guest | yes, unless the person allowed the folder |
    | `snapshots` | taking and reverting snapshots | yes | no |
-   | `lifecycle` | start, stop, delete, a clone's source; on new machines: create, clone, `vm_run` | start, stop and delete | deleting a machine the client did not make |
+   | `lifecycle` | start, stop, delete, growing the disk, a clone's source; on new machines: create, clone, `vm_run` | start, stop, delete and growing the disk | deleting a machine the client did not make |
    | `network` | DV-01's forwarding, SF-05's egress | | |
 
    A host file a request names, such as installation media, asks each time beside `lifecycle` on new machines. On a

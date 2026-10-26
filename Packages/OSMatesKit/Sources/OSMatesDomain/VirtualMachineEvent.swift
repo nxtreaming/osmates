@@ -33,6 +33,13 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         // A job compacts the machine's disk, which `library()` lists with the job until it ends (ADR-0053).
         case compactionStarted(job: JobID)
         case compactionEnded
+        // A growth's job, and the guest's step at the next start (ADR-0088).
+        case diskGrowthStarted(job: JobID)
+        case diskGrowthEnded
+        case diskGrown(size: UInt64)
+        case partitionGrown(volume: String, size: UInt64, free: UInt64)
+        case partitionGrowthWaits(reason: String)
+        case partitionGrowthFailed(reason: String, retries: Bool)
         // osmatesd counted the disk image's pieces, off the request path, and `info` has them now (ADR-0053).
         case diskCounted(extents: Int)
         // The engine restarted the machine; for Windows, how many quick restarts in a row this makes (ADR-0060).
@@ -127,6 +134,16 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible {
         case .compactionStarted(let job): "compacting its disk (job \(job))"
         case .compactionEnded: "no longer compacting its disk"
         case .diskCounted(let extents): "its disk image is in \(extents) pieces"
+        case .diskGrowthStarted(let job): "growing its disk (job \(job))"
+        case .diskGrowthEnded: "no longer growing its disk"
+        case .diskGrown(let size): "its disk grew to \(DiskGrowth.spoken(size))"
+        case .partitionGrown(let volume, let size, let free):
+            "the guest's \(GuestText.escaped(volume)) grew to \(DiskGrowth.spoken(size)), \(DiskGrowth.spoken(free)) free"
+        case .partitionGrowthWaits(let reason):
+            "the guest's system volume did not grow yet: \(GuestText.escaped(reason)); it tries again at the next start"
+        case .partitionGrowthFailed(let reason, let retries):
+            "the guest's system volume did not grow: \(GuestText.escaped(reason))"
+                + (retries ? "; it tries again at the next start" : "")
         case .restarted(let inARow?) where inARow > 0:
             "the guest restarted (\(inARow) quick restart\(inARow == 1 ? "" : "s") in a row)"
         case .restarted: "the guest restarted"
@@ -177,8 +194,9 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     public var shares: [ShareStatus]?
     // A library machine's root disk.
     public var disk: DiskUsage?
-    // The job compacting that disk (ADR-0053).
+    // The job compacting that disk (ADR-0053), or growing it (ADR-0088).
     public var compaction: JobID?
+    public var diskGrowth: JobID?
     // What the asking agent's client may do with it; nil for the person (ADR-0077).
     public var access: MachineAccess?
     public var control: MachineLease?
@@ -190,8 +208,9 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     public init(
         status: VirtualMachineStatus, configuration: MachineConfiguration? = nil, display: DisplayState? = nil,
         agent: GuestAgentStatus? = nil, snapshots: [SnapshotRecord] = [], clipboard: ClipboardStatus? = nil,
-        shares: [ShareStatus]? = nil, disk: DiskUsage? = nil, compaction: JobID? = nil, access: MachineAccess? = nil,
-        control: MachineLease? = nil, activity: MachineActivity? = nil, forwards: [ForwardStatus]? = nil
+        shares: [ShareStatus]? = nil, disk: DiskUsage? = nil, compaction: JobID? = nil, diskGrowth: JobID? = nil,
+        access: MachineAccess? = nil, control: MachineLease? = nil, activity: MachineActivity? = nil,
+        forwards: [ForwardStatus]? = nil
     ) {
         self.status = status
         self.configuration = configuration
@@ -202,6 +221,7 @@ public struct MachineInfo: Codable, Hashable, Sendable {
         self.shares = shares
         self.disk = disk
         self.compaction = compaction
+        self.diskGrowth = diskGrowth
         self.access = access
         self.control = control
         self.activity = activity

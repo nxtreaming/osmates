@@ -149,6 +149,9 @@
     "%@, paused" : {
 
     },
+    "%@’s disk is being changed; wait for it or cancel it." : {
+
+    },
     "%@’s disks return to %@. Changes since then are lost, yours included. Shared folders and copies on this Mac stay as they are." : {
       "localizations" : {
         "en" : {
@@ -251,6 +254,16 @@
     },
     "A Windows machine's name needs a letter or a hyphen." : {
 
+    },
+    "A disk can’t be made smaller. Reverting to a snapshot taken before brings back %@. %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "A disk can’t be made smaller. Reverting to a snapshot taken before brings back %1$@. %2$@"
+          }
+        }
+      }
     },
     "A machine or a creation has this name." : {
 
@@ -687,6 +700,25 @@
     "General" : {
 
     },
+    "Grow" : {
+
+    },
+    "Grow Disk…" : {
+
+    },
+    "Grow the disk of %@ to %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Grow the disk of %1$@ to %2$@?"
+          }
+        }
+      }
+    },
+    "Growing the disk…" : {
+
+    },
     "Guest" : {
 
     },
@@ -832,6 +864,9 @@
     "Linux" : {
 
     },
+    "Linux grows its root file system to fill the disk at its next start." : {
+
+    },
     "Listening" : {
 
     },
@@ -911,6 +946,9 @@
 
     },
     "New Shared Network…" : {
+
+    },
+    "New Size" : {
 
     },
     "New machines" : {
@@ -1037,6 +1075,9 @@
 
     },
     "On the answer disc of new Windows machines" : {
+
+    },
+    "On This Mac" : {
 
     },
     "Once running" : {
@@ -1253,6 +1294,9 @@
     "Shut Down" : {
 
     },
+    "Shut down %@ to change its disk size." : {
+
+    },
     "Shut down %@ to change its network." : {
 
     },
@@ -1292,7 +1336,7 @@
     "Start with a lowercase letter, then use lowercase letters, digits, - and _." : {
 
     },
-    "Start, stop, clone and delete it" : {
+    "Start, stop, clone and delete it, and grow its disk" : {
 
     },
     "Started %@ ago" : {
@@ -1338,6 +1382,9 @@
 
     },
     "System" : {
+
+    },
+    "System Volume" : {
 
     },
     "Take Snapshot" : {
@@ -1398,6 +1445,12 @@
 
     },
     "The disk can grow past the %@ free on the volume." : {
+
+    },
+    "The disk grew to %@." : {
+
+    },
+    "The disk is at its largest size, %@." : {
 
     },
     "The disk of %@ could not be compacted" : {
@@ -1461,6 +1514,12 @@
     "The snapshot’s screen could not be shown" : {
 
     },
+    "The system volume did not grow yet: %@. It tries again at the next start." : {
+
+    },
+    "The system volume did not grow: %@." : {
+
+    },
     "This Copy Only" : {
 
     },
@@ -1468,6 +1527,9 @@
 
     },
     "This Mac gives a machine at most %lld CPUs." : {
+
+    },
+    "This Mac has %@ available." : {
 
     },
     "This Mac has %lld cores and %@ of memory. This machine may have %lld to %lld processors and %@ to %@." : {
@@ -1479,6 +1541,9 @@
           }
         }
       }
+    },
+    "This Mac has too little room for the disk to grow." : {
+
     },
     "This build does not update itself. Updates come to the copy of OSMates downloaded from osmates.com." : {
 
@@ -1514,6 +1579,9 @@
 
     },
     "Try Again" : {
+
+    },
+    "Try Again at Next Start" : {
 
     },
     "Turn off ssh by Name in Settings to remove exactly those lines." : {
@@ -1641,6 +1709,9 @@
     "Windows Answer Disc" : {
 
     },
+    "Windows grows C: to fill the disk at its next start." : {
+
+    },
     "Windows has not finished shutting down. If the machine stops now, Windows may not start normally, and unsaved work in it is lost." : {
 
     },
@@ -1692,6 +1763,9 @@
     "macOS from an IPSW File…" : {
 
     },
+    "macOS grows its system container to fill the disk at its next start, through the OSMates agent. Without the agent, run “sudo diskutil apfs resizeContainer <APFS Container> 0” in the guest, with the container “diskutil info /” names." : {
+
+    },
     "macOS needs Remote Login, in System Settings > General > Sharing in the guest, and before macOS 27 the guest agent from /Volumes/My Shared Files." : {
 
     },
@@ -1736,6 +1810,9 @@
       }
     },
     "“%@” is being created. Select it in the library to follow or stop it." : {
+
+    },
+    "“%@” is not a disk size, such as 96 GB." : {
 
     },
     "“%@” is not an amount of memory, such as 8 GB or 512 MB." : {

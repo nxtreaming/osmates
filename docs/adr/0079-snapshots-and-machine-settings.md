@@ -25,6 +25,9 @@
   every library machine, and a share the guest has not mounted says why.
   [ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md) checks the snapshot a revert takes first for room as
   any snapshot: a revert whose snapshot is refused is not made.
+  [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md) adds the Storage pane after Hardware
+  and a snapshot's `partitionGrowth`, and a clone of a snapshot takes the snapshot's disk size. It amends point 6: the
+  disk grows through the `grow-disk` job, not `MachineSettingChange`.
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,

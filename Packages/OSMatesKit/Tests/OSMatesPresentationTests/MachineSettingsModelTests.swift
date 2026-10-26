@@ -15,6 +15,7 @@ import Testing
     let library: MachineLibrary
     let supervisor: VirtualMachineSupervisor
     let service: ForwardingService
+    let jobs: JobQueue
     let memory = MachineSettingsMemory(suite: "com.osmates.tests.settings.\(UUID().uuidString)")
 
     init() {
@@ -24,6 +25,7 @@ import Testing
             processes: FakeProcessMonitor(),
             processIdentifier: 1, version: "1", timing: VirtualMachineSupervisor.Timing(rejoinGrace: .milliseconds(10)))
         service = ForwardingService(supervisor)
+        jobs = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem())
     }
 
     func machine(_ name: String = "dev") async throws -> MachineConfiguration {
@@ -53,7 +55,7 @@ import Testing
         -> MachineSettingsModel
     {
         let model = MachineSettingsModel(
-            machine: machine.id, service: service, memory: memory, requestedPane: pane,
+            machine: machine.id, service: service, jobs: jobs, memory: memory, requestedPane: pane,
             timing: MachineSettingsModel.Timing(eventWait: .milliseconds(100), retry: .milliseconds(20)))
         #expect(await model.load())
         return model
@@ -305,7 +307,7 @@ import Testing
         let machine = try await machine()
         try await supervisor.deleteMachine(named: "dev")
         let model = MachineSettingsModel(
-            machine: machine.id, service: service, memory: memory,
+            machine: machine.id, service: service, jobs: jobs, memory: memory,
             timing: MachineSettingsModel.Timing(eventWait: .milliseconds(100), retry: .milliseconds(20)))
 
         await model.run()

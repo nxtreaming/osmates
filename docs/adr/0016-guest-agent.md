@@ -5,6 +5,8 @@
   every run and after each restart of the guest. Point 6 is amended by [ADR-0078](0078-network-start-and-readiness.md):
   `--wait agent` and `wait_for: agent` return once the worker has a verdict on the guest's network, whatever it is, and
   ssh waits up to 30 seconds for the address.
+  [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md) adds `disk/grow`, which grows the
+  guest's system volume to fill a grown disk.
 - Date: 2026-10-07
 - Evidence: `IntegrationTests.GuestAgent`, `IntegrationTests.Snapshots`, `IntegrationTests.CloudImages`,
   `OSMatesGuestAgentTests`, the agent's own tests (`cd osmates-agent && cargo test`)

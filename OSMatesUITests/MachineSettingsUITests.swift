@@ -98,9 +98,59 @@ final class MachineSettingsUITests: XCTestCase {
     func testPanesAreReachableByKeyboard() throws {
         let (_, window) = try settingsWindow()
         window.outlines.firstMatch.click()
-        for _ in 0..<4 {
+        for _ in 0..<5 {
             window.typeKey(.downArrow, modifierFlags: [])
         }
         XCTAssertTrue(window.steppers["settings.keep"].waitForExistence(timeout: 5))
+    }
+
+    // ST-01: the Storage pane grows a stopped machine's disk, never offers a smaller size, and is off while the machine
+    // runs (ADR-0088).
+    @MainActor
+    func testStorageIsDisabledWhileRunning() throws {
+        let name = UITestSupport.uniqueName()
+        made.append(name)
+        try UITestSupport.createMachine(name)
+        try UITestSupport.osmates("vm", "start", name)
+        let (_, window) = try settingsWindow(of: name)
+        window.outlines.cells["Storage"].click()
+
+        XCTAssertTrue(window.buttons["settings.growDisk"].waitForExistence(timeout: 5))
+        XCTAssertFalse(window.buttons["settings.growDisk"].isEnabled)
+        XCTAssertFalse(window.steppers["settings.diskSizeStepper"].isEnabled)
+        XCTAssertTrue(window.staticTexts["Shut down \(name) to change its disk size."].exists)
+    }
+
+    @MainActor
+    func testGrowsAStoppedMachinesDisk() throws {
+        let (name, window) = try settingsWindow()
+        window.outlines.cells["Storage"].click()
+        let field = window.textFields["settings.diskSize"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "9")
+        window.buttons["settings.growDisk"].click()
+        let alert = app.sheets.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["Grow"].click()
+
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 30) { (try? self.configuration(of: name))??.diskSize == 9 << 30 })
+        XCTAssertTrue(
+            window.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "at its next start")).firstMatch
+                .waitForExistence(timeout: 10))
+    }
+
+    @MainActor
+    func testASmallerSizeIsNotOffered() throws {
+        let (name, window) = try settingsWindow()
+        window.outlines.cells["Storage"].click()
+        let field = window.textFields["settings.diskSize"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        window.steppers["settings.diskSizeStepper"].decrementArrows.firstMatch.click()
+        XCTAssertEqual(field.value as? String, "9")
+        field.doubleClick()
+        field.typeText("4\r")
+        XCTAssertEqual(field.value as? String, "9")
+        XCTAssertEqual(try configuration(of: name)?.diskSize, 8 << 30)
     }
 }

@@ -149,6 +149,10 @@ extension VirtualMachineToolbox {
             return MCPToolResult(content: [.text(text)], structuredContent: (try? JSONValue(encoding: record)) ?? [:])
         case .workspaceDiff(let diff):
             return render(diff)
+        case .diskGrowth(let growth):
+            return MCPToolResult(
+                content: [.text(describe(growth, of: machine, info: "vm_info", events: "vm_events"))],
+                structuredContent: (try? JSONValue(encoding: growth)) ?? [:])
         case .compaction(let compaction):
             return MCPToolResult(
                 content: [

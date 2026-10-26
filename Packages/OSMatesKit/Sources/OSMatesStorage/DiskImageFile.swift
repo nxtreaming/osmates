@@ -252,19 +252,22 @@ extension DiskImageFile {
         return written
     }
 
-    private static func forEachDataRun(_ descriptor: Int32, path: String, _ body: (off_t, off_t) throws -> Void)
-        throws
-    {
-        var position: off_t = 0
-        while true {
+    // The data runs that meet `range`, cut to it; the whole file's without one.
+    static func forEachDataRun(
+        _ descriptor: Int32, path: String, in range: Range<off_t>? = nil, _ body: (off_t, off_t) throws -> Void
+    ) throws {
+        var position = range?.lowerBound ?? 0
+        let end = range?.upperBound ?? .max
+        while position < end {
             let data = lseek(descriptor, position, SEEK_DATA)
             guard data >= 0 else {
                 if errno == ENXIO { return }
-                throw StorageError.diskCopyFailed(path, String(cString: strerror(errno)))
+                throw StorageError.readFailed(path, String(cString: strerror(errno)))
             }
+            guard data < end else { return }
             let hole = lseek(descriptor, data, SEEK_HOLE)
-            guard hole > data else { throw StorageError.diskCopyFailed(path, String(cString: strerror(errno))) }
-            try body(data, hole)
+            guard hole > data else { throw StorageError.readFailed(path, String(cString: strerror(errno))) }
+            try body(data, min(hole, end))
             position = hole
         }
     }
@@ -289,7 +292,7 @@ extension DiskImageFile {
     }
 
     // As copy(_:name:to:progress:) does: never .main, never the cooperative pool.
-    private static func offThread<Value: Sendable>(_ work: @escaping @Sendable () throws -> Value) async throws
+    static func offThread<Value: Sendable>(_ work: @escaping @Sendable () throws -> Value) async throws
         -> Value
     {
         try await withCheckedThrowingContinuation { continuation in

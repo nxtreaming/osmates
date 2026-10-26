@@ -3,6 +3,7 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 import OSMatesMCP
+import OSMatesXPC
 
 // How a machine's clipboard meets the Mac's pasteboard, as an option takes it.
 struct SharingArgument: ExpressibleByArgument {
@@ -132,6 +133,12 @@ extension VirtualMachineCommand {
                 minimums. --network is nat, or shared:<name>, a network machines share; the machine keeps its MAC \
                 address. Machines on a shared network get new addresses for a moment when osmatesd restarts.
 
+                --disk grows the disk of a machine that is shut down, such as to 96G, as a job that Control-C \
+                cancels; a disk never shrinks, and the same size asks the guest again. The guest grows its system \
+                volume to fill the disk at its next start, which `osmates vm info` shows. A macOS machine's recovery \
+                container moves to the disk's new end first. A snapshot keeps the size it was taken with, which a \
+                revert to it or a clone of it gives back. The other options apply once the disk has grown.
+
                 A machine from a spec file changes while it runs only, and only its clipboard, shortcuts, shares and \
                 forwards.
                 """)
@@ -178,12 +185,15 @@ extension VirtualMachineCommand {
         @Option(help: ArgumentHelp("nat, or shared:<name>.", valueName: "network"))
         var network: NetworkArgument?
 
+        @Option(help: "The disk's new size, such as 96G.")
+        var disk: ByteCount?
+
         @OptionGroup var output: OutputOptions
 
         func validate() throws {
             guard
                 clipboard != nil || shortcuts != nil || !share.isEmpty || !unshare.isEmpty || cpus != nil
-                    || memory != nil || network != nil || !forward.isEmpty || !unforward.isEmpty
+                    || memory != nil || network != nil || !forward.isEmpty || !unforward.isEmpty || disk != nil
             else { throw ValidationError("Name a setting to change, such as --cpus, --clipboard or --forward.") }
             guard !readOnly || !share.isEmpty else { throw ValidationError("--read-only goes with --share.") }
             guard !noEvents || !share.isEmpty else { throw ValidationError("--no-events goes with --share.") }
@@ -204,6 +214,20 @@ extension VirtualMachineCommand {
                 ].compactMap(\.self)
             let service = makeService()
             var info: MachineInfo?
+            if let disk {
+                let growth = try await growDisk(to: disk.bytes, in: service)
+                guard !changes.isEmpty || !forward.isEmpty || !unforward.isEmpty else {
+                    if output.json {
+                        try output.printJSON(growth)
+                    } else {
+                        print(describe(growth))
+                    }
+                    return
+                }
+                if !output.json {
+                    print(describe(growth))
+                }
+            }
             for change in changes {
                 info = try await service.change(change, of: machine)
             }
@@ -246,6 +270,29 @@ extension VirtualMachineCommand {
                         + "\(NetworkChoice(machine.network)).")
             }
             print(lines.isEmpty ? "Changed \(machine)." : lines.joined(separator: "\n"))
+        }
+
+        // The rule and the machine's state are checked before anything changes, as osmatesd checks them again.
+        private func growDisk(to size: UInt64, in service: XPCVirtualMachineService) async throws -> DiskGrowthResult {
+            let info = try await service.info(of: machine)
+            let name = info.configuration?.name ?? machine
+            if let current = info.configuration?.diskSize {
+                do {
+                    _ = try DiskGrowth.validate(current: current, requested: size)
+                } catch {
+                    throw ServiceError.diskNotGrowable(name, error)
+                }
+            }
+            guard info.status.state.isFinal else { throw ServiceError.diskGrowsWhileStopped(name) }
+            let job = try await service.startJob(.growDisk(machine: machine, size: size))
+            guard case .diskGrowth(let growth) = try result(of: try await follow(job, in: service, quiet: output.json))
+            else { throw ValidationError("Job \(job.id) has no growth.") }
+            return growth
+        }
+
+        private func describe(_ growth: DiskGrowthResult) -> String {
+            VirtualMachineToolbox.describe(
+                growth, of: machine, info: "`osmates vm info \(machine)`", events: "`osmates vm events \(machine)`")
         }
     }
 }

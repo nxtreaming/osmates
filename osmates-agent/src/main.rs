@@ -10,6 +10,7 @@ mod display;
 mod dragdrop;
 mod files;
 mod gitignore;
+mod grow;
 #[cfg(any(windows, target_os = "macos", test))]
 mod helper;
 mod identity;

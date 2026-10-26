@@ -48,7 +48,13 @@ public final class MachineSettingsModel {
     }
 
     public let machine: VirtualMachineID
-    public private(set) var info: MachineInfo?
+    public private(set) var info: MachineInfo? {
+        didSet {
+            if let info { storage.update(info) }
+        }
+    }
+    // The Storage pane's disk growth (ADR-0088).
+    public let storage: DiskGrowthModel
     public private(set) var limits: ResourceLimits?
     // The shared networks osmatesd runs that the machine can join, and its own.
     public var knownSharedNetworks: [String] {
@@ -84,10 +90,11 @@ public final class MachineSettingsModel {
 
     // A pane a link asks for wins over the one the person left the window on.
     public init(
-        machine: VirtualMachineID, service: any VirtualMachineService, memory: MachineSettingsMemory,
-        requestedPane: MachineSettingsPane? = nil, timing: Timing = Timing()
+        machine: VirtualMachineID, service: any VirtualMachineService, jobs: any JobService,
+        memory: MachineSettingsMemory, requestedPane: MachineSettingsPane? = nil, timing: Timing = Timing()
     ) {
         self.machine = machine
+        storage = DiskGrowthModel(machine: machine, jobs: jobs)
         self.service = service
         self.memory = memory
         self.timing = timing
@@ -441,10 +448,11 @@ public struct MachineSettingsMemory: Sendable {
 // A field's text that is not a value of its kind.
 public enum SettingsInputProblem: Error, Hashable, Sendable {
     case memory(String)
+    case diskSize(String)
     case displaySize(width: String, height: String)
 }
 
-// Memory as a person types it: a number of GB, or with GB or MB, rounded to whole MiB.
+// Memory or a disk as a person types it: a number of GB, or with GB or MB, rounded to whole MiB.
 public enum ByteSizeInput {
     public static func memory(_ text: String) -> UInt64? {
         let trimmed = text.trimmingCharacters(in: .whitespaces).uppercased()

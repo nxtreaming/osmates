@@ -78,6 +78,12 @@ public protocol MachineStore: Sendable {
     // Copies the root disk's 1 MiB units with data in order and puts the copy in its place; returns the bytes copied,
     // which `progress` reports as it goes. A cancelled one keeps the disk as it was (ADR-0053).
     func compactDisk(of id: VirtualMachineID, progress: @escaping @Sendable (UInt64) -> Void) async throws -> UInt64
+    // Read before anything changes; a layout that cannot grow throws DiskLayoutProblem (ADR-0088).
+    func growthPlan(of id: VirtualMachineID, to size: UInt64, system: GuestOperatingSystem) async throws
+        -> DiskGrowthPlan
+    // A cancel or a failure leaves the disk as it was.
+    func growDisk(of id: VirtualMachineID, _ plan: DiskGrowthPlan, progress: @escaping @Sendable (Double) -> Void)
+        async throws
 
     // OSMates' ssh_config file, outside every bundle (ADR-0056).
     var sshConfiguration: URL { get }

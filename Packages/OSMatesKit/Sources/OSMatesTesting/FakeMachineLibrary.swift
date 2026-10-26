@@ -508,6 +508,72 @@ public actor FakeMachineStore: MachineStore {
         return compactedLayout.compactedSize
     }
 
+    // MARK: - Disk growth (ADR-0088)
+
+    public private(set) var growths: [(machine: VirtualMachineID, plan: DiskGrowthPlan)] = []
+    // What the host writes beside the growth, as for a macOS disk's recovery container.
+    public private(set) var growthHostWrites: UInt64 = 0
+    // Thrown by the plan, as a layout that cannot grow does, or by the growth before the image grew.
+    public private(set) var growthPlanFailure: (any Error)?
+    public private(set) var growthFailure: (any Error)?
+    private var holdsGrowths = false
+    private var heldGrowths: [CheckedContinuation<Void, Never>] = []
+
+    public func setGrowthHostWrites(_ bytes: UInt64) {
+        growthHostWrites = bytes
+    }
+
+    public func setGrowthPlanFailure(_ error: (any Error)?) {
+        growthPlanFailure = error
+    }
+
+    public func setGrowthFailure(_ error: (any Error)?) {
+        growthFailure = error
+    }
+
+    // Growths report half their work and wait until `releaseGrowths()` or their cancellation.
+    public func holdGrowths() {
+        holdsGrowths = true
+    }
+
+    public func releaseGrowths() {
+        holdsGrowths = false
+        for growth in heldGrowths { growth.resume() }
+        heldGrowths = []
+    }
+
+    public var heldGrowthCount: Int { heldGrowths.count }
+
+    public func growthPlan(of id: VirtualMachineID, to size: UInt64, system: GuestOperatingSystem) async throws
+        -> DiskGrowthPlan
+    {
+        if let growthPlanFailure { throw growthPlanFailure }
+        let current = diskUsages[id]?.size ?? configurations[id]?.diskSize ?? 0
+        return DiskGrowthPlan(current: current, size: size, hostWrites: growthHostWrites)
+    }
+
+    // The image's size follows, as stat reads it.
+    public func growDisk(
+        of id: VirtualMachineID, _ plan: DiskGrowthPlan, progress: @escaping @Sendable (Double) -> Void
+    ) async throws {
+        growths.append((id, plan))
+        progress(0.5)
+        if holdsGrowths {
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { heldGrowths.append($0) }
+            } onCancel: {
+                Task { await self.releaseGrowths() }
+            }
+        }
+        try Task.checkCancellation()
+        if let growthFailure { throw growthFailure }
+        progress(1)
+        if var usage = diskUsages[id] {
+            usage.size = plan.size
+            diskUsages[id] = usage
+        }
+    }
+
     // MARK: - SSH
 
     public nonisolated var sshConfiguration: URL { URL(filePath: "/fake/SSH/config") }

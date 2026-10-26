@@ -173,12 +173,33 @@ public actor JobQueue {
             reporter.finish()
             await reporting.value
             return .compaction(compaction)
+        case .growDisk(let machine, let size):
+            return .diskGrowth(try await growDisk(machine, to: size, job: id, progress: progress))
         case .workspacePush(let machine, let request, let replace):
             return .workspace(
                 try await service.pushWorkspace(request, to: machine, replace: replace, progress: progress))
         case .workspaceDiff(let machine, let output):
             return .workspaceDiff(try await service.diffWorkspace(of: machine, output: output, progress: progress))
         }
+    }
+
+    // Only a macOS disk's recovery container reports a fraction (ADR-0088).
+    private func growDisk(
+        _ machine: String, to size: UInt64, job: JobID, progress: @escaping FileTransfers.Progress
+    ) async throws -> DiskGrowthResult {
+        await progress(JobProgress(message: "Growing the disk image of \(machine)"))
+        let (fractions, reporter) = AsyncStream.makeStream(of: Double.self, bufferingPolicy: .bufferingNewest(1))
+        let reporting = Task {
+            for await fraction in fractions {
+                await progress(
+                    JobProgress(fraction: fraction, message: "Moving macOS' recovery container to the disk's end"))
+            }
+        }
+        defer { reporting.cancel() }
+        let result = try await service.growDisk(named: machine, to: size, job: job) { reporter.yield($0) }
+        reporter.finish()
+        await reporting.value
+        return result
     }
 
     // As the worker copies them on a paste, without its window: through osmatesd and the agent's archive as the user.
