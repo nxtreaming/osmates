@@ -21,7 +21,8 @@ struct SSHCommand: AsyncParsableCommand {
             OpenSSH Server, whose commands the error gives, and its key opens administrators' accounts only. The \
             guest's host key is pinned at the first connection, and a different one is refused until \
             --renew-host-key. Another account needs its name each time: --user other, or ssh other@dev through the \
-            Include.
+            Include. When ssh cannot reach the guest directly, as without an address, behind the guest's firewall, a \
+            VPN or macOS's Local Network setting, it goes through the guest agent, and says so.
             """
     )
 
@@ -70,44 +71,41 @@ struct SSHProxyCommand: AsyncParsableCommand {
             printError("osmates: ssh-proxy is ssh's ProxyCommand; run `osmates ssh <machine>` instead.")
             throw ExitCode(2)
         }
+        let service = makeService()
         let endpoint: SSHEndpoint
         do {
-            endpoint = try await makeService().sshEndpoint(of: machine, user: user, renewHostKey: false)
+            endpoint = try await service.sshEndpoint(of: machine, user: user, renewHostKey: false)
         } catch {
             printError("osmates: \(error)")
             throw ExitCode.failure
         }
-        let networks = SSHDialer.macNetworks()
-        let candidates = SSHRoute.candidates(
-            endpoint.addresses, subnets: networks.subnets, macAddresses: networks.addresses)
-        guard !candidates.isEmpty else {
-            let addresses = endpoint.addresses.map(\.description).formatted(.list(type: .and))
-            printError(
-                "osmates: \(endpoint.name) reports \(addresses), none on a network of this Mac, so ssh cannot reach "
-                    + "it.")
-            throw ExitCode.failure
-        }
-        let wait = SSHDialer.LocalNetworkWait()
-        let socket: Int32
-        do throws(SSHDialer.DialFailure) {
-            socket = try await SSHDialer().dial(candidates, port: port, waiting: wait) {
-                printError(
-                    "osmates: macOS does not let the app that runs ssh reach the local network. Allow it in "
-                        + "System Settings > Privacy & Security > Local Network; osmates tries again for "
-                        + "\(wait.duration.components.seconds) seconds.")
-            }
+        let path: SSHProxyRoute.Path
+        do throws(SSHProxyRoute.Failure) {
+            path = try await SSHProxyRoute.path(
+                to: endpoint, port: port, networks: SSHDialer.macNetworks(),
+                dial: { candidates, port throws(SSHDialer.DialFailure) in
+                    try await SSHDialer().dial(candidates, port: port)
+                },
+                openStream: { [machine, port] () throws(SSHProxyRoute.StreamFailure) in
+                    do {
+                        return try await service.openGuestStream(of: machine, port: port)
+                    } catch ServiceError.guestConnectFailed(.refused, _) {
+                        throw .refused
+                    } catch {
+                        throw .failed(String(describing: error))
+                    }
+                })
         } catch {
-            switch error {
-            case .unreachable(let failure):
-                printError("osmates: \(failure.reason(reaching: endpoint, port: port))")
-            case .localNetworkDenied:
-                printError(
-                    "osmates: the app that runs ssh still may not reach the local network, so ssh cannot reach "
-                        + "\(endpoint.name).")
-            }
+            printError("osmates: \(error.message)")
             throw ExitCode.failure
         }
-        defer { close(socket) }
+        if let note = path.note {
+            printError("osmates: \(note)")
+        }
+        try hand(path.connection.fileDescriptor)
+    }
+
+    private func hand(_ socket: Int32) throws {
         do {
             try SSHDialer.send(socket, over: STDOUT_FILENO)
         } catch {

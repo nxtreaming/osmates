@@ -50,7 +50,7 @@ struct IntegrationEnvironment: Sendable {
     }
 
     func allowAgents(
-        on machine: String, scopes: [AgentScope] = AgentScope.shown, folders: [URL] = [], client: String = runner
+        on machine: String, scopes: [AgentScope] = AgentScope.allCases, folders: [URL] = [], client: String = runner
     ) throws {
         try Self.run(
             cli,
@@ -354,24 +354,57 @@ extension IntegrationEnvironment {
     func osmatesSSH(_ machine: String, user: String? = nil, renewingHostKey: Bool = false, _ command: String) throws
         -> String
     {
+        try osmatesSSHWithErrors(machine, user: user, renewingHostKey: renewingHostKey, command).output
+    }
+
+    // The same over the dial, as ADR-0056's checks of the address, the firewall and Local Network need: ssh-proxy
+    // goes through the guest agent when the dial fails, and says so on standard error (ADR-0084).
+    func osmatesSSHDirectly(
+        _ machine: String, user: String? = nil, renewingHostKey: Bool = false, _ command: String,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) throws -> String {
+        let (output, errors) = try osmatesSSHWithErrors(machine, user: user, renewingHostKey: renewingHostKey, command)
+        #expect(!errors.contains("through its guest agent"), "\(errors)", sourceLocation: sourceLocation)
+        return output
+    }
+
+    func osmatesSSHWithErrors(_ machine: String, user: String?, renewingHostKey: Bool, _ command: String) throws
+        -> (output: String, errors: String)
+    {
         let options = (user.map { ["--user", $0] } ?? []) + (renewingHostKey ? ["--renew-host-key"] : [])
-        return try Self.run(cli, ["ssh", machine] + options + ["--", "-o", "BatchMode=yes", "-n", command])
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let arguments = ["ssh", machine] + options + ["--", "-o", "BatchMode=yes", "-n", command]
+        let ended = try Self.finished(cli, arguments)
+        guard ended.worked else {
+            throw CommandFailure(
+                command: (["osmates"] + arguments).joined(separator: " "),
+                output: ended.timedOut ? "did not end in \(Self.commandTimeout)" : ended.errors + ended.output,
+                status: ended.status)
+        }
+        return (ended.output.trimmingCharacters(in: .whitespacesAndNewlines), ended.errors)
     }
 
     // ssh as the person runs it once the Include is in, from a configuration of the line install writes, with its `~`
     // and quotes, so that ~/.ssh is left alone.
-    func sshThroughInclude(_ host: String, _ command: String, options: [String] = []) throws -> String {
+    // Over the dial too: ssh prints what ssh-proxy says on standard error, which names the guest agent (ADR-0084).
+    func sshThroughInclude(
+        _ host: String, _ command: String, options: [String] = [], sourceLocation: SourceLocation = #_sourceLocation
+    ) throws -> String {
         let configuration = workDirectory.appending(path: "ssh-include-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: workDirectory, withIntermediateDirectories: true)
         let editor = SSHConfigEditor(
             home: FileManager.default.homeDirectoryForCurrentUser, includedFile: SSHConfigEditor.defaultIncludedFile)
         try "\(editor.includeLine)\n".write(to: configuration, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(at: configuration) }
-        return try Self.run(
-            URL(filePath: "/usr/bin/ssh"),
-            ["-F", configuration.path, "-o", "BatchMode=yes", "-n"] + options + [host, command]
-        ).trimmingCharacters(in: .whitespacesAndNewlines)
+        let arguments = ["-F", configuration.path, "-o", "BatchMode=yes", "-n"] + options + [host, command]
+        let ended = try Self.finished(URL(filePath: "/usr/bin/ssh"), arguments)
+        guard ended.worked else {
+            throw CommandFailure(
+                command: (["ssh"] + arguments).joined(separator: " "),
+                output: ended.timedOut ? "did not end in \(Self.commandTimeout)" : ended.errors + ended.output,
+                status: ended.status)
+        }
+        #expect(!ended.errors.contains("through its guest agent"), "\(ended.errors)", sourceLocation: sourceLocation)
+        return ended.output.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     func exec(_ machine: String, _ arguments: [String], options: [String] = []) throws -> GuestCommandResult {

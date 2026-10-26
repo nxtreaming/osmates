@@ -51,6 +51,30 @@ enum MessageEnvelope {
         return descriptor
     }
 
+    // A stream to a guest travels in a reply as its socket's descriptor, which XPC duplicates (ADR-0084).
+    static func attachment(for socket: FileHandle) throws -> xpc_object_t {
+        guard let descriptor = xpc_fd_create(socket.fileDescriptor) else {
+            throw XPCTransportError.malformedMessage("the stream's socket cannot be handed over")
+        }
+        return descriptor
+    }
+
+    static func socket(from attachment: xpc_object_t?) throws -> FileHandle {
+        guard let attachment, xpc_get_type(attachment) == XPC_TYPE_FD else {
+            throw XPCTransportError.malformedMessage("the reply carries no socket")
+        }
+        let descriptor = xpc_fd_dup(attachment)
+        guard descriptor >= 0 else {
+            throw XPCTransportError.malformedMessage("the reply's socket cannot be duplicated")
+        }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var status = stat()
+        guard fstat(descriptor, &status) == 0, status.st_mode & S_IFMT == S_IFSOCK else {
+            throw XPCTransportError.malformedMessage("the reply's descriptor is not a socket")
+        }
+        return handle
+    }
+
     // Any attachment but a file descriptor is refused.
     static func handedFile(from attachment: xpc_object_t?, name: String) throws -> HandedFile {
         guard let attachment else {

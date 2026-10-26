@@ -112,6 +112,7 @@ import Testing
         for request: DaemonRequest in [
             .setPassword("x", machine: "dev"), .permissions, .changeSetting(.clipboard(.off), machine: "dev"),
             .personControl(.end, machine: "dev"), .sshEndpoint(machine: "dev", user: nil, renewHostKey: false),
+            .openGuestStream(machine: "dev", port: 22),
             .editSnapshot(machine: "dev", snapshot: "x", SnapshotEdit(isKept: true)),
             .start(
                 VirtualMachineSpec(
@@ -196,6 +197,13 @@ import Testing
         #expect(control.endedCallers == [agent.input.caller])
         await person.input.ended()
         #expect(control.endedCallers == [agent.input.caller, person.input.caller])
+    }
+
+    // An agent changes forwards through its gate; only the person's ssh opens a stream to a guest (ADR-0084).
+    @Test func forwardsAreEveryonesAndGuestStreamsThePersons() {
+        let change = DaemonRequest.changeForwards(machine: "dev", add: [], remove: [])
+        #expect(change.allowedCallers == Set(DaemonCaller.allCases))
+        #expect(DaemonRequest.openGuestStream(machine: "dev", port: 22).allowedCallers == [.app, .person])
     }
 
     // A window shown for the person takes their keys, so neither an agent nor the command line asks for it

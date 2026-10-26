@@ -278,6 +278,9 @@
         }
       }
     },
+    "Allow %@ to forward this Mac's ports to “%@”?" : {
+
+    },
     "Allow %@ to read a file on this Mac?" : {
 
     },
@@ -382,9 +385,6 @@
 
     },
     "Change" : {
-
-    },
-    "Change its network" : {
 
     },
     "Check Now" : {
@@ -578,6 +578,15 @@
     "Force Stop…" : {
 
     },
+    "Forward this Mac's ports to it, and change its network" : {
+
+    },
+    "Forward this Mac's ports to “%@”" : {
+
+    },
+    "Forwarded Ports" : {
+
+    },
     "Fragmented: snapshots and clones pause it longer" : {
 
     },
@@ -732,6 +741,12 @@
     "Linux" : {
 
     },
+    "Listening" : {
+
+    },
+    "Listening, ^[%lld connection](inflect: true)" : {
+
+    },
     "Lowercase letters, digits and hyphens" : {
 
     },
@@ -846,6 +861,9 @@
     "Not in Library" : {
 
     },
+    "Not listening: %@" : {
+
+    },
     "Not registered" : {
 
     },
@@ -906,7 +924,13 @@
     "Off" : {
 
     },
+    "Once running" : {
+
+    },
     "Only %@ would stay free after the copy. How few pieces the disk ends in depends on the free space, so it may stay fragmented." : {
+
+    },
+    "Only this Mac reaches them. Change them with `osmates vm set %@ --forward` or `--unforward`." : {
 
     },
     "Open Login Items Settings" : {
@@ -949,6 +973,9 @@
 
     },
     "Processors" : {
+
+    },
+    "Programs on this Mac that trust localhost, such as browsers and sign-in redirects, reach what the guest serves there. Only this Mac reaches these ports." : {
 
     },
     "Quick Look" : {
@@ -1515,6 +1542,9 @@
 
     },
     "an unidentified program" : {
+
+    },
+    "localhost:%@ on this Mac to %@ in the guest" : {
 
     },
     "macOS" : {

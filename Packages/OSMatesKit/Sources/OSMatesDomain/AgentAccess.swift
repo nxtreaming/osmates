@@ -10,10 +10,8 @@ public enum AgentScope: String, Codable, Hashable, Sendable, CaseIterable, Compa
     case hostTransfer = "host_transfer"
     case snapshots
     case lifecycle
-    // Needed by nothing until DV-01 and SF-05, which is why nothing shows it.
+    // Forwards of the Mac's ports (ADR-0084), and the network once SF-05 lets agents change it.
     case network
-
-    public static let shown = allCases.filter { $0 != .network }
 
     public static func < (lhs: AgentScope, rhs: AgentScope) -> Bool {
         allCases.firstIndex(of: lhs) ?? 0 < allCases.firstIndex(of: rhs) ?? 0
@@ -50,13 +48,13 @@ public enum AgentProfile: String, Codable, Hashable, Sendable, CaseIterable {
     public var scopes: Set<AgentScope> {
         switch self {
         case .readOnly: [.observe, .guestFiles]
-        case .operator, .full: Set(AgentScope.shown)
+        case .operator, .full: Set(AgentScope.allCases)
         }
     }
 
     private static let looking: Set<AgentOperation.Kind> = [.observe, .readFiles]
     private static let using: Set<AgentOperation.Kind> = [
-        .input, .execute, .writeFiles, .snapshot, .revert, .start, .stop, .copy, .control, .cancel,
+        .input, .execute, .writeFiles, .snapshot, .revert, .start, .stop, .copy, .control, .cancel, .forward,
     ]
 }
 
@@ -453,7 +451,7 @@ extension AgentAccessError: CustomStringConvertible {
     public var description: String {
         switch self {
         case .unknownScope(let name):
-            "\"\(name)\" is not a scope; use \(AgentScope.shown.map(\.rawValue).joined(separator: ", "))."
+            "\"\(name)\" is not a scope; use \(AgentScope.allCases.map(\.rawValue).joined(separator: ", "))."
         case .durationNotAllowed(let duration, let reason):
             "\(duration.title) is not offered for this client. \(reason)"
         case .unreadableBook(let reason):

@@ -138,6 +138,9 @@ extension VirtualMachineToolbox {
         {
             lines.append(describeShares(info))
         }
+        if let forwards = info.forwards, !forwards.isEmpty {
+            lines.append(describeForwards(forwards))
+        }
         lines.append(
             info.snapshots.isEmpty
                 ? "No snapshots." : "Snapshots: " + info.snapshots.map(\.name).joined(separator: ", ") + ".")
@@ -187,6 +190,56 @@ extension VirtualMachineToolbox {
             line += "; the guest does not see " + unseen.joined(separator: ", ")
         }
         return line + "."
+    }
+
+    // One line a forward, as `vm info` and vm_forward give them (ADR-0084).
+    public static func describeForwards(_ statuses: [ForwardStatus]) -> String {
+        guard !statuses.isEmpty else { return "No forwards of the Mac's ports." }
+        let lines = statuses.map { status in
+            var state =
+                switch status.state {
+                case .listening:
+                    "listening"
+                        + (status.connections == 0
+                            ? "" : ", \(status.connections) connection\(status.connections == 1 ? "" : "s")")
+                case .unavailable(let reason): "not listening: \(reason); trying again"
+                case .stopped: "once running"
+                }
+            if status.dropped > 0 {
+                state += ", \(status.dropped) dropped"
+            }
+            return "  \(status.forward.summary): \(state)"
+        }
+        return (["Forwards on the Mac's 127.0.0.1 and ::1:"] + lines).joined(separator: "\n")
+    }
+
+    // A change asks the person for each addition, and with nothing to change it lists (ADR-0084).
+    func forward(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        let machine = try Self.string(arguments, "vm")
+        func texts(_ key: String) throws -> [String] {
+            try (arguments[key]?.arrayValue ?? []).map { value in
+                guard let text = value.stringValue else { throw ToolError("\(key) takes strings.") }
+                return text
+            }
+        }
+        let adding = try texts("add").map { text in
+            do {
+                return try PortForward(parsing: text)
+            } catch {
+                throw ToolError(String(describing: error))
+            }
+        }
+        let removing = try texts("remove").map { text in
+            do {
+                return try PortForward.Key(parsing: text)
+            } catch {
+                throw ToolError(String(describing: error))
+            }
+        }
+        let statuses = try await service.changeForwards(of: machine, adding: adding, removing: removing)
+        return MCPToolResult(
+            content: [.text(Self.describeForwards(statuses))],
+            structuredContent: ["forwards": try JSONValue(encoding: statuses)])
     }
 
     public static func describe(_ clipboard: ClipboardStatus) -> String {
@@ -294,10 +347,16 @@ extension VirtualMachineToolbox {
             source: try Self.string(arguments, "source"), snapshot: arguments["snapshot"]?.stringValue,
             name: try Self.string(arguments, "name"), isEphemeral: arguments["ephemeral"]?.boolValue ?? false,
             ownerProcess: arguments["bind_to_session"]?.boolValue == true ? session : nil, clipboard: .off)
+        let forwards = try? await service.info(of: request.source).configuration?.forwards
         let clone = try await service.cloneMachine(request)
         var notes: [String] = []
         if clone.isEphemeral { notes.append("It is deleted when it stops.") }
         if clone.owner != nil { notes.append("It stops when this MCP session ends.") }
+        if let forwards, !forwards.isEmpty {
+            notes.append(
+                "Forwards are not cloned: a Mac port serves one machine at a time. Give the clone its own with "
+                    + "vm_forward.")
+        }
         return MCPToolResult(
             content: [
                 .text(

@@ -63,6 +63,8 @@ public struct AgentOperation: Hashable, Sendable {
         case copy
         case control
         case cancel
+        // Forwards ports of the Mac's loopback to the guest (ADR-0084).
+        case forward
         case create
         case clone
         case run
@@ -184,6 +186,16 @@ public struct AgentOperation: Hashable, Sendable {
                     hostPath: host)))
     }
 
+    // Removing forwards needs scope network and the lease. Each request that adds one asks the person too: it puts code
+    // the guest controls on a localhost port that Mac programs may trust (ADR-0084).
+    public static func forward(_ machine: MachineFacts, adding: [PortForward]) -> AgentOperation {
+        AgentOperation(
+            kind: .forward, target: .machine(machine.id), scopes: [.network], needsControl: true,
+            question: adding.isEmpty
+                ? nil
+                : .forward(ForwardQuestion(machine: machine.id, machineName: machine.name, forwards: adding)))
+    }
+
     // Taking or ending the lease on purpose; the client needs a scope that changes the machine.
     public static func control(_ machine: MachineFacts) -> AgentOperation {
         AgentOperation(kind: .control, target: .machine(machine.id))
@@ -268,6 +280,28 @@ public struct AgentOperation: Hashable, Sendable {
         case .compactDisk:
             throw AgentOperationError.personOnly("Compacting a disk")
         }
+    }
+}
+
+// Forwards an agent asks to add, which the person answers for that request only.
+public struct ForwardQuestion: Codable, Hashable, Sendable {
+    public var machine: VirtualMachineID
+    public var machineName: String
+    public var forwards: [PortForward]
+
+    public init(machine: VirtualMachineID, machineName: String, forwards: [PortForward]) {
+        self.machine = machine
+        self.machineName = machineName
+        self.forwards = forwards
+    }
+
+    // "localhost:8080 on this Mac to dev's localhost:80".
+    public var summary: String {
+        forwards.map { forward in
+            let transport = forward.transport == .udp ? " (udp)" : ""
+            return "localhost:\(forward.hostPort)\(transport) on this Mac to \(machineName)'s "
+                + forward.guest.endpoint(forward.guestPort)
+        }.joined(separator: ", ")
     }
 }
 

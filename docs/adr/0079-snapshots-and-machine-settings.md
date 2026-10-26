@@ -19,6 +19,8 @@
   [ADR-0048](0048-the-machine-window.md), and the session snapshot, Undo Agent Session and URL scheme of
   [ADR-0077](0077-agent-permissions-approvals-and-leases.md). [ADR-0064](0064-hypervisor-memory-and-suspend.md) part 2
   gives the engine snapshots with memory, so the window's Include memory and the policy's memory hold on both engines.
+  Point 6 is amended by [ADR-0084](0084-port-forwards-through-the-guest-agent.md): forwards apply live too, the worker
+  first, then the record, and the Network pane lists them.
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,

@@ -112,6 +112,12 @@ import Testing
         Call(name: "exec job", asked: .grant(.execAdmin), leases: true) { gate, machine in
             _ = try await gate.startJob(.execute(machine: machine.name, process: Self.process, input: nil), media: nil)
         },
+        Call(name: "list forwards", asked: .grant(.observe), leases: false) { gate, machine in
+            _ = try await gate.changeForwards(of: machine.name, adding: [], removing: [])
+        },
+        Call(name: "remove a forward", asked: .grant(.network), leases: true) { gate, machine in
+            _ = try await gate.changeForwards(of: machine.name, adding: [], removing: [PortForward.Key(hostPort: 8080)])
+        },
         Call(name: "push", asked: .copy(.toGuest), leases: true) { gate, machine in
             _ = try await gate.startJob(
                 .transfer(
@@ -249,7 +255,7 @@ import Testing
 
     @Test func specFilesPasswordsSettingsAndSharesAreRefused() async throws {
         let machine = try await world.machine()
-        try await world.grant(Set(AgentScope.shown), on: .machine("dev"), for: .always)
+        try await world.grant(Set(AgentScope.allCases), on: .machine("dev"), for: .always)
         let gate = world.gate(try await world.session())
         let refusals: [@Sendable () async throws -> Void] = [
             { _ = try await gate.start(Fixtures.spec()) },
@@ -260,6 +266,9 @@ import Testing
                     .share(SharedFolder(name: "home", folder: URL(filePath: "/Users/dat"))), of: machine.name)
             },
             { _ = try await gate.sshEndpoint(of: machine.name, user: nil, renewHostKey: false) },
+            { _ = try await gate.openGuestStream(of: machine.name, port: 22) },
+            { _ = try await gate.change(.forward(PortForward(hostPort: 8080, guestPort: 80)), of: machine.name) },
+            { _ = try await gate.change(.unforward(PortForward.Key(hostPort: 8080)), of: machine.name) },
             { _ = try await gate.control(.resume, of: machine.name) },
             { _ = try await gate.undoAgentSession(of: machine.name) },
             { _ = try await gate.editSnapshot("x", of: machine.name, SnapshotEdit(isKept: true)) },
@@ -278,6 +287,55 @@ import Testing
             } catch ServiceError.notPermitted(let denial) {
                 #expect(denial.reason == .personOnly)
             }
+        }
+    }
+
+    // A forward puts code the guest controls on a localhost port of the Mac: the person answers each request that adds
+    // one, whatever the session holds (ADR-0084).
+    @Test func anAdditionNeedsNetworkAndAsksEachTime() async throws {
+        let machine = try await world.machine()
+        try await world.grant([.network], on: .machine("dev"), for: .always)
+        let gate = world.gate(try await world.session())
+        let web = PortForward(hostPort: 8080, guestPort: 80)
+
+        for forward in [web, PortForward(hostPort: 8081, guestPort: 81)] {
+            let ticket = try await world.ticket {
+                _ = try await gate.changeForwards(of: machine.name, adding: [forward], removing: [])
+            }
+            let question = try await world.question(ticket)
+            #expect(
+                question.subject
+                    == .forward(ForwardQuestion(machine: machine.id, machineName: "dev", forwards: [forward])))
+            #expect(question.durations.isEmpty, "for this request only")
+            try await world.access.answer(ticket.id, with: .allow(duration: nil))
+            _ = try await gate.changeForwards(of: machine.name, adding: [forward], removing: [])
+        }
+        #expect(try await world.supervisor.info(of: "dev").configuration?.forwards?.count == 2)
+        // Removing asks nothing more of a session with scope network.
+        _ = try await gate.changeForwards(of: machine.name, adding: [], removing: [web.key])
+
+        let refused = PortForward(hostPort: 9000, guestPort: 9000)
+        let ticket = try await world.ticket {
+            _ = try await gate.changeForwards(of: machine.name, adding: [refused], removing: [])
+        }
+        try await world.access.answer(ticket.id, with: .deny)
+        await #expect(throws: ServiceError.self) {
+            _ = try await gate.changeForwards(of: machine.name, adding: [refused], removing: [])
+        }
+        #expect(try await world.supervisor.info(of: "dev").configuration?.forwards?.map(\.hostPort) == [8081])
+    }
+
+    @Test func aReadOnlySessionCannotForward() async throws {
+        let machine = try await world.machine()
+        try await world.grant([.observe], on: .machine("dev"), for: .always)
+        let gate = world.gate(try await world.session(profile: .readOnly))
+
+        #expect(try await gate.changeForwards(of: machine.name, adding: [], removing: []).isEmpty)
+        await #expect {
+            _ = try await gate.changeForwards(of: machine.name, adding: [], removing: [PortForward.Key(hostPort: 8080)])
+        } throws: { error in
+            guard case ServiceError.notPermitted(let denial) = error else { return false }
+            return denial.reason == .profile(.readOnly)
         }
     }
 

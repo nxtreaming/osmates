@@ -17,7 +17,8 @@ public actor DaemonConnection {
         var attachment: XPCObject?
     }
 
-    typealias RequestHandler = @Sendable (WorkerRequest) async -> WorkerReply
+    // A reply may carry an attachment, such as a stream's socket.
+    typealias RequestHandler = @Sendable (WorkerRequest) async -> (WorkerReply, XPCObject?)
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "xpc")
 
@@ -141,16 +142,17 @@ public actor DaemonConnection {
 
     private func respond(to request: Result<WorkerRequest, any Error>, replyingTo pending: PendingReply) async {
         let reply: WorkerReply
+        var attachment: XPCObject?
         switch (request, requestHandler) {
         case (.success(let request), let handler?):
-            reply = await handler(request)
+            (reply, attachment) = await handler(request)
         case (.success, nil):
             reply = .rejected("This process does not serve requests from osmatesd.")
         case (.failure(let error), _):
             reply = .rejected(String(describing: error))
         }
         do {
-            pending.message.reply(try MessageEnvelope.encode(reply))
+            pending.message.reply(try MessageEnvelope.encode(reply, attachment: attachment?.object))
         } catch {
             Self.logger.error("Cannot encode a reply: \(String(describing: error), privacy: .public)")
         }

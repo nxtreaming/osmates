@@ -117,6 +117,12 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case controlPausedByPerson(since: Date)
     case notThisSessionsProcess(String)
     case notThisSessionsJob(String)
+    // A forward the machine cannot have, and why; a Mac port that cannot be bound, and by what (ADR-0084).
+    case invalidForward(String)
+    case forwardUnavailable(String)
+    // The agent could not open a tunnel, and why; the agent no longer holds a tunnel, in its words.
+    case guestConnectFailed(GuestConnectFailure, String)
+    case noSuchGuestTunnel(String)
 }
 
 public struct PermissionDenial: Codable, Hashable, Sendable {
@@ -345,6 +351,14 @@ extension ServiceError: CustomStringConvertible {
             "Process \(process) was not started by this session."
         case .notThisSessionsJob(let job):
             "Job \(job) was not started by this session."
+        case .invalidForward(let reason):
+            reason
+        case .forwardUnavailable(let reason):
+            reason
+        case .guestConnectFailed(_, let reason):
+            reason
+        case .noSuchGuestTunnel(let reason):
+            "The guest agent says \(reason): it or the guest restarted, or its memory was restored."
         case .sshHostKeyChanged(let name):
             "The host key of \(name) is not the one pinned at its first connection, so ssh refuses it. If the guest's "
                 + "keys were made again, as by a revert to a snapshot from before they were, renew the pin with "

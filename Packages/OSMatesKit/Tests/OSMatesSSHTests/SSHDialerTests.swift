@@ -125,50 +125,39 @@ import Testing
         return (dialer, connects)
     }
 
-    let quickWait = SSHDialer.LocalNetworkWait(duration: .milliseconds(300), interval: .milliseconds(50))
-
-    @Test func givesUpWhenTheLocalNetworkStaysDenied() async {
+    // ssh goes through the guest agent instead of waiting for the person to allow the local network (ADR-0084).
+    @Test func aDeniedLocalNetworkEndsTheDialAtOnce() async {
         let (dialer, connects) = dialer(failures: .max, denied: true)
-        var notices = 0
         let started = ContinuousClock.now
 
         do throws(SSHDialer.DialFailure) {
-            _ = try await dialer.dial([loopback], port: 22, waiting: quickWait) { notices += 1 }
+            _ = try await dialer.dial([loopback], port: 22)
             Issue.record("The dialer connected.")
         } catch {
             #expect(error == .localNetworkDenied)
         }
 
-        let elapsed = ContinuousClock.now - started
-        #expect(notices == 1)
-        #expect(connects.value >= 3)
-        #expect(elapsed >= .milliseconds(300) && elapsed < .seconds(2))
-    }
-
-    @Test func connectsOnceTheLocalNetworkIsAllowed() async throws {
-        let (dialer, connects) = dialer(failures: 2, denied: true)
-        var notices = 0
-
-        let descriptor = try await dialer.dial([loopback], port: 22, waiting: quickWait) { notices += 1 }
-
-        #expect(descriptor == 42)
-        #expect(notices == 1)
-        #expect(connects.value == 3)
+        #expect(connects.value == 1)
+        #expect(ContinuousClock.now - started < .seconds(2))
     }
 
     @Test func reportsTheAttemptsAtOnceWhenTheLocalNetworkIsNotDenied() async {
         let (dialer, connects) = dialer(failures: .max, denied: false)
-        var notices = 0
 
         do throws(SSHDialer.DialFailure) {
-            _ = try await dialer.dial([loopback], port: 22, waiting: quickWait) { notices += 1 }
+            _ = try await dialer.dial([loopback], port: 22)
             Issue.record("The dialer connected.")
         } catch {
             let attempt = SSHDialer.Attempt(address: loopback, outcome: .unreachable("No route to host"))
             #expect(error == .unreachable(SSHDialer.Failure(attempts: [attempt])))
         }
 
-        #expect(notices == 0)
+        #expect(connects.value == 1)
+    }
+
+    @Test func connectsWithoutAskingAboutTheLocalNetwork() async throws {
+        let (dialer, connects) = dialer(failures: 0, denied: true)
+        #expect(try await dialer.dial([loopback], port: 22) == 42)
         #expect(connects.value == 1)
     }
 

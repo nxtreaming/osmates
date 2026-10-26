@@ -1,4 +1,3 @@
-use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
@@ -9,6 +8,7 @@ use serde::Deserialize;
 use super::spawn::{Exit, Group, Process, Spawned};
 use super::{Signal, Status, Table, no_such_process};
 use crate::protocol::RpcError;
+use crate::stream::{Held, Queue};
 
 pub const MAX_HELD: usize = 4 << 20;
 pub const MAX_QUEUED: usize = 1 << 20;
@@ -39,24 +39,6 @@ struct State {
     timed_out: bool,
     released: bool,
     touched: Instant,
-}
-
-// A stream's bytes from `start`, the first offset the host has not passed yet.
-#[derive(Default)]
-struct Held {
-    start: u64,
-    bytes: VecDeque<u8>,
-    ended: bool,
-}
-
-#[derive(Default)]
-struct Queue {
-    bytes: VecDeque<u8>,
-    // The bytes it ever accepted, which is where the host's next request starts.
-    taken: u64,
-    busy: bool,
-    closing: bool,
-    broken: bool,
 }
 
 impl State {
@@ -100,7 +82,7 @@ impl Record {
             state: Mutex::new(State {
                 stdout: Held::default(),
                 stderr: Held::default(),
-                input: stdin.as_ref().map(|_| Queue::default()),
+                input: stdin.as_ref().map(|_| Queue::new(MAX_QUEUED)),
                 exit: None,
                 timed_out: false,
                 released: false,
@@ -190,31 +172,25 @@ impl Record {
         }
         let end = offset + data.len() as u64;
         let queue = state.queue();
-        if offset > queue.taken {
-            return Err(RpcError::invalid_params(format!(
-                "offset {offset} is beyond the {} bytes taken",
-                queue.taken
-            )));
-        }
+        let fresh = queue.fresh(data, offset)?;
         if queue.busy {
-            return Ok(queue.taken);
+            return Ok(queue.taken());
         }
-        if end <= queue.taken {
+        if fresh.is_empty() {
             if close && !queue.closing && !queue.broken {
                 queue.closing = true;
                 self.changed.notify_all();
             }
-            return Ok(queue.taken);
+            return Ok(queue.taken());
         }
         if queue.closing || queue.broken {
             return Err(input_closed("the process's standard input is closed"));
         }
-        let fresh = &data[(queue.taken - offset) as usize..];
         queue.busy = true;
         let mut state = self.wait_until(state, deadline, |state| {
             let released = state.released;
             let queue = state.queue();
-            queue.bytes.len() >= MAX_QUEUED && !(queue.closing || queue.broken || released)
+            queue.room() == 0 && !(queue.closing || queue.broken || released)
         });
         let released = state.released;
         let queue = state.queue();
@@ -226,13 +202,11 @@ impl Record {
         if queue.closing || queue.broken {
             return Err(input_closed("the process's standard input is closed"));
         }
-        let accepted = fresh.len().min(MAX_QUEUED - queue.bytes.len());
-        queue.bytes.extend(&fresh[..accepted]);
-        queue.taken += accepted as u64;
-        if close && queue.taken == end {
+        queue.accept(fresh);
+        if close && queue.taken() == end {
             queue.closing = true;
         }
-        Ok(queue.taken)
+        Ok(queue.taken())
     }
 
     fn wait_until<'a>(
@@ -262,26 +236,11 @@ impl Record {
                 return Err(no_such_process(&self.id));
             }
             let held = state.held(stream);
-            if offset < held.start {
-                return Err(RpcError {
-                    code: RpcError::DISCARDED,
-                    message: format!("the output before {} was discarded", held.start),
-                    data: Some(serde_json::json!({ "available": held.start })),
-                });
-            }
-            let produced = held.start + held.bytes.len() as u64;
-            if offset > produced {
-                return Err(RpcError::invalid_params(format!(
-                    "offset {offset} is beyond the {produced} bytes produced"
-                )));
-            }
-            if offset > held.start {
-                held.bytes.drain(..(offset - held.start) as usize);
-                held.start = offset;
+            if held.seek(offset)? {
                 self.changed.notify_all();
             }
             let now = Instant::now();
-            if !held.bytes.is_empty() || held.ended || now >= deadline {
+            if held.has_news() || now >= deadline {
                 break;
             }
             state = self
@@ -290,10 +249,7 @@ impl Record {
                 .expect("the process lock is never poisoned")
                 .0;
         }
-        let held = state.held(stream);
-        let count = max.min(held.bytes.len());
-        let data = held.bytes.make_contiguous()[..count].to_vec();
-        Ok((data, held.ended && count == held.bytes.len()))
+        Ok(state.held(stream).peek(max))
     }
 
     pub fn wait(&self, wait: Duration) -> Result<Status, RpcError> {
@@ -336,7 +292,7 @@ impl Record {
         state.stdout = Held::default();
         state.stderr = Held::default();
         if let Some(queue) = &mut state.input {
-            queue.bytes = VecDeque::new();
+            queue.clear();
         }
         self.changed.notify_all();
     }
@@ -350,13 +306,13 @@ impl Record {
                 let mut state = self
                     .changed
                     .wait_while(state, |state| {
-                        !state.released && state.held(stream).bytes.len() >= MAX_HELD
+                        !state.released && state.held(stream).len() >= MAX_HELD
                     })
                     .expect("the process lock is never poisoned");
                 if state.released {
                     return;
                 }
-                MAX_HELD - state.held(stream).bytes.len()
+                MAX_HELD - state.held(stream).len()
             };
             let count = match pipe.read(&mut chunk[..room.min(CHUNK)]) {
                 Ok(0) => break,
@@ -364,7 +320,7 @@ impl Record {
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(_) => break,
             };
-            self.lock().held(stream).bytes.extend(&chunk[..count]);
+            self.lock().held(stream).push(&chunk[..count]);
             self.changed.notify_all();
         }
         self.lock().held(stream).ended = true;
@@ -381,13 +337,13 @@ impl Record {
                     .wait_while(state, |state| {
                         let released = state.released;
                         let queue = state.queue();
-                        !released && queue.bytes.is_empty() && !queue.closing
+                        !released && queue.is_empty() && !queue.closing
                     })
                     .expect("the process lock is never poisoned");
-                if state.released || state.queue().bytes.is_empty() {
+                if state.released || state.queue().is_empty() {
                     return;
                 }
-                let (front, _) = state.queue().bytes.as_slices();
+                let front = state.queue().front();
                 chunk.clear();
                 chunk.extend_from_slice(&front[..front.len().min(CHUNK)]);
             }
@@ -395,16 +351,14 @@ impl Record {
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Ok(count) if count > 0 => {
                     // A release during the write has emptied the queue.
-                    let mut state = self.lock();
-                    let bytes = &mut state.queue().bytes;
-                    bytes.drain(..count.min(bytes.len()));
+                    self.lock().queue().consume(count);
                     self.changed.notify_all();
                 }
                 _ => {
                     let mut state = self.lock();
                     let queue = state.queue();
                     queue.broken = true;
-                    queue.bytes = VecDeque::new();
+                    queue.clear();
                     self.changed.notify_all();
                     return;
                 }
@@ -449,7 +403,7 @@ impl Record {
 
     #[cfg(all(test, unix))]
     pub fn held_bytes(&self, stream: Stream) -> usize {
-        self.lock().held(stream).bytes.len()
+        self.lock().held(stream).len()
     }
 
     #[cfg(all(test, unix))]

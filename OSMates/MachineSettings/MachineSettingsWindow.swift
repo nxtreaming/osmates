@@ -327,6 +327,31 @@ struct NetworkPane: View {
                     }
                 }
             }
+            // Forwards change through the command line and agents, which ask the person for each (ADR-0084).
+            Section {
+                if model.forwards.isEmpty {
+                    Text("None")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(model.forwards, id: \.forward.key) { status in
+                    LabeledContent {
+                        ForwardState(status: status)
+                    } label: {
+                        Text(AgentText.forward(status.forward))
+                            .textSelection(.enabled)
+                    }
+                }
+            } header: {
+                Text("Forwarded Ports")
+            } footer: {
+                Text(
+                    """
+                    Only this Mac reaches them. Change them with `osmates vm set \(model.name) --forward` or \
+                    `--unforward`.
+                    """
+                )
+                .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
         .sheet(isPresented: $showsNewNetwork) {
@@ -353,6 +378,25 @@ struct NetworkPane: View {
 
     private var isShared: Bool {
         if case .shared = model.network { true } else { false }
+    }
+}
+
+private struct ForwardState: View {
+    let status: ForwardStatus
+
+    var body: some View {
+        switch status.state {
+        case .listening where status.connections > 0:
+            Text("Listening, ^[\(status.connections) connection](inflect: true)")
+        case .listening:
+            Text("Listening")
+        case .unavailable(let reason):
+            Text("Not listening: \(reason)")
+                .foregroundStyle(.red)
+        case .stopped:
+            Text("Once running")
+                .foregroundStyle(.secondary)
+        }
     }
 }
 

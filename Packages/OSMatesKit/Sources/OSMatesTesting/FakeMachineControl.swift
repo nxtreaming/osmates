@@ -513,6 +513,10 @@ public final class FakeMachineControl: MachineControl {
             return settings.delay
         }
         try await Task.sleep(for: delay)
+        if case .forward(let forward) = change, tunnels.withLock({ $0.busyPorts.contains(forward.key) }) {
+            throw ServiceError.forwardUnavailable(
+                "127.0.0.1:\(forward.hostPort) (\(forward.transport.rawValue)) is in use on the Mac.")
+        }
         try settings.withLock { settings in
             if let refusal = settings.refusal {
                 settings.refusal = nil
@@ -610,6 +614,50 @@ public final class FakeMachineControl: MachineControl {
     public var onPowerOff: @Sendable () throws -> Void {
         get { powerOffs.withLock { $0.onPowerOff } }
         set { powerOffs.withLock { $0.onPowerOff = newValue } }
+    }
+
+    private let tunnels = Mutex<
+        (statuses: [ForwardStatus]?, streams: [UInt16], refusal: ServiceError?, busyPorts: Set<PortForward.Key>)
+    >((nil, [], nil, []))
+
+    // Mac ports the worker cannot bind, as when another program holds them.
+    public var busyPorts: Set<PortForward.Key> {
+        get { tunnels.withLock { $0.busyPorts } }
+        set { tunnels.withLock { $0.busyPorts = newValue } }
+    }
+
+    // What `forwards()` answers; without it, the forwards the applied changes leave, listening.
+    public var forwardStatuses: [ForwardStatus]? {
+        get { tunnels.withLock { $0.statuses } }
+        set { tunnels.withLock { $0.statuses = newValue } }
+    }
+
+    // The guest ports streams were opened to, in order.
+    public var guestStreams: [UInt16] {
+        tunnels.withLock { $0.streams }
+    }
+
+    public func refuseGuestStreams(with error: ServiceError?) {
+        tunnels.withLock { $0.refusal = error }
+    }
+
+    public func forwards() async throws -> [ForwardStatus] {
+        if let statuses = forwardStatuses { return statuses }
+        return appliedChanges.reduce([PortForward]()) { $1.applied(to: $0) }.map {
+            ForwardStatus(forward: $0, state: .listening)
+        }
+    }
+
+    // One end of a socket pair, as the worker hands it out.
+    public func openGuestStream(port: UInt16) async throws -> FileHandle {
+        if let refusal = tunnels.withLock({ $0.refusal }) { throw refusal }
+        tunnels.withLock { $0.streams.append(port) }
+        var descriptors: [Int32] = [-1, -1]
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &descriptors) == 0 else {
+            throw ServiceError.controlFailed("socketpair failed")
+        }
+        close(descriptors[1])
+        return FileHandle(fileDescriptor: descriptors[0], closeOnDealloc: true)
     }
 
     public func powerOff() async throws {

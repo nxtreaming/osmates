@@ -473,7 +473,7 @@ public actor AgentAccess {
                     [.hostTransfer], folders: [FolderAllowance(path: folder, readOnly: copy.direction == .toGuest)],
                     to: client, on: .machine(copy.machine), for: duration ?? .session, session: question.session,
                     at: at))
-        case .hostFile, .deleteMachine:
+        case .hostFile, .deleteMachine, .forward:
             oneTime.insert(OneTime(session: question.session, subject: question.subject))
         case .useAgain(let machine, _):
             try confirm(client.key, on: machine)
@@ -709,6 +709,7 @@ public actor AgentAccess {
             case .copy: "copying files between this Mac and"
             case .control: "taking the lease of"
             case .cancel: "cancelling jobs of"
+            case .forward: "forwarding this Mac's ports to"
             case .create: "creating machines"
             case .clone: "cloning"
             case .run: "running throwaway clones of"

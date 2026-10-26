@@ -133,7 +133,8 @@ extension VirtualMachineCommand {
                 The clone gets a new name, identity and MAC address. A running machine is cloned as it is now and \
                 keeps running; it is held while its disk is copied, longer when `vm info` says its disk image is in \
                 many pieces. --ephemeral deletes the clone once it stops; --owner-pid stops it once that process \
-                exits, so `--ephemeral --owner-pid $$` makes a machine for the life of a shell.
+                exits, so `--ephemeral --owner-pid $$` makes a machine for the life of a shell. The clone has none of \
+                the source's forwards of the Mac's ports: a port serves one machine at a time.
                 """)
 
         @Argument(help: "The machine to clone.")
@@ -157,7 +158,9 @@ extension VirtualMachineCommand {
         @OptionGroup var output: OutputOptions
 
         func run() async throws {
-            let clone = try await makeService().cloneMachine(
+            let service = makeService()
+            let forwards = try? await service.info(of: source).configuration?.forwards
+            let clone = try await service.cloneMachine(
                 CloneRequest(
                     source: source, snapshot: snapshot, name: name, isEphemeral: ephemeral, ownerProcess: owner,
                     clipboard: clipboard?.sharing))
@@ -166,6 +169,11 @@ extension VirtualMachineCommand {
                 return
             }
             print("Cloned \(source) as \(clone.name). Start it with `osmates vm start \(clone.name)`.")
+            if let forwards, !forwards.isEmpty {
+                print(
+                    "Forwards are not cloned: a Mac port serves one machine at a time. Give the clone its own with "
+                        + "`osmates vm set \(clone.name) --forward`.")
+            }
         }
     }
 

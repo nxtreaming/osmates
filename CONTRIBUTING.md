@@ -45,11 +45,17 @@ at the machine's next start; the test fails while a machine with shares runs. `I
 `IntegrationTests.MacOS`, the Windows suite's `ssh` step and the library's SSH UI tests connect from the Mac to guests
 with ssh: allow Local Network once for the app macOS names, the terminal that runs `make integration` or OSMates
 ([ADR-0056](docs/adr/0056-ssh.md)). They leave `~/.ssh` alone, and reach machines through a configuration of their own
-that includes OSMates'. `make integration` downloads fio 3.43 for Windows into `.cache/test-tools` and checks its
-SHA-256: the Windows suite measures the disk with it. fio is GPLv2 and only for the tests; it is not committed or put in
-the app. Its thresholds need a quiet host with memory to spare, since the disk image goes through the host's page cache.
-The `disk` step then reads once more while the test keeps every processor of the Mac busy, and needs 70 percent of its
-quiet best ([ADR-0070](docs/adr/0070-engine-threads-run-at-user-initiated-qos.md)).
+that includes OSMates'. `IntegrationTests.PortForwards` and the Windows suite's `forwards` step listen on the Mac's
+loopback at ports 18000 to 18010 and 15300 to 15302, and fail when another program holds them. `forwardsThroughMCP`
+answers OSMates' question in the sheet when the terminal is trusted for Accessibility; otherwise it records a known
+issue, the person's check, and adds the forwards from the command line. `OSMATES_MACOS_MACHINE=<machine>` adds
+`IntegrationTests.MacOSForwards`, which forwards ports 12222 and 15310/udp to a macOS machine with Remote Login, and
+stops the machine again when it started it ([ADR-0084](docs/adr/0084-port-forwards-through-the-guest-agent.md)).
+`make integration` downloads fio 3.43 for Windows into `.cache/test-tools` and checks its SHA-256: the Windows suite
+measures the disk with it. fio is GPLv2 and only for the tests; it is not committed or put in the app. Its thresholds
+need a quiet host with memory to spare, since the disk image goes through the host's page cache. The `disk` step then
+reads once more while the test keeps every processor of the Mac busy, and needs 70 percent of its quiet best
+([ADR-0070](docs/adr/0070-engine-threads-run-at-user-initiated-qos.md)).
 `make integration` also builds the state probe, `OSMatesStateProbe`, into `.build/state-probe` and signs it ad hoc with
 the hypervisor entitlement: `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC` saves a small machine's
 vCPUs and GIC with it in one process and restores them in another

@@ -37,20 +37,6 @@ public final class VmnetNetwork: @unchecked Sendable {
                 vmnet_network_configuration_add_dhcp_reservation(configuration, &client, &address)
             )
         }
-        for rule in spec.portForwards {
-            var guestAddress = in_addr(rule.guestAddress)
-            try check(
-                .addPortForward,
-                vmnet_network_configuration_add_port_forwarding_rule(
-                    configuration,
-                    rule.transportProtocol.ipProtocol,
-                    sa_family_t(AF_INET),
-                    rule.guestPort,
-                    rule.hostPort,
-                    &guestAddress
-                )
-            )
-        }
 
         guard let network = vmnet_network_create(configuration, &status) else {
             throw VmnetError(operation: .createNetwork, status: status)
@@ -105,15 +91,6 @@ extension NetworkSpec.Mode {
         switch self {
         case .shared: .VMNET_SHARED_MODE
         case .hostOnly: .VMNET_HOST_MODE
-        }
-    }
-}
-
-extension PortForward.TransportProtocol {
-    fileprivate var ipProtocol: UInt8 {
-        switch self {
-        case .tcp: UInt8(IPPROTO_TCP)
-        case .udp: UInt8(IPPROTO_UDP)
         }
     }
 }

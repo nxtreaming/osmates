@@ -129,9 +129,10 @@ extension VirtualMachineToolbox {
         question. Only the person answers, in OSMates. After Don't Allow OSMates does not ask again for 10 minutes. \
         `vm_list` says what you may do with each machine.
         - Copies between the Mac and a machine (`vm_push`, `vm_pull`, `vm_run`'s copies), host files such as \
-        installation media, and deleting a machine you did not make ask each time, unless the person allowed copies in \
-        that folder. A machine's shared folders are part of the question, since programs and keys in the guest reach \
-        them. Running a program as an account OSMates made counts as an administrator's.
+        installation media, and deleting a machine you did not make ask each time, unless the person allowed copies \
+        in that folder. `vm_forward` asks the person for each request that adds a forward. A machine's shared folders \
+        are part of the question, since programs and keys in the guest reach them. Running a program as an account \
+        OSMates made counts as an administrator's.
         - One session drives a machine at a time. A change takes the machine's lease when it is free and each of your \
         calls renews it; `control_acquire` waits for one held by another session, and `control_release` gives it \
         back. The machine's window shows who drives it.
@@ -159,6 +160,8 @@ extension VirtualMachineToolbox {
         `wait_seconds` 30 until the job ends; `job_output` reads a program's output from any offset, and `job_cancel` \
         stops it.
         - `vm_exec` with `background` starts a server or a build and returns at once.
+        - `vm_forward` makes a guest's server, even one bound to its localhost, reachable at `localhost:<port>` on the \
+        Mac, for ports from 1024.
         - `vm_exec` with `desktop` runs on the signed-in user's desktop in Windows; with `background` it opens an app \
         there that `job_cancel` ends. A program waits for any child that keeps its output, as one cmd's `start` \
         opens; PowerShell's `Start-Process` does not keep it.

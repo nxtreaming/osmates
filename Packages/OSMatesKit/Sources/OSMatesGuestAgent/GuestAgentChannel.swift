@@ -316,6 +316,13 @@ public final class GuestAgentChannel: GuestAgentUpdater {
                     throw violation("The agent named a missing permission other than accessibility.")
                 }
                 throw ServiceError.guestAccessibilityNotAllowed
+            case RPCError.connectFailed:
+                guard let reason = error.data?.reason.flatMap(GuestConnectFailure.init(rawValue:)) else {
+                    throw violation("The agent named no reason for a connection that failed.")
+                }
+                throw ServiceError.guestConnectFailed(reason, GuestText.capped(message))
+            case RPCError.noSuchTunnel:
+                throw ServiceError.noSuchGuestTunnel(GuestText.capped(message))
             default:
                 throw ServiceError.guestRequestFailed(message)
             }
@@ -459,6 +466,8 @@ private struct RPCError: Decodable {
     static let clipboardChanged = -32009
     static let stale = -32010
     static let permission = -32011
+    static let connectFailed = -32012
+    static let noSuchTunnel = -32013
 
     struct Details: Decodable, Equatable {
         var available: UInt64?

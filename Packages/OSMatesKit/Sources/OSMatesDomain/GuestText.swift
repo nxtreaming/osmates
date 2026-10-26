@@ -46,6 +46,14 @@ public enum GuestText {
         return result
     }
 
+    // Escaped text in events and MCP answers, such as why a forward's connection was refused (ADR-0084).
+    public static let maximumReason = 200
+
+    public static func capped(_ escaped: String) -> String {
+        guard escaped.count > maximumReason else { return escaped }
+        return String(escaped.prefix(maximumReason - 1)) + "…"
+    }
+
     public static let maximumQuoted = 64
 
     // Guest text inside a host's message, such as the reason a connection closed, which every later call repeats: its

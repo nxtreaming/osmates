@@ -14,7 +14,7 @@ final class MCPSession {
     init(cli: URL, allowedOn machine: String) throws {
         try UITestSupport.osmates(
             "agents", "allow", Bundle.main.executablePath ?? CommandLine.arguments[0], "--vm", machine, "--scope",
-            AgentScope.shown.map(\.rawValue).joined(separator: ","), "--for", "24h")
+            AgentScope.allCases.map(\.rawValue).joined(separator: ","), "--for", "24h")
         process.executableURL = cli
         process.arguments = ["mcp"]
         process.standardInput = input

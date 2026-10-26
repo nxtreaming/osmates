@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use crate::process::PROCESSES;
 use crate::protocol::{self, Request, RpcError};
+use crate::tunnel::TUNNELS;
 use crate::update::{HangUp, Updates};
 use crate::{
     accessibility, clipboard, clock, disks, display, dragdrop, files, info, network, power, session,
@@ -16,7 +17,7 @@ use crate::{
 
 pub const MAX_IN_FLIGHT: usize = 64;
 
-const METHODS: [&str; 27] = [
+const METHODS: [&str; 31] = [
     "process/start",
     "process/input",
     "process/output",
@@ -42,6 +43,10 @@ const METHODS: [&str; 27] = [
     "drag/files",
     "accessibility/tree",
     "accessibility/act",
+    "tunnel/open",
+    "tunnel/send",
+    "tunnel/read",
+    "tunnel/close",
     "update/write",
     "update/apply",
 ];
@@ -233,7 +238,12 @@ type Answer = Result<(Value, Vec<u8>), RpcError>;
 
 // The connection's own stage holds what clipboard/write stages for its clipboard/set.
 fn dispatch(method: &str, params: Value, data: &[u8], connection: u64) -> Answer {
-    if !data.is_empty() && !matches!(method, "process/input" | "file/write" | "clipboard/write") {
+    if !data.is_empty()
+        && !matches!(
+            method,
+            "process/input" | "file/write" | "clipboard/write" | "tunnel/send"
+        )
+    {
         return Err(RpcError::invalid_params(format!(
             "\"{method}\" takes no bytes"
         )));
@@ -268,6 +278,10 @@ fn dispatch(method: &str, params: Value, data: &[u8], connection: u64) -> Answer
         "drag/files" => answer(dragdrop::take(serde_json::from_value(params)?)),
         "accessibility/tree" => answer(accessibility::tree(serde_json::from_value(params)?)),
         "accessibility/act" => answer(accessibility::act(serde_json::from_value(params)?)),
+        "tunnel/open" => answer(TUNNELS.open(serde_json::from_value(params)?)),
+        "tunnel/send" => answer(TUNNELS.send(serde_json::from_value(params)?, data)),
+        "tunnel/read" => answer_with(TUNNELS.read(serde_json::from_value(params)?)),
+        "tunnel/close" => done(TUNNELS.close(serde_json::from_value(params)?)),
         _ => Err(RpcError::new(
             RpcError::METHOD_NOT_FOUND,
             format!("there is no method \"{method}\""),
@@ -401,6 +415,9 @@ mod tests {
         let response = host.call("hello", json!({ "version": 2 }));
         assert_eq!(response["result"]["version"], 2);
         assert_eq!(response["result"]["methods"], json!(METHODS));
+        for method in ["tunnel/open", "tunnel/send", "tunnel/read", "tunnel/close"] {
+            assert!(METHODS.contains(&method), "{method}");
+        }
         for method in METHODS {
             let response = host.call(method, json!({ "process": "0123456789abcdef" }));
             assert_ne!(
@@ -450,6 +467,10 @@ mod tests {
             ("drag/files", json!({ "x": 1, "y": 1, "button": 1 })),
             ("accessibility/tree", json!({ "scope": "window" })),
             ("accessibility/act", json!({ "ref": 1 })),
+            ("tunnel/open", json!({ "id": 1 })),
+            ("tunnel/send", json!({ "tunnel": 1 })),
+            ("tunnel/read", json!({ "tunnel": 1 })),
+            ("tunnel/close", json!({ "tunnel": 1 })),
         ];
         assert_eq!(calls.len(), METHODS.len() - 2);
         for (method, mut params) in calls {
@@ -482,6 +503,54 @@ mod tests {
                 "{method}"
             );
         }
+    }
+
+    // tunnel/send carries the bytes, and tunnel/read answers with them (ADR-0084).
+    #[test]
+    fn a_tunnel_carries_bytes_both_ways() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut host = Host::connect();
+        host.call("hello", json!({ "version": 2 }));
+        let tunnel = "c000000000000001";
+        let opened = host.call(
+            "tunnel/open",
+            json!({ "id": tunnel, "transport": "tcp", "address": "localhost", "port": port, "timeoutMs": 1000 }),
+        );
+        assert_eq!(opened["result"]["address"], "127.0.0.1");
+        let (mut peer, _) = listener.accept().unwrap();
+        let (sent, _) = host.call_with(
+            "tunnel/send",
+            json!({ "tunnel": tunnel, "offset": 0, "close": true }),
+            b"ping",
+        );
+        assert_eq!(sent["result"]["taken"], 4);
+        assert!(sent["result"]["room"].as_u64().is_some());
+        let mut received = Vec::new();
+        std::io::Read::read_to_end(&mut peer, &mut received).unwrap();
+        assert_eq!(received, b"ping");
+        std::io::Write::write_all(&mut peer, b"pong").unwrap();
+        drop(peer);
+        let mut data = Vec::new();
+        loop {
+            let (answer, bytes) = host.call_with(
+                "tunnel/read",
+                json!({ "tunnel": tunnel, "offset": data.len(), "max": 1024, "waitMs": 5000 }),
+                b"",
+            );
+            data.extend(bytes);
+            if answer["result"]["end"] == "eof" {
+                break;
+            }
+        }
+        assert_eq!(data, b"pong");
+        let closed = host.call("tunnel/close", json!({ "tunnel": tunnel }));
+        assert_eq!(closed["result"], json!({}));
+        let read = host.call(
+            "tunnel/read",
+            json!({ "tunnel": tunnel, "offset": 4, "max": 1024 }),
+        );
+        assert_eq!(read["error"]["code"], RpcError::NO_SUCH_TUNNEL);
     }
 
     // Outside Windows the host presses the power button instead (ADR-0049).

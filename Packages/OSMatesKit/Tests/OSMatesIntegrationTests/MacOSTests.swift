@@ -106,7 +106,7 @@ extension IntegrationTests {
             _ = try environment.guestOutput(name, "launchctl", "enable", "system/com.openssh.sshd")
             _ = try environment.guestOutput(
                 name, "launchctl", "bootstrap", "system", "/System/Library/LaunchDaemons/ssh.plist")
-            #expect(try environment.osmatesSSH(name, "sw_vers -productName") == "macOS")
+            #expect(try environment.osmatesSSHDirectly(name, "sw_vers -productName") == "macOS")
             #expect(try environment.exec(name, ["test", "-f", "/etc/ssh/ssh_host_ed25519_key.pub"]).exitCode == 0)
             environment.expectsNoDesktopOrArchitecture(in: name)
             let info = try #require(

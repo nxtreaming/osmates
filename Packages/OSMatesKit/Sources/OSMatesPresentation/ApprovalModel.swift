@@ -152,7 +152,7 @@ public struct ApprovalChoices: Hashable, Sendable {
         switch question.subject {
         case .grant: .allow(duration: duration ?? .session, scopes: scopes, shown: question.sequence)
         case .copy: .allow(duration: folder == nil ? nil : duration ?? .session, folder: folder)
-        case .hostFile, .deleteMachine, .useAgain: .allow(duration: nil)
+        case .hostFile, .deleteMachine, .useAgain, .forward: .allow(duration: nil)
         }
     }
 }

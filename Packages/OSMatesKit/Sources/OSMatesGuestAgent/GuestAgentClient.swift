@@ -504,6 +504,109 @@ public final class GuestAgentClient: GuestAgent {
         return String(repeating: "0", count: 16 - digits.count) + digits
     }
 
+    // MARK: - Tunnels (ADR-0084)
+
+    // How long a send, which the agent answers at once, and a close may take to answer.
+    static let tunnelCallDeadline = Duration.seconds(10)
+
+    // The answer names the id sent and an address the request allows: the target, or a loopback address for localhost.
+    public func openTunnel(_ request: GuestTunnelRequest) async throws -> IPAddress {
+        guard GuestTunnelRequest.isID(request.id), request.port > 0,
+            GuestTunnelLimits.connectTimeouts.contains(request.timeout)
+        else {
+            throw ServiceError.invalidGuestRequest(
+                "A tunnel takes an id of 16 hexadecimal digits, a port and 0.1 to 10 seconds to connect.")
+        }
+        let params = TunnelOpenParams(
+            id: request.id, again: request.again, transport: request.transport.rawValue,
+            address: request.target.description, port: request.port, timeoutMs: Self.milliseconds(request.timeout))
+        let opened: TunnelOpened = try await channel.call(
+            "tunnel/open", params, timeout: request.timeout * 2 + GuestRequest.waitMargin)
+        guard opened.tunnel == request.id else {
+            throw channel.violation(
+                "The agent answered for tunnel \(GuestText.quoted(opened.tunnel)), not \(request.id).")
+        }
+        guard let address = IPAddress(opened.address), Self.allows(address, for: request) else {
+            throw channel.violation(
+                "The agent connected tunnel \(request.id) to \(GuestText.quoted(opened.address)), not to "
+                    + "\(request.target).")
+        }
+        return address
+    }
+
+    private static func allows(_ address: IPAddress, for request: GuestTunnelRequest) -> Bool {
+        switch request.target {
+        case .localhost where request.transport == .udp: address == .ipv4(IPv4Address(0x7F00_0001))
+        case .localhost: address == .ipv4(IPv4Address(0x7F00_0001)) || address == .ipv6(.loopback)
+        case .address(let target): address == target
+        }
+    }
+
+    // What the agent took in all lies between the request's first byte and its end.
+    public func sendTunnel(_ data: Data, at offset: UInt64, closing: Bool, to tunnel: String) async throws
+        -> GuestTunnelTaken
+    {
+        guard data.count <= GuestTunnelLimits.maximumChunk else {
+            throw ServiceError.invalidGuestRequest(
+                "A tunnel takes at most \(GuestTunnelLimits.maximumChunk) bytes a send.")
+        }
+        let sent: TunnelTaken = try await channel.call(
+            "tunnel/send", TunnelSendParams(tunnel: tunnel, offset: offset, close: closing), data: data,
+            timeout: Self.tunnelCallDeadline)
+        let (end, overflow) = offset.addingReportingOverflow(UInt64(data.count))
+        guard !overflow, (offset...end).contains(sent.taken) else {
+            throw channel.violation("The agent took \(sent.taken) bytes of a tunnel sent from \(offset) to \(end).")
+        }
+        guard (0...GuestTunnelLimits.maximumQueued).contains(sent.room) else {
+            throw channel.violation("The agent reported room for \(sent.room) bytes in a tunnel's queue.")
+        }
+        return GuestTunnelTaken(taken: sent.taken, room: sent.room)
+    }
+
+    public func readTunnel(
+        _ tunnel: String, _ transport: ForwardTransport, at offset: UInt64, length: Int, waiting wait: Duration,
+        room: Bool
+    ) async throws -> GuestTunnelChunk {
+        guard (1...GuestTunnelLimits.maximumChunk).contains(length), wait <= GuestTunnelLimits.maximumWait else {
+            throw ServiceError.invalidGuestRequest("A tunnel's read takes up to 512 KiB and waits up to 10 seconds.")
+        }
+        let params = TunnelReadParams(
+            tunnel: tunnel, offset: offset, max: length, waitMs: Self.milliseconds(wait), room: room)
+        let (read, data): (TunnelRead, Data) = try await channel.exchange(
+            "tunnel/read", params, timeout: wait + GuestRequest.waitMargin)
+        guard read.offset == offset, data.count <= length else {
+            throw channel.violation("The agent sent bytes of a tunnel that do not fit its request.")
+        }
+        guard (0...GuestTunnelLimits.maximumQueued).contains(read.room) else {
+            throw channel.violation("The agent reported room for \(read.room) bytes in a tunnel's queue.")
+        }
+        guard transport == .tcp || GuestTunnelFrames.split(data) != nil else {
+            throw channel.violation("The agent sent a datagram cut short or longer than 65,507 bytes.")
+        }
+        // The count a worker adds up; only a UDP tunnel drops datagrams.
+        let dropped = read.dropped ?? 0
+        guard dropped == 0 || transport == .udp, dropped <= UInt64(Int.max) else {
+            throw channel.violation(
+                "The agent reported \(dropped) datagrams dropped from a \(transport.rawValue) tunnel.")
+        }
+        var end: GuestTunnelEnd?
+        switch read.end {
+        case nil: end = nil
+        case "eof": end = .eof
+        case "reset": end = .reset
+        case "refused": end = .refused
+        case "failed": end = .failed(GuestText.capped(GuestText.escaped(read.error ?? "it failed")))
+        case let other?: throw channel.violation("The agent ended a tunnel with \(GuestText.quoted(other)).")
+        }
+        return GuestTunnelChunk(
+            data: data, offset: offset, taken: read.taken, room: read.room, end: end, dropped: dropped)
+    }
+
+    public func closeTunnel(_ tunnel: String, reset: Bool) async throws {
+        let _: Empty = try await channel.call(
+            "tunnel/close", TunnelCloseParams(tunnel: tunnel, reset: reset), timeout: Self.tunnelCallDeadline)
+    }
+
     private static func milliseconds(_ duration: Duration) -> Int64 {
         let (seconds, attoseconds) = duration.components
         return max(0, seconds * 1000 + attoseconds / 1_000_000_000_000_000)
@@ -511,6 +614,53 @@ public final class GuestAgentClient: GuestAgent {
 }
 
 // MARK: - Messages
+
+private struct TunnelOpenParams: Encodable {
+    let id: String
+    let again: Bool
+    let transport: String
+    let address: String
+    let port: UInt16
+    let timeoutMs: Int64
+}
+
+private struct TunnelOpened: Decodable {
+    let tunnel: String
+    let address: String
+}
+
+private struct TunnelSendParams: Encodable {
+    let tunnel: String
+    let offset: UInt64
+    let close: Bool
+}
+
+private struct TunnelTaken: Decodable {
+    let taken: UInt64
+    let room: Int
+}
+
+private struct TunnelReadParams: Encodable {
+    let tunnel: String
+    let offset: UInt64
+    let max: Int
+    let waitMs: Int64
+    let room: Bool
+}
+
+private struct TunnelRead: Decodable {
+    let offset: UInt64
+    let taken: UInt64
+    let room: Int
+    let end: String?
+    let error: String?
+    let dropped: UInt64?
+}
+
+private struct TunnelCloseParams: Encodable {
+    let tunnel: String
+    let reset: Bool
+}
 
 private struct StartParams: Encodable {
     let id: String

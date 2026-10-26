@@ -2,7 +2,9 @@
 
 - Status: accepted. Points 2 and 4 are amended by [ADR-0010](0010-workers-rejoin-a-restarted-daemon.md). Decision 1 is
   amended by [ADR-0078](0078-network-start-and-readiness.md) once its probe selects a network of the worker's own for
-  Virtualization.framework machines on NAT.
+  Virtualization.framework machines on NAT. Point 3 and its consequence are amended by
+  [ADR-0084](0084-port-forwards-through-the-guest-agent.md): no vmnet port forwarding rule, `NetworkSpec` has none,
+  and a forward goes through the guest agent from sockets of the worker on the Mac's loopback.
 - Date: 2026-10-06
 - Evidence: [spike S3](../spikes/2026-10-06-s3-network-handoff.md), `IntegrationTests.NetworkHandoff`
   in `Packages/OSMatesKit/Tests/OSMatesIntegrationTests`

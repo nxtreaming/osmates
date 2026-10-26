@@ -75,6 +75,8 @@ struct ApprovalSheet: View {
             String(localized: "Allow \(client) to delete “\(name)”?")
         case .useAgain(_, let name):
             String(localized: "Allow \(client) to use “\(name)” again?")
+        case .forward(let question):
+            String(localized: "Allow \(client) to forward this Mac's ports to “\(question.machineName)”?")
         }
     }
 
@@ -118,6 +120,20 @@ struct ApprovalSheet: View {
         case .useAgain(_, let name):
             Text("Its session on “\(name)” was ended. It can use “\(name)” as before once you allow it.")
                 .fixedSize(horizontal: false, vertical: true)
+        case .forward(let question):
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(question.forwards, id: \.self) { forward in
+                    Text(AgentText.forward(forward))
+                }
+                Text(
+                    """
+                    Programs on this Mac that trust localhost, such as browsers and sign-in redirects, reach what the \
+                    guest serves there. Only this Mac reaches these ports.
+                    """
+                )
+                .foregroundStyle(.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -161,7 +177,7 @@ private struct GrantChoices: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(AgentScope.shown.filter(grant.offered.contains), id: \.self) { scope in
+            ForEach(AgentScope.allCases.filter(grant.offered.contains), id: \.self) { scope in
                 Toggle(isOn: binding(for: scope)) {
                     Text(AgentText.scope(scope, administrator: grant.administrator))
                 }

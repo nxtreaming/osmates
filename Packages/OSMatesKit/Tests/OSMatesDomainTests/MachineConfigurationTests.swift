@@ -31,6 +31,32 @@ import Testing
         #expect(configuration().creator == nil)
     }
 
+    // An optional field: a configuration without forwards keeps its bytes, and an empty list is never written
+    // (ADR-0084).
+    @Test func writesForwardsOnlyWhenThereAreSome() throws {
+        var machine = configuration()
+        let bytes = try machine.encoded()
+        #expect(!String(decoding: bytes, as: UTF8.self).contains("forwards"))
+        #expect(try MachineConfiguration.decode(bytes).encoded() == bytes)
+        #expect(try MachineConfiguration.decode(bytes).forwards == nil)
+
+        let web = PortForward(hostPort: 8080, guestPort: 80)
+        MachineSettingChange.forward(web).apply(to: &machine)
+        let decoded = try MachineConfiguration.decode(try machine.encoded())
+        #expect(decoded.forwards == [web])
+        #expect(decoded.spec(in: MachineBundle(library: URL(filePath: "/Machines"), id: machine.id)).forwards == [web])
+
+        MachineSettingChange.unforward(web.key).apply(to: &machine)
+        #expect(machine.forwards == nil)
+        #expect(try machine.encoded() == bytes)
+    }
+
+    @Test func refusesForwardsTheRulesRefuse() throws {
+        var machine = configuration()
+        machine.forwards = [PortForward(hostPort: 80, guestPort: 80)]
+        #expect(throws: VirtualMachineSpecError.invalidForwards(.privilegedPort(80))) { try machine.validate() }
+    }
+
     @Test func keepsClipboardSharing() throws {
         var machine = configuration()
         machine.operatingSystem = .windows

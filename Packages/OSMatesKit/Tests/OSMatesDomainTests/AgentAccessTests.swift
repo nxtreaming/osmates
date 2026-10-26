@@ -12,7 +12,7 @@ import Testing
     @Test func operatorChangesButDoesNotCreate() {
         let profile = AgentProfile.operator
         for kind: AgentOperation.Kind in [
-            .input, .execute, .writeFiles, .snapshot, .revert, .start, .stop, .copy, .control,
+            .input, .execute, .writeFiles, .snapshot, .revert, .start, .stop, .copy, .control, .forward,
         ] {
             #expect(profile.allows(kind))
         }
@@ -23,7 +23,9 @@ import Testing
 
     @Test func fullDoesEverything() {
         #expect(AgentOperation.Kind.allCases.allSatisfy(AgentProfile.full.allows))
-        #expect(!AgentProfile.full.scopes.contains(.network))
+        // Forwards of the Mac's ports need it (ADR-0084).
+        #expect(AgentProfile.full.scopes.contains(.network) && AgentProfile.operator.scopes.contains(.network))
+        #expect(!AgentProfile.readOnly.scopes.contains(.network) && !AgentProfile.readOnly.allows(.forward))
     }
 }
 

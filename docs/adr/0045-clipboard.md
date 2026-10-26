@@ -15,7 +15,9 @@
   amended by [ADR-0077](0077-agent-permissions-approvals-and-leases.md): nothing the guest copies reaches the Mac while
   an agent's lease is active and not paused.
   [ADR-0079](0079-snapshots-and-machine-settings.md) adds processors, memory, the network and the snapshot policy to
-  `MachineSettingChange`, with when each applies.
+  `MachineSettingChange`, with when each applies. [ADR-0084](0084-port-forwards-through-the-guest-agent.md) adds
+  `forward` and `unforward`, which apply live like a share, and `changeForwards`, a request of several checked whole
+  first.
 - Date: 2026-10-10
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`: `clipboard_methods_refuse_unknown_fields`,
   `every_method_refuses_unknown_fields`, `a_stage_fills_ranges_in_any_order`, `a_stage_stops_at_its_limit`,

@@ -121,6 +121,20 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
         }
     }
 
+    public func openGuestStream(of machine: String, port: UInt16) async throws -> FileHandle {
+        let response = try await connection.send(.openGuestStream(machine: machine, port: port))
+        guard case .guestStream = response.reply else { throw XPCTransportError.unexpectedReply("openGuestStream") }
+        return try MessageEnvelope.socket(from: response.attachment?.object)
+    }
+
+    public func changeForwards(of machine: String, adding: [PortForward], removing: [PortForward.Key]) async throws
+        -> [ForwardStatus]
+    {
+        try await send(.changeForwards(machine: machine, add: adding, remove: removing), "changeForwards") {
+            if case .forwards(let statuses) = $0 { statuses } else { nil }
+        }
+    }
+
     public func templates() async throws -> [MachineTemplate] {
         try await send(.listTemplates, "listTemplates") {
             if case .templates(let templates) = $0 { templates } else { nil }

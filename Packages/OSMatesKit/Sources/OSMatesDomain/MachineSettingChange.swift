@@ -1,7 +1,8 @@
 import Foundation
 
 // osmatesd checks it, the running machine's worker applies it, and then osmatesd records it (ADR-0045). Hardware and
-// the network change only while the machine is stopped, the snapshot policy at any time (ADR-0079).
+// the network change only while the machine is stopped, the snapshot policy at any time (ADR-0079), and forwards while
+// it runs too (ADR-0084).
 public enum MachineSettingChange: Codable, Hashable, Sendable {
     case clipboard(ClipboardSharing)
     // Adds a share, or replaces the one of its name, as its Read Only flag does (ADR-0043).
@@ -13,6 +14,9 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     case memorySize(UInt64)
     case network(NetworkChoice)
     case snapshotPolicy(SnapshotPolicy)
+    // Adds a forward, or replaces the one of its key in its place.
+    case forward(PortForward)
+    case unforward(PortForward.Key)
 
     public enum Timing: String, Codable, Hashable, Sendable {
         // The running machine's worker applies it first.
@@ -25,7 +29,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
 
     public var timing: Timing {
         switch self {
-        case .clipboard, .share, .unshare, .shortcuts: .live
+        case .clipboard, .share, .unshare, .shortcuts, .forward, .unforward: .live
         case .cpuCount, .memorySize, .network: .whileStopped
         case .snapshotPolicy: .anyTime
         }
@@ -53,6 +57,12 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             try choice.validate()
         case .snapshotPolicy(let policy):
             try policy.validate()
+        case .forward:
+            try PortForward.validate(applied(to: spec.forwards ?? []))
+        case .unforward(let key):
+            guard (spec.forwards ?? []).contains(where: { $0.key == key }) else {
+                throw PortForwardError.noSuchForward(key, machine: spec.name)
+            }
         }
     }
 
@@ -65,6 +75,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .memorySize(let size): configuration.memorySize = size
         case .network(let choice): configuration.network = choice.attachment(keeping: configuration.network)
         case .snapshotPolicy(let policy): configuration.snapshotPolicy = policy
+        case .forward, .unforward: configuration.forwards = Self.recorded(applied(to: configuration.forwards ?? []))
         }
     }
 
@@ -74,8 +85,23 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .clipboard(let sharing): spec.clipboard = sharing
         case .share, .unshare: spec.shares = applied(to: spec.shares ?? [])
         case .shortcuts(let profile): spec.shortcuts = profile
+        case .forward, .unforward: spec.forwards = Self.recorded(applied(to: spec.forwards ?? []))
         case .cpuCount, .memorySize, .network, .snapshotPolicy: break
         }
+    }
+
+    // A replaced forward keeps its place.
+    public func applied(to forwards: [PortForward]) -> [PortForward] {
+        switch self {
+        case .forward(let forward): PortForward.adding(forward, to: forwards)
+        case .unforward(let key): forwards.filter { $0.key != key }
+        default: forwards
+        }
+    }
+
+    // config.json and the spec carry no empty list.
+    private static func recorded(_ forwards: [PortForward]) -> [PortForward]? {
+        forwards.isEmpty ? nil : forwards
     }
 
     // A replaced share keeps its place.
@@ -109,6 +135,9 @@ extension MachineSettingChange: CustomStringConvertible {
         case .memorySize(let size): "\(ResourceLimitsError.size(size)) of memory"
         case .network(let choice): "network \(choice)"
         case .snapshotPolicy(let policy): "snapshot policy \(policy)"
+        case .forward(let forward):
+            "forward \(forward.transport.rawValue) \(forward.hostPort) to \(forward.guest.endpoint(forward.guestPort))"
+        case .unforward(let key): "unforward \(key.transport.rawValue) \(key.hostPort)"
         }
     }
 }

@@ -12,7 +12,7 @@ use crate::protocol::RpcError;
 
 const MAX_TARGETS: usize = 4;
 const MAX_SERVERS: usize = 3;
-const TIMEOUTS_MS: std::ops::RangeInclusive<u64> = 100..=10_000;
+pub const TIMEOUTS_MS: std::ops::RangeInclusive<u64> = 100..=10_000;
 const DNS_PORT: u16 = 53;
 
 #[derive(Debug, Deserialize)]
@@ -153,7 +153,7 @@ fn connect(target: SocketAddr, timeout: Duration) -> (Outcome, Option<String>) {
     }
 }
 
-fn outcome(error: &io::Error) -> (Outcome, Option<String>) {
+pub fn outcome(error: &io::Error) -> (Outcome, Option<String>) {
     match error.kind() {
         io::ErrorKind::ConnectionRefused => (Outcome::Refused, None),
         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => (Outcome::TimedOut, None),

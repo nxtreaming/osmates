@@ -693,7 +693,7 @@ extension IntegrationTests {
 
             let account = "\\" + WindowsBaseManifest.account
             for _ in 1...2 {
-                let answer = try environment.osmatesSSH(name, "whoami")
+                let answer = try environment.osmatesSSHDirectly(name, "whoami")
                 #expect(answer.lowercased().hasSuffix(account), "\(answer)")
             }
             let file = #"C:\ProgramData\ssh\administrators_authorized_keys"#
@@ -710,13 +710,21 @@ extension IntegrationTests {
             _ = try environment.guestOutput(
                 name, "powershell.exe", "-NoProfile", "-Command",
                 "Set-NetFirewallRule -Name OpenSSH-Server-In-TCP -Profile Private")
-            #expect {
-                _ = try environment.osmatesSSH(name, "whoami")
-            } throws: { error in
-                (error as? CommandFailure)?.output.contains("-Command \"\(firewall)\"") == true
-            }
+            // DV-01: the firewall drops the direct path, and ssh goes through the guest agent within the dial's budget
+            // and 10 s more, naming the path and the rule (ADR-0084).
+            let started = ContinuousClock.now
+            let through = try IntegrationEnvironment.finished(
+                environment.cli, ["ssh", name, "--", "-o", "BatchMode=yes", "-n", "whoami"])
+            let errors = String(decoding: through.errorData, as: UTF8.self)
+            #expect(through.status == 0, "\(errors)")
+            #expect(
+                String(decoding: through.outputData, as: UTF8.self).lowercased().contains(account.lowercased()),
+                "\(errors)")
+            #expect(errors.contains("through its guest agent") && errors.contains(firewall), "\(errors)")
+            #expect(ContinuousClock.now - started < SSHRoute.budget + .seconds(10))
             _ = try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", firewall)
-            #expect(try environment.osmatesSSH(name, "whoami").lowercased().hasSuffix(account))
+            #expect(
+                try environment.osmatesSSHDirectly(name, "whoami").lowercased().hasSuffix(account), "the direct path")
         }
 
         // A just-installed Windows is busy for a while, so the best of three fio runs counts (WE-04, ADR-0046). One
@@ -1182,6 +1190,7 @@ extension IntegrationTests {
                         in: run.environment)
                 },
                 "ssh": { try checksSSH($0) },
+                "forwards": { try await checksForwards($0) },
                 "smbios": { try checksTheSMBIOS($0) },
                 "processors": { try describesItsProcessors($0) },
                 "clock": { try await checksTheRealTimeClock($0) },
