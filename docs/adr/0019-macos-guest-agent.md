@@ -5,7 +5,10 @@
   carries the agent's binary, and OSMates installs the package in a machine of macOS 27 or later during its
   creation; a person installs it only in an older one. The consequence on releases is amended by
   [ADR-0083](0083-notarized-releases-and-sparkle-updates.md): a release signs the package with Developer ID
-  Installer as it builds it, and notarizes it inside the disk image.
+  Installer as it builds it, and notarizes it inside the disk image. Point 2 and the consequence on accessibility
+  are amended by [ADR-0081](0081-macos-accessibility-tree.md): the package installs
+  `/Library/Application Support/OSMates/OSMates Agent.app`, whose executable both the LaunchDaemon and the LaunchAgent
+  `com.osmates.agent.session` run, and that app reads the accessibility tree once a person allows it.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.MacOS` (opt-in), the agent's tests on macOS
 

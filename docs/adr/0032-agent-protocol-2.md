@@ -11,7 +11,9 @@
   Points 3, 7 and 8 are amended by [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md): `process/start` takes
   the host's id and `again` and answers the PID, `process/input` takes an offset and answers `taken`, an ended program
   is kept 70 minutes, and the host checks the id and `taken`. [ADR-0078](0078-network-start-and-readiness.md) adds
-  `network/check` and the guest's `time` in `guest/info`.
+  `network/check` and the guest's `time` in `guest/info`. [ADR-0081](0081-macos-accessibility-tree.md) adds to point
+  7 `-32011`, macOS has not allowed OSMates Agent to use accessibility features, with
+  `data {permission: "accessibility"}`.
 - Date: 2026-10-08
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`), `GuestAgentClientTests`, `XHCITests`,
   `USBSerialPortTests`, `IntegrationTests.AgentCore`, `IntegrationTests.Windows`, `IntegrationTests.MacOS`

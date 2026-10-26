@@ -127,7 +127,7 @@ OSMATES="$APP/Contents/Helpers/osmates"
 "$OSMATES" vm logs dev --source console                  # or worker, or events
 "$OSMATES" vm screenshot <machine> --output screen.png
 "$OSMATES" vm text <machine>                             # the text on the screen, with boxes
-"$OSMATES" vm elements win                               # a Windows window's controls, with refs and boxes
+"$OSMATES" vm elements win                               # a window's controls, with refs and boxes
 "$OSMATES" vm act win kqzxw41 set-value "hello"          # or invoke, toggle, expand, select, focus
 "$OSMATES" vm wait <machine> --until stable              # or --since <frame>, for the next change
 "$OSMATES" vm type <machine> "hello\n"                   # --method paste goes through the guest's clipboard
@@ -341,12 +341,14 @@ to it ([ADR-0077](docs/adr/0077-agent-permissions-approvals-and-leases.md)):
 ```
 
 The 34 tools cover machines, snapshots, programs, files and the clipboard in the guest, the screen, the lease and jobs
-([ADR-0036](docs/adr/0036-mcp-surface.md)). In a Windows guest, `screen_elements` lists the controls of its windows
-with refs and boxes, and `element_action` acts on a ref ([ADR-0058](docs/adr/0058-windows-accessibility-tree.md)). A
-long operation answers within 30 seconds or returns a job ([ADR-0031](docs/adr/0031-jobs.md)). A call types for at
-most 30 seconds, which a guest slow to take keys can stretch to 39.5 seconds on the engine
-([ADR-0066](docs/adr/0066-keys-at-a-measured-pace.md)). `input_actions` takes the computer-use actions of Anthropic,
-OpenAI and Gemini as they are, and results say whether their effect was verified
+([ADR-0036](docs/adr/0036-mcp-surface.md)). In a Windows or macOS guest, `screen_elements` lists the controls of its
+windows with refs and boxes, and `element_action` acts on a ref
+([ADR-0058](docs/adr/0058-windows-accessibility-tree.md), [ADR-0081](docs/adr/0081-macos-accessibility-tree.md)). In
+macOS a person allows OSMates Agent once in the guest's Accessibility settings, at macOS's request; clones of the
+machine keep it, and an agent leaves that request to the person. A long operation answers within 30 seconds or returns a
+job ([ADR-0031](docs/adr/0031-jobs.md)). A call types for at most 30 seconds, which a guest slow to take keys can
+stretch to 39.5 seconds on the engine ([ADR-0066](docs/adr/0066-keys-at-a-measured-pace.md)). `input_actions` takes the
+computer-use actions of Anthropic, OpenAI and Gemini as they are, and results say whether their effect was verified
 ([ADR-0035](docs/adr/0035-frames-events-and-input.md)). Keys and buttons a session holds go up when its `osmates mcp`
 ends, also when it is killed
 ([ADR-0074](docs/adr/0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md)).
