@@ -1,14 +1,32 @@
 import Foundation
 import OSMatesDomain
+import Synchronization
 import XCTest
 
 // An agent's `osmates mcp` process started by the test runner, which the person allowed on one machine first
-// (ADR-0077), speaking the legacy protocol over its standard input and output.
+// (ADR-0077), speaking the legacy protocol over its standard input and output. A reader thread takes the replies by
+// their id, with when each arrived, so that calls can run side by side (ADR-0085).
 final class MCPSession {
+    // A tool's answer and when it arrived.
+    struct Reply {
+        var result: [String: Any]
+        var isError: Bool
+        var arrived: Date
+
+        var text: String {
+            ((result["content"] as? [[String: Any]]) ?? []).compactMap { $0["text"] as? String }.joined(separator: "\n")
+        }
+    }
+
+    // Each reply's line by its id, as the reader thread found it.
+    private final class Replies: Sendable {
+        let lines = Mutex<[Int: (line: Data, at: Date)]>([:])
+    }
+
     private let process = Process()
     private let input = Pipe()
     private let output = Pipe()
-    private var buffer = Data()
+    private let replies = Replies()
     private var nextID = 1
 
     init(cli: URL, allowedOn machine: String) throws {
@@ -21,41 +39,78 @@ final class MCPSession {
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         try process.run()
-        _ = try send(
-            "initialize", ["protocolVersion": "2025-06-18", "capabilities": [:], "clientInfo": ["name": "uitest"]])
+        let reading = output.fileHandleForReading
+        let replies = replies
+        Thread {
+            var buffer = Data()
+            while true {
+                let chunk = reading.availableData
+                guard !chunk.isEmpty else { return }
+                buffer.append(chunk)
+                while let newline = buffer.firstIndex(of: 0x0A) {
+                    let line = Data(buffer[..<newline])
+                    buffer.removeSubrange(...newline)
+                    guard let reply = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+                        let id = reply["id"] as? Int
+                    else { continue }
+                    let arrived = Date.now
+                    replies.lines.withLock { $0[id] = (line, arrived) }
+                }
+            }
+        }.start()
+        _ = try wait(
+            for: send(
+                "initialize",
+                ["protocolVersion": "2025-06-18", "capabilities": [:], "clientInfo": ["name": "uitest"]]))
     }
 
     @discardableResult
     func call(_ tool: String, _ arguments: [String: Any]) throws -> [String: Any] {
-        let reply = try send("tools/call", ["name": tool, "arguments": arguments])
-        guard let result = reply["result"] as? [String: Any], result["isError"] as? Bool != true else {
-            throw UITestSupport.CommandFailure(command: tool, reason: "answered \(reply)")
+        let reply = try answer(tool, arguments)
+        guard !reply.isError else {
+            throw UITestSupport.CommandFailure(command: tool, reason: "answered \(reply.result)")
         }
-        return result
+        return reply.result
     }
 
-    private func send(_ method: String, _ params: [String: Any]) throws -> [String: Any] {
+    // The tool's answer, an error included.
+    func answer(_ tool: String, _ arguments: [String: Any]) throws -> Reply {
+        try reply(to: start(tool, arguments), of: tool)
+    }
+
+    // Sends the call and returns its id at once, for `reply(to:of:)`.
+    func start(_ tool: String, _ arguments: [String: Any]) throws -> Int {
+        try send("tools/call", ["name": tool, "arguments": arguments])
+    }
+
+    func reply(to id: Int, of tool: String) throws -> Reply {
+        let (message, arrived) = try wait(for: id)
+        guard let result = message["result"] as? [String: Any] else {
+            throw UITestSupport.CommandFailure(command: tool, reason: "answered \(message)")
+        }
+        return Reply(result: result, isError: result["isError"] as? Bool == true, arrived: arrived)
+    }
+
+    private func send(_ method: String, _ params: [String: Any]) throws -> Int {
         let id = nextID
         nextID += 1
         let message: [String: Any] = ["jsonrpc": "2.0", "id": id, "method": method, "params": params]
         input.fileHandleForWriting.write(try JSONSerialization.data(withJSONObject: message) + Data("\n".utf8))
+        return id
+    }
+
+    private func wait(for id: Int) throws -> (reply: [String: Any], at: Date) {
         let deadline = Date.now.addingTimeInterval(UITestSupport.commandTimeout)
         while Date.now < deadline {
-            if let newline = buffer.firstIndex(of: 0x0A) {
-                let line = buffer[..<newline]
-                buffer.removeSubrange(...newline)
-                if let reply = try JSONSerialization.jsonObject(with: line) as? [String: Any],
-                    reply["id"] as? Int == id
-                {
-                    return reply
-                }
-                continue
+            if let found = replies.lines.withLock({ $0.removeValue(forKey: id) }),
+                let reply = try JSONSerialization.jsonObject(with: found.line) as? [String: Any]
+            {
+                return (reply, found.at)
             }
-            let chunk = output.fileHandleForReading.availableData
-            guard !chunk.isEmpty else { break }
-            buffer.append(chunk)
+            guard process.isRunning else { break }
+            Thread.sleep(forTimeInterval: 0.01)
         }
-        throw UITestSupport.CommandFailure(command: "osmates mcp \(method)", reason: "did not answer")
+        throw UITestSupport.CommandFailure(command: "osmates mcp request \(id)", reason: "did not answer")
     }
 
     // The process exits, which ends its session.

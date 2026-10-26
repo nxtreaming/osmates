@@ -111,6 +111,20 @@ class MachineWindowUITestCase: XCTestCase {
     func toolbarButton(_ label: String) -> XCUIElement {
         window.toolbars.buttons[label]
     }
+
+    // The engine's firmware shell, at 1280 x 800, which echoes what it is typed on its console.
+    func startFirmware() async throws {
+        let firmware = try await ImageCache().firmware(.edk2)
+        let variables = work.appending(path: "variables.fd")
+        try FileManager.default.copyItem(at: firmware.variables, to: variables)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: variables.path)
+        try start(
+            VirtualMachineSpec(
+                name: UITestSupport.uniqueName("uiengine"), cpuCount: 2, memorySize: 1 << 30,
+                boot: .firmware(FirmwareBoot(code: firmware.code, variables: variables)),
+                display: DisplaySpec(width: 1280, height: 800), serialConsoleLog: work.appending(path: "console.log")))
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.console.hasSuffix("Shell> ") })
+    }
 }
 
 // The Linux test guest on Virtualization.framework, whose evtest reports what reaches its input devices.
@@ -333,16 +347,7 @@ final class VirtualizationRoomWindowUITests: MachineWindowUITestCase {
 final class EngineWindowUITests: MachineWindowUITestCase {
     override func setUp() async throws {
         try await super.setUp()
-        let firmware = try await ImageCache().firmware(.edk2)
-        let variables = work.appending(path: "variables.fd")
-        try FileManager.default.copyItem(at: firmware.variables, to: variables)
-        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: variables.path)
-        try start(
-            VirtualMachineSpec(
-                name: UITestSupport.uniqueName("uiengine"), cpuCount: 2, memorySize: 1 << 30,
-                boot: .firmware(FirmwareBoot(code: firmware.code, variables: variables)),
-                display: DisplaySpec(width: 1280, height: 800), serialConsoleLog: work.appending(path: "console.log")))
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.console.hasSuffix("Shell> ") })
+        try await startFirmware()
     }
 
     func testTypesIntoTheShellAfterAClick() {
