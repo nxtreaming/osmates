@@ -9,6 +9,8 @@
   are amended by [ADR-0081](0081-macos-accessibility-tree.md): the package installs
   `/Library/Application Support/OSMates/OSMates Agent.app`, whose executable both the LaunchDaemon and the LaunchAgent
   `com.osmates.agent.session` run, and that app reads the accessibility tree once a person allows it.
+  [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md) adds `disk/grow`, which grows the boot
+  volume's APFS container with `diskutil apfs resizeContainer`.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.MacOS` (opt-in), the agent's tests on macOS
 

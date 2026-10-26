@@ -172,6 +172,7 @@ echo "$PASSWORD" | "$OSMATES" vm create win --image windows --iso Win11_Arm64.is
 "$OSMATES" vm set win --shortcuts pc                      # ⌘ is the Windows key in the window; mac is the default
 "$OSMATES" vm set dev --cpus 4 --memory 8G --network shared:lab   # while it is shut down, within this Mac's limits
 "$OSMATES" vm set dev --forward 8080:80 --forward 15353:53/udp   # localhost:8080 on the Mac reaches port 80 of the guest's localhost
+"$OSMATES" vm set win --disk 96G                         # only grows, while stopped; the guest fills it at its next start
 "$OSMATES" vm clipboard read win                         # the guest's clipboard; --image, --files <folder>
 echo hello | "$OSMATES" vm clipboard write win           # or --text, --image, --files <paths>
 ```
@@ -282,7 +283,13 @@ resetting its disk controller, with stornvme event 129 for each reset
 ([ADR-0052](docs/adr/0052-nvme-resets-without-waiting-for-the-host.md)). Space Windows frees leaves the disk image:
 NTFS trims as it deletes and Optimize Drives retrims each week, and `vm info` and the library show what the disk takes
 on the Mac. The Mac's volume gets it back once no snapshot or clone holds those blocks; a disk on an ExFAT or FAT
-volume cannot give space back ([ADR-0075](docs/adr/0075-disks-give-freed-blocks-back.md)).
+volume cannot give space back ([ADR-0075](docs/adr/0075-disks-give-freed-blocks-back.md)). A stopped machine's disk
+grows with `vm set --disk`, `vm_grow_disk` or the Storage pane of its settings, and never shrinks. At its next start the
+guest grows its system volume to fill it: Linux with `growpart` and its file system's tool, Windows by making its
+recovery partition again at the disk's end and extending C:, macOS with `diskutil` once `osmatesd` has moved its
+recovery container to the end. Until it has, `vm info` shows the growth and why it waits; `vm events` says when the
+volume grew. A snapshot keeps the size it was taken with
+([ADR-0088](docs/adr/0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md)).
 
 A machine's network starts within limits: making a network and starting an interface each get 8 seconds, and
 Virtualization.framework's start 15. When macOS's network sharing service does not answer, as on macOS 27.0 unless the
@@ -380,7 +387,7 @@ to it ([ADR-0077](docs/adr/0077-agent-permissions-approvals-and-leases.md)):
 "$OSMATES" vm undo-session dev                      # asks first; --yes does not
 ```
 
-The 37 tools cover machines, snapshots, programs, files, workspaces and the clipboard in the guest, the screen,
+The 38 tools cover machines, snapshots, programs, files, workspaces and the clipboard in the guest, the screen,
 forwards of the Mac's ports, the lease and jobs ([ADR-0036](docs/adr/0036-mcp-surface.md)). In a Windows or macOS guest,
 `screen_elements` lists the controls of its windows with refs and boxes, and `element_action` acts on a ref
 ([ADR-0058](docs/adr/0058-windows-accessibility-tree.md), [ADR-0081](docs/adr/0081-macos-accessibility-tree.md)). In

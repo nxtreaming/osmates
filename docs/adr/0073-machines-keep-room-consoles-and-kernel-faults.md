@@ -12,6 +12,8 @@
   ([ADR-0077](0077-agent-permissions-approvals-and-leases.md) point 10), and the clones and runs of
   [ADR-0033](0033-clones-and-runs.md), and checks the memory rule of [ADR-0064](0064-hypervisor-memory-and-suspend.md)
   point 14 in `osmatesd` as well. Roadmap FX-37 and FX-20.
+  [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md) adds the purpose `diskGrowth`, which
+  needs the growth and what the host writes, through `checkRoom`'s `needing`.
 - Date: 2026-10-24
 - Evidence: `HostRoomTests`, `VolumeWatchTests`, `GuestKernelFaultTests`, `CloudInitSeedTests`
   (`logsTheKernelConsoleFromTheSecondBoot`, `grubTakesOutTheImagesConsoles`), `VirtualMachineStateTests`,
