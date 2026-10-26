@@ -54,6 +54,7 @@ public struct CloudInitSeed: Hashable, Sendable {
         let files: [(path: String, permissions: String, content: String)] = [
             (Self.agentUnitPath, "0644", Self.agentUnit),
             (Self.agentInstallScriptPath, "0755", Self.agentInstallScript),
+            (Self.consoleScriptPath, "0755", Self.consoleScript),
         ]
         let document = YAML.map([
             ("users", .list([.map(account)])),
@@ -120,6 +121,35 @@ public struct CloudInitSeed: Hashable, Sendable {
         else
             systemctl start osmates-agent.service
         fi
+
+        """
+
+    // MARK: - Kernel console (ADR-0073)
+
+    // cloud-init runs per-instance scripts once, at the first boot: the kernel's messages reach serial.log from the
+    // second. Both ways take the image's console= arguments out, as Ubuntu's console=tty1 would take the VT from tty0,
+    // which stays /dev/console.
+    static let consoleScriptPath = "/var/lib/cloud/scripts/per-instance/osmates-console"
+
+    static let consoleScript = """
+        #!/bin/sh
+        set -eu
+        if command -v grubby > /dev/null; then
+            grubby --update-kernel=ALL --args="console=hvc0 console=tty0"
+        elif command -v update-grub > /dev/null; then
+            mkdir -p /etc/default/grub.d
+            cat > /etc/default/grub.d/90-osmates-console.cfg << 'EOF'
+        \(consoleGrubSettings)EOF
+            update-grub
+        fi
+
+        """
+
+    // grub-mkconfig sources this with sh after the image's settings.
+    static let consoleGrubSettings = """
+        GRUB_CMDLINE_LINUX="$(printf %s "${GRUB_CMDLINE_LINUX-}" | sed -E 's/(^| )console=[^ ]*//g')"
+        GRUB_CMDLINE_LINUX_DEFAULT="$(printf %s "${GRUB_CMDLINE_LINUX_DEFAULT-}" | sed -E 's/(^| )console=[^ ]*//g')"
+        GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT console=hvc0 console=tty0"
 
         """
 
