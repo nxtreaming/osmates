@@ -248,10 +248,12 @@ extension IntegrationTests {
                 contentsOf: MachineBundle(library: Self.library, id: copy.id).sshKnownHosts, encoding: .utf8)
             #expect(pinned.contains(hostKey.split(separator: " ").prefix(2).joined(separator: " ")))
             #expect(try environment.osmatesSSHDirectly(clone, "id -un") == "osmates", "the pin holds")
+            // OSMATES_KEEP_FAILED_MACHINES defers the removal to the test's end, after the machine starts again.
+            environment.stop(named: clone)
         }
 
-        // A machine made without the person's key is reached with its own; renewal, another account and a clone
-        // (ADR-0056).
+        // A machine made without the person's key is reached with its own; renewal, another account and a clone, which
+        // starts once the machine has stopped (ADR-0056).
         @Test(.timeLimit(.minutes(30)))
         func reachesAMachineMadeWithoutAKey() async throws {
             let environment = try #require(environment)
@@ -304,6 +306,7 @@ extension IntegrationTests {
             let copy = try decoder.decode(
                 MachineConfiguration.self,
                 from: Data(environment.run(environment.cli, "vm", "clone", name, clone, "--json").utf8))
+            try await environment.stopsAndWaits(name)
             try environment.run(environment.cli, "vm", "start", clone, "--wait", "agent")
             #expect(try environment.osmatesSSHDirectly(clone, "true") == "")
             let cloned = MachineBundle(library: Self.library, id: copy.id)

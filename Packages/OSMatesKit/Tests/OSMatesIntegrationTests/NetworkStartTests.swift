@@ -42,9 +42,11 @@ extension IntegrationTests {
         }
 
         // ADR-0008 decision 1 for machines on NAT: on a network of the worker's own, two machines get /24s of their
-        // own. Whether the second reaches the first is recorded, not asserted. Two test guests run at once, so it runs
-        // only once the probe's table moves Virtualization.framework machines to the worker's network.
-        @Test(.timeLimit(.minutes(5)))
+        // own. Whether the second reaches the first is recorded, not asserted. It runs only once the probe's table moves
+        // Virtualization.framework machines to the worker's network.
+        @Test(
+            .timeLimit(.minutes(5)),
+            .requiresTwoGuests("Its check is that two machines on NAT get networks of their own"))
         func aVirtualizationMachineOnNATHasANetworkOfItsOwn() async throws {
             let environment = try #require(environment)
             guard Self.condition == nil, VirtualizationNAT.path(for: .linux) == .workerNetwork else { return }
@@ -153,7 +155,8 @@ extension IntegrationTests {
         }
 
         // The starts and restores ADR-0078's limits are four times: 20 starts on each engine, and 3 reverts of a 1 GiB
-        // and a 4 GiB memory snapshot, each step's time from the worker's log. Run with OSMATES_NETWORK_TIMING=1.
+        // and a 4 GiB memory snapshot, each step's time from the worker's log. A start that is refused or does not run
+        // fails the test with the machine's reason, and the others are still timed. Run with OSMATES_NETWORK_TIMING=1.
         @Test(.timeLimit(.minutes(90)))
         func timesStartsAndRestores() async throws {
             let environment = try #require(environment)
@@ -168,45 +171,45 @@ extension IntegrationTests {
             let name = try makeLinux(in: environment)
             defer { environment.remove(name) }
             for _ in 0..<20 {
-                let since = Date.now
-                try environment.run(environment.cli, "vm", "start", name)
-                #expect(
-                    try await environment.eventually(timeout: Self.startBound) {
-                        try environment.info(of: name).status.state == .running
-                    }, "\(name) did not run")
-                note(try environment.workerLog(of: name, since: since))
-                try forceStop(name, in: environment)
+                note(
+                    try await workerLog(of: name, within: Self.startBound, in: environment) {
+                        try environment.run(environment.cli, "vm", "start", name)
+                    } status: {
+                        try environment.info(of: name).status
+                    })
+                environment.stop(named: name)
             }
 
             let (engine, work) = try await environment.makeFirmwareMachine(
                 named: "nw-timed-engine", network: .nat(macAddress: .randomLocallyAdministered()))
             defer { try? FileManager.default.removeItem(at: work) }
             for _ in 0..<20 {
-                let since = Date.now
-                try environment.run(environment.cli, "vm", "start", work.appending(path: "spec.json").path)
-                #expect(
-                    try await environment.eventually(timeout: Self.startBound) {
-                        try environment.status(of: engine)?.state == .running
-                    }, "\(engine.name) did not run")
-                note(try environment.workerLog(of: engine.name, since: since))
+                note(
+                    try await workerLog(of: engine.name, within: Self.startBound, in: environment) {
+                        try environment.run(environment.cli, "vm", "start", work.appending(path: "spec.json").path)
+                    } status: {
+                        try environment.status(of: engine)
+                    })
                 environment.stop(engine)
             }
 
             for memory in ["1G", "4G"] {
                 let restored = try makeLinux(in: environment, memory: memory)
                 defer { environment.remove(restored) }
-                try environment.run(environment.cli, "vm", "start", restored, "--wait", "agent")
+                if let refusal = environment.failure(["vm", "start", restored, "--wait", "agent"]) {
+                    Issue.record("\(restored) did not start: \(refusal)")
+                    continue
+                }
                 try environment.run(environment.cli, "snapshot", "create", restored, "--name", "warm", "--memory")
                 for _ in 0..<3 {
-                    let since = Date.now
-                    try environment.run(environment.cli, "snapshot", "revert", restored, "warm")
-                    #expect(
-                        try await environment.eventually(timeout: .seconds(120)) {
-                            try environment.info(of: restored).status.state == .running
-                        }, "\(restored) did not run")
-                    note(try environment.workerLog(of: restored, since: since))
+                    note(
+                        try await workerLog(of: restored, within: .seconds(120), in: environment) {
+                            try environment.run(environment.cli, "snapshot", "revert", restored, "warm")
+                        } status: {
+                            try environment.info(of: restored).status
+                        })
                 }
-                try forceStop(restored, in: environment)
+                environment.stop(named: restored)
             }
 
             for (step, times) in steps.sorted(by: { $0.key < $1.key }) {
@@ -614,6 +617,33 @@ extension IntegrationTests {
 
         private func forceStop(_ name: String, in environment: IntegrationEnvironment) throws {
             try environment.run(environment.cli, "vm", "stop", name, "--force")
+        }
+
+        // vm logs reads a worker only while its machine runs.
+        private func workerLog(
+            of name: String, within bound: Duration, in environment: IntegrationEnvironment,
+            start: () throws -> Void, status: () throws -> VirtualMachineStatus?
+        ) async throws -> [Substring] {
+            func described() -> String {
+                (try? status()).map { "\($0.state.rawValue): \($0.detail ?? "no detail")" } ?? "not listed"
+            }
+            let since = Date.now
+            do {
+                try start()
+            } catch {
+                Issue.record("\(name) was refused: \(error)")
+                return []
+            }
+            guard try await environment.eventually(timeout: bound, { try status()?.state == .running }) else {
+                Issue.record("\(name) did not run: \(described())")
+                return []
+            }
+            do {
+                return try environment.workerLog(of: name, since: since)
+            } catch {
+                Issue.record("\(name)'s worker log was not read: \(error); \(described())")
+                return []
+            }
         }
 
         private func addresses(of name: String, in environment: IntegrationEnvironment) throws -> [String] {

@@ -2,8 +2,8 @@ import Foundation
 import Synchronization
 import Testing
 
-// With OSMATES_KEEP_FAILED_MACHINES=1, the library machines a test removes go when it ends, and stay as they are when
-// it failed, so that a guest's crash dump can be read (CONTRIBUTING).
+// With OSMATES_KEEP_FAILED_MACHINES=1, the library machines a test removes go when it ends, and stay when it failed, so
+// that a guest's crash dump can be read; a forced stop leaves the next test's guest alone (CONTRIBUTING).
 struct KeepsFailedMachinesTrait: SuiteTrait, TestTrait, TestScoping {
     final class Machines: Sendable {
         private let state = Mutex((failed: false, names: [String]()))
@@ -20,7 +20,8 @@ struct KeepsFailedMachinesTrait: SuiteTrait, TestTrait, TestScoping {
             let (failed, names) = state.withLock { ($0.failed, $0.names) }
             for name in names {
                 if failed {
-                    print("Kept \(name), whose test failed; delete it with `osmates vm delete \(name)`.")
+                    environment.stop(named: name)
+                    print("Kept \(name) stopped, as its test failed; delete it with `osmates vm delete \(name)`.")
                 } else {
                     environment.delete(name)
                 }

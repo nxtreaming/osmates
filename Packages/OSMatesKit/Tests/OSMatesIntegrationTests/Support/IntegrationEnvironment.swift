@@ -490,6 +490,15 @@ extension IntegrationEnvironment {
         powerOff(spec.id, named: spec.name)
     }
 
+    func stop(named name: String) {
+        do {
+            guard let machine = try virtualMachines().first(where: { $0.name == name }) else { return }
+            powerOff(machine.id, named: name)
+        } catch {
+            Issue.record("\(name) was not stopped: the machines could not be listed: \(error)")
+        }
+    }
+
     // A forced stop turns the machine off at once and ends it stopped, also when its worker does not answer (ADR-0060),
     // so a teardown that ends otherwise, or leaves the worker running, fails the test. A machine the test ended is
     // left as it is, but for a worker that outlived it. False once the machine is no longer listed, as an ephemeral one
@@ -558,9 +567,10 @@ extension IntegrationEnvironment {
         }
     }
 
+    // A caller next starts a guest or changes the stopped machine, so a machine that does not stop ends the test.
     func stopsAndWaits(_ name: String) async throws {
         try run(cli, "vm", "stop", name)
-        #expect(
+        try #require(
             try await eventually(timeout: .seconds(120)) {
                 try virtualMachines().first { $0.name == name }?.state == .stopped
             }, "\(name) did not stop")
