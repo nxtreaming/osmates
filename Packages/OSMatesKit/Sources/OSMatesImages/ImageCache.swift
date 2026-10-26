@@ -25,7 +25,7 @@ public actor ImageCache: ImageProvider {
     }
 
     public func isCached(_ image: GuestImage) async -> Bool {
-        !cachedImages(of: image.id).isEmpty
+        !cachedImages(of: image).isEmpty
     }
 
     public func isCached(_ image: RestoreImage) async -> Bool {
@@ -281,7 +281,7 @@ public actor ImageCache: ImageProvider {
             throw CancellationError()
         } catch {
             // Offline, the newest image already in the cache will do.
-            if let cached = cachedImages(of: image.id).first {
+            if let cached = cachedImages(of: image).first {
                 Self.logger.info(
                     "Using cached \(image.id, privacy: .public): \(String(describing: error), privacy: .public)")
                 return cached
@@ -405,12 +405,14 @@ public actor ImageCache: ImageProvider {
         throw lastError ?? ImageError.downloadFailed(url.absoluteString)
     }
 
-    private func cachedImages(of id: String) -> [BaseImage] {
+    // Only of the file the catalog names: an entry whose file changed has none of the old file's (ADR-0015).
+    private func cachedImages(of image: GuestImage) -> [BaseImage] {
         let entries =
             (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
         return entries.compactMap { entry -> (CacheRecord, URL)? in
             guard let data = try? Data(contentsOf: entry.appending(path: Self.recordName)),
-                let record = try? JSONDecoder().decode(CacheRecord.self, from: data), record.image == id
+                let record = try? JSONDecoder().decode(CacheRecord.self, from: data), record.image == image.id,
+                record.url == image.url
             else { return nil }
             return (record, entry.appending(path: Self.diskName))
         }

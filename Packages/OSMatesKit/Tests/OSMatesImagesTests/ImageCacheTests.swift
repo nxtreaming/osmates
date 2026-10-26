@@ -87,6 +87,22 @@ import Testing
         #expect(second == first)
     }
 
+    // Offline, the newest cached image of the file the catalog names; an entry whose file changed has none.
+    @Test func usesTheCachedDiskOfTheSameFileOffline() async throws {
+        let image = try publish(diskBytes(), as: "disk.raw", format: .raw)
+        let cached = try await cache.baseImage(of: image) { _ in }
+        try FileManager.default.removeItem(at: image.checksums)
+        let offline = try await cache.baseImage(of: image) { _ in }
+        #expect(offline.digest == cached.digest)
+        #expect(offline.url.resolvingSymlinksInPath().path == cached.url.resolvingSymlinksInPath().path)
+        #expect(await cache.isCached(image))
+
+        var changed = image
+        changed.url = image.url.deletingLastPathComponent().appending(path: "generic.raw")
+        #expect(await !cache.isCached(changed))
+        await #expect(throws: ImageError.self) { try await cache.baseImage(of: changed) { _ in } }
+    }
+
     @Test func deletesADownloadThatDoesNotMatchItsChecksum() async throws {
         let wrong = String(repeating: "0", count: 128)
         let image = try publish(diskBytes(), as: "disk.raw", format: .raw, listedDigest: wrong)
