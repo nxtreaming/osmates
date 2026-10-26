@@ -32,6 +32,8 @@ final class OpticalDrive {
     private let image: Int32
     private let serial: String
     private let now: () -> ContinuousClock.Instant
+    // pread(2), which tests replace to hold or fail a read.
+    private let readImage: @Sendable (Int32, UnsafeMutableRawPointer, Int, off_t) -> Int
     private var state: State
 
     struct Sense: Codable, Equatable, Sendable {
@@ -89,7 +91,11 @@ final class OpticalDrive {
         var selecting: [UInt8]?
     }
 
-    init(image url: URL, serial: String, now: @escaping () -> ContinuousClock.Instant = { .now }) throws {
+    init(
+        image url: URL, serial: String, now: @escaping () -> ContinuousClock.Instant = { .now },
+        readImage: @escaping @Sendable (Int32, UnsafeMutableRawPointer, Int, off_t) -> Int = { pread($0, $1, $2, $3) }
+    ) throws {
+        self.readImage = readImage
         image = open(url.path, O_RDONLY)
         guard image >= 0 else { throw HypervisorError.diskUnavailable(url.path, String(cString: strerror(errno))) }
         // READ CAPACITY names the last block in 32 bits.
@@ -237,23 +243,22 @@ final class OpticalDrive {
         state.selecting = nil
     }
 
-    // Bytes of the disc for a READ's data phase; nil leaves the sense data of a read that failed.
-    func read(at offset: UInt64, count: Int) -> Data? {
-        var data = Data(count: count)
-        let done = data.withUnsafeMutableBytes { buffer -> Bool in
-            var position = 0
-            while position < count, let base = buffer.baseAddress {
-                let got = pread(image, base + position, count - position, off_t(offset) + off_t(position))
-                if got <= 0 { return false }
-                position += got
-            }
-            return position == count
+    // Fills `buffer` with the disc's bytes from `offset`. It reads only the image's descriptor, so it may run on a
+    // reader thread outside its owner's lock (ADR-0073).
+    func readMedium(at offset: UInt64, into buffer: UnsafeMutableRawBufferPointer) -> Bool {
+        guard let base = buffer.baseAddress else { return true }
+        var position = 0
+        while position < buffer.count {
+            let got = readImage(image, base + position, buffer.count - position, off_t(offset) + off_t(position))
+            if got <= 0 { return false }
+            position += got
         }
-        guard done else {
-            state.sense = .unrecoveredReadError
-            return nil
-        }
-        return data
+        return true
+    }
+
+    // A READ's data the disc could not give: the host's REQUEST SENSE reads why.
+    func readFailed() {
+        state.sense = .unrecoveredReadError
     }
 
     private func fail(_ sense: Sense) -> SCSIOutcome {

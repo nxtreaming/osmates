@@ -302,7 +302,7 @@ extension MachineStateTests {
         var wrapper = Data("USBC".utf8) + Data([0x78, 0x56, 0x34, 0x12, 0, 0x10, 0, 0, 0x80, 0, 10])
         wrapper += Data([0x28, 0, 0, 0, 0, 0, 0, 0, 2, 0]) + Data(count: 6)
         #expect(saving.storage.transferOut(endpoint: 2, data: wrapper) == .completed(Data()))
-        _ = saving.storage.transferIn(endpoint: 1, length: 2048)
+        _ = saving.storage.transferInWhenReady(endpoint: 1, length: 2048)
         guard case .xhci(let usb) = try saving.host.functions[1]?.capture(),
             case .massStorage(let storage) = usb.devices[3], case .dataIn(let phase) = storage.phase
         else {

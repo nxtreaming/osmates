@@ -23,7 +23,8 @@ import Testing
             guestSystem: .windows)
         return try HypervisorMachine(
             spec: spec, boot: boot, powerSource: HypervisorEngine.PowerSource(battery: { nil }, onChange: { _ in }),
-            diskImages: FakeDiskImageCopier(), serialPortID: DeviceIdentifiers.serialPort)
+            diskImages: FakeDiskImageCopier(), serialPortID: DeviceIdentifiers.serialPort,
+            consoleLogs: FakeConsoleLogs())
     }
 
     func reason(_ restore: () async throws -> Void) async -> String? {

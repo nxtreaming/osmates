@@ -56,12 +56,15 @@ protocol USBDevice: AnyObject, Sendable, StatefulDevice {
     var hasInput: Bool { get }
     // Its port went into U3 or left it; a suspended device keeps its address and configuration (USB 2.0, 9.1.1.6).
     func setSuspended(_ isSuspended: Bool)
+    // The controller stopped, without its lock held: a device's work off the vCPU threads ends.
+    func stop()
 }
 
 extension USBDevice {
     var isRemoteWakeupEnabled: Bool { false }
     var hasInput: Bool { false }
     func setSuspended(_ isSuspended: Bool) {}
+    func stop() {}
 }
 
 enum USBSpeed {

@@ -586,7 +586,7 @@ extension USBMassStorageTests {
         let restored = USBMassStorage(
             drive: try OpticalDrive(image: image, serial: "0123456789AB"), serial: "0123456789AB")
         try restored.restore(device.capture())
-        guard case .completed(let second) = restored.transferIn(endpoint: 1, length: 2048) else {
+        guard case .completed(let second) = restored.transferInWhenReady(endpoint: 1, length: 2048) else {
             Issue.record("no data")
             return
         }
