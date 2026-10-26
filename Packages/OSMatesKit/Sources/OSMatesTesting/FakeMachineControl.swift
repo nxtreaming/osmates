@@ -583,8 +583,12 @@ public final class FakeMachineControl: MachineControl {
             generation: ShareGeneration.of(shares), names: shares.map(\.name), force: true)
     }
 
-    private let pauses = Mutex<(calls: [String], refusal: ServiceError?, snapshotRefusal: ServiceError?)>(
-        ([], nil, nil))
+    private let pauses = Mutex<
+        (
+            calls: [String], refusal: ServiceError?, snapshotRefusal: ServiceError?, holdsTheGuest: Bool,
+            onResume: @Sendable () async -> Void
+        )
+    >(([], nil, nil, false, {}))
 
     // "pause" and "resume", in the order the worker was asked.
     public var pauseCalls: [String] {
@@ -597,21 +601,39 @@ public final class FakeMachineControl: MachineControl {
         set { pauses.withLock { $0.refusal = newValue } }
     }
 
+    // A pause leaves the guest's agent silent until the resume, as a paused guest answers nothing.
+    public var pauseHoldsTheGuest: Bool {
+        get { pauses.withLock { $0.holdsTheGuest } }
+        set { pauses.withLock { $0.holdsTheGuest = newValue } }
+    }
+
     public func pause() async throws {
-        try recordPause("pause")
+        if try recordPause("pause") {
+            guest.answering = .silent
+        }
+    }
+
+    // What the worker does once a resume lifted the pause, before it answers, as reporting the machine running.
+    public var onResume: @Sendable () async -> Void {
+        get { pauses.withLock { $0.onResume } }
+        set { pauses.withLock { $0.onResume = newValue } }
     }
 
     public func resume() async throws {
-        try recordPause("resume")
+        if try recordPause("resume") {
+            guest.answering = .atOnce
+        }
+        await onResume()
     }
 
-    private func recordPause(_ call: String) throws {
+    private func recordPause(_ call: String) throws -> Bool {
         try pauses.withLock { pauses in
             pauses.calls.append(call)
             if let refusal = pauses.refusal {
                 pauses.refusal = nil
                 throw refusal
             }
+            return pauses.holdsTheGuest
         }
     }
 

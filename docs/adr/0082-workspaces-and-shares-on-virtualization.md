@@ -29,9 +29,11 @@
   `theAgentMountsEachNewSetOfShares`, `aMountThatFailsLeavesTheNewShareUnmounted`, `aMountInUseTakesTheNewShare`,
   `replaysTheMacsChangesOnceTheSharesAreMounted`), `VirtualMachineSupervisorTests.sharesMachinesOnVirtualization`,
   `VirtualMachineSupervisorWorkspaceTests` (`aStopAnswersBeforeItsDiffEnds`,
-  `anAgentThatDoesNotAnswerKeepsTheMachineWithItsWorkspace`, `anAgentThatFailsKeepsTheMachineWithItsReason`,
-  `aListThatSendsNothingKeepsTheMachine`, `aDiffMayOutlastTheStopsBound`, `aStopsDiffHasABound`,
-  `oneWorkspaceOperationAtATime`, `aDiffOfAStoppedMachineThatStaysIsNeverForced`, `anOwnersEndTakesTheDiff`),
+  `anAgentThatDoesNotAnswerKeepsTheMachineWithItsWorkspace`, `aStopOfASandboxThePersonPausedTakesTheDiff`,
+  `aStopOfASandboxThePersonResumedMeanwhileTakesTheDiff`, `aStopOfASandboxTheHostHoldsKeepsItAndSaysWhy`,
+  `anAgentThatFailsKeepsTheMachineWithItsReason`, `aListThatSendsNothingKeepsTheMachine`,
+  `aDiffMayOutlastTheStopsBound`, `aStopsDiffHasABound`, `oneWorkspaceOperationAtATime`,
+  `aDiffOfAStoppedMachineThatStaysIsNeverForced`, `anOwnersEndTakesTheDiff`),
   `JobQueueWorkspaceTests` (`takesTheWorkspaceOutAfterTheCommand`, `keepsTheCloneWhenTheDiffFails`,
   `deletesTheCloneWhenItsStopTakesTheDiff`, `discardsTheWorkspaceWhenCancelled`, `deletesACloneThatNeverStarted`),
   `MachineWindowModelWorkspaceTests`, `MachineSettingsModelTests` (`sharesOnEveryLibraryMachine`,
@@ -59,21 +61,22 @@
   `a_replay_reaches_a_kqueue_watch` in macOS, `a_link_file_holding_its_target_is_unchanged` in Windows);
   `IntegrationTests.CloudImages` (`sharesAFolderUnderAGitWorkload`, `replaysTheMacsChangesToAWatcher`,
   `keepsSharesThroughAMemorySnapshot`), `IntegrationTests.AgentCore` (`takesASandboxWorkspaceOutAsADiff`,
-  `keepsASandboxThatStoppedByItself`, `runsWithAWorkspace`), the share and workspace checks of
-  `IntegrationTests.MacOS.installsProvisionsAndRunsMacOS`, and the Windows suite's `share-events` and `workspace` steps
-  on a clone of the base install; `AgentCore`'s three and `keepsSharesThroughAMemorySnapshot` passed on library Debian
-  13 machines on 2026-10-26, and the rest run in the group run on main. The day 0 probe of Virtualization.framework's
-  shares, [`docs/spikes/probes/dv02`](../spikes/probes/dv02), on a library Debian 13 machine (2026-10-26): a share set
-  at runtime shows after 0.17 s; a mount made before a change lists the new share without a remount; the Mac's rewrites,
-  of the same size, longer and cut, read new at once and after 30 s; the Mac's time reads afresh at once; a save by
-  rename reads after 0.77 s without events and 0.14 s with the replay; a remount while a shell's folder is on the mount
-  is refused (`EBUSY`); memory snapshots with shares in use and with the empty device save; a revert with another set of
-  shares lists the current set, and a file a program held open from before the save takes no more writes, while files
-  opened again do; a share set before the start shows 0.21 s after the agent answers. On macOS 27 its results come here
-  from the group run. Sources: Virtualization's headers in the macOS 27 SDK (`VZVirtioFileSystemDevice.h`,
-  `VZMultipleDirectoryShare.h`, `VZVirtioFileSystemDeviceConfiguration.h`); `FSEvents.h`; `compression.h`;
-  `sys/clonefile.h`, `sys/fcntl.h`; tar(1), copyfile(3), git-config(1), gitignore(5); Linux `fs/utimes.c`,
-  `include/linux/fsnotify.h`, `fs/read_write.c`, `fs/fuse/dir.c`, `fs/fuse/virtio_fs.c`,
+  `keepsASandboxThatStoppedByItself`, `takesThePausedSandboxsDiffAtItsStop`, `runsWithAWorkspace`), the share and
+  workspace checks of `IntegrationTests.MacOS.installsProvisionsAndRunsMacOS`, and the Windows suite's `share-events`
+  and `workspace` steps on a clone of the base install; `takesASandboxWorkspaceOutAsADiff`,
+  `keepsASandboxThatStoppedByItself`, `runsWithAWorkspace` and `keepsSharesThroughAMemorySnapshot` passed on library
+  Debian 13 machines on 2026-10-26, and the rest run in the group run on main. The day 0 probe of
+  Virtualization.framework's shares, [`docs/spikes/probes/dv02`](../spikes/probes/dv02), on a library Debian 13 machine
+  (2026-10-26): a share set at runtime shows after 0.17 s; a mount made before a change lists the new share without a
+  remount; the Mac's rewrites, of the same size, longer and cut, read new at once and after 30 s; the Mac's time reads
+  afresh at once; a save by rename reads after 0.77 s without events and 0.14 s with the replay; a remount while a
+  shell's folder is on the mount is refused (`EBUSY`); memory snapshots with shares in use and with the empty device
+  save; a revert with another set of shares lists the current set, and a file a program held open from before the save
+  takes no more writes, while files opened again do; a share set before the start shows 0.21 s after the agent answers.
+  On macOS 27 its results come here from the group run. Sources: Virtualization's headers in the macOS 27 SDK
+  (`VZVirtioFileSystemDevice.h`, `VZMultipleDirectoryShare.h`, `VZVirtioFileSystemDeviceConfiguration.h`); `FSEvents.h`;
+  `compression.h`; `sys/clonefile.h`, `sys/fcntl.h`; tar(1), copyfile(3), git-config(1), gitignore(5); Linux
+  `fs/utimes.c`, `include/linux/fsnotify.h`, `fs/read_write.c`, `fs/fuse/dir.c`, `fs/fuse/virtio_fs.c`,
   `Documentation/filesystems/virtiofs.rst`; libuv `src/unix/linux.c`; git `apply.c`; WinFsp 2.1 `src/sys/fileinfo.c`;
   virtio-win `viofs/svc/virtiofs.cpp` at `mm322`; cloud-init's users and groups schema.
 
@@ -286,9 +289,12 @@ makes DV-02 XL.
 11. **Nothing is lost.** A stop of an ephemeral machine with a workspace takes the diff first, whoever asks for it:
     `vm stop`, `vm_stop`, the machine window's Shut Down, which goes to osmatesd's stop for such a machine, or the end
     of its owner process or MCP session. The stop answers at once and names where the diff goes; the machine is
-    stopping meanwhile, and ADR-0060's bound starts once the diff ends. A push or a diff under way ends first. When the
-    agent does not answer within 10 seconds, the program sends nothing for 60 seconds, the whole takes more than 30
-    minutes, or the diff fails, the machine stops and is kept with its workspace outstanding, and its events say why.
+    stopping meanwhile, and ADR-0060's bound starts once the diff ends. The person's pause ends first, as it does for
+    any stop ([ADR-0048](0048-the-machine-window.md) point 15), and the machine stays stopping while its worker reports
+    it running. A hold of the host's stays: the stop names no diff, and the machine is kept with the hold as the
+    reason. A push or a diff under way ends first. When the agent does not answer within 10 seconds, the program sends
+    nothing for 60 seconds, the whole takes more than 30 minutes, or the diff fails, the machine stops and is kept with
+    its workspace outstanding, and its events say why.
     A forced stop, the window's Force Stop among them, takes no diff and keeps it the same way. A stop never fails
     over a workspace. A machine that stopped without OSMates stopping it, as when its guest shut down or the worker
     ended, is kept too, and a daemon that starts again keeps it. `osmates workspace diff` starts a stopped machine

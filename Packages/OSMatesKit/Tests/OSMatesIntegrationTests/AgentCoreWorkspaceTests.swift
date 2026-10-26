@@ -159,6 +159,33 @@ extension IntegrationTests.AgentCore {
         }
     }
 
+    // The person's pause ends before the stop's diff, as it does before any stop (ADR-0048 point 15).
+    @Test(.timeLimit(.minutes(30))) func takesThePausedSandboxsDiffAtItsStop() async throws {
+        let environment = try #require(environment)
+        let source = try await sandboxSource(in: environment)
+        defer { environment.remove(source) }
+        let fixture = try WorkspaceFixture(in: environment.workDirectory, small: true)
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let name = try sandbox(of: source, in: environment)
+        defer { environment.remove(name) }
+        try environment.run(environment.cli, "workspace", "push", name, fixture.repository.path(percentEncoded: false))
+        _ = try environment.guestOutput(name, "sh", "-c", "echo paused >> /home/osmates/app/README.md")
+        try environment.run(environment.cli, "vm", "pause", name)
+        try #require(
+            try await environment.eventually(timeout: .seconds(30)) {
+                try environment.virtualMachines().first { $0.name == name }?.state == .paused
+            }, "\(name) paused")
+
+        let stopped = try environment.run(environment.cli, "vm", "stop", name)
+        let patch = try #require(
+            stopped.firstMatch(of: /diff first, to (.+\.patch),/).map { String($0.1) }, "\(stopped)")
+        try await waitUntilStopped(name, in: environment)
+        #expect(
+            try await environment.eventually(timeout: .seconds(60)) { !(try isListed(name, in: environment)) },
+            "the sandbox is deleted")
+        #expect(try String(contentsOfFile: patch, encoding: .utf8).contains("+paused"))
+    }
+
     @Test(.timeLimit(.minutes(30))) func runsWithAWorkspace() async throws {
         let environment = try #require(environment)
         let source = try await sandboxSource(in: environment)

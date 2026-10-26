@@ -219,8 +219,8 @@ extension VirtualMachineToolbox {
                 up to 2 minutes later. A Windows whose guest agent took the shutdown, or that shows it is installing \
                 updates, is waited for while it makes progress, up to 2 hours; vm_info's status says how far it is. \
                 Unsaved work in the guest may be lost. An ephemeral machine with a workspace takes its diff while it \
-                stops, and the answer names where the patch goes; one whose diff cannot be taken, or that is forced \
-                off, is kept until vm_workspace_diff takes it or vm_delete drops it.
+                stops, and the answer names where the patch goes; one whose diff cannot be taken, that the host holds \
+                paused, or that is forced off, is kept until vm_workspace_diff takes it or vm_delete drops it.
                 """,
             inputSchema: object(
                 [

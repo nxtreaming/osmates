@@ -172,6 +172,69 @@ import Testing
         #expect(try await events(of: machine).contains { if case .workspaceKept = $0 { true } else { false } })
     }
 
+    // The person's pause ends before the diff, as it does before any stop (ADR-0048 point 15), and the machine stays
+    // stopping while its worker reports the resume.
+    @Test func aStopOfASandboxThePersonPausedTakesTheDiff() async throws {
+        let machine = try await sandbox()
+        control.pauseHoldsTheGuest = true
+        control.onResume = { [supervisor] in try? await supervisor.report(.running, detail: nil, for: machine.id) }
+        try await supervisor.pause(machine.id)
+        try await supervisor.report(
+            .paused, detail: PauseReason.person.description, pauseReason: .person, for: machine.id)
+
+        let path = try #require(try await supervisor.stop(machine.id, force: false, workspace: .take))
+
+        try await eventually { !launcher.terminated.isEmpty }
+        #expect(control.pauseCalls == ["pause", "resume"])
+        #expect(diffs() == 1 && host[file: path] != nil, "the diff came after the resume, then the worker's stop")
+        let kinds = try await events(of: machine)
+        let paused = try #require(kinds.lastIndex { if case .state(.paused, _) = $0 { true } else { false } })
+        #expect(!kinds[paused...].contains { if case .state(.running, _) = $0 { true } else { false } })
+        let status = try await supervisor.virtualMachines().first { $0.id == machine.id }
+        #expect(status?.state == .stopping)
+        try await supervisor.report(.stopped, detail: nil, for: machine.id)
+        launcher.exit(7)
+        try await eventually { await isGone(machine) }
+    }
+
+    // A resume of the person's meanwhile leaves nothing to lift, and the diff goes on.
+    @Test func aStopOfASandboxThePersonResumedMeanwhileTakesTheDiff() async throws {
+        let machine = try await sandbox()
+        try await supervisor.pause(machine.id)
+        try await supervisor.report(
+            .paused, detail: PauseReason.person.description, pauseReason: .person, for: machine.id)
+        control.pauseRefusal = .notPaused(machine.id)
+
+        let path = try #require(try await supervisor.stop(machine.id, force: false, workspace: .take))
+
+        try await eventually { !launcher.terminated.isEmpty }
+        #expect(control.pauseCalls == ["pause", "resume"])
+        #expect(diffs() == 1 && host[file: path] != nil)
+        let status = try await supervisor.virtualMachines().first { $0.id == machine.id }
+        #expect(status?.state == .stopping)
+        try await supervisor.report(.stopped, detail: nil, for: machine.id)
+        launcher.exit(7)
+        try await eventually { await isGone(machine) }
+    }
+
+    // A hold of the host's stays, and the stop names no diff: the machine is kept with the hold as the reason.
+    @Test func aStopOfASandboxTheHostHoldsKeepsItAndSaysWhy() async throws {
+        let machine = try await sandbox()
+        let hold = PauseReason.volumeLow(path: "/Users/dat/Library", resumesAt: 6 << 30)
+        try await supervisor.report(.paused, detail: hold.description, pauseReason: hold, for: machine.id)
+
+        #expect(try await supervisor.stop(machine.id, force: false, workspace: .take) == nil)
+
+        try await eventually { !launcher.terminated.isEmpty }
+        #expect(control.pauseCalls.isEmpty && diffs() == 0)
+        try await supervisor.report(.stopped, detail: nil, for: machine.id)
+        try await eventually { try await library.machine(named: "sbx").workspace?.outstanding != nil }
+        #expect(
+            try await library.machine(named: "sbx").workspace?.outstanding
+                == "it was paused because the volume holding /Users/dat/Library is nearly full")
+        #expect(await !isGone(machine))
+    }
+
     @Test func anAgentThatFailsKeepsTheMachineWithItsReason() async throws {
         let machine = try await sandbox()
         control.guest.disconnect()
