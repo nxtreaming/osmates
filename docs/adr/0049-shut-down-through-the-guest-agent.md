@@ -19,7 +19,8 @@
   amended by ADR-0073: the macOS agent takes `power/off` and runs `shutdown -h now`, since macOS did not shut down at
   `requestStop` within the grace. The first consequence is amended by part 3 of
   [ADR-0064](0064-hypervisor-memory-and-suspend.md): the worker's Quit suspends a machine that can, and shuts down
-  only one that cannot.
+  only one that cannot. It is amended again by [ADR-0091](0091-quitting-a-machine-asks-first.md): a person's Quit asks
+  first or follows the Quit setting, and macOS's quit suspends a machine that can, or shuts it down under Shut Down.
 - Date: 2026-10-12
 - Evidence: `VirtualMachineRunnerTests` (`asksTheAgentToPowerTheGuestOff`, `shutDownAsksTheGuestFirst`,
   `pressesThePowerButtonWhenTheAgentRefuses`, `pressesThePowerButtonWhenTheAgentDoesNotAnswer`,

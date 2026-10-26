@@ -152,8 +152,9 @@ person copies passwords and tokens on the same Mac.
      count tells nothing of the content.
    - The machine's view takes no keys, so ⌘V reaches the menu. When UI-03 captures the keyboard, ⌘V stays with the
      menu while the setting carries to the guest. Only a Windows machine's worker has Edit > Paste, so a machine of
-     Virtualization.framework keeps ⌘V for its guest. The worker's application menu has no key equivalents: ⌘Q and
-     ⌘H typed in a guest's window are the guest's.
+     Virtualization.framework keeps ⌘V for its guest. While the window holds the keyboard, ⌘Q and
+     ⌘H typed there are the guest's; released, they reach the worker's menu
+     ([ADR-0091](0091-quitting-a-machine-asks-first.md)).
 3. **Formats.**
    - Text: `CF_UNICODETEXT` and the pasteboard's plain text, with line ends turned into the destination's: CR-LF in
      Windows, LF on the Mac. In Windows text ends at its first null.

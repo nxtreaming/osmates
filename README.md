@@ -77,7 +77,7 @@ which copies it without asking for access to the folder. The new machine's row s
 stops nothing, and a download goes on by itself after the background service restarts. An installation's window
 closes when the installation ends; Start in the library opens the new machine in a window of its own
 ([ADR-0063](docs/adr/0063-a-creations-worker-ends-with-its-creation.md)). Settings shows the background service
-([ADR-0047](docs/adr/0047-library-window-and-machine-creator.md)).
+([ADR-0047](docs/adr/0047-library-window-and-machine-creator.md)) and what quitting a machine does.
 
 Each machine has a Snapshots window and a Machine Settings… window, from the Machine menu of the app and of the
 machine's own window. Snapshots lists them newest first, with the screen when each was taken, what it holds, why it was
@@ -111,11 +111,14 @@ never has the agent close the apps of Windows or macOS. It wakes Windows' displa
 says Installing Updates while Windows does, and Did Not Shut Down when the guest still runs 2 minutes later. Force Stop
 asks first, and warns while Windows works on its shutdown. Pause holds the machine, its clock standing still
 ([ADR-0048](docs/adr/0048-the-machine-window.md), [ADR-0060](docs/adr/0060-stops-wait-for-windows-servicing.md)).
-Machine > Suspend, and Suspend in the Dock menu, save the machine's memory to its bundle and turn it off; quitting the
-machine's window from the Dock, or logging out of the Mac, does the same. Start, or Resume in the library, brings it
-back where it was, also after the Mac restarts. A temporary machine has nothing to suspend to, and shuts down
-([ADR-0064](docs/adr/0064-hypervisor-memory-and-suspend.md)); so does a Linux machine with a display whose guest has no
-driver for the USB controller of its keyboard and pointer, and `vm suspend` says why
+Machine > Suspend, and Suspend in the Dock menu, save the machine's memory to its bundle and turn it off. Quitting a
+machine, with ⌘Q in its window once the keyboard is released or from its Dock icon, asks whether to suspend or shut it
+down, unless Settings > General says which; logging out or restarting the Mac suspends it without asking, or shuts it
+down when Settings says Shut Down. Start, or Resume in the library, brings it back where it was, also after the Mac
+restarts. A temporary machine has nothing to suspend to, so a quit can only shut it down
+([ADR-0064](docs/adr/0064-hypervisor-memory-and-suspend.md),
+[ADR-0091](docs/adr/0091-quitting-a-machine-asks-first.md)). The same holds for a Linux machine with a display whose
+guest has no driver for the USB controller of its keyboard and pointer, and `vm suspend` says why
 ([ADR-0079](docs/adr/0079-snapshots-and-machine-settings.md)).
 
 ## Using a build by hand

@@ -55,6 +55,9 @@
   and the Dock menu have Suspend, the subtitle says Saving Memory and Suspended, a suspended machine's window offers
   Resume, Quit suspends a machine that can, and `vm stop` and an owner's exit stop the machine through the worker's
   session instead of a Quit.
+  Points 3 and 15 and the consequence on ⌘Q are amended by [ADR-0091](0091-quitting-a-machine-asks-first.md): the
+  worker's Quit has ⌘Q, which reaches it while the keyboard is released, and asks before it turns the machine off, or
+  follows the setting, instead of shutting down as `vm stop` does.
 - Date: 2026-10-12
 - Evidence: `KeyRouterTests`, `CaptureStateTests`, `FullScreenPresentationTests`, `MachineCommandsTests`,
   `StopPolicyTests`, `DisplayLayoutTests`, `DisplayWindowSizingTests`, `MachineWindowModelTests`, `PersonInputTests`,
@@ -214,12 +217,12 @@ Not chosen:
    Paused: the Mac's disk is full, Shutting Down, Shut Down or Stopped. The frame is saved per machine. Closing hides
    the window; a click on the Dock icon shows it again. Window tabbing is off. The Dock menu has Pause or Resume,
    Shut Down and Take Snapshot.
-3. **Menus.** The app menu (About, Hide, Hide Others, Show All, Quit, which keeps no shortcut until UI-11 asks
-   first), File (Close Window), the standard Edit menu for every guest, View (Show or Hide Toolbar, Customize
-   Toolbar, Enter or Exit Full Screen), Machine (Start, Pause or Resume, Shut Down, Force Stop, Take Snapshot, Send
-   Keys, Clipboard for a Windows guest, Capture or Release Keyboard) and Window (Minimize, Zoom, Bring All to Front).
-   Start and Shut Down keep the library's ⌘R and ⇧⌘R. Paste with the display focused is ADR-0045's paste; text
-   fields keep their own.
+3. **Menus.** The app menu (About, Hide, Hide Others, Show All, Quit with ⌘Q, which
+   asks first as [ADR-0091](0091-quitting-a-machine-asks-first.md) says), File (Close Window), the standard Edit menu
+   for every guest, View (Show or Hide Toolbar, Customize Toolbar, Enter or Exit Full Screen), Machine (Start, Pause
+   or Resume, Shut Down, Force Stop, Take Snapshot, Send Keys, Clipboard for a Windows guest, Capture or Release
+   Keyboard) and Window (Minimize, Zoom, Bring All to Front). Start and Shut Down keep the library's ⌘R and ⇧⌘R.
+   Paste with the display focused is ADR-0045's paste; text fields keep their own.
 4. **Toolbar.** Unified, customizable and saved by the system, with one identifier per guest system, so customizing a
    Linux window leaves Windows windows their Clipboard item: Start, Pause or Resume as the state needs, Shut Down,
    Take Snapshot, then Keys, and Clipboard for a Windows guest; Force Stop and Keyboard in the palette.
@@ -307,19 +310,19 @@ Not chosen:
     `osmatesd`, which admits a machine the person paused. The worker refuses the host's hold, as before; for the
     person's pause it skips the guest's flush, so a snapshot without memory is crash-consistent, which the sheet says
     first. The machine stays paused through it on both engines.
-15. **Stops.** The window's Shut Down asks the guest, resuming the person's pause first, and never forces: on the
-    engine it presses the power button and sends no `power/off`. The machine stays `running` and usable with the
-    detail "The guest was asked to shut down." until it stops, or for 2 minutes. Force Stop asks first, where Escape
-    cancels and Return does not confirm, then stops at once. `vm stop`, `vm_stop` and an owner's exit end the worker
-    with [ADR-0049](0049-shut-down-through-the-guest-agent.md)'s shutdown, and so does Quit until UI-11 asks first.
-    That shutdown lifts a person's pause first, without a `running` report, and asks the guest as for a running
-    machine; it waits for a pause still being applied and lifts it too, and refuses pause and resume once it has
-    started. A machine the host holds is turned off at once, as ADR-0049 point 5 says, and so is one whose pause
-    cannot be lifted, with the person's cause. The lift waits for a snapshot in progress within the 30-second grace; a
-    snapshot that outlasts it leaves the machine paused and turned off with ADR-0049 point 4's detail for a machine
-    still taking a snapshot. A Virtualization.framework machine runs while it restores, pauses and saves, and refuses
-    a stop request meanwhile, so the shutdown asks once `canRequestStop` says the guest can be asked; the engine's
-    press waits out a hold of its vCPUs.
+15. **Stops.** The window's Shut Down asks the guest, resuming the person's pause first, and never forces: on the engine
+    it presses the power button and sends no `power/off`. The machine stays `running` and usable with the detail "The
+    guest was asked to shut down." until it stops, or for 2 minutes. Force Stop asks first, where Escape cancels and
+    Return does not confirm, then stops at once. `vm stop`, `vm_stop` and an owner's exit end the worker with
+    [ADR-0049](0049-shut-down-through-the-guest-agent.md)'s shutdown; a person's Quit asks first
+    ([ADR-0091](0091-quitting-a-machine-asks-first.md)). That shutdown lifts a person's pause first, without a `running`
+    report, and asks the guest as for a running machine; it waits for a pause still being applied and lifts it too, and
+    refuses pause and resume once it has started. A machine the host holds is turned off at once, as ADR-0049 point 5
+    says, and so is one whose pause cannot be lifted, with the person's cause. The lift waits for a snapshot in progress
+    within the 30-second grace; a snapshot that outlasts it leaves the machine paused and turned off with ADR-0049 point
+    4's detail for a machine still taking a snapshot. A Virtualization.framework machine runs while it restores, pauses
+    and saves, and refuses a stop request meanwhile, so the shutdown asks once `canRequestStop` says the guest can be
+    asked; the engine's press waits out a hold of its vCPUs.
 16. **The window after a stop.** `StopPolicy` keeps a window on screen after a stop from the window, its Dock menu or
     the guest itself, for a machine osmatesd says is a library machine but no throwaway clone, or one from a spec file.
     The window asks osmatesd after its check-in, again after a rejoin and at the stop, and keeps no Start until it
@@ -354,7 +357,8 @@ Not chosen:
   from the Mac with ⌘V. Control-Option leaves no menu cue in Windows. Agents and the person share the devices;
   arbitration is UI-13's and SF-03's.
 - ⌘Q, ⌘W, ⌘H and ⌘M reach the guest while it has the keyboard. After Control-Option, ⌘W, ⌘H and ⌘M work in the
-  worker, and ⌘Q does nothing there until UI-11 asks first.
+  worker, and ⌘Q asks before it turns the machine off
+  ([ADR-0091](0091-quitting-a-machine-asks-first.md)).
 - A Command press reaches a Windows or Linux guest with the next key, so a Command held alone shows nothing there
   until it is let go.
 - ⌘Tab, ⌘Space and Mission Control stay with macOS until WG-04; Send Keys covers them meanwhile.

@@ -83,8 +83,9 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
 - `vm_suspend` saves a running machine's memory and turns it off; `vm_start` resumes it where it was, its processes
   running on, with new job and process ids, so take a new screenshot. A machine in state `suspended` takes no
   commands, input or screenshots. `vm_stop` refuses it; `discard_memory` throws its memory away, and what it had not
-  written to its disks is lost, so ask the user first. The user's Quit of a machine's window suspends it too. A Linux
-  machine whose guest has no driver for its USB controller refuses `vm_suspend`, saying why.
+  written to its disks is lost, so ask the user first. The user's Quit of a machine asks the user, or suspends or
+  shuts it down as their Settings say. A Linux machine whose guest has no driver for its USB controller refuses
+  `vm_suspend`, saying why.
 
 ## Run commands and move files
 

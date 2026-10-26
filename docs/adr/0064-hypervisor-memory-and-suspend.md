@@ -68,7 +68,13 @@
   should the memory not load. Point 15: a Linux machine on Virtualization.framework with USB devices, such as a
   display's keyboard and pointer, cannot suspend while its guest leaves their USB controller without a driver, or
   while its agent has not told; its memory would never load. The suspend is refused before anything is staged, with
-  the reason, and a quit shuts it down.
+  the reason, and a quit can only shut it down.
+
+  Point 15 is amended by [ADR-0091](0091-quitting-a-machine-asks-first.md) too: a person's quit asks, or suspends or
+  shuts down as the setting says, and a suspend the person chose that fails keeps the machine; macOS's quit at a
+  logout, restart or shutdown keeps suspend-else-shut-down unless the setting is Shut Down. The runner's refusal to
+  suspend is the typed `SuspendRefusal`, ADR-0079's refused memory among its reasons, so a person's question about a
+  machine whose memory is refused offers only Shut Down, with the reason.
 - Date: 2026-10-19; part 2 2026-10-23; part 3 2026-10-26
 - Evidence: `MachineStateTests`, `GuestCounterTests`, `MemoryImageTests`, `MachineProcessorsTests`, `MachineHoldsTests`,
   `VirtualCPUTests`, `VirtualCPUThreadsTests`; `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC`, which
@@ -511,7 +517,8 @@ Part 3 suspends machines. What it builds on:
 
 15. **Suspending (part 3).** `osmates vm suspend` and `vm_suspend`, jobs, Machine > Suspend and Suspend in the Dock
     menu, and a worker asked to quit (the Dock's Quit, a logout, a restart, a shutdown) save a running machine and turn
-    it off, on either engine. Quitting suspends until roadmap item UI-11 asks first and adds a setting.
+    it off, on either engine. A person's quit asks first or follows the setting
+    ([ADR-0091](0091-quitting-a-machine-asks-first.md)); macOS's quit suspends.
     1. Point 14's room for memory is checked, in osmatesd for `vm suspend` and in the worker for every suspend.
     2. The guest agent writes the guest's cached data to its disks, for at most 5 seconds, when it is connected.
     3. The worker saves into `.suspended.saving/` in the bundle: on the engine as point 10 saves, without copying the
