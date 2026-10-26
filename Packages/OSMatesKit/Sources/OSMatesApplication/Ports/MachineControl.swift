@@ -47,7 +47,7 @@ public protocol MachineControl: Sendable {
     // installation; the worker then ends (ADR-0060, ADR-0063).
     func powerOff() async throws
     // osmatesd's stop: the guest is asked to shut down, and the worker ends with the machine. Returns once the stop
-    // began. A worker asked to quit suspends instead (ADR-0064).
+    // began. A worker asked to quit asks first or follows the Quit setting instead (ADR-0091).
     func stop() async throws
     // Saves the machine's memory and devices to its suspension place and turns it off; returns once it is saved.
     func suspend() async throws -> Suspension

@@ -384,6 +384,36 @@
     "Quit OSMates" : {
 
     },
+    "Quitting turns the machine off, and it cannot be suspended now: %@. It stops at once, as a computer that loses power does. Unsaved work in it is lost. %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Quitting turns the machine off, and it cannot be suspended now: %1$@. It stops at once, as a computer that loses power does. Unsaved work in it is lost. %2$@"
+          }
+        }
+      }
+    },
+    "Quitting turns the machine off, and it cannot be suspended now: %@. Shut Down can close its apps without saving. %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Quitting turns the machine off, and it cannot be suspended now: %1$@. Shut Down can close its apps without saving. %2$@"
+          }
+        }
+      }
+    },
+    "Quitting turns the machine off. Suspend saves its memory, up to %@, on this Mac, and Start resumes it where it was. Shut Down can close its apps without saving. %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Quitting turns the machine off. Suspend saves its memory, up to %1$@, on this Mac, and Start resumes it where it was. Shut Down can close its apps without saving. %2$@"
+          }
+        }
+      }
+    },
     "Ready for %@" : {
 
     },
@@ -432,6 +462,9 @@
     "Shut Down" : {
 
     },
+    "Shut down “%@”?" : {
+
+    },
     "Shutting Down" : {
 
     },
@@ -454,6 +487,9 @@
 
     },
     "Suspend" : {
+
+    },
+    "Suspend or shut down “%@”?" : {
 
     },
     "Suspended" : {
@@ -520,6 +556,12 @@
 
     },
     "The snapshot of %@ was not taken" : {
+
+    },
+    "To keep it running, click Cancel: it runs in the background without a window." : {
+
+    },
+    "To keep it running, close its window instead." : {
 
     },
     "Turn on OSMates in System Settings" : {
@@ -598,10 +640,46 @@
     "Zoom" : {
 
     },
+    "it has no place for its memory" : {
+
+    },
+    "it is a temporary machine, deleted when it stops" : {
+
+    },
+    "it is being installed, and the installation ends with it" : {
+
+    },
+    "it is not running" : {
+
+    },
+    "it is paused" : {
+
+    },
+    "it is paused because the Mac’s disk is full" : {
+
+    },
+    "it is paused because the Mac’s disk is nearly full" : {
+
+    },
+    "it is paused because the TPM cannot save its state" : {
+
+    },
+    "it is shutting down" : {
+
+    },
+    "it is still starting" : {
+
+    },
+    "its spec file names no place for its memory" : {
+
+    },
     "macOS calls this Accessibility. OSMates then turns off the Mac’s shortcuts, such as ⌘Space and Mission Control, while a machine’s window holds the keyboard. Any app allowed here can press buttons and type in other apps. Machines on OSMates’ own engine run their devices inside OSMates, so a guest that broke out of them would get the same control." : {
 
     },
     "the agent" : {
+
+    },
+    "“%@” could not be suspended" : {
 
     },
     "“%@” is using %@. Click, scroll or type in it to take control." : {

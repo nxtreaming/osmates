@@ -2,7 +2,8 @@ import AppKit
 import OSMatesDomain
 import OSMatesPresentation
 
-// Quit has no shortcut until UI-11 asks first, since quitting suspends or stops the machine (ADR-0048, ADR-0064).
+// ⌘Q asks before it turns the machine off, and reaches the menu only while the keyboard is released (ADR-0048,
+// ADR-0091).
 enum MainMenu {
     @MainActor
     static func make(traits: MachineTraits, clipboardDelegate: NSMenuDelegate) -> NSMenu {
@@ -44,7 +45,7 @@ enum MainMenu {
             [.command, .option], to: menu)
         add(String(localized: "Show All"), #selector(NSApplication.unhideAllApplications(_:)), to: menu)
         menu.addItem(.separator())
-        add(String(localized: "Quit OSMates"), #selector(NSApplication.terminate(_:)), to: menu)
+        add(String(localized: "Quit OSMates"), #selector(NSApplication.terminate(_:)), "q", to: menu)
         return menu
     }
 

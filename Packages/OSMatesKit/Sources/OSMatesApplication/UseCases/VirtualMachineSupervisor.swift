@@ -828,8 +828,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
     }
 
-    // Through the worker's session: a worker asked to quit suspends its machine (ADR-0064). One that has not checked in
-    // has no machine to suspend, and quits.
+    // Through the worker's session: a worker asked to quit asks first or follows the Quit setting (ADR-0091). One that
+    // has not checked in has no machine, and quits.
     private func requestStop(_ id: VirtualMachineID) async throws {
         reapExitedWorkers()
         guard let record = records[id], !record.status.state.isFinal else { throw ServiceError.unknownMachine(id) }

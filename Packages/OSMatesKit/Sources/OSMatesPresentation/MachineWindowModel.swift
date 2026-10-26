@@ -135,6 +135,21 @@ public final class MachineWindowModel {
         _ = try await runner.suspend(keepingWindow: true)
     }
 
+    // The person's quit; the refusal can wait for the guest's agent, so only a plan that uses it reads it, and the
+    // report is read again after it (ADR-0079 point 13).
+    public func quitPlan(choice: QuitChoice) async -> QuitPlan {
+        if case .plan(let plan) = QuitPolicy.draft(report, choice: choice, origin: .person) {
+            return plan
+        }
+        let refusal = await runner.suspendRefusal()
+        return QuitPolicy.plan(report, refusal: refusal, choice: choice, origin: .person)
+    }
+
+    // Returns once the machine ended; a suspend the person chose that fails throws and keeps it.
+    public func quit(_ way: QuitWay) async throws {
+        try await runner.quit(way)
+    }
+
     // When osmatesd does not take it, the worker turns the machine off itself.
     public func forceStop() async {
         if await stopsThroughOsmatesd() {

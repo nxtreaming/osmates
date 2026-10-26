@@ -327,4 +327,36 @@ extension VirtualMachineRunnerTests {
         #expect(await !machine.isRunning)
         #expect(coordinator.reports == [.init(state: .stopped, detail: VirtualMachineRunner.poweredOff)])
     }
+
+    // ADR-0091: the quit's Shut Down ends an installation, as its question says, and a machine not made yet never
+    // starts.
+    @Test func aQuitsShutDownEndsAMacOSInstallation() async throws {
+        let (runner, run, coordinator) = try await installingMacOS()
+
+        try await runner.quit(.shutDown)
+
+        #expect(
+            coordinator.reports.last == .init(state: .failed, detail: VirtualMachineRunner.shutDownBeforeStart))
+        #expect(await runner.stopEndsWorker)
+        await run.value
+        engine.releaseInstallations()
+    }
+
+    @Test func aQuitsShutDownBeforeTheMachineIsMadeKeepsItFromStarting() async throws {
+        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+        let runner = makeRunner(coordinator)
+        engine.holdMachines()
+        let run = Task { await runner.run(MachineAssignment(spec: spec)) }
+        try await eventually { engine.machinesBeingMade == 1 }
+
+        let quit = Task { try await runner.quit(.shutDown) }
+        try await eventually { await runner.stopEndsWorker }
+        engine.releaseMachines()
+        try await quit.value
+        await run.value
+
+        let machine = try #require(engine.machines.first)
+        #expect(await !machine.isRunning)
+        #expect(coordinator.reports == [.init(state: .stopped, detail: VirtualMachineRunner.shutDownBeforeStart)])
+    }
 }

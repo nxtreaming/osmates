@@ -137,6 +137,21 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         stoppedKeys?.personCame()
     }
 
+    // A Quit's question shows on this window: from the menu or the Dock it comes with the focus, so that no typing notice
+    // shows; another process's brings a hidden window in without it, and leaves a minimized one in the Dock (ADR-0091).
+    func prepareForQuestion(activating: Bool) -> NSWindow {
+        if activating {
+            personCame()
+            if machineWindow.isMiniaturized {
+                machineWindow.deminiaturize(nil)
+            }
+            show(activating: true)
+        } else if !machineWindow.isVisible, !machineWindow.isMiniaturized {
+            show(activating: false)
+        }
+        return machineWindow
+    }
+
     // The worker became active while the window waits for the person: true when it says how to type in it.
     func becameActive() -> Bool {
         guard (capture?.state ?? stoppedKeys?.state)?.dropsKeys == true else { return false }

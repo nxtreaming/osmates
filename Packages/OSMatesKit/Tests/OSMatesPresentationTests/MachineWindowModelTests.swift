@@ -496,4 +496,61 @@ extension MachineWindowModelTests {
 
         #expect(coordinator.events == [.keptCloneUnseen])
     }
+
+    // A Linux machine with a place for its memory.
+    func runningToQuit(on engine: FakeEngine) async throws -> (MachineWindowModel, Task<Void, Never>) {
+        var spec = VirtualMachineSpec(
+            name: "quit", cpuCount: 1, memorySize: 1 << 30,
+            boot: .linuxKernel(LinuxKernelBoot(kernel: URL(filePath: "/guest/Image"), commandLine: "console=hvc0")))
+        spec.suspension = URL(filePath: "/machines/quit/suspended", directoryHint: .isDirectory)
+        let runner = VirtualMachineRunner(
+            id: spec.id, worker: 7, coordinator: FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec)),
+            engine: engine, hostNetwork: FakeHostNetwork(), guestAgents: .success(FakeGuestAgent.packages),
+            suspensions: FakeSuspensionStore())
+        let model = MachineWindowModel(spec: spec, runner: runner, service: supervisor, worker: 7)
+        Task { await model.follow() }
+        let run = Task { await runner.run(MachineAssignment(spec: spec)) }
+        try await until { model.report.state == .running }
+        return (model, run)
+    }
+
+    // ADR-0091: a Quit's question reads whether the runner can suspend the machine now. A guest whose memory needs its
+    // USB driver cannot until its agent tells (ADR-0079 point 13).
+    @Test func quitPlanReadsTheRunner() async throws {
+        let unsupported = "Virtualization.framework cannot save this machine's configuration"
+        let cases: [(MemorySaving, QuitPlan)] = [
+            (.unsupported(unsupported), .ask(.shutDown(.unsupported(unsupported), cutsPower: false))),
+            (.whileGuestDrivesUSB, .ask(.shutDown(.memoryRefused(.notToldByAgent), cutsPower: false))),
+            (.supported, .ask(.suspendOrShutDown)),
+        ]
+        for (saving, plan) in cases {
+            let engine = FakeEngine()
+            engine.memorySaving = saving
+            engine.prepareGuest = { $0.isReachable = false }
+            let (model, run) = try await runningToQuit(on: engine)
+
+            #expect(await model.quitPlan(choice: .ask) == plan)
+
+            try #require(engine.machines.first).finish(with: .stopped)
+            await run.value
+        }
+    }
+
+    // Shut Down on a machine whose stop keeps power reads no refusal, so it does not wait for the agent's answer.
+    @Test func aQuitThatShutsDownAsksTheGuestNothing() async throws {
+        let engine = FakeEngine()
+        engine.memorySaving = .whileGuestDrivesUSB
+        let (model, run) = try await runningToQuit(on: engine)
+        let machine = try #require(engine.machines.first)
+        try await until { machine.guest.answered.contains("usb/controllers") }
+        machine.guest.holdsUSBControllers = true
+        let asked = machine.guest.answered.filter { $0 == "usb/controllers" }.count
+
+        #expect(await model.quitPlan(choice: .shutDown) == .run(.shutDown))
+
+        #expect(machine.guest.answered.filter { $0 == "usb/controllers" }.count == asked)
+        machine.guest.holdsUSBControllers = false
+        machine.finish(with: .stopped)
+        await run.value
+    }
 }

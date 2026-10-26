@@ -14,7 +14,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     public var serialConsoleLog: URL?
     // What the machine resumes from instead of booting (ADR-0013, ADR-0064).
     public var savedState: SavedStateSource?
-    // Where a suspend saves the machine; without it, a quit shuts the machine down (ADR-0064).
+    // Where a suspend saves the machine; without it, a quit can only shut the machine down (ADR-0064, ADR-0091).
     public var suspension: URL?
     // Only a macOS creation's set-up boot carries it (ADR-0080).
     public var provisioning: GuestProvisioning?

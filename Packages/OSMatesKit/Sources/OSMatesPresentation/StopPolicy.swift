@@ -13,12 +13,6 @@ public enum StopPolicy {
         case updates
     }
 
-    // How the worker answers a Quit: refused while the stop waits for Windows, else once the machine has stopped.
-    public enum QuitReply: Sendable {
-        case cancel
-        case later
-    }
-
     // `isTerminating`: osmatesd asked the worker to end, or the person quit it. A machine that still runs after its run
     // ended, as one still starting, ends with the worker's process, window and all (ADR-0078).
     public static func keepsWindow(
@@ -37,9 +31,5 @@ public enum StopPolicy {
         case .shuttingDown: .shutdown
         case nil: .powerCut
         }
-    }
-
-    public static func quitReply(_ report: MachineReport) -> QuitReply {
-        report.state == .stopping && report.shutdownWait != nil ? .cancel : .later
     }
 }
