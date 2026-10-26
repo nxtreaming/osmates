@@ -242,7 +242,7 @@ Signing uses the development team in `Configs/Shared.xcconfig`. To build without
 
 In Xcode, `OSMates` is the only scheme. Product > Test, and the test tools of Xcode's MCP server, run the package's
 unit tests through the scheme's test plan, `UnitTests.xctestplan`. Run `make libtpms` before the first test on a
-fresh clone, and again after `scripts/build-libtpms.sh` changes.
+fresh clone, and again after `scripts/build-libtpms.sh` or the OpenSSL or libtpms manifest in `ThirdParty` changes.
 
 Every copy of OSMates.app has the same bundle identifier, and `osmatesd` runs from whichever copy macOS chose for
 the LaunchAgent. Running the app from Xcode puts a second copy in DerivedData, so the daemon can end up running that
@@ -267,6 +267,7 @@ launchctl kickstart -k gui/$(id -u)/com.osmates.OSMates.Daemon
 | Code that calls an Apple framework | the adapter module for that framework |
 | Code that runs in a guest | `osmates-agent/` (Rust); its protocol changes with `OSMatesGuestAgent` and ADR-0032, except the bootstrap of ADR-0040 and `osmates-agent/tests/fixtures/bootstrap.json`, which stay as they are from the first release on |
 | An MCP tool | its definition in `OSMatesMCP/ToolDefinitions.swift`, which `ToolSchemaTests` checks, the operations it may do in `ToolOperations.swift`, by which profiles list it, and the `AgentOperation` osmatesd classifies its requests as ([ADR-0077](docs/adr/0077-agent-permissions-approvals-and-leases.md)), and the skill in `plugins/osmates` if it changes how tools are used |
+| Code or data from another project that the app links, carries or downloads | a folder in `ThirdParty` with its license and notices unchanged, a README and `component.json` ([`ThirdParty/README.md`](ThirdParty/README.md)); code linked into anything OSMates ships must pass the license policy, which every build checks ([ADR-0087](docs/adr/0087-open-source-notices-and-sbom.md)) |
 | Wiring, argument parsing, process lifetime | the executable target |
 | A UI model: its state, its rules and the requests it makes | `OSMatesPresentation`, an `@MainActor @Observable` model that returns typed values, tested with fakes in `Packages/OSMatesKit/Tests` |
 | Views, their text and the AppKit they need | the `OSMates` app target; text goes in `OSMates/Localizable.xcstrings` |
@@ -305,21 +306,27 @@ Rules:
 A release's version is `MARKETING_VERSION` in `Configs/Shared.xcconfig`: each beta is `0.N.0`, counting up from 0.1.0,
 a fix `0.N.P`, and 1.0.0 comes at M8. `CFBundleVersion` is the same number, which Sparkle compares, and a version is
 published once ([ADR-0083](docs/adr/0083-notarized-releases-and-sparkle-updates.md)). Set it in the release's pull
-request, with the update's notes in `docs/releases/<version>.md`, which Sparkle shows; a release without the file has
-no notes. After the merge, tag the merge commit `v<version>`, or `v<version>-beta.<n>` for Sparkle's beta channel, and
-push the tag: `.github/workflows/release.yml` runs the two targets below on it. The same targets make a release on a
+request, with the update's notes in `docs/releases/<version>.md`, which Sparkle shows; the release adds links to its
+SBOM and to WinFsp's source, which it puts beside the DMG ([ADR-0087](docs/adr/0087-open-source-notices-and-sbom.md)).
+After the merge, tag the merge commit `v<version>`, or `v<version>-beta.<n>` for Sparkle's beta channel, and push the
+tag: `.github/workflows/release.yml` runs the two targets below on it. The same targets make a release on a
 Mac:
 
 ```sh
 make release VERSION=0.2.0 [CHANNEL=beta]   # .build/release/0.2.0: the notarized DMG, its checks, dSYMs, appcast
 make publish VERSION=0.2.0                  # uploads feed/ to the bucket behind downloads.osmates.com
+make sbom DMG=<image>                       # a disk image's SPDX document and WinFsp's source beside it, by hand
 ```
 
 `make release` first checks that the tree is committed, with no untracked file in the folders the build reads, and that
-every credential is there, and names any that is not. While `downloads.osmates.com` has no appcast it stops, since a
-missing feed is also a domain or a bucket that is not set up: the first release is
-`make release VERSION=0.1.0 CHANNEL=beta FIRST_RELEASE=1`, made on a Mac: `release.yml` never sets `FIRST_RELEASE`,
-so the first release cannot come from a tag. On a Mac the credentials are:
+every credential is there, and names any that is not. Before anything is notarized it builds `osmates-sbom` and fetches
+WinFsp's source and `pyspdxtools` 0.8.5 into `.build/sbom`, with its dependencies, each pinned by SHA-256 in
+`scripts/spdx-tools-requirements.txt`; they need CPython 3.10 to 3.14 on the `PATH` (`brew install python@3.14`). After
+stapling it writes `OSMates-<version>.spdx.json` for the app in the DMG, which `pyspdxtools` validates, and puts it and
+`winfsp-2.1-source.tar.gz` beside the DMG in `feed/`, which `make publish` uploads. While `downloads.osmates.com` has no
+appcast it stops, since a missing feed is also a domain or a bucket that is not set up: the first release is
+`make release VERSION=0.1.0 CHANNEL=beta FIRST_RELEASE=1`, made on a Mac: `release.yml` never sets `FIRST_RELEASE`, so
+the first release cannot come from a tag. On a Mac the credentials are:
 
 - the team's Developer ID Application and Developer ID Installer identities in the login keychain. Only the team's
   Account Holder makes them; choose the G2 Sub-CA, since a certificate of the previous one expires in February 2027;

@@ -1,7 +1,12 @@
 # ADR-0083: A release is signed with Developer ID, notarized once as its disk image, and updates through Sparkle
 
 - Status: accepted. Roadmap RL-01 and the Sparkle part of RL-02; updating while machines run is decided in a later ADR,
-  with WE-03's suspension. Amends:
+  with WE-03's suspension. Point 5 is amended by [ADR-0087](0087-open-source-notices-and-sbom.md): Sparkle's license
+  is one of the app's acknowledgments, not a copy in `Resources/Licenses/Sparkle`. Points 6, 7 and 8 are amended by
+  ADR-0087: every release has notes, `docs/releases`' text if there is any, then links to its SBOM and WinFsp's source
+  (6); the bucket holds both beside the disk image, and `make publish` uploads them (7); `make release` writes the SPDX
+  document and puts it and the source beside the disk image, and the workflow keeps the SBOM with its artifacts and
+  attests it once the repository is public (8). Amends:
   - the build settings and CI of [ADR-0006](0006-project-structure-and-tooling.md): `CFBundleVersion` is the release
     version, the app's Info.plist file also holds Sparkle's keys, and a tag runs the release workflow;
   - the consequence of [ADR-0019](0019-macos-guest-agent.md) on releases, and point 11 of

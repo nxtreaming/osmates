@@ -117,6 +117,7 @@ To use a build by hand:
 APP=.build/xcode/Build/Products/Debug/OSMates.app
 "$APP/Contents/MacOS/OSMates" --register-daemon    # or open the app and choose Register
 OSMATES="$APP/Contents/Helpers/osmates"
+"$OSMATES" --version                                     # the build's version; needs no osmatesd
 "$OSMATES" status
 "$OSMATES" vm images                                     # what machines can be made from, with defaults
 "$OSMATES" vm create dev --memory 4G --disk 32G --ssh-key ~/.ssh/id_ed25519.pub
@@ -404,10 +405,11 @@ a keyboard and a pointer. Coordinates are guest pixels from the top-left corner,
 | `OSMatesWorker/` | the worker app; one instance runs one VM |
 | `OSMatesDaemon/` | `osmatesd`, the per-user LaunchAgent |
 | `OSMatesCLI/` | `osmates`, the command-line tool |
+| `OSMatesSBOMTool/` | `osmates-sbom`, the build tool that writes the app's SPDX document and a release's |
 | `Packages/OSMatesKit/` | shared modules (domain, use cases, adapters) and their tests |
 | `osmates-agent/` | the guest agent, in Rust |
 | `plugins/osmates/` | the Claude Code plugin: the MCP server and a skill |
-| `ThirdParty/` | files from other projects that the app carries, with their licenses |
+| `ThirdParty/` | one folder per component from another project: its license and notices, and `component.json` with its facts |
 | `Configs/` | build settings shared by every target, and a release's export options |
 | `scripts/` | building the test guest, the guest agent and a release |
 | `docs/` | roadmap, architecture, decisions, spike reports; `releases/` for a release's notes, once one has them |
@@ -419,14 +421,18 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## License
 
-OSMates is released under the [MIT License](LICENSE).
+OSMates is released under the [MIT License](LICENSE), in source and in its official builds.
 
-The app carries, unchanged, virtio-win's drivers for Windows guests (BSD 3-Clause, in
-[`ThirdParty/virtio-win`](ThirdParty/virtio-win)) and the installer of WinFsp - Windows File System Proxy, Copyright (C)
-Bill Zissimopoulos, <https://github.com/winfsp/winfsp> (GPLv3 with its exception for free and open source software,
-in [`ThirdParty/winfsp`](ThirdParty/winfsp)), whose source for the release the app carries is
-<https://github.com/winfsp/winfsp/tree/v2.1>. The app updates itself with Sparkle,
+Help > Acknowledgments in the app lists every component OSMates links, carries or downloads, with its license, where
+OSMates uses it and its notices, from the SPDX 2.3 document the build writes into the app. Each release puts its SBOM,
+`OSMates-<version>.spdx.json`, beside its disk image on `downloads.osmates.com`, and its notes link it
+([ADR-0087](docs/adr/0087-open-source-notices-and-sbom.md)). The components' licenses and facts are in
+[`ThirdParty`](ThirdParty).
+
+The app carries, unchanged, virtio-win's drivers for Windows guests (BSD 3-Clause) and the installer of WinFsp - Windows
+File System Proxy, Copyright (C) Bill Zissimopoulos, <https://github.com/winfsp/winfsp> (GPLv3 with its exception for
+free and open source software). Each release that carries it puts WinFsp's source, `winfsp-2.1-source.tar.gz`, an
+archive of the tag `v2.1`, beside the disk image. The app updates itself with Sparkle,
 <https://github.com/sparkle-project/Sparkle> (MIT, with the licenses its `LICENSE` lists for the code it carries, such
-as bsdiff's BSD license, in [`ThirdParty/sparkle`](ThirdParty/sparkle)). A Windows machine's dbx is Microsoft's list from
-`microsoft/secureboot_objects` (BSD-2-Clause-Patent, in
-[`ThirdParty/secureboot_objects`](ThirdParty/secureboot_objects)).
+as bsdiff's BSD license). The worker links libtpms and OpenSSL's libcrypto, the guest agents Rust's standard library
+and their crates, and a Windows machine's Secure Boot keys and dbx are Microsoft's, from `microsoft/secureboot_objects`.

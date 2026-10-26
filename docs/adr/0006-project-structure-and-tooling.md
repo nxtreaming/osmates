@@ -4,7 +4,9 @@
   settings are amended by [ADR-0077](0077-agent-permissions-approvals-and-leases.md): the app's Info.plist file holds
   its URL scheme, which no `INFOPLIST_KEY_` setting carries. Build settings, automation and CI are amended by
   [ADR-0083](0083-notarized-releases-and-sparkle-updates.md): `CFBundleVersion` is `MARKETING_VERSION`, the Info.plist
-  file holds Sparkle's keys, and `make release`, `make publish` and a release workflow on tags make releases.
+  file holds Sparkle's keys, and `make release`, `make publish` and a release workflow on tags make releases. Layout
+  and automation are amended by [ADR-0087](0087-open-source-notices-and-sbom.md): a build tool target,
+  `OSMatesSBOMTool`, which no bundle carries, a build phase that writes the app's SPDX document, and `make sbom`.
 - Date: 2026-10-06
 - Evidence: a survey of the project structure and tooling of open-source macOS apps (2026-10-06)
 
