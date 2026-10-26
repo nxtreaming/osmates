@@ -179,11 +179,7 @@ public actor AgentAccess {
         }
         var shares: [SharedFolder] = []
         if operation.reachesGuest, let facts, !facts.shares.isEmpty {
-            let uncovered = facts.shares.filter { share in
-                !held.scopes.contains(.hostTransfer)
-                    || !covers(held.folders, share.folder.path(percentEncoded: false), writing: !share.readOnly)
-            }
-            if !uncovered.isEmpty {
+            if !facts.shares.allSatisfy({ allows($0, held) }) {
                 needed.insert(.hostTransfer)
                 shares = facts.shares
             }
@@ -206,9 +202,7 @@ public actor AgentAccess {
         if case .copy(var copy) = subject {
             let held = try await heldScopes(of: session, on: .machine(copy.machine), facts: nil)
             let resolved = try resolve(copy.hostPath)
-            if held.scopes.contains(.hostTransfer),
-                covers(held.folders, resolved.existing, writing: copy.direction == .toMac)
-            {
+            if allows(copy, at: resolved, held) {
                 return nil
             }
             copy.folder = folder(for: resolved, direction: copy.direction)
@@ -240,6 +234,15 @@ public actor AgentAccess {
 
     private func covers(_ folders: [FolderAllowance], _ path: String, writing: Bool) -> Bool {
         folders.contains { (!writing || !$0.readOnly) && files.contains($0.path, path) }
+    }
+
+    private func allows(_ copy: CopyQuestion, at path: ResolvedHostPath, _ held: Held) -> Bool {
+        held.scopes.contains(.hostTransfer) && covers(held.folders, path.existing, writing: copy.direction == .toMac)
+    }
+
+    private func allows(_ share: SharedFolder, _ held: Held) -> Bool {
+        held.scopes.contains(.hostTransfer)
+            && covers(held.folders, share.folder.path(percentEncoded: false), writing: !share.readOnly)
     }
 
     // MARK: - What a client holds
@@ -595,7 +598,7 @@ public actor AgentAccess {
     }
 
     // `target` is the request's, which the caller found.
-    public func grant(_ request: GrantRequest, on target: PermissionTarget) throws -> PermissionGrant {
+    public func grant(_ request: GrantRequest, on target: PermissionTarget) async throws -> PermissionGrant {
         let client = try client(request.client)
         guard request.duration != .session else {
             throw ServiceError.invalidInput("A grant from the person lasts 24 hours or always.")
@@ -617,22 +620,43 @@ public actor AgentAccess {
         if case .machine(let machine) = target {
             try confirm(client.key, on: machine)
         }
-        settle(client.key, on: target, granted: grant.scopes)
+        await settle(client.key)
         return grant
     }
 
-    // No sheet asks for what the person has allowed from the command line.
-    private func settle(_ client: String, on target: PermissionTarget, granted: Set<AgentScope>) {
+    // A client waits for the answer before it calls again, so allow answers what the next try would pass.
+    private func settle(_ client: String) async {
         expireQuestions()
-        for (id, question) in questions where question.client.key == client && question.state == .pending {
-            switch question.subject {
-            case .grant(let asked) where asked.target == target && asked.needed.isSubset(of: granted):
-                answered(id, .allowed)
-            case .useAgain(let machine, _) where target == .machine(machine):
-                answered(id, .allowed)
-            default:
-                break
-            }
+        let open = questions.values.filter { $0.client.key == client && $0.state == .pending }
+        for question in open.sorted(by: { $0.sequence < $1.sequence }) {
+            guard let session = sessions[question.session], await isAllowed(question.subject, for: session),
+                // A join or an answer while it waited moves the sequence.
+                questions[question.id]?.sequence == question.sequence
+            else { continue }
+            answered(question.id, .allowed)
+        }
+    }
+
+    private func isAllowed(_ subject: ApprovalSubject, for session: AgentSession) async -> Bool {
+        // The next try asks to use the machine again first.
+        if case .machine(let machine) = subject.target,
+            (try? waitsForConfirmation(client: session.client.key, machine: machine)) != false
+        {
+            return false
+        }
+        switch subject {
+        case .grant(let asked):
+            guard let held = try? await heldScopes(of: session, on: asked.target, facts: nil) else { return false }
+            return asked.needed.isSubset(of: held.scopes) && asked.shares.allSatisfy { allows($0, held) }
+        case .copy(let copy):
+            guard let held = try? await heldScopes(of: session, on: .machine(copy.machine), facts: nil),
+                let resolved = try? resolve(copy.hostPath)
+            else { return false }
+            return allows(copy, at: resolved, held)
+        case .useAgain:
+            return true
+        case .hostFile, .deleteMachine, .forward:
+            return false
         }
     }
 
