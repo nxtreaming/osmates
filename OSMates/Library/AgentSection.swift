@@ -37,7 +37,7 @@ struct AgentSection: View {
     private var undoButton: some View {
         if let snapshot = info?.sessionSnapshot {
             Button("Undo Agent Session…") {
-                Task { await Confirmation.undoAgentSession(item, to: snapshot, in: model) }
+                Task { await Confirmation.undoAgentSession(item, to: snapshot, info: info, in: model) }
             }
         }
     }

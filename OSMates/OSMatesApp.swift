@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesClients
+import OSMatesContracts
 import OSMatesDomain
 import OSMatesPlatform
 import OSMatesPresentation
@@ -19,12 +20,15 @@ struct OSMatesApp: App {
     @State private var approvals: ApprovalModel
     @State private var agents: AgentsModel
     @State private var background = BackgroundService(launchAgent: Self.launchAgent)
+    @State private var requests = WindowRequests()
+    private let daemon: DaemonServices
     private let notifier: ApprovalNotifier
 
     // One connection serves every port; its interruptions reload the library (ADR-0047).
     init() {
         let connection = DaemonConnection.app()
         let service = XPCVirtualMachineService(connection: connection)
+        daemon = DaemonServices(service: service, jobs: service)
         _library = State(
             initialValue: LibraryModel(
                 service: service, jobs: service, reconnections: connection.interruptions, ssh: Self.ssh()))
@@ -73,12 +77,16 @@ struct OSMatesApp: App {
             })
     }
 
-    // The library is the primary scene: closing it quits the app, which stops no machine and no creation.
+    // The library is the primary scene: closing it quits the app, which stops no machine and no creation. It takes
+    // every link of the app's scheme; the machines' windows match none and keep no File > New Window, so none opens
+    // without a machine (ADR-0079).
     var body: some Scene {
         Window("OSMates", id: Self.libraryWindow) {
             LibraryView()
                 .environment(library)
                 .environment(background)
+                .environment(requests)
+                .environment(\.daemon, daemon)
                 .environment(approvals)
                 .sheet(item: Binding(get: { approvals.current }, set: { _ in })) { question in
                     ApprovalSheet(question: question)
@@ -86,15 +94,38 @@ struct OSMatesApp: App {
                         .id(question.id)
                 }
                 .task { await approvals.run() }
-                // osmates://approval/<id> brings that question forward in this window and does nothing else.
-                .handlesExternalEvents(preferring: [ApprovalID.scheme], allowing: [ApprovalID.scheme])
-                .onOpenURL { url in approvals.open(url) }
+                // osmates://approval/<id> brings that question forward in this window, and osmates://machine/<id>/…
+                // opens that machine's window; LibraryView takes both.
+                .handlesExternalEvents(preferring: [AppLink.scheme], allowing: [AppLink.scheme])
         }
         .defaultSize(width: 1040, height: 700)
+        .handlesExternalEvents(matching: [AppLink.scheme])
         .commands {
             UpdateCommands(updater: appDelegate.updater)
             LibraryCommands()
         }
+
+        WindowGroup("Snapshots", id: SnapshotsWindow.id, for: VirtualMachineID.self) { $machine in
+            if let machine {
+                SnapshotsWindow(machine: machine)
+                    .environment(requests)
+                    .environment(\.daemon, daemon)
+            }
+        }
+        .defaultSize(width: 640, height: 560)
+        .handlesExternalEvents(matching: [])
+        .commandsRemoved()
+
+        WindowGroup("Machine Settings", id: MachineSettingsWindow.id, for: VirtualMachineID.self) { $machine in
+            if let machine {
+                MachineSettingsWindow(machine: machine)
+                    .environment(requests)
+                    .environment(\.daemon, daemon)
+            }
+        }
+        .defaultSize(width: 760, height: 520)
+        .handlesExternalEvents(matching: [])
+        .commandsRemoved()
 
         Settings {
             SettingsView()

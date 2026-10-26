@@ -128,6 +128,8 @@ enum CreationText {
             String(localized: "This system needs at least \(size(minimum)) of memory.")
         case .tooMuchMemory(let maximum):
             String(localized: "This Mac gives a machine at most \(size(maximum)) of memory.")
+        case .memoryNotInMebibytes:
+            String(localized: "Use a whole number of MB.")
         case .diskTooSmall(let minimum):
             String(localized: "This system needs a disk of at least \(size(minimum)).")
         case .diskTooLarge(let maximum):

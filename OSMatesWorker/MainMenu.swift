@@ -93,6 +93,11 @@ enum MainMenu {
         add(String(localized: "Force Stop…"), #selector(MachineWindowController.forceStopMachine(_:)), to: menu)
         menu.addItem(.separator())
         add(String(localized: "Take Snapshot…"), #selector(MachineWindowController.takeSnapshot(_:)), to: menu)
+        add(String(localized: "Show Snapshots"), #selector(MachineWindowController.showSnapshots(_:)), to: menu)
+        menu.addItem(.separator())
+        add(
+            String(localized: "Machine Settings…"), #selector(MachineWindowController.showMachineSettings(_:)),
+            to: menu)
         menu.addItem(.separator())
         add(String(localized: "Pause Agent"), #selector(MachineWindowController.pauseAgent(_:)), to: menu)
         add(String(localized: "Resume Agent"), #selector(MachineWindowController.resumeAgent(_:)), to: menu)

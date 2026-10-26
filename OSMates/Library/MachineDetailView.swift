@@ -6,6 +6,7 @@ import SwiftUI
 // busy it is (ADR-0076).
 struct MachineDetailView: View {
     @Environment(LibraryModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
     let item: LibraryEntry
 
     var body: some View {
@@ -121,7 +122,12 @@ struct MachineDetailView: View {
                             .foregroundStyle(.secondary)
                     }
                     if let snapshots = info?.snapshots, !snapshots.isEmpty {
-                        LabeledContent("Snapshots", value: snapshots.count.formatted())
+                        LabeledContent("Snapshots") {
+                            Button(snapshots.count.formatted()) {
+                                openWindow(id: SnapshotsWindow.id, value: item.id)
+                            }
+                            .buttonStyle(.link)
+                        }
                     }
                 } else {
                     Text("Started from a spec file; it is not in the library, and shows while it runs.")

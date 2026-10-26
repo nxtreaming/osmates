@@ -279,6 +279,9 @@
     "Machine" : {
 
     },
+    "Machine Settings…" : {
+
+    },
     "Menu" : {
 
     },
@@ -306,10 +309,28 @@
     "Nothing in the guest took the dropped files" : {
 
     },
+    "Nothing is saved first." : {
+
+    },
     "Num Lock" : {
 
     },
     "OK" : {
+
+    },
+    "OSMates can’t save the current state first, because %@." : {
+
+    },
+    "OSMates can’t save the current state first, because the disk is full." : {
+
+    },
+    "OSMates saves the disk first." : {
+
+    },
+    "OSMates saves the disk first. Unsaved work in open apps is lost." : {
+
+    },
+    "OSMates saves the machine as it is first." : {
 
     },
     "Off" : {
@@ -382,6 +403,9 @@
 
     },
     "Show All" : {
+
+    },
+    "Show Snapshots" : {
 
     },
     "Show Toolbar" : {

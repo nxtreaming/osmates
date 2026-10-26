@@ -14,6 +14,16 @@
     "%@ asks for permission" : {
 
     },
+    "%@ changed %@ at %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ changed %2$@ at %3$@."
+          }
+        }
+      }
+    },
     "%@ could not be created" : {
 
     },
@@ -35,6 +45,29 @@
     "%@ from an ISO File…" : {
 
     },
+    "%@ goes back to %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ goes back to %2$@."
+          }
+        }
+      }
+    },
+    "%@ has been changing %@ since %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ has been changing %2$@ since %3$@."
+          }
+        }
+      }
+    },
+    "%@ has no display; reach it with ssh or `osmates vm exec`." : {
+
+    },
     "%@ of %@" : {
       "localizations" : {
         "en" : {
@@ -46,6 +79,9 @@
       }
     },
     "%@ reports a host key other than the one OSMates pinned at its first connection, so ssh refuses it. Use the new key only if the guest made new keys, as a revert to an older snapshot can." : {
+
+    },
+    "%@ was not reverted" : {
 
     },
     "%@ · Downloaded" : {
@@ -123,8 +159,31 @@
     "%@’s screen in the machine is locked." : {
 
     },
+    "%lld automatic snapshots of %@ are deleted now. You can’t undo this action." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld automatic snapshots of %2$@ are deleted now. You can’t undo this action."
+          }
+        }
+      }
+    },
     "%lld more waiting" : {
 
+    },
+    "%lld of each kind" : {
+
+    },
+    "%lld processors and %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld processors and %2$@"
+          }
+        }
+      }
     },
     ", asks again first" : {
 
@@ -157,6 +216,12 @@
 
     },
     "Add Key…" : {
+
+    },
+    "Add Shared Folder" : {
+
+    },
+    "Adding…" : {
 
     },
     "Address" : {
@@ -239,7 +304,13 @@
     "An agent made it." : {
 
     },
+    "Another snapshot of %@ has this name." : {
+
+    },
     "Apple did not answer: %@" : {
+
+    },
+    "Applying…" : {
 
     },
     "Ask the guest to shut down; it is stopped after 30 seconds, unless Windows is still working on its shutdown" : {
@@ -248,10 +319,45 @@
     "Asking Apple for the newest macOS…" : {
 
     },
+    "Automatic Snapshots" : {
+
+    },
+    "Automatic snapshots use about %@. An agent’s session always begins with a snapshot of the disks, and the last 3 are kept." : {
+
+    },
+    "Available for Windows machines." : {
+
+    },
     "Background Service" : {
 
     },
+    "Before %@’s session, %@ to %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Before %1$@’s session, %2$@ to %3$@"
+          }
+        }
+      }
+    },
+    "Before %@’s session, since %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Before %1$@’s session, since %2$@"
+          }
+        }
+      }
+    },
+    "Before reverting" : {
+
+    },
     "Betas come before a release, to try what it changes." : {
+
+    },
+    "Both ways" : {
 
     },
     "Bring the machine's window forward" : {
@@ -264,6 +370,9 @@
 
     },
     "Cancel" : {
+
+    },
+    "Change" : {
 
     },
     "Change its network" : {
@@ -291,6 +400,9 @@
 
     },
     "Choose…" : {
+
+    },
+    "Clipboard" : {
 
     },
     "Cloned From" : {
@@ -370,7 +482,22 @@
     "Creating" : {
 
     },
+    "Current" : {
+
+    },
+    "Custom…" : {
+
+    },
+    "Daily snapshot" : {
+
+    },
+    "Date and time" : {
+
+    },
     "Delete" : {
+
+    },
+    "Delete Snapshots" : {
 
     },
     "Delete “%@”" : {
@@ -391,6 +518,9 @@
     "Don’t Allow" : {
 
     },
+    "Don’t Keep" : {
+
+    },
     "Download and install updates automatically" : {
 
     },
@@ -407,6 +537,12 @@
 
     },
     "End Session" : {
+
+    },
+    "Every day" : {
+
+    },
+    "Every hour" : {
 
     },
     "Failed" : {
@@ -439,10 +575,16 @@
     "Free %@ to create this machine." : {
 
     },
+    "Frees about %@" : {
+
+    },
     "From this Mac" : {
 
     },
     "From “%@”" : {
+
+    },
+    "GB" : {
 
     },
     "General" : {
@@ -457,16 +599,34 @@
     "Guest CPU" : {
 
     },
+    "Hardware" : {
+
+    },
     "Headless" : {
 
     },
     "Headless server, reached over SSH" : {
 
     },
+    "Height" : {
+
+    },
     "Host Name" : {
 
     },
+    "Hourly snapshot" : {
+
+    },
+    "If macOS denied the folder, allow OSMatesWorker in System Settings > Privacy & Security > Files and Folders." : {
+
+    },
     "Include beta versions" : {
+
+    },
+    "Include memory" : {
+
+    },
+    "Include memory, so the machine resumes where it was (%@)" : {
 
     },
     "Installation File" : {
@@ -536,6 +696,15 @@
     "Its snapshots and clones keep the old blocks, so the Mac may use up to %@ more until they are deleted." : {
 
     },
+    "Keep" : {
+
+    },
+    "Keep %lld of each kind?" : {
+
+    },
+    "Kept" : {
+
+    },
     "Last checked" : {
 
     },
@@ -557,13 +726,31 @@
     "Lowercase letters, digits and hyphens" : {
 
     },
+    "MAC Address" : {
+
+    },
     "Mac CPU" : {
+
+    },
+    "Mac to machine" : {
 
     },
     "Machine" : {
 
     },
+    "Machine Settings" : {
+
+    },
+    "Machine Settings…" : {
+
+    },
+    "Machine to Mac" : {
+
+    },
     "Machines" : {
+
+    },
+    "Machines on a shared network lose their connection for a few seconds, and get new addresses, when OSMates’ background service restarts." : {
 
     },
     "Machines on “%@”" : {
@@ -573,6 +760,15 @@
 
     },
     "Memory" : {
+
+    },
+    "Memory (%@) and disk" : {
+
+    },
+    "Memory and disk" : {
+
+    },
+    "Memory is saved only while the machine runs." : {
 
     },
     "Missing from the app" : {
@@ -596,7 +792,13 @@
     "New Machine…" : {
 
     },
+    "New Shared Network…" : {
+
+    },
     "New machines" : {
+
+    },
+    "New snapshot" : {
 
     },
     "No Machine Selected" : {
@@ -606,6 +808,9 @@
 
     },
     "No Network" : {
+
+    },
+    "No Snapshots" : {
 
     },
     "No agent has used OSMates yet. The first time one uses a machine, OSMates asks you." : {
@@ -635,6 +840,9 @@
     "Nothing allowed" : {
 
     },
+    "Nothing is saved first." : {
+
+    },
     "OK" : {
 
     },
@@ -642,6 +850,12 @@
 
     },
     "OSMates Is Not Running" : {
+
+    },
+    "OSMates can’t save the current state first, because %@." : {
+
+    },
+    "OSMates can’t save the current state first, because the disk is full." : {
 
     },
     "OSMates could not measure the space it needs: %@" : {
@@ -663,6 +877,21 @@
 
     },
     "OSMates rewrites the disk image in larger pieces, so snapshots and clones pause it for less time." : {
+
+    },
+    "OSMates saves the disk first." : {
+
+    },
+    "OSMates saves the disk first. Unsaved work in open apps is lost." : {
+
+    },
+    "OSMates saves the machine as it is first." : {
+
+    },
+    "OSMatesWorker may ask for access to a folder you add." : {
+
+    },
+    "Off" : {
 
     },
     "Only %@ would stay free after the copy. How few pieces the disk ends in depends on the free space, so it may stay fragmented." : {
@@ -701,7 +930,16 @@
     "Previous" : {
 
     },
+    "Private (NAT)" : {
+
+    },
     "Process" : {
+
+    },
+    "Processors" : {
+
+    },
+    "Quick Look" : {
 
     },
     "Quitting OSMates stops no machine: the background service keeps them running." : {
@@ -711,6 +949,9 @@
 
     },
     "Read %@ on this Mac" : {
+
+    },
+    "Read Only" : {
 
     },
     "Read and write its files" : {
@@ -723,6 +964,12 @@
 
     },
     "Remote Login (SSH)" : {
+
+    },
+    "Remove Shared Folder" : {
+
+    },
+    "Rename" : {
 
     },
     "Reports itself as %@." : {
@@ -738,6 +985,28 @@
 
     },
     "Resume the machine to reach it with ssh." : {
+
+    },
+    "Retina" : {
+
+    },
+    "Return the machine to the selected snapshot" : {
+
+    },
+    "Revert" : {
+
+    },
+    "Revert %@ to “%@”?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Revert %1$@ to “%2$@”?"
+          }
+        }
+      }
+    },
+    "Revert…" : {
 
     },
     "Revoke" : {
@@ -761,6 +1030,21 @@
     "Saved In" : {
 
     },
+    "Saved before reverting to “%@”" : {
+
+    },
+    "Saved before undoing %@’s session" : {
+
+    },
+    "Saving memory and disk…" : {
+
+    },
+    "Saving the disk…" : {
+
+    },
+    "Scheduled snapshot" : {
+
+    },
     "Screen of %@" : {
 
     },
@@ -776,7 +1060,28 @@
     "Share of the guest's CPU time it did not spend waiting, over the last 5 seconds." : {
 
     },
+    "Share the Clipboard" : {
+
+    },
+    "Shared Folders" : {
+
+    },
+    "Shared Network" : {
+
+    },
     "Shared Networks" : {
+
+    },
+    "Shared folders are available for Windows machines." : {
+
+    },
+    "Shared with other machines" : {
+
+    },
+    "Sharing" : {
+
+    },
+    "Show Snapshots" : {
 
     },
     "Show Window" : {
@@ -788,7 +1093,16 @@
     "Shut Down" : {
 
     },
+    "Shut down %@ to change its network." : {
+
+    },
+    "Shut down %@ to change its processors and memory." : {
+
+    },
     "Shutting Down" : {
+
+    },
+    "Size" : {
 
     },
     "Snapshots" : {
@@ -863,6 +1177,21 @@
     "System" : {
 
     },
+    "Take Snapshot" : {
+
+    },
+    "Take Snapshot…" : {
+
+    },
+    "Take a snapshot of %@" : {
+
+    },
+    "Take a snapshot of the machine" : {
+
+    },
+    "Take a snapshot to return the machine to this moment later." : {
+
+    },
     "Take and revert snapshots" : {
 
     },
@@ -888,6 +1217,9 @@
 
     },
     "The agent's session on %@ could not be undone" : {
+
+    },
+    "The agent’s session on %@ was not undone" : {
 
     },
     "The background service does not answer yet." : {
@@ -920,6 +1252,12 @@
     "The machine is deleted." : {
 
     },
+    "The machine restarts from the snapshot’s disk." : {
+
+    },
+    "The machine resumes where it was then." : {
+
+    },
     "The machine stops at once, as a computer that loses power does. Unsaved work in it is lost." : {
 
     },
@@ -939,6 +1277,24 @@
     "The set-up stopped, as when the Mac restarts. Resume starts it again." : {
 
     },
+    "The setting did not change" : {
+
+    },
+    "The snapshot did not change" : {
+
+    },
+    "The snapshot of %@ was not taken" : {
+
+    },
+    "The snapshot was not deleted" : {
+
+    },
+    "The snapshot was not renamed" : {
+
+    },
+    "The snapshot’s screen could not be shown" : {
+
+    },
     "This Copy Only" : {
 
     },
@@ -948,7 +1304,20 @@
     "This Mac gives a machine at most %lld CPUs." : {
 
     },
+    "This Mac has %lld cores and %@ of memory. This machine may have %lld to %lld processors and %@ to %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This Mac has %1$lld cores and %2$@ of memory. This machine may have %3$lld to %4$lld processors and %5$@ to %6$@."
+          }
+        }
+      }
+    },
     "This build does not update itself. Updates come to the copy of OSMates downloaded from osmates.com." : {
+
+    },
+    "This frees about %@. You can’t undo this action." : {
 
     },
     "This leaves the Mac %@ while the machine runs; it may become slow." : {
@@ -1009,6 +1378,9 @@
     "Undo Session" : {
 
     },
+    "Undo Session…" : {
+
+    },
     "Unknown system" : {
 
     },
@@ -1024,10 +1396,16 @@
     "Updating to %@" : {
 
     },
+    "Use" : {
+
+    },
     "Use a password without a line break." : {
 
     },
     "Use a whole number of 512-byte blocks." : {
+
+    },
+    "Use a whole number of MB." : {
 
     },
     "Use at least %lld characters." : {
@@ -1066,7 +1444,23 @@
     "Waiting for approval in Login Items" : {
 
     },
+    "What %@ wrote since %@ is lost." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "What %1$@ wrote since %2$@ is lost."
+          }
+        }
+      }
+    },
     "What it made so far is deleted. You can’t undo this." : {
+
+    },
+    "While running" : {
+
+    },
+    "Width" : {
 
     },
     "Windows" : {
@@ -1081,7 +1475,16 @@
     "Windows needs OpenSSH Server, which OSMates does not install." : {
 
     },
+    "Windows takes a new scale the next time someone signs in." : {
+
+    },
     "You added the Include to ~/.ssh/config yourself, so remove it there to turn this off." : {
+
+    },
+    "You can take the undo back from the snapshot it saves." : {
+
+    },
+    "You can’t undo this action." : {
 
     },
     "Your Keychain has no password for %@." : {
@@ -1157,6 +1560,9 @@
     "“%@” is being created. Select it in the library to follow or stop it." : {
 
     },
+    "“%@” is not an amount of memory, such as 8 GB or 512 MB." : {
+
+    },
     "“%@” shares “%@” (%@, read and write) with this Mac. Undo Agent Session does not restore it." : {
       "localizations" : {
         "en" : {
@@ -1179,6 +1585,16 @@
     },
     "“%@” stopped while it was being created. Select it in the library to resume or delete it." : {
 
+    },
+    "“%@” × “%@” is not a size in whole pixels." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” × “%2$@” is not a size in whole pixels."
+          }
+        }
+      }
     },
     "“%@”, its disk and its %lld snapshots are deleted. This cannot be undone." : {
       "localizations" : {
