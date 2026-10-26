@@ -1,5 +1,6 @@
-// The walk, the listing, refs and actions over a Source, which is UI Automation in Windows and a fake tree in the
-// tests (ADR-0058). Everything here is plain Rust, tested on the Mac.
+// The walk, the listing, refs and actions over a Source: UI Automation in Windows, AX in macOS, and fake trees in the
+// tests (ADR-0058, ADR-0081). Each source turns what it reads into the walk's terms with its own rules, in uia.rs and
+// ax.rs. Everything here is plain Rust, tested on the Mac.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -15,37 +16,15 @@ use crate::protocol::RpcError;
 // Below the agent's frame of 1 MiB, with room for the answer's envelope and a state added after an element is counted.
 pub const MAX_ANSWER: usize = 900 * 1024 - 8 * 1024;
 const NAME_CHARS: usize = 512;
-const VALUE_CHARS: usize = 1024;
-const NATIVE_CHARS: usize = 64;
+pub const VALUE_CHARS: usize = 1024;
+pub const NATIVE_CHARS: usize = 64;
 const ID_CHARS: usize = 256;
 const APP_CHARS: usize = 256;
+// A row without a name takes the name of the first text listed this many levels below it at most.
+const NAMING_DEPTH: u32 = 3;
 
-// UI Automation's control type identifiers.
-pub mod control {
-    pub const COMBO_BOX: i32 = 50003;
-    pub const MENU: i32 = 50009;
-    pub const MENU_BAR: i32 = 50010;
-    pub const MENU_ITEM: i32 = 50011;
-    pub const CUSTOM: i32 = 50025;
-    pub const WINDOW: i32 = 50032;
-    #[cfg(test)]
-    pub use super::tests::controls::*;
-}
-
-// WindowInteractionState.
-const BLOCKED_BY_MODAL_WINDOW: i32 = 3;
-const NOT_RESPONDING: i32 = 4;
-// ExpandCollapseState.
-const COLLAPSED: i32 = 0;
-const EXPANDED: i32 = 1;
-const PARTIALLY_EXPANDED: i32 = 2;
-const LEAF_NODE: i32 = 3;
-// ToggleState.
-const TOGGLE_ON: i32 = 1;
-const TOGGLE_INDETERMINATE: i32 = 2;
-
-// WAI-ARIA 1.2 role names by OSMates' own table from UIA control types; text, titlebar and thumb have no ARIA role.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+// WAI-ARIA 1.2 role names; text, titlebar and thumb have no ARIA role.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Role {
     Button,
@@ -54,9 +33,11 @@ pub enum Role {
     Combobox,
     Dialog,
     Document,
+    #[default]
     Generic,
     Grid,
     Group,
+    Heading,
     Img,
     Link,
     List,
@@ -72,6 +53,7 @@ pub enum Role {
     Slider,
     Spinbutton,
     Status,
+    Switch,
     Tab,
     Table,
     Tablist,
@@ -84,70 +66,6 @@ pub enum Role {
     Tree,
     Treeitem,
     Window,
-}
-
-// UIA's control type and the name of its identifier; a type Windows adds later is generic.
-const CONTROL_TYPES: [(i32, Role, &str); 41] = [
-    (50000, Role::Button, "Button"),
-    (50001, Role::Grid, "Calendar"),
-    (50002, Role::Checkbox, "CheckBox"),
-    (50003, Role::Combobox, "ComboBox"),
-    (50004, Role::Textbox, "Edit"),
-    (50005, Role::Link, "Hyperlink"),
-    (50006, Role::Img, "Image"),
-    (50007, Role::Listitem, "ListItem"),
-    (50008, Role::List, "List"),
-    (50009, Role::Menu, "Menu"),
-    (50010, Role::Menubar, "MenuBar"),
-    (50011, Role::Menuitem, "MenuItem"),
-    (50012, Role::Progressbar, "ProgressBar"),
-    (50013, Role::Radio, "RadioButton"),
-    (50014, Role::Scrollbar, "ScrollBar"),
-    (50015, Role::Slider, "Slider"),
-    (50016, Role::Spinbutton, "Spinner"),
-    (50017, Role::Status, "StatusBar"),
-    (50018, Role::Tablist, "Tab"),
-    (50019, Role::Tab, "TabItem"),
-    (50020, Role::Text, "Text"),
-    (50021, Role::Toolbar, "ToolBar"),
-    (50022, Role::Tooltip, "ToolTip"),
-    (50023, Role::Tree, "Tree"),
-    (50024, Role::Treeitem, "TreeItem"),
-    (50025, Role::Generic, "Custom"),
-    (50026, Role::Group, "Group"),
-    (50027, Role::Thumb, "Thumb"),
-    (50028, Role::Grid, "DataGrid"),
-    (50029, Role::Row, "DataItem"),
-    (50030, Role::Document, "Document"),
-    (50031, Role::Button, "SplitButton"),
-    (50032, Role::Window, "Window"),
-    (50033, Role::Generic, "Pane"),
-    (50034, Role::Group, "Header"),
-    (50035, Role::Columnheader, "HeaderItem"),
-    (50036, Role::Table, "Table"),
-    (50037, Role::Titlebar, "TitleBar"),
-    (50038, Role::Separator, "Separator"),
-    (50039, Role::Generic, "SemanticZoom"),
-    (50040, Role::Toolbar, "AppBar"),
-];
-
-pub fn role(control_type: i32, dialog: bool) -> Role {
-    match CONTROL_TYPES.iter().find(|(id, _, _)| *id == control_type) {
-        Some((_, Role::Window, _)) if dialog => Role::Dialog,
-        Some((_, role, _)) => *role,
-        None => Role::Generic,
-    }
-}
-
-// The control type's own name, the localized one for a custom control.
-fn native(control_type: i32, localized: &str) -> String {
-    match CONTROL_TYPES.iter().find(|(id, _, _)| *id == control_type) {
-        Some((control::CUSTOM, _, _)) | None if !localized.is_empty() => {
-            printable(localized, NATIVE_CHARS).0
-        }
-        Some((_, _, name)) => (*name).to_string(),
-        None => "Custom".to_string(),
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -232,6 +150,7 @@ pub struct Tree {
     pub elapsed_ms: u64,
 }
 
+// ADR-0058's names for what an action ran, which AX's calls report too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Pattern {
     Invoke,
@@ -263,7 +182,7 @@ pub struct ActResult {
     pub element: Option<Element>,
 }
 
-// Physical screen pixels, as UI Automation and DWM give them.
+// Pixels on the source's desktop: UI Automation's physical pixels, AX's points times the display's pixels per point.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Rect {
     pub left: i32,
@@ -273,12 +192,12 @@ pub struct Rect {
 }
 
 impl Rect {
-    fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.right <= self.left || self.bottom <= self.top
     }
 }
 
-// The GPU's monitor: its origin on the desktop and its size, which are display pixels at scale 1 and 2.
+// The display the boxes are of: its origin on the desktop and its size, which are the screenshot's pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Bounds {
     pub x: i32,
@@ -287,155 +206,209 @@ pub struct Bounds {
     pub height: u32,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct Patterns {
-    pub invoke: bool,
-    pub toggle: bool,
-    pub expand_collapse: bool,
-    pub selection_item: bool,
-    pub value: bool,
-    pub range_value: bool,
-    pub scroll_item: bool,
-    pub text: bool,
-    pub window: bool,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Toggled {
+    Off,
+    On,
+    Mixed,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Expansion {
+    Collapsed,
+    Expanded,
+    #[cfg_attr(not(any(windows, test)), expect(dead_code))]
+    Partly,
+}
+
+// Each is None for an element that does not have that state at all.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct RangeProps {
-    pub value: f64,
-    pub minimum: f64,
-    pub maximum: f64,
+pub struct Marks {
+    pub selected: Option<bool>,
+    pub toggled: Option<Toggled>,
+    pub expansion: Option<Expansion>,
     pub read_only: bool,
 }
 
-// What one call with the cache request reads of an element. A pattern's state is read only when the pattern is
-// available: UIA gives other elements the property's default, such as ToggleState Indeterminate.
+// How an element's value is read.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct Props {
-    pub control_type: i32,
-    pub localized_type: String,
+pub enum Content {
+    #[default]
+    None,
+    // The source's text(), as much as asked for.
+    #[cfg_attr(not(any(windows, test)), expect(dead_code))]
+    Text,
+    // The source's value().
+    #[cfg_attr(not(any(windows, test)), expect(dead_code))]
+    Value,
+    // A range's number.
+    Number(f64),
+    // Read with the element's other properties.
+    #[cfg_attr(all(windows, not(test)), expect(dead_code))]
+    Read(String),
+}
+
+// What one read of an element gives, in the walk's terms, and in the source's own for its choice of a call.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Props<D> {
+    pub role: Role,
+    pub native: String,
     pub name: String,
     pub id: String,
     pub rect: Option<Rect>,
     pub enabled: bool,
+    // The source says it is offscreen; with a box it is left out unless asked.
     pub offscreen: bool,
+    // Left out with its subtree unless asked, with or without a box: what AX's window or scroll area clips, and a
+    // closed menu.
+    pub hidden: bool,
     pub focusable: bool,
-    // Island panes and CoreWindows report it too, so it only marks the elements compared with the focused one.
+    // UIA's island panes and CoreWindows report it too, so it only marks the elements compared with the focused one.
     pub has_keyboard_focus: bool,
     pub password: bool,
-    pub dialog: bool,
     pub process: u32,
+    // UIA's window handle, which another root may own; 0 for none.
     pub handle: usize,
-    pub patterns: Patterns,
-    pub toggle: Option<i32>,
-    pub expand: Option<i32>,
-    pub selected: Option<bool>,
-    pub value_read_only: Option<bool>,
-    pub range: Option<RangeProps>,
-    pub interaction: Option<i32>,
-}
-
-// A top-level window of the GetWindow chain.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Window {
-    pub handle: usize,
-    pub process: u32,
-    pub title: String,
-    // DWMWA_EXTENDED_FRAME_BOUNDS, without the invisible resize borders.
-    pub frame: Rect,
-    pub visible: bool,
-    pub minimized: bool,
-    pub cloaked: bool,
+    pub marks: Marks,
+    // The actions it takes, in the order listed.
+    pub takes: Vec<Action>,
+    pub content: Content,
+    // Focusing something inside it would close what is open: a menu, a combo box or a popover.
+    pub closes_on_focus: bool,
+    // Unresponsive or blocked, as UI Automation's window pattern says of a window.
+    pub condition: Option<State>,
+    // An AX sheet, which blocks the window it is attached to.
+    pub blocks_parent: bool,
+    pub detail: D,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Fault {
     Gone,
     TimedOut,
+    #[cfg_attr(not(any(windows, test)), expect(dead_code))]
     Denied,
+    #[cfg_attr(not(any(windows, test)), expect(dead_code))]
     NotEnabled,
     Unsupported,
     Other(String),
+    // Ends the request with this error: AX disabled for the helper, or the screen locked.
+    #[cfg_attr(all(windows, not(test)), expect(dead_code))]
+    Refused(RpcError),
 }
 
-// The window the focus is in: the child of UIA's root that holds the focused element, or, when the foreground window
-// does not answer and UIA would wait on it, that window alone.
-pub struct Focus<N> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Check {
+    Walk,
+    Denied,
+    Unresponsive,
+    // Walked, behind a modal window or under a sheet.
+    Blocked,
+}
+
+// A top-level window, front to back, as the source lists it.
+pub struct Root<N, D> {
+    // A window handle that another root's element may give as its own, which is that root's to list; 0 for none.
     pub handle: usize,
-    pub top: Option<(N, Props)>,
+    pub process: u32,
+    pub title: String,
+    pub frame: Rect,
+    // The native type of a root listed without its controls.
+    pub native: &'static str,
+    pub node: Option<(N, Props<D>)>,
+    // In front of the focused window of its process, as a menu or a popup, where focus would close what is open.
+    pub popup: bool,
+    // What the source decided already; None leaves it to check(), which runs only once the walk reaches the root.
+    pub check: Option<Check>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum Call {
-    Invoke,
-    Toggle,
-    Select,
-    Expand,
-    Collapse,
-    SetValue(String),
-    SetRange(f64),
-    Focus,
-    ScrollIntoView,
+#[derive(Debug, PartialEq)]
+pub enum Refusal {
+    Unsuitable,
+    ReadOnly,
+    OutOfRange(f64, f64),
+    NotANumber,
 }
 
-impl Call {
-    fn pattern(&self) -> Pattern {
-        match self {
-            Call::Invoke => Pattern::Invoke,
-            Call::Toggle => Pattern::Toggle,
-            Call::Select => Pattern::SelectionItem,
-            Call::Expand | Call::Collapse => Pattern::ExpandCollapse,
-            Call::SetValue(_) => Pattern::Value,
-            Call::SetRange(_) => Pattern::RangeValue,
-            Call::Focus => Pattern::SetFocus,
-            Call::ScrollIntoView => Pattern::ScrollItem,
-        }
-    }
-}
+// An element and one read of it.
+pub type Found<N, D> = (N, Props<D>);
+// The next element of a walk, none, or why it could not be read.
+pub type Next<N, D> = Result<Option<Found<N, D>>, Fault>;
 
 pub trait Source {
     type Node: Clone;
+    // What the source's own rules read of an element for its choice of a call.
+    type Detail;
+    type Call;
 
-    // The source's clock: UI Automation's timeouts follow the time left until the deadline.
+    // The source's clock: the timeouts follow the time left until the deadline.
     fn now(&mut self) -> Instant;
     fn set_deadline(&mut self, deadline: Instant);
+    // The elements a request walks at most; AX reads children in chunks within it.
+    fn set_budget(&mut self, _elements: u32) {}
+    // AX names an unnamed row, tree item, list item or tab by the first text listed below it.
+    fn names_rows(&self) -> bool {
+        false
+    }
     fn display(&mut self) -> Result<Bounds, Fault>;
-    // Top-level windows front to back.
-    fn windows(&mut self) -> Vec<Window>;
-    // The children of UIA's root front to back, which the chain lacks while Start or Search shows.
-    fn uia_roots(&mut self) -> Result<Vec<(Self::Node, Props)>, Fault>;
-    fn foreground(&mut self) -> usize;
-    fn focus(&mut self) -> Result<Option<Focus<Self::Node>>, Fault>;
-    // The processes of a window's child windows, as SystemSettings.exe's in an ApplicationFrameHost frame.
-    fn hosted(&mut self, handle: usize) -> Vec<u32>;
-    fn own_integrity(&mut self) -> u32;
-    // None when the process or its token cannot be read.
-    fn integrity(&mut self, process: u32) -> Option<u32>;
-    fn responds(&mut self, handle: usize) -> bool;
-    fn apps(&mut self) -> HashMap<u32, String>;
-    fn root(&mut self, handle: usize) -> Result<(Self::Node, Props), Fault>;
-    fn first_child(&mut self, node: &Self::Node) -> Result<Option<(Self::Node, Props)>, Fault>;
-    fn next_sibling(&mut self, node: &Self::Node) -> Result<Option<(Self::Node, Props)>, Fault>;
-    // Whether both name the same element, which a root without a window handle is told by.
-    fn same(&mut self, one: &Self::Node, other: &Self::Node) -> bool;
-    // Whether it is the element focus() found focused in this request.
+    // Before every read and action. Windows' agent answers a locked screen before it asks its helper; AX sees the lock
+    // screen itself.
+    fn require_unlocked(&mut self) -> Result<(), Fault> {
+        Ok(())
+    }
+    // The roots a scope takes front to back and the scope taken, which is `screen` when nothing has the focus. It
+    // reads the focused element, which is_focused() then compares with.
+    #[expect(clippy::type_complexity)]
+    fn roots(
+        &mut self,
+        scope: Scope,
+        display: &Bounds,
+        offscreen: bool,
+    ) -> Result<(Vec<Root<Self::Node, Self::Detail>>, Scope), Fault>;
+    // The focused element, for is_focused() in a subtree read by ref.
+    fn read_focus(&mut self);
+    // Before any call on a root the source left unchecked.
+    fn check(&mut self, _root: &Root<Self::Node, Self::Detail>) -> Check {
+        Check::Walk
+    }
+    // The element of a root given without it.
+    fn open(
+        &mut self,
+        _root: &Root<Self::Node, Self::Detail>,
+    ) -> Result<Found<Self::Node, Self::Detail>, Fault> {
+        Err(Fault::Gone)
+    }
+    // The program a process runs, for people.
+    fn app(&mut self, process: u32) -> Option<String>;
+    fn first_child(&mut self, node: &Self::Node) -> Next<Self::Node, Self::Detail>;
+    fn next_sibling(&mut self, node: &Self::Node) -> Next<Self::Node, Self::Detail>;
+    // Whether it is the element roots() or read_focus() found focused in this request.
     fn is_focused(&mut self, node: &Self::Node) -> bool;
     // Whether it is the focused element now.
     fn has_focus(&mut self, node: &Self::Node) -> Result<bool, Fault>;
-    // The document's text: all of it, or at least its first `chars` characters.
+    // The text: all of it, or at least its first `chars` characters.
     fn text(&mut self, node: &Self::Node, chars: usize) -> Result<String, Fault>;
     fn value(&mut self, node: &Self::Node) -> Result<String, Fault>;
-    fn refresh(&mut self, node: &Self::Node) -> Result<(Self::Node, Props), Fault>;
+    fn refresh(&mut self, node: &Self::Node) -> Result<Found<Self::Node, Self::Detail>, Fault>;
+    // The call an action makes on the element, and the pattern it reports.
+    fn choose(
+        &mut self,
+        node: &Self::Node,
+        props: &Props<Self::Detail>,
+        action: Action,
+        value: Option<&str>,
+    ) -> Result<(Self::Call, Pattern), Refusal>;
+    // Focusing the element first, as a person would, unless it sits in a menu or a popup.
     fn perform(
         &mut self,
         node: &Self::Node,
-        call: &Call,
-        auto_set_focus: bool,
+        call: &Self::Call,
+        focus_first: bool,
     ) -> Result<(), Fault>;
 }
 
 // Control characters become spaces, and the text ends at `limit` characters.
-fn printable(text: &str, limit: usize) -> (String, bool) {
+pub fn printable(text: &str, limit: usize) -> (String, bool) {
     let mut chars = text.chars();
     let kept: String = chars
         .by_ref()
@@ -468,98 +441,6 @@ fn cut(text: String, limit: usize) -> (String, bool) {
     }
 }
 
-// Visible, not minimized, not cloaked, and its frame on the display.
-pub fn kept(window: &Window, display: &Bounds) -> bool {
-    window.visible
-        && !window.minimized
-        && !window.cloaked
-        && boxed(Some(window.frame), display).0.is_some()
-}
-
-pub struct Root<N> {
-    pub window: Window,
-    pub node: Option<(N, Props)>,
-}
-
-impl<N> Root<N> {
-    // A root UIA gave, whose window is what UIA says of it.
-    fn of_element(node: N, props: Props) -> Root<N> {
-        Root {
-            window: Window {
-                handle: props.handle,
-                process: props.process,
-                title: props.name.clone(),
-                frame: props.rect.unwrap_or_default(),
-                visible: true,
-                minimized: false,
-                cloaked: false,
-            },
-            node: Some((node, props)),
-        }
-    }
-}
-
-// UIA's root has children the chain lacks only while the foreground window is one of them, as SearchHost's while Start
-// or Search shows. Otherwise UIA is not asked: a window that has just stopped reading its messages holds that call for
-// seconds, past UIA's timeouts.
-pub fn asks_uia_for_roots(chain: &[Window], foreground: usize) -> bool {
-    foreground != 0 && !chain.iter().any(|window| window.handle == foreground)
-}
-
-// The chain's windows, and in front of them the root children of UIA that the chain lacks, in UIA's order.
-pub fn merge<N>(chain: Vec<Window>, uia: Vec<(N, Props)>, display: &Bounds) -> Vec<Root<N>> {
-    let handles: HashSet<usize> = chain.iter().map(|window| window.handle).collect();
-    let mut roots: Vec<Root<N>> = uia
-        .into_iter()
-        .filter(|(_, props)| props.handle == 0 || !handles.contains(&props.handle))
-        .filter(|(_, props)| boxed(props.rect, display).0.is_some())
-        .map(|(node, props)| Root::of_element(node, props))
-        .collect();
-    roots.extend(chain.into_iter().map(|window| Root { window, node: None }));
-    roots
-}
-
-// The roots a scope takes front to back, and the scope it took: the focused root and, in front of it, the windows of
-// its process or of its child windows' processes, its menus and popups; every root without one.
-pub fn in_scope(
-    roots: &[Window],
-    focused: Option<usize>,
-    hosted: &[u32],
-    scope: Scope,
-) -> (Vec<usize>, Scope) {
-    match (scope, focused) {
-        (Scope::Focused, Some(focused)) => {
-            let process = roots[focused].process;
-            let taken = (0..=focused)
-                .filter(|&index| {
-                    index == focused
-                        || roots[index].process == process
-                        || hosted.contains(&roots[index].process)
-                })
-                .collect();
-            (taken, Scope::Focused)
-        }
-        _ => ((0..roots.len()).collect(), Scope::Screen),
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Check {
-    Walk,
-    Denied,
-    Unresponsive,
-}
-
-// Before any UIA call. Only a token that reads above the helper's integrity is denied, and no message goes to it; a
-// process that cannot be opened, as dwm.exe's ghost of a hung window, goes on to the probe and UIA's timeouts.
-pub fn root_check(integrity: Option<u32>, own: u32, responds: impl FnOnce() -> bool) -> Check {
-    match integrity {
-        Some(level) if level > own => Check::Denied,
-        _ if !responds() => Check::Unresponsive,
-        _ => Check::Walk,
-    }
-}
-
 // The rectangle less the display's origin, clipped to it; true when it is wholly off the display.
 pub fn boxed(rect: Option<Rect>, display: &Bounds) -> (Option<[i32; 4]>, bool) {
     let Some(rect) = rect.filter(|rect| !rect.is_empty()) else {
@@ -575,50 +456,26 @@ pub fn boxed(rect: Option<Rect>, display: &Bounds) -> (Option<[i32; 4]>, bool) {
     (Some([left, top, right - left, bottom - top]), false)
 }
 
-// What a person gets by focusing something inside these would close what is open.
-fn closes_on_focus(control_type: i32) -> bool {
-    matches!(
-        control_type,
-        control::MENU | control::MENU_BAR | control::MENU_ITEM | control::COMBO_BOX
-    )
+// A number inside a range, as setValue takes one.
+pub fn in_range(value: Option<&str>, minimum: f64, maximum: f64) -> Result<f64, Refusal> {
+    let number: f64 = value
+        .unwrap_or_default()
+        .trim()
+        .parse()
+        .map_err(|_| Refusal::NotANumber)?;
+    if !number.is_finite() || number < minimum || number > maximum {
+        return Err(Refusal::OutOfRange(minimum, maximum));
+    }
+    Ok(number)
 }
 
-// AutoSetFocus stays on, as a person focuses what they use, but for menus, combo boxes and popups.
-pub fn auto_set_focus(in_menu: bool, in_popup: bool) -> bool {
+// What a person gets is focus where they act, but not inside menus, combo boxes and popups, where it would close them.
+pub fn focus_first(in_menu: bool, in_popup: bool) -> bool {
     !in_menu && !in_popup
 }
 
-pub fn actions(props: &Props) -> Vec<Action> {
-    let patterns = &props.patterns;
-    let expands = patterns.expand_collapse && props.expand != Some(LEAF_NODE);
-    let range_writable = patterns.range_value && props.range.is_some_and(|range| !range.read_only);
-    let mut actions = Vec::new();
-    if patterns.invoke || patterns.toggle || patterns.selection_item || expands {
-        actions.push(Action::Invoke);
-    }
-    if patterns.toggle {
-        actions.push(Action::Toggle);
-    }
-    if expands {
-        actions.extend([Action::Expand, Action::Collapse]);
-    }
-    if patterns.selection_item {
-        actions.push(Action::Select);
-    }
-    if (patterns.value && props.value_read_only != Some(true)) || range_writable {
-        actions.push(Action::SetValue);
-    }
-    if props.focusable {
-        actions.push(Action::Focus);
-    }
-    if patterns.scroll_item {
-        actions.push(Action::ScrollIntoView);
-    }
-    actions
-}
-
-fn states(props: &Props, focused: bool, offscreen: bool) -> Vec<State> {
-    let patterns = &props.patterns;
+fn states<D>(props: &Props<D>, focused: bool, offscreen: bool) -> Vec<State> {
+    let marks = &props.marks;
     let mut states = Vec::new();
     if focused {
         states.push(State::Focused);
@@ -632,29 +489,20 @@ fn states(props: &Props, focused: bool, offscreen: bool) -> Vec<State> {
     if offscreen {
         states.push(State::Offscreen);
     }
-    if patterns.selection_item && props.selected == Some(true) {
+    if marks.selected == Some(true) {
         states.push(State::Selected);
     }
-    if patterns.toggle {
-        match props.toggle {
-            Some(TOGGLE_ON) => states.push(State::Checked),
-            Some(TOGGLE_INDETERMINATE) => states.push(State::Mixed),
-            _ => {}
-        }
+    match marks.toggled {
+        Some(Toggled::On) => states.push(State::Checked),
+        Some(Toggled::Mixed) => states.push(State::Mixed),
+        _ => {}
     }
-    if patterns.expand_collapse {
-        match props.expand {
-            Some(COLLAPSED) => states.push(State::Collapsed),
-            Some(EXPANDED | PARTIALLY_EXPANDED) => states.push(State::Expanded),
-            _ => {}
-        }
+    match marks.expansion {
+        Some(Expansion::Collapsed) => states.push(State::Collapsed),
+        Some(Expansion::Expanded | Expansion::Partly) => states.push(State::Expanded),
+        None => {}
     }
-    let read_only = if patterns.value {
-        props.value_read_only == Some(true)
-    } else {
-        patterns.range_value && props.range.is_some_and(|range| range.read_only)
-    };
-    if read_only {
+    if marks.read_only {
         states.push(State::ReadOnly);
     }
     if props.password {
@@ -663,80 +511,25 @@ fn states(props: &Props, focused: bool, offscreen: bool) -> Vec<State> {
     states
 }
 
-fn has_value(props: &Props) -> bool {
-    !props.password && (props.patterns.text || props.patterns.value || props.patterns.range_value)
+fn has_value<D>(props: &Props<D>) -> bool {
+    !props.password && props.content != Content::None
 }
 
 // A container with nothing to read or do is walked but not listed; its children move up a depth.
-fn listable(props: &Props) -> bool {
-    let container = matches!(
-        role(props.control_type, props.dialog),
-        Role::Generic | Role::Group
-    );
-    !container || !props.name.trim().is_empty() || has_value(props) || !actions(props).is_empty()
+fn listable<D>(props: &Props<D>) -> bool {
+    let container = matches!(props.role, Role::Generic | Role::Group);
+    !container || !props.name.trim().is_empty() || has_value(props) || !props.takes.is_empty()
 }
 
-fn number(value: f64) -> String {
+pub fn number(value: f64) -> String {
     format!("{value}")
-}
-
-#[derive(Debug, PartialEq)]
-pub enum Refusal {
-    Unsuitable,
-    ReadOnly,
-    OutOfRange(f64, f64),
-    NotANumber,
-}
-
-// Invoke runs the element's main action: Invoke, else Toggle, else SelectionItem, else ExpandCollapse.
-pub fn choose(action: Action, props: &Props, value: Option<&str>) -> Result<Call, Refusal> {
-    let patterns = &props.patterns;
-    let expandable = patterns.expand_collapse && props.expand != Some(LEAF_NODE);
-    let call = match action {
-        Action::Invoke if patterns.invoke => Call::Invoke,
-        Action::Invoke if patterns.toggle => Call::Toggle,
-        Action::Invoke if patterns.selection_item => Call::Select,
-        Action::Invoke if expandable => match props.expand {
-            Some(EXPANDED) => Call::Collapse,
-            _ => Call::Expand,
-        },
-        Action::Toggle if patterns.toggle => Call::Toggle,
-        Action::Expand if expandable => Call::Expand,
-        Action::Collapse if expandable => Call::Collapse,
-        Action::Select if patterns.selection_item => Call::Select,
-        Action::SetValue if patterns.value => {
-            if props.value_read_only == Some(true) {
-                return Err(Refusal::ReadOnly);
-            }
-            Call::SetValue(value.unwrap_or_default().to_string())
-        }
-        Action::SetValue if patterns.range_value => {
-            let range = props.range.unwrap_or_default();
-            if range.read_only {
-                return Err(Refusal::ReadOnly);
-            }
-            let number: f64 = value
-                .unwrap_or_default()
-                .trim()
-                .parse()
-                .map_err(|_| Refusal::NotANumber)?;
-            if !number.is_finite() || number < range.minimum || number > range.maximum {
-                return Err(Refusal::OutOfRange(range.minimum, range.maximum));
-            }
-            Call::SetRange(number)
-        }
-        Action::Focus if props.focusable => Call::Focus,
-        Action::ScrollIntoView if patterns.scroll_item => Call::ScrollIntoView,
-        _ => return Err(Refusal::Unsuitable),
-    };
-    Ok(call)
 }
 
 // What an action's effect is read from, before and after it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Observed {
-    Toggle(Option<i32>),
-    Expand(Option<i32>),
+    Toggled(Option<Toggled>),
+    Expansion(Option<Expansion>),
     Selected(Option<bool>),
     Value(Option<String>),
     Focus(bool),
@@ -752,12 +545,19 @@ pub fn effect(before: &Observed, after: &Observed) -> Effect {
     }
 }
 
-fn describe(props: &Props) -> String {
-    let role = serde_json::to_value(role(props.control_type, props.dialog))
+fn role_name(role: Role) -> String {
+    serde_json::to_value(role)
         .ok()
         .and_then(|role| role.as_str().map(str::to_string))
-        .unwrap_or_default();
-    format!("{role} {:?}", printable(&props.name, 80).0)
+        .unwrap_or_default()
+}
+
+fn describe<D>(props: &Props<D>) -> String {
+    format!(
+        "{} {:?}",
+        role_name(props.role),
+        printable(&props.name, 80).0
+    )
 }
 
 fn listed_actions(actions: &[Action]) -> String {
@@ -784,6 +584,7 @@ fn fault_message(fault: &Fault) -> String {
         Fault::NotEnabled => "it is disabled".to_string(),
         Fault::Unsupported => "it does not support that".to_string(),
         Fault::Other(message) => message.clone(),
+        Fault::Refused(error) => error.message.clone(),
     }
 }
 
@@ -810,7 +611,7 @@ struct Walker<'a, S: Source> {
     params: &'a TreeParams,
     deadline: Instant,
     display: Bounds,
-    apps: HashMap<u32, String>,
+    apps: HashMap<u32, Option<String>>,
     elements: Vec<Element>,
     listing: Vec<(u32, Entry<S::Node>)>,
     walked: u32,
@@ -819,11 +620,20 @@ struct Walker<'a, S: Source> {
     stopped: bool,
     // The window handles of the roots this request walks.
     roots: HashSet<usize>,
+    // Listed rows without a name, by index and depth, waiting for the first text below them.
+    unnamed: Vec<(usize, u32)>,
+    // The error that ends the request, as a lock or a permission taken away during it.
+    refused: Option<RpcError>,
 }
 
 impl<S: Source> Walker<'_, S> {
     fn stop(&mut self, truncation: Truncation) {
         self.truncated = Some(truncation);
+        self.stopped = true;
+    }
+
+    fn refuse(&mut self, error: RpcError) {
+        self.refused.get_or_insert(error);
         self.stopped = true;
     }
 
@@ -835,9 +645,13 @@ impl<S: Source> Walker<'_, S> {
         !self.stopped
     }
 
+    fn size_of(element: &Element) -> usize {
+        serde_json::to_vec(element).map_or(usize::MAX, |json| json.len() + 1)
+    }
+
     fn list(&mut self, element: Element, entry: Entry<S::Node>, number: u32) -> Option<usize> {
-        let size = serde_json::to_vec(&element).map_or(usize::MAX, |json| json.len() + 1);
-        if self.size + size > MAX_ANSWER {
+        let size = Self::size_of(&element);
+        if self.size.saturating_add(size) > MAX_ANSWER {
             self.stop(Truncation::Size);
             return None;
         }
@@ -851,14 +665,15 @@ impl<S: Source> Walker<'_, S> {
     fn unlist(&mut self) {
         if let Some(element) = self.elements.pop() {
             self.listing.pop();
-            let size = serde_json::to_vec(&element).map_or(0, |json| json.len() + 1);
-            self.size = self.size.saturating_sub(size);
+            self.size = self.size.saturating_sub(Self::size_of(&element));
+            let index = self.elements.len();
+            self.unnamed.retain(|(waiting, _)| *waiting != index);
         }
     }
 
-    fn mark(&mut self, listed: Option<usize>, state: Option<State>) {
+    fn mark(&mut self, listed: Option<usize>, state: Option<State>, cut: bool) {
         if let Some(element) = listed.and_then(|index| self.elements.get_mut(index)) {
-            element.cut = true;
+            element.cut |= cut;
             if let Some(state) = state
                 && !element.states.contains(&state)
             {
@@ -867,45 +682,75 @@ impl<S: Source> Walker<'_, S> {
         }
     }
 
-    fn app(&self, process: u32) -> Option<String> {
-        self.apps
-            .get(&process)
+    fn app(&mut self, process: u32) -> Option<String> {
+        if !self.apps.contains_key(&process) {
+            let app = self.source.app(process);
+            self.apps.insert(process, app);
+        }
+        self.apps[&process]
+            .as_deref()
             .map(|name| printable(name, APP_CHARS).0)
     }
 
-    // A window that is listed as Windows shows it, without its controls.
-    fn window(&mut self, window: &Window, state: State) {
+    // A window that is listed as the system shows it, without its controls.
+    fn window(&mut self, root: &Root<S::Node, S::Detail>, state: State) {
         self.walked += 1;
         let (number, reference) = self.refs.allocate();
+        let name = printable(&root.title, NAME_CHARS).0;
         let element = Element {
             reference,
             depth: 0,
             role: Role::Window,
-            native: "Window".to_string(),
-            name: printable(&window.title, NAME_CHARS).0,
+            native: root.native.to_string(),
+            name: name.clone(),
             id: String::new(),
             value: None,
             value_cut: false,
-            bounds: boxed(Some(window.frame), &self.display).0,
+            bounds: boxed(Some(root.frame), &self.display).0,
             states: vec![state],
             actions: Vec::new(),
-            app: self.app(window.process),
+            app: self.app(root.process),
             cut: true,
         };
         let entry = Entry {
             node: None,
-            control_type: control::WINDOW,
-            name: element.name.clone(),
-            auto_set_focus: true,
+            role: Role::Window,
+            native: root.native.to_string(),
+            name,
+            focus_first: true,
         };
         self.list(element, entry, number);
     }
 
-    fn read_value(&mut self, node: &S::Node, props: &Props) -> (Option<String>, bool) {
+    fn read_value(&mut self, node: &S::Node, props: &Props<S::Detail>) -> (Option<String>, bool) {
         if !props.password && !self.in_time() {
             return (None, false);
         }
         read_once(self.source, node, props)
+    }
+
+    // The first text listed within NAMING_DEPTH levels below an unnamed row names it, its bytes counted.
+    fn name_rows(&mut self, text: usize) {
+        let (depth, name) = (self.elements[text].depth, self.elements[text].name.clone());
+        let waiting: Vec<usize> = self
+            .unnamed
+            .iter()
+            .filter(|(_, row)| depth > *row && depth <= row + NAMING_DEPTH)
+            .map(|(index, _)| *index)
+            .collect();
+        for index in waiting {
+            let before = Self::size_of(&self.elements[index]);
+            let mut named = self.elements[index].clone();
+            named.name = name.clone();
+            let grows = Self::size_of(&named).saturating_sub(before);
+            if self.size.saturating_add(grows) > MAX_ANSWER {
+                self.stop(Truncation::Size);
+                return;
+            }
+            self.size += grows;
+            self.elements[index] = named;
+            self.unnamed.retain(|(waiting, _)| *waiting != index);
+        }
     }
 
     // Visits one element and lists it when it is worth listing; the frame to walk its children with, if any.
@@ -913,7 +758,7 @@ impl<S: Source> Walker<'_, S> {
     fn visit(
         &mut self,
         node: S::Node,
-        props: Props,
+        props: Props<S::Detail>,
         depth: u32,
         parent_process: Option<u32>,
         in_menu: bool,
@@ -923,54 +768,61 @@ impl<S: Source> Walker<'_, S> {
         self.walked += 1;
         let is_root = parent_process.is_none();
         let (bounds, off_display) = boxed(props.rect, &self.display);
-        let offscreen = props.offscreen || off_display;
+        let offscreen = props.offscreen || props.hidden || off_display;
         // A XAML popup says it is offscreen and has no rectangle while its menu shows, so only an element with a box
         // there is judged by it.
-        let left_out = off_display || (props.offscreen && bounds.is_some());
+        let left_out = off_display || props.hidden || (props.offscreen && bounds.is_some());
         if !is_root && left_out && !self.params.offscreen {
             return None;
         }
-        let in_menu = in_menu || closes_on_focus(props.control_type);
-        let unresponsive = props.interaction == Some(NOT_RESPONDING);
+        let in_menu = in_menu || props.closes_on_focus;
+        let unresponsive = props.condition == Some(State::Unresponsive);
         let mut listed = None;
         let mut process = parent_process.unwrap_or(props.process);
         if is_root || listable(&props) {
             let focused = props.has_keyboard_focus && self.source.is_focused(&node);
             let (value, value_cut) = self.read_value(&node, &props);
             let mut states = states(&props, focused, offscreen);
-            if unresponsive {
-                states.push(State::Unresponsive);
-            } else if props.interaction == Some(BLOCKED_BY_MODAL_WINDOW) {
-                states.push(State::Blocked);
-            }
+            states.extend(props.condition);
             states.extend(extra);
             let (number, reference) = self.refs.allocate();
             let name = printable(&props.name, NAME_CHARS).0;
+            let native = printable(&props.native, NATIVE_CHARS).0;
             let element = Element {
                 reference,
                 depth,
-                role: role(props.control_type, props.dialog),
-                native: native(props.control_type, &props.localized_type),
+                role: props.role,
+                native: native.clone(),
                 name: name.clone(),
                 id: printable(&props.id, ID_CHARS).0,
                 value,
                 value_cut,
                 bounds,
                 states,
-                actions: actions(&props),
-                app: (is_root || parent_process != Some(props.process))
-                    .then(|| self.app(props.process))
-                    .flatten(),
+                actions: props.takes.clone(),
+                app: if is_root || parent_process != Some(props.process) {
+                    self.app(props.process)
+                } else {
+                    None
+                },
                 cut: unresponsive,
             };
             let entry = Entry {
                 node: Some(node.clone()),
-                control_type: props.control_type,
-                name,
-                auto_set_focus: auto_set_focus(in_menu, in_popup),
+                role: props.role,
+                native,
+                name: name.clone(),
+                focus_first: focus_first(in_menu, in_popup),
             };
-            listed = Some(self.list(element, entry, number)?);
+            let index = self.list(element, entry, number)?;
+            listed = Some(index);
             process = props.process;
+            if self.source.names_rows() && props.role == Role::Text && !name.trim().is_empty() {
+                self.name_rows(index);
+            }
+            if self.stopped {
+                return None;
+            }
         }
         if unresponsive || self.stopped {
             return None;
@@ -978,10 +830,20 @@ impl<S: Source> Walker<'_, S> {
         let children = if listed.is_some() { depth + 1 } else { depth };
         if children > self.params.max_depth {
             if self.in_time() && matches!(self.source.first_child(&node), Ok(Some(_))) {
-                self.mark(listed, None);
+                self.mark(listed, None, true);
                 self.truncated.get_or_insert(Truncation::Depth);
             }
             return None;
+        }
+        if let Some(index) = listed
+            && self.source.names_rows()
+            && props.name.trim().is_empty()
+            && matches!(
+                props.role,
+                Role::Row | Role::Treeitem | Role::Listitem | Role::Tab
+            )
+        {
+            self.unnamed.push((index, depth));
         }
         Some(Frame {
             node,
@@ -994,6 +856,12 @@ impl<S: Source> Walker<'_, S> {
             in_menu,
             listed,
         })
+    }
+
+    fn close(&mut self, frame: &Frame<S::Node>) {
+        if let Some(index) = frame.listed {
+            self.unnamed.retain(|(waiting, _)| *waiting != index);
+        }
     }
 
     // Preorder, one call per element, within the element budget and the deadline. An element of another root's window,
@@ -1010,7 +878,9 @@ impl<S: Source> Walker<'_, S> {
             };
             match found {
                 Ok(None) => {
-                    stack.pop();
+                    if let Some(frame) = stack.pop() {
+                        self.close(&frame);
+                    }
                 }
                 Ok(Some((child, props))) => {
                     if self.walked >= self.params.max_elements {
@@ -1025,7 +895,11 @@ impl<S: Source> Walker<'_, S> {
                     {
                         continue;
                     }
-                    let (depth, process, in_menu) = (top.depth, top.process, top.in_menu);
+                    let (depth, process, in_menu, parent) =
+                        (top.depth, top.process, top.in_menu, top.listed);
+                    if props.blocks_parent {
+                        self.mark(parent, Some(State::Blocked), false);
+                    }
                     if let Some(frame) =
                         self.visit(child, props, depth, Some(process), in_menu, in_popup, None)
                     {
@@ -1044,14 +918,16 @@ impl<S: Source> Walker<'_, S> {
                 }
                 Err(fault) => {
                     let (listed, first) = (top.listed, top.cursor.is_none());
-                    stack.pop();
+                    if let Some(frame) = stack.pop() {
+                        self.close(&frame);
+                    }
                     self.failed(listed, first, fault);
                 }
             }
         }
     }
 
-    // An element whose children could not be walked keeps what was cached, without the rest of them.
+    // An element whose children could not be walked keeps what was read, without the rest of them.
     fn failed(&mut self, listed: Option<usize>, first: bool, fault: Fault) {
         match fault {
             Fault::Gone
@@ -1059,15 +935,16 @@ impl<S: Source> Walker<'_, S> {
             {
                 self.unlist();
             }
-            // UI Automation's timeout ended with the request's time, which says nothing of the program.
+            // The timeout ended with the request's time, which says nothing of the program.
             Fault::TimedOut if self.source.now() >= self.deadline => self.stop(Truncation::Time),
-            Fault::TimedOut => self.mark(listed, Some(State::Unresponsive)),
-            Fault::Denied => self.mark(listed, Some(State::Denied)),
-            _ => self.mark(listed, None),
+            Fault::TimedOut => self.mark(listed, Some(State::Unresponsive), true),
+            Fault::Denied => self.mark(listed, Some(State::Denied), true),
+            Fault::Refused(error) => self.refuse(error),
+            _ => self.mark(listed, None, true),
         }
     }
 
-    fn root(&mut self, root: Root<S::Node>, own: u32, in_popup: bool) {
+    fn root(&mut self, mut root: Root<S::Node, S::Detail>) {
         if self.walked >= self.params.max_elements {
             self.stop(Truncation::Elements);
             return;
@@ -1075,31 +952,42 @@ impl<S: Source> Walker<'_, S> {
         if !self.in_time() {
             return;
         }
-        let window = root.window;
-        let integrity = self.source.integrity(window.process);
-        let source = &mut *self.source;
-        match root_check(integrity, own, || source.responds(window.handle)) {
-            Check::Denied => return self.window(&window, State::Denied),
-            Check::Unresponsive => return self.window(&window, State::Unresponsive),
-            Check::Walk => {}
+        let check = match root.check {
+            Some(check) => check,
+            None => self.source.check(&root),
+        };
+        match check {
+            Check::Denied => return self.window(&root, State::Denied),
+            Check::Unresponsive => return self.window(&root, State::Unresponsive),
+            Check::Walk | Check::Blocked => {}
         }
-        let found = match root.node {
+        let found = match root.node.take() {
             Some(found) => Ok(found),
-            None if self.in_time() => self.source.root(window.handle),
+            None if self.in_time() => self.source.open(&root),
             None => return,
         };
         let (node, props) = match found {
             Ok(found) => found,
             Err(Fault::Gone) => return,
-            Err(Fault::Denied) => return self.window(&window, State::Denied),
+            Err(Fault::Denied) => return self.window(&root, State::Denied),
             Err(Fault::TimedOut) if self.source.now() >= self.deadline => {
                 return self.stop(Truncation::Time);
             }
-            Err(_) => return self.window(&window, State::Unresponsive),
+            Err(Fault::Refused(error)) => return self.refuse(error),
+            Err(_) => return self.window(&root, State::Unresponsive),
         };
-        if let Some(frame) = self.visit(node, props, 0, None, false, in_popup, None) {
-            self.subtree(frame, window.handle, in_popup);
+        let extra = (check == Check::Blocked && props.condition != Some(State::Blocked))
+            .then_some(State::Blocked);
+        if let Some(frame) = self.visit(node, props, 0, None, false, root.popup, extra) {
+            self.subtree(frame, root.handle, root.popup);
         }
+    }
+}
+
+fn fault_error(context: &str, fault: Fault) -> RpcError {
+    match fault {
+        Fault::Refused(error) => error,
+        fault => failed(format!("cannot read {context}: {}", fault_message(&fault))),
     }
 }
 
@@ -1112,22 +1000,21 @@ pub fn tree<S: Source>(
 ) -> Result<Tree, RpcError> {
     let deadline = arrived + Duration::from_millis(params.timeout_ms);
     source.set_deadline(deadline);
+    source.set_budget(params.max_elements);
     refs.begin(epoch, arrived, params.max_elements + 1);
-    let display = source.display().map_err(|fault| {
-        failed(format!(
-            "cannot read the display: {}",
-            fault_message(&fault)
-        ))
-    })?;
-    let apps = source.apps();
-    let own = source.own_integrity();
+    let display = source
+        .display()
+        .map_err(|fault| fault_error("the display", fault))?;
+    source
+        .require_unlocked()
+        .map_err(|fault| fault_error("the screen", fault))?;
     let mut walker = Walker {
         source,
         refs,
         params,
         deadline,
         display,
-        apps,
+        apps: HashMap::new(),
         elements: Vec::new(),
         listing: Vec::new(),
         walked: 0,
@@ -1135,84 +1022,42 @@ pub fn tree<S: Source>(
         truncated: None,
         stopped: false,
         roots: HashSet::new(),
+        unnamed: Vec::new(),
+        refused: None,
     };
     let scope = match params.scope {
         Scope::Element => {
             let reference = params.reference.as_deref().unwrap_or_default();
             // Only for is_focused, which marks the focused element in the subtree.
-            let _ = walker.source.focus();
-            let (node, props, auto) = find(walker.source, walker.refs, reference)?;
-            if let Some(frame) = walker.visit(node, props, 0, None, !auto, !auto, None) {
-                walker.subtree(frame, 0, !auto);
+            walker.source.read_focus();
+            let (node, props, focus) = find(walker.source, walker.refs, reference)?;
+            if let Some(frame) = walker.visit(node, props, 0, None, !focus, !focus, None) {
+                walker.subtree(frame, 0, !focus);
             }
             Scope::Element
         }
         Scope::Focused | Scope::Screen => {
-            let all = walker.source.windows();
-            let foreground = walker.source.foreground();
-            let uia = if asks_uia_for_roots(&all, foreground) {
-                walker.source.uia_roots().unwrap_or_default()
-            } else {
-                Vec::new()
-            };
-            let chain: Vec<Window> = all
-                .into_iter()
-                .filter(|window| kept(window, &display))
-                .collect();
-            let mut roots = merge(chain, uia, &display);
-            let focus = walker.source.focus().ok().flatten();
-            let mut focused = None;
-            if let Some(focus) = focus {
-                focused = roots
-                    .iter()
-                    .position(|root| focus.handle != 0 && root.window.handle == focus.handle);
-                if focused.is_none()
-                    && let Some((node, props)) = focus.top
-                {
-                    focused = roots.iter().position(|root| {
-                        root.window.handle == 0
-                            && root
-                                .node
-                                .as_ref()
-                                .is_some_and(|(other, _)| walker.source.same(other, &node))
-                    });
-                    if focused.is_none() && boxed(props.rect, &display).0.is_some() {
-                        roots.insert(0, Root::of_element(node, props));
-                        focused = Some(0);
-                    }
-                }
-            }
-            let hosted = focused
-                .map(|index| walker.source.hosted(roots[index].window.handle))
-                .unwrap_or_default();
-            let windows: Vec<Window> = roots.iter().map(|root| root.window.clone()).collect();
-            let (taken, scope) = in_scope(&windows, focused, &hosted, params.scope);
-            let popups: Vec<bool> = (0..roots.len())
-                .map(|index| {
-                    focused.is_some_and(|focused| {
-                        index < focused
-                            && (windows[index].process == windows[focused].process
-                                || hosted.contains(&windows[index].process))
-                    })
-                })
-                .collect();
-            walker.roots = taken
+            let (roots, scope) = walker
+                .source
+                .roots(params.scope, &display, params.offscreen)
+                .map_err(|fault| fault_error("the windows", fault))?;
+            walker.roots = roots
                 .iter()
-                .map(|&index| windows[index].handle)
+                .map(|root| root.handle)
                 .filter(|&handle| handle != 0)
                 .collect();
-            let mut roots: Vec<Option<Root<S::Node>>> = roots.into_iter().map(Some).collect();
-            for index in taken {
+            for root in roots {
                 if walker.stopped {
                     break;
                 }
-                if let Some(root) = roots[index].take() {
-                    walker.root(root, own, popups[index]);
-                }
+                walker.root(root);
             }
             scope
         }
     };
+    if let Some(error) = walker.refused.take() {
+        return Err(error);
+    }
     let elapsed = walker.source.now().saturating_duration_since(arrived);
     let Walker {
         elements,
@@ -1236,12 +1081,13 @@ pub fn tree<S: Source>(
     })
 }
 
-// The element a ref names, read again: gone, or of another type or name than it was listed with, is stale.
+// The element a ref names, read again: gone, or of another role, type or name than it was listed with, is stale.
+#[expect(clippy::type_complexity)]
 fn find<S: Source>(
     source: &mut S,
     refs: &Refs<S::Node>,
     reference: &str,
-) -> Result<(S::Node, Props, bool), RpcError> {
+) -> Result<(S::Node, Props<S::Detail>, bool), RpcError> {
     let (_, entry) = refs
         .find(reference)
         .map_err(|reason| RpcError::stale(reference, reason))?;
@@ -1253,6 +1099,7 @@ fn find<S: Source>(
     let (fresh, props) = match source.refresh(&node) {
         Ok(found) => found,
         Err(Fault::Gone) => return Err(RpcError::stale(reference, "it is gone")),
+        Err(Fault::Refused(error)) => return Err(error),
         Err(fault) => {
             return Err(failed(format!(
                 "element {reference} cannot be read: {}",
@@ -1260,33 +1107,56 @@ fn find<S: Source>(
             )));
         }
     };
-    if props.control_type != entry.control_type
-        || printable(&props.name, NAME_CHARS).0 != entry.name
-    {
+    if !entry.lists(&props) {
         return Err(RpcError::stale(
             reference,
             "it has another name or type than it was listed with",
         ));
     }
-    Ok((fresh, props, entry.auto_set_focus))
+    Ok((fresh, props, entry.focus_first))
 }
 
-fn observe<S: Source>(source: &mut S, node: &S::Node, props: &Props, call: &Call) -> Observed {
-    match call {
-        Call::Invoke => Observed::Nothing,
-        Call::Toggle => Observed::Toggle(props.toggle),
-        Call::Expand | Call::Collapse => Observed::Expand(props.expand),
-        Call::Select => Observed::Selected(props.selected),
-        Call::SetValue(_) => Observed::Value(if props.patterns.text {
-            source.text(node, VALUE_CHARS + 1).ok()
-        } else {
-            source.value(node).ok()
-        }),
-        Call::SetRange(_) => Observed::Value(props.range.map(|range| number(range.value))),
-        Call::Focus => source
+impl<N> Entry<N> {
+    // Whether the element is still what this entry listed.
+    fn lists<D>(&self, props: &Props<D>) -> bool {
+        props.role == self.role
+            && printable(&props.native, NATIVE_CHARS).0 == self.native
+            && printable(&props.name, NAME_CHARS).0 == self.name
+    }
+}
+
+fn read_content<S: Source>(
+    source: &mut S,
+    node: &S::Node,
+    content: &Content,
+) -> Option<Result<String, Fault>> {
+    Some(match content {
+        Content::None => return None,
+        Content::Text => source.text(node, VALUE_CHARS + 1),
+        Content::Value => source.value(node),
+        Content::Number(value) => Ok(number(*value)),
+        Content::Read(text) => Ok(text.clone()),
+    })
+}
+
+fn observe<S: Source>(
+    source: &mut S,
+    node: &S::Node,
+    props: &Props<S::Detail>,
+    pattern: Pattern,
+) -> Observed {
+    match pattern {
+        Pattern::Invoke => Observed::Nothing,
+        Pattern::Toggle => Observed::Toggled(props.marks.toggled),
+        Pattern::ExpandCollapse => Observed::Expansion(props.marks.expansion),
+        Pattern::SelectionItem => Observed::Selected(props.marks.selected),
+        Pattern::Value | Pattern::RangeValue => {
+            Observed::Value(read_content(source, node, &props.content).and_then(Result::ok))
+        }
+        Pattern::SetFocus => source
             .has_focus(node)
             .map_or(Observed::Nothing, Observed::Focus),
-        Call::ScrollIntoView => Observed::Place(props.rect),
+        Pattern::ScrollItem => Observed::Place(props.rect),
     }
 }
 
@@ -1299,55 +1169,58 @@ pub fn act<S: Source>(
 ) -> Result<ActResult, RpcError> {
     source.set_deadline(arrived + Duration::from_millis(params.timeout_ms));
     refs.begin(epoch, arrived, 1);
+    source
+        .require_unlocked()
+        .map_err(|fault| fault_error("the screen", fault))?;
     let reference = params.reference.as_str();
-    let (node, props, auto) = find(source, refs, reference)?;
-    let available = actions(&props);
+    let (node, props, focus) = find(source, refs, reference)?;
     if !props.enabled {
         return Err(failed(format!(
             "{} is disabled; it takes {}",
             describe(&props),
-            listed_actions(&available)
+            listed_actions(&props.takes)
         )));
     }
-    let call = choose(params.action, &props, params.value.as_deref()).map_err(|refusal| {
-        let element = describe(&props);
-        match refusal {
-            Refusal::Unsuitable => failed(format!(
-                "{element} does not take that action; it takes {}",
-                listed_actions(&available)
-            )),
-            Refusal::ReadOnly => failed(format!("{element} is read-only")),
-            Refusal::NotANumber => RpcError::invalid_params(format!("{element} takes a number")),
-            Refusal::OutOfRange(minimum, maximum) => RpcError::invalid_params(format!(
-                "{element} takes a number from {} to {}",
-                number(minimum),
-                number(maximum)
-            )),
-        }
-    })?;
-    let pattern = call.pattern();
-    let before = observe(source, &node, &props, &call);
-    match source.perform(&node, &call, auto) {
+    let (call, pattern) = source
+        .choose(&node, &props, params.action, params.value.as_deref())
+        .map_err(|refusal| {
+            let element = describe(&props);
+            match refusal {
+                Refusal::Unsuitable => failed(format!(
+                    "{element} does not take that action; it takes {}",
+                    listed_actions(&props.takes)
+                )),
+                Refusal::ReadOnly => failed(format!("{element} is read-only")),
+                Refusal::NotANumber => {
+                    RpcError::invalid_params(format!("{element} takes a number"))
+                }
+                Refusal::OutOfRange(minimum, maximum) => RpcError::invalid_params(format!(
+                    "{element} takes a number from {} to {}",
+                    number(minimum),
+                    number(maximum)
+                )),
+            }
+        })?;
+    let before = observe(source, &node, &props, pattern);
+    let unanswered = |effect| ActResult {
+        pattern,
+        answered: false,
+        effect,
+        element: None,
+    };
+    match source.perform(&node, &call, focus) {
         Ok(()) => {}
-        Err(Fault::TimedOut) => {
-            return Ok(ActResult {
-                pattern,
-                answered: false,
-                effect: Effect::Unknown,
-                element: None,
-            });
-        }
+        Err(Fault::TimedOut) => return Ok(unanswered(Effect::Unknown)),
         Err(Fault::Gone) => {
             return Ok(ActResult {
-                pattern,
                 answered: true,
-                effect: Effect::Gone,
-                element: None,
+                ..unanswered(Effect::Gone)
             });
         }
         Err(Fault::NotEnabled) => {
             return Err(failed(format!("{} is disabled", describe(&props))));
         }
+        Err(Fault::Refused(error)) => return Err(error),
         Err(fault) => {
             return Err(failed(format!(
                 "{} did not take the action: {}",
@@ -1360,32 +1233,30 @@ pub fn act<S: Source>(
         Ok(found) => found,
         Err(fault) => {
             return Ok(ActResult {
-                pattern,
                 answered: true,
-                effect: if fault == Fault::Gone {
+                ..unanswered(if fault == Fault::Gone {
                     Effect::Gone
                 } else {
                     Effect::Unknown
-                },
-                element: None,
+                })
             });
         }
     };
-    let observed = observe(source, &after, &props_after, &call);
+    let observed = observe(source, &after, &props_after, pattern);
     let effect = effect(&before, &observed);
     let name = printable(&props_after.name, NAME_CHARS).0;
+    let native = printable(&props_after.native, NATIVE_CHARS).0;
     // The ref stays while the element is what it was listed as.
     let reference = match refs.find(reference) {
-        Ok((_, entry)) if entry.control_type == props_after.control_type && entry.name == name => {
-            reference.to_string()
-        }
+        Ok((_, entry)) if entry.lists(&props_after) => reference.to_string(),
         _ => {
             let (number, reference) = refs.allocate();
             let entry = Entry {
                 node: Some(after.clone()),
-                control_type: props_after.control_type,
+                role: props_after.role,
+                native: native.clone(),
                 name: name.clone(),
-                auto_set_focus: auto,
+                focus_first: focus,
             };
             refs.keep(vec![(number, entry)]);
             reference
@@ -1395,23 +1266,23 @@ pub fn act<S: Source>(
     let focused = props_after.has_keyboard_focus && source.has_focus(&after).unwrap_or(false);
     let (bounds, off_display) =
         display.map_or((None, false), |display| boxed(props_after.rect, &display));
+    let offscreen = props_after.offscreen || props_after.hidden || off_display;
     let (value, value_cut) = read_once(source, &after, &props_after);
     let app = source
-        .apps()
-        .get(&props_after.process)
-        .map(|app| printable(app, APP_CHARS).0);
+        .app(props_after.process)
+        .map(|app| printable(&app, APP_CHARS).0);
     let element = Element {
         reference,
         depth: 0,
-        role: role(props_after.control_type, props_after.dialog),
-        native: native(props_after.control_type, &props_after.localized_type),
+        role: props_after.role,
+        native,
         name,
         id: printable(&props_after.id, ID_CHARS).0,
         value,
         value_cut,
         bounds,
-        states: states(&props_after, focused, props_after.offscreen || off_display),
-        actions: actions(&props_after),
+        states: states(&props_after, focused, offscreen),
+        actions: props_after.takes.clone(),
         app,
         cut: false,
     };
@@ -1423,32 +1294,33 @@ pub fn act<S: Source>(
     })
 }
 
-fn read_once<S: Source>(source: &mut S, node: &S::Node, props: &Props) -> (Option<String>, bool) {
+fn read_once<S: Source>(
+    source: &mut S,
+    node: &S::Node,
+    props: &Props<S::Detail>,
+) -> (Option<String>, bool) {
     if props.password {
         return (None, false);
     }
-    let read = if props.patterns.text {
-        source.text(node, VALUE_CHARS + 1)
-    } else if props.patterns.value {
-        source.value(node)
-    } else if let Some(range) = props.range.filter(|_| props.patterns.range_value) {
-        Ok(number(range.value))
-    } else {
-        return (None, false);
-    };
-    read.map_or((None, false), |value| {
-        let (value, was_cut) = cut(value, VALUE_CHARS);
-        (Some(value), was_cut)
-    })
+    match read_content(source, node, &props.content) {
+        Some(Ok(value)) => {
+            let (value, was_cut) = cut(value, VALUE_CHARS);
+            (Some(value), was_cut)
+        }
+        _ => (None, false),
+    }
 }
 
 pub enum Job {
     Tree(TreeParams),
     Act(ActParams),
+    // Drops refs KEEP after the last accessibility request, for a helper that does not end when idle.
+    #[cfg_attr(all(windows, not(test)), expect(dead_code))]
+    Forget,
 }
 
-// The UIA thread's side of the helper: the refs it gave and its source. The refs come first, so their elements are
-// released before the source, which leaves COM's apartment when it drops.
+// The accessibility thread's side of the helper: the refs it gave and its source. The refs come first, so their
+// elements are released before the source, which leaves COM's apartment when it drops.
 pub struct Accessibility<S: Source> {
     pub refs: Refs<S::Node>,
     pub source: S,
@@ -1473,6 +1345,10 @@ impl<S: Source> Accessibility<S> {
                 let epoch = params.check()?;
                 let result = act(&mut self.source, &mut self.refs, &params, epoch, arrived)?;
                 Ok(serde_json::to_value(result)?)
+            }
+            Job::Forget => {
+                self.refs.expire(arrived);
+                Ok(Value::Null)
             }
         }
     }

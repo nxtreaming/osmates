@@ -323,10 +323,7 @@ pub fn this_agent() -> &'static Updates {
             eprintln!("Cannot find the agent's own executable: {error}");
             std::process::exit(1)
         });
-        let directory = executable
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_default();
+        let directory = staging_folder(&executable);
         #[cfg(target_os = "linux")]
         let replace = Rename { executable };
         #[cfg(target_os = "macos")]
@@ -337,6 +334,23 @@ pub fn this_agent() -> &'static Updates {
         };
         Updates::new(Identity::current(), directory, Box::new(replace))
     })
+}
+
+// Beside the app bundle that holds the executable, as macOS's does, else beside the executable: nothing is written
+// inside a signed bundle (ADR-0081).
+fn staging_folder(executable: &Path) -> PathBuf {
+    executable
+        .ancestors()
+        .skip(1)
+        .find(|folder| {
+            folder
+                .extension()
+                .is_some_and(|extension| extension == "app")
+        })
+        .unwrap_or(executable)
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_default()
 }
 
 // proc(5) appends " (deleted)" to the path of an executable something has renamed over since it started.
@@ -578,6 +592,26 @@ pub mod tests {
 
     fn open(updates: &Updates) -> u64 {
         updates.open(Box::new(|| {})).unwrap()
+    }
+
+    #[test]
+    fn macos_stages_beside_the_bundle() {
+        let bundle = Path::new(
+            "/Library/Application Support/OSMates/OSMates Agent.app/Contents/MacOS/osmates-agent",
+        );
+        assert_eq!(
+            staging_folder(bundle),
+            Path::new("/Library/Application Support/OSMates")
+        );
+        assert_eq!(
+            staging_folder(Path::new("/usr/local/bin/osmates-agent")),
+            Path::new("/usr/local/bin")
+        );
+        assert_eq!(
+            staging_folder(Path::new("/opt/x.app")),
+            Path::new("/opt"),
+            "an executable named like a bundle"
+        );
     }
 
     #[test]

@@ -3,18 +3,11 @@ use std::time::{Duration, Instant};
 
 use super::*;
 use crate::accessibility::Action;
+use crate::accessibility::uia::{
+    self, Call, Desktop, Detail, Focus, Patterns, RangeProps, Raw, Window, control,
+};
 
 pub const EPOCH: &str = "00000000000000aa";
-
-// The control types only the tests use.
-pub mod controls {
-    pub const BUTTON: i32 = 50000;
-    pub const EDIT: i32 = 50004;
-    pub const LIST_ITEM: i32 = 50007;
-    pub const LIST: i32 = 50008;
-    pub const DOCUMENT: i32 = 50030;
-    pub const PANE: i32 = 50033;
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Op {
@@ -29,14 +22,15 @@ pub enum Op {
 
 #[derive(Debug, Clone, Default)]
 pub struct FakeNode {
-    pub props: Props,
+    pub raw: Raw,
     pub parent: Option<usize>,
     pub children: Vec<usize>,
     pub text: Option<String>,
     pub value: Option<String>,
 }
 
-// A tree of nodes by index, with windows that name their root nodes, and a clock that moves with every call.
+// A Windows desktop: a tree of nodes by index, with windows that name their root nodes, and a clock that moves with
+// every call.
 pub struct FakeSource {
     pub nodes: Vec<FakeNode>,
     pub windows: Vec<Window>,
@@ -46,6 +40,8 @@ pub struct FakeSource {
     pub focused: Option<usize>,
     // Whether focus() ran in this request, as UIA's focused element is read there.
     pub focus_read: bool,
+    // A foreground window that does not answer, which focus() then gives without UIA's focused element.
+    pub hung_focus: Option<usize>,
     pub foreground: usize,
     pub hosted: HashMap<usize, Vec<u32>>,
     pub integrity: HashMap<u32, u32>,
@@ -61,6 +57,10 @@ pub struct FakeSource {
     pub gone: HashSet<usize>,
     // Nodes that go away from their parent when their children are asked for.
     pub vanishing: HashSet<usize>,
+    // A node that a provider renames, or that goes away, once it is acted on.
+    pub renames: Option<(usize, &'static str)>,
+    pub gone_after_act: Option<usize>,
+    pub names_rows: bool,
     pub performed: Vec<(usize, Call, bool)>,
     pub calls: usize,
     pub text_reads: Vec<(usize, usize)>,
@@ -77,6 +77,7 @@ impl FakeSource {
             focus: None,
             focused: None,
             focus_read: false,
+            hung_focus: None,
             foreground: 0,
             hosted: HashMap::new(),
             integrity: HashMap::new(),
@@ -99,6 +100,9 @@ impl FakeSource {
             roots_fault: None,
             gone: HashSet::new(),
             vanishing: HashSet::new(),
+            renames: None,
+            gone_after_act: None,
+            names_rows: false,
             performed: Vec::new(),
             calls: 0,
             text_reads: Vec::new(),
@@ -106,10 +110,10 @@ impl FakeSource {
         }
     }
 
-    pub fn add(&mut self, parent: Option<usize>, props: Props) -> usize {
+    pub fn add(&mut self, parent: Option<usize>, raw: Raw) -> usize {
         let index = self.nodes.len();
         self.nodes.push(FakeNode {
-            props,
+            raw,
             parent,
             ..Default::default()
         });
@@ -123,7 +127,7 @@ impl FakeSource {
     pub fn window(&mut self, handle: usize, process: u32, name: &str, frame: Rect) -> usize {
         let node = self.add(
             None,
-            Props {
+            Raw {
                 control_type: control::WINDOW,
                 name: name.into(),
                 rect: Some(frame),
@@ -165,8 +169,8 @@ impl FakeSource {
         self.faults.get(&(node, op)).cloned().map_or(Ok(()), Err)
     }
 
-    fn found(&self, node: usize) -> (usize, Props) {
-        (node, self.nodes[node].props.clone())
+    fn found(&self, node: usize) -> (usize, Props<Detail>) {
+        (node, uia::props(&self.nodes[node].raw))
     }
 }
 
@@ -179,8 +183,8 @@ pub fn rect(left: i32, top: i32, width: i32, height: i32) -> Rect {
     }
 }
 
-pub fn button(name: &str, process: u32) -> Props {
-    Props {
+pub fn button(name: &str, process: u32) -> Raw {
+    Raw {
         control_type: control::BUTTON,
         name: name.into(),
         rect: Some(rect(100, 100, 80, 30)),
@@ -195,8 +199,8 @@ pub fn button(name: &str, process: u32) -> Props {
     }
 }
 
-pub fn pane(process: u32) -> Props {
-    Props {
+pub fn pane(process: u32) -> Raw {
+    Raw {
         control_type: control::PANE,
         rect: Some(rect(0, 0, 500, 500)),
         enabled: true,
@@ -205,26 +209,14 @@ pub fn pane(process: u32) -> Props {
     }
 }
 
-impl Source for FakeSource {
-    type Node = usize;
-
-    fn now(&mut self) -> Instant {
-        self.clock
-    }
-
-    fn set_deadline(&mut self, _: Instant) {
-        self.focus_read = false;
-    }
-
-    fn display(&mut self) -> Result<Bounds, Fault> {
-        Ok(self.display)
-    }
+impl Desktop for FakeSource {
+    type Element = usize;
 
     fn windows(&mut self) -> Vec<Window> {
         self.windows.clone()
     }
 
-    fn uia_roots(&mut self) -> Result<Vec<(usize, Props)>, Fault> {
+    fn uia_roots(&mut self) -> Result<Vec<(usize, Props<Detail>)>, Fault> {
         self.tick();
         if let Some(fault) = self.roots_fault.clone() {
             return Err(fault);
@@ -241,11 +233,14 @@ impl Source for FakeSource {
     }
 
     fn focus(&mut self) -> Result<Option<Focus<usize>>, Fault> {
+        if let Some(handle) = self.hung_focus {
+            return Ok(Some(Focus { handle, top: None }));
+        }
         self.tick();
         self.focus_read = true;
         Ok(self.focus.map(|node| Focus {
-            handle: self.nodes[node].props.handle,
-            top: Some((node, self.nodes[node].props.clone())),
+            handle: self.nodes[node].raw.handle,
+            top: Some(self.found(node)),
         }))
     }
 
@@ -266,18 +261,61 @@ impl Source for FakeSource {
         !self.hung.contains(&handle)
     }
 
-    fn apps(&mut self) -> HashMap<u32, String> {
-        self.apps.clone()
+    fn same(&mut self, one: &usize, other: &usize) -> bool {
+        one == other
+    }
+}
+
+impl Source for FakeSource {
+    type Node = usize;
+    type Detail = Detail;
+    type Call = Call;
+
+    fn now(&mut self) -> Instant {
+        self.clock
     }
 
-    fn root(&mut self, handle: usize) -> Result<(usize, Props), Fault> {
+    fn set_deadline(&mut self, _: Instant) {
+        self.focus_read = false;
+    }
+
+    fn names_rows(&self) -> bool {
+        self.names_rows
+    }
+
+    fn display(&mut self) -> Result<Bounds, Fault> {
+        Ok(self.display)
+    }
+
+    fn roots(
+        &mut self,
+        scope: Scope,
+        display: &Bounds,
+        _: bool,
+    ) -> Result<(Vec<Root<usize, Detail>>, Scope), Fault> {
+        Ok(uia::roots(self, scope, display))
+    }
+
+    fn read_focus(&mut self) {
+        let _ = Desktop::focus(self);
+    }
+
+    fn check(&mut self, root: &Root<usize, Detail>) -> Check {
+        uia::check(self, root.process, root.handle)
+    }
+
+    fn open(&mut self, root: &Root<usize, Detail>) -> Result<(usize, Props<Detail>), Fault> {
         self.tick();
-        let node = *self.roots.get(&handle).ok_or(Fault::Gone)?;
+        let node = *self.roots.get(&root.handle).ok_or(Fault::Gone)?;
         self.fault(node, Op::Root)?;
         Ok(self.found(node))
     }
 
-    fn first_child(&mut self, node: &usize) -> Result<Option<(usize, Props)>, Fault> {
+    fn app(&mut self, process: u32) -> Option<String> {
+        self.apps.get(&process).cloned()
+    }
+
+    fn first_child(&mut self, node: &usize) -> Result<Option<(usize, Props<Detail>)>, Fault> {
         self.tick();
         if self.vanishing.remove(node) {
             if let Some(parent) = self.nodes[*node].parent {
@@ -292,7 +330,7 @@ impl Source for FakeSource {
             .map(|&child| self.found(child)))
     }
 
-    fn next_sibling(&mut self, node: &usize) -> Result<Option<(usize, Props)>, Fault> {
+    fn next_sibling(&mut self, node: &usize) -> Result<Option<(usize, Props<Detail>)>, Fault> {
         self.tick();
         self.fault(*node, Op::NextSibling)?;
         let Some(parent) = self.nodes[*node].parent else {
@@ -303,10 +341,6 @@ impl Source for FakeSource {
         Ok(position
             .and_then(|position| siblings.get(position + 1))
             .map(|&sibling| self.found(sibling)))
-    }
-
-    fn same(&mut self, one: &usize, other: &usize) -> bool {
-        one == other
     }
 
     fn is_focused(&mut self, node: &usize) -> bool {
@@ -333,34 +367,50 @@ impl Source for FakeSource {
         Ok(self.nodes[*node].value.clone().unwrap_or_default())
     }
 
-    fn refresh(&mut self, node: &usize) -> Result<(usize, Props), Fault> {
+    fn refresh(&mut self, node: &usize) -> Result<(usize, Props<Detail>), Fault> {
         self.tick();
         self.fault(*node, Op::Refresh)?;
         Ok(self.found(*node))
     }
 
+    fn choose(
+        &mut self,
+        _: &usize,
+        props: &Props<Detail>,
+        action: Action,
+        value: Option<&str>,
+    ) -> Result<(Call, Pattern), Refusal> {
+        uia::choose(action, props, value)
+    }
+
     // Acts as a provider would on the fake's state.
-    fn perform(&mut self, node: &usize, call: &Call, auto_set_focus: bool) -> Result<(), Fault> {
+    fn perform(&mut self, node: &usize, call: &Call, focus_first: bool) -> Result<(), Fault> {
         self.tick();
         self.fault(*node, Op::Perform)?;
-        self.performed.push((*node, call.clone(), auto_set_focus));
-        let props = &mut self.nodes[*node].props;
+        self.performed.push((*node, call.clone(), focus_first));
+        let raw = &mut self.nodes[*node].raw;
         match call {
-            Call::Toggle => props.toggle = Some(if props.toggle == Some(1) { 0 } else { 1 }),
-            Call::Select => props.selected = Some(true),
-            Call::Expand => props.expand = Some(1),
-            Call::Collapse => props.expand = Some(0),
+            Call::Toggle => raw.toggle = Some(if raw.toggle == Some(1) { 0 } else { 1 }),
+            Call::Select => raw.selected = Some(true),
+            Call::Expand => raw.expand = Some(1),
+            Call::Collapse => raw.expand = Some(0),
             Call::SetValue(value) => self.nodes[*node].value = Some(value.clone()),
             Call::SetRange(value) => {
-                if let Some(range) = props.range.as_mut() {
+                if let Some(range) = raw.range.as_mut() {
                     range.value = *value;
                 }
             }
             Call::Focus => {
-                props.has_keyboard_focus = true;
+                raw.has_keyboard_focus = true;
                 self.focused = Some(*node);
             }
             Call::Invoke | Call::ScrollIntoView => {}
+        }
+        if let Some((renamed, to)) = self.renames {
+            self.nodes[renamed].raw.name = to.into();
+        }
+        if let Some(gone) = self.gone_after_act {
+            self.gone.insert(gone);
         }
         Ok(())
     }
@@ -383,7 +433,7 @@ pub fn read(source: &mut FakeSource, refs: &mut Refs<usize>, params: &TreeParams
     tree(source, refs, params, 0xaa, arrived).unwrap()
 }
 
-fn act_on(
+pub fn act_on(
     source: &mut FakeSource,
     refs: &mut Refs<usize>,
     reference: &str,
@@ -401,28 +451,28 @@ fn act_on(
     act(source, refs, &params, 0xaa, arrived)
 }
 
-fn named<'a>(tree: &'a Tree, name: &str) -> &'a Element {
+pub fn named<'a>(tree: &'a Tree, name: &str) -> &'a Element {
     tree.elements
         .iter()
         .find(|element| element.name == name)
         .unwrap_or_else(|| panic!("no element named {name}: {tree:?}"))
 }
 
-fn names(tree: &Tree) -> Vec<(u32, &str)> {
+pub fn names(tree: &Tree) -> Vec<(u32, &str)> {
     tree.elements
         .iter()
         .map(|element| (element.depth, element.name.as_str()))
         .collect()
 }
 
-fn notepad(source: &mut FakeSource) -> usize {
+pub fn notepad(source: &mut FakeSource) -> usize {
     let window = source.window(1, 10, "Untitled - Notepad", rect(100, 100, 1000, 800));
     let toolbar = source.add(Some(window), pane(10));
     source.add(Some(toolbar), button("File", 10));
     source.add(Some(toolbar), button("Edit", 10));
     let document = source.add(
         Some(window),
-        Props {
+        Raw {
             control_type: control::DOCUMENT,
             name: "Text editor".into(),
             rect: Some(rect(110, 200, 980, 690)),
@@ -582,28 +632,6 @@ fn a_slow_source_answers_what_it_has_at_the_deadline() {
 }
 
 #[test]
-fn checks_a_root_before_any_uia_call() {
-    let mut probed = false;
-    assert_eq!(
-        root_check(Some(0x3000), 0x2000, || {
-            probed = true;
-            true
-        }),
-        Check::Denied
-    );
-    assert!(!probed, "no message goes to an elevated window");
-    assert_eq!(root_check(Some(0x2000), 0x2000, || true), Check::Walk);
-    assert_eq!(root_check(Some(0x1000), 0x2000, || true), Check::Walk);
-    // dwm.exe's ghost of a hung window cannot be opened, and answers WM_NULL.
-    assert_eq!(root_check(None, 0x2000, || true), Check::Walk);
-    assert_eq!(root_check(None, 0x2000, || false), Check::Unresponsive);
-    assert_eq!(
-        root_check(Some(0x2000), 0x2000, || false),
-        Check::Unresponsive
-    );
-}
-
-#[test]
 fn lists_denied_and_unresponsive_windows_without_their_controls() {
     let mut source = FakeSource::new(Instant::now());
     let elevated = source.window(11, 30, "About Windows", rect(10, 10, 400, 300));
@@ -658,10 +686,10 @@ fn a_window_that_does_not_respond_through_uia_is_listed_and_the_next_is_walked()
     source.add(Some(first), button("hidden", 10));
     source.faults.insert((first, Op::Root), Fault::TimedOut);
     let blocked = source.window(2, 20, "blocked", rect(0, 0, 300, 300));
-    source.nodes[blocked].props.interaction = Some(3);
+    source.nodes[blocked].raw.interaction = Some(3);
     source.add(Some(blocked), button("behind the dialog", 20));
     let not_responding = source.window(3, 30, "not responding", rect(0, 0, 300, 300));
-    source.nodes[not_responding].props.interaction = Some(4);
+    source.nodes[not_responding].raw.interaction = Some(4);
     source.add(Some(not_responding), button("unseen", 30));
     let denying = source.window(4, 40, "denying", rect(0, 0, 300, 300));
     source
@@ -900,7 +928,7 @@ fn long_index(source: &FakeSource, name: &str) -> usize {
     source
         .nodes
         .iter()
-        .position(|node| node.props.name == name)
+        .position(|node| node.raw.name == name)
         .unwrap()
 }
 
@@ -977,75 +1005,6 @@ fn boxes_are_display_pixels_clipped_to_the_display() {
 }
 
 #[test]
-fn scopes_take_the_focused_window_and_its_popups() {
-    let window = |handle: usize, process: u32| Window {
-        handle,
-        process,
-        title: String::new(),
-        frame: rect(0, 0, 100, 100),
-        visible: true,
-        minimized: false,
-        cloaked: false,
-    };
-    // A menu of the app, a popup of the hosted process, another app, the focused frame, a window behind it.
-    let roots = [
-        window(1, 10),
-        window(2, 11),
-        window(3, 99),
-        window(4, 10),
-        window(5, 10),
-    ];
-    assert_eq!(
-        in_scope(&roots, Some(3), &[11], Scope::Focused),
-        (vec![0, 1, 3], Scope::Focused)
-    );
-    assert_eq!(
-        in_scope(&roots, Some(3), &[], Scope::Focused),
-        (vec![0, 3], Scope::Focused)
-    );
-    assert_eq!(
-        in_scope(&roots, None, &[], Scope::Focused),
-        (vec![0, 1, 2, 3, 4], Scope::Screen)
-    );
-    assert_eq!(
-        in_scope(&roots, Some(3), &[11], Scope::Screen),
-        (vec![0, 1, 2, 3, 4], Scope::Screen)
-    );
-
-    let display = Bounds {
-        x: 0,
-        y: 0,
-        width: 1000,
-        height: 1000,
-    };
-    assert!(kept(&window(1, 1), &display));
-    for hidden in [
-        Window {
-            visible: false,
-            ..window(1, 1)
-        },
-        Window {
-            minimized: true,
-            ..window(1, 1)
-        },
-        Window {
-            cloaked: true,
-            ..window(1, 1)
-        },
-        Window {
-            frame: rect(10, 10, 0, 0),
-            ..window(1, 1)
-        },
-        Window {
-            frame: rect(2000, 10, 100, 100),
-            ..window(1, 1)
-        },
-    ] {
-        assert!(!kept(&hidden, &display), "{hidden:?}");
-    }
-}
-
-#[test]
 fn start_shows_in_front_of_the_chain_and_the_focus_picks_the_root() {
     let mut source = FakeSource::new(Instant::now());
     let settings = source.window(1, 10, "Settings", rect(0, 0, 300, 300));
@@ -1056,13 +1015,13 @@ fn start_shows_in_front_of_the_chain_and_the_focus_picks_the_root() {
     // Start is a root child of UIA that the chain lacks, and Settings is both.
     let start = source.add(
         None,
-        Props {
+        Raw {
             handle: 9,
-            ..source.nodes[settings].props.clone()
+            ..source.nodes[settings].raw.clone()
         },
     );
-    source.nodes[start].props.name = "Start".into();
-    source.nodes[start].props.process = 30;
+    source.nodes[start].raw.name = "Start".into();
+    source.nodes[start].raw.process = 30;
     source.add(Some(start), button("Search box", 31));
     source.uia_roots = vec![start, settings];
     source.focus = Some(start);
@@ -1120,7 +1079,7 @@ fn refs_are_new_at_every_listing_and_stale_once_their_element_changed() {
     }
     let edit = named(&second, "Edit").reference.clone();
     let node = long_index(&source, "Edit");
-    source.nodes[node].props.name = "Edit menu".into();
+    source.nodes[node].raw.name = "Edit menu".into();
     let stale = act_on(&mut source, &mut refs, &edit, Action::Invoke, None).unwrap_err();
     assert_eq!(stale.code, RpcError::STALE);
     assert_eq!(
@@ -1189,105 +1148,15 @@ fn an_act_that_renames_its_element_gives_it_a_new_ref() {
     assert!(element.states.contains(&State::Checked));
 
     // A provider that renames its button as it toggles, the way a play button becomes Pause.
-    let mut renaming = RenamingSource {
-        inner: &mut source,
-        node,
-        to: "Pause",
-    };
-    let arrived = renaming.inner.clock;
-    let params = ActParams {
-        reference: reference.clone(),
-        action: Action::Toggle,
-        value: None,
-        timeout_ms: 5000,
-        epoch: EPOCH.into(),
-    };
-    let result = act(&mut renaming, &mut refs, &params, 0xaa, arrived).unwrap();
+    source.renames = Some((node, "Pause"));
+    let result = act_on(&mut source, &mut refs, &reference, Action::Toggle, None).unwrap();
+    source.renames = None;
     let element = result.element.unwrap();
     assert_eq!(element.name, "Pause");
     assert_ne!(element.reference, reference);
     assert_eq!(refs.find(&element.reference).unwrap().1.name, "Pause");
     let stale = act_on(&mut source, &mut refs, &reference, Action::Toggle, None).unwrap_err();
     assert_eq!(stale.code, RpcError::STALE, "the old ref named Play");
-}
-
-// Renames a node once it is acted on.
-struct RenamingSource<'a> {
-    inner: &'a mut FakeSource,
-    node: usize,
-    to: &'static str,
-}
-
-impl Source for RenamingSource<'_> {
-    type Node = usize;
-    fn now(&mut self) -> Instant {
-        self.inner.now()
-    }
-    fn set_deadline(&mut self, deadline: Instant) {
-        self.inner.set_deadline(deadline)
-    }
-    fn display(&mut self) -> Result<Bounds, Fault> {
-        self.inner.display()
-    }
-    fn windows(&mut self) -> Vec<Window> {
-        self.inner.windows()
-    }
-    fn uia_roots(&mut self) -> Result<Vec<(usize, Props)>, Fault> {
-        self.inner.uia_roots()
-    }
-    fn foreground(&mut self) -> usize {
-        self.inner.foreground()
-    }
-    fn focus(&mut self) -> Result<Option<Focus<usize>>, Fault> {
-        self.inner.focus()
-    }
-    fn hosted(&mut self, handle: usize) -> Vec<u32> {
-        self.inner.hosted(handle)
-    }
-    fn own_integrity(&mut self) -> u32 {
-        self.inner.own_integrity()
-    }
-    fn integrity(&mut self, process: u32) -> Option<u32> {
-        self.inner.integrity(process)
-    }
-    fn responds(&mut self, handle: usize) -> bool {
-        self.inner.responds(handle)
-    }
-    fn apps(&mut self) -> HashMap<u32, String> {
-        self.inner.apps()
-    }
-    fn root(&mut self, handle: usize) -> Result<(usize, Props), Fault> {
-        self.inner.root(handle)
-    }
-    fn first_child(&mut self, node: &usize) -> Result<Option<(usize, Props)>, Fault> {
-        self.inner.first_child(node)
-    }
-    fn next_sibling(&mut self, node: &usize) -> Result<Option<(usize, Props)>, Fault> {
-        self.inner.next_sibling(node)
-    }
-    fn same(&mut self, one: &usize, other: &usize) -> bool {
-        self.inner.same(one, other)
-    }
-    fn is_focused(&mut self, node: &usize) -> bool {
-        self.inner.is_focused(node)
-    }
-    fn has_focus(&mut self, node: &usize) -> Result<bool, Fault> {
-        self.inner.has_focus(node)
-    }
-    fn text(&mut self, node: &usize, max: usize) -> Result<String, Fault> {
-        self.inner.text(node, max)
-    }
-    fn value(&mut self, node: &usize) -> Result<String, Fault> {
-        self.inner.value(node)
-    }
-    fn refresh(&mut self, node: &usize) -> Result<(usize, Props), Fault> {
-        self.inner.refresh(node)
-    }
-    fn perform(&mut self, node: &usize, call: &Call, auto: bool) -> Result<(), Fault> {
-        self.inner.perform(node, call, auto)?;
-        self.inner.nodes[self.node].props.name = self.to.into();
-        Ok(())
-    }
 }
 
 #[test]
@@ -1330,105 +1199,6 @@ fn tree_with(
 }
 
 #[test]
-fn invoke_falls_back_through_the_patterns() {
-    let with = |patterns: Patterns, expand: Option<i32>| Props {
-        patterns,
-        expand,
-        enabled: true,
-        ..Default::default()
-    };
-    let all = Patterns {
-        invoke: true,
-        toggle: true,
-        selection_item: true,
-        expand_collapse: true,
-        ..Default::default()
-    };
-    assert_eq!(
-        choose(Action::Invoke, &with(all, Some(0)), None),
-        Ok(Call::Invoke)
-    );
-    let toggle = Patterns {
-        invoke: false,
-        ..all
-    };
-    assert_eq!(
-        choose(Action::Invoke, &with(toggle, Some(0)), None),
-        Ok(Call::Toggle)
-    );
-    let select = Patterns {
-        toggle: false,
-        ..toggle
-    };
-    assert_eq!(
-        choose(Action::Invoke, &with(select, Some(0)), None),
-        Ok(Call::Select)
-    );
-    let expand = Patterns {
-        selection_item: false,
-        ..select
-    };
-    assert_eq!(
-        choose(Action::Invoke, &with(expand, Some(0)), None),
-        Ok(Call::Expand)
-    );
-    assert_eq!(
-        choose(Action::Invoke, &with(expand, Some(2)), None),
-        Ok(Call::Expand)
-    );
-    assert_eq!(
-        choose(Action::Invoke, &with(expand, Some(1)), None),
-        Ok(Call::Collapse)
-    );
-    assert_eq!(
-        choose(Action::Invoke, &with(expand, Some(3)), None),
-        Err(Refusal::Unsuitable)
-    );
-    assert_eq!(
-        choose(Action::Invoke, &with(Patterns::default(), None), None),
-        Err(Refusal::Unsuitable)
-    );
-
-    let range = Props {
-        patterns: Patterns {
-            range_value: true,
-            ..Default::default()
-        },
-        range: Some(RangeProps {
-            value: 1.0,
-            minimum: 0.0,
-            maximum: 10.0,
-            read_only: false,
-        }),
-        ..Default::default()
-    };
-    assert_eq!(
-        choose(Action::SetValue, &range, Some("7.5")),
-        Ok(Call::SetRange(7.5))
-    );
-    assert_eq!(
-        choose(Action::SetValue, &range, Some("11")),
-        Err(Refusal::OutOfRange(0.0, 10.0))
-    );
-    assert_eq!(
-        choose(Action::SetValue, &range, Some("loud")),
-        Err(Refusal::NotANumber)
-    );
-    let read_only = Props {
-        patterns: Patterns {
-            value: true,
-            ..Default::default()
-        },
-        value_read_only: Some(true),
-        ..Default::default()
-    };
-    assert_eq!(
-        choose(Action::SetValue, &read_only, Some("x")),
-        Err(Refusal::ReadOnly)
-    );
-}
-
-#[test]
 fn acts_and_reports_the_effect() {
     let mut source = FakeSource::new(Instant::now());
     let window = source.window(1, 10, "controls", rect(0, 0, 600, 600));
@@ -1443,7 +1213,7 @@ fn acts_and_reports_the_effect() {
     nav.focusable = false;
     let list = source.add(
         Some(window),
-        Props {
+        Raw {
             control_type: control::LIST,
             name: "nav".into(),
             ..pane(11)
@@ -1583,20 +1353,16 @@ fn acts_and_reports_the_effect() {
         "gone before the act is stale"
     );
     source.faults.clear();
-    let close = reference("Close");
-    let mut closing_source = GoneAfterAct {
-        inner: &mut source,
-        node: closing,
-    };
-    let arrived = closing_source.inner.clock;
-    let params = ActParams {
-        reference: close,
-        action: Action::Invoke,
-        value: None,
-        timeout_ms: 5000,
-        epoch: EPOCH.into(),
-    };
-    let result = act(&mut closing_source, &mut refs, &params, 0xaa, arrived).unwrap();
+    source.gone_after_act = Some(closing);
+    let result = act_on(
+        &mut source,
+        &mut refs,
+        &reference("Close"),
+        Action::Invoke,
+        None,
+    )
+    .unwrap();
+    source.gone_after_act = None;
     assert_eq!(
         (result.effect, result.element),
         (Effect::Gone, None),
@@ -1616,162 +1382,6 @@ fn acts_and_reports_the_effect() {
     )
     .unwrap();
     assert_eq!((late.answered, late.effect), (false, Effect::Unknown));
-}
-
-struct GoneAfterAct<'a> {
-    inner: &'a mut FakeSource,
-    node: usize,
-}
-
-impl Source for GoneAfterAct<'_> {
-    type Node = usize;
-    fn now(&mut self) -> Instant {
-        self.inner.now()
-    }
-    fn set_deadline(&mut self, deadline: Instant) {
-        self.inner.set_deadline(deadline)
-    }
-    fn display(&mut self) -> Result<Bounds, Fault> {
-        self.inner.display()
-    }
-    fn windows(&mut self) -> Vec<Window> {
-        self.inner.windows()
-    }
-    fn uia_roots(&mut self) -> Result<Vec<(usize, Props)>, Fault> {
-        self.inner.uia_roots()
-    }
-    fn foreground(&mut self) -> usize {
-        self.inner.foreground()
-    }
-    fn focus(&mut self) -> Result<Option<Focus<usize>>, Fault> {
-        self.inner.focus()
-    }
-    fn hosted(&mut self, handle: usize) -> Vec<u32> {
-        self.inner.hosted(handle)
-    }
-    fn own_integrity(&mut self) -> u32 {
-        self.inner.own_integrity()
-    }
-    fn integrity(&mut self, process: u32) -> Option<u32> {
-        self.inner.integrity(process)
-    }
-    fn responds(&mut self, handle: usize) -> bool {
-        self.inner.responds(handle)
-    }
-    fn apps(&mut self) -> HashMap<u32, String> {
-        self.inner.apps()
-    }
-    fn root(&mut self, handle: usize) -> Result<(usize, Props), Fault> {
-        self.inner.root(handle)
-    }
-    fn first_child(&mut self, node: &usize) -> Result<Option<(usize, Props)>, Fault> {
-        self.inner.first_child(node)
-    }
-    fn next_sibling(&mut self, node: &usize) -> Result<Option<(usize, Props)>, Fault> {
-        self.inner.next_sibling(node)
-    }
-    fn same(&mut self, one: &usize, other: &usize) -> bool {
-        self.inner.same(one, other)
-    }
-    fn is_focused(&mut self, node: &usize) -> bool {
-        self.inner.is_focused(node)
-    }
-    fn has_focus(&mut self, node: &usize) -> Result<bool, Fault> {
-        self.inner.has_focus(node)
-    }
-    fn text(&mut self, node: &usize, max: usize) -> Result<String, Fault> {
-        self.inner.text(node, max)
-    }
-    fn value(&mut self, node: &usize) -> Result<String, Fault> {
-        self.inner.value(node)
-    }
-    fn refresh(&mut self, node: &usize) -> Result<(usize, Props), Fault> {
-        self.inner.refresh(node)
-    }
-    fn perform(&mut self, node: &usize, call: &Call, auto: bool) -> Result<(), Fault> {
-        self.inner.perform(node, call, auto)?;
-        self.inner.gone.insert(self.node);
-        Ok(())
-    }
-}
-
-#[test]
-fn auto_set_focus_is_off_in_menus_combo_boxes_and_popups() {
-    assert!(auto_set_focus(false, false));
-    assert!(!auto_set_focus(true, false));
-    assert!(!auto_set_focus(false, true));
-    for control in [
-        control::MENU,
-        control::MENU_BAR,
-        control::MENU_ITEM,
-        control::COMBO_BOX,
-    ] {
-        assert!(closes_on_focus(control));
-    }
-    assert!(!closes_on_focus(control::BUTTON));
-
-    let mut source = FakeSource::new(Instant::now());
-    // Another app's window and a popup of the focused window's process in front of it, and a menu bar inside it.
-    let other = source.window(3, 20, "Other", rect(0, 0, 100, 100));
-    source.add(Some(other), button("OK", 20));
-    let popup = source.window(1, 10, "Context", rect(0, 0, 100, 100));
-    let mut item = button("Copy", 10);
-    item.control_type = control::MENU_ITEM;
-    source.add(Some(popup), item);
-    source.add(Some(popup), button("Paste", 10));
-    let window = source.window(2, 10, "Notepad", rect(0, 0, 600, 600));
-    let bar = source.add(
-        Some(window),
-        Props {
-            control_type: control::MENU_BAR,
-            name: "Menu".into(),
-            ..pane(10)
-        },
-    );
-    source.add(Some(bar), button("File", 10));
-    source.add(Some(window), button("Save", 10));
-    source.focus = Some(window);
-    let mut refs = Refs::new(1);
-    let tree = read(&mut source, &mut refs, &params(Scope::Screen));
-    for (name, expected) in [
-        ("OK", true),
-        ("Copy", false),
-        ("Paste", false),
-        ("File", false),
-        ("Save", true),
-    ] {
-        let reference = named(&tree, name).reference.clone();
-        act_on(&mut source, &mut refs, &reference, Action::Invoke, None).unwrap();
-        assert_eq!(source.performed.last().unwrap().2, expected, "{name}");
-    }
-}
-
-#[test]
-fn roles_follow_the_table() {
-    assert_eq!(role(control::BUTTON, false), Role::Button);
-    assert_eq!(role(50031, false), Role::Button);
-    assert_eq!(role(control::EDIT, false), Role::Textbox);
-    assert_eq!(role(control::WINDOW, false), Role::Window);
-    assert_eq!(role(control::WINDOW, true), Role::Dialog);
-    assert_eq!(role(control::PANE, false), Role::Generic);
-    assert_eq!(role(50035, false), Role::Columnheader);
-    assert_eq!(role(50040, false), Role::Toolbar);
-    assert_eq!(
-        role(50100, false),
-        Role::Generic,
-        "a type Windows adds later"
-    );
-    assert_eq!(native(control::CUSTOM, "tile"), "tile");
-    assert_eq!(native(control::BUTTON, "button"), "Button");
-    assert_eq!(native(50100, ""), "Custom");
-    let json =
-        serde_json::to_value([Role::Listitem, Role::Columnheader, Role::Spinbutton]).unwrap();
-    assert_eq!(
-        json,
-        serde_json::json!(["listitem", "columnheader", "spinbutton"])
-    );
-    let states = serde_json::to_value([State::ReadOnly, State::Unresponsive]).unwrap();
-    assert_eq!(states, serde_json::json!(["readOnly", "unresponsive"]));
 }
 
 #[test]
@@ -1886,100 +1496,11 @@ fn a_hung_foreground_window_is_the_focused_one() {
     source.add(Some(hung), button("never read", 70));
     source.hung.insert(7);
     let mut refs = Refs::new(1);
-    let mut hanging = HungForeground {
-        inner: &mut source,
-        handle: 7,
-    };
-    let arrived = hanging.inner.clock;
-    let tree = tree(
-        &mut hanging,
-        &mut refs,
-        &params(Scope::Focused),
-        0xaa,
-        arrived,
-    )
-    .unwrap();
+    source.hung_focus = Some(7);
+    let tree = read(&mut source, &mut refs, &params(Scope::Focused));
     assert_eq!(tree.scope, Scope::Focused);
     assert_eq!(names(&tree), [(0, "Hung")]);
     assert_eq!(tree.elements[0].states, [State::Unresponsive]);
-}
-
-struct HungForeground<'a> {
-    inner: &'a mut FakeSource,
-    handle: usize,
-}
-
-impl Source for HungForeground<'_> {
-    type Node = usize;
-    fn now(&mut self) -> Instant {
-        self.inner.now()
-    }
-    fn set_deadline(&mut self, deadline: Instant) {
-        self.inner.set_deadline(deadline)
-    }
-    fn display(&mut self) -> Result<Bounds, Fault> {
-        self.inner.display()
-    }
-    fn windows(&mut self) -> Vec<Window> {
-        self.inner.windows()
-    }
-    fn uia_roots(&mut self) -> Result<Vec<(usize, Props)>, Fault> {
-        self.inner.uia_roots()
-    }
-    fn foreground(&mut self) -> usize {
-        self.inner.foreground()
-    }
-    fn focus(&mut self) -> Result<Option<Focus<usize>>, Fault> {
-        Ok(Some(Focus {
-            handle: self.handle,
-            top: None,
-        }))
-    }
-    fn hosted(&mut self, handle: usize) -> Vec<u32> {
-        self.inner.hosted(handle)
-    }
-    fn own_integrity(&mut self) -> u32 {
-        self.inner.own_integrity()
-    }
-    fn integrity(&mut self, process: u32) -> Option<u32> {
-        self.inner.integrity(process)
-    }
-    fn responds(&mut self, handle: usize) -> bool {
-        self.inner.responds(handle)
-    }
-    fn apps(&mut self) -> HashMap<u32, String> {
-        self.inner.apps()
-    }
-    fn root(&mut self, handle: usize) -> Result<(usize, Props), Fault> {
-        self.inner.root(handle)
-    }
-    fn first_child(&mut self, node: &usize) -> Result<Option<(usize, Props)>, Fault> {
-        self.inner.first_child(node)
-    }
-    fn next_sibling(&mut self, node: &usize) -> Result<Option<(usize, Props)>, Fault> {
-        self.inner.next_sibling(node)
-    }
-    fn same(&mut self, one: &usize, other: &usize) -> bool {
-        self.inner.same(one, other)
-    }
-    fn is_focused(&mut self, node: &usize) -> bool {
-        self.inner.is_focused(node)
-    }
-    fn has_focus(&mut self, node: &usize) -> Result<bool, Fault> {
-        self.inner.has_focus(node)
-    }
-    fn text(&mut self, node: &usize, max: usize) -> Result<String, Fault> {
-        self.inner.text(node, max)
-    }
-    fn value(&mut self, node: &usize) -> Result<String, Fault> {
-        self.inner.value(node)
-    }
-    fn refresh(&mut self, node: &usize) -> Result<(usize, Props), Fault> {
-        self.inner.refresh(node)
-    }
-    fn perform(&mut self, node: &usize, call: &Call, auto: bool) -> Result<(), Fault> {
-        self.inner.perform(node, call, auto)
-    }
 }
 
 #[test]
@@ -2004,7 +1525,7 @@ fn a_failed_read_of_uias_roots_leaves_the_chain() {
     let mut source = FakeSource::new(Instant::now());
     notepad(&mut source);
     let start = source.add(None, button("Start", 30));
-    source.nodes[start].props.handle = 9;
+    source.nodes[start].raw.handle = 9;
     source.uia_roots = vec![start];
     source.foreground = 9;
     source.roots_fault = Some(Fault::TimedOut);
@@ -2057,37 +1578,6 @@ fn a_text_cut_inside_a_surrogate_pair_drops_its_first_half() {
     assert_eq!(decode_units(&lone, 4), "a\u{FFFD}", "a text that ends so");
 }
 
-#[test]
-fn asks_uia_for_roots_only_while_the_chain_lacks_the_foreground_window() {
-    let window = |handle| Window {
-        handle,
-        ..Default::default()
-    };
-    let chain = [window(1), window(2)];
-    assert!(!asks_uia_for_roots(&chain, 1));
-    assert!(
-        !asks_uia_for_roots(&chain, 0),
-        "no foreground window, as at a prompt"
-    );
-    assert!(
-        asks_uia_for_roots(&chain, 9),
-        "SearchHost's window while Start shows"
-    );
-
-    let mut source = FakeSource::new(Instant::now());
-    notepad(&mut source);
-    let start = source.add(None, button("Start", 30));
-    source.nodes[start].props.handle = 9;
-    source.uia_roots = vec![start];
-    source.foreground = 1;
-    let mut refs = Refs::new(1);
-    let tree = read(&mut source, &mut refs, &params(Scope::Screen));
-    assert!(!tree.elements.iter().any(|element| element.name == "Start"));
-    source.foreground = 9;
-    let tree = read(&mut source, &mut refs, &params(Scope::Screen));
-    assert_eq!(tree.elements[0].name, "Start");
-}
-
 // Notepad's menu shows in a popup window that says it is offscreen and has no rectangle.
 #[test]
 fn an_offscreen_element_without_a_box_keeps_its_children() {
@@ -2123,7 +1613,7 @@ fn an_owned_popup_is_listed_once_as_its_own_root() {
     item.control_type = control::MENU_ITEM;
     item.has_keyboard_focus = true;
     let focused = source.add(Some(host), item.clone());
-    let copy = source.add(Some(window), source.nodes[host].props.clone());
+    let copy = source.add(Some(window), source.nodes[host].raw.clone());
     source.nodes[window].children.rotate_right(1);
     source.add(Some(copy), item);
     source.focused = Some(focused);
@@ -2147,10 +1637,129 @@ fn an_owned_popup_is_listed_once_as_its_own_root() {
     }
 
     // A child that gives its own root's window is that root's to list.
-    source.nodes[copy].props.handle = 1;
+    source.nodes[copy].raw.handle = 1;
     let tree = read(&mut source, &mut refs, &params(Scope::Screen));
     assert_eq!(
         names(&tree)[2..5],
         [(0, "Untitled - Notepad"), (1, "PopupHost"), (2, "New tab")]
     );
+}
+
+#[test]
+fn perform_names_the_pattern_that_ran() {
+    let mut source = FakeSource::new(Instant::now());
+    let window = source.window(1, 10, "patterns", rect(0, 0, 600, 600));
+    let mut check = button("Word wrap", 10);
+    check.patterns = Patterns {
+        toggle: true,
+        ..Default::default()
+    };
+    check.toggle = Some(0);
+    source.add(Some(window), check);
+    let mut item = button("Bluetooth", 10);
+    item.control_type = control::LIST_ITEM;
+    item.patterns = Patterns {
+        selection_item: true,
+        ..Default::default()
+    };
+    item.selected = Some(false);
+    source.add(Some(window), item);
+    source.add(Some(window), button("OK", 10));
+    let mut refs = Refs::new(1);
+    let tree = read(&mut source, &mut refs, &params(Scope::Screen));
+    for (name, pattern) in [
+        ("Word wrap", Pattern::Toggle),
+        ("Bluetooth", Pattern::SelectionItem),
+        ("OK", Pattern::Invoke),
+    ] {
+        let reference = named(&tree, name).reference.clone();
+        let result = act_on(&mut source, &mut refs, &reference, Action::Invoke, None).unwrap();
+        assert_eq!(result.pattern, pattern, "{name}");
+        let (_, call, _) = source.performed.last().unwrap();
+        assert_eq!(call.pattern(), pattern, "{name}");
+    }
+}
+
+fn listed(name: &str, depth: u32) -> Element {
+    Element {
+        reference: format!("abcde{}", depth + 1),
+        depth,
+        role: if depth == 0 {
+            Role::Listitem
+        } else {
+            Role::Text
+        },
+        native: "ListItem".into(),
+        name: name.into(),
+        id: String::new(),
+        value: None,
+        value_cut: false,
+        bounds: Some([0, 0, 10, 10]),
+        states: Vec::new(),
+        actions: Vec::new(),
+        app: None,
+        cut: false,
+    }
+}
+
+#[test]
+fn a_derived_name_is_dropped_at_the_size_limit() {
+    let mut source = FakeSource::new(Instant::now());
+    let display = source.display;
+    let mut refs = Refs::new(1);
+    let params = params(Scope::Screen);
+    let elements = vec![listed("", 0), listed("mg04 alpha.txt", 1)];
+    let size: usize = elements.iter().map(Walker::<FakeSource>::size_of).sum();
+    let mut walker = Walker {
+        deadline: source.clock + Duration::from_secs(5),
+        source: &mut source,
+        refs: &mut refs,
+        params: &params,
+        display,
+        apps: HashMap::new(),
+        elements,
+        listing: Vec::new(),
+        walked: 2,
+        size,
+        truncated: None,
+        stopped: false,
+        roots: HashSet::new(),
+        unnamed: vec![(0, 0)],
+        refused: None,
+    };
+    walker.name_rows(1);
+    assert_eq!(walker.elements[0].name, "mg04 alpha.txt");
+    let named = Walker::<FakeSource>::size_of(&walker.elements[0]);
+    assert_eq!(
+        walker.size,
+        named + Walker::<FakeSource>::size_of(&walker.elements[1])
+    );
+    assert!(walker.unnamed.is_empty());
+
+    walker.elements[0].name.clear();
+    walker.unnamed = vec![(0, 0)];
+    walker.size = MAX_ANSWER - 4;
+    walker.name_rows(1);
+    assert_eq!(walker.elements[0].name, "");
+    assert_eq!(walker.size, MAX_ANSWER - 4);
+    assert_eq!(walker.truncated, Some(Truncation::Size));
+    assert!(walker.stopped);
+}
+
+#[test]
+fn refs_are_dropped_ten_minutes_after_the_last_request() {
+    let start = Instant::now();
+    let mut source = FakeSource::new(start);
+    notepad(&mut source);
+    let mut accessibility = Accessibility::new(source, 1);
+    let tree = accessibility
+        .serve(Job::Tree(params(Scope::Screen)), start)
+        .unwrap();
+    assert!(!tree["elements"].as_array().unwrap().is_empty());
+    accessibility
+        .serve(Job::Forget, start + KEEP - Duration::from_secs(1))
+        .unwrap();
+    assert!(accessibility.refs.holds(), "kept within ten minutes");
+    accessibility.serve(Job::Forget, start + KEEP).unwrap();
+    assert!(!accessibility.refs.holds());
 }

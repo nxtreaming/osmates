@@ -25,14 +25,17 @@ impl Account {
         })
     }
 
+    pub fn with_uid(uid: libc::uid_t) -> io::Result<Option<Account>> {
+        lookup(|entry, buffer, result| unsafe {
+            // SAFETY: as in `named`.
+            libc::getpwuid_r(uid, entry, buffer.as_mut_ptr(), buffer.len(), result)
+        })
+    }
+
     pub fn current() -> io::Result<Account> {
         // SAFETY: `geteuid` cannot fail.
         let uid = unsafe { libc::geteuid() };
-        let account = lookup(|entry, buffer, result| unsafe {
-            // SAFETY: as in `named`.
-            libc::getpwuid_r(uid, entry, buffer.as_mut_ptr(), buffer.len(), result)
-        })?;
-        account.ok_or_else(|| {
+        Account::with_uid(uid)?.ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::NotFound,
                 format!("user {uid} has no account"),
@@ -130,10 +133,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn finds_the_current_account_by_name() {
+    fn finds_the_current_account_by_name_and_uid() {
         let current = Account::current().unwrap();
         assert_eq!(
             Account::named(&current.name).unwrap(),
+            Some(current.clone())
+        );
+        assert_eq!(
+            Account::with_uid(current.uid).unwrap(),
             Some(current.clone())
         );
         assert!(current.groups().unwrap().contains(&current.gid));
@@ -143,5 +150,6 @@ mod tests {
     fn an_unknown_name_has_no_account() {
         assert_eq!(Account::named("osmates-no-such-user").unwrap(), None);
         assert!(Account::named("nul\0name").is_err());
+        assert_eq!(Account::with_uid(3_999_999_999).unwrap(), None);
     }
 }

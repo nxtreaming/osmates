@@ -1,9 +1,11 @@
-// What a ref names: the element object the helper holds from the listing that gave it, never a lookup by RuntimeId,
-// since Windows reuses RuntimeIds (ADR-0058).
+// What a ref names: the element object the helper holds from the listing that gave it, never a lookup by an id the
+// system reuses, as Windows does RuntimeIds (ADR-0058).
 
 use std::collections::{HashMap, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::{Duration, Instant};
+
+use super::walk::Role;
 
 pub const TABLE: usize = 4096;
 // Refs live this long after the last accessibility request; then the helper drops them.
@@ -13,9 +15,11 @@ pub const KEEP: Duration = Duration::from_secs(600);
 pub struct Entry<N> {
     // None for a window listed as denied or unresponsive, which takes no action.
     pub node: Option<N>,
-    pub control_type: i32,
+    pub role: Role,
+    pub native: String,
+    // Its own name, never one taken from the text below it.
     pub name: String,
-    pub auto_set_focus: bool,
+    pub focus_first: bool,
 }
 
 pub struct Refs<N> {
@@ -49,6 +53,7 @@ impl<N> Refs<N> {
         &self.tag
     }
 
+    #[cfg_attr(not(any(windows, test)), expect(dead_code))]
     pub fn holds(&self) -> bool {
         !self.entries.is_empty()
     }
@@ -93,6 +98,17 @@ impl<N> Refs<N> {
         }
     }
 
+    // A helper that does not end when idle drops its refs KEEP after the last request (ADR-0081).
+    pub fn expire(&mut self, now: Instant) {
+        if self
+            .last_used
+            .is_some_and(|last| now.saturating_duration_since(last) >= KEEP)
+        {
+            self.entries.clear();
+            self.listings.clear();
+        }
+    }
+
     // The entry a ref names, or why it is stale.
     pub fn find(&self, reference: &str) -> Result<(u32, &Entry<N>), &'static str> {
         let Some(number) = reference
@@ -131,9 +147,10 @@ mod tests {
     fn entry(name: &str) -> Entry<u32> {
         Entry {
             node: Some(1),
-            control_type: 50000,
+            role: Role::Button,
+            native: "Button".into(),
             name: name.into(),
-            auto_set_focus: true,
+            focus_first: true,
         }
     }
 

@@ -62,9 +62,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     IsWindowVisible, SMTO_ABORTIFHUNG, SMTO_BLOCK, SendMessageTimeoutW, WM_NULL,
 };
 
+use super::uia::{self, Call, Desktop, Detail, Focus, Patterns, RangeProps, Raw, Window};
 use super::walk::{
-    Bounds, Call, Fault, Focus, Patterns, Props, RangeProps, Rect, Source, Window, decode_units,
+    Bounds, Check, Fault, Pattern, Props, Rect, Refusal, Root, Source, decode_units,
 };
+use super::{Action, Scope};
 
 const MAX_WINDOWS: usize = 4096;
 // A thread that has not read its messages for 5 seconds fails at once with SMTO_ABORTIFHUNG; a busy one, within this.
@@ -191,7 +193,7 @@ fn available(element: &IUIAutomationElement, property: UIA_PROPERTY_ID) -> bool 
         .unwrap_or(false)
 }
 
-fn props(element: &IUIAutomationElement) -> Props {
+fn raw(element: &IUIAutomationElement) -> Raw {
     // SAFETY: every call reads the element's cache, filled by a call with the cache request.
     unsafe {
         let patterns = Patterns {
@@ -234,7 +236,7 @@ fn props(element: &IUIAutomationElement) -> Props {
                 right: rect.right,
                 bottom: rect.bottom,
             });
-        Props {
+        Raw {
             control_type: element.CachedControlType().map(|kind| kind.0).unwrap_or(0),
             localized_type: text(element.CachedLocalizedControlType()),
             name: text(element.CachedName()),
@@ -301,6 +303,9 @@ pub struct Uia {
     deadline: Instant,
     timeouts: Option<(u32, u32)>,
     focused: Option<IUIAutomationElement>,
+    own_integrity: u32,
+    // One snapshot per request names every process, also those that cannot be opened, as dwm.exe.
+    apps: Option<HashMap<u32, String>>,
     // Last, so the COM objects above are released before the thread leaves the MTA.
     _apartment: Apartment,
 }
@@ -311,6 +316,8 @@ impl Uia {
         // SAFETY: no memory requirements.
         unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
         let apartment = Apartment::enter()?;
+        // SAFETY: the pseudo handle needs no closing.
+        let own_integrity = integrity_of(unsafe { GetCurrentProcess() }).unwrap_or(0x2000);
         // SAFETY: the thread is in the MTA until `apartment` drops, after these objects.
         unsafe {
             let automation: IUIAutomation2 =
@@ -329,6 +336,8 @@ impl Uia {
                 deadline: Instant::now(),
                 timeouts: None,
                 focused: None,
+                own_integrity,
+                apps: None,
                 _apartment: apartment,
             })
         }
@@ -365,8 +374,8 @@ impl Uia {
         Ok(())
     }
 
-    fn cached(&mut self, element: IUIAutomationElement) -> (IUIAutomationElement, Props) {
-        let props = props(&element);
+    fn cached(&mut self, element: IUIAutomationElement) -> (IUIAutomationElement, Props<Detail>) {
+        let props = uia::props(&raw(&element));
         (element, props)
     }
 
@@ -494,52 +503,8 @@ unsafe extern "system" fn collect_process(
     1
 }
 
-impl Source for Uia {
-    type Node = IUIAutomationElement;
-
-    fn now(&mut self) -> Instant {
-        Instant::now()
-    }
-
-    fn set_deadline(&mut self, deadline: Instant) {
-        self.deadline = deadline;
-        self.focused = None;
-    }
-
-    fn display(&mut self) -> Result<Bounds, Fault> {
-        if let Some((x, y, width, height)) =
-            crate::display::gpu_bounds().map_err(|error| Fault::Other(error.to_string()))?
-        {
-            return Ok(Bounds {
-                x,
-                y,
-                width,
-                height,
-            });
-        }
-        // Only the firmware's framebuffer shows, before display/set or the first logon's `display`.
-        let mut info = MONITORINFO {
-            cbSize: size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        // SAFETY: `info` says its size.
-        let found = unsafe {
-            GetMonitorInfoW(
-                MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY),
-                &mut info,
-            )
-        } != 0;
-        if !found {
-            return Err(Fault::Other("Windows names no monitor".into()));
-        }
-        let monitor = info.rcMonitor;
-        Ok(Bounds {
-            x: monitor.left,
-            y: monitor.top,
-            width: (monitor.right - monitor.left).max(0) as u32,
-            height: (monitor.bottom - monitor.top).max(0) as u32,
-        })
-    }
+impl Desktop for Uia {
+    type Element = IUIAutomationElement;
 
     // GetWindow's chain lists the same windows as EnumWindows, without a callback.
     fn windows(&mut self) -> Vec<Window> {
@@ -586,7 +551,7 @@ impl Source for Uia {
     }
 
     // Each call waits at most a second, and the roots found before one that does not answer are kept.
-    fn uia_roots(&mut self) -> Result<Vec<(IUIAutomationElement, Props)>, Fault> {
+    fn uia_roots(&mut self) -> Result<Vec<(IUIAutomationElement, Props<Detail>)>, Fault> {
         self.arm_within(ROOTS_MS)?;
         // SAFETY: the client and the cache request are valid.
         let root = unsafe { self.automation.GetRootElementBuildCache(&self.cache) }
@@ -669,8 +634,7 @@ impl Source for Uia {
     }
 
     fn own_integrity(&mut self) -> u32 {
-        // SAFETY: the pseudo handle needs no closing.
-        integrity_of(unsafe { GetCurrentProcess() }).unwrap_or(0x2000)
+        self.own_integrity
     }
 
     fn integrity(&mut self, process: u32) -> Option<u32> {
@@ -705,26 +669,107 @@ impl Source for Uia {
         }
     }
 
-    // A snapshot names every process, also those that cannot be opened, as dwm.exe.
-    fn apps(&mut self) -> HashMap<u32, String> {
-        crate::session::process_names().unwrap_or_default()
+    fn same(&mut self, one: &IUIAutomationElement, other: &IUIAutomationElement) -> bool {
+        if self.arm().is_err() {
+            return false;
+        }
+        // SAFETY: both elements are valid.
+        unsafe { self.automation.CompareElements(one, other) }.is_ok_and(|same| same.as_bool())
+    }
+}
+
+impl Source for Uia {
+    type Node = IUIAutomationElement;
+    type Detail = Detail;
+    type Call = Call;
+
+    fn now(&mut self) -> Instant {
+        Instant::now()
     }
 
-    fn root(&mut self, handle: usize) -> Result<(IUIAutomationElement, Props), Fault> {
+    fn set_deadline(&mut self, deadline: Instant) {
+        self.deadline = deadline;
+        self.focused = None;
+        self.apps = None;
+    }
+
+    fn display(&mut self) -> Result<Bounds, Fault> {
+        if let Some((x, y, width, height)) =
+            crate::display::gpu_bounds().map_err(|error| Fault::Other(error.to_string()))?
+        {
+            return Ok(Bounds {
+                x,
+                y,
+                width,
+                height,
+            });
+        }
+        // Only the firmware's framebuffer shows, before display/set or the first logon's `display`.
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: `info` says its size.
+        let found = unsafe {
+            GetMonitorInfoW(
+                MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY),
+                &mut info,
+            )
+        } != 0;
+        if !found {
+            return Err(Fault::Other("Windows names no monitor".into()));
+        }
+        let monitor = info.rcMonitor;
+        Ok(Bounds {
+            x: monitor.left,
+            y: monitor.top,
+            width: (monitor.right - monitor.left).max(0) as u32,
+            height: (monitor.bottom - monitor.top).max(0) as u32,
+        })
+    }
+
+    fn roots(
+        &mut self,
+        scope: Scope,
+        display: &Bounds,
+        _offscreen: bool,
+    ) -> Result<(Vec<Root<IUIAutomationElement, Detail>>, Scope), Fault> {
+        Ok(uia::roots(self, scope, display))
+    }
+
+    fn read_focus(&mut self) {
+        let _ = self.focus();
+    }
+
+    fn check(&mut self, root: &Root<IUIAutomationElement, Detail>) -> Check {
+        uia::check(self, root.process, root.handle)
+    }
+
+    fn open(
+        &mut self,
+        root: &Root<IUIAutomationElement, Detail>,
+    ) -> Result<(IUIAutomationElement, Props<Detail>), Fault> {
         self.arm()?;
         // SAFETY: the client and the cache request are valid; a destroyed window is UIA's error.
         let element = unsafe {
             self.automation
-                .ElementFromHandleBuildCache(HWND(handle as *mut c_void), &self.cache)
+                .ElementFromHandleBuildCache(HWND(root.handle as *mut c_void), &self.cache)
         }
         .map_err(|error| fault(&error))?;
         Ok(self.cached(element))
     }
 
+    fn app(&mut self, process: u32) -> Option<String> {
+        self.apps
+            .get_or_insert_with(|| crate::session::process_names().unwrap_or_default())
+            .get(&process)
+            .cloned()
+    }
+
     fn first_child(
         &mut self,
         node: &IUIAutomationElement,
-    ) -> Result<Option<(IUIAutomationElement, Props)>, Fault> {
+    ) -> Result<Option<(IUIAutomationElement, Props<Detail>)>, Fault> {
         self.arm()?;
         // SAFETY: as above.
         let child = optional(unsafe {
@@ -737,7 +782,7 @@ impl Source for Uia {
     fn next_sibling(
         &mut self,
         node: &IUIAutomationElement,
-    ) -> Result<Option<(IUIAutomationElement, Props)>, Fault> {
+    ) -> Result<Option<(IUIAutomationElement, Props<Detail>)>, Fault> {
         self.arm()?;
         // SAFETY: as above.
         let sibling = optional(unsafe {
@@ -745,14 +790,6 @@ impl Source for Uia {
                 .GetNextSiblingElementBuildCache(node, &self.cache)
         })?;
         Ok(sibling.map(|sibling| self.cached(sibling)))
-    }
-
-    fn same(&mut self, one: &IUIAutomationElement, other: &IUIAutomationElement) -> bool {
-        if self.arm().is_err() {
-            return false;
-        }
-        // SAFETY: both elements are valid.
-        unsafe { self.automation.CompareElements(one, other) }.is_ok_and(|same| same.as_bool())
     }
 
     fn is_focused(&mut self, node: &IUIAutomationElement) -> bool {
@@ -799,7 +836,7 @@ impl Source for Uia {
     fn refresh(
         &mut self,
         node: &IUIAutomationElement,
-    ) -> Result<(IUIAutomationElement, Props), Fault> {
+    ) -> Result<(IUIAutomationElement, Props<Detail>), Fault> {
         self.arm()?;
         // SAFETY: the element and the cache request are valid.
         let element =
@@ -807,19 +844,29 @@ impl Source for Uia {
         Ok(self.cached(element))
     }
 
+    fn choose(
+        &mut self,
+        _node: &IUIAutomationElement,
+        props: &Props<Detail>,
+        action: Action,
+        value: Option<&str>,
+    ) -> Result<(Call, Pattern), Refusal> {
+        uia::choose(action, props, value)
+    }
+
     // Invoke and SetValue focus the element first unless AutoSetFocus is off, which a menu or a popup needs.
     fn perform(
         &mut self,
         node: &IUIAutomationElement,
         call: &Call,
-        auto_set_focus: bool,
+        focus_first: bool,
     ) -> Result<(), Fault> {
-        if !auto_set_focus {
+        if !focus_first {
             // SAFETY: a plain setter of the client.
             unsafe { self.automation.SetAutoSetFocus(false) }.map_err(|error| fault(&error))?;
         }
         let done = self.call(node, call);
-        if !auto_set_focus {
+        if !focus_first {
             // SAFETY: as above.
             let _ = unsafe { self.automation.SetAutoSetFocus(true) };
         }

@@ -127,8 +127,10 @@ verify_app() {
     check_package "$package"
     rm -rf "$expanded"
     pkgutil --expand-full "$package" "$expanded"
-    local agent="$expanded/Payload/Library/Application Support/OSMates/osmates-agent"
-    check_code "$agent"
+    local bundle="$expanded/Payload/Library/Application Support/OSMates/OSMates Agent.app"
+    local agent="$bundle/Contents/MacOS/osmates-agent"
+    codesign --verify --deep --strict --verbose=2 "$bundle"
+    check_code "$bundle"
     # The worker hands guests the files GuestAgents.json names, by these digests (ADR-0040).
     local system path digest inner
     while IFS=$'\t' read -r system path digest inner; do

@@ -54,7 +54,8 @@ build-tests: $(LIBTPMS)
 agent:
 	scripts/build-guest-agent.sh .build/agent
 
-## The agent with another protocol, which the integration tests install for the app to replace (ADR-0040).
+## The agent with another protocol, which the integration tests install for the app to replace (ADR-0040). Its macOS
+## package is signed as the app's last build signed the agent; its executable's SHA-256 is the variant's build (ADR-0081).
 agent-variant:
 	scripts/fetch-llvm-mingw.sh .build/llvm-mingw
 	cd $(AGENT) && for target in $(AGENT_TARGETS); do \
@@ -65,8 +66,9 @@ agent-variant:
 		$(AGENT_VARIANT)/osmates-agent-linux-arm64
 	install -m 0755 $(AGENT_VARIANT)/target/aarch64-pc-windows-gnullvm/release/osmates-agent.exe \
 		$(AGENT_VARIANT)/osmates-agent-windows-arm64.exe
-	install -m 0755 $(AGENT_VARIANT)/target/aarch64-apple-darwin/release/osmates-agent \
-		$(AGENT_VARIANT)/osmates-agent-macos-arm64
+	agent="$$(scripts/package-mac-agent.sh $(AGENT_VARIANT)/target/aarch64-apple-darwin/release/osmates-agent \
+		$(AGENT_VARIANT)/osmates-agent-macos-arm64.pkg $(AGENT_VARIANT)/macos-signed)" && \
+		install -m 0755 "$$agent" $(AGENT_VARIANT)/osmates-agent-macos-arm64
 
 ## libtpms and OpenSSL's libcrypto, which the TPM of the Hypervisor.framework engine links (ADR-0022).
 libtpms: $(LIBTPMS)

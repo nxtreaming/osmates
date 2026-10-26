@@ -1,13 +1,15 @@
 mod accessibility;
 #[cfg(any(windows, test))]
 mod archive;
+#[cfg(target_os = "macos")]
+mod cf;
 mod clipboard;
 mod clock;
 mod disks;
 mod display;
 mod dragdrop;
 mod files;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 mod helper;
 mod identity;
 mod info;
@@ -35,7 +37,8 @@ mod vsock;
 
 use std::process::ExitCode;
 
-// In macOS, `setup` serves the host once on port 1024 as the account while a new machine is created (ADR-0080).
+// In macOS, `setup` serves the host once on port 1024 as the account while a new machine is created (ADR-0080), and
+// the LaunchAgent runs `session` in each user's session for the accessibility tree (ADR-0081).
 #[cfg(unix)]
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -44,6 +47,8 @@ fn main() -> ExitCode {
         Some(Mode::Serve) => serve(),
         #[cfg(target_os = "macos")]
         Some(Mode::SetUp) => setup::run(),
+        #[cfg(target_os = "macos")]
+        Some(Mode::Session) => ExitCode::from(helper::serve_session()),
         None => {
             eprintln!("usage: {USAGE}");
             ExitCode::from(64)
@@ -57,6 +62,8 @@ enum Mode {
     Serve,
     #[cfg(target_os = "macos")]
     SetUp,
+    #[cfg(target_os = "macos")]
+    Session,
 }
 
 #[cfg(unix)]
@@ -65,17 +72,21 @@ fn mode(arguments: &[&str]) -> Option<Mode> {
         [] => Some(Mode::Serve),
         #[cfg(target_os = "macos")]
         ["setup"] => Some(Mode::SetUp),
+        #[cfg(target_os = "macos")]
+        ["session"] => Some(Mode::Session),
         _ => None,
     }
 }
 
 #[cfg(target_os = "macos")]
-const USAGE: &str = "osmates-agent [setup]";
+const USAGE: &str = "osmates-agent [setup | session]";
 #[cfg(all(unix, not(target_os = "macos")))]
 const USAGE: &str = "osmates-agent";
 
 #[cfg(unix)]
 fn serve() -> ExitCode {
+    #[cfg(target_os = "macos")]
+    helper::listen();
     let updates = update::this_agent();
     let listener = match vsock::Listener::bind(protocol::PORT) {
         Ok(listener) => listener,
@@ -177,13 +188,18 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn main_takes_setup_on_macos_only() {
+    fn main_takes_setup_and_session_on_macos_only() {
         assert_eq!(mode(&[]), Some(Mode::Serve));
         #[cfg(target_os = "macos")]
         assert_eq!(mode(&["setup"]), Some(Mode::SetUp));
+        #[cfg(target_os = "macos")]
+        assert_eq!(mode(&["session"]), Some(Mode::Session));
         #[cfg(not(target_os = "macos"))]
         assert_eq!(mode(&["setup"]), None);
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(mode(&["session"]), None);
         assert_eq!(mode(&["setup", "now"]), None);
+        assert_eq!(mode(&["session", "now"]), None);
         assert_eq!(mode(&["install"]), None);
         assert_eq!(mode(&["serve"]), None);
     }

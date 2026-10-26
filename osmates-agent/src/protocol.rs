@@ -131,8 +131,10 @@ impl RpcError {
     pub const NOT_SIGNED_IN: i64 = -32008;
     #[cfg_attr(not(windows), expect(dead_code))]
     pub const CLIPBOARD_CHANGED: i64 = -32009;
-    #[cfg_attr(not(any(windows, test)), expect(dead_code))]
+    #[cfg_attr(target_os = "linux", expect(dead_code))]
     pub const STALE: i64 = -32010;
+    #[cfg_attr(not(any(target_os = "macos", test)), expect(dead_code))]
+    pub const PERMISSION: i64 = -32011;
 
     pub fn new(code: i64, message: impl Into<String>) -> Self {
         RpcError {
@@ -172,7 +174,7 @@ impl RpcError {
         }
     }
 
-    #[cfg_attr(not(any(windows, test)), expect(dead_code))]
+    #[cfg_attr(target_os = "linux", expect(dead_code))]
     pub fn screen_locked(user: &str) -> Self {
         RpcError {
             code: Self::NOT_SIGNED_IN,
@@ -192,8 +194,19 @@ impl RpcError {
         }
     }
 
+    // macOS has not let the session helper use accessibility features; a person allows it in the guest (ADR-0081).
+    #[cfg_attr(not(any(target_os = "macos", test)), expect(dead_code))]
+    pub fn permission_missing() -> Self {
+        RpcError {
+            code: Self::PERMISSION,
+            message: "macOS has not allowed OSMates Agent to use accessibility features"
+                .to_string(),
+            data: Some(json!({ "permission": "accessibility" })),
+        }
+    }
+
     // The ref names no element the session helper holds now.
-    #[cfg_attr(not(any(windows, test)), expect(dead_code))]
+    #[cfg_attr(target_os = "linux", expect(dead_code))]
     pub fn stale(reference: &str, reason: &str) -> Self {
         RpcError {
             code: Self::STALE,
@@ -363,6 +376,17 @@ mod tests {
         assert_eq!(
             message["error"]["data"],
             json!({ "ref": "kqzxw41", "reason": "it is gone" })
+        );
+        let error = RpcError::permission_missing();
+        let message: Value = serde_json::from_slice(&response(&json!(12), &Err(error))).unwrap();
+        assert_eq!(message["error"]["code"], -32011);
+        assert_eq!(
+            message["error"]["message"],
+            "macOS has not allowed OSMates Agent to use accessibility features"
+        );
+        assert_eq!(
+            message["error"]["data"],
+            json!({ "permission": "accessibility" })
         );
     }
 }
